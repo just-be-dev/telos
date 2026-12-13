@@ -1,0 +1,247 @@
+============================================================
+Call on the same line
+============================================================
+
+fn main() {
+    f(1, 2)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (integer)
+            (integer)))))))
+
+============================================================
+Parenthesis on a new line starts a new statement
+============================================================
+
+fn main() {
+    let second = run work
+    (first, second)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (run_expression
+          (identifier)))
+      (expression_statement
+        (tuple_expression
+          (identifier)
+          (identifier))))))
+
+============================================================
+Trailing closure with parameters
+============================================================
+
+fn main() {
+    run counting_from(10) { first =>
+        run first.Next
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (run_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (integer))
+            (trailing_closure
+              (closure_parameters
+                (parameter))
+              (expression_statement
+                (run_expression
+                  (member_expression
+                    (identifier)
+                    (type_identifier)))))))))))
+
+============================================================
+If with a call condition is not a trailing closure
+============================================================
+
+fn main() {
+    if f(x) { 1 } else { 2 }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (if_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))
+          (block
+            (expression_statement
+              (integer)))
+          (block
+            (expression_statement
+              (integer))))))))
+
+============================================================
+Effect with operations
+============================================================
+
+effect Approval =
+    | Wait(text: String) -> Bool
+    | Pair(Int, String)
+    | Done
+
+------------------------------------------------------------
+
+(source_file
+  (effect_declaration
+    (type_identifier)
+    (operation_declaration
+      (type_identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier))
+    (operation_declaration
+      (type_identifier)
+      (operation_parameters
+        (type_identifier)
+        (type_identifier)))
+    (operation_declaration
+      (type_identifier))))
+
+============================================================
+Impl with state and clauses
+============================================================
+
+impl fixed(value: Int) for Counter {
+    mut n = 0
+    Next with resume => {
+        resume(value)
+    }
+    Take(0, _) => ()
+}
+
+------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (impl_body
+      (let_declaration
+        (mutable_specifier)
+        (identifier)
+        (integer))
+      (operation_clause
+        (type_identifier)
+        (identifier)
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))))))
+      (operation_clause
+        (type_identifier)
+        (clause_patterns
+          (integer)
+          (wildcard_pattern))
+        (unit)))))
+
+============================================================
+Types
+============================================================
+
+fn t(a: Int?, b: Effect<(Int, Int), Counter | Logger>, c: _) -> () {
+    ()
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (tuple_type
+              (type_identifier)
+              (type_identifier))
+            (union_type
+              (type_identifier)
+              (type_identifier)))))
+      (parameter
+        (identifier)
+        (type_hole)))
+    (tuple_type)
+    (block
+      (expression_statement
+        (unit)))))
+
+============================================================
+Operator precedence; a minus on a new line starts a statement
+============================================================
+
+fn p() {
+    a + b * c == d || e && f
+    -a
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (binary_expression
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (binary_expression
+                (identifier)
+                (identifier)))
+            (identifier))
+          (binary_expression
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (unary_expression
+          (identifier))))))

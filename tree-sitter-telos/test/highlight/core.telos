@@ -1,0 +1,76 @@
+// A comment
+// <- comment
+effect Counter =
+// <- keyword
+//     ^ type.definition
+//             ^ operator
+    | Next -> Int
+//  ^ punctuation.special
+//    ^ function.definition
+//         ^ operator
+//            ^ type.builtin
+    | Wait(text: String) -> Option<Bool>
+//         ^ variable.parameter
+//             ^ punctuation.delimiter
+//               ^ type.builtin
+//                                ^ punctuation.bracket
+
+impl counting_from(start: Int) for Counter {
+// <- keyword
+//   ^ function.definition
+//                 ^ variable.parameter
+//                             ^ keyword
+//                                 ^ type
+    mut current = start
+//  ^ keyword
+//      ^ variable.definition
+//                ^ variable
+    Next => {
+//  ^ function.definition
+//       ^ operator
+        current = current + 1 - 0
+//                        ^ operator
+//                            ^ operator
+//                          ^ number
+        current
+    }
+    Wait(_) with resume => resume(true)
+//  ^ function.definition
+//       ^ variable.special
+//          ^ keyword
+//               ^ variable.special
+//                         ^ function.special
+//                                ^ boolean
+}
+
+fn pair(f: Effect<_, Counter>) -> (Int, Int) {
+// <- keyword
+// ^ function.definition
+//         ^ type.builtin
+//                ^ type.builtin
+//                   ^ type
+    let first = run Counter.Next
+//  ^ keyword
+//      ^ variable.definition
+//              ^ keyword.control
+//                  ^ type
+//                         ^ punctuation.delimiter
+//                          ^ function
+    let text = "a\n"
+//             ^ string
+//               ^ string.escape
+    let r = run counting_from(10) { c =>
+//              ^ function
+//                            ^ number
+//                                  ^ variable.parameter
+        c.next(())
+//        ^ function.method
+//             ^ constant.builtin
+    }
+    if first == 1 { first } else { -2 }
+//  ^ keyword.control
+//                          ^ keyword.control
+//                                 ^ operator
+    (first, first)
+//  ^ punctuation.bracket
+}
