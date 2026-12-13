@@ -30,6 +30,13 @@ ticket_review("ship it") = ((100, 101), true)
 second resume rejected: This suspension token was already resumed; a token is one-shot
 ```
 
+A larger example, a playable two-player checkers game whose rules and turn
+flow are written in Telos, is in `examples/checkers/` (see its README):
+
+```sh
+node examples/checkers/checkers.js   # or: npm run checkers
+```
+
 ## Embedding API
 
 The spec leaves the host API open (§13, "Embedding"). This API is only what
@@ -128,7 +135,7 @@ src/parser.js       recursive descent parser to a plain-object AST
 src/interpreter.js  generator-based evaluator, handler installation, resume
 src/values.js       runtime value classes and formatValue
 src/index.js        embedding API: load, call, start, run, signature
-examples/           approval.telos and run.js
+examples/           approval.telos and run.js; checkers/ (game + host)
 test/               node --test suite
 ```
 
