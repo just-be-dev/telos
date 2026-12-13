@@ -6,7 +6,7 @@ logic is written in Telos (`checkers.telos`). A small Node host
 the keyboard.
 
 ```sh
-node examples/checkers/checkers.js   # or: npm run checkers
+node examples/checkers/checkers.js   # or: mise run checkers
 ```
 
 ```
@@ -95,7 +95,7 @@ interpreter changes. Some prototype limits shaped the code:
 
 ## Tests
 
-`test/checkers.test.js` (part of `npm test`) covers the opening position,
+`test/checkers.test.js` (part of `mise run test`) covers the opening position,
 each refusal message, kings, mandatory and multi-jumps, crowning ending a
 capture turn, losing with no moves, input parsing, scripted games through
 the real host loop (invalid input, multi-jump to a win, end of input, a

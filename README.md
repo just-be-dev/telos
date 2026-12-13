@@ -1,8 +1,10 @@
 # telos-js
 
 A prototype tree-walking interpreter for a small slice of the Telos draft
-specification (working draft 0.1, 13 December 2026). Plain JavaScript ES
-modules, no dependencies, no `eval`, no code generation.
+specification (working draft 0.1, 13 December 2026). Strict TypeScript, run
+directly by Node's type stripping (no build step), no `eval`, no code
+generation. The interpreter core has no dependencies; the host boundary also
+offers an [Effect](https://effect.website) v4 API.
 
 It exists to make one vertical slice runnable: declaring effects and handlers,
 building a workflow as a value, running it explicitly, letting the host answer
@@ -11,11 +13,20 @@ implementation, and choices that are not in the spec are prototype choices,
 not proposals.
 
 ```sh
-node examples/run.js   # or: npm run example
-node --test            # or: npm test
+mise install                  # bun 1.4.3 + node 24.18.1, then bun install
+mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check
+mise run example              # examples/run.js, plain JS API
+mise run example:effect       # examples/run-effect.ts, Effect API
 ```
 
-Requires Node 20 or later (tested on Node 24).
+Without mise: `bun install`, then `bun run typecheck`, `bun run lint`,
+`bun run test`, `bun run format:check`. `bun run test` runs the Vitest
+suites (`test/**/*.test.ts`, Effect API) and then the original `node --test`
+suites (`test/**/*.test.js`), which import the package as plain JavaScript.
+
+Requires Node 22.18 or later, which loads `.ts` files without flags (tested
+on Node 24). JavaScript code imports the package name `telos-js` (or
+`src/index.js`, a one-line re-export kept for code that imports it by path).
 
 ## Example
 
@@ -34,7 +45,7 @@ A larger example, a playable two-player checkers game whose rules and turn
 flow are written in Telos, is in `examples/checkers/` (see its README):
 
 ```sh
-node examples/checkers/checkers.js   # or: npm run checkers
+node examples/checkers/checkers.js   # or: mise run checkers
 ```
 
 ## Embedding API
@@ -43,7 +54,7 @@ The spec leaves the host API open (§13, "Embedding"). This API is only what
 the prototype needed:
 
 ```js
-import { load, formatValue, UNIT } from "./src/index.js";
+import { load, formatValue, UNIT } from "telos-js";
 
 const program = load(source);          // parse + declarations; throws TelosError (kind "syntax")
 
@@ -75,6 +86,43 @@ Host checks implemented:
 - Host arguments and answers are checked against declared types when the
   type is `Int`, `Bool`, `String`, `Unit` or a tuple of those. Other types
   pass unchecked.
+
+## Effect API
+
+`telos-js/effect` exposes the same engine with typed failures. It is for
+hosts written with Effect; the Promise API above does not require knowing
+Effect.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Telos from "telos-js/effect";
+
+const program = Effect.gen(function* () {
+  const p = yield* Telos.load(source); // TelosSyntaxError | TelosRuntimeError
+  yield* Telos.call(p, "main"); // TelosRuntimeError | TelosHostError
+  return yield* Telos.run(p, "ticket_review", ["ship it"], {
+    Approval: { Wait: (text) => Effect.succeed(true) }, // any Effect<unknown, E, R>
+  }); // Effect<Value, TelosRuntimeError | TelosHostError | E, R>
+});
+```
+
+- Failures are `Schema.TaggedError` classes (`TelosSyntaxError`,
+  `TelosRuntimeError`, `TelosHostError`) with `message` (as `TelosError`),
+  `reason` (without location) and optional `loc`; recover with
+  `Effect.catchTag`. A handler's own failure `E` passes through unchanged.
+- `Telos.run` treats the handler table's effects as the granted
+  capabilities. `Telos.runWith(p, name, args, capabilities, answer)` answers
+  every request with one function, for hosts that dispatch themselves.
+- The execution is a scoped resource: on failure, defect or interruption a
+  suspended execution is unwound.
+- `Program#run` (Promise API) uses the same driver and keeps its old
+  results: it rejects with a `TelosError`, or with the exact value a host
+  function threw.
+
+Telos effects and handlers are not mapped onto Effect services: the Telos
+runtime interprets them with generators, so `call()` and `start()` stay
+synchronous. Effect is used only at the host boundary. `oxlint.config.ts`
+forbids `effect` imports in the core modules.
 
 ## Supported subset
 
@@ -130,13 +178,20 @@ rejection in the spec, here a runtime error when reached):
 ## Layout
 
 ```
-src/lexer.js        tokens, with a newline flag used to end expressions
-src/parser.js       recursive descent parser to a plain-object AST
-src/interpreter.js  generator-based evaluator, handler installation, resume
-src/values.js       runtime value classes and formatValue
-src/index.js        embedding API: load, call, start, run, signature
-examples/           approval.telos and run.js; checkers/ (game + host)
-test/               node --test suite
+src/errors.ts       TelosError and its kinds (syntax, runtime, host)
+src/ast.ts          AST types
+src/lexer.ts        tokens, with a newline flag used to end expressions
+src/parser.ts       recursive descent parser to a plain-object AST
+src/interpreter.ts  generator-based evaluator, handler installation, resume
+src/values.ts       runtime value classes and formatValue
+src/execution.ts    one stepped workflow execution; host value checks
+src/program.ts      Program: load, call, start, run, signature
+src/index.ts        public JS entry ("telos-js"); src/index.js re-exports it
+src/failures.ts     Effect tagged errors and TelosError -> failure mapping
+src/driver.ts       Effect driver behind Telos.run and Program#run
+src/effect.ts       Effect API ("telos-js/effect")
+examples/           approval.telos, run.js, run-effect.ts; checkers/ (game + host)
+test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)
 tree-sitter-telos/  Tree-sitter grammar for this subset (editor support; own package.json)
 editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
 ```

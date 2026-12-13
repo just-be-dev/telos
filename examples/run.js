@@ -1,7 +1,7 @@
 // Runs examples/approval.telos through the embedding API.
 //   node examples/run.js
 import { readFileSync } from "node:fs";
-import { load, formatValue } from "../src/index.js";
+import { load, formatValue } from "telos-js";
 
 const source = readFileSync(new URL("./approval.telos", import.meta.url), "utf8");
 const program = load(source);

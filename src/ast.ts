@@ -1,0 +1,168 @@
+// Syntax tree produced by the parser. Plain readonly objects discriminated by
+// `kind`; nothing here depends on the runtime.
+
+import type { Loc } from "./errors.ts";
+
+// --- types (parsed, not checked) ---------------------------------------------
+
+export interface TypeName {
+  readonly kind: "TypeName";
+  readonly name: string;
+  readonly args: ReadonlyArray<TypeNode>;
+}
+export interface TypeTuple {
+  readonly kind: "TypeTuple";
+  readonly items: ReadonlyArray<TypeNode>;
+}
+export interface TypeHole {
+  readonly kind: "TypeHole";
+}
+export interface TypeUnion {
+  readonly kind: "TypeUnion";
+  readonly items: ReadonlyArray<TypeNode>;
+}
+export type TypeNode = TypeName | TypeTuple | TypeHole | TypeUnion;
+
+// --- patterns ------------------------------------------------------------------
+
+export type Literal = bigint | string | boolean;
+
+export type Pattern =
+  | { readonly kind: "PWild" }
+  | { readonly kind: "PBind"; readonly name: string }
+  | { readonly kind: "PLit"; readonly value: Literal };
+
+// --- expressions -----------------------------------------------------------------
+
+export interface Param {
+  readonly name: string;
+  readonly type: TypeNode | null;
+}
+
+export interface Block {
+  readonly kind: "Block";
+  readonly stmts: ReadonlyArray<Stmt>;
+  readonly loc: Loc;
+}
+
+export interface Lambda {
+  readonly kind: "Lambda";
+  readonly params: ReadonlyArray<Param>;
+  readonly ret: TypeNode | null;
+  readonly body: Block;
+  readonly trailing: boolean;
+  readonly loc: Loc;
+}
+
+export interface If {
+  readonly kind: "If";
+  readonly cond: Expr;
+  readonly then: Block;
+  readonly otherwise: Block | If | null;
+  readonly loc: Loc;
+}
+
+export interface Run {
+  readonly kind: "Run";
+  readonly operand: Expr;
+  readonly parenthesized: boolean;
+  readonly loc: Loc;
+}
+
+export type BinaryOp = "||" | "&&" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "+" | "-" | "*";
+
+export type Expr =
+  | { readonly kind: "Int"; readonly value: bigint; readonly loc: Loc }
+  | { readonly kind: "Str"; readonly value: string; readonly loc: Loc }
+  | { readonly kind: "Bool"; readonly value: boolean; readonly loc: Loc }
+  | { readonly kind: "Unit"; readonly loc: Loc }
+  | { readonly kind: "Tuple"; readonly items: ReadonlyArray<Expr>; readonly loc: Loc }
+  | { readonly kind: "Var"; readonly name: string; readonly loc: Loc }
+  | Block
+  | Lambda
+  | If
+  | { readonly kind: "Negate"; readonly operand: Expr; readonly loc: Loc }
+  | {
+      readonly kind: "Binary";
+      readonly op: BinaryOp;
+      readonly left: Expr;
+      readonly right: Expr;
+      readonly loc: Loc;
+    }
+  | { readonly kind: "Member"; readonly object: Expr; readonly name: string; readonly loc: Loc }
+  | {
+      readonly kind: "Call";
+      readonly callee: Expr;
+      readonly args: ReadonlyArray<Expr>;
+      readonly trailing: Lambda | null;
+      readonly loc: Loc;
+    }
+  | Run;
+
+// --- statements --------------------------------------------------------------------
+
+export type Stmt =
+  | {
+      readonly kind: "Let";
+      readonly name: string;
+      readonly mutable: boolean;
+      readonly init: Expr;
+      readonly loc: Loc;
+    }
+  | { readonly kind: "Assign"; readonly name: string; readonly value: Expr; readonly loc: Loc }
+  | { readonly kind: "ExprStmt"; readonly expr: Expr; readonly loc: Loc };
+
+// --- declarations --------------------------------------------------------------------
+
+export interface OpParam {
+  readonly name: string | null;
+  readonly type: TypeNode;
+}
+
+export interface OpCase {
+  readonly name: string;
+  readonly params: ReadonlyArray<OpParam>;
+  readonly answer: TypeNode;
+  readonly loc: Loc;
+}
+
+export interface EffectDecl {
+  readonly kind: "EffectDecl";
+  readonly name: string;
+  readonly cases: ReadonlyArray<OpCase>;
+  readonly loc: Loc;
+}
+
+export interface Clause {
+  readonly op: string;
+  readonly patterns: ReadonlyArray<Pattern>;
+  readonly resume: string | null;
+  readonly body: Expr;
+  readonly loc: Loc;
+}
+
+export interface ImplDecl {
+  readonly kind: "ImplDecl";
+  readonly name: string;
+  readonly params: ReadonlyArray<Param>;
+  readonly effect: string;
+  readonly init: ReadonlyArray<Stmt>;
+  readonly clauses: ReadonlyArray<Clause>;
+  readonly loc: Loc;
+}
+
+export interface FnDecl {
+  readonly kind: "FnDecl";
+  readonly name: string;
+  readonly params: ReadonlyArray<Param>;
+  readonly ret: TypeNode | null;
+  readonly body: Block;
+  readonly loc: Loc;
+}
+
+export type Decl = EffectDecl | ImplDecl | FnDecl;
+
+export interface Program {
+  readonly kind: "Program";
+  readonly decls: ReadonlyArray<Decl>;
+}

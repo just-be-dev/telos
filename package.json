@@ -4,11 +4,41 @@
   "private": true,
   "description": "Prototype tree-walking interpreter for a small subset of the Telos draft spec",
   "type": "module",
-  "exports": "./src/index.js",
-  "engines": { "node": ">=20" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./effect": "./src/effect.ts"
+  },
   "scripts": {
-    "test": "node --test",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint .",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "test": "vitest run && node --test \"test/**/*.test.js\"",
+    "test:unit": "vitest run",
+    "test:js": "node --test \"test/**/*.test.js\"",
+    "test:watch": "vitest --watch",
     "example": "node examples/run.js",
-    "checkers": "node examples/checkers/checkers.js"
+    "example:effect": "node examples/run-effect.ts",
+    "checkers": "node examples/checkers/checkers.js",
+    "prepare": "effect-tsgo patch --tsrs --no-typescript"
+  },
+  "dependencies": {
+    "effect": "4.1.3"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.67.4",
+    "@effect/vitest": "4.1.3",
+    "@mpsuesser/oxlint-plugin-effect": "0.6.0",
+    "@types/node": "24.10.1",
+    "oxfmt": "0.73.0",
+    "oxlint": "1.88.0",
+    "tsrs": "0.22.0-ts7.1.0-beta",
+    "vitest": "5.0.4"
+  },
+  "overrides": {
+    "effect": "4.1.3"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }
