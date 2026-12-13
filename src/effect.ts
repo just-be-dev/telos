@@ -1,7 +1,7 @@
 // Effect API for hosts written with Effect. Same engine as the Promise API in
 // src/program.ts, with typed failures in the error channel:
 //
-//   import * as Telos from "telos/effect";
+//   import * as Telos from "telos-js/effect";
 //
 //   const answer = Effect.gen(function* () {
 //     const program = yield* Telos.load(source);
