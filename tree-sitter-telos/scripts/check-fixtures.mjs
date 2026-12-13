@@ -4,7 +4,7 @@
 //   node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
 // 1. Records every Telos source the interpreter test suite parses (by running
-//    `node --test` with a hook around src/parser.js), and adds
+//    `node --test` with a hook around src/parser.ts), and adds
 //    examples/*.telos and test/fixtures/*.telos.
 // 2. For every source the JS prototype parser accepts, the Tree-sitter parse
 //    must have no ERROR or MISSING nodes, and every block must contain the
@@ -45,7 +45,7 @@ function recordTestSources() {
   const file = join(dir, "sources.jsonl");
   const run = spawnSync(
     process.execPath,
-    ["--import", pathToFileURL(join(here, "record-hook.mjs")).href, "--test"],
+    ["--import", pathToFileURL(join(here, "record-hook.mjs")).href, "--test", "test/**/*.test.js"],
     { cwd: repoRoot, env: { ...process.env, TELOS_RECORD_FILE: file }, encoding: "utf8" },
   );
   if (run.status !== 0) fail(`interpreter tests failed under the recording hook:\n${run.stdout}\n${run.stderr}`);
@@ -71,7 +71,7 @@ await Parser.init();
 const language = await Language.load(wasmPath);
 const parser = new Parser();
 parser.setLanguage(language);
-const { parse: jsParse } = await import(pathToFileURL(join(repoRoot, "src/parser.js")).href);
+const { parse: jsParse } = await import(pathToFileURL(join(repoRoot, "src/parser.ts")).href);
 
 // --- structural comparison -------------------------------------------------
 

@@ -3,8 +3,8 @@
 Syntax highlighting, bracket matching, auto-indentation, comment toggling
 (`cmd-/`), outline and text objects for `.telos` files, backed by the
 Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
-The grammar follows the subset the JS prototype parses (`src/lexer.js`,
-`src/parser.js`), not the whole draft spec.
+The grammar follows the subset the prototype interpreter parses (`src/lexer.ts`,
+`src/parser.ts`), not the whole draft spec.
 
 Nothing here is published; it is installed as a Zed *dev extension* from this
 checkout.
@@ -57,7 +57,7 @@ cd .. && editors/zed/verify-build.sh
 `npm run fixtures` (scripts/check-fixtures.mjs):
 
 - records every Telos program the interpreter test suite parses (it runs
-  `node --test` with a hook around `src/parser.js`) and adds
+  `node --test` with a hook around `src/parser.ts`) and adds
   `examples/*.telos` and `tree-sitter-telos/test/fixtures/*.telos`;
 - for every program the JS parser accepts, requires a Tree-sitter parse
   without ERROR/MISSING nodes, the same declarations, the same impl
