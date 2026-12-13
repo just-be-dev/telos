@@ -1,0 +1,65 @@
+// Every construct the prototype parser accepts, in one file.
+effect Logger =
+    | Info(message: String) -> Unit
+    | Pair(Int, String)
+    | Flush
+
+effect Choose =
+    | Pick(options: (Int, Int)) -> Bool
+    | Maybe(value: Int?) -> Result<Int, String | Bool>
+
+impl console(prefix: String,) for Logger {
+    mut lines = 0
+    let tag: String = prefix
+
+    Info(message) => {
+        lines = lines + 1
+        ()
+    }
+    Pair(0, "zero") => ()
+    Pair(-1, _) => ()
+    Pair(n, text) with k => k(())
+    Flush with resume => resume(())
+}
+
+impl always(answer: Bool) for Choose {
+    Pick(_) => answer
+    Maybe(true) => Result
+}
+
+fn describe(n: Int, flag: Bool) -> String {
+    if n < 0 && flag == false {
+        "negative\n"
+    } else if n == 0 || flag {
+        "zero or \"flagged\""
+    } else {
+        "positive\t\\"
+    }
+}
+
+fn arithmetic(a: Int, b) -> Int {
+    let _ = a != b
+    let x = (a + b) * 2 - -a
+    let ok = x <= 10 && x >= 0 || x > 100
+    x
+}
+
+fn closures() -> Effect<_, Logger> {
+    let add = fn(a: Int, b: Int) -> Int {
+        a + b
+    }
+    let apply = fn(f) { f(1, 2) }
+    run console("log") { logger =>
+        run logger.Info("hello")
+        run Logger.Pair(1, "one")
+        apply(add)
+    }
+}
+
+fn tuples() -> ((Int, Int), Unit) {
+    let pair = (1, 2)
+    let nested = ((1, 2), (3, 4))
+    let unit = ()
+    let grouped = (pair)
+    (pair, unit)
+}
