@@ -130,6 +130,8 @@ src/values.js       runtime value classes and formatValue
 src/index.js        embedding API: load, call, start, run, signature
 examples/           approval.telos and run.js
 test/               node --test suite
+tree-sitter-telos/  Tree-sitter grammar for this subset (editor support; own package.json)
+editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
 ```
 
 ### How suspension works

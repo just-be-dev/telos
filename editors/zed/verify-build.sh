@@ -5,7 +5,13 @@
 #      add, fetch --depth 1 <rev>, checkout) into a temporary directory,
 #   3. compiles src/parser.c + src/scanner.c with wasi-sdk clang using Zed's
 #      flags, and
-#   4. loads the result with web-tree-sitter and runs the fixture checks.
+#   4. checks that the module only imports what Tree-sitter's Wasm loader
+#      provides (memory, table, memory/table bases: no libc functions), and
+#   5. builds the same checked-out sources with `tree-sitter build --wasm` and
+#      runs the fixture checks on that module with web-tree-sitter. (The
+#      clang-only module from step 3 declares `libc.so` as a dylink
+#      dependency, which Zed's native loader accepts but web-tree-sitter
+#      cannot resolve, so it is inspected rather than loaded.)
 #
 # Needs a wasi-sdk: WASI_SDK_PATH, or the copy tree-sitter caches in
 # ~/.cache/tree-sitter/wasi-sdk after `npm run wasm` in tree-sitter-telos.
@@ -46,4 +52,25 @@ echo "compiling with $clang"
   -o "$work/grammars/telos.wasm" -I "$src" "$src/parser.c" $scanner
 ls -l "$work/grammars/telos.wasm"
 
-node "$root/tree-sitter-telos/scripts/check-fixtures.mjs" "$work/grammars/telos.wasm"
+node --input-type=module - "$work/grammars/telos.wasm" <<'JS'
+import { readFileSync } from "node:fs";
+const mod = new WebAssembly.Module(readFileSync(process.argv[2]));
+const allowed = new Set(["env.memory", "env.__indirect_function_table", "env.__memory_base", "env.__table_base"]);
+const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
+const extra = imports.filter((i) => !allowed.has(i));
+const exported = WebAssembly.Module.exports(mod).some((e) => e.name === "tree_sitter_telos");
+console.log(`imports: ${imports.join(", ")}`);
+if (extra.length || !exported) {
+  console.error(`unexpected imports ${extra.join(", ")} or missing tree_sitter_telos export`);
+  process.exit(1);
+}
+console.log("zed-style module: ok");
+JS
+
+ts="$root/tree-sitter-telos/node_modules/.bin/tree-sitter"
+if [ ! -x "$ts" ]; then
+  echo "error: run 'npm ci' in tree-sitter-telos first" >&2
+  exit 1
+fi
+(cd "$checkout/$path" && "$ts" build --wasm -o "$work/cli.wasm" . >/dev/null)
+node "$root/tree-sitter-telos/scripts/check-fixtures.mjs" "$work/cli.wasm"
