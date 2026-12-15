@@ -59,6 +59,9 @@ mise run conformance:rust -- --strict
 `--extensions`, `--feature ID`, `--positive`/`--negative` and
 `--list-features` run `extensions/` instead, by README bullet; see
 `extensions/README.md`.
+Pending extension programs with host checks (the durability ones) run as
+scenarios on `telos-journal` (`src/host.rs`, `src/durable.rs`); `--json`
+prints the extension report, scenario states included, as JSON.
 
 Every expectation is an item with a tier: the load outcome, the checker report,
 each signature and each run. Each item passes, fails with mismatches (JSON
@@ -176,6 +179,9 @@ them to `cli::main` (in `src/main.rs`, or in a bin or test of your own crate):
 - `Runtime<Program>`: `signature`, `call`, `start`, `resume`, `cancel`. Each
   defaults to pending (`Err(Pending)`), so a runtime can land one operation at
   a time.
+- optionally `host::HostAdapter` (pass it to `cli::main_with_host`): runs the
+  host checks of pending extension programs and says which `host::Hook`s it
+  provides; `cli::main` uses `NoHost`, which leaves every scenario pending.
 
 Values cross the seam in fixture form (`format::Value`, `format::Request`).
 Locations cross as byte `Span`s into the `Source` the runner passed; the runner

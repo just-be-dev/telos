@@ -1,6 +1,6 @@
 //! The command line: `telos-conformance [--strict] [--informative] [--quiet]
 //! [--cases DIR] [--spec | --both] [--spec-dir DIR] [--extensions] [--feature ID ...]
-//! [--positive | --negative] [--list-features] [ID-PREFIX ...]`.
+//! [--positive | --negative] [--list-features] [--json] [ID-PREFIX ...]`.
 //!
 //! Without `--extensions` it runs the core corpus (`conformance/cases`) exactly as
 //! before: **reference mode**, the TypeScript snapshot's expectations. `--spec` runs
@@ -17,6 +17,14 @@
 //! selected features' pending programs are listed and counted. Under `--strict` a
 //! selection with pending programs fails, since those features cannot be complete.
 //!
+//! Pending programs with [host checks](crate::host) run them through the host adapter
+//! given to [`main_with_host`] (the binary uses [`JournalHost`](crate::JournalHost)):
+//! one `pass` / `fail` / `pending` state per documented scenario. A failed scenario
+//! fails the run; under `--strict` a selected pending program passes only when all its
+//! scenarios pass. An ID prefix selects programs as well as cases, and
+//! `<program>#<scenario>` selects scenarios (`durability/replay#D2`). `--json` prints
+//! the extension report as one JSON document ([`ExtensionsReport`]) instead of text.
+//!
 //! An implementation crate can reuse it with its own adapter:
 //!
 //! ```no_run
@@ -25,6 +33,8 @@
 //!     cli::main(Implementation::pending(), std::env::args().skip(1))
 //! }
 //! ```
+//!
+//! [`main`] runs no host checks ([`NoHost`]): their scenarios are pending.
 //!
 //! Exit status: 0 when the corpus passes under the policy, 1 when it does not, 2 for
 //! bad arguments or a malformed corpus.
@@ -38,6 +48,7 @@ use crate::compare::Strictness;
 use crate::corpus::{self, CorpusError};
 use crate::extensions::{Extensions, Need, Polarity, Selection};
 use crate::format::Tier;
+use crate::host::{self, HostAdapter, HostState, NoHost, ScenarioReport};
 use crate::runner::{
     CaseReport, LoadLocations, Policy, Settings, Summary, Tally, Verdict, run_all_with,
 };
@@ -68,6 +79,8 @@ pub struct Options {
     pub mode: Mode,
     /// `--spec-dir DIR`: the spec directory (default: [`spec::default_dir`]).
     pub spec_dir: Option<PathBuf>,
+    /// `--json`: print the extension report as JSON.
+    pub json: bool,
 }
 
 /// Which expectations the core corpus is judged by.
@@ -85,7 +98,7 @@ pub enum Mode {
 const USAGE: &str = "usage: telos-conformance [--strict] [--informative] [--quiet] [--cases DIR]
                          [--spec | --both] [--spec-dir DIR]
                          [--extensions] [--feature ID ...] [--positive | --negative]
-                         [--list-features] [ID-PREFIX ...]";
+                         [--list-features] [--json] [ID-PREFIX ...]";
 
 impl Options {
     /// Parse arguments (without the program name).
@@ -102,6 +115,7 @@ impl Options {
                 "--strict" => o.policy = Policy::Strict,
                 "--informative" => o.strictness = Strictness::Informative,
                 "--quiet" => o.quiet = true,
+                "--json" => o.json = true,
                 "--extensions" => o.extensions = true,
                 "--feature" => {
                     o.features.push(args.next().ok_or("--feature needs a feature id")?);
@@ -145,19 +159,38 @@ impl Options {
         if o.extensions && o.mode != Mode::Reference {
             return Err(format!("--spec and --both apply to the core corpus only\n{USAGE}"));
         }
+        if o.json && !o.extensions {
+            return Err(format!("--json applies to the extension corpus only\n{USAGE}"));
+        }
         Ok(o)
     }
 }
 
 /// Parse `args`, run the corpus against `imp`, print the report, and return the status.
+/// Host checks of pending programs stay pending ([`NoHost`]).
 pub fn main<P, C, R>(
-    mut imp: Implementation<P, C, R>,
+    imp: Implementation<P, C, R>,
     args: impl IntoIterator<Item = String>,
 ) -> ExitCode
 where
     P: Parser,
     C: Checker,
     R: Runtime<P::Program>,
+{
+    main_with_host(imp, NoHost, args)
+}
+
+/// [`main`] with `host` running the [host checks](crate::host) of pending programs.
+pub fn main_with_host<P, C, R, H>(
+    mut imp: Implementation<P, C, R>,
+    mut host: H,
+    args: impl IntoIterator<Item = String>,
+) -> ExitCode
+where
+    P: Parser,
+    C: Checker,
+    R: Runtime<P::Program>,
+    H: HostAdapter,
 {
     let options = match Options::parse(args) {
         Ok(o) => o,
@@ -167,7 +200,7 @@ where
         }
     };
     if options.extensions {
-        return extensions_main(imp, &options);
+        return extensions_main(imp, &mut host, &options);
     }
     match options.mode {
         Mode::Reference => reference_main(&mut imp, &options),
@@ -255,7 +288,11 @@ fn malformed(errors: &[CorpusError]) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn extensions_main<P, C, R>(mut imp: Implementation<P, C, R>, options: &Options) -> ExitCode
+fn extensions_main<P, C, R>(
+    mut imp: Implementation<P, C, R>,
+    host: &mut dyn HostAdapter,
+    options: &Options,
+) -> ExitCode
 where
     P: Parser,
     C: Checker,
@@ -271,7 +308,8 @@ where
     if !errors.is_empty() {
         return malformed(&errors);
     }
-    let problems = ext.validate(&all);
+    let mut problems = ext.validate(&all);
+    problems.extend(host::validate(&ext));
     if !problems.is_empty() {
         return malformed(&[CorpusError::Extensions { problems }]);
     }
@@ -286,7 +324,10 @@ where
             return ExitCode::from(2);
         }
     };
-    selection.pending.retain(|(_, p)| matches_prefix(&options.filters, &p.id));
+    selection.pending.retain(|(_, p)| {
+        options.filters.is_empty()
+            || options.filters.iter().any(|f| host::filter_selects_program(f, &p.id))
+    });
     let cases: Vec<_> = all
         .into_iter()
         .filter(|c| selection.cases.contains(&c.id) && matches_prefix(&options.filters, &c.id))
@@ -296,11 +337,55 @@ where
         load_locations: LoadLocations::UnpinnedWhenNull,
     };
     let (reports, summary) = run_all_with(&mut imp, &cases, settings);
-    // Under --strict a feature with pending programs is not complete.
-    let passes = summary.passes(options.policy)
-        && (options.policy != Policy::Strict || selection.pending.is_empty());
-    print!("{}", render_extensions(&ext, &selection, &reports, &summary, options, passes));
+    let programs: Vec<(String, String)> =
+        selection.pending.iter().map(|(f, p)| (f.clone(), p.id.clone())).collect();
+    let checks = host::run_checks(&ext, &programs, &options.filters, host);
+    let passes = extension_passes(&selection, &summary, &checks, options.policy);
+    if options.json {
+        let report = ExtensionsReport::new(&ext, &selection, &reports, &summary, &checks, passes);
+        match serde_json::to_string_pretty(&report) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("cannot encode the report: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        print!(
+            "{}",
+            render_extensions_with_host(
+                &ext, &selection, &reports, &summary, &checks, options, passes
+            )
+        );
+    }
     if passes { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Whether an extension run passes: no normative case item and no host scenario fails;
+/// under `--strict` also nothing is pending, something was selected, and every
+/// selected pending program passes all its host checks.
+#[must_use]
+pub fn extension_passes(
+    selection: &Selection,
+    summary: &Summary,
+    checks: &[ScenarioReport],
+    policy: Policy,
+) -> bool {
+    let host_failed = checks.iter().any(|c| c.state == HostState::Fail);
+    if summary.normative.fail > 0 || host_failed {
+        return false;
+    }
+    match policy {
+        Policy::Lenient => true,
+        Policy::Strict => {
+            summary.normative.pending == 0
+                && (summary.cases > 0 || !checks.is_empty())
+                && selection
+                    .pending
+                    .iter()
+                    .all(|(_, p)| host::program_state(&p.id, checks) == HostState::Pass)
+        }
+    }
 }
 
 /// `--list-features`: one line per README bullet with its case counts.
@@ -338,6 +423,21 @@ pub fn render_extensions(
     options: &Options,
     passes: bool,
 ) -> String {
+    render_extensions_with_host(ext, selection, reports, summary, &[], options, passes)
+}
+
+/// [`render_extensions`] with the host checks of the pending programs: a line per
+/// scenario (`host <state> <program>#<scenario>`), a tally, and each program's state.
+#[must_use]
+pub fn render_extensions_with_host(
+    ext: &Extensions,
+    selection: &Selection,
+    reports: &[CaseReport],
+    summary: &Summary,
+    checks: &[ScenarioReport],
+    options: &Options,
+    passes: bool,
+) -> String {
     let mut out = render_body(reports, summary, options);
     let _ = writeln!(out, "by feature (items):");
     for b in &ext.index.bullets {
@@ -368,13 +468,36 @@ pub fn render_extensions(
     );
     if !options.quiet {
         for (_, p) in &selection.pending {
-            let _ = writeln!(out, "  {:13} pending/{}: {}", p.needs.as_str(), p.id, p.gap);
+            let checked = if host::check_for(&p.id).is_some() {
+                format!(" [host checks: {}]", host::program_state(&p.id, checks).as_str())
+            } else {
+                String::new()
+            };
+            let _ = writeln!(out, "  {:13} pending/{}: {}{checked}", p.needs.as_str(), p.id, p.gap);
         }
     }
+    if !checks.is_empty() {
+        let n = |s: HostState| checks.iter().filter(|c| c.state == s).count();
+        let _ = writeln!(
+            out,
+            "host checks (scenarios of pending programs): {} pass, {} fail, {} pending",
+            n(HostState::Pass),
+            n(HostState::Fail),
+            n(HostState::Pending)
+        );
+        for c in checks {
+            if !options.quiet || c.state == HostState::Fail {
+                let _ = writeln!(out, "  host {:7} {}: {}", c.state.as_str(), c.key(), c.detail);
+            }
+        }
+    }
+    let host_failed = checks.iter().any(|c| c.state == HostState::Fail);
     let verdict = if passes {
         "PASS"
     } else if summary.normative.fail > 0 {
         "FAIL (normative mismatches)"
+    } else if host_failed {
+        "FAIL (host checks)"
     } else {
         "FAIL (strict: normative items or pending programs remain, or no case was selected)"
     };
@@ -468,4 +591,104 @@ fn render_body(reports: &[CaseReport], summary: &Summary, options: &Options) -> 
         summary.pending(Component::Runtime),
     );
     out
+}
+
+/// `--json`: the extension report as one document, format [`REPORT_FORMAT`].
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ExtensionsReport {
+    /// [`REPORT_FORMAT`].
+    pub format: &'static str,
+    /// `pass` or `fail`, as the exit status.
+    pub verdict: &'static str,
+    /// One entry per selected case.
+    pub cases: Vec<CaseState>,
+    /// One entry per selected pending program.
+    pub pending_programs: Vec<ProgramState>,
+    /// One entry per host scenario run (or found pending).
+    pub host_checks: Vec<ScenarioReport>,
+}
+
+/// The `format` of [`ExtensionsReport`].
+pub const REPORT_FORMAT: &str = "telos-conformance-extensions-report/1";
+
+/// A case's state in [`ExtensionsReport`]: `fail` when a normative item failed, else
+/// `pending` when one is pending, else `pass`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct CaseState {
+    /// The case id.
+    pub id: String,
+    /// Its feature.
+    pub feature: String,
+    /// `pass`, `fail` or `pending`.
+    pub state: HostState,
+}
+
+/// A pending program's state in [`ExtensionsReport`].
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ProgramState {
+    /// The pending id.
+    pub id: String,
+    /// Its feature.
+    pub feature: String,
+    /// `host-protocol` or `spec-decision`.
+    pub needs: &'static str,
+    /// What it waits for.
+    pub gap: String,
+    /// Whether the catalogue has host checks for it.
+    pub host_checked: bool,
+    /// [`host::program_state`]: `pending` for a program without host checks.
+    pub state: HostState,
+}
+
+impl ExtensionsReport {
+    /// Assemble the report.
+    #[must_use]
+    pub fn new(
+        ext: &Extensions,
+        selection: &Selection,
+        reports: &[CaseReport],
+        _summary: &Summary,
+        checks: &[ScenarioReport],
+        passes: bool,
+    ) -> Self {
+        let cases = reports
+            .iter()
+            .map(|r| {
+                let normative = |f: fn(&Verdict) -> bool| {
+                    r.items.iter().any(|i| i.tier == Tier::Normative && f(&i.verdict))
+                };
+                let state = if normative(|v| matches!(v, Verdict::Fail(_))) {
+                    HostState::Fail
+                } else if normative(|v| matches!(v, Verdict::Pending(_))) {
+                    HostState::Pending
+                } else {
+                    HostState::Pass
+                };
+                CaseState {
+                    id: r.id.clone(),
+                    feature: ext.feature_of(&r.id).unwrap_or_default().to_owned(),
+                    state,
+                }
+            })
+            .collect();
+        let pending_programs = selection
+            .pending
+            .iter()
+            .map(|(feature, p)| ProgramState {
+                id: p.id.clone(),
+                feature: feature.clone(),
+                needs: p.needs.as_str(),
+                gap: p.gap.clone(),
+                host_checked: host::check_for(&p.id).is_some(),
+                state: host::program_state(&p.id, checks),
+            })
+            .collect();
+        Self {
+            format: REPORT_FORMAT,
+            verdict: if passes { "pass" } else { "fail" },
+            cases,
+            pending_programs,
+            host_checks: checks.to_vec(),
+        }
+    }
 }
