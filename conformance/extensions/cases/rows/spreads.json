@@ -1,0 +1,60 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Requirement rows and full computation rows propagate through callbacks",
+  "source": "spreads.telos",
+  "tier": "normative",
+  "spec": ["§5.7", "§5.8", "§5.8.1", "§5.8.2", "12.10"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "an empty row",
+      "mode": "call",
+      "entry": "pure_twice",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "the callback's requirement flows to the caller",
+      "mode": "call",
+      "entry": "counted_twice",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "* preserves each callback's completion shape",
+      "mode": "call",
+      "entry": "full_rows",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "ok": {
+                "int": "1"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Zero",
+                  "fields": []
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

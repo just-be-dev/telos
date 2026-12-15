@@ -1,0 +1,74 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Option values: Some, None, T? and nested layers",
+  "source": "values.telos",
+  "tier": "normative",
+  "spec": ["§2.3", "§2.3.1", "12.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a present user",
+      "mode": "call",
+      "entry": "present",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "Ada"
+        }
+      }
+    },
+    {
+      "name": "an absent user",
+      "mode": "call",
+      "entry": "absent",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "Guest"
+        }
+      }
+    },
+    {
+      "name": "Option<Int> spelling",
+      "mode": "call",
+      "entry": "wrapped",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "5"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Some(None) keeps both layers",
+      "mode": "call",
+      "entry": "two_layers",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "variant": {
+                  "family": "Option",
+                  "tag": "None",
+                  "fields": []
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

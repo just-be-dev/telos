@@ -1,0 +1,57 @@
+effect Counter =
+    | Next -> Int
+
+fn make_counter(start: Int) {
+    impl Counter {
+        mut n = start
+        Next => {
+            n += 1
+            n
+        }
+    }
+}
+
+fn sample_counts() {
+    let install = make_counter(10)
+    let first = (Counter.Next, Counter.Next) with install
+    (first, Counter.Next) with install
+}
+
+let counter = impl(start: Int) for Counter {
+    mut n = start
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn sample_pair() {
+    (c.Next, Counter.Next) with counter(10) as c
+}
+
+fn choose(first: Bool) {
+    if first {
+        impl Counter {
+            Next => 1
+        }
+    } else {
+        impl Counter {
+            Next => 2
+        }
+    }
+}
+
+fn chosen() {
+    (Counter.Next with choose(true), Counter.Next with choose(false))
+}
+
+effect Source<T> =
+    | Get -> T
+
+let fixed_source = impl<T>(value: T) for Source<T> {
+    Get => value
+}
+
+fn sourced() {
+    (Source.Get, Source.Get) with fixed_source(42)
+}

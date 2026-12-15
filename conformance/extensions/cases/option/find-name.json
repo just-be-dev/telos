@@ -1,0 +1,156 @@
+{
+  "format": "telos-conformance/1",
+  "title": "!? combines failure and absence with one lookup",
+  "source": "find-name.telos",
+  "tier": "normative",
+  "spec": ["§8.2.1", "§7.2", "12.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "present",
+      "mode": "start",
+      "entry": "find_name",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "Ada"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "Ada"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "absent",
+      "mode": "start",
+      "entry": "find_name",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "failed keeps the original Err",
+      "mode": "start",
+      "entry": "find_name",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "err": {
+              "error": {
+                "name": "Unavailable",
+                "fields": [
+                  {
+                    "string": "down"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Unavailable",
+              "fields": [
+                {
+                  "string": "down"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

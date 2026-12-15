@@ -1,0 +1,97 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Records: literals, field reads, extra fields, spreads, rest patterns, updates",
+  "source": "records.telos",
+  "tier": "normative",
+  "spec": ["§2.3", "§2.3.2", "§5.3", "12a"],
+  "note": "Records are returned through fields because telos-conformance/1 has no record value form. `a.x = 2` is §5.3 Proposed update syntax.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "construct and read",
+      "mode": "call",
+      "entry": "fields",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "string": "Ada"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a reader accepts extra fields",
+      "mode": "call",
+      "entry": "extra_fields",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "Bo"
+        }
+      }
+    },
+    {
+      "name": "a later field replaces a spread field",
+      "mode": "call",
+      "entry": "spread",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "Ada"
+            },
+            {
+              "string": "Grace"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a rest pattern keeps the other fields",
+      "mode": "call",
+      "entry": "rest",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "Cy"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "updating a mut root leaves the alias unchanged",
+      "mode": "call",
+      "entry": "update",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

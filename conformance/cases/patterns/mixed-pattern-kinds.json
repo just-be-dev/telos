@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Patterns of different kinds in one position are rejected",
+  "source": "mixed-pattern-kinds.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 5
+      },
+      "message": "Patterns of different kinds in one position: Ok and 0"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "Pattern 0 cannot match: expected Int, found Result<'a, Never>"
+      }
+    ],
+    "types": {
+      "f": "fn(Result<'a, Never>) -> Int"
+    }
+  },
+  "runs": []
+}

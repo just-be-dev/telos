@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An unknown constructor in a pattern is rejected",
+  "source": "unknown-constructor.telos",
+  "tier": "normative",
+  "spec": ["§2.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 9
+      },
+      "message": "Unknown constructor Missing in a pattern"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 9
+        },
+        "message": "Unknown constructor Missing in a pattern"
+      }
+    ],
+    "types": {
+      "f": "fn('a) -> Int"
+    }
+  },
+  "runs": []
+}

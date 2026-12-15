@@ -1,0 +1,26 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An impl clause cannot fail when the operation declares no error",
+  "source": "impl-clause-fails.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "no-error-layer",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 25
+        },
+        "message": "The Get clause of impl x fails, but Get declares no error (fails with Nope)"
+      }
+    ],
+    "types": {
+      "x": "x() for E"
+    }
+  },
+  "runs": []
+}

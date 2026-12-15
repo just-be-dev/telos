@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An aliased or-pattern that covers everything makes the catch-all unreachable",
+  "source": "alias-whole-or-pattern-makes-catch-all-unreachable.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4", "12.28"],
+  "note": "Loading rejects it (a runtime-kind failure while building declarations); the checker reports it too.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 9
+      },
+      "message": "This match arm _ is unreachable; earlier arms match first"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "This match arm _ is unreachable; earlier arms match first"
+      }
+    ],
+    "types": {
+      "f": "fn(Result<Int, Never>) -> Result<Int, Never>"
+    }
+  },
+  "runs": []
+}

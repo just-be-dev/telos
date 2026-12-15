@@ -1,0 +1,47 @@
+type Address = { city: String }
+type User = { name: String, address: Address? }
+
+fn city(user: User?) -> String? {
+    let found = user?
+    let address = found.address?
+    Some(address.city)
+}
+
+fn label(user: User?) -> String {
+    user?.address?.city ?? "Unknown"
+}
+
+fn cases() {
+    let full = Some({ name: "Ada", address: Some({ city: "London" }) })
+    let homeless = Some({ name: "Bo", address: None })
+    (city(full), city(homeless), city(None), label(full), label(homeless))
+}
+
+// An explicit nested fn is its own absence target.
+fn inner_target(x: Int?) -> Int {
+    let f = fn() -> Int? {
+        let v = x?
+        Some(v + 1)
+    }
+    match f() {
+        Some(n) => n
+        None => 0
+    }
+}
+
+fn nested_targets() {
+    (inner_target(Some(1)), inner_target(None))
+}
+
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn fallback() -> String requires Log {
+    Log.Ev("fallback")
+    "none"
+}
+
+fn either(present: Bool) -> String requires Log {
+    let o = if present { Some("x") } else { None }
+    o ?? fallback()
+}

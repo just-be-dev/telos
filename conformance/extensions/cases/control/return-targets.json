@@ -1,0 +1,108 @@
+{
+  "format": "telos-conformance/1",
+  "title": "return evaluates its operand first and targets the nearest fn",
+  "source": "return-targets.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§7.1", "§8.3.2", "12.9"],
+  "note": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line). Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "return in a callback ends only the callback",
+      "mode": "call",
+      "entry": "callback_return",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "the operand is evaluated before the transfer",
+      "mode": "call",
+      "entry": "taken",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "return NotFound(1) is recovered",
+      "mode": "call",
+      "entry": "raised",
+      "args": [
+        {
+          "bool": true
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "8"
+          }
+        }
+      }
+    },
+    {
+      "name": "bare NotFound(2) is recovered",
+      "mode": "call",
+      "entry": "raised",
+      "args": [
+        {
+          "bool": false
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "8"
+          }
+        }
+      }
+    },
+    {
+      "name": "return Err(..) skips recovery and the addition",
+      "mode": "call",
+      "entry": "returned",
+      "args": [
+        {
+          "bool": true
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "NotFound",
+              "fields": [
+                {
+                  "int": "1"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the else branch is still recovered",
+      "mode": "call",
+      "entry": "returned",
+      "args": [
+        {
+          "bool": false
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "8"
+          }
+        }
+      }
+    }
+  ]
+}

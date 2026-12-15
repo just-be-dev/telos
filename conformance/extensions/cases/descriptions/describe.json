@@ -1,0 +1,68 @@
+{
+  "format": "telos-conformance/1",
+  "title": "describe builds an inspectable request; Op.invoke performs it",
+  "source": "describe.telos",
+  "tier": "normative",
+  "spec": ["§5.9", "§5.9.1", "12.20"],
+  "note": "`describe` is §5.9's Proposed spelling.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each invocation dispatches once",
+      "mode": "call",
+      "entry": "invoked_twice",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "one argument evaluation",
+      "mode": "call",
+      "entry": "arguments_once",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "10"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "indexed matching",
+      "mode": "call",
+      "entry": "inspected",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

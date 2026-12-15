@@ -1,0 +1,9 @@
+fn bad() {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let h = tasks.Fork(fn() { exit(1) })
+            h.Join
+        })!
+        0
+    })
+}

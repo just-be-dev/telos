@@ -1,0 +1,45 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A clause for an operation with a reply must return (next state, reply)",
+  "source": "door-missing-reply.telos",
+  "tier": "legacy",
+  "spec": ["§6.5", "12.27"],
+  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "machine",
+        "severity": "error",
+        "loc": {
+          "line": 17,
+          "col": 20
+        },
+        "message": "door: the Knock clause must return (next state, reply), got state of door"
+      }
+    ],
+    "types": {
+      "door": "door() for Door",
+      "main": "fn() -> Int"
+    }
+  },
+  "runs": [
+    {
+      "name": "A clause for an operation with a reply must return (next state, reply)",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 17,
+            "col": 20
+          },
+          "message": "door: the Knock clause must return (next state, reply), got Shut"
+        }
+      }
+    }
+  ]
+}

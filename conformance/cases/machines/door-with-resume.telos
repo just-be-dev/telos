@@ -1,0 +1,21 @@
+// Generated variant of the Door machine (test/machine.test.js).
+error Nope
+effect Door =
+    | Open -> Result<Unit, Nope>
+    | Knock -> Int
+    | Close
+
+machine door() for Door {
+    state =
+        | Shut
+        | Ajar(times: Int)
+
+    initial Shut
+
+    Shut, Open => Ajar(0)
+    Ajar(_), Open => Nope
+    Shut, Knock => (Shut, 0)
+    Ajar(n), Knock => (Ajar(n + 1), n + 1)
+    _, Close with resume => Shut
+}
+fn main() { Door.Open with door() }

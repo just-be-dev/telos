@@ -1,0 +1,27 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Coverage of an inferred error set",
+  "source": "inferred-error-set-coverage.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 10
+        },
+        "message": "This match does not cover Err(B); add an arm for it or a catch-all _"
+      }
+    ],
+    "types": {
+      "f": "fn(Int) -> Result<Int, A | B>",
+      "g": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

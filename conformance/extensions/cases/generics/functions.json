@@ -1,0 +1,73 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Generic functions and generic option combinators",
+  "source": "functions.telos",
+  "tier": "normative",
+  "spec": ["§5.6", "§8.3.3"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "one body, two instantiations",
+      "mode": "call",
+      "entry": "identities",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "string": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "map inserts Some, flat_map forwards",
+      "mode": "call",
+      "entry": "options",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "variant": {
+                      "family": "Option",
+                      "tag": "None",
+                      "fields": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

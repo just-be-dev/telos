@@ -1,0 +1,23 @@
+error ModelError(reason: String)
+error PublishError(reason: String)
+
+effect Model =
+    | Draft(topic: String) -> Result<String, ModelError>
+
+effect Approval =
+    | Wait(text: String) -> Bool
+
+effect Reports =
+    | Publish(text: String) -> Result<String, PublishError>
+
+fn publish_report(topic: String)
+    -> Result<String?, ModelError | PublishError> requires Model | Approval | Reports
+{
+    let text = Model.Draft(topic)!
+    if (Approval.Wait(text)) {
+        let url = Reports.Publish(text)!
+        Some(url)
+    } else {
+        None
+    }
+}

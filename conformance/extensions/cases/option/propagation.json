@@ -1,0 +1,118 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Postfix ?, ?. and ?? on options",
+  "source": "propagation.telos",
+  "tier": "normative",
+  "spec": ["§2.3.1", "§7.2", "12.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "? returns absence from the function",
+      "mode": "call",
+      "entry": "cases",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "London"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "string": "London"
+            },
+            {
+              "string": "Unknown"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a nested fn has its own target",
+      "mode": "call",
+      "entry": "nested_targets",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "?? skips the fallback when present",
+      "mode": "start",
+      "entry": "either",
+      "args": [
+        {
+          "bool": true
+        }
+      ],
+      "capabilities": ["Log"],
+      "script": [],
+      "expect": {
+        "value": {
+          "string": "x"
+        }
+      }
+    },
+    {
+      "name": "?? evaluates the fallback once on absence",
+      "mode": "start",
+      "entry": "either",
+      "args": [
+        {
+          "bool": false
+        }
+      ],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "fallback"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "none"
+        }
+      }
+    }
+  ]
+}

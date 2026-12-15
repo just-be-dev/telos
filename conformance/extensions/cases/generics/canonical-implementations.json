@@ -1,0 +1,89 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Canonical implementations, named installers and generic selection",
+  "source": "canonical-implementations.telos",
+  "tier": "normative",
+  "spec": ["§5.6", "§5.6.1", "§5.6.2", "12.7"],
+  "note": "§5.6 uses intrinsics to render; constant strings stand in for them here. `with hexadecimal` follows §5.6's spelling.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "canonical everywhere",
+      "mode": "call",
+      "entry": "no_installation",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "decimal"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "decimal keeps its own canonical choice",
+      "mode": "call",
+      "entry": "installed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "hex"
+            },
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "hex"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a conditional implementation uses its prerequisite",
+      "mode": "call",
+      "entry": "conditional",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "none"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the prerequisite comes from the installation",
+      "mode": "call",
+      "entry": "conditional_installed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "hex"
+            },
+            {
+              "string": "none"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

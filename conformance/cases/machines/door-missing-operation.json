@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An operation with no clause is rejected",
+  "source": "door-missing-operation.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 8,
+        "col": 1
+      },
+      "message": "machine door has no clause for Door.Close"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 8,
+          "col": 1
+        },
+        "message": "machine door has no clause for Door.Close"
+      }
+    ],
+    "types": {
+      "door": "door() for Door",
+      "main": "fn() -> Result<(), Nope>"
+    }
+  },
+  "runs": []
+}

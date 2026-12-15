@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A declared row must bound the inferred requirements",
+  "source": "row-violation.telos",
+  "tier": "normative",
+  "spec": ["§6.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 1
+      },
+      "message": "bad requires Counter outside its declared requirements"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "requirements",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 1
+        },
+        "message": "bad requires Counter outside its declared requirements"
+      }
+    ],
+    "types": {
+      "bad": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

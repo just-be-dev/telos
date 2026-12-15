@@ -1,0 +1,179 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Return destinations insert Ok, Some and Ok(Some(..)) by type",
+  "source": "completion-insertion.telos",
+  "tier": "normative",
+  "spec": ["§8.3.1", "§8.3.2", "§8.3.3", "12.9"],
+  "note": "Provisional: audit decision P3 (type-directed completion of §8.3.2; replaces the prototype's value-based Ok wrapping).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "Int at Result<Int, E> becomes Ok",
+      "mode": "call",
+      "entry": "result_tail",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "1"
+          }
+        }
+      }
+    },
+    {
+      "name": "Int at Int? becomes Some",
+      "mode": "call",
+      "entry": "option_tail",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Int at Result<Int?, E> becomes Ok(Some)",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "int": "42"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "None at Result<Int?, E> becomes Ok(None)",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an already matching result passes unchanged",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "int": "42"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inferred Int? (Int first)",
+      "mode": "call",
+      "entry": "pick",
+      "args": [
+        {
+          "bool": true
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "inferred Int? (None branch)",
+      "mode": "call",
+      "entry": "pick",
+      "args": [
+        {
+          "bool": false
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "inferred Int? (None first)",
+      "mode": "call",
+      "entry": "pick_reversed",
+      "args": [
+        {
+          "bool": false
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "1"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

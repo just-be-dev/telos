@@ -1,0 +1,75 @@
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
+    let user = (require_user(id)) catch {
+        NotFound(_) => return "Guest"
+    }!
+    user
+}
+
+error FileNotFound(path: String)
+error ParseError
+
+fn read(path: String) -> Result<String, FileNotFound> {
+    match path {
+        "a" => "1"
+        "b" => "x"
+        _ => FileNotFound(path)
+    }
+}
+
+fn parse(text: String) -> Result<Int, ParseError> {
+    match text {
+        "1" => 1
+        _ => ParseError
+    }
+}
+
+fn label(path: String) -> String {
+    {
+        let n = parse(read(path)!)!
+        if n == 1 { "one" } else { "other" }
+    } catch {
+        FileNotFound(_) => "Missing file"
+        _ => "Unparseable"
+    }
+}
+
+error A
+error B
+
+fn raised_in_arm() -> Result<Int, B> {
+    { A } catch {
+        A => B
+    }
+}
+
+fn outer_catches_arm_failure() -> Int {
+    {
+        { A } catch {
+            A => B
+        }
+    } catch {
+        B => 7
+    }
+}
+
+error ServiceUnavailable
+
+fn translated(id: Int) -> Result<String, NotFound | ServiceUnavailable> requires Users {
+    (require_user(id)) catch {
+        NotFound(_) as err => err
+        Unavailable(_) as err => ServiceUnavailable caused_by err
+    }
+}

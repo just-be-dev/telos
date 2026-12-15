@@ -1,0 +1,45 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A bare error in a clause whose operation declares no error",
+  "source": "door-undeclared-error.telos",
+  "tier": "legacy",
+  "spec": ["§6.5", "12.27"],
+  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "no-error-layer",
+        "severity": "error",
+        "loc": {
+          "line": 19,
+          "col": 17
+        },
+        "message": "The Close clause of machine door fails, but Close declares no error (fails with Nope)"
+      }
+    ],
+    "types": {
+      "door": "door() for Door",
+      "main": "fn() -> ()"
+    }
+  },
+  "runs": [
+    {
+      "name": "A bare error in a clause whose operation declares no error",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 21,
+            "col": 18
+          },
+          "message": "door: the Close clause failed with Nope, but Close declares no error"
+        }
+      }
+    }
+  ]
+}

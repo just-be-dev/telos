@@ -1,0 +1,26 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A bare error in a function declared without Result",
+  "source": "no-error-layer.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "no-error-layer",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 17
+        },
+        "message": "f fails, but its return type Int has no error layer; declare Result<Int, …> (fails with Boom)"
+      }
+    ],
+    "types": {
+      "f": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

@@ -1,0 +1,11 @@
+// audit D7, §10.4 (Proposed host profile): the worker is lost while the body is
+// suspended on Log.Ev("use") inside the resource scope. Expected: no release is
+// emitted by the lost worker (a crash runs no cleanup); a recovering worker
+// either completes the run or cancels it later, and the release then runs once.
+// Needs a host protocol for worker loss and recovery.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+}

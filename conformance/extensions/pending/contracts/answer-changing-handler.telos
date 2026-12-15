@@ -1,0 +1,21 @@
+// §6.1.4, §7, §13.1, §13.17: an Impl contract must relate the handled
+// expression's outcome to the installation's answer, but "the surface syntax for
+// this rule is open". Intended behaviour once decided: collect() turns a body
+// returning Int into (Int, Int) — the count of Next requests and the result —
+// e.g. main() == (2, 3). The rejection case: an installation whose clauses
+// produce (Int, Int) while the completion rule yields Int must not check.
+effect Counter =
+    | Next -> Int
+
+impl collect() for Counter {
+    mut seen = 0
+    Next with resume => {
+        seen = seen + 1
+        resume(seen)
+    }
+    // completion rule: syntax undecided
+}
+
+fn main() {
+    (Counter.Next + Counter.Next) with collect()
+}

@@ -1,0 +1,27 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An impl with parameters must be called before installing",
+  "source": "with-uncalled-impl-with-params.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "handler",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 23
+        },
+        "message": "k expects 1 configuration argument(s); write k(...)"
+      }
+    ],
+    "types": {
+      "k": "k(Int) for Ask",
+      "f": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

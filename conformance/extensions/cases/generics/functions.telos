@@ -1,0 +1,23 @@
+fn identity<T>(x: T) -> T {
+    x
+}
+
+fn map_option<A, B>(x: A?, f: fn(A) -> B) -> B? {
+    f(x?)
+}
+
+fn flat_map_option<A, B>(x: A?, f: fn(A) -> B?) -> B? {
+    f(x?)
+}
+
+fn zero_is_none(n: Int) -> Int? {
+    if n == 0 { None } else { Some(n) }
+}
+
+fn identities() {
+    (identity(1), identity("a"))
+}
+
+fn options() {
+    (map_option(Some(0), zero_is_none), flat_map_option(Some(0), zero_is_none), flat_map_option(Some(2), zero_is_none))
+}

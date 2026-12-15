@@ -1,0 +1,45 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A name bound twice in one pattern is rejected",
+  "source": "name-bound-twice.telos",
+  "tier": "normative",
+  "spec": ["§2.3.6", "12.28"],
+  "note": "Loading rejects it (a runtime-kind failure while building declarations); the checker reports it too.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 9
+      },
+      "message": "a is bound twice in one pattern; use a different name"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 9
+        },
+        "message": "a is bound twice in one pattern; use a different name"
+      },
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "This match arm _ is unreachable; earlier arms match first"
+      }
+    ],
+    "types": {
+      "f": "fn(('a, 'b)) -> Int"
+    }
+  },
+  "runs": []
+}

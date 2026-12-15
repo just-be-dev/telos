@@ -1,0 +1,16 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => current
+}
+
+fn bad() {
+    Task.scope(fn(tasks) {
+        {
+            tasks.Fork(fn() { c.Next })
+            ()
+        } with counting_from(1) as c
+    })!
+}

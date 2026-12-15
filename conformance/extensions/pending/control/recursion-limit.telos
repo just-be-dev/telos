@@ -1,0 +1,10 @@
+// 12a/§2.5 Budgets, audit C16: exhausting the stack is a host execution-limit
+// outcome (not a panic, a JS RangeError, or a catchable Err). telos-conformance/1
+// has no limit-exceeded outcome; the host protocol must add one.
+fn deep(n: Int) -> Int {
+    if n == 0 { 0 } else { 1 + deep(n - 1) }
+}
+
+fn main() {
+    deep(1000000000)
+}

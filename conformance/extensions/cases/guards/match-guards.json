@@ -1,0 +1,110 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Guards in match arms",
+  "source": "match-guards.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4", "§2.3.6", "12.13"],
+  "note": "Provisional: audit decision P1 (guards in match and catch arms only; pure, infallible Bool).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "guard true",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "big"
+        }
+      }
+    },
+    {
+      "name": "guard false",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "small"
+        }
+      }
+    },
+    {
+      "name": "first true guard wins",
+      "mode": "call",
+      "entry": "order",
+      "args": [
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "alias visible in guard",
+      "mode": "call",
+      "entry": "aliases",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "guard on an or-pattern",
+      "mode": "call",
+      "entry": "alternatives",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "4"
+            },
+            {
+              "int": "5"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

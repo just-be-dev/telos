@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A duplicate declaration",
+  "source": "duplicate-declaration.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 1
+      },
+      "message": "Duplicate declaration f"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "duplicate-declaration",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 1
+        },
+        "message": "Duplicate declaration f"
+      }
+    ],
+    "types": {
+      "f": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

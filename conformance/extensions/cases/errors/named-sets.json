@@ -1,0 +1,160 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Named and grouped error sets keep each identity",
+  "source": "named-sets.telos",
+  "tier": "normative",
+  "spec": ["§8.5"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "expanded alternative",
+      "mode": "call",
+      "entry": "lookup",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "NotFound",
+              "fields": [
+                {
+                  "int": "0"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "second alternative",
+      "mode": "call",
+      "entry": "lookup",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Unavailable",
+              "fields": [
+                {
+                  "string": "down"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "added alternative",
+      "mode": "call",
+      "entry": "lookup",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "ServiceUnavailable",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "success",
+      "mode": "call",
+      "entry": "lookup",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "3"
+          }
+        }
+      }
+    },
+    {
+      "name": "grouped member",
+      "mode": "call",
+      "entry": "open",
+      "args": [
+        {
+          "string": "missing"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "FileNotFound",
+              "fields": [
+                {
+                  "string": "missing"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "exhaustive recovery of one member",
+      "mode": "call",
+      "entry": "recover",
+      "args": [
+        {
+          "string": "missing"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "default"
+          }
+        }
+      }
+    },
+    {
+      "name": "the other member remains",
+      "mode": "call",
+      "entry": "recover",
+      "args": [
+        {
+          "string": "secret"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "PermissionDenied",
+              "fields": [
+                {
+                  "string": "secret"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
