@@ -359,16 +359,6 @@ impl Machine {
 
     // --- the loop -----------------------------------------------------------------------
 
-    /// Take up to `budget` transitions. A defect ends the run (`control` becomes
-    /// `None`) and is returned as `Err`.
-    pub(crate) fn run(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
-        let result = self.run_inner(budget);
-        if !matches!(result, Ok(Outcome::Paused | Outcome::Suspended)) {
-            self.stop();
-        }
-        result
-    }
-
     /// End the run: drop its frames (deactivating the installations they own) and
     /// its handler registers.
     pub(crate) fn stop(&mut self) {
@@ -379,7 +369,10 @@ impl Machine {
         self.tasks = None;
     }
 
-    fn run_inner(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
+    /// Take up to `budget` transitions. The caller stops the machine
+    /// ([`Machine::stop`]) once this returns anything but `Paused` or `Suspended` (a
+    /// defect is returned as `Err`).
+    pub(crate) fn run(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
         for _ in 0..budget {
             if crate::tasks::between_turns(self) && !crate::tasks::switch(self)? {
                 return self.no_task_runs();
@@ -445,11 +438,7 @@ impl Machine {
             }
             return Ok(Outcome::Suspended);
         }
-        Err(defect(
-            codes::CONTROL,
-            "Deadlock: every task waits, and none waits on the host",
-            None,
-        ))
+        Err(defect(codes::CONTROL, "Deadlock: every task waits, and none waits on the host", None))
     }
 
     /// Collect the heap. Roots: the control register, every frame, the parked tasks

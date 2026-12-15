@@ -216,6 +216,34 @@ pub const fn catalogue() -> &'static [HostCheck] {
             }],
         },
         HostCheck {
+            program: "concurrency/scheduling-order",
+            scenarios: &[
+                Scenario {
+                    id: "fork-order",
+                    spec: "§9.3 (Proposed reference scheduler)",
+                    expect: "both children are suspended at once: Log.Ev(\"a\") from task 0.0 then \
+                             Log.Ev(\"b\") from task 0.1, in fork order, under distinct tokens",
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "any-answer-order",
+                    spec: "§9.3 (Proposed reference scheduler)",
+                    expect: "answering in fork order or in reverse order both yield ((), ())",
+                    needs: &[Hook::TaskIdentity],
+                },
+            ],
+        },
+        HostCheck {
+            program: "concurrency/fail-fast",
+            scenarios: &[Scenario {
+                id: "runtime-cancel",
+                spec: "§9 rule 4, §9.1, audit R12",
+                expect: "b's Log.Ev(\"b\") is withdrawn by the runtime (the host cancels nothing); \
+                         main returns Err(Boom); the withdrawn token is refused afterwards",
+                needs: &[Hook::TaskIdentity],
+            }],
+        },
+        HostCheck {
             program: "durability/collection-independence",
             scenarios: &[
                 Scenario {

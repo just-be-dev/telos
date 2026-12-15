@@ -76,6 +76,10 @@ pub(crate) struct Tasks {
     next_request: u64,
     /// Requests withdrawn by the runtime (a cancelled task), not yet reported.
     pub(crate) withdrawn: Vec<u64>,
+    /// Requests issued since the host last looked, withdrawn ones included: a
+    /// request is dispatched when its task parks, even if a later turn of the same
+    /// step cancels the task.
+    pub(crate) issued: Vec<TaskRequest>,
 }
 
 /// One outstanding host request of a run with tasks.
@@ -117,6 +121,7 @@ fn ensure(m: &mut Machine) -> Result<(), Diagnostic> {
         host: Vec::new(),
         next_request: 0,
         withdrawn: Vec::new(),
+        issued: Vec::new(),
     }));
     Ok(())
 }
@@ -147,7 +152,9 @@ fn park_registers(m: &mut Machine) -> Result<(), Diagnostic> {
 pub(crate) fn switch(m: &mut Machine) -> Result<bool, Diagnostic> {
     let t = tasks(m)?;
     let Some(id) = t.sched.next_turn().map_err(misuse)? else { return Ok(false) };
-    let fiber = std::mem::take(t.sched.fiber_mut(id).ok_or_else(|| internal("ready task without a fiber"))?);
+    let fiber = std::mem::take(
+        t.sched.fiber_mut(id).ok_or_else(|| internal("ready task without a fiber"))?,
+    );
     t.current = Some(id);
     t.scopes = fiber.scopes;
     m.frames = fiber.frames;
@@ -207,6 +214,11 @@ pub(crate) fn suspend(m: &mut Machine) -> Result<(), Diagnostic> {
             let id = t.next_request;
             t.next_request += 1;
             t.host.push(HostWait { id, key, task });
+            let path =
+                t.sched.path(task).cloned().ok_or_else(|| internal("task without a path"))?;
+            let request =
+                m.handlers.request().ok_or_else(|| internal("suspended without a request"))?;
+            tasks(m)?.issued.push(TaskRequest { id, path, request });
             park_registers(m)
         }
         Coordinated::Immediate(_) => {
@@ -252,13 +264,8 @@ pub(crate) fn fork(
     f: Value,
     site: Option<Span>,
 ) -> Result<(), Diagnostic> {
-    let outside = || {
-        defect(
-            codes::CONTROL,
-            "Task.Fork outside a Task.scope of the current task",
-            site,
-        )
-    };
+    let outside =
+        || defect(codes::CONTROL, "Task.Fork outside a Task.scope of the current task", site);
     let Some(t) = m.tasks.as_deref_mut() else { return Err(outside()) };
     let scope = match scope {
         Some(s) => s,
@@ -293,9 +300,8 @@ fn join(m: &mut Machine, task: TaskId, site: Option<Span>) -> Result<(), Diagnos
         return Err(internal("a task handle without tasks"));
     };
     let mut tr = t.sched.coordinate().map_err(misuse)?;
-    tr.join(task, 0).map_err(|_| {
-        defect(codes::CONTROL, "Joined a task whose scope has closed", site)
-    })?;
+    tr.join(task, 0)
+        .map_err(|_| defect(codes::CONTROL, "Joined a task whose scope has closed", site))?;
     match tr.commit() {
         Coordinated::Immediate(Resume::Joined { exit, .. }) => {
             let v = exit_value(exit, site)?;
@@ -461,9 +467,10 @@ pub(crate) fn cancel(m: &mut Machine, id: u64) -> Result<bool, Diagnostic> {
 }
 
 fn fiber_releasing(fiber: &Fiber) -> bool {
-    fiber.frames.iter().any(|f| {
-        matches!(f, Frame::Builtin(b) if matches!(**b, BuiltinFrame::Release { .. }))
-    })
+    fiber
+        .frames
+        .iter()
+        .any(|f| matches!(f, Frame::Builtin(b) if matches!(**b, BuiltinFrame::Release { .. })))
 }
 
 /// Report the values the parked tasks keep alive.

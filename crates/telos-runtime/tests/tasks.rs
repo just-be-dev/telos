@@ -69,7 +69,10 @@ fn outstanding(run: &mut Run) -> Vec<(Token, String)> {
         .into_iter()
         .map(|r| {
             let args: Vec<String> = r.request.args.iter().map(format_value).collect();
-            (r.token, format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")))
+            (
+                r.token,
+                format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")),
+            )
         })
         .collect()
 }
@@ -145,7 +148,8 @@ fn main() {
     // `a` fails: `b` is cancelled at its request, which the runtime withdraws, and
     // its release runs.
     let reqs2 = outstanding(&mut run);
-    assert_eq!(run.take_withdrawn(), vec![reqs[0].0]);
+    let withdrawn: Vec<Token> = run.take_withdrawn().into_iter().map(|w| w.token).collect();
+    assert_eq!(withdrawn, vec![reqs[0].0]);
     assert_eq!(shown(&reqs2), ["0.0 Log.Ev(\"released\")"]);
     run.complete(reqs2[0].0, telos_runtime::Value::Unit).expect("answers");
     assert_eq!(done(&mut run), "Err(Boom)");
@@ -224,7 +228,10 @@ fn outstanding_now(run: &Run) -> Vec<(Token, String)> {
         .into_iter()
         .map(|r| {
             let args: Vec<String> = r.request.args.iter().map(format_value).collect();
-            (r.token, format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")))
+            (
+                r.token,
+                format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")),
+            )
         })
         .collect()
 }
@@ -249,4 +256,21 @@ fn main() {
     assert_eq!(shown(&reqs), ["0.0 Ask.Get(\"a\")"]);
     run.complete(reqs[0].0, telos_runtime::Value::int(1)).expect("answers");
     assert_eq!(done(&mut run), "Ok(7)");
+}
+
+#[test]
+fn a_request_issued_and_withdrawn_in_one_step_is_still_reported() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        let b = Task.Fork(fn() { Log.Ev(\"b\") })
+        let a = Task.Fork(fn() { Boom })
+        (a.Join!, b.Join)
+    })!
+}
+";
+    let mut run = start(src, false);
+    let out = done(&mut run);
+    let w: Vec<String> = run.take_withdrawn().iter().map(|w| w.task.to_string()).collect();
+    assert_eq!((out.as_str(), w), ("Err(Boom)", vec!["0.0".to_owned()]));
 }

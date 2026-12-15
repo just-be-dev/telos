@@ -1607,9 +1607,9 @@ fn dispatch(
 
 /// Whether a clause of `inst` is running on the current stack.
 fn in_own_clause(m: &Machine, inst: &Rc<Installation>) -> bool {
-    m.frames.iter().any(|f| {
-        matches!(f, Frame::Handler(HandlerFrame::Clause(c)) if Rc::ptr_eq(&c.inst, inst))
-    })
+    m.frames
+        .iter()
+        .any(|f| matches!(f, Frame::Handler(HandlerFrame::Clause(c)) if Rc::ptr_eq(&c.inst, inst)))
 }
 
 /// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`; `None`:

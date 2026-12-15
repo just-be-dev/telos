@@ -242,11 +242,9 @@ pub(crate) fn apply(
         }
         Builtin::TaskScope => crate::tasks::scope(m, arg(), site),
         Builtin::TaskFork(scope) => crate::tasks::fork(m, *scope, arg(), site),
-        Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => Err(defect(
-            codes::NOT_CALLABLE,
-            format!("{} is not callable", b.name()),
-            site,
-        )),
+        Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => {
+            Err(defect(codes::NOT_CALLABLE, format!("{} is not callable", b.name()), site))
+        }
     }
 }
 

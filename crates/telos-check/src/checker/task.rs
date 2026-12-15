@@ -34,8 +34,8 @@ impl Checker<'_> {
     /// The member of the prelude `Task` that `callee` names, if it names one.
     pub(super) fn task_member<'e>(&self, callee: &'e Expr) -> Option<&'e str> {
         let ExprKind::Member { object, name } = &callee.kind else { return None };
-        let prelude = matches!(&object.kind, ExprKind::Var(n) if n == "Task")
-            && self.is_prelude("Task");
+        let prelude =
+            matches!(&object.kind, ExprKind::Var(n) if n == "Task") && self.is_prelude("Task");
         prelude.then_some(name.name.as_str())
     }
 
@@ -133,7 +133,11 @@ impl Checker<'_> {
         match (n.as_str(), name) {
             (TASK, "Join") => Some(args.first().cloned().unwrap_or(Ty::Unknown)),
             (TASK, _) => {
-                self.error(codes::UNKNOWN_OPERATION, format!("A task has no member {name}; it has Join"), at);
+                self.error(
+                    codes::UNKNOWN_OPERATION,
+                    format!("A task has no member {name}; it has Join"),
+                    at,
+                );
                 Some(Ty::Unknown)
             }
             (TASK_SCOPE, "Fork") => {
@@ -142,7 +146,11 @@ impl Checker<'_> {
                 Some(Ty::Unknown)
             }
             (TASK_SCOPE, _) => {
-                self.error(codes::UNKNOWN_OPERATION, format!("A task scope has no member {name}; it has Fork"), at);
+                self.error(
+                    codes::UNKNOWN_OPERATION,
+                    format!("A task scope has no member {name}; it has Fork"),
+                    at,
+                );
                 Some(Ty::Unknown)
             }
             _ => None,
