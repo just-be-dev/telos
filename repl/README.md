@@ -68,6 +68,43 @@ Telos lexer/parser in the worker; the server serves only fixed static files
 and never receives input. Output is inserted with `textContent` (no
 `innerHTML`), and the page and server send a Content-Security-Policy that
 allows only same-origin scripts and workers and no network connections.
+The deployed site sends the same policy (plus `frame-ancestors 'none'`,
+`nosniff`, and a few isolation headers) from `repl/_headers`; see
+[Deployment](#deployment).
+
+## Deployment
+
+The site is static: `dist/repl` served by Cloudflare Workers static assets, no
+server code and no API. `alchemy.run.ts` declares one assets-only Worker whose
+build command is `bun run build` (`bun repl/build.ts`) with output `dist/repl`.
+`deploy/config.ts` reads the variables the [projects.just-be.dev](https://projects.just-be.dev)
+runner sets:
+
+| Variable       | Use                                                         |
+| -------------- | ----------------------------------------------------------- |
+| `PROJECT_NAME` | Stack and prod Worker name (default `telos`)                |
+| `STAGE`        | `prod` for `main`; anything else is a branch preview        |
+| `PROJECT_HOST` | Hostname prod claims (default `<project>.<zone>`)           |
+| `PROJECT_ZONE` | Zone of that host (default `just-be.dev`)                   |
+| `BASE_PATH`    | Set by the runner, ignored: asset URLs in the page are relative |
+
+`prod` claims `PROJECT_HOST` as a custom domain plus a `<host>/*` route (the
+route wins over a zone-wide wildcard route). Other stages deploy a Worker named
+`<project>-<stage>` on workers.dev. The stack returns `{ url }`, which is how
+the platform learns where each stage serves.
+
+The runner does `bun install --frozen-lockfile` then
+`bunx alchemy deploy --stage <STAGE>`. Check the config without deploying:
+
+```
+mise run build                                   # dist/repl, with _headers
+bunx alchemy plan --stage check --no-input       # needs a Cloudflare profile
+bunx alchemy dev --stage check --no-input        # local workerd on :1337, local state
+```
+
+`repl/_headers` becomes `dist/repl/_headers`. Workers assets apply it to every
+file, including `worker.js`; a dedicated worker enforces the CSP of its own
+script response, so the worker gets the same lock-down as the page.
 
 ## Layout
 
@@ -78,7 +115,8 @@ worker.ts    web worker around the engine
 protocol.ts  page <-> worker messages
 main.ts      the page: editor, transcript, Stop/timeout, examples
 examples.ts  starter examples (every step is run by the tests)
-build.ts     Bun.build into dist/repl
+build.ts     Bun.build into dist/repl (also copies _headers)
+_headers     security headers for the deployed site
 serve.ts     loopback static server
 bun.d.ts     the few Bun types used, so no @types/bun dependency
 ```

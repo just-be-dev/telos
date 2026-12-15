@@ -20,6 +20,7 @@ mise install                  # bun 1.4.3 + node 24.18.1, then bun install
 mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check
 mise run example              # examples/run.js, plain JS API
 mise run example:effect       # examples/run-effect.ts, Effect API
+mise run build                # dist/repl, the static site Projects deploys
 mise run repl                 # browser REPL at http://127.0.0.1:4173/ (see repl/README.md)
 ```
 
