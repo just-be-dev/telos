@@ -170,8 +170,8 @@ fn the_extension_corpus_runs_by_feature() {
 
 #[test]
 fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
-    // Its negative cases pass; the pending program alone fails a strict run.
-    let o = run(&["--strict", "--feature", "control-transfers", "--negative"]);
+    // A pending program without host checks alone fails a strict run.
+    let o = run(&["--strict", "--extensions", "ownership/heap-counter-aliases"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(stdout(&o).contains("pending programs remain"));
 }
@@ -200,8 +200,14 @@ fn pending_durability_programs_run_as_host_checks() {
     let o = run(&["--strict", "--extensions", "durability/worker-loss"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
 
+    // So do the File capability (real files) and the recursion limit.
+    for program in ["cleanup/file-open", "control/recursion-limit"] {
+        let o = run(&["--strict", "--extensions", program]);
+        assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    }
+
     // A pending program without host checks keeps --strict failing, and says so as JSON.
-    let o = run(&["--strict", "--json", "--extensions", "cleanup/file-open"]);
+    let o = run(&["--strict", "--json", "--extensions", "concurrency/fail-fast"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(json["format"], "telos-conformance-extensions-report/1");

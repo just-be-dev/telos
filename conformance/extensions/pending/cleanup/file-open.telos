@@ -2,16 +2,20 @@
 // with the cleanup primitive. Expected with a host file system holding
 // "dashboard.log": the file opens, both writes happen, it closes exactly once
 // after the body and before file_logger returns; opening failure skips the body.
-// The File capability and its host protocol are not specified.
+// The File capability and its host protocol are not specified; the provisional
+// ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
+// `impl Logger { ... }` expression (not supported yet, audit B6); `to_file` is the
+// same implementation, named.
 effect Logger =
     | Info(message: String) -> Unit
 
+impl to_file(file: OpenFile) for Logger {
+    Info(message) => file.Write(message)
+}
+
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        let log = impl Logger {
-            Info(message) => file.Write(message)
-        }
-        body() with log
+        body() with to_file(file)
     })!
 }
 

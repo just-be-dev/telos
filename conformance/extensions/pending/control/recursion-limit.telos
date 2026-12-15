@@ -1,10 +1,20 @@
 // 12a/§2.5 Budgets, audit C16: exhausting the stack is a host execution-limit
 // outcome (not a panic, a JS RangeError, or a catchable Err). telos-conformance/1
 // has no limit-exceeded outcome; the host protocol must add one.
+// `guarded` (audit P4): a limit is an exit like any other but worker loss, so the
+// open scope releases exactly once (Log.Ev("acq"), then Log.Ev("rel")) before the
+// run ends with the limit outcome; the release does not turn it into a value.
+effect Log =
+    | Ev(label: String) -> Unit
+
 fn deep(n: Int) -> Int {
     if n == 0 { 0 } else { 1 + deep(n - 1) }
 }
 
 fn main() {
     deep(1000000000)
+}
+
+fn guarded() requires Log {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { deep(1000000000) })
 }

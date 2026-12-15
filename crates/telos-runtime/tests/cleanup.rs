@@ -4,7 +4,7 @@
 //! scopes, nested far beyond any native stack.
 
 use telos_core::Source;
-use telos_runtime::{Cancel, Program, Run, Step, Token, Value, value::format_value};
+use telos_runtime::{Cancel, Limits, Program, Run, Step, Token, Value, codes, value::format_value};
 
 const PRELUDE: &str = r#"
 effect Log =
@@ -50,6 +50,30 @@ fn go(k: Int, on_release) {
     if k == 0 { Ask.Question } else {
         bracket(fn() { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
     }
+}
+
+fn down(n: Int) -> Int {
+    1 + down(n + 1)
+}
+
+fn limited() {
+    open("acq a", "rel a", fn(_) { down(0) })
+}
+
+fn divides() {
+    open("acq a", "rel a", fn(_) { 1 / 0 })
+}
+
+fn release_defects_too() {
+    bracket(fn() { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
+}
+
+impl fails() for Ask {
+    Question with resume => 1 / 0
+}
+
+fn clause_defect() {
+    open("acq a", "rel a", fn(_) { Ask.Question }) with fails()
 }
 
 fn count_releases(n: Int) {
@@ -172,4 +196,92 @@ fn discarding_a_hundred_thousand_open_scopes() {
     assert_eq!(format_value(&v), "(0, 100000)");
     let v = p.call("deep_discard", vec![Value::int(100_000)]).expect("runs");
     assert_eq!(format_value(&v), "0");
+}
+
+/// Drive `run` answering `Log.Ev`; the labels logged and the defect it ends with.
+fn log_until_defect(run: &mut Run) -> (Vec<String>, telos_core::Diagnostic) {
+    let mut logged = Vec::new();
+    loop {
+        match step(run) {
+            Step::Suspended { token, request } if &*request.op == "Ev" => {
+                logged.push(format_value(&request.args[0]));
+                run.complete(token, Value::Unit).expect("accepted");
+            }
+            Step::Failed(d) => return (logged, d),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_defect_releases_open_scopes_then_ends_the_run() {
+    let p = program();
+    let mut run = p.start("divides", vec![]).expect("starts");
+    let (logged, d) = log_until_defect(&mut run);
+    assert_eq!(logged, ["\"acq a\"", "\"rel a\""]);
+    assert_eq!(d.code, codes::DIVISION_BY_ZERO);
+    assert_eq!(run.machine().depth(), 0);
+}
+
+#[test]
+fn the_frame_limit_releases_open_scopes_once() {
+    let p = program();
+    let limits = Limits { max_frames: 10_000, ..Limits::default() };
+    let mut run = p.start_with("limited", vec![], limits).expect("starts");
+    let (logged, d) = log_until_defect(&mut run);
+    assert_eq!(logged, ["\"acq a\"", "\"rel a\""]);
+    assert_eq!(d.code, codes::FRAME_LIMIT);
+}
+
+#[test]
+fn a_defect_in_a_release_during_a_defect_is_secondary() {
+    let p = program();
+    let limits = Limits { max_frames: 10_000, ..Limits::default() };
+    let mut run = p.start_with("release_defects_too", vec![], limits).expect("starts");
+    let (_, d) = log_until_defect(&mut run);
+    assert_eq!(d.code, codes::DIVISION_BY_ZERO, "the first defect stays primary");
+    let causes: Vec<String> = run.secondary_causes().iter().map(format_value).collect();
+    assert_eq!(causes.len(), 1);
+    assert!(causes[0].starts_with("\"frame-limit: "), "{causes:?}");
+}
+
+#[test]
+fn a_defect_in_a_clause_releases_the_scopes_its_continuation_holds() {
+    let p = program();
+    let mut run = p.start("clause_defect", vec![]).expect("starts");
+    let (logged, d) = log_until_defect(&mut run);
+    assert_eq!(logged, ["\"acq a\"", "\"rel a\""]);
+    assert_eq!(d.code, codes::DIVISION_BY_ZERO);
+}
+
+#[test]
+fn a_cancel_during_a_release_after_a_defect_keeps_the_defect() {
+    let p = program();
+    let mut run = p.start("divides", vec![]).expect("starts");
+    let (acq, _) = request(&mut run);
+    run.complete(acq, Value::Unit).expect("accepted");
+    let (rel, req) = request(&mut run);
+    assert_eq!(req, "Log.Ev(\"rel a\")");
+    assert_eq!(run.cancel(rel).expect("deferred"), Cancel::Deferred);
+    run.complete(rel, Value::Unit).expect("the release completes");
+    let Step::Failed(d) = step(&mut run) else { panic!("expected the defect") };
+    assert_eq!(d.code, codes::DIVISION_BY_ZERO);
+}
+
+#[test]
+fn failing_a_request_the_host_cannot_serve_releases_first() {
+    let p = program();
+    let mut run = p.start("waiting", vec![]).expect("starts");
+    let (_, waiting) = log_until_other(&mut run);
+    let (token, _) = waiting.expect("waits");
+    let d = telos_core::Diagnostic::error(
+        telos_core::Phase::Host,
+        codes::HOST_CALL,
+        "the host does not provide Ask",
+    );
+    run.fail(token, d).expect("fails");
+    let (logged, d) = log_until_defect(&mut run);
+    assert_eq!(logged, ["\"rel b\"", "\"rel a\""]);
+    assert_eq!(d.code, codes::HOST_CALL);
+    assert!(run.complete(token, Value::int(0)).is_err(), "the token is consumed");
 }

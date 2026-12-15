@@ -48,6 +48,13 @@ pub enum Hook {
     ExitReport,
     /// Several outstanding requests with task identity (§9; `pending/concurrency/*`).
     TaskIdentity,
+    /// A host execution-limit outcome (frame or heap limit), distinct from a value, an
+    /// expected failure and a crash, with configurable limits (§2.5 Budgets, §10,
+    /// audit C16; `pending/control/recursion-limit`).
+    LimitOutcome,
+    /// Real files below a granted directory answering the `File` capability of
+    /// `File.open` (audit R11; `pending/cleanup/file-open`).
+    FileSystem,
 }
 
 impl Hook {
@@ -61,6 +68,8 @@ impl Hook {
             Self::MaskedCancel => "masked-cancel",
             Self::ExitReport => "exit-report",
             Self::TaskIdentity => "task-identity",
+            Self::LimitOutcome => "limit-outcome",
+            Self::FileSystem => "file-system",
         }
     }
 }
@@ -214,6 +223,68 @@ pub const fn catalogue() -> &'static [HostCheck] {
                          the exit report",
                 needs: &[Hook::ExitReport],
             }],
+        },
+        HostCheck {
+            program: "cleanup/file-open",
+            scenarios: &[
+                Scenario {
+                    id: "writes-and-closes",
+                    spec: "§4.2, §6.2, audit R11, P4",
+                    expect: "with dashboard.log in the granted directory: the file opens, both \
+                             writes happen, it closes exactly once after the body and before \
+                             file_logger returns; the file holds the writes",
+                    needs: &[Hook::FileSystem],
+                },
+                Scenario {
+                    id: "open-fails",
+                    spec: "§4.2, §6.2, audit R11",
+                    expect: "without dashboard.log: opening fails with FileNotFound, the body is \
+                             skipped (no write, no close) and main returns the Err",
+                    needs: &[Hook::FileSystem],
+                },
+                Scenario {
+                    id: "outside-grant",
+                    spec: "§4.2, audit R11",
+                    expect: "a path outside the granted directory (../, absolute) is \
+                             PermissionDenied without touching the file; the body is skipped",
+                    needs: &[Hook::FileSystem],
+                },
+                Scenario {
+                    id: "cancel-closes",
+                    spec: "§7.1, §10 \"Cancel\", audit R5, R11, P4",
+                    expect: "cancelling at the first write closes the file exactly once (a request \
+                             issued by cleanup after the cancel), then the run ends cancelled \
+                             with no handle open",
+                    needs: &[Hook::FileSystem, Hook::CleanupRequests],
+                },
+                Scenario {
+                    id: "journaled",
+                    spec: "§10.1–10.3, §12.2, audit R11",
+                    expect: "a journaled run makes the in-memory requests and result and verifies \
+                             without touching the file again",
+                    needs: &[Hook::FileSystem, Hook::Journal],
+                },
+            ],
+        },
+        HostCheck {
+            program: "control/recursion-limit",
+            scenarios: &[
+                Scenario {
+                    id: "limit-outcome",
+                    spec: "§2.5 Budgets, §10, audit C16",
+                    expect: "main ends with a host execution-limit outcome (not a value, a \
+                             catchable Err or a crash), under the default limits and a lowered \
+                             frame limit",
+                    needs: &[Hook::LimitOutcome],
+                },
+                Scenario {
+                    id: "limit-releases",
+                    spec: "§2.5 Budgets, audit C16, P4",
+                    expect: "guarded asks Log.Ev(\"acq\"), then Log.Ev(\"rel\") once, then ends \
+                             with the limit outcome, in memory and journaled (with verification)",
+                    needs: &[Hook::LimitOutcome, Hook::CleanupRequests, Hook::Journal],
+                },
+            ],
         },
         HostCheck {
             program: "durability/collection-independence",

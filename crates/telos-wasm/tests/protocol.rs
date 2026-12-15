@@ -230,8 +230,9 @@ fn atm(r: &mut Recorder) {
     }
     r.ask("step", &format!(r#"{{"execution":{e}}}"#));
     r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
-    // Answer checks against a declared `Result<...>` are shallow in the runtime (as in
-    // the reference): an `Option` is accepted. Recorded so a change shows up here.
+    // An answer is checked against the operation's declared answer type in full
+    // (answer contracts, §10): an `Option` for a `Result<Int, BankError>` is refused
+    // and the execution stays suspended on the same token.
     let e = number(
         &r.ok("start", &format!(r#"{{"program":{p},"entry":"main","capabilities":["Bank"]}}"#)),
         "execution",

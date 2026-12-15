@@ -115,7 +115,14 @@ fn drive(
             Progress::Suspended(suspension) => {
                 if !answer(program, &mut execution, &suspension, answers, out, err)? {
                     if cancelled {
-                        // Input ended while cleanup waits on the host: nothing can answer it.
+                        // Input ended while cleanup waits on the host: nothing can answer
+                        // it. Say so instead of dropping the remaining releases silently.
+                        let request = &suspension.request;
+                        writeln!(
+                            err,
+                            "telos: cleanup abandoned: a release waits on {}.{} and no answer can follow; the remaining releases do not run",
+                            request.effect, request.op
+                        )?;
                         execution.abandon();
                         return Ok(None);
                     }

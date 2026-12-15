@@ -499,6 +499,12 @@ pub(crate) fn cancel(m: &mut Machine) -> bool {
     true
 }
 
+/// End the run at its pending request with the defect `d`, unwinding its cleanup.
+pub(crate) fn fail(m: &mut Machine, d: Diagnostic) {
+    m.handlers.pending = None;
+    m.transfer(Transfer::Defect(Box::new(d)));
+}
+
 /// A configured implementation, `counting_from(10)`: inert until installed.
 #[derive(Debug)]
 pub(crate) struct Config {
