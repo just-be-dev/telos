@@ -5,32 +5,30 @@
 // The host (checkers.js) owns only what this prototype cannot express:
 // storing the 64 squares, drawing them, and turning a typed line into numbers.
 //
-// Encoding (the prototype has Int, Bool, String and tuples, nothing more):
+// Encoding (the prototype has Int, Bool, String and tuples, no records):
 //   pieces   0 empty, 1 Black man, 2 Black king, -1 White man, -2 White king
 //   players  1 Black (moves first, starts at the top, moves toward row 1)
 //           -1 White (starts at the bottom, moves toward row 8)
 //   squares  row 1..8 (row 1 at the bottom), column 1..8 (files a..h).
 //            Dark squares, the only ones pieces use, have row + column even.
 //
-// Game state between steps is the tuple
-//   (playing: Bool, player: Int, forced_row: Int, forced_col: Int, redraw: Bool)
-// forced_row/forced_col name the piece that must keep jumping (0 when none).
-// The prototype has no loops and every call nests deeper on the JS stack, so
-// the host repeats `turn(state)` until `playing` is false instead of the
-// script recursing once per move.
+// Whose turn it is lives in the `game` machine (spec §6.5.1): Choosing a
+// move, Jumping again with a forced piece, or Over. The machine is installed
+// once for the whole game; `play` reads and answers commands inside it.
 
 effect Board =
     | At(row: Int, col: Int) -> Int
     | Put(row: Int, col: Int, piece: Int) -> Unit
 
 effect Screen =
-    | Show(player: Int) -> Unit
+    | Show -> Unit
     | Say(text: String) -> Unit
 
+// `turn` is what Game.Turn answers: (player, forced_row, forced_col).
 // Read returns 0 for a move, 1 for quit, 2 for help, 3 for unreadable input.
 // After a 0, the four field operations give the squares that were typed.
 effect Input =
-    | Read(player: Int, forced_row: Int, forced_col: Int) -> Int
+    | Read(turn: (Int, Int, Int)) -> Int
     | FromRow -> Int
     | FromCol -> Int
     | ToRow -> Int
@@ -213,23 +211,92 @@ fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: In
     if jumped && crowned == false { has_jump(player, to_row, to_col) } else { false }
 }
 
-// Apply a legal move and decide who plays next.
-fn make_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> (Bool, Int, Int, Int, Bool) requires Board | Screen {
-    if apply_move(player, from_row, from_col, to_row, to_col) {
-        (true, player, to_row, to_col, true)
-    } else {
-        (true, opponent(player), 0, 0, true)
+// --- the turn machine (spec §6.5.1) ---------------------------------------------
+
+error IllegalMove(reason: String)
+error GameOver
+error InProgress
+
+// Turn answers (player to move, forced_row, forced_col); the forced square
+// is (0, 0) unless a piece must keep jumping, and the player is 0 once the
+// game is over.
+effect Game =
+    | Move(from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Result<Unit, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Winner -> Result<Int, InProgress>
+    | Turn -> (Int, Int, Int)
+
+// Fails with the reason when check_move refuses the move. Runs before
+// apply_move, so a refused move writes nothing to the Board.
+fn legal(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) requires Board {
+    let problem = check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
+    if problem != "" {
+        fail(IllegalMove(problem))
     }
+}
+
+// `first` moves first. A player who cannot move at the start has lost.
+machine game(first: Int) for Game {
+    state =
+        | Choosing(player: Int)
+        | Jumping(player: Int, row: Int, col: Int)
+        | Over(winner: Int)
+
+    initial if any_move(first) { Choosing(first) } else { Over(opponent(first)) }
+
+    Choosing(player), Move(from_row, from_col, to_row, to_col) => {
+        legal(player, 0, 0, from_row, from_col, to_row, to_col)!
+        if apply_move(player, from_row, from_col, to_row, to_col) {
+            Jumping(player, to_row, to_col)
+        } else if any_move(opponent(player)) {
+            Choosing(opponent(player))
+        } else {
+            Over(player)
+        }
+    }
+    Jumping(player, row, col), Move(from_row, from_col, to_row, to_col) => {
+        legal(player, row, col, from_row, from_col, to_row, to_col)!
+        if apply_move(player, from_row, from_col, to_row, to_col) {
+            Jumping(player, to_row, to_col)
+        } else if any_move(opponent(player)) {
+            Choosing(opponent(player))
+        } else {
+            Over(player)
+        }
+    }
+    Over(_), Move(_, _, _, _) => fail(GameOver)
+
+    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
+    Over(winner), Resign => Over(winner)
+
+    Over(winner), Winner => (Over(winner), winner)
+    Choosing(_) | Jumping(_, _, _), Winner => fail(InProgress)
+
+    Choosing(player), Turn => (Choosing(player), (player, 0, 0))
+    Jumping(player, row, col), Turn => (Jumping(player, row, col), (player, row, col))
+    Over(winner), Turn => (Over(winner), (0, 0, 0))
 }
 
 // --- messages ------------------------------------------------------------------
 
-fn no_moves_message(player: Int) -> String {
-    if player == 1 { "Black has no legal moves. White wins!" } else { "White has no legal moves. Black wins!" }
+// The prototype has no `match`; an impl clause is where a pattern can take a
+// Result apart. Refused(outcome) says why Game.Move refused a move, if it did.
+effect Report =
+    | Refused(outcome: Result<Unit, IllegalMove | GameOver>) -> Unit
+
+impl report() for Report {
+    Refused(Err(IllegalMove(reason))) => Screen.Say(reason)
+    Refused(Err(GameOver)) => Screen.Say("The game is over.")
+    Refused(_) => ()
 }
 
-fn quit_message(player: Int) -> String {
-    if player == 1 { "Black quits. White wins." } else { "White quits. Black wins." }
+// `winner` is what Game.Winner answered once the game is over.
+fn no_moves_message(winner: Result<Int, InProgress>) -> String {
+    if winner == Ok(1) { "White has no legal moves. Black wins!" } else { "Black has no legal moves. White wins!" }
+}
+
+fn quit_message(winner: Result<Int, InProgress>) -> String {
+    if winner == Ok(1) { "White quits. Black wins." } else { "Black quits. White wins." }
 }
 
 fn help() -> Unit requires Screen {
@@ -241,45 +308,65 @@ fn help() -> Unit requires Screen {
 
 // --- game flow -----------------------------------------------------------------
 
-fn new_game() -> (Bool, Int, Int, Int, Bool) requires Board | Screen {
+fn new_board() -> Unit requires Board {
     fill_rows(1, 1)
-    Screen.Say("Checkers: Black moves first. Type ? for help.")
-    (true, 1, 0, 0, true)
 }
 
-// One step of the game: read one command and answer it. Returns the next state.
-fn turn(player: Int, forced_row: Int, forced_col: Int, redraw: Bool) -> (Bool, Int, Int, Int, Bool) requires Board | Screen | Input {
-    let can_play = if forced_row > 0 { true } else { any_move(player) }
-    if can_play == false {
-        Screen.Show(player)
-        Screen.Say(no_moves_message(player))
-        (false, player, 0, 0, false)
+// Read one command and answer it. True while the game goes on.
+fn step() -> Bool requires Board | Screen | Input | Game | Report {
+    let command = Input.Read(Game.Turn)
+    if command == 1 {
+        Game.Resign
+        Screen.Say(quit_message(Game.Winner))
+    } else if command == 2 {
+        help()
+    } else if command == 3 {
+        Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
     } else {
-        if redraw {
-            Screen.Show(player)
-        }
-        let command = Input.Read(player, forced_row, forced_col)
-        if command == 1 {
-            Screen.Say(quit_message(player))
-            (false, player, 0, 0, false)
-        } else if command == 2 {
-            help()
-            (true, player, forced_row, forced_col, false)
-        } else if command == 3 {
-            Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
-            (true, player, forced_row, forced_col, false)
-        } else {
-            let from_row = Input.FromRow
-            let from_col = Input.FromCol
-            let to_row = Input.ToRow
-            let to_col = Input.ToCol
-            let problem = check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
-            if problem == "" {
-                make_move(player, from_row, from_col, to_row, to_col)
-            } else {
-                Screen.Say(problem)
-                (true, player, forced_row, forced_col, false)
+        let moved = Game.Move(Input.FromRow, Input.FromCol, Input.ToRow, Input.ToCol)
+        if moved == Ok(()) {
+            Screen.Show
+            if Game.Winner != Err(InProgress) {
+                Screen.Say(no_moves_message(Game.Winner))
             }
+        } else {
+            Report.Refused(moved)
         }
     }
+    Game.Winner == Err(InProgress)
+}
+
+// The prototype has no loops, and each nested Telos call deepens the JS
+// stack, so recursing once per command overflows after a few hundred
+// commands. Instead, rounds(k) answers up to 2^k commands with recursion
+// only k deep, and keep_playing doubles k each time. A game of n commands
+// nests about 2 * log2(n) calls. Both stop as soon as step() says the game
+// is over.
+fn rounds(k: Int) -> Bool requires Board | Screen | Input | Game | Report {
+    if k == 0 { step() } else if rounds(k - 1) { rounds(k - 1) } else { false }
+}
+
+fn keep_playing(k: Int) -> Unit requires Board | Screen | Input | Game | Report {
+    if rounds(k) {
+        keep_playing(k + 1)
+    }
+}
+
+// Play on the current board with `player` to move. Returns the winner.
+fn play_from(player: Int) -> Result<Int, InProgress> requires Board | Screen | Input {
+    {
+        Screen.Show
+        if Game.Winner == Err(InProgress) {
+            keep_playing(0)
+        } else {
+            Screen.Say(no_moves_message(Game.Winner))
+        }
+        Game.Winner
+    } with game(player) with report()
+}
+
+fn play() -> Result<Int, InProgress> requires Board | Screen | Input {
+    new_board()
+    Screen.Say("Checkers: Black moves first. Type ? for help.")
+    play_from(1)
 }
