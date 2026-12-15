@@ -6,12 +6,13 @@ use telos_check::{CheckReport, LoadPolicy, Status};
 use telos_core::Source;
 use telos_runtime::completion::{Insertion, Target, Wrap};
 use telos_runtime::{Limits, Value, codes};
-use telos_syntax::ast::{self, Decl, TypeKind};
+use telos_syntax::ast::{self, Decl};
 
+use crate::conform::conforms;
 use crate::entries::{Entries, Entry};
 use crate::error::{CallError, LoadError, Unestablished};
 use crate::execution::{Execution, classify, host};
-use crate::value::{Declared, HostValue};
+use crate::value::{Declared, Family, HostValue};
 
 /// An entry's contract, as `Program#signature` describes it (§10).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +85,9 @@ impl Program {
             })
             .collect();
         let unions = crate::value::declared_unions(&program);
-        Ok(Self { runtime, report, entries, declared: Rc::new(Declared { errors, unions }) })
+        let types = crate::conform::Types::of(&program);
+        let declared = Rc::new(Declared { errors, unions, types });
+        Ok(Self { runtime, report, entries, declared })
     }
 
     /// The checker's report: warnings, declaration types and the elaboration.
@@ -117,6 +120,61 @@ impl Program {
             params: e.params.iter().map(|p| p.name.name.clone()).collect(),
             requirements: e.requirements.clone(),
         })
+    }
+
+    /// The family a host value built with constructor `tag` belongs to, as a host
+    /// reads a written constructor (`Some(1)`, `NotFound("x")`, `Circle(1.0)`): `Ok`
+    /// and `Err` are [`Family::Result`], `Some` and `None` [`Family::Option`], a
+    /// declared `error` is [`Family::Error`] and a tagged union's constructor is
+    /// [`Family::Named`] by the union that declares it. `union` qualifies the name
+    /// (`DoorState.Open`, spec §2.3.3), which is needed when several unions declare
+    /// `tag`; a union that spreads another names its constructors too. This only
+    /// resolves names: [`Program::start`] and [`Execution::complete`] check the value
+    /// against the declared types.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Host`] for a name that is not a constructor, or is ambiguous.
+    pub fn constructor(&self, union: Option<&str>, tag: &str) -> Result<Family, CallError> {
+        let types = &self.declared.types;
+        let builtin = match tag {
+            "Ok" | "Err" => Some(("Result", Family::Result)),
+            "Some" | "None" => Some(("Option", Family::Option)),
+            _ => None,
+        };
+        match union {
+            Some(u) => {
+                if let Some((_, family)) = builtin.filter(|(name, _)| *name == u) {
+                    return Ok(family);
+                }
+                if !types.is_type(u) {
+                    return Err(host(format!("No union named {u}")));
+                }
+                types
+                    .member_of(u, tag)
+                    .map(Family::Named)
+                    .ok_or_else(|| host(format!("No constructor {tag} in {u}")))
+            }
+            None => {
+                if let Some((_, family)) = builtin {
+                    return Ok(family);
+                }
+                let unions = types.unions_declaring(tag);
+                match (unions.as_slice(), types.is_error(tag)) {
+                    ([], true) => Ok(Family::Error),
+                    ([u], false) => Ok(Family::Named((*u).to_owned())),
+                    ([], false) => Err(host(format!("No constructor or error named {tag}"))),
+                    (many, error) => {
+                        let mut names: Vec<String> =
+                            many.iter().map(|u| format!("{u}.{tag}")).collect();
+                        if error {
+                            names.push(format!("the error {tag}"));
+                        }
+                        Err(host(format!("{tag} is ambiguous: write {}", names.join(" or "))))
+                    }
+                }
+            }
+        }
     }
 
     /// Run `entry(args...)` to completion with no host capabilities (`Program.call`).
@@ -199,8 +257,8 @@ impl Program {
         self.entries.functions.get(name).ok_or_else(|| host(format!("No function named {name}")))
     }
 
-    /// Check `args` against `entry`'s parameters as the reference's `checkValue`
-    /// does, then convert them.
+    /// Convert `args` and check them against `entry`'s declared parameter types
+    /// ([`conforms`]).
     fn arguments(
         &self,
         name: &str,
@@ -217,10 +275,13 @@ impl Program {
         let mut values = Vec::with_capacity(args.len());
         for (param, arg) in entry.params.iter().zip(args) {
             let what = format!("argument {} of {name}", param.name.as_str());
+            // The constructors are checked against the declarations first, then the
+            // whole value against the parameter's declared type.
+            let value = arg.to_runtime(&self.declared).map_err(|r| host(r.0))?;
             if let Some(ty) = &param.ty {
-                check_value(ty, arg, &what)?;
+                conforms(&self.declared.types, Some(ty), arg, &what).map_err(|r| host(r.0))?;
             }
-            values.push(arg.to_runtime(&self.declared).map_err(|r| host(r.0))?);
+            values.push(value);
         }
         Ok(values)
     }
@@ -235,78 +296,6 @@ impl Program {
         let run = self.runtime.start_with(name, args, limits).map_err(classify)?;
         Ok(Execution::new(run, self.declared.clone(), capabilities))
     }
-}
-
-/// The reference's `checkValue`: `Int`, `Float`, `Bool`, `String` and `Unit` (also
-/// written `()`) are checked, tuples and `List<T>` item by item and records field by
-/// field; other annotations accept any value.
-fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), CallError> {
-    let mut work = vec![(ty, value)];
-    while let Some((ty, value)) = work.pop() {
-        match &ty.kind {
-            TypeKind::Tuple(items) if items.is_empty() => {
-                if *value != HostValue::Unit {
-                    return Err(host(format!("Expected Unit for {what}, got {value}")));
-                }
-            }
-            TypeKind::Tuple(items) => match value {
-                HostValue::Tuple(values) if values.len() == items.len() => {
-                    work.extend(items.iter().zip(values));
-                }
-                _ => {
-                    return Err(host(format!(
-                        "Expected a {}-tuple for {what}, got {value}",
-                        items.len()
-                    )));
-                }
-            },
-            TypeKind::Name { name, args } if name.as_str() == "List" && args.len() == 1 => {
-                let HostValue::List(items) = value else {
-                    return Err(host(format!("Expected a List for {what}, got {value}")));
-                };
-                work.extend(items.iter().map(|v| (&args[0], v)));
-            }
-            TypeKind::Name { name, .. } => {
-                let fits = match name.as_str() {
-                    "Int" => matches!(value, HostValue::Int(_)),
-                    "Float" => matches!(value, HostValue::Float(_)),
-                    "Bool" => matches!(value, HostValue::Bool(_)),
-                    "String" => matches!(value, HostValue::String(_)),
-                    "Unit" => *value == HostValue::Unit,
-                    _ => true,
-                };
-                if !fits {
-                    return Err(host(format!(
-                        "Expected {} for {what}, got {value}",
-                        name.as_str()
-                    )));
-                }
-            }
-            // A record needs its written fields; without `..R`, no others (§2.3.2).
-            TypeKind::Record { fields, rest } => {
-                let HostValue::Record(values) = value else {
-                    return Err(host(format!("Expected a record for {what}, got {value}")));
-                };
-                for field in fields {
-                    let Some(v) = values.get(field.name.as_str()) else {
-                        return Err(host(format!(
-                            "Expected field {} in {what}, got {value}",
-                            field.name.as_str()
-                        )));
-                    };
-                    work.push((&field.ty, v));
-                }
-                if rest.is_none()
-                    && let Some(extra) =
-                        values.keys().find(|k| !fields.iter().any(|f| f.name.as_str() == *k))
-                {
-                    return Err(host(format!("Unexpected field {extra} in {what}, got {value}")));
-                }
-            }
-            TypeKind::Hole | TypeKind::Union(_) => {}
-        }
-    }
-    Ok(())
 }
 
 fn insertion(i: &telos_check::Insertion) -> Insertion {
@@ -342,8 +331,9 @@ mod tests {
 
     #[test]
     fn unannotated_parameters_take_any_value() {
-        let ty = ast::Type { kind: TypeKind::Hole, span: telos_core::Span::new(0, 0) };
-        assert!(check_value(&ty, &HostValue::Unit, "x").is_ok());
+        let ty = ast::Type { kind: ast::TypeKind::Hole, span: telos_core::Span::new(0, 0) };
+        let types = crate::conform::Types::default();
+        assert!(conforms(&types, Some(&ty), &HostValue::Unit, "x").is_ok());
     }
 
     fn program(text: &str) -> Program {

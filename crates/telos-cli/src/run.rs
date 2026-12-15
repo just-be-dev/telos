@@ -11,7 +11,8 @@
 use std::io::{self, BufRead, BufReader, Write};
 
 use telos::{
-    CallError, Execution, Family, HostValue, LoadError, Progress, Suspension, Unestablished,
+    CallError, Execution, Family, HostValue, LoadError, Program, Progress, Suspension,
+    Unestablished,
 };
 use telos_core::Source;
 
@@ -24,13 +25,6 @@ use crate::{args, input};
 const BUDGET: u64 = 1 << 20;
 
 pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
-    let mut values = Vec::with_capacity(options.args.len());
-    for (i, text) in options.args.iter().enumerate() {
-        match args::parse(i + 1, text) {
-            Ok(value) => values.push(value),
-            Err(message) => return usage(io.err, &message),
-        }
-    }
     let source = match input::read(&options.file, io.stdin) {
         Ok(source) => source,
         Err(reason) => {
@@ -45,15 +39,24 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
     for d in &program.report().diagnostics {
         writeln!(io.err, "{}", d.render(&source))?;
     }
+    // Arguments are read once the program is loaded: a constructor is resolved
+    // against its declarations.
+    let mut values = Vec::with_capacity(options.args.len());
+    for (i, text) in options.args.iter().enumerate() {
+        match args::parse(&program, i + 1, text) {
+            Ok(value) => values.push(value),
+            Err(message) => return usage(io.err, &message),
+        }
+    }
     let grants: Vec<&str> = options.grants.iter().map(String::as_str).collect();
     let mut answers = BufReader::new(&mut *io.stdin);
     let ended = program
         .start(&options.entry, &values, &grants)
         .map_err(Driven::Call)
-        .and_then(|execution| drive(execution, &mut answers, io.out, io.err));
+        .and_then(|execution| drive(&program, execution, &mut answers, io.out, io.err));
     match ended {
         Ok(Some(value)) => {
-            writeln!(io.out, "{value}")?;
+            writeln!(io.out, "{}", args::render(&program, &value))?;
             Ok(if is_err(&value) { Exit::ErrValue } else { Exit::Ok })
         }
         Ok(None) => {
@@ -97,6 +100,7 @@ impl From<io::Error> for Driven {
 /// The host loop: step until the execution returns (`Some`) or fails, answering each
 /// request from `answers`; `None` if `answers` ended and the execution was cancelled.
 fn drive(
+    program: &Program,
     mut execution: Execution,
     answers: &mut dyn BufRead,
     out: &mut dyn Write,
@@ -107,7 +111,7 @@ fn drive(
             Progress::Done(value) => return Ok(Some(value)),
             Progress::Paused => {}
             Progress::Suspended(suspension) => {
-                if !answer(&mut execution, &suspension, answers, out, err)? {
+                if !answer(program, &mut execution, &suspension, answers, out, err)? {
                     execution.cancel(suspension.token)?;
                     return Ok(None);
                 }
@@ -118,6 +122,7 @@ fn drive(
 
 /// Ask for an answer to `suspension` until one is accepted (`true`) or input ends.
 fn answer(
+    program: &Program,
     execution: &mut Execution,
     suspension: &Suspension,
     answers: &mut dyn BufRead,
@@ -125,7 +130,7 @@ fn answer(
     err: &mut dyn Write,
 ) -> Result<bool, Driven> {
     let request = &suspension.request;
-    let args: Vec<String> = request.args.iter().map(ToString::to_string).collect();
+    let args: Vec<String> = request.args.iter().map(|v| args::render(program, v)).collect();
     let mut line = String::new();
     loop {
         writeln!(out, "? {}.{}({})", request.effect, request.op, args.join(", "))?;
@@ -135,7 +140,7 @@ fn answer(
             return Ok(false);
         }
         let text = line.trim_end_matches(['\n', '\r']);
-        let refusal = match args::parse_answer(text) {
+        let refusal = match args::parse_answer(program, text) {
             Ok(value) => match execution.complete(suspension.token, &value) {
                 Ok(()) => return Ok(true),
                 Err(CallError::Host(d)) => d.message,

@@ -140,6 +140,8 @@ pub(crate) struct Declared {
     /// For each union, the constructors it declares itself (not those it spreads in:
     /// their values belong to the union that declares them).
     pub(crate) unions: HashMap<String, HashMap<String, usize>>,
+    /// The declarations the type check of host values follows.
+    pub(crate) types: crate::conform::Types,
 }
 
 enum Build<'a> {
@@ -381,6 +383,7 @@ mod tests {
         Declared {
             errors: HashMap::from([("NotFound".to_owned(), 1)]),
             unions: HashMap::from([("Shape".to_owned(), shape)]),
+            types: crate::conform::Types::default(),
         }
     }
 

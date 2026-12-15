@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use telos_core::{Diagnostic, Phase};
 use telos_runtime::{Run, codes};
 
+use crate::conform::conforms;
 use crate::error::CallError;
 use crate::value::{Declared, HostValue};
 
@@ -208,6 +209,13 @@ impl Execution {
     pub fn complete(&mut self, token: Token, answer: &HostValue) -> Result<(), CallError> {
         let inner = self.take_check(token)?;
         let value = answer.to_runtime(&self.declared).map_err(|r| host(r.0))?;
+        if let Some(request) = self.run.pending(inner)
+            && let Some(ty) =
+                self.declared.types.answer(request.effect.as_ref(), request.op.as_ref())
+        {
+            let what = format!("answer to {}.{}", request.effect, request.op);
+            conforms(&self.declared.types, ty, answer, &what).map_err(|r| host(r.0))?;
+        }
         self.run.complete(inner, value).map_err(classify)?;
         self.pending = None;
         Ok(())
