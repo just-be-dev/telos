@@ -416,3 +416,35 @@ test("ok values built by the host match like script values", () => {
   const program = load(`fn f(r) {\n    match r {\n        Ok(n) => n + 1\n        Err(_) => 0\n    }\n}`);
   assert.equal(program.call("f", ok(1n)), 2n);
 });
+
+// Regression: the Tree-sitter grammar once lacked a `()` pattern, so this
+// accepted source failed the editor parity check (tree-sitter-telos fixtures).
+test("() is a pattern in match arms, impl arguments and machine state heads", () => {
+  const source = `
+effect Cell =
+    | Put(key: Unit, value: Int) -> Int
+    | Get -> Unit
+
+impl cell() for Cell {
+    Put((), value) => value
+    Get => ()
+}
+
+machine unit_state() for Cell {
+    state = Unit
+
+    initial ()
+
+    () as s, Put(_, value) => (s, value)
+    () {
+        Get => ()
+    }
+}
+
+fn main() {
+    let a = match () { () => "unit" }
+    (a, Cell.Put((), 1) with cell(), Cell.Put((), 2) with unit_state(), Cell.Get with unit_state())
+}
+`;
+  assert.equal(run(source), '("unit", 1, 2, ())');
+});
