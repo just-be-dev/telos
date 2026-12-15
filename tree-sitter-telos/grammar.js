@@ -254,6 +254,8 @@ module.exports = grammar({
       $.negative_integer,
       $.string,
       $.boolean,
+      // `()` matches the unit value (the JS prototype's empty tuple pattern).
+      $.unit,
       $.constructor_pattern,
       $.tuple_pattern,
       $.or_pattern,

@@ -929,6 +929,73 @@ fn p() {
             (integer)))))))
 
 ============================================================
+Unit patterns
+============================================================
+
+fn unit() { match () { () => "unit" } }
+impl i() for E {
+    Put((), x) => ()
+}
+machine m() for E {
+    state = Unit
+
+    initial ()
+
+    () as s, Get => (s, ())
+    () {
+        Reset => ()
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (match_expression
+          (unit)
+          (match_arm
+            (unit)
+            (string
+              (string_content)))))))
+  (impl_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (clause_patterns
+          (unit)
+          (identifier))
+        (unit))))
+  (machine_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (machine_body
+      (state_declaration
+        (type_identifier))
+      (initial_declaration
+        (unit))
+      (machine_clause
+        (alias_pattern
+          (unit)
+          (identifier))
+        (type_identifier)
+        (tuple_expression
+          (identifier)
+          (unit)))
+      (machine_group
+        (unit)
+        (group_clause
+          (type_identifier)
+          (unit))))))
+
+============================================================
 External machine
 ============================================================
 
@@ -1606,6 +1673,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: nested clause group
 :error
@@ -1628,6 +1696,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: alias on an operation head
 :error
@@ -1644,6 +1713,7 @@ machine g() for G {
 }
 
 ------------------------------------------------------------
+
 
 
 ============================================================
@@ -1666,6 +1736,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: with inside a pattern
 :error
@@ -1674,4 +1745,5 @@ Rejected: with inside a pattern
 fn f(x) { match x { A with h => 1 } }
 
 ------------------------------------------------------------
+
 
