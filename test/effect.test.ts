@@ -3,8 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import * as Telos from "telos-js/effect";
-import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js";
+import * as Telos from "telos-js/reference/effect";
+import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js/reference";
 
 const APPROVAL = readFileSync(new URL("../examples/approval.telos", import.meta.url), "utf8");
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");

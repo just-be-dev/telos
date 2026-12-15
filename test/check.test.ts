@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Check from "telos-js/check";
-import { load } from "telos-js";
+import * as Check from "telos-js/reference/check";
+import { load } from "telos-js/reference";
 import { main as cli } from "../src/check/cli.ts";
 import { parse } from "../src/parser.ts";
 
@@ -307,8 +307,8 @@ describe("static checker: Effect API and CLI", () => {
           (log) => Effect.sync(() => (console.log = log)),
         );
       const dir = new URL("../examples/", import.meta.url).pathname;
-      assert.strictEqual(yield* quiet(cli([`${dir}atm.telos`])), 0);
-      assert.strictEqual(yield* quiet(cli([`${dir}run.js`])), 1);
+      assert.strictEqual(yield* quiet(cli(["--reference", `${dir}atm.telos`])), 0);
+      assert.strictEqual(yield* quiet(cli(["--reference", `${dir}run.js`])), 1);
       const errs = console.error;
       console.error = () => {};
       try {

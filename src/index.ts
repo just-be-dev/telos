@@ -1,17 +1,20 @@
-// Public entry point: the Promise/synchronous embedding API, unchanged from
-// the JavaScript interpreter. Effect users import "telos-js/effect" instead.
+// Public entry point ("telos-js"): the Promise/synchronous embedding API on the
+// Rust runtime, compiled to WebAssembly. Effect users import "telos-js/effect",
+// the checker is "telos-js/check".
+//
+// On Node and Bun, `load` works with no setup (the module is read from disk on
+// first use). In a browser, call `await initTelos(fetch(wasmUrl))` once first.
+//
+// The TypeScript reference interpreter, the oracle the conformance corpus and
+// differential tests compare against, is "telos-js/reference" (and
+// "telos-js/reference/effect", "telos-js/reference/check").
 
-export { TelosError, type Loc, type TelosErrorKind } from "./errors.ts";
-export { UNIT, Tuple, Variant, err, errorValue, formatValue, ok, type Value } from "./values.ts";
+export * from "./wasm/index.ts";
 export {
-  Program,
+  TelosWasmNotInitialized,
+  defaultTelosModule,
+  initTelos,
   load,
-  type Cancelled,
-  type Done,
-  type HostFunctions,
-  type HostRequest,
-  type Signature,
-  type StartOptions,
-  type State,
-  type Suspended,
-} from "./program.ts";
+  sharedTelosWasm,
+  type TelosWasmSource,
+} from "./wasm/shared.ts";

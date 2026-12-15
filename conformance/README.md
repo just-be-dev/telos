@@ -299,7 +299,7 @@ type, reused token) and have no location.
 "diagnostics": [{ "code", "severity", "loc", "message"? }] }`. `code`,
 `severity` and `loc` are normative for checker cases. Sources that do not
 parse have no `check`. The checker in this
-snapshot is an opt-in tool (`telos-js/check`), so `check` on a `legacy`
+snapshot is an opt-in tool (`telos-js/reference/check`), so `check` on a `legacy`
 case shows the static rejection a conforming implementation gives instead
 of the recorded runtime failure.
 

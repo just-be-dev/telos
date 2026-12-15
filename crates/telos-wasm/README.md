@@ -10,7 +10,9 @@ runtime does all the work; there is no fallback to the TypeScript reference.
 - Requests and responses are UTF-8 JSON in linear memory, encoded and parsed by
   hand in `src/json.rs` (no serde).
 - `src/wasm/` in the repository root is the JS adapter over it, in the shape of
-  the reference's embedding API, plus an Effect API (`telos-js/wasm/effect`).
+  the reference's embedding API. It is the package's default entry (`telos-js`,
+  `telos-js/effect`, `telos-js/check`); the low-level adapter is also
+  `telos-js/wasm`.
 
 ## Building
 

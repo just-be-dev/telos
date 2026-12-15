@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { load, formatValue, UNIT } from "telos-js";
+import { load, formatValue, UNIT } from "telos-js/reference";
 
 const counter = `
 effect Counter = | Next -> Int

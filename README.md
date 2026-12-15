@@ -33,14 +33,22 @@ Requires Node 22.18 or later, which loads `.ts` files without flags (tested
 on Node 24). JavaScript code imports the package name `telos-js` (or
 `src/index.js`, a one-line re-export kept for code that imports it by path).
 
+The package's default entries run the **Rust runtime compiled to Wasm**
+(`crates/`, the module `artifacts/telos.wasm`): `telos-js` (Promise API),
+`telos-js/effect` (Effect API) and `telos-js/check` (checker). The TypeScript
+interpreter described in the rest of this README is the reference the
+conformance corpus and differential tests compare against; it is imported
+explicitly from `telos-js/reference`, `telos-js/reference/effect` and
+`telos-js/reference/check`. See [JavaScript entries](#javascript-entries).
+
 ## Example
 
 `examples/approval.telos` is the complete script from spec §1 plus the
 `Approval` effect, left for the host to implement. The example hosts
 (`examples/*.js`, `examples/run-effect.ts`, `examples/checkers/checkers.js`)
-run on the Rust runtime compiled to Wasm (`telos-js/wasm`,
-`telos-js/wasm/node`; the module is `target/wasm/telos.wasm` from
-`mise run build:wasm`, else the committed `artifacts/telos.wasm`), through the
+run on the Rust runtime compiled to Wasm through the default entries
+(`telos-js`, `telos-js/effect`; on Node the module is `target/wasm/telos.wasm`
+from `mise run build:wasm`, else the committed `artifacts/telos.wasm`), with the
 same API shape as the TypeScript reference below. `examples/run.js` prints:
 
 ```
@@ -57,10 +65,65 @@ flow are written in Telos, is in `examples/checkers/` (see its README):
 node examples/checkers/checkers.js   # or: mise run checkers
 ```
 
+## JavaScript entries
+
+| Import | Engine | What |
+|---|---|---|
+| `telos-js` | Rust (Wasm) | `load`, `Program` (call, start, run, signature), values, `initTelos` |
+| `telos-js/effect` | Rust (Wasm) | Effect API: `layerDefault` / `layer(bytes)`, scoped `load`, `run`, `runWith` |
+| `telos-js/check` | Rust (Wasm) | Effect checker API: `check`, `requireVerified`, `loadChecked`; `telos-check` CLI |
+| `telos-js/wasm` | Rust (Wasm) | the adapter alone (`TelosWasm.instantiate(bytes)`), no default module |
+| `telos-js/wasm/node` | Rust (Wasm) | Node helpers: `readWasm`, `loadTelosWasm`, module paths |
+| `telos-js/reference` | TypeScript | the reference interpreter (oracle), API below |
+| `telos-js/reference/effect` | TypeScript | its Effect API |
+| `telos-js/reference/check` | TypeScript | its checker; `telos-check --reference` |
+
+**Loading the module.** On Node and Bun, `load` from `telos-js` and
+`layerDefault` from `telos-js/effect` read the module on first use
+(`$TELOS_WASM`, else `target/wasm/telos.wasm`, else `artifacts/telos.wasm`).
+Browsers have no default module and no file system access: the package's
+`#telos-wasm/default-module` import resolves to a stub under the `browser`
+condition, so a bundle never includes `node:fs`. Give the module once:
+
+```js
+import { initTelos, load } from "telos-js";
+
+await initTelos(fetch(wasmUrl));   // bytes, a WebAssembly.Module or a Response
+const program = load(source);      // before initTelos: throws TelosWasmNotInitialized
+```
+
+With Effect, `layer(bytes)` works everywhere; `layerDefault` fails with
+`TelosWasmUnavailable` in a browser before `initTelos`.
+
+**Migrating from the TypeScript default.** Until now `telos-js`,
+`telos-js/effect` and `telos-js/check` were the TypeScript interpreter. To
+keep it, import the `telos-js/reference*` subpath instead. Moving to the
+Rust default changes:
+
+- `load` type-checks: a script the checker rejects (or cannot verify) throws
+  `TelosWasmError` (a `TelosError` of kind `syntax`, `phase: "check"`), where
+  the reference loaded it and failed at run time, if at all.
+- `Signature` gains `name`; `Program` gains `effects`, `functions`,
+  `diagnostics`, `open` and `dispose`; values add `RecordValue`, `Opaque` and
+  `Option` variants (`some`, `none`). Runtime error messages come from the
+  Rust runtime.
+- Effect: `load` needs a `TelosWasm` service and a `Scope` (the program is
+  freed when the scope closes), so existing code fails to type-check until
+  it adds `Effect.scoped` and `Effect.provide(layerDefault)`. `runWith`
+  takes `StartOptions` (`{ capabilities, limits }`) or, as before, a list of
+  capabilities.
+- Checker: diagnostics have the Rust shape (`phase`, `severity`
+  `error`/`warning`/`note`, `code`, `message`, `line`, `col`, `rendered`)
+  instead of `{ code, severity, loc }`; `check`/`loadChecked` need the
+  `TelosWasm` service; `loadChecked` has no `allowIncomplete` (the Rust
+  runtime never runs an incomplete program); `checkProgram`, `statusOf` and
+  the diagnostic schemas are reference-only.
+
 ## Embedding API
 
 The spec leaves the host API open (§13, "Embedding"). This API is only what
-the prototype needed:
+the prototype needed. `telos-js` (Rust) and `telos-js/reference` (TypeScript)
+both have it; the examples below hold for both, except where noted:
 
 ```js
 import { load, formatValue, UNIT } from "telos-js";
@@ -104,7 +167,8 @@ Host checks implemented:
 
 `telos-js/effect` exposes the same engine with typed failures. It is for
 hosts written with Effect; the Promise API above does not require knowing
-Effect.
+Effect. The Rust default needs a module (see [JavaScript entries](#javascript-entries));
+the reference (`telos-js/reference/effect`) needs neither layer nor scope.
 
 ```ts
 import * as Effect from "effect/Effect";
@@ -116,7 +180,7 @@ const program = Effect.gen(function* () {
   return yield* Telos.run(p, "ticket_review", ["ship it"], {
     Approval: { Wait: (text) => Effect.succeed(true) }, // any Effect<unknown, E, R>
   }); // Effect<Value, TelosRuntimeError | TelosHostError | E, R>
-});
+}).pipe(Effect.scoped, Effect.provide(Telos.layerDefault));
 ```
 
 - Failures are `Schema.TaggedError` classes (`TelosSyntaxError`,
@@ -139,28 +203,32 @@ forbids `effect` imports in the core modules.
 
 ## Static checker
 
-`telos-js/check` type-checks a script without running it. It is opt-in:
-`load` and the runtime are unchanged.
+`telos-js/check` type-checks a script without running it, with the Rust
+checker (`crates/telos-check`, the same one `load` runs):
 
 ```ts
 import * as Check from "telos-js/check";
 
 const report = yield* Check.check(source); // TelosSyntaxError only
 // report.status: "verified" | "incomplete" | "rejected"
-// report.diagnostics: { code, severity, message, loc }[]
+// report.diagnostics: { phase, severity, code, message, line, col, rendered }[]
 const program = yield* Check.loadChecked(source); // + TelosTypeError
+// provide Check.layerDefault (or Check.layer(bytes)); loadChecked also needs a Scope
 ```
 
-`loadChecked` fails with `TelosTypeError` unless the report is `verified`
-(pass `{ allowIncomplete: true }` to accept `incomplete`). From the shell:
+`loadChecked` fails with `TelosTypeError` unless the report is `verified`.
+The reference checker, `telos-js/reference/check`, has the same functions
+over the TypeScript AST (diagnostics `{ code, severity, message, loc }`,
+`loadChecked(source, { allowIncomplete: true })`); for it the checker is
+opt-in and the reference `load` is unchanged. From the shell:
 
 ```sh
-node src/check/cli.ts [--types] [--allow-incomplete] FILE.telos...
+node src/check/cli.ts [--types] [--allow-incomplete] [--reference] FILE.telos...
 # exit 0 verified, 1 rejected or syntax error, 2 incomplete, 64 usage
 ```
 
 `incomplete` means some part could not be established statically; the
-checker never counts it as verified. What is and is not checked:
+checker never counts it as verified. What the reference checker checks:
 [src/check/COVERAGE.md](src/check/COVERAGE.md).
 
 ## Supported subset
@@ -307,8 +375,10 @@ flow (§6.5.1) in a machine, installed once for the whole game.
 
 ## Not implemented
 
+In the TypeScript reference (`telos-js/reference`):
+
 - **No type checking at load time.** The opt-in static checker
-  (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows
+  (`telos-js/reference/check`, above) is separate from `load`. The load-time requirement analysis follows
   nominal effects through calls, both branches, recursion, known callbacks,
   partial applications, and handler setup and clauses. Explicit rows are
   checked upper bounds and are advertised even if not fully used. This is
@@ -346,11 +416,15 @@ src/interpreter.ts  generator-based evaluator, handler installation, resume
 src/values.ts       runtime value classes and formatValue
 src/execution.ts    one stepped workflow execution; host value checks
 src/program.ts      Program: load, call, start, run, signature
-src/index.ts        public JS entry ("telos-js"); src/index.js re-exports it
+src/reference.ts    reference JS entry ("telos-js/reference")
 src/failures.ts     Effect tagged errors and TelosError -> failure mapping
 src/driver.ts       Effect driver behind Telos.run and Program#run
-src/effect.ts       Effect API ("telos-js/effect")
-src/check/          static checker ("telos-js/check"), its CLI and COVERAGE.md
+src/effect.ts       reference Effect API ("telos-js/reference/effect")
+src/check/          reference checker ("telos-js/reference/check"), the CLI, COVERAGE.md
+src/index.ts        default JS entry ("telos-js", Rust in Wasm); src/index.js re-exports it
+src/wasm/           the Wasm adapter: runtime.ts, effect.ts ("telos-js/effect"),
+                    check.ts ("telos-js/check"), shared.ts (default instance),
+                    module.node.ts / module.browser.ts (default module per platform)
 examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
                     checkers/ (game with its turn machine + host)
 test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)

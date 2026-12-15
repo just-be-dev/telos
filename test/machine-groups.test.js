@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, Tuple, ok } from "telos-js";
+import { load, formatValue, TelosError, Tuple, ok } from "telos-js/reference";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 const show = (v) => formatValue(v);
