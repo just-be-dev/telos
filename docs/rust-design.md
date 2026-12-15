@@ -71,6 +71,41 @@ what lets the same interpreter run natively and inside Wasm. The parser bounds n
 depth and reports a diagnostic past the limit. Long loops and deep recursion are
 limited by the step budget and a frame limit, never by the host stack.
 
+## Concurrency (spec §9)
+
+`telos_runtime::scheduler` holds the deterministic scheduling primitives, generic over
+a per-task fiber `F` and a value type `R`; it does not evaluate anything. The planned
+wiring, so that there is one interpreter, not a second one for tasks:
+
+- **Fiber = the per-task part of `Machine`.** Split `Machine` into the run-shared part
+  (code, globals, the heap, limits) and a fiber: the segmented `Stack`, the control
+  register and `handlers::State`. `Run` owns one `Scheduler<Fiber, Value>`;
+  `Machine::run` steps the fiber of `Scheduler::current`. A step budget running out
+  keeps the current task (it is not a turn boundary); park, yield and exit end the turn
+  and `next_turn` picks the next one.
+- **Fork.** `Task.Fork` copies the eligible part of the parent's handler context into
+  a fresh fiber whose stack starts with the child's callback frame; handler lifetimes
+  and shareability are checked before this (§9, §9.2), not by the scheduler.
+- **GC.** `Machine::collect` adds `Scheduler::for_each_root` to its roots: every live
+  fiber (parked ones too) and every retained value (resumptions, unobserved exits,
+  scope failures, mailbox submissions, posted answers).
+- **Host requests.** An unhandled operation calls `park_current`; the `WaitKey` goes in
+  the request next to its token, so several requests can be outstanding, one per
+  parked task. `complete` posts `HostEvent::Complete`; `cancel(token)` posts
+  `HostEvent::Cancel` for that task. A runtime-initiated cancellation (fail-fast)
+  makes the key stale; the façade reports such requests as withdrawn and a later
+  answer is refused (`take_refused`).
+- **Journal.** `scheduler::TaskPath` renders and parses exactly like
+  `telos_journal::TaskPath` (`0`, `0.1`, `0.1.0`), from fork order. Operation IDs
+  become `run/<path of the parked task>/<that task's seq>`.
+- **Actors and `Wait`.** An actor is a forked owner reading a mailbox
+  (`Transition::receive` / `submit(.., reply = true)` / `Scheduler::reply`); `Wait`
+  providers interpret request trees into one `coordinate()` transition, offering
+  leaves depth-first. Timers are host events carrying the branch index.
+
+Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
+preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.
+
 ## Open decisions
 
 - **Unbounded `Int`.** The TypeScript reference uses `BigInt`. Choose between a small
