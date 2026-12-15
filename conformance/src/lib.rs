@@ -11,6 +11,9 @@
 //!   with a pluggable semantic gate ([`SemanticLoad`]).
 //! - [`check`](mod@check): `telos-check` as the [`Checker`] and as the semantic load gate
 //!   ([`CheckedLoad`]): a checker rejection is a static load rejection.
+//! - [`runtime`](mod@runtime): the `telos` façade as the [`Runtime`] ([`TelosRuntime`]):
+//!   checked programs run with exact host value conversion; what the façade cannot run
+//!   yet is pending.
 //! - [`runner`]: one [`Verdict`] per expectation (load, check, signature, run), with its
 //!   tier, and a [`Summary`] that keeps legacy divergences apart from normative failures.
 //! - [`loc`]: the one conversion from byte spans to fixture locations (columns count
@@ -29,6 +32,7 @@ pub mod extensions;
 pub mod format;
 pub mod loc;
 pub mod runner;
+pub mod runtime;
 pub mod spec;
 pub mod syntax;
 
@@ -42,4 +46,5 @@ pub use runner::{
     CaseReport, Item, LoadLocations, Policy, Settings, Subject, Summary, Tally, Verdict, run_all,
     run_all_with, run_case, run_case_with,
 };
+pub use runtime::TelosRuntime;
 pub use syntax::{NoSemanticLoad, SemanticLoad, SyntaxParser};

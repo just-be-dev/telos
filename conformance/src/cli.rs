@@ -4,7 +4,7 @@
 //!
 //! Without `--extensions` it runs the core corpus (`conformance/cases`) exactly as
 //! before: **reference mode**, the TypeScript snapshot's expectations. `--spec` runs
-//! **spec mode** instead (see [`spec`](crate::spec)): the same cases with the reviewed
+//! **spec mode** instead (see [`spec`]): the same cases with the reviewed
 //! overrides of `conformance/spec/overrides.json` applied, plus the split fixtures of
 //! `conformance/spec/cases`; the report ends with the overrides applied and the runs
 //! moved or superseded. `--both` runs reference mode, then spec mode, and fails if

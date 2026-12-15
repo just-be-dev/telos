@@ -71,8 +71,15 @@ normative item or an empty selection), 2 for bad arguments or a malformed corpus
 The binary loads with the real parser and the real checker: `telos-syntax`
 (`src/syntax.rs`, `SyntaxParser`) for the syntax gate, then `telos-check`
 (`src/check.rs`, `CheckedLoad`) for the semantic gate. Checker reports come from
-`telos-check` too (`TelosChecker`). There is no runtime: no Telos code is
-executed, and signatures and runs of a loaded program stay pending.
+`telos-check` too (`TelosChecker`). Signatures and runs go to the `telos`
+façade (`crates/telos`, `src/runtime.rs`, `TelosRuntime`): it runs the program
+the checker admitted, with the checker's elaboration applied, and converts host
+values exactly in both directions (fixture `int` strings are unbounded). An
+entry runs only when it provably needs no capability: an entry that may perform
+an effect, install a handler or use a machine is pending (`runtime: The
+requirements of <entry> are not established: ...`), never run under a guess.
+`start`, `resume` and `cancel` stay pending. There is no fallback to the
+TypeScript reference anywhere.
 
 1. **Syntax**: a lexical or syntax error is the load outcome, judged with its
    location and message. All 11 core cases that expect a syntax failure pass
@@ -92,17 +99,28 @@ executed, and signatures and runs of a loaded program stay pending.
 `SyntaxParser::new()` alone (no semantic gate) still answers pending for every
 source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
-#### Counts (`tests/cli.rs`, `tests/check.rs`)
+#### Counts (as of this writing; tests pin relations, not totals)
 
-Core, 83 cases: items normative 87 pass / 107 fail / 37 pending, legacy 8 / 26 /
-1; runs normative 0 / 45 / 28, legacy 0 / 21 / 1; pending by component parser 0,
-checker 14, runtime 24. The lenient run exits 1 (see below); `--informative`
-adds message drift (76 / 118 / 37). Check items: 58 of 68 pass.
+Core, 83 cases: items normative 91 pass / 107 fail / 33 pending, legacy 9 / 26 /
+0; runs normative 4 / 45 / 24, legacy 1 / 21 / 0; pending by component parser 0,
+checker 14, runtime 19. The lenient run exits 1 (see below); `--informative`
+adds message drift (80 / 118 / 33). Check items: 58 of 68 pass. Every run
+that fails, fails because its load did (a static rejection).
+
+Spec mode (`--spec`), 96 cases: items normative 149 / 22 / 89, legacy 9 / 0 /
+1; runs normative 4 / 6 / 61, legacy 1 / 0 / 1; pending by component checker
+65 (53 requirement rows, 12 incomplete checks), runtime 25. The passing runs are
+`patterns/match`'s pure entries; most other runnable programs write a `requires`
+row and wait for the row check.
 
 Extensions, 80 cases: loads 21 pass / 58 fail / 1 pending
 (`durability/deterministic-requests`, a `requires` row); `--feature
-load-time-checking` passes all 7 loads (its 9 runs are pending on the runtime).
-Most failures are still syntax the TS-parity parser rejects.
+load-time-checking` passes all 7 loads and 8 of its 9 runs (the ninth needs
+requirements the façade cannot establish yet). Most failures are still syntax the
+TS-parity parser rejects.
+
+`tests/runtime.rs` pins the façade: in both corpora no signature or run fails
+in a case whose load passes, and every pending one has a known reason.
 
 #### Static rejection versus the prototype
 

@@ -12,34 +12,47 @@ fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
 
+/// The numbers on the summary line that starts with `prefix`, in order, e.g.
+/// `[4, 45, 24, 1, 21, 0]` for `runs:      normative 4 pass, 45 fail, 24 pending |
+/// legacy 1 pass, 21 fail, 0 pending`. The totals move as the corpus and the crates
+/// grow, so tests assert relations and floors on them, and pin individual cases in
+/// `tests/runtime.rs` and `tests/check.rs`.
+fn counts(out: &str, prefix: &str) -> Vec<u64> {
+    let line =
+        out.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}: {out}"));
+    line[prefix.len()..]
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.parse().expect("number"))
+        .collect()
+}
+
+/// `pending by component: parser P, checker C, runtime R` as `[P, C, R]`.
+fn pending_by_component(out: &str) -> Vec<u64> {
+    counts(out, "pending by component:")
+}
+
 #[test]
 fn the_core_run_loads_through_the_checker() {
     // Static rejection at load (the spec) differs from the prototype's load-then-fail
-    // and opt-in checker on 36 normative cases, so the lenient run fails; see
-    // conformance/README.md. Nothing runs: no run passes.
+    // and opt-in checker, so the lenient run fails; see conformance/README.md.
     let o = run(&["--quiet"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("83 cases"), "{out}");
-    assert!(
-        out.contains(
-            "runs:      normative 0 pass, 45 fail, 28 pending | legacy 0 pass, 21 fail, 1 pending"
-        ),
-        "{out}"
-    );
-    assert!(
-        out.contains(
-            "all items: normative 87 pass, 107 fail, 37 pending | legacy 8 pass, 26 fail, 1 pending"
-        ),
-        "{out}"
-    );
-    assert!(out.contains("pending by component: parser 0, checker 14, runtime 24"), "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+    assert_eq!(pending_by_component(&out)[0], 0, "the parser is complete: {out}");
+    // The runtime executes checked programs: some runs pass (`tests/runtime.rs` pins
+    // which), and none is pending on the parser.
+    let runs = counts(&out, "runs:");
+    assert!(runs[0] > 0, "no normative run passes: {out}");
 
-    // Cases the checker verifies (or leaves incomplete) stay pending on the runtime.
+    // Effects, handlers and machines are not implemented: their runs stay pending on
+    // the runtime, never fall back or fail.
     let o = run(&["--quiet", "machines/door-complete", "machines/atm", "checker/incomplete"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
-    assert!(stdout(&o).contains("pending by component: parser 0, checker 2, runtime 14"));
+    let out = stdout(&o);
+    let pending = pending_by_component(&out);
+    assert!(pending[1] > 0 && pending[2] > 0, "{out}");
 }
 
 #[test]
@@ -50,7 +63,8 @@ fn strict_run_fails_on_pending_normative_items() {
     assert!(out.contains("pend machines/door-complete"), "{out}");
     assert!(
         out.contains(
-            "pending normative run 0 (A complete door machine loads and runs): runtime: call"
+            "pending normative run 0 (A complete door machine loads and runs): runtime: \
+             The requirements of main are not established"
         ),
         "{out}"
     );
@@ -103,10 +117,13 @@ fn the_extension_corpus_runs_by_feature() {
     assert!(out.contains("pending programs (not cases; never pass): 20"), "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
 
-    // The checker gates loading: every load passes, runs stay pending on the runtime.
+    // The checker gates loading: every load passes and nothing fails.
     let o = run(&["--feature", "load-time-checking"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
-    assert!(stdout(&o).contains("7 cases: 7 pass, 0 fail, 9 pending"));
+    let out = stdout(&o);
+    // `  load-time-checking   N cases: P pass, F fail, Q pending; ...`
+    let [cases, pass, fail, ..] = counts(&out, "  load-time-checking")[..] else { panic!("{out}") };
+    assert!(cases > 0 && pass > 0 && fail == 0, "{out}");
 
     let o = run(&["--feature", "numerics", "--negative"]);
     assert_eq!(o.status.code(), Some(1));
@@ -142,29 +159,12 @@ fn spec_mode_applies_the_reviewed_overrides() {
     let o = run(&["--spec", "--quiet"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("96 cases"), "{out}");
-    assert!(
-        out.contains(
-            "runs:      normative 0 pass, 6 fail, 65 pending | legacy 0 pass, 0 fail, 2 pending"
-        ),
-        "{out}"
-    );
-    assert!(
-        out.contains(
-            "all items: normative 145 pass, 22 fail, 93 pending | legacy 8 pass, 0 fail, 2 pending"
-        ),
-        "{out}"
-    );
-    assert!(
-        out.contains("runs moved unchanged to split fixtures: normative 39, legacy 7"),
-        "{out}"
-    );
-    assert!(
-        out.contains(
-            "runs superseded by a static rejection (not executed): normative 2, legacy 20"
-        ),
-        "{out}"
-    );
+    assert_eq!(pending_by_component(&out)[0], 0, "{out}");
+    assert!(counts(&out, "runs:")[0] > 0, "no normative run passes: {out}");
+    assert!(counts(&out, "spec overrides applied:")[0] > 0, "{out}");
+    let moved = counts(&out, "runs moved unchanged to split fixtures:");
+    let superseded = counts(&out, "runs superseded by a static rejection (not executed):");
+    assert!(moved.iter().sum::<u64>() > 0 && superseded.iter().sum::<u64>() > 0, "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
 
     // An overridden case passes where reference mode fails it.
