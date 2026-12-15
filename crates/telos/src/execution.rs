@@ -132,38 +132,44 @@ impl Execution {
     ///
     /// [`CallError::Failed`] for a defect; [`CallError::Unsupported`] when the run
     /// reaches a construct this runtime does not implement; [`CallError::Host`] for an
-    /// operation of an effect the host did not grant (the execution ends, unwinding
-    /// its installations) or a step after the execution ended.
+    /// operation of an effect the host did not grant (the execution ends: it unwinds
+    /// as for a defect, and the requests its releases make are returned first) or a
+    /// step after the execution ended.
     pub fn step(&mut self, budget: u64) -> Result<Progress, CallError> {
         if self.ended {
             return Err(host("This execution has already finished".to_owned()));
         }
-        let step = self.run.step(budget);
-        self.sync_withdrawn();
-        match step {
-            telos_runtime::Step::Done(v) => {
-                self.ended = true;
-                Ok(Progress::Done(HostValue::from_runtime(&v)))
-            }
-            telos_runtime::Step::Paused => Ok(Progress::Paused),
-            telos_runtime::Step::Cancelled => {
-                self.ended = true;
-                Ok(Progress::Cancelled)
-            }
-            telos_runtime::Step::Failed(d) => {
-                self.ended = true;
-                Err(classify(d))
-            }
-            telos_runtime::Step::Suspended { token: inner, request } => {
-                self.sync(inner)?;
-                let token = self
-                    .pending
-                    .iter()
-                    .find(|(_, i)| *i == inner)
-                    .map(|(t, _)| *t)
-                    .ok_or_else(|| host("Internal error: lost a pending request".to_owned()))?;
-                Ok(Progress::Suspended(Suspension { token, request: convert(&request) }))
-            }
+        loop {
+            let step = self.run.step(budget);
+            self.sync_withdrawn();
+            return match step {
+                telos_runtime::Step::Done(v) => {
+                    self.ended = true;
+                    Ok(Progress::Done(HostValue::from_runtime(&v)))
+                }
+                telos_runtime::Step::Paused => Ok(Progress::Paused),
+                telos_runtime::Step::Cancelled => {
+                    self.ended = true;
+                    Ok(Progress::Cancelled)
+                }
+                telos_runtime::Step::Failed(d) => {
+                    self.ended = true;
+                    Err(classify(d))
+                }
+                telos_runtime::Step::Suspended { token: inner, request } => {
+                    if self.sync(inner)? {
+                        // An ungranted operation now unwinds the run as a defect.
+                        continue;
+                    }
+                    let token = self
+                        .pending
+                        .iter()
+                        .find(|(_, i)| *i == inner)
+                        .map(|(t, _)| *t)
+                        .ok_or_else(|| host("Internal error: lost a pending request".to_owned()))?;
+                    Ok(Progress::Suspended(Suspension { token, request: convert(&request) }))
+                }
+            };
         }
     }
 
@@ -188,7 +194,10 @@ impl Execution {
         }
     }
 
-    fn sync(&mut self, first: telos_core::Token) -> Result<(), CallError> {
+    /// Issue façade tokens for the runtime's new requests. `true`: an ungranted
+    /// request ended the run as a defect (before the run forked: its open scopes
+    /// release first, their requests returned like any other); step again.
+    fn sync(&mut self, first: telos_core::Token) -> Result<bool, CallError> {
         let mut new: Vec<(telos_core::Token, telos_runtime::HostRequest)> =
             self.run.requests().into_iter().map(|r| (r.token, r.request)).collect();
         if new.is_empty()
@@ -201,21 +210,29 @@ impl Execution {
                 continue;
             }
             if !self.granted.contains(request.effect.as_ref()) {
-                // As the reference's `Execution`: an ungranted operation ends the run.
-                // Its cleanup does not run either: the run is abandoned.
+                let message = format!(
+                    "Unhandled operation {}.{}: the host does not provide {}",
+                    request.effect, request.op, request.effect
+                );
+                if !self.run.forked() {
+                    // As the reference's `Execution`: an ungranted operation ends the
+                    // run as a defect, so its open scopes release first.
+                    let d = Diagnostic::error(Phase::Host, codes::HOST_CALL, message);
+                    self.run.fail(inner, d).map_err(classify)?;
+                    return Ok(true);
+                }
+                // With tasks the run is abandoned: its cleanup does not run
+                // (provisional).
                 self.ended = true;
                 self.pending.clear();
                 self.run.abandon();
-                return Err(host(format!(
-                    "Unhandled operation {}.{}: the host does not provide {}",
-                    request.effect, request.op, request.effect
-                )));
+                return Err(host(message));
             }
             let token = Token { execution: self.id, seq: self.issued };
             self.issued += 1;
             self.pending.push((token, inner));
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Every request the execution waits on, in issue order. Before the execution

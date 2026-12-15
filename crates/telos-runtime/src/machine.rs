@@ -106,6 +106,9 @@ pub(crate) enum Transfer {
     Discard,
     /// Cancellation (§10, "Cancel"): unwind the whole run, running cleanup.
     Cancel,
+    /// A defect or a host execution limit (§2.5 Budgets, §10): unwind the whole run,
+    /// running cleanup, then end it with this diagnostic.
+    Defect(Box<Diagnostic>),
 }
 
 /// Report the values a control register keeps alive.
@@ -122,7 +125,7 @@ pub(crate) fn trace_control(control: Option<&Control>, t: &mut Tracer) {
 pub(crate) fn trace_transfer(t: &Transfer, tr: &mut Tracer) {
     match t {
         Transfer::Break(v) | Transfer::Return(v) | Transfer::Exit { value: v, .. } => tr.value(v),
-        Transfer::Continue | Transfer::Discard | Transfer::Cancel => {}
+        Transfer::Continue | Transfer::Discard | Transfer::Cancel | Transfer::Defect(_) => {}
     }
 }
 
@@ -242,6 +245,11 @@ pub(crate) fn defect(code: DiagCode, message: impl Into<String>, span: Option<Sp
         Some(span) => d.with_span(span),
         None => d,
     }
+}
+
+/// A defect as a secondary cause of the exit report: `"code: message"`.
+pub(crate) fn defect_cause(d: &Diagnostic) -> Value {
+    Value::Str(format!("{}: {}", d.code, d.message).into())
 }
 
 fn internal(message: &str) -> Diagnostic {
@@ -377,12 +385,46 @@ impl Machine {
             if crate::tasks::between_turns(self) && !crate::tasks::switch(self)? {
                 return self.no_task_runs();
             }
+            match self.transition() {
+                Ok(None) => {}
+                Ok(Some(outcome)) => return Ok(outcome),
+                // A defect or limit inside cleanup scopes unwinds them first.
+                Err(d) if self.unwinds_defect(&d) => {
+                    self.transfer(Transfer::Defect(Box::new(d)));
+                }
+                Err(d) => return Err(d),
+            }
+        }
+        Ok(Outcome::Paused)
+    }
+
+    /// Whether the defect `d` unwinds the run to run its cleanup (§2.5: a release
+    /// runs on every exit but a lost worker): it is not an internal error, and a
+    /// `bracket` scope, a release, a task scope or an installation (whose running
+    /// clause may hold a continuation with scopes) is on the current task's stack.
+    fn unwinds_defect(&self, d: &Diagnostic) -> bool {
+        d.code != codes::INTERNAL
+            && self.frames.iter().any(|f| match f {
+                Frame::Builtin(b) => matches!(
+                    **b,
+                    BuiltinFrame::Bracket { .. }
+                        | BuiltinFrame::Release { .. }
+                        | BuiltinFrame::TaskScope { .. }
+                ),
+                Frame::Handler(_) => true,
+                _ => false,
+            })
+    }
+
+    /// One transition: `Some` when the run stops with an outcome.
+    fn transition(&mut self) -> Result<Option<Outcome>, Diagnostic> {
+        {
             match self.control.take() {
                 None => return Err(internal("the run has ended")),
                 Some(Control::Eval { node, env, capture }) => self.eval(node, env, capture)?,
                 Some(Control::Return(value)) => match self.frames.pop() {
-                    None if self.cancelled => return Ok(Outcome::Cancelled),
-                    None => return Ok(Outcome::Done(value)),
+                    None if self.cancelled => return Ok(Some(Outcome::Cancelled)),
+                    None => return Ok(Some(Outcome::Done(value))),
                     Some(frame) => self.resume(frame, value)?,
                 },
                 Some(Control::Fail(error)) => self.unwind(error)?,
@@ -395,7 +437,7 @@ impl Machine {
                 if self.limits.collection == Collection::EverySafePoint {
                     self.collect();
                 }
-                return Ok(Outcome::Suspended);
+                return Ok(Some(Outcome::Suspended));
             }
             if self.frames.len() > self.limits.max_frames {
                 return Err(defect(
@@ -427,7 +469,7 @@ impl Machine {
                 ));
             }
         }
-        Ok(Outcome::Paused)
+        Ok(None)
     }
 
     /// No task can run: the tasks wait on the host, or are deadlocked.
@@ -670,6 +712,14 @@ impl Machine {
                 (Transfer::Cancel, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskBase) => {
                     return crate::tasks::exit(self, Err(()));
                 }
+                // A defect that unwound a forked task's own cleanup ends the run
+                // (provisional: the other tasks' scopes are not released).
+                (Transfer::Defect(_), Frame::Builtin(b))
+                    if matches!(*b, BuiltinFrame::TaskBase) =>
+                {
+                    let Transfer::Defect(d) = t else { unreachable!() };
+                    return Err(*d);
+                }
                 (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskBase) => {
                     return Err(defect(
                         codes::CONTROL,
@@ -679,10 +729,20 @@ impl Machine {
                 }
                 // A transfer out of a release supersedes where the release was going,
                 // except a cancellation, which still happens.
+                // A defect supersedes everything, and the first defect stays primary:
+                // a later one is a secondary cause.
                 (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::Release { .. }) => {
                     let BuiltinFrame::Release { next, .. } = *b else { unreachable!() };
-                    if matches!(next, Next::Transfer(Transfer::Cancel)) {
-                        t = Transfer::Cancel;
+                    match (next, &t) {
+                        (Next::Transfer(outer @ Transfer::Defect(_)), _) => {
+                            if let Transfer::Defect(later) = &t {
+                                self.causes.push(defect_cause(later));
+                            }
+                            t = outer;
+                        }
+                        (Next::Transfer(Transfer::Cancel), Transfer::Defect(_)) => {}
+                        (Next::Transfer(Transfer::Cancel), _) => t = Transfer::Cancel,
+                        _ => {}
                     }
                 }
                 (Transfer::Break(_) | Transfer::Continue, Frame::Return { .. }) => break,
@@ -719,6 +779,7 @@ impl Machine {
             }
         }
         Err(match t {
+            Transfer::Defect(d) => *d,
             Transfer::Cancel => {
                 self.cancelled = true;
                 self.give(Value::Unit);

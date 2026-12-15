@@ -33,6 +33,7 @@ pub mod compare;
 pub mod corpus;
 pub mod durable;
 pub mod extensions;
+pub mod files;
 pub mod format;
 pub mod host;
 pub mod loc;

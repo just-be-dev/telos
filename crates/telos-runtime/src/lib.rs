@@ -520,6 +520,24 @@ impl Run {
         Ok(Cancel::Unwinding)
     }
 
+    /// End the run at its pending host request with the defect `d`, for a request
+    /// the host cannot serve (an ungranted capability). As for any defect, the
+    /// suspended computation first unwinds and every open `bracket` scope releases
+    /// once, innermost first; this is not masked by a running release. Step the run
+    /// until [`Step::Failed`], answering the requests the releases make; `d` stays the
+    /// primary outcome and a later defect is a secondary cause.
+    ///
+    /// # Errors
+    ///
+    /// A host [`Diagnostic`] for a token that is not pending.
+    pub fn fail(&mut self, token: Token, d: Diagnostic) -> Result<(), Diagnostic> {
+        self.check_token(token)?;
+        self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+        self.pending = None;
+        handlers::fail(&mut self.machine, d);
+        Ok(())
+    }
+
     /// Abandon the run without running its cleanup, as a lost worker does (§10.4):
     /// its frames and installations are dropped and no code runs.
     pub fn abandon(&mut self) {
@@ -528,6 +546,13 @@ impl Run {
         self.issued.clear();
         self.finished = true;
         self.machine.stop();
+    }
+
+    /// Whether the run has forked (§9): its requests carry task paths, and several
+    /// may be outstanding at once.
+    #[must_use]
+    pub fn forked(&self) -> bool {
+        self.machine.tasks.is_some()
     }
 
     /// The secondary causes of the run's exit report so far (§9.1): failures of

@@ -358,8 +358,10 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
                     other
                 }
             };
-            // A cancellation that waited for this release starts now (masking).
-            if m.cancel_requested && !handlers::releasing(m) {
+            // A cancellation that waited for this release starts now (masking),
+            // unless the run is unwinding for a defect, which stays its outcome.
+            let defect = matches!(next, Next::Transfer(Transfer::Defect(_)));
+            if m.cancel_requested && !defect && !handlers::releasing(m) {
                 m.cancel_requested = false;
                 m.transfer(Transfer::Cancel);
                 return Ok(());

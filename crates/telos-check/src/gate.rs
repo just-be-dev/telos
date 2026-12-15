@@ -111,12 +111,15 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// Admit a parsed program: check it and apply the policy.
+/// Admit a parsed program: link the library it uses
+/// ([`telos_syntax::library::link`]: `File.open`), check it and apply the policy.
+/// The admitted program is the linked one.
 ///
 /// # Errors
 ///
 /// A [`LoadError`] when the report's status is not admitted by `policy`.
-pub fn admit(program: Program, policy: LoadPolicy) -> Result<Loaded, LoadError> {
+pub fn admit(mut program: Program, policy: LoadPolicy) -> Result<Loaded, LoadError> {
+    telos_syntax::library::link(&mut program);
     let report = crate::check(&program);
     if policy.admits(report.status) {
         Ok(Loaded { program, report })
