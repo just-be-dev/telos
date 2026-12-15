@@ -4,9 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Telos from "telos-js/effect";
-import { TelosError, Tuple, formatValue, load } from "telos-js";
+import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js";
 
 const APPROVAL = readFileSync(new URL("../examples/approval.telos", import.meta.url), "utf8");
+const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 
 class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()("Denied", {
   text: Schema.String,
@@ -141,6 +142,41 @@ fn flow() -> Int requires Ask {
         ),
       );
       assert.isTrue(Exit.isFailure(exit));
+    }),
+  );
+
+  it.effect("a machine clause suspends on a host effect answered by an Effect", () =>
+    Effect.gen(function* () {
+      const program = yield* Telos.load(ATM);
+      const answer = yield* Telos.run(program, "main", [], {
+        Bank: {
+          Authenticate: () => Effect.succeed(ok(9n)),
+          Withdraw: (account, amount) => Effect.succeed(ok(new Tuple([account, amount]))),
+        },
+      });
+      assert.strictEqual(formatValue(answer), "Ok((9, 50))");
+    }),
+  );
+
+  it.effect("a Telos Err answer keeps the machine's state; an Effect failure ends the run", () =>
+    Effect.gen(function* () {
+      const program = yield* Telos.load(ATM);
+      const answer = yield* Telos.run(program, "attempt", [], {
+        Bank: {
+          Authenticate: () => Effect.succeed(err(errorValue("BankError"))),
+          Withdraw: () => Effect.die("the bank is not asked while Locked"),
+        },
+      });
+      assert.strictEqual(formatValue(answer), "(Err(BankError), Err(NotAuthenticated))");
+      const failure = yield* Effect.flip(
+        Telos.run(program, "attempt", [], {
+          Bank: {
+            Authenticate: (pin) => Effect.fail(new Denied({ text: formatValue(pin) })),
+            Withdraw: () => Effect.succeed(ok(0n)),
+          },
+        }),
+      );
+      assert.instanceOf(failure, Denied);
     }),
   );
 });

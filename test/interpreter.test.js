@@ -375,7 +375,7 @@ test("unsupported or unspecified syntax is rejected, not guessed", () => {
   throwsTelos(() => load(`fn f() -> Effect<Int, E> { g() }`), "syntax", /requires/);
   throwsTelos(() => load(`fn f() { run g() }`), "syntax", /new line/);
   throwsTelos(() => load(`fn f() { g() {} }`), "syntax", /new line/);
-  throwsTelos(() => load(`fn f() { g()! }`), "syntax", /Propagation/);
+  throwsTelos(() => load(`fn f() { g()? }`), "syntax", /absence suffix/);
   throwsTelos(() => load(`fn f() { 1 |> g(_, _) }`), "syntax", /one hole/);
   throwsTelos(() => load(`fn f() { 1 <- g(_) }`), "syntax", /immediate holes/);
   throwsTelos(() => load(`type User = { id: Int }`), "syntax", /Type declarations/);

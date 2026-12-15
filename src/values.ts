@@ -20,6 +20,48 @@ export class Tuple {
 }
 
 /**
+ * A constructed value: `Ok(v)`, `Err(e)`, an `error` value such as
+ * `IllegalMove("blocked")`, or a machine's private state such as `Locked`.
+ * `family` makes the constructor nominal: two machines may both declare
+ * `Locked` without their states being equal.
+ */
+export class Variant {
+  readonly family: string;
+  readonly tag: string;
+  readonly fields: ReadonlyArray<Value>;
+  constructor(family: string, tag: string, fields: ReadonlyArray<Value> = []) {
+    this.family = family;
+    this.tag = tag;
+    this.fields = Object.freeze(fields);
+    Object.freeze(this);
+  }
+}
+
+export const RESULT_FAMILY = "Result";
+export const ERROR_FAMILY = "error";
+
+export const ok = (value: Value): Variant => new Variant(RESULT_FAMILY, "Ok", [value]);
+export const err = (error: Value): Variant => new Variant(RESULT_FAMILY, "Err", [error]);
+/** An `error` value as the host builds it: `errorValue("IllegalMove", "blocked")`. */
+export const errorValue = (name: string, ...fields: Array<Value>): Variant =>
+  new Variant(ERROR_FAMILY, name, fields);
+
+export const isResult = (v: Value): v is Variant =>
+  v instanceof Variant && v.family === RESULT_FAMILY;
+
+/** A constructor with fields, applied like a function: `Authenticated(account)`. */
+export class Constructor {
+  readonly family: string;
+  readonly tag: string;
+  readonly arity: number;
+  constructor(family: string, tag: string, arity: number) {
+    this.family = family;
+    this.tag = tag;
+    this.arity = arity;
+  }
+}
+
+/**
  * A JS value the host passed for a declared type this prototype does not check
  * (anything other than Int, Bool, String, Unit or tuples of them). It is kept
  * as is, so the union below covers every JS value.
@@ -32,6 +74,8 @@ export type Value =
   | string
   | Unit
   | Tuple
+  | Variant
+  | Constructor
   | Closure
   | Builtin
   | Configuration
@@ -204,15 +248,23 @@ export class OpConstructor {
   }
 }
 
-// An impl declaration, callable to bind its configuration arguments.
+// An impl or machine declaration, callable to bind its configuration arguments.
 export class HandlerValue {
-  readonly decl: Ast.ImplDecl;
+  readonly decl: Ast.ImplDecl | Ast.MachineDecl;
   readonly effectDecl: Ast.EffectDecl;
   readonly env: Env;
-  constructor(decl: Ast.ImplDecl, effectDecl: Ast.EffectDecl, env: Env) {
+  /** Constructor names its patterns may use (`Ok`, `Err`, errors, a machine's states). */
+  readonly ctors: ReadonlyMap<string, { readonly family: string; readonly arity: number }>;
+  constructor(
+    decl: Ast.ImplDecl | Ast.MachineDecl,
+    effectDecl: Ast.EffectDecl,
+    env: Env,
+    ctors: HandlerValue["ctors"] = new Map(),
+  ) {
     this.decl = decl;
     this.effectDecl = effectDecl;
     this.env = env;
+    this.ctors = ctors;
   }
 }
 
@@ -225,6 +277,8 @@ export class Installation {
   /** Environment outside the installation, used by clauses. */
   readonly outerCtx: Ctx;
   active = false;
+  /** A machine instance's private state cell (spec §6.5); null for an impl. */
+  machine: { state: Value; busy: boolean } | null = null;
   constructor(handler: HandlerValue, env: Env, outerCtx: Ctx) {
     this.handler = handler;
     this.effect = handler.decl.effect;
@@ -247,6 +301,10 @@ export function formatValue(v: Value): string {
   if (typeof v === "string") return JSON.stringify(v);
   if (v === UNIT) return "()";
   if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
+  if (v instanceof Variant) {
+    return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;
+  }
+  if (v instanceof Constructor) return `<constructor ${v.tag}>`;
   if (v instanceof Closure) return v.name !== null ? `<fn ${v.name}>` : "<closure>";
   if (v instanceof Builtin) return `<${v.name}>`;
   if (v instanceof Configuration) return `<impl ${v.handler.decl.name}(...)>`;
@@ -263,6 +321,14 @@ export function formatValue(v: Value): string {
 export function valuesEqual(a: Value, b: Value): boolean {
   if (a instanceof Tuple && b instanceof Tuple) {
     return a.items.length === b.items.length && a.items.every((x, i) => valuesEqual(x, b.items[i]));
+  }
+  if (a instanceof Variant && b instanceof Variant) {
+    return (
+      a.family === b.family &&
+      a.tag === b.tag &&
+      a.fields.length === b.fields.length &&
+      a.fields.every((x, i) => valuesEqual(x, b.fields[i]))
+    );
   }
   return a === b;
 }

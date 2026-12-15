@@ -10,7 +10,7 @@ type Invoke = (args: Shapes[], row: Row, site: Ast.Expr) => Shapes;
 type Shape =
   | { kind: "call"; invoke: Invoke }
   | { kind: "default" | "live"; effect: string }
-  | { kind: "config"; decl: Ast.ImplDecl; args: Shapes[] };
+  | { kind: "config"; decl: Ast.ImplDecl | Ast.MachineDecl; args: Shapes[] };
 type Shapes = Shape[];
 
 function include(row: Row, deps: Iterable<string>, except?: string): void {
@@ -23,7 +23,7 @@ export function inferRequirements(
 ): Map<string, string[]> {
   const globals: Env = new Map();
   const rows = new Map<string, string[]>();
-  const active = new Set<Ast.ImplDecl>();
+  const active = new Set<Ast.ImplDecl | Ast.MachineDecl>();
   // Distinguish nested uses of the same combinator at different call sites
   // (e.g. work() -> twice -> twice) from cycles through the same call.
   const calls = new Map<Ast.FnDecl | Ast.Lambda, Set<Ast.Expr>>();
@@ -95,19 +95,48 @@ export function inferRequirements(
     return result;
   }
 
-  function prerequisites(decl: Ast.ImplDecl, args: Shapes[], row: Row): void {
+  function prerequisites(decl: Ast.ImplDecl | Ast.MachineDecl, args: Shapes[], row: Row): void {
     if (active.has(decl)) return;
     active.add(decl);
     const env = bind(globals, decl.params, args);
-    block(decl.init, env, row);
-    for (const clause of decl.clauses) {
-      const local = new Map(env);
-      for (const pattern of clause.patterns)
-        if (pattern.kind === "PBind") local.set(pattern.name, []);
-      if (clause.resume) local.set(clause.resume, []);
-      expr(clause.body, local, row);
+    if (decl.kind === "ImplDecl") {
+      block(decl.init, env, row);
+      for (const clause of decl.clauses) {
+        const local = new Map(env);
+        for (const pattern of clause.patterns) bindPattern(local, pattern);
+        if (clause.resume) local.set(clause.resume, []);
+        expr(clause.body, local, row);
+      }
+    } else {
+      // Setup, `initial` and clauses all run outside the installation.
+      const deps: Row = new Set();
+      block(decl.init, env, deps);
+      for (const c of decl.stateCases ?? []) env.set(c.name, []);
+      expr(decl.initial, env, deps);
+      for (const clause of decl.clauses) {
+        const local = new Map(env);
+        for (const pattern of [...clause.states, ...clause.patterns]) bindPattern(local, pattern);
+        expr(clause.body, local, deps);
+      }
+      if (decl.requires) {
+        for (const name of decl.requires)
+          if (!effects.has(name)) throw runtimeError(`Unknown requirement ${name}`, decl.loc);
+        for (const name of deps)
+          if (!decl.requires.includes(name))
+            throw runtimeError(
+              `machine ${decl.name} requires ${name} outside its declared requirements`,
+              decl.loc,
+            );
+      }
+      include(row, deps);
     }
     active.delete(decl);
+  }
+
+  function bindPattern(env: Env, pattern: Ast.Pattern): void {
+    if (pattern.kind === "PBind") env.set(pattern.name, []);
+    else if (pattern.kind === "PTuple") for (const p of pattern.items) bindPattern(env, p);
+    else if (pattern.kind === "PCtor") for (const p of pattern.args) bindPattern(env, p);
   }
 
   function expr(node: Ast.Expr, env: Env, row: Row): Shapes {
@@ -126,6 +155,7 @@ export function inferRequirements(
         node.items.forEach(visit);
         return [];
       case "Negate":
+      case "Propagate":
         visit(node.operand);
         return [];
       case "Binary":
@@ -200,7 +230,8 @@ export function inferRequirements(
       case "EffectDecl":
         globals.set(decl.name, [{ kind: "default", effect: decl.name }]);
         break;
-      case "ImplDecl": {
+      case "ImplDecl":
+      case "MachineDecl": {
         const config = (args: Shapes[]): Shape => ({ kind: "config", decl, args });
         const callable: Shape = { kind: "call", invoke: (args) => [config(args)] };
         globals.set(decl.name, decl.params.length ? [callable] : [callable, config([])]);
