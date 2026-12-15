@@ -67,4 +67,4 @@ fn answer<A>(request: Op<Directory, A>) -> A {
   operation of `F` (or use `_`).
 - Type parameters `fn f<A>` are rigid in the body: `A` is refined only inside an
   arm whose request pattern fixes the operation's answer.
-- Generic effects (`effect E<T>`) are still rejected by the parser.
+- For generic effects (`effect E<T>`), see [Generics and rows](generics-and-rows.md).

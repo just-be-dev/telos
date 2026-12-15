@@ -6,7 +6,7 @@ what the TypeScript reference did (it implemented none of these features, and ha
 since been removed).
 
 Use these cases to check a new implementation of a feature. The expected
-results come from the spec (`spec/`, §2–§13) and audit decisions P1–P6.
+results come from the spec (`spec/`, §2–§13) and the provisional decisions in `index.json`.
 
 ```
 conformance/extensions/
@@ -25,8 +25,8 @@ directories with the same types. Extension cases add three conventions:
 
 - **Positive** cases load (`"load": "ok"`) and have at least one run with an
   expected value. Every expected value follows from a spec example or rule
-  named in `spec`; when a case rests on an audit decision or a Proposed
-  section, `note` says which (`Provisional: audit decision P2 ...`).
+  named in `spec`; when a case rests on a provisional decision or a Proposed
+  section, `note` says which (for example, P2).
 - **Negative** cases are programs a conforming implementation rejects when
   it loads them: `{ "failure": { "kind": "runtime" | "syntax", "loc": null } }`
   and no runs. `kind` is `syntax` only where the spec makes the construct
@@ -148,8 +148,8 @@ scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 host grants `File` like any capability; the conformance host
 (`../src/files.rs`, `NativeFiles`) grants one directory and refuses every
 other path. The program installs a named `to_file` instead of §6b's inline
-`impl Logger { ... }` expression (audit B6). To add checks for another pending program (concurrency), add a
-`HostCheck` to `host::catalogue()` naming the hooks each scenario needs
+`impl Logger { ... }` expression. Each `HostCheck` in `host::catalogue()` names the hooks
+its scenarios need
 (`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`, ...);
 scenarios stay `pending` until an adapter `supports` those hooks and runs
 them. `host::validate` checks the catalogue against `index.json`.
@@ -159,7 +159,7 @@ them. `host::validate` checks the catalogue against `index.json`.
 `index.json` has one entry per README bullet: the bullet text, its spec
 sections, and the ids of positive cases, negative cases and pending files
 (with `needs` and a one-line `gap`). `provisional` holds the text of the
-audit decisions the cases cite.
+decisions the cases cite.
 
 | feature (`--feature`) | positive | negative | pending |
 |---|---:|---:|---:|
@@ -177,39 +177,16 @@ audit decisions the cases cite.
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the entries quote verbatim.
 
-## Using a case when implementing a feature
+## Reading a case
 
-1. Find the bullet in `index.json`; read its positive and negative cases
-   and the spec sections they cite.
-2. Implement until the positive runs produce the expected values and the
-   negative sources are rejected at load:
-   `cargo run -q -p telos-conformance -- --feature <id>`.
-3. Pin what the spec left to you: the `check` report (codes and
-   locations) of the negative cases.
-4. When a case turns out to contradict the spec, fix the case and say why
-   in the commit; when it contradicts a provisional decision you are
-   changing, update `note` and the affected expectations together.
-5. When a feature is in the core corpus, move its cases to `../cases/`
-   and drop them from `index.json`.
+Look up the feature in `index.json` to find its cases and spec sections.
+Positive runs give the expected values and the sequence of host requests
+and answers. Negative cases isolate one error: the program must fail at load,
+and the `check` report identifies the diagnostic and its location.
 
-A pending file becomes a case when the host protocol or spec decision it
-names exists: extend `runner/fixture.ts` (for example a `limit` outcome,
-journal input, or several outstanding requests), regenerate the schema
-(`node conformance/run.ts --schema`), and write the expectation from the
-header comment.
-
-## Reviewing a case
-
-- Does each expected value follow from the cited section or example, not
-  from a guess about an implementation? Values in runs must be derivable
-  by reading the source and the spec.
-- Does every negative case fail for exactly one reason? An unrelated
-  error (a typo, an unsupported construct elsewhere) would let a wrong
-  implementation pass.
-- Do provisional cases say which decision they rest on, so they can be
-  updated if the decision changes?
-- Are host scripts complete: every request the program makes, in order,
-  with its arguments and the answer?
+A pending file describes its expected outcome in a header comment because
+the portable format cannot express it. The schema comes from
+`runner/fixture.ts` (`node conformance/run.ts --schema`).
 
 ## Known limits
 
@@ -219,6 +196,6 @@ header comment.
 - Several cases use Proposed syntax (`describe`, `caused_by`, field update,
   `Impl<..>` types); `note` says so.
 - `bracket(acquire, release, use)` stands in for the undecided cleanup
-  primitive (audit P4).
+  primitive (P4).
 - Records have no value form in `telos-conformance/1`; record cases return
   fields instead.

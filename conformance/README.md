@@ -82,10 +82,8 @@ the checker admitted, with the checker's elaboration applied, and converts host
 values exactly in both directions (fixture `int` strings are unbounded). Signatures
 list the requirement rows `telos-check` infers and checks; `call` refuses an
 entry with requirements and `start` one whose requirements the host does not
-grant. A run that reaches an effect operation, `with` or a machine is pending
-(`runtime: <construct> is not supported by this runtime yet`), never run under a
-guess. `resume` and `cancel` stay pending. There is no fallback to the
-TypeScript reference anywhere.
+grant. For a suspended execution the runner uses the script's `resume`
+and `cancel` steps to answer or cancel the outstanding request.
 
 1. **Syntax**: a lexical or syntax error is the load outcome, judged with its
    location and message. All 11 core cases that expect a syntax failure pass
@@ -104,7 +102,7 @@ TypeScript reference anywhere.
 `SyntaxParser::new()` alone (no semantic gate) still answers pending for every
 source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
-#### Counts (as of this writing; tests pin relations, not totals)
+#### Results by mode
 
 Core, 83 cases: items normative 134 pass / 97 fail / 0 pending, legacy 6 / 29 /
 0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0; pending by component parser 0,
@@ -165,8 +163,6 @@ differ here. None is an adapter error; they are listed in `tests/check.rs`.
   for an unrelated reason; `errors/fail-call` is rejected because `fail` is
   not a name (§8: errors are raised bare).
 
-Retiering or splitting the core cases above is corpus work, not done here.
-
 Columns: report byte spans only. `Diagnostic::render` and
 `Diagnostic::js_location` count UTF-16 units (the TypeScript `col`), one more
 per character outside the BMP earlier on the line than the fixture's
@@ -178,8 +174,7 @@ them to `cli::main` (in `src/main.rs`, or in a bin or test of your own crate):
 - `Parser::load(&Source) -> Step<Result<Program, Failed>>`;
 - `Checker::check(&Source) -> Step<CheckReport>`;
 - `Runtime<Program>`: `signature`, `call`, `start`, `resume`, `cancel`. Each
-  defaults to pending (`Err(Pending)`), so a runtime can land one operation at
-  a time.
+  defaults to pending (`Err(Pending)`) unless the adapter implements it.
 - optionally `host::HostAdapter` (pass it to `cli::main_with_host`): runs the
   host checks of pending extension programs and says which `host::Hook`s it
   provides; `cli::main` uses `NoHost`, which leaves every scenario pending.
@@ -276,12 +271,12 @@ After the script, the run's `expect` is checked. An `Outcome` is one of:
 | JSON | Telos |
 |---|---|
 | `{ "int": "-12" }` | `Int`, exact, as decimal text (never a float) |
-| `{ "float": "0.5" }` | `Float`, a finite binary64 as decimal text (`-?(0\|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, nearest value); compared by value, so `"0.5"` equals `"5e-1"` and `"-0.0"` differs from `"0.0"`. Provisional: audit decision P9 |
+| `{ "float": "0.5" }` | `Float`, a finite binary64 as decimal text (`-?(0\|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, nearest value); compared by value, so `"0.5"` equals `"5e-1"` and `"-0.0"` differs from `"0.0"`. Provisional: P9 |
 | `{ "bool": true }` | `Bool` |
 | `{ "string": "héllo" }` | `String` |
 | `"unit"` | `()` |
 | `{ "tuple": [v, ...] }` | tuple |
-| `{ "list": [v, ...] }` | `List<T>`, items in order. Provisional: audit decision P6 |
+| `{ "list": [v, ...] }` | `List<T>`, items in order. Provisional: P6 |
 | `{ "ok": v }` / `{ "err": v }` | `Ok(v)` / `Err(v)` |
 | `{ "error": { "name": "NotFound", "fields": [v] } }` | an error value |
 | `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type or machine state |

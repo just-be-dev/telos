@@ -1,7 +1,6 @@
 //! Host checks: the pending durability programs run on `telos-journal`.
 //!
-//! These tests pin states per scenario, never totals across the corpus: other branches
-//! add cases and pending programs.
+//! Each scenario checks the host states for one program.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -43,7 +42,7 @@ fn the_catalogue_agrees_with_the_index() {
     for id in ext.pending_files.iter().filter(|id| id.starts_with("durability/")) {
         assert!(host::check_for(id).is_some(), "{id} has no host checks");
     }
-    // The scenarios the replay header documents (audit D2–D5) are all there.
+    // The scenarios the replay header documents are all there.
     let replay = host::check_for("durability/replay").expect("replay");
     for id in ["D2", "D3", "D4", "D5"] {
         assert!(replay.scenarios.iter().any(|s| s.id == id), "replay lacks {id}");

@@ -19,8 +19,11 @@ expectations. Nothing regenerates them.
 | [`telos-core`](telos-core) | Source text, byte spans, UTF-8/UTF-16 positions, diagnostics, one-shot tokens | native, wasm32 |
 | [`telos-syntax`](telos-syntax) | Lexer, spanned AST and parser, checked against the reference parser's frozen corpus | native, wasm32 |
 | [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions and the load gate; see its `COVERAGE.md` | native, wasm32 |
-| [`telos-cli`](telos-cli) | The `telos` binary: `telos check` (the format and exit statuses of `telos-check`, `src/check/cli.ts`) and `telos run` for pure entries; see its `README.md` | native only |
-| [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, audit P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
+| [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler | native, wasm32 |
+| [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
+| [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
+| [`telos-cli`](telos-cli) | The `telos` binary: `telos check` (the format and exit statuses of `telos-check`, `src/check/cli.ts`) and `telos run` for pure entries and host requests; see its `README.md` | native only |
+| [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
 | [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 
 ## Toolchain
@@ -50,8 +53,8 @@ TypeScript checks) needs the Wasm module, which it builds with Rust.
   uses `members = ["crates/*"]`, so adding a crate does not touch the root `Cargo.toml`.
   Inherit `version`, `edition`, `rust-version`, `license` and `publish` from the
   workspace and set `[lints] workspace = true`.
-- **Dependencies.** None so far. Add one only when writing it ourselves would be
-  larger or riskier, say why in the commit, and keep portable crates free of anything
+- **Dependencies.** Prefer a dependency when writing the code ourselves would be
+  larger or riskier. Keep portable crates free of anything
   that needs threads, the file system, a JS engine or WASI.
 - **Portability.** Every crate except the native CLI must build for
   `wasm32-unknown-unknown`. A native-only crate goes into `native_only` in

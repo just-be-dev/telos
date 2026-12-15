@@ -3,7 +3,7 @@
 If a worker dies, a replacement can replay the run using the journal of host
 operations. `telos-journal` records those operations through the checked
 `telos` API. Replay is deterministic and needs no changes to the language or
-runtime (spec §10.1–10.5, audit decision P5).
+runtime (spec §10.1–10.5, P5).
 
 Replay **doesn't guarantee exactly-once external effects**. Read the crate
 docs (`src/lib.rs`; `cargo doc -p telos-journal --open`) for the guarantees

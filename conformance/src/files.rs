@@ -1,5 +1,5 @@
 //! [`NativeFiles`]: a native host for the `File` capability of `File.open`
-//! ([`telos_syntax::library`], audit R11), on real files.
+//! ([`telos_syntax::library`]), on real files.
 //!
 //! The grant is a directory: a request names a path relative to it, and any other
 //! path (absolute, or with a `..`, `.` or root component) is `PermissionDenied`

@@ -1,4 +1,4 @@
-//! A durable Telos host (spec §10.1–10.5, audit decision P5): journals the host
+//! A durable Telos host (spec §10.1–10.5, P5): journals the host
 //! operations of a run so that it survives worker loss, by deterministic replay on
 //! the checked [`telos`] façade. The language core is unchanged: no source syntax,
 //! no runtime hooks; this crate only drives [`telos::Execution`]s.

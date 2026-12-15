@@ -313,9 +313,8 @@ test("help, and resigning mid-jump through the host", async () => {
   assert.equal(formatValue(winner), "Ok(-1)");
 });
 
-// The whole game is one Telos run with the machine installed once. A loop
-// recursing once per command would overflow the JS stack after a few hundred
-// commands; the script's doubling loop nests about 2 * log2(n) deep.
+// The whole game is one Telos run with the machine installed once. The
+// doubling loop nests about 2 * log2(n) deep.
 for (const rounds of [100, 500]) {
   test(`a long game does not grow the stack: ${rounds * 4} king moves in one run`, async () => {
     const lines = [];

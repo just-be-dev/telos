@@ -14,7 +14,7 @@
 // in crates/telos-wasm/README.md. Values are those of src/values.ts: Int is a BigInt
 // (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms
 // added here: Float is a JS number and List a frozen JS array (provisional,
-// audit P6/P9), and a record is a `RecordValue` (its fields by name). A union
+// P6/P9), and a record is a `RecordValue` (its fields by name). A union
 // value is a `Variant` whose `family` is the union that declares its constructor
 // (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
 // Functions and other values that cannot leave the runtime arrive as `Opaque`.

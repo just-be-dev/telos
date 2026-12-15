@@ -2,10 +2,9 @@
 //
 // This script owns the game: the opening position, move legality, forced
 // captures, multi-jumps, crowning, whose turn it is and when the game ends.
-// The host (checkers.js) owns only what this prototype cannot express:
-// storing the 64 squares, drawing them, and turning a typed line into numbers.
+// The host (checkers.js) stores and draws the 64 squares and turns input into numbers.
 //
-// Encoding (the prototype has Int, Bool, String and tuples, no records):
+// Encoding:
 //   pieces   0 empty, 1 Black man, 2 Black king, -1 White man, -2 White king
 //   players  1 Black (moves first, starts at the top, moves toward row 1)
 //           -1 White (starts at the bottom, moves toward row 8)
@@ -349,10 +348,8 @@ fn step() -> Bool requires Board | Screen | Input | Game {
     finished(Game.Winner) == false
 }
 
-// The prototype has no loops, and each nested Telos call deepens the JS
-// stack, so recursing once per command overflows after a few hundred
-// commands. Instead, rounds(k) answers up to 2^k commands with recursion
-// only k deep, and keep_playing doubles k each time. A game of n commands
+// rounds(k) answers up to 2^k commands with recursion only k deep.
+// keep_playing increments k, doubling the batch size each time. A game of n commands
 // nests about 2 * log2(n) calls. Both stop as soon as step() says the game
 // is over.
 fn rounds(k: Int) -> Bool requires Board | Screen | Input | Game {

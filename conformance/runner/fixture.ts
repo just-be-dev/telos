@@ -20,8 +20,8 @@ export const IntText = Schema.String.check(Schema.isPattern(/^-?(0|[1-9][0-9]*)$
  * `1e-7`, `2.5E+300`). The text denotes the nearest binary64 value (ties to
  * even, as `Number(text)` and Rust's `str::parse::<f64>` read it), which must
  * be finite. Two float texts are equal when they denote the same value, `-0.0`
- * and `0.0` being different values (see `floatEquals`). Provisional: audit
- * decision P9 (Float is a finite binary64).
+ * and `0.0` being different values (see `floatEquals`). Provisional:
+ * P9 (Float is a finite binary64).
  */
 export const FloatText = Schema.String.check(
   Schema.isPattern(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/),

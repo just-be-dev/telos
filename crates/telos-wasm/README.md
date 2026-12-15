@@ -28,16 +28,14 @@ post-processing.
 
 **Reproducible.** The script remaps the checkout, `$CARGO_HOME` and the toolchain's
 paths out of panic messages, so the bytes do not depend on where the checkout lives.
-Two checkouts at different paths (one under `$HOME`, one under `/tmp`) built
-byte-identical modules with rustc 1.90.0 on macOS arm64:
+With rustc 1.90.0 on macOS arm64, a checkout under `$HOME` and a
+`git archive` export under `/private/tmp` produced byte-identical modules
+for source digest `52ad5f73286d…` (2,261,282 bytes, SHA-256
+`5d0381f300627b40a3d88ea6752472dc43303874b13c96f5d8e324212684b7ff`).
 
-| Built from | Size | SHA-256 |
-| --- | --- | --- |
-| sources digest `52ad5f73286d…` (`artifacts/telos.wasm.json`), rustc 1.90.0; built in the worktree and in a `git archive` export under `/private/tmp` | 2,261,282 bytes | `5d0381f300627b40a3d88ea6752472dc43303874b13c96f5d8e324212684b7ff` |
-
-Any change to the crates, `Cargo.lock` or the toolchain changes the hash; record a
-new one with the commit when it matters. Not yet checked: a Linux host building
-the same bytes (expected, as nothing host-specific is linked, but unverified).
+The [manifest](../../artifacts/telos.wasm.json) gives the size, hash and source
+digest for the committed module. Reproducibility across macOS and Linux hosts
+has not been verified.
 
 `vitest` builds the module before the suites run (`test/support/build-wasm.ts`; a
 no-op when it is current). Set `TELOS_WASM=/path/to/telos.wasm` to test a prebuilt
@@ -120,9 +118,9 @@ task's open `bracket` scopes release, their requests answered as usual.
 | `()` | `{"t":"unit"}` |
 | `Bool` | `{"t":"bool","v":true}` |
 | `Int` (exact, any size) | `{"t":"int","v":"-12345678901234567890"}` |
-| `Float` (finite binary64; provisional, audit P9) | `{"t":"float","v":"1.5"}`: shortest round-trip decimal, `-0.0` keeps its sign; going in, any JS number spelling (`1e+21`, `-0`), and `NaN`/`Infinity` are refused as not finite |
+| `Float` (finite binary64; provisional, P9) | `{"t":"float","v":"1.5"}`: shortest round-trip decimal, `-0.0` keeps its sign; going in, any JS number spelling (`1e+21`, `-0`), and `NaN`/`Infinity` are refused as not finite |
 | `String` | `{"t":"string","v":"text"}` |
-| `List<T>` (provisional, audit P6) | `{"t":"list","items":[...]}` |
+| `List<T>` (provisional, P6) | `{"t":"list","items":[...]}` |
 | tuple | `{"t":"tuple","items":[...]}` |
 | `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
 | a sum type's or machine's constructor | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}` |

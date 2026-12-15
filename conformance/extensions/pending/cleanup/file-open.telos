@@ -1,10 +1,10 @@
-// §4.2, §6.2, audit R11: File.open is a host/standard-library capability defined
+// §4.2, §6.2: File.open is a host/standard-library capability defined
 // with the cleanup primitive. Expected with a host file system holding
 // "dashboard.log": the file opens, both writes happen, it closes exactly once
 // after the body and before file_logger returns; opening failure skips the body.
 // The File capability and its host protocol are not specified; the provisional
 // ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
-// `impl Logger { ... }` expression (not supported yet, audit B6); `to_file` is the
+// `impl Logger { ... }` expression; `to_file` is the
 // same implementation, named.
 effect Logger =
     | Info(message: String) -> Unit

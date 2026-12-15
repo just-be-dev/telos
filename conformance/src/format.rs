@@ -131,7 +131,7 @@ impl<'de> Deserialize<'de> for IntText {
 }
 
 /// A finite IEEE 754 binary64 value, written in fixtures as decimal text (`"1.5"`,
-/// `"-0.0"`, `"3"`, `"1e-7"`, `"2.5E+300"`). Provisional: audit decision P9.
+/// `"-0.0"`, `"3"`, `"1e-7"`, `"2.5E+300"`). Provisional: P9.
 ///
 /// The text must match `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?` and denotes
 /// the nearest binary64 value (ties to even), which must be finite. Equality is by
@@ -267,7 +267,7 @@ impl std::error::Error for InvalidInt {}
 pub enum Value {
     /// `Int`, exact.
     Int(IntText),
-    /// `Float`, a finite binary64 value compared by value (provisional: audit P9).
+    /// `Float`, a finite binary64 value compared by value (provisional: P9).
     Float(FloatText),
     /// `Bool`.
     Bool(bool),
@@ -277,7 +277,7 @@ pub enum Value {
     Unit,
     /// A tuple.
     Tuple(Vec<Value>),
-    /// A `List<T>`, items in order (provisional: audit decision P6).
+    /// A `List<T>`, items in order (provisional: P6).
     List(Vec<Value>),
     /// `Ok(v)`.
     Ok(Box<Value>),
