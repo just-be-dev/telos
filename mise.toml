@@ -1,3 +1,12 @@
+# Every developer workflow is a mise task: `mise tasks` lists them, `mise run <task>`
+# runs one, and anything after the task name is passed on (`mise run telos run x.telos`).
+# mise installs the pinned tools below (Rust with rustfmt, clippy and the wasm32 target,
+# Node, Bun) on first use; tasks install the JavaScript packages they need. Cargo, Bun,
+# npm and the scripts in scripts/ are implementation details of these tasks.
+#
+# Rust 1.90.0 is also pinned in rust-toolchain.toml (for editors and rustup); keep both
+# in step.
+
 [settings]
 experimental = true
 pin = true
@@ -8,75 +17,222 @@ postinstall = "bun install --frozen-lockfile"
 [env]
 _.path = "node_modules/.bin"
 
+[tools]
+bun = "1.4.3"
+node = "24.18.1"
+rust = { version = "1.90.0", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown", profile = "minimal" }
+
+# --- setup ------------------------------------------------------------------------
+
+[tasks.setup]
+description = "Install the toolchains and every dependency (run once after cloning; other tasks also do it on demand)"
+depends = ["deps", "deps:grammar"]
+run = "cargo fetch --locked"
+
+[tasks.deps]
+description = "Install the JavaScript packages from bun.lock"
+hide = true
+run = "bun install --frozen-lockfile --silent"
+
+[tasks."deps:grammar"]
+description = "Install the Tree-sitter CLI for tree-sitter-telos from its package-lock.json"
+hide = true
+dir = "tree-sitter-telos"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --silent --no-audit --no-fund"
+
+# --- everyday ---------------------------------------------------------------------
+
+[tasks.build]
+description = "Build the native `telos` CLI (target/debug/telos) and the static site (dist/)"
+run = [{ task = "build:cli" }, { task = "build:site" }]
+
 [tasks.check]
-description = "Typecheck, lint, test, and check formatting"
-run = "bun run typecheck && bun run lint && bun run test && bun run format:check && bun run check:spec && bun run repl:build"
-
-[tasks."check:spec"]
-description = "Check spec/ navigation, links, fences and section order"
-run = "bun run check:spec"
-
-[tasks.typecheck]
-run = "bun run typecheck"
-
-[tasks.lint]
-run = "bun run lint"
-
-[tasks.format]
-run = "bun run format"
-
-[tasks."format:check"]
-run = "bun run format:check"
+description = "Everything CI should run: JS checks, Rust checks, the Wasm artifact and strict conformance"
+run = [
+  { task = "check:js" },
+  { task = "check:rust" },
+  { task = "wasm:check" },
+  { task = "conformance" },
+]
 
 [tasks.test]
-description = "Vitest suites for the TypeScript/Effect API, then the node --test JS suites"
-run = "bun run test"
+description = "All tests: the Rust workspace, then the JavaScript/Wasm suites"
+run = [{ task = "test:rust" }, { task = "test:js" }]
 
-[tasks."test:watch"]
-run = "bun run test:watch"
+[tasks.format]
+description = "Format the TypeScript/JavaScript (oxfmt) and Rust (rustfmt) sources"
+depends = ["deps"]
+run = ["oxfmt .", "cargo fmt --all"]
+
+[tasks."format:check"]
+description = "Check formatting without changing files"
+depends = ["deps"]
+run = ["oxfmt --check .", "cargo fmt --all --check"]
+
+[tasks.lint]
+description = "Lint TypeScript/JavaScript (oxlint) and Rust (clippy, warnings denied)"
+depends = ["deps"]
+run = ["oxlint .", "cargo clippy --workspace --all-targets --locked -- -D warnings"]
+
+[tasks.typecheck]
+description = "Typecheck the TypeScript sources"
+depends = ["deps"]
+run = "tsrs --noEmit"
+
+# --- the native CLI ---------------------------------------------------------------
+# Paths are relative to the directory you run mise from. Stdin is passed through, so
+# `echo '...' | mise run telos:run -` and host requests answered on stdin work.
+
+[tasks.telos]
+description = "Run the native `telos` CLI with any arguments, e.g. `mise run telos help`"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli --"
+
+[tasks."telos:run"]
+description = "Run a Telos program: `mise run telos:run [--entry NAME] [--grant EFFECT]... FILE [ARG...]`"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- run"
+
+[tasks."telos:check"]
+description = "Check Telos programs: `mise run telos:check [--types] [--allow-incomplete] FILE...`"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- check"
+
+[tasks."build:cli"]
+description = "Build the native CLI into target/debug/telos (pass --release for target/release/telos)"
+run = "cargo build --locked -p telos-cli"
+
+[tasks."telos-check"]
+description = "The JS `telos-check` command (telos-js/check): `[--types] [--allow-incomplete] FILE.telos...`"
+depends = ["deps"]
+dir = "{{cwd}}"
+quiet = true
+run = "node '{{config_root}}/src/check/cli.ts'"
+
+# --- examples ---------------------------------------------------------------------
+
+[tasks.examples]
+description = "Check every example with the CLI, then run the non-interactive JS examples"
+depends = ["deps"]
+run = [
+  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos",
+  "node examples/run.js",
+  "node examples/run-effect.ts",
+  "node examples/run-recovery.js",
+  "node examples/run-atm.js",
+]
 
 [tasks.example]
 description = "Run examples/approval.telos through the plain JS API"
-run = "bun run example"
+depends = ["deps"]
+run = "node examples/run.js"
 
 [tasks."example:effect"]
 description = "Run examples/approval.telos through the Effect API"
-run = "bun run example:effect"
+depends = ["deps"]
+run = "node examples/run-effect.ts"
 
 [tasks."example:recovery"]
 description = "Run examples/recovery.telos (error sets, catch, guards) through the plain JS API"
-run = "bun run example:recovery"
+depends = ["deps"]
+run = "node examples/run-recovery.js"
 
-[tasks.build]
-description = "Build the static REPL site into dist/repl (what Projects deploys)"
-run = "bun run build"
+[tasks."example:atm"]
+description = "Run examples/atm.telos through the plain JS API"
+depends = ["deps"]
+run = "node examples/run-atm.js"
 
-[tasks.repl]
-description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
-run = "bun run repl"
-
-[tasks."repl:build"]
-description = "Bundle the browser REPL into dist/repl"
-run = "bun run repl:build"
+[tasks."example:journal"]
+description = "Journal recovery demo (crates/telos-journal): `mise run example:journal DIR [--approve NAME] [--crash-in-charge] [--decline]`"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-journal --example recover --"
 
 [tasks.checkers]
 description = "Play two-player checkers (examples/checkers) in the terminal"
-run = "bun run checkers"
+depends = ["deps"]
+raw = true
+run = "node examples/checkers/checkers.js"
 
-[tasks.prepare]
-run = "bun run prepare"
+# --- tests ------------------------------------------------------------------------
 
-[tasks."effect-solutions"]
-description = "Browse Effect Solutions guides, e.g. `list` or `show <topic>`"
-run = "bunx effect-solutions"
+[tasks."test:rust"]
+description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-journal`"
+run = "cargo test --locked"
+
+[tasks."test:js"]
+description = "Vitest suites for the TypeScript/Effect API, then the node --test JS suites"
+depends = ["deps"]
+run = ["vitest run", "node --test 'test/**/*.test.js'"]
+
+[tasks."test:watch"]
+description = "Vitest in watch mode"
+depends = ["deps"]
+raw = true
+run = "vitest --watch"
+
+[tasks."check:js"]
+description = "JavaScript side: typecheck, oxlint, JS/Wasm tests, oxfmt, spec, conformance format, REPL build"
+depends = ["deps"]
+run = [
+  "tsrs --noEmit",
+  "oxlint .",
+  { task = "test:js" },
+  "oxfmt --check .",
+  { task = "check:spec" },
+  { task = "conformance:format" },
+  { task = "repl:build" },
+]
+
+[tasks."check:rust"]
+description = "Rust workspace (crates/): fmt, clippy, tests, docs and a wasm32 build"
+run = "scripts/check-rust.sh"
+
+[tasks."check:spec"]
+description = "Check spec/ navigation, links, fences and section order"
+run = "node scripts/check-spec.js"
+
+[tasks."docs:rust"]
+description = "Build the Rust API docs into target/doc (add --open to open them)"
+run = "cargo doc --workspace --no-deps --locked"
+
+# --- conformance ------------------------------------------------------------------
+
+[tasks.conformance]
+description = "Strict conformance: the core corpus in spec mode and the extension corpus (must exit 0)"
+run = [
+  "cargo run -q --locked -p telos-conformance -- --spec --strict --quiet",
+  "cargo run -q --locked -p telos-conformance -- --extensions --strict --quiet",
+]
 
 [tasks."conformance:rust"]
-description = "Run conformance/cases against the Rust crates (add --strict to fail on pending normative items)"
-run = "cargo run -q -p telos-conformance --"
+description = "Run conformance/cases against the Rust crates; arguments go to the runner (--strict, --spec, --both, --quiet, id prefixes, ...)"
+run = "cargo run -q --locked -p telos-conformance --"
 
 [tasks."conformance:extensions"]
 description = "Run conformance/extensions against the Rust crates, e.g. `-- --feature control-transfers --negative` or `-- --list-features`"
-run = "cargo run -q -p telos-conformance -- --extensions"
+run = "cargo run -q --locked -p telos-conformance -- --extensions"
+
+[tasks."conformance:format"]
+description = "Check conformance/cases against the corpus format without running them (id prefixes filter; --spec, --schema regenerates case.schema.json)"
+depends = ["deps"]
+run = "node conformance/run.ts"
+
+[tasks."conformance:index"]
+description = "Check the extension corpus structure and index.json (--readme also compares README.md's bullets)"
+depends = ["deps"]
+run = "node conformance/extensions/check.ts"
+
+# --- WebAssembly ------------------------------------------------------------------
 
 [tasks."build:wasm"]
 description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
@@ -84,16 +240,81 @@ run = "scripts/build-wasm.sh"
 
 [tasks."wasm:artifact"]
 description = "Rebuild the committed module artifacts/telos.wasm and its manifest (commit both after a change under crates/)"
+depends = ["deps"]
 run = "node scripts/wasm-artifact.ts update"
 
 [tasks."wasm:check"]
 description = "Check artifacts/telos.wasm against its manifest and the Rust sources (add --rebuild to compare a fresh build)"
+depends = ["deps"]
 run = "node scripts/wasm-artifact.ts check"
 
-[tasks."check:rust"]
-description = "Rust workspace (crates/): fmt, clippy, tests, docs and a wasm32 build"
-run = "scripts/check-rust.sh"
+[tasks."wasm:bless"]
+description = "Re-record the Wasm protocol transcripts (crates/telos-wasm/tests/protocol.rs) after an intended change"
+env = { TELOS_BLESS = "1" }
+run = "cargo test --locked -p telos-wasm --test protocol"
 
-[tools]
-bun = "1.4.3"
-node = "24.18.1"
+# --- REPL and site ----------------------------------------------------------------
+
+[tasks.repl]
+alias = "dev"
+description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
+depends = ["deps"]
+raw = true
+run = "bun repl/serve.ts"
+
+[tasks."repl:build"]
+description = "Bundle the browser REPL into dist/repl"
+depends = ["deps"]
+run = "bun repl/build.ts"
+
+[tasks."build:site"]
+description = "Build the static site into dist/ (landing page + REPL; what Projects deploys, no Cargo needed)"
+depends = ["deps"]
+run = "bun site/build.ts"
+
+[tasks."site:preview"]
+description = "Serve the deployed Worker locally (alchemy dev, workerd on :1337, local state; deploys nothing)"
+depends = ["deps"]
+raw = true
+run = "alchemy dev --stage check --no-input"
+
+[tasks."site:plan"]
+description = "Show what a deploy would change (alchemy plan; needs a Cloudflare profile; deploys nothing)"
+depends = ["deps"]
+run = "alchemy plan --stage check --no-input"
+
+# --- editor support (tree-sitter-telos, editors/zed) ------------------------------
+
+[tasks."grammar:generate"]
+description = "Regenerate tree-sitter-telos/src/parser.c from grammar.js (commit the result)"
+depends = ["deps:grammar"]
+dir = "tree-sitter-telos"
+run = "node_modules/.bin/tree-sitter generate"
+
+[tasks."grammar:wasm"]
+description = "Build tree-sitter-telos/build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)"
+depends = ["deps:grammar"]
+dir = "tree-sitter-telos"
+run = "npm run --silent wasm"
+
+[tasks."grammar:check"]
+description = "Grammar checks: generate, corpus and highlight tests, Wasm build, fixtures against the Rust parser"
+depends = ["deps:grammar"]
+dir = "tree-sitter-telos"
+run = "npm run --silent check"
+
+[tasks."editor:zed"]
+description = "Write editors/zed/extension.toml for this checkout (then in Zed: 'zed: install dev extension')"
+run = "editors/zed/setup.sh"
+
+[tasks."editor:verify"]
+description = "Build the grammar the way Zed does and check the module, without Zed"
+depends = ["grammar:wasm"]
+run = "editors/zed/verify-build.sh"
+
+# --- other ------------------------------------------------------------------------
+
+[tasks."effect-solutions"]
+description = "Browse Effect Solutions guides, e.g. `list` or `show <topic>`"
+depends = ["deps"]
+run = "bunx effect-solutions"
