@@ -9,11 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use telos::{CallError, Execution, HostValue, LoadError, Progress, Suspension, Token};
+use telos::{CallError, Cancel, Execution, HostValue, LoadError, Progress, Suspension, Token};
 use telos_check::{DeclKind, Status};
 use telos_core::{Code, Diagnostic, Phase, Source};
 use telos_runtime::Limits;
-use telos_syntax::ast::{Alternative, Decl, ErrorSetDecl, TypeBody, TypeDecl};
+use telos_syntax::ast::{Alternative, Decl, ErrorSetDecl, ImplKind, TypeBody, TypeDecl};
 
 use crate::encode::{diagnostic_json, read_value, read_values, value_json};
 use crate::json::{self, Json};
@@ -37,9 +37,12 @@ struct Live {
     /// The program's source, to locate runtime diagnostics.
     source: Source,
     /// The latest token issued and its index: the token named `"<execution>:<i>"`.
-    /// Only the latest can be pending; earlier ones were resumed (a cancel ends the
-    /// run), so they need not be kept and memory stays flat over a long run.
+    /// Only the latest can be pending; earlier ones were resumed or cancelled, so
+    /// they need not be kept and memory stays flat over a long run.
     latest: Option<(usize, Token)>,
+    /// The token a cancellation consumed, if any: cleanup issues later tokens, and a
+    /// reuse of this one is refused by the façade in its words ("already cancelled").
+    cancelled: Option<(usize, Token)>,
 }
 
 /// Loaded programs and live executions, by handle. Handles count up from 1 and are
@@ -198,13 +201,27 @@ impl Session {
             "pending" => self.pending(request),
             "complete" => self.complete(request),
             "cancel" => self.cancel(request),
+            "abandon" => {
+                let (_, live) = self.live(request)?;
+                let abandoned = !live.execution.is_ended();
+                live.execution.abandon();
+                Ok(Json::object([("abandoned", Json::Bool(abandoned))]))
+            }
             "drop_program" => {
                 let id = handle(request, "program")?;
                 Ok(Json::object([("dropped", Json::Bool(self.programs.remove(&id).is_some()))]))
             }
             "drop_execution" => {
+                // Dropping an execution that has not ended abandons it, as a lost
+                // worker does (§10.4): the releases of its open scopes do not run. The
+                // answer says so; a host that wants cleanup cancels and steps first.
                 let id = handle(request, "execution")?;
-                Ok(Json::object([("dropped", Json::Bool(self.executions.remove(&id).is_some()))]))
+                let removed = self.executions.remove(&id);
+                let abandoned = removed.as_ref().is_some_and(|l| !l.execution.is_ended());
+                Ok(Json::object([
+                    ("dropped", Json::Bool(removed.is_some())),
+                    ("abandoned", Json::Bool(abandoned)),
+                ]))
             }
             "stats" => Ok(Json::object([
                 ("programs", Json::uint(self.programs.len() as u64)),
@@ -296,7 +313,7 @@ impl Session {
         let source = loaded.source.clone();
         self.next_execution += 1;
         let id = self.next_execution;
-        self.executions.insert(id, Live { execution, source, latest: None });
+        self.executions.insert(id, Live { execution, source, latest: None, cancelled: None });
         Ok(Json::object([("execution", Json::uint(u64::from(id)))]))
     }
 
@@ -360,6 +377,11 @@ impl Session {
         if execution != id {
             return host("This token belongs to another execution");
         }
+        if let Some((cancelled, token)) = live.cancelled
+            && cancelled == index
+        {
+            return Ok((id, token));
+        }
         match live.latest {
             Some((latest, token)) if latest == index => Ok((id, token)),
             Some((latest, _)) if index < latest => {
@@ -382,13 +404,24 @@ impl Session {
         Ok(Json::Object(Vec::new()))
     }
 
+    /// Start a cancellation without stepping (spec §10, "Cancel"): the host then
+    /// steps the run until `cancelled`, answering the requests its releases make, so
+    /// a budget bounds cleanup as it bounds the run.
     fn cancel(&mut self, request: &Json) -> Answer {
         let (id, token) = self.resolve(request)?;
         let Some(live) = self.executions.get_mut(&id) else {
             return fail(unknown_execution(id));
         };
-        live.execution.cancel(token).map_err(|e| Failure::call(e).at(&live.source))?;
-        Ok(Json::Object(Vec::new()))
+        let cancel =
+            live.execution.begin_cancel(token).map_err(|e| Failure::call(e).at(&live.source))?;
+        let status = match cancel {
+            Cancel::Unwinding => {
+                live.cancelled = live.latest.filter(|&(_, t)| t == token);
+                "unwinding"
+            }
+            Cancel::Deferred => "deferred",
+        };
+        Ok(Json::object([("cancel", Json::str(status))]))
     }
 }
 
@@ -426,7 +459,9 @@ fn check(request: &Json) -> Answer {
     let source = source_of(request)?;
     let (status, diagnostics, types) = match telos_syntax::parse(&source) {
         Err(d) => (Status::Rejected, vec![d], Json::Object(Vec::new())),
-        Ok(program) => {
+        Ok(mut program) => {
+            // As `load` and `telos check`: `File.open` is checked as its lowering.
+            telos_syntax::library::link(&mut program);
             let report = telos_check::check(&program);
             let types = Json::Object(
                 report.types.iter().map(|(k, v)| (k.clone(), Json::str(v.clone()))).collect(),
@@ -495,7 +530,7 @@ fn outline(request: &Json) -> Answer {
         let end = source.position(span.end);
         let mut out = Json::object([
             ("kind", Json::str(kind)),
-            ("name", Json::str(decl.name().name.clone())),
+            ("name", Json::str(outline_name(decl, &source))),
             (
                 "span",
                 Json::object([
@@ -514,6 +549,30 @@ fn outline(request: &Json) -> Answer {
                 ]),
             ),
         ]);
+        // Generic declarations (spec §5.6, §6.1.7): their type parameters as written;
+        // an `impl` also says its form and the effect it implements.
+        if let Json::Object(fields) = &mut out {
+            let type_params = match decl {
+                Decl::Fn(d) => d.type_params.as_slice(),
+                Decl::Effect(d) => d.type_params.as_slice(),
+                Decl::Type(d) => d.params.as_slice(),
+                Decl::Impl(d) => d.type_params.as_slice(),
+                Decl::Error(_) | Decl::ErrorSet(_) | Decl::Machine(_) => &[],
+            };
+            if !type_params.is_empty() {
+                let names = type_params.iter().map(|p| p.name.as_str());
+                fields.push(("typeParams".to_owned(), Json::strings(names)));
+            }
+            if let Decl::Impl(d) = decl {
+                let form = match d.kind {
+                    ImplKind::Named => "named",
+                    ImplKind::Canonical => "canonical",
+                    ImplKind::Expression => "expression",
+                };
+                fields.push(("form".to_owned(), Json::str(form)));
+                fields.push(("effect".to_owned(), Json::str(d.effect.name.clone())));
+            }
+        }
         // A tagged union's own constructors (not those it spreads in, which belong to
         // the union that declares them, spec §2.3.3) with their field counts: what a
         // host needs to build its values.
@@ -557,6 +616,31 @@ fn outline(request: &Json) -> Answer {
         out
     });
     Ok(Json::object([("decls", Json::Array(decls.collect()))]))
+}
+
+/// The name `outline` reports for `decl`. A canonical implementation (spec §5.6)
+/// has no name: its made-up one depends on its offset, so it is named by what
+/// identifies it, the effect and the arguments as written (whitespace collapsed),
+/// `impl Show<List<T>>`, which stays the same wherever the declaration moves.
+fn outline_name(decl: &Decl, source: &Source) -> String {
+    match decl {
+        Decl::Impl(d) if d.kind == ImplKind::Canonical => {
+            let args: Vec<String> = d
+                .effect_args
+                .iter()
+                .map(|t| {
+                    let text = source.slice(t.span).unwrap_or_default();
+                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                })
+                .collect();
+            if args.is_empty() {
+                format!("impl {}", d.effect.name)
+            } else {
+                format!("impl {}<{}>", d.effect.name, args.join(", "))
+            }
+        }
+        _ => decl.name().name.clone(),
+    }
 }
 
 fn string_field<'a>(request: &'a Json, key: &str) -> Result<&'a str, Fail> {

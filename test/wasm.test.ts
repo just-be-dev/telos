@@ -28,6 +28,7 @@ import {
   formatFloat,
   formatValue,
   ok,
+  type Cancelled,
   type State,
   type Value,
 } from "telos-js/wasm";
@@ -41,6 +42,17 @@ const ATM = example("atm.telos");
 const wasmPath = process.env["TELOS_WASM"];
 const bytes = readWasm(wasmPath);
 const fresh = (): Promise<TelosWasm> => TelosWasm.instantiate(bytes);
+
+/** A run whose release asks the host (`Log.Ev("rel")`) while its body waits on `Ask`. */
+const GUARDED = [
+  "effect Log =",
+  "    | Ev(label: String) -> Unit",
+  "effect Ask =",
+  "    | Question -> Int",
+  "fn guarded() -> Int requires Log | Ask {",
+  '    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Question })',
+  "}",
+].join("\n");
 
 interface Exchange {
   readonly op: string;
@@ -78,6 +90,7 @@ describe("the module", () => {
       "pending",
       "complete",
       "cancel",
+      "abandon",
       "drop_program",
       "drop_execution",
       "stats",
@@ -148,7 +161,7 @@ describe("the module", () => {
     const b = TelosWasm.instantiateSync(bytes);
     a.load(APPROVAL);
     assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0 });
-    assert.strictEqual(ABI_VERSION, 1);
+    assert.strictEqual(ABI_VERSION, 2);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
       /build-wasm/,
     );
@@ -354,6 +367,106 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
   });
 
+  it("cancel runs the cleanup; a release that asks the host suspends it", async () => {
+    const telos = await fresh();
+    const program = telos.load(GUARDED);
+    let s = program.start("guarded", [], { capabilities: ["Log", "Ask"] });
+    if (s.status !== "suspended") throw new Error("expected a suspension");
+    assert.deepStrictEqual(s.request.args, ["acq"]);
+    s = s.resume(UNIT);
+    if (s.status !== "suspended") throw new Error("expected a suspension");
+    assert.strictEqual(s.request.op, "Question");
+    const cleanup = s.cancel();
+    if (cleanup.status !== "suspended") throw new Error("expected the release's request");
+    assert.deepStrictEqual([cleanup.request.op, ...cleanup.request.args], ["Ev", "rel"]);
+    assert.deepStrictEqual(cleanup.resume(UNIT), { status: "cancelled" });
+    assert.throws(() => s.resume(1n), /already cancelled; a token is one-shot/);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("run answers the cleanup's requests when a handler throws", async () => {
+    const telos = await fresh();
+    const program = telos.load(GUARDED);
+    const logged: Array<string> = [];
+    const boom = new Error("no answer");
+    await expect(
+      program.run("guarded", [], {
+        Log: {
+          Ev: (label: string) => {
+            logged.push(label);
+            return UNIT;
+          },
+        },
+        Ask: {
+          Question: () => {
+            throw boom;
+          },
+        },
+      }),
+    ).rejects.toBe(boom);
+    assert.deepStrictEqual(logged, ["acq", "rel"]);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("beginCancel lets a budgeted host step the cleanup", async () => {
+    const telos = await fresh();
+    const program = telos.load(GUARDED);
+    const execution = program.open("guarded", [], { capabilities: ["Log", "Ask"] });
+    let step = execution.run();
+    if (step.status !== "suspended") throw new Error("expected a suspension");
+    execution.complete(step.token, UNIT);
+    step = execution.run();
+    if (step.status !== "suspended") throw new Error("expected a suspension");
+    assert.strictEqual(execution.beginCancel(step.token), "unwinding");
+    let next = execution.step(1);
+    while (next.status === "paused") next = execution.step(1);
+    if (next.status !== "suspended") throw new Error("expected the release's request");
+    assert.deepStrictEqual(next.request.args, ["rel"]);
+    execution.complete(next.token, UNIT);
+    assert.deepStrictEqual(execution.run(), { status: "cancelled" });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("abandon skips cleanup; dispose abandons a cleanup that needs the host", async () => {
+    const telos = await fresh();
+    const program = telos.load(GUARDED);
+    const open = (): ReturnType<typeof program.open> => {
+      const execution = program.open("guarded", [], { capabilities: ["Log", "Ask"] });
+      const first = execution.run();
+      if (first.status !== "suspended") throw new Error("expected a suspension");
+      execution.complete(first.token, UNIT);
+      assert.strictEqual(execution.run().status, "suspended");
+      return execution;
+    };
+    const a = open();
+    assert.isTrue(a.abandon());
+    assert.isFalse(a.abandon());
+    assert.isTrue(open().dispose(), "the release asks the host: nobody answers in dispose");
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("outline names canonical impls and lists type parameters", async () => {
+    const telos = await fresh();
+    const decls = telos.outline(
+      [
+        "effect Show<T> =",
+        "    | Show(value: T) -> String",
+        "impl<T> Show<List< T >> {",
+        '    Show(v) with resume => resume("list")',
+        "}",
+        "fn id<T>(x: T) -> T { x }",
+      ].join("\n"),
+    );
+    assert.deepStrictEqual(
+      decls.map((d) => [d.kind, d.name, d.typeParams ?? [], d.form ?? null, d.effect ?? null]),
+      [
+        ["effect", "Show", ["T"], null, null],
+        ["impl", "impl Show<List< T >>", ["T"], "canonical", "Show"],
+        ["fn", "id", ["T"], null, null],
+      ],
+    );
+  });
+
   it("start refuses missing capabilities, bad arguments and eager calls of workflows", async () => {
     const program = (await fresh()).load(APPROVAL);
     assert.throws(() => program.call("ticket_review", "x"), /requires host capabilities/);
@@ -516,7 +629,7 @@ describe("the JS adapter", () => {
         "}",
       ].join("\n"),
     );
-    let s: State = program.start("sum", [20000n], { capabilities: ["Ask"] });
+    let s: State | Cancelled = program.start("sum", [20000n], { capabilities: ["Ask"] });
     let n = 0;
     while (s.status === "suspended") {
       s = s.resume(1n);
@@ -615,6 +728,34 @@ describe("the Effect API", () => {
           assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
         }),
       );
+    }).pipe(provide),
+  );
+
+  it.effect("interrupting a run answers its cleanup's requests with the same handlers", () =>
+    Effect.gen(function* () {
+      const telos = yield* TelosWasmEffect.TelosWasm;
+      const logged: Array<string> = [];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(GUARDED);
+          const fiber = yield* Effect.forkChild(
+            TelosWasmEffect.run(program, "guarded", [], {
+              Log: {
+                Ev: (label) =>
+                  Effect.sync(() => {
+                    logged.push(String(label));
+                    return UNIT;
+                  }),
+              },
+              Ask: { Question: () => Effect.never },
+            }),
+          );
+          yield* Effect.yieldNow;
+          yield* Fiber.interrupt(fiber);
+        }),
+      );
+      assert.deepStrictEqual(logged, ["acq", "rel"]);
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
     }).pipe(provide),
   );
 

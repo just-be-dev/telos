@@ -47,7 +47,7 @@ module instead.
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `memory` | memory | The module's linear memory. |
-| `telos_abi_version` | `() -> i32` | The protocol version, currently `1`. The adapter refuses any other. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `2`. The adapter refuses any other. |
 | `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
 | `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
 | `telos_output` | `() -> ptr` | The address of the last response. |
@@ -78,16 +78,17 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | --- | --- | --- |
 | `load` | `{source, name?}` | `{program, effects: [..], functions: [..], diagnostics: [..]}`: every load gate passed (syntax, checker, build). Warnings are in `diagnostics`. |
 | `check` | `{source, name?}` | `{status: "verified" \| "incomplete" \| "rejected", diagnostics, types: {name: type}}`: the checker without loading. |
-| `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written, in source order (`kind` is `effect`, `error`, `errorset`, `impl`, `fn`, `machine` or `type`), parsed but not checked or loaded. A `type` union adds `ctors: [{name, arity}]` (its own constructors). An `errorset` (§8.5) adds `members: [{name, spread}]` (`spread` for `..Set`); the grouped form `error G { A B }` is one declaration that also lists the errors it declares as `errors: [{name, arity}]`; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |
+| `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written, in source order (`kind` is `effect`, `error`, `errorset`, `impl`, `fn`, `machine` or `type`), parsed but not checked or loaded. A generic declaration adds `typeParams: [name]`; an `impl` adds `form` (`named`, `canonical` or `expression`) and `effect`, and a canonical one, which has no name, is named by its effect and arguments as written (`impl Show<List<T>>`). A `type` union adds `ctors: [{name, arity}]` (its own constructors). An `errorset` (§8.5) adds `members: [{name, spread}]` (`spread` for `..Set`); the grouped form `error G { A B }` is one declaration that also lists the errors it declares as `errors: [{name, arity}]`; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |
 | `signature` | `{program, entry}` | `{params: [..], requirements: [..]}` |
 | `call` | `{program, entry, args?: [value]}` | `{value}`: an entry with no host requirements, run to completion. |
 | `start` | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. |
-| `step` | `{execution, budget?}` | `{status: "done", value}`, `{status: "paused"}` (budget spent) or `{status: "suspended", token, request: {effect, op, args}}`. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. |
+| `step` | `{execution, budget?}` | `{status: "done", value}`, `{status: "cancelled"}` (a cancellation's cleanup completed), `{status: "paused"}` (budget spent) or `{status: "suspended", token, request: {effect, op, args}}`. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. |
 | `pending` | `{execution}` | `{suspension: null \| {status: "suspended", token, request}}` |
 | `complete` | `{execution, token, answer: value}` | `{}`: the answer is checked against the operation's declared answer type first; a refused answer leaves the run suspended on the same token. Then `step` again. |
-| `cancel` | `{execution, token}` | `{}`: the run unwinds (handler cleanup runs once) and is finished. |
+| `cancel` | `{execution, token}` | `{cancel: "unwinding" \| "deferred"}`: cancellation starts but nothing runs yet; `step` (with a budget, if you like) until `cancelled`, answering the requests releases make (each open `bracket` scope releases once, innermost first). `deferred`: a release is running, so the same request stays pending and the run unwinds once it is answered. |
+| `abandon` | `{execution}` | `{abandoned: bool}`: the run ends without cleanup, as when the worker running it is lost (§10.4); `false` if it had already ended. |
 | `drop_program` | `{program}` | `{dropped: bool}`. Executions already started keep running. |
-| `drop_execution` | `{execution}` | `{dropped: bool}`. Dropping a suspended execution discards its frames; the adapter cancels first. |
+| `drop_execution` | `{execution}` | `{dropped: bool, abandoned: bool}`. Dropping an execution that has not ended abandons it (`abandoned: true`): its releases do not run. The adapter cancels and steps first, and abandons only a cleanup that waits on the host. |
 | `stats` | `{}` | `{programs, executions}`: live handles, for leak checks. |
 
 **Tokens** are strings `"<execution>:<n>"`. They are one-shot: a token that was

@@ -128,10 +128,42 @@ fn step_budget_pauses_and_cancel_cleans_up() {
     );
     let step = ask(&mut s, "step", r#"{"execution":1}"#);
     assert!(step.contains(r#""status":"suspended""#), "{step}");
-    assert_eq!(ask(&mut s, "cancel", r#"{"execution":1,"token":"1:0"}"#), r#"{"ok":{}}"#);
+    assert_eq!(
+        ask(&mut s, "cancel", r#"{"execution":1,"token":"1:0"}"#),
+        r#"{"ok":{"cancel":"unwinding"}}"#
+    );
+    // Cancelling starts the unwinding; stepping runs the cleanup to its end.
+    assert_eq!(ask(&mut s, "step", r#"{"execution":1}"#), r#"{"ok":{"status":"cancelled"}}"#);
+    let again = ask(&mut s, "cancel", r#"{"execution":1,"token":"1:0"}"#);
+    assert!(again.starts_with(r#"{"error":"#), "{again}");
+    assert_eq!(
+        ask(&mut s, "drop_execution", r#"{"execution":1}"#),
+        r#"{"ok":{"dropped":true,"abandoned":false}}"#
+    );
+    assert_eq!(s.counts(), (1, 0));
+}
+
+#[test]
+fn dropping_or_abandoning_a_live_execution_says_it_was_abandoned() {
+    let mut s = Session::new();
+    ask(&mut s, "load", &format!(r#"{{"source":{}}}"#, approval()));
+    let start = r#"{"program":1,"entry":"ticket_review","args":[{"t":"string","v":"x"}],"capabilities":["Approval"]}"#;
+    ask(&mut s, "start", start);
+    ask(&mut s, "step", r#"{"execution":1}"#);
+    assert_eq!(ask(&mut s, "abandon", r#"{"execution":1}"#), r#"{"ok":{"abandoned":true}}"#);
+    assert_eq!(ask(&mut s, "abandon", r#"{"execution":1}"#), r#"{"ok":{"abandoned":false}}"#);
     let after = ask(&mut s, "step", r#"{"execution":1}"#);
     assert!(after.starts_with(r#"{"error":"#), "{after}");
-    assert_eq!(ask(&mut s, "drop_execution", r#"{"execution":1}"#), r#"{"ok":{"dropped":true}}"#);
+    ask(&mut s, "start", start);
+    ask(&mut s, "step", r#"{"execution":2}"#);
+    assert_eq!(
+        ask(&mut s, "drop_execution", r#"{"execution":2}"#),
+        r#"{"ok":{"dropped":true,"abandoned":true}}"#
+    );
+    assert_eq!(
+        ask(&mut s, "drop_execution", r#"{"execution":1}"#),
+        r#"{"ok":{"dropped":true,"abandoned":false}}"#
+    );
     assert_eq!(s.counts(), (1, 0));
 }
 

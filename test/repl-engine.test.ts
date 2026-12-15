@@ -221,6 +221,30 @@ describe("REPL engine", () => {
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
+  it("cancelling runs the cleanup; a release that asks comes back as a request", () => {
+    const repl = newEngine();
+    repl.submit(
+      [
+        "effect Log =",
+        "    | Ev(label: String) -> Unit",
+        "effect Ask =",
+        "    | Name -> String",
+        "fn go() -> String requires Log | Ask {",
+        '    bracket(fn() { () }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Name })',
+        "}",
+      ].join("\n"),
+    );
+    expect(repl.submit("go()")).toMatchObject({ type: "request", op: "Name" });
+    expect(repl.cancel()).toMatchObject({ type: "request", op: "Ev", args: ['"rel"'] });
+    expect(repl.answer("()")).toEqual({ type: "cancelled" });
+    expect(repl.hasPendingRequest()).toBe(false);
+    // Cancelling the release's request abandons the rest of the cleanup.
+    repl.submit("go()");
+    repl.cancel();
+    expect(repl.cancel()).toEqual({ type: "cancelled" });
+    expect(repl.hasPendingRequest()).toBe(false);
+  });
+
   it("frees every run it starts, answered, cancelled or abandoned", () => {
     const telos = TelosWasm.instantiateSync(module);
     const repl = new ReplEngine(() => telos);

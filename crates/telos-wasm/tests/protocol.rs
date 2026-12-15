@@ -191,6 +191,7 @@ fn approval(r: &mut Recorder) {
         &format!(r#"{{"execution":{a},"token":"{ta}","answer":{{"t":"bool","v":false}}}}"#),
     );
     r.ask("step", &format!(r#"{{"execution":{a}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{a}}}"#));
     // Programs and executions are independent: drop the program, finish b.
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
     let tb = text(
@@ -648,9 +649,31 @@ fn transcript() -> String {
     corpus(&mut r);
     records_and_unions(&mut r);
     recovery(&mut r);
+    abandonment(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
     r.lines
+}
+
+/// Abandon (a lost worker, §10.4): no cleanup runs and the run is over; dropping
+/// a run that has not ended abandons it and says so. Last, so the handles the
+/// earlier exchanges record do not move.
+fn abandonment(r: &mut Recorder) {
+    let source = quote(&example("examples/approval.telos"));
+    let p = number(&r.ok("load", &format!(r#"{{"source":{source}}}"#)), "program");
+    let start = format!(
+        r#"{{"program":{p},"entry":"ticket_review","args":[{{"t":"string","v":"x"}}],"capabilities":["Approval"]}}"#
+    );
+    let a = number(&r.ok("start", &start), "execution");
+    r.ask("step", &format!(r#"{{"execution":{a}}}"#));
+    r.ask("abandon", &format!(r#"{{"execution":{a}}}"#));
+    r.ask("abandon", &format!(r#"{{"execution":{a}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{a}}}"#));
+    r.ask("drop_execution", &format!(r#"{{"execution":{a}}}"#));
+    let b = number(&r.ok("start", &start), "execution");
+    r.ask("step", &format!(r#"{{"execution":{b}}}"#));
+    r.ask("drop_execution", &format!(r#"{{"execution":{b}}}"#));
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
 #[test]

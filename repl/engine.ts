@@ -88,7 +88,7 @@ export type Outcome =
   | { readonly type: "error"; readonly error: ReplError };
 
 const DEFINITION_START =
-  /^(effect\s+[A-Z]|error\s+[A-Z]|impl\s|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z])/;
+  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z])/;
 
 /** Remove leading blank lines and `//` comments, to see what the input starts with. */
 function firstCode(input: string): string {
@@ -334,11 +334,15 @@ export function parseAnswer(text: string, ctors: Constructors = NO_CONSTRUCTORS)
 
 // --- the engine -------------------------------------------------------------------
 
-/** A run waiting for the host: its execution, the one-shot token and where it came from. */
+/**
+ * A run waiting for the host: its execution, the one-shot token and where it came
+ * from. `cleanup`: the run is being cancelled and a release asked this.
+ */
 interface Pending {
   readonly execution: Execution;
   readonly token: string;
   readonly segments: ReadonlyArray<Segment>;
+  readonly cleanup: boolean;
 }
 
 export class ReplEngine {
@@ -388,13 +392,17 @@ export class ReplEngine {
     );
   }
 
-  /** Abandon a waiting run: cancelling it unwinds it (its cleanup runs) and frees it. */
+  /**
+   * Drop a waiting run (a new input replaces it): it is cancelled and its cleanup
+   * runs; a release that asks the host is not waited for: the rest of the cleanup
+   * is abandoned (§10.4), as nobody is there to answer.
+   */
   #drop(): void {
     const pending = this.#pending;
     this.#pending = null;
     if (pending === null || this.#telos.trapped) return;
     try {
-      pending.execution.cancel(pending.token);
+      pending.execution.dispose();
     } catch {
       // Already finished or freed: nothing left to unwind.
     }
@@ -501,9 +509,11 @@ export class ReplEngine {
     execution: Execution,
     step: Exclude<Step, { status: "paused" }>,
     segments: ReadonlyArray<Segment>,
+    cleanup = false,
   ): Outcome {
     if (step.status === "done") return { type: "value", text: formatValue(step.value) };
-    this.#pending = { execution, token: step.token, segments };
+    if (step.status === "cancelled") return { type: "cancelled" };
+    this.#pending = { execution, token: step.token, segments, cleanup };
     return {
       type: "request",
       effect: step.request.effect,
@@ -545,13 +555,31 @@ export class ReplEngine {
     }
     this.#pending = null;
     return this.#guard(pending.segments, () =>
-      this.#settle(pending.execution, pending.execution.run(), pending.segments),
+      this.#settle(pending.execution, pending.execution.run(), pending.segments, pending.cleanup),
     );
   }
 
+  /**
+   * Cancel the waiting run: it unwinds and its cleanup runs. A release that asks
+   * the host comes back as a request (answer it to go on); cancelling that one
+   * abandons the rest of the cleanup (§10.4).
+   */
   cancel(): Outcome {
-    this.#drop();
-    return { type: "cancelled" };
+    const pending = this.#pending;
+    this.#pending = null;
+    if (pending === null || this.#telos.trapped) return { type: "cancelled" };
+    if (pending.cleanup) {
+      pending.execution.abandon();
+      return { type: "cancelled" };
+    }
+    return this.#guard(pending.segments, () =>
+      this.#settle(
+        pending.execution,
+        pending.execution.cancel(pending.token),
+        pending.segments,
+        true,
+      ),
+    );
   }
 }
 

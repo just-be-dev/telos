@@ -69,5 +69,5 @@ mod value;
 pub use error::{CallError, LoadError, Unestablished};
 pub use execution::{Execution, Progress, Request, State, Suspension, Token};
 pub use program::{Program, Signature, load};
-pub use telos_runtime::{Collection, Int, Limits};
+pub use telos_runtime::{Cancel, Collection, Int, Limits};
 pub use value::{Family, HostValue};

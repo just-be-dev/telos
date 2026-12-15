@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use telos_core::{Diagnostic, Phase};
-use telos_runtime::{Run, codes};
+use telos_runtime::{Cancel, Run, codes};
 
 use crate::conform::conforms;
 use crate::error::CallError;
@@ -271,15 +271,35 @@ impl Execution {
     /// [`CallError::Host`] for a token that is not pending; as [`Execution::step`]
     /// for a defect in cleanup.
     pub fn cancel(&mut self, token: Token) -> Result<State, CallError> {
-        let inner = self.take_check(token)?;
-        match self.run.cancel(inner).map_err(classify)? {
-            telos_runtime::Cancel::Unwinding => {
-                self.pending = None;
-                self.cancelled = Some(token);
-            }
-            telos_runtime::Cancel::Deferred => {}
-        }
+        self.begin_cancel(token)?;
         self.run()
+    }
+
+    /// Cancel the execution at the request `token` was issued for without stepping
+    /// it, for a host that steps with a budget (as [`Execution::complete`] is to
+    /// [`Execution::resume`]): step it until [`Progress::Cancelled`], answering the
+    /// requests its releases make. [`Cancel::Deferred`] when a release is running:
+    /// the same request (same token) stays pending until it is answered.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Host`] for a token that is not pending.
+    pub fn begin_cancel(&mut self, token: Token) -> Result<Cancel, CallError> {
+        let inner = self.take_check(token)?;
+        let cancel = self.run.cancel(inner).map_err(classify)?;
+        if cancel == Cancel::Unwinding {
+            self.pending = None;
+            self.cancelled = Some(token);
+        }
+        Ok(cancel)
+    }
+
+    /// Whether the execution ended: it returned, failed, was cancelled and its
+    /// cleanup completed, or was abandoned. An execution dropped before it ended
+    /// skips the releases of its open `bracket` scopes, as [`Execution::abandon`].
+    #[must_use]
+    pub fn is_ended(&self) -> bool {
+        self.ended
     }
 
     /// Abandon the execution without running cleanup, as a lost worker does (§10.4).

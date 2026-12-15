@@ -309,7 +309,7 @@ export class TelosWasmTrap extends Error {
 // --- the module ---------------------------------------------------------------------
 
 /** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 
 const OPERATIONS = [
   "load",
@@ -322,6 +322,7 @@ const OPERATIONS = [
   "pending",
   "complete",
   "cancel",
+  "abandon",
   "drop_program",
   "drop_execution",
   "stats",
@@ -371,6 +372,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
       pending: op("pending"),
       complete: op("complete"),
       cancel: op("cancel"),
+      abandon: op("abandon"),
       drop_program: op("drop_program"),
       drop_execution: op("drop_execution"),
       stats: op("stats"),
@@ -390,7 +392,16 @@ export interface CheckReport {
 /** One declaration as `outline` reports it. */
 export interface OutlineDecl {
   readonly kind: "effect" | "error" | "errorset" | "impl" | "fn" | "machine" | "type";
+  /**
+   * The declared name. A canonical implementation (spec §5.6) has none: it is named
+   * by its effect and arguments as written, `impl Show<List<T>>`.
+   */
   readonly name: string;
+  /** A generic declaration's type parameters, as written (absent when there are none). */
+  readonly typeParams?: ReadonlyArray<string>;
+  /** For an `impl`: its form and the effect it implements. */
+  readonly form?: "named" | "canonical" | "expression";
+  readonly effect?: string;
   /** For a tagged union: the constructors it declares itself (not spread-in ones). */
   readonly ctors?: ReadonlyArray<{ readonly name: string; readonly arity: number }>;
   /** For a named error set (§8.5): its members as written; `spread` marks `..Set`. */
@@ -573,12 +584,17 @@ export interface Cancelled {
   readonly status: "cancelled";
 }
 
-/** A one-shot token for a suspended execution: resume or cancel it once. */
+/**
+ * A one-shot token for a suspended execution: resume or cancel it once. Cancelling
+ * runs the run's cleanup; when a release asks the host something, `cancel` answers
+ * that request's suspension instead of `Cancelled`: resume it (or cancel it, which
+ * gives up on the remaining cleanup: the run is abandoned) to continue.
+ */
 export interface Suspended {
   readonly status: "suspended";
   readonly request: HostRequest;
-  resume(answer: unknown): State;
-  cancel(): Cancelled;
+  resume(answer: unknown): State | Cancelled;
+  cancel(): Cancelled | Suspended;
 }
 
 export type State = Done | Suspended;
@@ -657,7 +673,11 @@ export class Program {
   }
 
   /** Execute `name(...args)` until it finishes or the host must answer an operation. */
-  start(name: string, args: ReadonlyArray<unknown> = [], options: StartOptions = {}): State {
+  start(
+    name: string,
+    args: ReadonlyArray<unknown> = [],
+    options: StartOptions = {},
+  ): State | Cancelled {
     const execution = this.open(name, args, options);
     return execution.toState(execution.run());
   }
@@ -665,7 +685,10 @@ export class Program {
   /**
    * Answer each host request with `handlers[Effect][Op](...args)` (sync or async);
    * the effects in the table are the capabilities granted. A throw or rejection from
-   * a handler cancels the run (its cleanup runs) and is rethrown unchanged.
+   * a handler cancels the run and is rethrown unchanged once its cleanup ran, the
+   * requests its releases make answered by the same handlers. If one of those
+   * throws too, the rest of the cleanup is abandoned (§10.4) and the first error is
+   * rethrown.
    */
   async run(
     name: string,
@@ -673,22 +696,41 @@ export class Program {
     handlers: HostFunctions = {},
   ): Promise<Value> {
     const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
+    const answer = async ({ effect, op, args: opArgs }: HostRequest): Promise<unknown> => {
+      const fn = handlers[effect]?.[op];
+      if (typeof fn !== "function") {
+        throw new TelosError(
+          "host",
+          `Host provides ${effect} but has no function for ${effect}.${op}`,
+        );
+      }
+      const result: unknown = await fn(...opArgs);
+      return result;
+    };
     try {
       let step = execution.run();
       while (step.status === "suspended") {
-        const { effect, op, args: opArgs } = step.request;
-        const fn = handlers[effect]?.[op];
-        if (typeof fn !== "function") {
-          throw new TelosError(
-            "host",
-            `Host provides ${effect} but has no function for ${effect}.${op}`,
-          );
-        }
-        const answer: unknown = await fn(...opArgs);
-        execution.complete(step.token, answer);
+        execution.complete(step.token, await answer(step.request));
         step = execution.run();
       }
+      if (step.status === "cancelled") {
+        throw new TelosError("host", "The run was cancelled");
+      }
       return step.value;
+    } catch (error) {
+      const pending = execution.pending();
+      if (pending !== null) {
+        try {
+          let step: Exclude<Step, { status: "paused" }> = execution.cancel(pending.token);
+          while (step.status === "suspended") {
+            execution.complete(step.token, await answer(step.request));
+            step = execution.run();
+          }
+        } catch {
+          // The cleanup failed too: dispose abandons what is left.
+        }
+      }
+      throw error;
     } finally {
       execution.dispose();
     }
@@ -710,11 +752,18 @@ export class Program {
 
 // --- executions ------------------------------------------------------------------------
 
-/** What one `step` reached. */
+/**
+ * What one `step` reached. `cancelled`: a cancellation's cleanup completed and the
+ * run is over (`suspended` during cleanup is a request a release makes).
+ */
 export type Step =
   | { readonly status: "done"; readonly value: Value }
+  | { readonly status: "cancelled" }
   | { readonly status: "paused" }
   | { readonly status: "suspended"; readonly token: string; readonly request: HostRequest };
+
+/** How `beginCancel` started: unwinding, or deferred while a release runs (§10). */
+export type CancelStart = "unwinding" | "deferred";
 
 interface JsonSuspended {
   readonly status: "suspended";
@@ -728,6 +777,7 @@ interface JsonSuspended {
 
 type JsonStep =
   | { readonly status: "done"; readonly value: JsonValue }
+  | { readonly status: "cancelled" }
   | { readonly status: "paused" }
   | JsonSuspended;
 
@@ -748,6 +798,8 @@ function decodeStep(s: JsonStep): Step {
       return Object.freeze({ status: "done", value: decodeValue(s.value) });
     case "paused":
       return Object.freeze({ status: "paused" });
+    case "cancelled":
+      return Object.freeze({ status: "cancelled" });
     case "suspended":
       return decodeSuspended(s);
   }
@@ -763,6 +815,8 @@ export class Execution {
   readonly #telos: TelosWasm;
   #id: number | null;
   #finished = false;
+  /** A `State` cancel is under way: a cleanup request's cancel abandons. */
+  #cancelling = false;
 
   /** @internal */
   constructor(telos: TelosWasm, id: number) {
@@ -790,11 +844,11 @@ export class Execution {
       if (error instanceof TelosWasmError && error.code !== "unknown-handle") this.#finish();
       throw error;
     }
-    if (step.status === "done") this.#finish();
+    if (step.status === "done" || step.status === "cancelled") this.#finish();
     return step;
   }
 
-  /** Step until done or suspended. */
+  /** Step until done, cancelled or suspended. */
   run(): Exclude<Step, { status: "paused" }> {
     for (;;) {
       const s = this.step();
@@ -820,15 +874,54 @@ export class Execution {
     });
   }
 
-  /** Cancel the suspension `token`: the run unwinds and its cleanup runs once. */
-  cancel(token: string): void {
-    this.#telos.request("cancel", { execution: this.#handle, token });
+  /**
+   * Start cancelling at the suspension `token` without stepping: then `step` (with
+   * a budget, if you like) until `cancelled`, answering the requests the releases
+   * make. `deferred`: a release is running, so the same request stays pending and
+   * the run unwinds once it is answered.
+   */
+  beginCancel(token: string): CancelStart {
+    const { cancel } = this.#telos.request<{ cancel: CancelStart }>("cancel", {
+      execution: this.#handle,
+      token,
+    });
+    return cancel;
+  }
+
+  /**
+   * Cancel at the suspension `token` and run the cleanup (every open scope releases
+   * once, innermost first): `cancelled`, or the request a release waits on.
+   */
+  cancel(token: string): Exclude<Step, { status: "paused" | "done" }> {
+    const started = this.beginCancel(token);
+    if (started === "deferred") {
+      const pending = this.pending();
+      if (pending !== null) return pending;
+    }
+    const step = this.run();
+    if (step.status === "done") {
+      throw new TelosError("host", "A cancelled execution answered instead of unwinding");
+    }
+    return step;
+  }
+
+  /**
+   * Abandon the run without cleanup, as when the worker running it is lost (§10.4):
+   * open scopes do not release. Frees the execution; true if it had not ended.
+   */
+  abandon(): boolean {
+    if (this.#id === null) return false;
+    const { abandoned } = this.#telos.request<{ abandoned: boolean }>("abandon", {
+      execution: this.#id,
+    });
     this.#finish();
+    return abandoned;
   }
 
   /** @internal The reference's one-shot `State` over this execution. */
-  toState(step: Exclude<Step, { status: "paused" }>): State {
+  toState(step: Exclude<Step, { status: "paused" }>): State | Cancelled {
     if (step.status === "done") return Object.freeze({ status: "done", value: step.value });
+    if (step.status === "cancelled") return Object.freeze({ status: "cancelled" });
     const { token, request } = step;
     // The runtime enforces one-shot tokens too; this check words a reuse after the
     // execution was freed (it finished) as the runtime and the reference do.
@@ -844,17 +937,26 @@ export class Execution {
     return Object.freeze({
       status: "suspended",
       request,
-      resume: (answer: unknown): State => {
+      resume: (answer: unknown): State | Cancelled => {
         take();
         this.complete(token, answer);
         consumed = "resumed";
         return this.toState(this.run());
       },
-      cancel: (): Cancelled => {
+      cancel: (): Cancelled | Suspended => {
         take();
-        this.cancel(token);
+        if (this.#cancelling) {
+          // Cancelling a cleanup request gives up on the rest of the cleanup.
+          consumed = "cancelled";
+          this.abandon();
+          return Object.freeze({ status: "cancelled" });
+        }
+        this.#cancelling = true;
+        const step = this.cancel(token);
         consumed = "cancelled";
-        return Object.freeze({ status: "cancelled" });
+        const state = this.toState(step);
+        if (state.status === "done") throw new TelosError("host", "Unreachable: done after cancel");
+        return state;
       },
     });
   }
@@ -865,25 +967,36 @@ export class Execution {
   }
 
   /**
-   * Free the execution. A suspended one is cancelled first, so its cleanup runs
-   * exactly once; a finished one is only freed.
+   * Free the execution. A suspended one is cancelled first and its cleanup run, so
+   * each open scope releases once; if a release needs the host (there is nobody to
+   * answer it here) or cancellation is deferred, the rest is abandoned (§10.4): use
+   * `cancel` and answer the requests to finish cleanup instead. A finished execution
+   * is only freed. True when cleanup was cut short.
    */
-  dispose(): void {
-    if (this.#id === null) return;
+  dispose(): boolean {
+    if (this.#id === null) return false;
     const id = this.#id;
     if (!this.#finished && !this.#telos.trapped) {
       const pending = this.pending();
       if (pending !== null) {
         try {
-          this.#telos.request("cancel", { execution: id, token: pending.token });
+          if (this.beginCancel(pending.token) === "unwinding") {
+            let step = this.step();
+            while (step.status === "paused") step = this.step();
+          }
         } catch {
-          // Already over: nothing to unwind.
+          // A defect in cleanup ended the run (and freed it): nothing left to unwind.
         }
       }
     }
+    if (this.#id === null) return false;
     this.#telos.untrack(this);
     this.#id = null;
-    if (!this.#telos.trapped) this.#telos.request("drop_execution", { execution: id });
+    if (this.#telos.trapped) return false;
+    const { abandoned } = this.#telos.request<{ abandoned: boolean }>("drop_execution", {
+      execution: id,
+    });
+    return abandoned;
   }
 
   [Symbol.dispose](): void {

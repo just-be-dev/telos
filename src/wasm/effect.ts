@@ -34,6 +34,7 @@ import {
   type Program,
   type Signature,
   type StartOptions,
+  type Step,
 } from "./runtime.ts";
 
 export {
@@ -127,7 +128,10 @@ export const run = <E = never, R = never>(
 /**
  * Lower-level driver: start with `options` (capabilities, limits) and answer every
  * host request with one function. The execution is a scoped resource: whatever
- * ends the run, a still suspended execution is cancelled and freed.
+ * ends the run (a handler failure, an interruption), a still suspended execution is
+ * cancelled and its cleanup run, the requests its releases make answered by the
+ * same function; if one of those fails, the rest of the cleanup is abandoned
+ * (§10.4). The cleanup runs uninterruptibly, as any release does.
  */
 export const runWith = <E, R>(
   program: Program,
@@ -149,10 +153,32 @@ export const runWith = <E, R>(
             return execution.run();
           });
         }
+        if (step.status === "cancelled") {
+          const reason = "The run was cancelled";
+          return yield* new TelosHostError({ message: reason, reason });
+        }
         return step.value;
       }),
-    (execution) => Effect.sync(() => execution.dispose()),
+    (execution) => cleanUp(execution, answer),
   );
+
+/** Cancel a still suspended `execution`, answer its cleanup's requests, free it. */
+const cleanUp = <E, R>(execution: Execution, answer: Answer<E, R>): Effect.Effect<void, never, R> =>
+  Effect.gen(function* () {
+    const pending = execution.pending();
+    if (pending === null) return;
+    let step: Exclude<Step, { status: "paused" }> = yield* attemptExec(() =>
+      execution.cancel(pending.token),
+    );
+    while (step.status === "suspended") {
+      const value = yield* answer(step.request);
+      const token = step.token;
+      step = yield* attemptExec(() => {
+        execution.complete(token, value);
+        return execution.run();
+      });
+    }
+  }).pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => execution.dispose())));
 
 /** Answer requests with plain JS functions (sync or async), as `Program#run` does. */
 export const answerWithFunctions =
