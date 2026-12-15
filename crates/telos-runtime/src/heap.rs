@@ -170,7 +170,17 @@ impl Heap {
     pub(crate) fn collect(&mut self, roots: impl FnOnce(&mut Tracer)) {
         let mut tracer = Tracer::default();
         roots(&mut tracer);
-        while let Some(id) = tracer.scopes.pop() {
+        loop {
+            // Handler values (installations, continuations) are traced from this loop,
+            // not where they are found, so nesting never becomes native recursion.
+            let Some(id) = tracer.scopes.pop() else {
+                match tracer.deferred.pop() {
+                    Some(Value::Handler(h)) => crate::handlers::trace_value(&h, &mut tracer),
+                    Some(_) => {}
+                    None => break,
+                }
+                continue;
+            };
             let Some(slot) = self.slots.get_mut(id.index as usize) else { continue };
             if slot.generation != id.generation || slot.marked {
                 continue;
@@ -208,6 +218,8 @@ pub(crate) struct Tracer {
     scopes: Vec<ScopeId>,
     /// Containers already traced, by address, so that shared structure is traced once.
     seen: HashSet<usize>,
+    /// Handler values still to trace.
+    deferred: Vec<Value>,
 }
 
 impl Tracer {
@@ -216,6 +228,11 @@ impl Tracer {
         if let Some(ptr) = env {
             self.scopes.push(ptr.scope);
         }
+    }
+
+    /// Whether the object at `ptr` is seen for the first time in this collection.
+    pub(crate) fn first_visit<T>(&mut self, ptr: *const T) -> bool {
+        self.seen.insert(ptr as usize)
     }
 
     /// Report a value as live.
@@ -230,7 +247,7 @@ impl Tracer {
             }
             match &v {
                 Value::Closure(c) => self.env(c.env),
-                Value::Tuple(t) => {
+                Value::Tuple(t) | Value::List(t) => {
                     if self.seen.insert(std::rc::Rc::as_ptr(t) as usize) {
                         stack.extend(t.items().iter().cloned());
                     }
@@ -251,12 +268,18 @@ impl Tracer {
                         stack.extend(p.args.iter().flatten().cloned());
                     }
                 }
-                Value::Handler(h) => crate::handlers::trace_value(h, self),
+                Value::Handler(h) => {
+                    if crate::handlers::may_hold_env(h) {
+                        self.deferred.push(v.clone());
+                    }
+                }
                 Value::Unit
                 | Value::Bool(_)
                 | Value::Int(_)
+                | Value::Float(_)
                 | Value::Str(_)
-                | Value::Constructor(_) => {}
+                | Value::Constructor(_)
+                | Value::Builtin(_) => {}
             }
         }
     }

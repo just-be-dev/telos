@@ -44,6 +44,14 @@ impl Inputs {
         self.overrides.overrides.iter_mut().find(|o| o.case == id).expect("override")
     }
 
+    fn entry_of(&mut self, id: &str, basis: Basis) -> &mut spec::Override {
+        self.overrides
+            .overrides
+            .iter_mut()
+            .find(|o| o.case == id && o.basis == basis)
+            .expect("override")
+    }
+
     fn split(&mut self, id: &str) -> &mut LoadedCase {
         self.splits.iter_mut().find(|c| c.id == id).expect("split")
     }
@@ -77,9 +85,12 @@ fn the_overrides_are_valid_and_narrow() {
     assert_eq!(
         bases,
         BTreeMap::from([
-            (Basis::LoadTimeTyping, 47),
+            (Basis::LoadTimeTyping, 48),
             (Basis::Completion, 1),
-            (Basis::DiscardedResult, 1)
+            (Basis::DiscardedResult, 1),
+            (Basis::Ambiguity, 1),
+            (Basis::InstallationFailure, 1),
+            (Basis::GenericCompletion, 3)
         ])
     );
     assert_eq!(i.splits.len(), 13);
@@ -163,6 +174,67 @@ fn an_override_must_change_its_expectation_and_fit_its_basis() {
         Some(LoadOutcome::Failure(Failure { kind: FailureKind::Syntax, loc: None, message: None }));
     i.rejects("checker/arity", "kind runtime");
     i.rejects("checker/arity", "is located");
+}
+
+/// The bases that decide what the reference leaves `incomplete` only touch the
+/// reference's incomplete reports of their own kind, in place.
+#[test]
+fn deciding_an_incomplete_report_changes_only_that_report() {
+    // Ambiguity: the error stays where the reference reported the ambiguity, and the
+    // load fails there.
+    let mut i = inputs();
+    let o = i.entry("checker/incomplete-ambiguous-operation");
+    o.check.as_mut().expect("test input").diagnostics[0].loc = Some(Loc { line: 5, col: 11 });
+    o.load = Some(located(5, 11));
+    i.rejects("checker/incomplete-ambiguous-operation", "ambiguity raises");
+    let mut i = inputs();
+    i.entry("checker/incomplete-ambiguous-operation").load = Some(located(1, 1));
+    i.rejects("checker/incomplete-ambiguous-operation", "rejects the load at the first");
+    // Only an ambiguity report can be raised: not the failing setup's.
+    let mut i = inputs();
+    let mut o = i.entry("checker/incomplete-ambiguous-operation").clone();
+    o.case = "checker/incomplete-failing-setup".into();
+    i.overrides.overrides.retain(|x| x.case != o.case);
+    i.overrides.overrides.push(o);
+    i.rejects("checker/incomplete-failing-setup", "ambiguity raises");
+
+    // Installation failure and generic completion: drop the marked incomplete reports,
+    // keep every other report, leave the load alone.
+    let mut i = inputs();
+    let o = i.entry_of("failures/intrinsic-errors", Basis::GenericCompletion);
+    o.check.as_mut().expect("test input").diagnostics.clear();
+    o.check.as_mut().expect("test input").status = CheckStatus::Verified;
+    i.rejects("failures/intrinsic-errors", "generic-completion removes");
+    let mut i = inputs();
+    i.entry("checker/incomplete-failing-setup").load = Some(located(5, 13));
+    i.rejects("checker/incomplete-failing-setup", "with the load left alone");
+    let mut i = inputs();
+    i.entry("checker/incomplete-failing-setup").basis = Basis::GenericCompletion;
+    i.rejects("checker/incomplete-failing-setup", "generic-completion removes");
+    // The status follows the reports that are left.
+    let mut i = inputs();
+    let o = i.entry("failures/intrinsic-errors/typed");
+    o.check.as_mut().expect("test input").status = CheckStatus::Incomplete;
+    i.rejects("failures/intrinsic-errors/typed", "generic-completion removes");
+}
+
+/// Two overrides of one case replace different parts; a load-time rejection may move
+/// a reference load rejection only to the reference check's first error.
+#[test]
+fn overrides_of_one_case_do_not_overlap() {
+    let mut i = inputs();
+    let mut o = i.entry_of("failures/intrinsic-errors", Basis::GenericCompletion).clone();
+    o.basis = Basis::Completion;
+    i.overrides.overrides.push(o);
+    i.rejects("failures/intrinsic-errors", "two overrides replace the same part");
+
+    // Not where the reference loader rejects it, nor anywhere but the check's error.
+    let mut i = inputs();
+    i.entry("patterns/mixed-pattern-kinds").load = Some(located(2, 5));
+    i.rejects("patterns/mixed-pattern-kinds", "the reference check's first error is at 4:9");
+    let mut i = inputs();
+    i.entry("patterns/mixed-pattern-kinds").load = Some(located(5, 9));
+    i.rejects("patterns/mixed-pattern-kinds", "the reference check's first error is at 4:9");
 }
 
 #[test]
@@ -269,7 +341,7 @@ fn spec_mode_changes_only_what_it_declares() {
     // Every load or check an override declares is judged against it (changed or not).
     let declared: usize =
         corpus.applied.values().map(|a| usize::from(a.load) + usize::from(a.check)).sum();
-    assert_eq!(declared, 50);
+    assert_eq!(declared, 57);
     let unchanged: Vec<&(String, String)> = before
         .keys()
         .filter(|(id, s)| {
@@ -280,10 +352,10 @@ fn spec_mode_changes_only_what_it_declares() {
         })
         .filter(|k| !changed.contains(*k))
         .collect();
-    // 8 of the 50 belong to split fixtures, which reference mode does not run; each of
-    // the other 42 changes its verdict.
+    // 10 of the 57 belong to split fixtures, which reference mode does not run; each of
+    // the other 47 changes its verdict.
     assert!(unchanged.is_empty(), "{unchanged:#?}");
-    assert_eq!(changed.len(), 42);
+    assert_eq!(changed.len(), 47);
 }
 
 /// The discrepancies spec mode leaves visible, by case and item. Fixing one changes
@@ -307,21 +379,12 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
             }
         }
     }
-    let expected: BTreeMap<String, Vec<String>> = [
-        // The fixture's load expects the reference runtime's mixed-kinds failure at the
-        // `match` (2:5); its check expects the checker's `pattern` error at the arm
-        // (4:9), which telos-check reports and the checked load fails at. The two
-        // expectations cannot both hold without a spec override.
-        ("patterns/mixed-pattern-kinds", &["load"]),
-    ]
-    .into_iter()
-    .map(|(id, s)| (id.to_owned(), s.iter().map(|s| (*s).to_owned()).collect()))
-    .collect();
-    assert_eq!(failing, expected);
+    // None is left: every normative item of the checker passes or is pending.
+    assert_eq!(failing, BTreeMap::new());
     assert_eq!(summary.cases, 96);
     assert_eq!(
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
-        (165, 1, 94)
+        (169, 0, 91)
     );
     // Legacy aliases/type-alias-declaration expects the prototype's rejection of every
     // `type` declaration; telos-check accepts it, as its quirk says a conforming

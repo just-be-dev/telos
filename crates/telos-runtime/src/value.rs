@@ -33,10 +33,14 @@ pub enum Value {
     Bool(bool),
     /// An exact integer.
     Int(Int),
+    /// A binary64 float (provisional: audit decision P9).
+    Float(f64),
     /// A string.
     Str(Rc<str>),
     /// A tuple of two or more items.
     Tuple(Rc<Tuple>),
+    /// A `List<T>`: zero or more items (provisional: audit decision P6).
+    List(Rc<Tuple>),
     /// `Ok(v)`, `Err(e)`, an `error` value, a union constructor, and later machine
     /// states.
     Variant(Rc<Variant>),
@@ -51,9 +55,11 @@ pub enum Value {
     /// Effects, implementations, installations and operations. Owned by
     /// `handlers`; uninhabited until that module fills it.
     Handler(HandlerValue),
+    /// A function of the prelude implemented by the runtime: `List.each`, `boundary`.
+    Builtin(crate::builtins::Builtin),
 }
 
-/// A tuple's items.
+/// A tuple's or a list's items.
 #[derive(Debug)]
 pub struct Tuple {
     items: Box<[Value]>,
@@ -250,6 +256,12 @@ impl Value {
         Self::Tuple(Rc::new(Tuple::new(items)))
     }
 
+    /// A list value.
+    #[must_use]
+    pub fn list(items: Vec<Self>) -> Self {
+        Self::List(Rc::new(Tuple::new(items)))
+    }
+
     /// `Ok(value)`.
     #[must_use]
     pub fn ok(value: Self) -> Self {
@@ -302,14 +314,19 @@ impl Value {
     #[must_use]
     pub fn may_hold_env(&self) -> bool {
         match self {
-            Self::Closure(_) | Self::Handler(_) => true,
-            Self::Tuple(t) => t.has_env,
+            Self::Closure(_) => true,
+            Self::Handler(h) => crate::handlers::may_hold_env(h),
+            Self::Tuple(t) | Self::List(t) => t.has_env,
             Self::Variant(v) => v.has_env,
             Self::Record(r) => r.has_env,
             Self::Partial(p) => p.has_env,
-            Self::Unit | Self::Bool(_) | Self::Int(_) | Self::Str(_) | Self::Constructor(_) => {
-                false
-            }
+            Self::Unit
+            | Self::Bool(_)
+            | Self::Int(_)
+            | Self::Float(_)
+            | Self::Str(_)
+            | Self::Constructor(_)
+            | Self::Builtin(_) => false,
         }
     }
 }
@@ -321,7 +338,7 @@ impl Value {
 fn drain(mut stack: Vec<Value>) {
     while let Some(value) = stack.pop() {
         match value {
-            Value::Tuple(rc) => {
+            Value::Tuple(rc) | Value::List(rc) => {
                 if let Ok(mut t) = Rc::try_unwrap(rc) {
                     stack.extend(std::mem::take(&mut t.items));
                 }
@@ -392,8 +409,8 @@ pub fn is_comparable(value: &Value) -> bool {
     let mut stack = vec![value];
     while let Some(v) = stack.pop() {
         match v {
-            Value::Unit | Value::Bool(_) | Value::Int(_) | Value::Str(_) => {}
-            Value::Tuple(t) => stack.extend(t.items.iter()),
+            Value::Unit | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_) => {}
+            Value::Tuple(t) | Value::List(t) => stack.extend(t.items.iter()),
             Value::Variant(x) => stack.extend(x.fields.iter()),
             Value::Record(r) => stack.extend(r.fields.iter().map(|(_, v)| v)),
             _ => return false,
@@ -412,6 +429,11 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
             (Value::Unit, Value::Unit) => {}
             (Value::Bool(x), Value::Bool(y)) if x == y => {}
             (Value::Int(x), Value::Int(y)) if x == y => {}
+            #[allow(clippy::float_cmp, reason = "IEEE equality is the provisional rule (P9)")]
+            (Value::Float(x), Value::Float(y)) if x == y => {}
+            (Value::List(x), Value::List(y)) if x.items.len() == y.items.len() => {
+                stack.extend(x.items.iter().zip(y.items.iter()));
+            }
             (Value::Str(x), Value::Str(y)) if x == y => {}
             (Value::Tuple(x), Value::Tuple(y)) if x.items.len() == y.items.len() => {
                 stack.extend(x.items.iter().zip(y.items.iter()));
@@ -489,7 +511,17 @@ pub fn format_value(value: &Value) -> String {
             Value::Unit => out.push_str("()"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Int(n) => out.push_str(&n.to_string()),
+            Value::Float(x) => out.push_str(&format_float(*x)),
             Value::Str(s) => write_json_string(&mut out, s),
+            Value::List(t) => {
+                out.push('[');
+                push_items(&mut stack, &t.items, "]");
+            }
+            Value::Builtin(b) => {
+                out.push_str("<fn ");
+                out.push_str(b.name());
+                out.push('>');
+            }
             Value::Tuple(t) => {
                 out.push('(');
                 push_list(&mut stack, &t.items);
@@ -533,9 +565,21 @@ pub fn format_value(value: &Value) -> String {
     out
 }
 
+/// How a float prints and displays (provisional: audit decision P9): Rust's shortest
+/// round-trip form, always with a fraction or exponent (`3.0`, `0.1`, `1e100`).
+#[must_use]
+pub fn format_float(x: f64) -> String {
+    format!("{x:?}")
+}
+
 /// Push `items` and a closing `)` so that they print in order, separated by `, `.
 fn push_list<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value]) {
-    stack.push(Piece::Text(")"));
+    push_items(stack, items, ")");
+}
+
+/// Push `items` and `close` so that they print in order, separated by `, `.
+fn push_items<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value], close: &'static str) {
+    stack.push(Piece::Text(close));
     for (i, item) in items.iter().enumerate().rev() {
         stack.push(Piece::Value(item));
         if i > 0 {

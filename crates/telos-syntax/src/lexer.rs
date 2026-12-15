@@ -15,6 +15,9 @@ use crate::SYNTAX;
 /// A reserved word. `error`, `machine`, `state`, `initial` and `type` are not
 /// keywords: the parser recognizes them by position, so scripts may still use them
 /// as ordinary names.
+///
+/// `return`, `break`, `continue`, `loop`, `while` and `in` are hard-reserved
+/// (provisional: audit decision P2), so they cannot be names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[allow(missing_docs)]
 pub enum Keyword {
@@ -32,10 +35,16 @@ pub enum Keyword {
     With,
     True,
     False,
+    Return,
+    Break,
+    Continue,
+    Loop,
+    While,
+    In,
 }
 
 impl Keyword {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 20] = [
         Self::Effect,
         Self::Impl,
         Self::For,
@@ -50,6 +59,12 @@ impl Keyword {
         Self::With,
         Self::True,
         Self::False,
+        Self::Return,
+        Self::Break,
+        Self::Continue,
+        Self::Loop,
+        Self::While,
+        Self::In,
     ];
 
     /// The keyword's source text.
@@ -70,6 +85,12 @@ impl Keyword {
             Self::With => "with",
             Self::True => "true",
             Self::False => "false",
+            Self::Return => "return",
+            Self::Break => "break",
+            Self::Continue => "continue",
+            Self::Loop => "loop",
+            Self::While => "while",
+            Self::In => "in",
         }
     }
 
@@ -115,6 +136,10 @@ pub enum Symbol {
     LBrace,
     /// `}`
     RBrace,
+    /// `[`
+    LBracket,
+    /// `]`
+    RBracket,
     /// `<`
     Lt,
     /// `>`
@@ -149,7 +174,7 @@ pub enum Symbol {
 
 impl Symbol {
     /// Longest first, so that a prefix never shadows a longer symbol.
-    const ALL: [Self; 31] = [
+    const ALL: [Self; 33] = [
         Self::PipeRight,
         Self::PipeLeft,
         Self::ArrowLeft,
@@ -166,6 +191,8 @@ impl Symbol {
         Self::RParen,
         Self::LBrace,
         Self::RBrace,
+        Self::LBracket,
+        Self::RBracket,
         Self::Lt,
         Self::Gt,
         Self::Comma,
@@ -203,6 +230,8 @@ impl Symbol {
             Self::RParen => ")",
             Self::LBrace => "{",
             Self::RBrace => "}",
+            Self::LBracket => "[",
+            Self::RBracket => "]",
             Self::Lt => "<",
             Self::Gt => ">",
             Self::Comma => ",",
@@ -299,10 +328,24 @@ pub enum TokenKind {
     Symbol(Symbol),
     /// An integer literal.
     Int(IntLiteral),
-    /// A string literal, escapes decoded.
+    /// A float literal (`1.5`): its source text, ASCII digits around one `.`.
+    Float(Box<str>),
+    /// A string literal without interpolation, escapes decoded.
     Str(Box<str>),
+    /// A string literal with at least one interpolated `{path}` (provisional: audit
+    /// decision P7).
+    Interp(Box<[InterpPiece]>),
     /// End of input.
     Eof,
+}
+
+/// A piece of an interpolated string literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InterpPiece {
+    /// Literal text, escapes decoded (`\{` is a literal `{`).
+    Text(Box<str>),
+    /// `{name}` or `{name.field...}`: each name with its span, the variable first.
+    Path(Box<[(Box<str>, Span)]>),
 }
 
 /// One token. Identifier text is the source slice of [`span`](Token::span).
@@ -362,11 +405,17 @@ pub fn tokenize(source: &Source) -> Result<Vec<Token>, Diagnostic> {
                 i += 1;
             }
             if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
-                return Err(error(
-                    start,
-                    i,
-                    "Float literals are not supported by this prototype".into(),
-                ));
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                tokens.push(Token {
+                    kind: TokenKind::Float(text[start..i].into()),
+                    span: at(start, i),
+                    newline_before: newline,
+                });
+                newline = false;
+                continue;
             }
             let literal = IntLiteral::from_digits(false, &text[start..i]);
             TokenKind::Int(literal.ok_or_else(|| error(start, i, "Bad integer".into()))?)
@@ -383,52 +432,9 @@ pub fn tokenize(source: &Source) -> Result<Vec<Token>, Diagnostic> {
                 None => TokenKind::Ident,
             }
         } else if b == b'"' {
-            let mut value = String::new();
-            let mut chars = text[start + 1..].char_indices();
-            let mut closed = false;
-            while let Some((k, c)) = chars.next() {
-                let here = start + 1 + k;
-                match c {
-                    '"' => {
-                        i = here + 1;
-                        closed = true;
-                        break;
-                    }
-                    '\n' => return Err(error(start, here, "Unterminated string literal".into())),
-                    // The spec's examples use "{name}" inside strings, but the draft
-                    // does not define interpolation. Reject instead of guessing.
-                    '{' => {
-                        return Err(error(
-                            start,
-                            here,
-                            "String interpolation is not supported by this prototype".into(),
-                        ));
-                    }
-                    '\\' => {
-                        let escaped = chars.next().map(|(_, e)| e);
-                        let mapped = match escaped {
-                            Some('n') => '\n',
-                            Some('t') => '\t',
-                            Some('"') => '"',
-                            Some('\\') => '\\',
-                            other => {
-                                let shown = other.map(String::from).unwrap_or_default();
-                                return Err(error(
-                                    start,
-                                    here,
-                                    format!("Unknown escape \\{shown}"),
-                                ));
-                            }
-                        };
-                        value.push(mapped);
-                    }
-                    c => value.push(c),
-                }
-            }
-            if !closed {
-                return Err(error(start, bytes.len(), "Unterminated string literal".into()));
-            }
-            TokenKind::Str(value.into())
+            let (kind, end) = string(text, start, &at)?;
+            i = end;
+            kind
         } else if let Some(symbol) =
             Symbol::ALL.into_iter().find(|s| text[i..].starts_with(s.as_str()))
         {
@@ -447,6 +453,94 @@ pub fn tokenize(source: &Source) -> Result<Vec<Token>, Diagnostic> {
         newline_before: true,
     });
     Ok(tokens)
+}
+
+/// The string literal whose `"` is at `start`: its token and the offset after it.
+/// A `{` starts an interpolation (provisional: audit decision P7): a name or a
+/// field path (`{n}`, `{user.name}`) without spaces, closed by `}`; `\{` is a
+/// literal brace.
+fn string(
+    text: &str,
+    start: usize,
+    at: &impl Fn(usize, usize) -> Span,
+) -> Result<(TokenKind, usize), Diagnostic> {
+    let error = |from: usize, to: usize, message: String| {
+        Diagnostic::error(telos_core::Phase::Syntax, SYNTAX, message).with_span(at(from, to))
+    };
+    let bytes = text.as_bytes();
+    let mut pieces: Vec<InterpPiece> = Vec::new();
+    let mut value = String::new();
+    let mut chars = text[start + 1..].char_indices();
+    while let Some((k, c)) = chars.next() {
+        let here = start + 1 + k;
+        match c {
+            '"' => {
+                let end = here + 1;
+                if pieces.is_empty() {
+                    return Ok((TokenKind::Str(value.into()), end));
+                }
+                if !value.is_empty() {
+                    pieces.push(InterpPiece::Text(value.into()));
+                }
+                return Ok((TokenKind::Interp(pieces.into()), end));
+            }
+            '\n' => return Err(error(start, here, "Unterminated string literal".into())),
+            '{' => {
+                let mut path = Vec::new();
+                let mut j = here + 1;
+                loop {
+                    let name_start = j;
+                    let lower = bytes.get(j).is_some_and(|b| b.is_ascii_lowercase() || *b == b'_');
+                    while j < bytes.len() && is_word_byte(bytes[j]) {
+                        j += 1;
+                    }
+                    let word = &text[name_start..j];
+                    if !lower || word == "_" || Keyword::from_word(word).is_some() {
+                        return Err(error(
+                            here,
+                            here + 1,
+                            "Interpolation takes a name or a field path, as in {name} or {user.name}; write \\{ for a literal brace".into(),
+                        ));
+                    }
+                    path.push((word.into(), at(name_start, j)));
+                    match bytes.get(j) {
+                        Some(b'.') => j += 1,
+                        Some(b'}') => break,
+                        _ => {
+                            return Err(error(
+                                here,
+                                here + 1,
+                                "Interpolation takes a name or a field path, as in {name} or {user.name}; write \\{ for a literal brace".into(),
+                            ));
+                        }
+                    }
+                }
+                if !value.is_empty() {
+                    pieces.push(InterpPiece::Text(std::mem::take(&mut value).into()));
+                }
+                pieces.push(InterpPiece::Path(path.into()));
+                // Skip the path and its `}`, all ASCII.
+                while chars.next().is_some_and(|(k, _)| start + 1 + k < j) {}
+            }
+            '\\' => {
+                let escaped = chars.next().map(|(_, e)| e);
+                let mapped = match escaped {
+                    Some('n') => '\n',
+                    Some('t') => '\t',
+                    Some('"') => '"',
+                    Some('\\') => '\\',
+                    Some('{') => '{',
+                    other => {
+                        let shown = other.map(String::from).unwrap_or_default();
+                        return Err(error(start, here, format!("Unknown escape \\{shown}")));
+                    }
+                };
+                value.push(mapped);
+            }
+            c => value.push(c),
+        }
+    }
+    Err(error(start, bytes.len(), "Unterminated string literal".into()))
 }
 
 /// A byte offset into a [`Source`], which is at most `u32::MAX` bytes long.
@@ -522,6 +616,37 @@ mod tests {
     }
 
     #[test]
+    fn floats_and_interpolation() {
+        assert_eq!(kinds("1.50 2.")[0], TokenKind::Float("1.50".into()));
+        assert_eq!(
+            kinds("2.x")[..3],
+            [
+                TokenKind::Int(IntLiteral::from_digits(false, "2").expect("digits")),
+                TokenKind::Symbol(Symbol::Dot),
+                TokenKind::Ident,
+            ]
+        );
+        let got = kinds(r#""a {n}-{user.name}\{n}é""#);
+        let TokenKind::Interp(pieces) = &got[0] else { panic!("interpolation: {got:?}") };
+        let shown: Vec<String> = pieces
+            .iter()
+            .map(|p| match p {
+                InterpPiece::Text(t) => format!("text {t}"),
+                InterpPiece::Path(names) => {
+                    let names: Vec<String> =
+                        names.iter().map(|(n, s)| format!("{n}@{}-{}", s.start, s.end)).collect();
+                    format!("path {}", names.join("."))
+                }
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            ["text a ", "path n@4-5", "text -", "path user@8-12.name@13-17", "text {n}é"]
+        );
+        assert_eq!(kinds(r#""\{}""#)[0], TokenKind::Str("{}".into()));
+    }
+
+    #[test]
     fn newline_flags_and_comments() {
         let source = Source::new("t", "a // c\n  b c\n").expect("small");
         let flags: Vec<bool> =
@@ -531,17 +656,14 @@ mod tests {
 
     #[test]
     fn errors_point_at_the_token() {
-        assert_eq!(
-            lex_error("x = 1.5"),
-            ("Float literals are not supported by this prototype".into(), (1, 5))
-        );
         assert_eq!(lex_error("  \"abc\n\""), ("Unterminated string literal".into(), (1, 3)));
         assert_eq!(lex_error("\"abc"), ("Unterminated string literal".into(), (1, 1)));
         assert_eq!(lex_error("é \"{x}\""), ("Unexpected character 'é'".into(), (1, 1)));
-        assert_eq!(
-            lex_error("x \"{x}\""),
-            ("String interpolation is not supported by this prototype".into(), (1, 3))
-        );
+        let interp = "Interpolation takes a name or a field path, as in {name} or {user.name}; write \\{ for a literal brace";
+        assert_eq!(lex_error("x \"a{x + 1}\""), (interp.into(), (1, 5)));
+        assert_eq!(lex_error("x \"{ x}\""), (interp.into(), (1, 4)));
+        assert_eq!(lex_error("x \"{X}\""), (interp.into(), (1, 4)));
+        assert_eq!(lex_error("x \"{loop}\""), (interp.into(), (1, 4)));
         assert_eq!(lex_error("\"\\q\""), ("Unknown escape \\q".into(), (1, 1)));
         assert_eq!(lex_error("\"\\"), ("Unknown escape \\".into(), (1, 1)));
         assert_eq!(lex_error("\"中\" #"), ("Unexpected character '#'".into(), (1, 5)));

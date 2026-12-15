@@ -77,8 +77,8 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
         }
     }
     // The one pass is a syntax rejection; no `ok` or `runtime` expectation passes.
-    assert_eq!(pass, ["guards/guard-on-impl-clause"]);
-    assert!(pending.contains(&"control/reserved-keyword"), "{pending:?}");
+    // The passes are syntax rejections (`while` is a reserved word: audit decision P2).
+    assert_eq!(pass, ["control/reserved-keyword", "guards/guard-on-impl-clause"]);
     // Records, tagged unions and Option parse. No totals: other features add parses.
     for id in ["data/records", "data/tagged-unions", "option/values", "option/propagation"] {
         assert!(pending.contains(&id), "{id}");

@@ -87,7 +87,6 @@ pub(crate) enum Node {
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),
@@ -96,9 +95,38 @@ pub(crate) enum Node {
     /// A tail whose value the checker completes (spec §8.3.2): evaluate `inner`, then
     /// add `wrap` around it (or around the reply of its `(state, reply)` pair).
     Complete { wrap: Wrap, target: Target, inner: NodeId },
-    /// A construct this runtime does not run yet; evaluating it is a runtime failure
-    /// naming the feature.
-    Unsupported(&'static str),
+    /// `[a, b, ...]`.
+    List(Box<[NodeId]>),
+    /// A string with interpolated parts (provisional: audit decision P7).
+    Interp(Box<[InterpNode]>),
+    /// `loop`, `while` or `for` (§2.2); `body` is a [`Node::Block`].
+    Loop { kind: LoopNode, body: NodeId },
+    /// `break` or `break value`: leave the innermost loop.
+    Break(Option<NodeId>),
+    /// `continue`: start the innermost loop's next iteration.
+    Continue,
+    /// `return` or `return value`: complete the innermost function.
+    Return(Option<NodeId>),
+}
+
+/// A part of [`Node::Interp`].
+#[derive(Debug)]
+pub(crate) enum InterpNode {
+    /// Literal text.
+    Text(Name),
+    /// A value to display.
+    Expr(NodeId),
+}
+
+/// The forms of [`Node::Loop`].
+#[derive(Debug)]
+pub(crate) enum LoopNode {
+    /// `loop`.
+    Loop,
+    /// `while cond`.
+    While(NodeId),
+    /// `for binder in items`; `binder` is `None` for `_`.
+    For { binder: Option<Name>, items: NodeId },
 }
 
 /// A block's statements.

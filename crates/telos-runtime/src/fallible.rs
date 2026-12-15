@@ -237,10 +237,46 @@ impl Analysis {
                 }
                 Fallible::any(items)
             }
+            ExprKind::List(items) => {
+                let items = items.iter().map(|i| self.expr(i)).collect();
+                Fallible::any(items)
+            }
+            ExprKind::Interp(parts) => {
+                let items = parts
+                    .iter()
+                    .filter_map(|p| match p {
+                        ast::InterpPart::Expr(e) => Some(self.expr(e)),
+                        ast::InterpPart::Text(_) => None,
+                    })
+                    .collect();
+                Fallible::any(items)
+            }
+            ExprKind::Loop(l) => {
+                let mut items = Vec::new();
+                match &l.kind {
+                    ast::LoopKind::Loop => {}
+                    ast::LoopKind::While(cond) => items.push(self.expr(cond)),
+                    ast::LoopKind::For { binder, items: list } => {
+                        items.push(self.expr(list));
+                        items.push(self.scoped(|a| {
+                            a.bind(&binder.name, false);
+                            a.block(&l.body)
+                        }));
+                        return Fallible::any(items);
+                    }
+                }
+                items.push(self.block(&l.body));
+                Fallible::any(items)
+            }
+            ExprKind::Break(value) | ExprKind::Return(value) => {
+                value.as_ref().map_or(Fallible::No, |v| self.expr(v))
+            }
             ExprKind::Int(_)
+            | ExprKind::Float(_)
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
             | ExprKind::Unit
+            | ExprKind::Continue
             | ExprKind::Lambda(_) => Fallible::No,
         }
     }

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use telos_core::{Diagnostic, Phase, Source, Span};
 
 use crate::ast::*;
-use crate::lexer::{Keyword, Symbol, Token, TokenKind, tokenize};
+use crate::lexer::{InterpPiece, Keyword, Symbol, Token, TokenKind, tokenize};
 use crate::{NESTING_TOO_DEEP, SYNTAX};
 
 /// The default for [`ParseOptions::max_depth`].
@@ -1189,8 +1189,8 @@ impl Parser<'_> {
         if self.at_field_update() {
             return self.field_update();
         }
-        if self.is_word("return") || self.is_word("break") || self.is_word("loop") {
-            return Err(self.unsupported_word());
+        if self.is_ident() && self.compound_operator().is_some() {
+            return self.compound_assignment();
         }
         let start = self.start();
         let expr = self.expression()?;
@@ -1238,11 +1238,40 @@ impl Parser<'_> {
         Ok(Stmt { kind: StmtKind::Assign { name, value }, span: self.span_from(start) })
     }
 
-    #[cold]
+    /// The operator of `x op= e`: `op` and `=` written together after a name.
+    fn compound_operator(&self) -> Option<BinaryOp> {
+        let (op, eq) = (self.peek_at(1), self.peek_at(2));
+        if op.newline_before
+            || eq.kind != TokenKind::Symbol(Symbol::Eq)
+            || op.span.end != eq.span.start
+        {
+            return None;
+        }
+        Some(match op.kind {
+            TokenKind::Symbol(Symbol::Plus) => BinaryOp::Add,
+            TokenKind::Symbol(Symbol::Minus) => BinaryOp::Sub,
+            TokenKind::Symbol(Symbol::Star) => BinaryOp::Mul,
+            TokenKind::Symbol(Symbol::Slash) => BinaryOp::Div,
+            TokenKind::Symbol(Symbol::Percent) => BinaryOp::Rem,
+            _ => return None,
+        })
+    }
+
+    /// `x op= e`, which is `x = x op e`.
     #[inline(never)]
-    fn unsupported_word(&self) -> Diagnostic {
-        let word = self.text(self.peek());
-        self.error_here(format!("'{word}' is not supported by this prototype"))
+    fn compound_assignment(&mut self) -> PResult<Stmt> {
+        let start = self.start();
+        let op = self.compound_operator().ok_or_else(|| self.unexpected())?;
+        let name = self.expect_ident()?;
+        let op_start = self.next().span.start;
+        let op_span = Span::new(op_start, self.next().span.end);
+        let right = self.expression()?;
+        let left = Expr { kind: ExprKind::Var(name.name.clone()), span: op_span };
+        let value = Expr {
+            kind: ExprKind::Binary { op, op_span, left: Box::new(left), right: Box::new(right) },
+            span: self.span_from(start),
+        };
+        Ok(Stmt { kind: StmtKind::Assign { name, value }, span: self.span_from(start) })
     }
 
     // --- expressions ---------------------------------------------------------
@@ -1367,6 +1396,8 @@ impl Parser<'_> {
             Symbol::Plus => BinaryOp::Add,
             Symbol::Minus => BinaryOp::Sub,
             Symbol::Star => BinaryOp::Mul,
+            Symbol::Slash => BinaryOp::Div,
+            Symbol::Percent => BinaryOp::Rem,
             _ => return None,
         })
     }
@@ -1523,8 +1554,91 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::If) => self.if_expr_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),
             TokenKind::Keyword(Keyword::Fn) => self.lambda(),
+            TokenKind::Keyword(
+                Keyword::Loop | Keyword::While | Keyword::For | Keyword::Break | Keyword::Return,
+            ) => self.control(),
+            TokenKind::Symbol(Symbol::LBracket) => self.list(),
             _ => self.atom(),
         }
+    }
+
+    /// `loop`, `while`, `for`, `break` and `return`.
+    #[inline(never)]
+    fn control(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let token = p.next();
+            let start = token.span.start;
+            let TokenKind::Keyword(keyword) = token.kind else { return Err(p.unexpected()) };
+            let kind = match keyword {
+                Keyword::Break | Keyword::Return => {
+                    let value = if p.starts_transfer_value() {
+                        Some(Box::new(p.expression()?))
+                    } else {
+                        None
+                    };
+                    if keyword == Keyword::Break {
+                        ExprKind::Break(value)
+                    } else {
+                        ExprKind::Return(value)
+                    }
+                }
+                Keyword::Loop => {
+                    let body = p.block()?;
+                    ExprKind::Loop(Box::new(Loop { kind: LoopKind::Loop, body }))
+                }
+                Keyword::While => {
+                    let cond = p.expression()?;
+                    let body = p.block()?;
+                    ExprKind::Loop(Box::new(Loop { kind: LoopKind::While(cond), body }))
+                }
+                _ => {
+                    let binder = if p.is_sym(Symbol::Underscore) {
+                        Ident { name: "_".into(), span: p.next().span }
+                    } else {
+                        p.expect_ident()?
+                    };
+                    p.expect_kw(Keyword::In)?;
+                    let items = p.expression()?;
+                    let body = p.block()?;
+                    ExprKind::Loop(Box::new(Loop { kind: LoopKind::For { binder, items }, body }))
+                }
+            };
+            Ok(Expr { kind, span: p.span_from(start) })
+        })
+    }
+
+    /// Whether a value follows `break` or `return`: it must start on the keyword's
+    /// line (provisional: audit decision P2), and a closing bracket, a comma or
+    /// `else` ends a bare transfer.
+    fn starts_transfer_value(&self) -> bool {
+        let token = self.peek();
+        !token.newline_before
+            && !matches!(
+                token.kind,
+                TokenKind::Eof
+                    | TokenKind::Keyword(Keyword::Else)
+                    | TokenKind::Symbol(
+                        Symbol::RBrace | Symbol::RParen | Symbol::RBracket | Symbol::Comma
+                    )
+            )
+    }
+
+    /// `[a, b, ...]`.
+    #[inline(never)]
+    fn list(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let start = p.expect_sym(Symbol::LBracket)?.start;
+            let mut items = Vec::new();
+            while !p.is_sym(Symbol::RBracket) {
+                items.push(p.expression()?);
+                if !p.is_sym(Symbol::Comma) {
+                    break;
+                }
+                p.next();
+            }
+            p.expect_sym(Symbol::RBracket)?;
+            Ok(Expr { kind: ExprKind::List(items), span: p.span_from(start) })
+        })
     }
 
     /// A literal or a name.
@@ -1534,7 +1648,10 @@ impl Parser<'_> {
         let span = token.span;
         let kind = match &token.kind {
             TokenKind::Int(value) => ExprKind::Int(value.clone()),
+            TokenKind::Float(text) => ExprKind::Float(text.to_string()),
             TokenKind::Str(value) => ExprKind::Str(value.to_string()),
+            TokenKind::Interp(pieces) => ExprKind::Interp(interp_parts(pieces)),
+            TokenKind::Keyword(Keyword::Continue) => ExprKind::Continue,
             TokenKind::Ident | TokenKind::Upper => ExprKind::Var(self.text(token).to_owned()),
             TokenKind::Keyword(Keyword::True) => ExprKind::Bool(true),
             TokenKind::Keyword(Keyword::False) => ExprKind::Bool(false),
@@ -1648,4 +1765,28 @@ impl Parser<'_> {
         let lambda = Lambda { params, ret, requires, body };
         Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span: self.span_from(start) })
     }
+}
+
+/// The parts of an interpolated string: each path becomes a variable read and
+/// member accesses on it.
+fn interp_parts(pieces: &[InterpPiece]) -> Vec<InterpPart> {
+    pieces
+        .iter()
+        .map(|piece| match piece {
+            InterpPiece::Text(text) => InterpPart::Text(text.to_string()),
+            InterpPiece::Path(names) => {
+                let mut names = names.iter();
+                let (first, span) = names.next().map_or(("", Span::new(0, 0)), |(n, s)| (&**n, *s));
+                let mut expr = Expr { kind: ExprKind::Var(first.to_owned()), span };
+                for (name, at) in names {
+                    let name = Ident { name: name.to_string(), span: *at };
+                    expr = Expr {
+                        kind: ExprKind::Member { object: Box::new(expr), name },
+                        span: Span::new(span.start, at.end),
+                    };
+                }
+                InterpPart::Expr(expr)
+            }
+        })
+        .collect()
 }

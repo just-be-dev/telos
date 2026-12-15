@@ -242,6 +242,44 @@ fn errors_render_like_the_reference_with_utf16_columns() {
     );
 }
 
+fn dumped(text: &str) -> String {
+    let (source, program) = ok(text);
+    telos_syntax::dump::dump(&program, &source)
+}
+
+#[test]
+fn control_flow_lists_floats_and_interpolation() {
+    // A transfer's value must start on the keyword's line (audit P2).
+    assert_eq!(
+        dumped("fn f() {\n  return\n  1\n}"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @2:3 (return @2:3 -)) (expr @3:3 (int 1 @3:3))))"
+    );
+    assert_eq!(
+        dumped("fn f() { loop { break 1 + 2 } }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (loop @1:10 (block @1:15 (expr @1:17 (break @1:17 (binary + @1:25 (int 1 @1:23) (int 2 @1:27)))))))))"
+    );
+    assert_eq!(
+        dumped("fn f() { if c { break } else { continue } }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (if @1:10 (var c @1:13) (block @1:15 (expr @1:17 (break @1:17 -))) (block @1:30 (expr @1:32 (continue @1:32)))))))"
+    );
+    assert_eq!(
+        dumped("fn f() { while i < 3 { i += 1 } }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (while @1:10 (binary < @1:18 (var i @1:16) (int 3 @1:20)) (block @1:22 (assign i @1:24 (binary + @1:26 (var i @1:26) (int 1 @1:29))))))))"
+    );
+    assert_eq!(
+        dumped("fn f() { for _ in [1, 2.5,] { } }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (for _ @1:10 (list @1:19 (int 1 @1:20) (float 2.5 @1:23)) (block @1:29)))))"
+    );
+    assert_eq!(
+        dumped("fn f() { 7 % 2 / -1 }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (binary / @1:16 (binary % @1:12 (int 7 @1:10) (int 2 @1:14)) (neg @1:18 (int 1 @1:19))))))"
+    );
+    assert_eq!(
+        dumped("fn f() { \"x{a.b}\" }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (interp @1:10 \"x\" (member b @1:15 (var a @1:13))))))"
+    );
+}
+
 #[test]
 fn rejected_syntax_reports_a_syntax_diagnostic() {
     let cases = [
@@ -270,7 +308,8 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             "Match guards are not supported by this prototype",
             (1, 25),
         ),
-        ("fn main() {\n  return 1\n}", "'return' is not supported by this prototype", (2, 3)),
+        ("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", (2, 7)),
+        ("fn main() { for 1 in xs { } }", "Expected ident but found '1'", (1, 17)),
         (
             "impl h() for E { A as a => 1 }",
             "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)",

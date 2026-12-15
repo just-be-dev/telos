@@ -2,11 +2,13 @@
 
 use telos_core::Span;
 use telos_syntax::ast::{
-    Arg, BinaryOp, Block, Else, Expr, ExprKind, If, Lambda, Match, Stmt, StmtKind, With,
+    Arg, BinaryOp, Block, Else, Expr, ExprKind, If, InterpPart, Lambda, Loop, LoopKind, Match,
+    Stmt, StmtKind, With,
 };
 
+use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
-use super::{Checker, Global, SiteKind, Tail, TailSite};
+use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::Target;
 use crate::types::{ConfigTy, RowId, Ty};
@@ -23,7 +25,9 @@ impl Checker<'_> {
         let last = block.stmts.len().saturating_sub(1);
         for (i, stmt) in block.stmts.iter().enumerate() {
             let is_last = i == last;
-            if is_last && tail && !diverged {
+            // A final expression after a statement that diverges is still the
+            // body's normal result, which must agree with the other tails (§7.1).
+            if is_last && tail {
                 match &stmt.kind {
                     StmtKind::Expr(e) => {
                         self.tail(e);
@@ -208,8 +212,10 @@ impl Checker<'_> {
             ExprKind::If(i) => self.if_(i, false),
             ExprKind::Negate(x) => {
                 let t = self.expr(x);
-                self.flow(codes::TYPE_MISMATCH, e.anchor(), "Negation", &t, &Ty::Int);
-                Ty::Int
+                let num =
+                    if matches!(self.store.prune(&t), Ty::Float) { Ty::Float } else { Ty::Int };
+                self.flow(codes::TYPE_MISMATCH, e.anchor(), "Negation", &t, &num);
+                num
             }
             ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
@@ -225,7 +231,141 @@ impl Checker<'_> {
             ExprKind::Coalesce { value, fallback, .. } => {
                 self.coalesce(value, fallback, e.anchor())
             }
+            ExprKind::Float(_) => Ty::Float,
+            ExprKind::Interp(parts) => self.interp(parts),
+            ExprKind::List(items) => self.list(items),
+            ExprKind::Loop(l) => self.loop_(l),
+            ExprKind::Break(value) => self.break_(value.as_deref(), e.span),
+            ExprKind::Continue => {
+                if self.loops.is_empty() {
+                    self.error(codes::CONTROL, "continue outside a loop", e.span);
+                }
+                Ty::Never
+            }
+            ExprKind::Return(value) => self.return_(value.as_deref(), e.span),
         }
+    }
+
+    // --- control transfers, loops, lists and interpolation ------------------------------------------
+
+    /// `"... {path} ..."` (provisional: audit decision P7): each part displays an `Int`,
+    /// `Float`, `String` or `Bool`.
+    fn interp(&mut self, parts: &[InterpPart]) -> Ty {
+        let mut never = false;
+        for part in parts {
+            let InterpPart::Expr(e) = part else { continue };
+            let t = self.expr(e);
+            match self.store.prune(&t) {
+                Ty::Int | Ty::Float | Ty::Str | Ty::Bool | Ty::Unknown => {}
+                Ty::Never => never = true,
+                Ty::Var(_) => self.incomplete(
+                    "This interpolated value has a generic type; that it displays is not checked",
+                    e.anchor(),
+                ),
+                other => {
+                    let message = format!(
+                        "Cannot interpolate {}; only Int, Float, String and Bool display",
+                        self.fmt(&other)
+                    );
+                    self.error(codes::TYPE_MISMATCH, message, e.anchor());
+                }
+            }
+        }
+        if never { Ty::Never } else { Ty::Str }
+    }
+
+    /// `[a, b, ...]`: every item has the list's item type.
+    fn list(&mut self, items: &[Expr]) -> Ty {
+        let item = self.store.fresh();
+        let mut never = false;
+        for i in items {
+            let t = self.expr(i);
+            never |= matches!(self.store.prune(&t), Ty::Never);
+            self.flow(codes::TYPE_MISMATCH, i.anchor(), "List item", &t, &item);
+        }
+        if never { Ty::Never } else { Ty::list(item) }
+    }
+
+    /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never`
+    /// without one); `while` and `for` complete with `()`.
+    fn loop_(&mut self, l: &Loop) -> Ty {
+        self.scope.push();
+        match &l.kind {
+            LoopKind::Loop => {}
+            LoopKind::While(cond) => {
+                let t = self.expr(cond);
+                self.flow(codes::TYPE_MISMATCH, cond.anchor(), "while condition", &t, &Ty::Bool);
+            }
+            LoopKind::For { binder, items } => {
+                let t = self.expr(items);
+                let item = self.store.fresh();
+                let list = Ty::list(item.clone());
+                self.flow(codes::TYPE_MISMATCH, items.anchor(), "for", &t, &list);
+                if binder.name != "_" {
+                    self.scope.define(&binder.name, item, false);
+                }
+            }
+        }
+        let carries_value = matches!(l.kind, LoopKind::Loop);
+        self.loops.push(LoopCtx { carries_value, ty: Ty::Never });
+        let body = self.block(&l.body, false);
+        if matches!(self.store.prune(&body), Ty::Result(..)) {
+            let message = format!(
+                "This {} is discarded at the end of the loop body; handle it, propagate it with !, or write let _ = ... (§8.2)",
+                self.fmt(&body)
+            );
+            self.error(codes::UNUSED_RESULT, message, l.body.span);
+        }
+        let ctx = self.loops.pop().expect("the loop was pushed");
+        self.scope.pop();
+        if carries_value { ctx.ty } else { Ty::Unit }
+    }
+
+    /// `break` or `break value`: leaves the innermost loop of this function.
+    fn break_(&mut self, value: Option<&Expr>, span: Span) -> Ty {
+        let typed = value.map(|v| (self.expr(v), v.anchor()));
+        let Some(ctx) = self.loops.last() else {
+            self.error(codes::CONTROL, "break outside a loop", span);
+            return Ty::Never;
+        };
+        if let Some((_, at)) = typed
+            && !ctx.carries_value
+        {
+            self.error(
+                codes::CONTROL,
+                "Only loop can break with a value; while and for complete with ()",
+                at,
+            );
+            return Ty::Never;
+        }
+        let (t, at) = typed.unwrap_or((Ty::Unit, span));
+        let joined = self.store.join(&ctx.ty.clone(), &t);
+        match joined {
+            Ok(j) => {
+                if let Some(ctx) = self.loops.last_mut() {
+                    ctx.ty = j;
+                }
+            }
+            Err(m) => {
+                let context = "This break disagrees with the loop's earlier breaks";
+                self.check(codes::TYPE_MISMATCH, at, context, Err(m));
+            }
+        }
+        Ty::Never
+    }
+
+    /// `return` or `return value`: completes the innermost function or closure like a
+    /// tail of its body (§2.2, §8.3.2).
+    fn return_(&mut self, value: Option<&Expr>, span: Span) -> Ty {
+        let t = value.map_or(Ty::Unit, |v| self.expr(v));
+        let at = value.map_or(span, |v| v.span);
+        match self.boundaries.last_mut() {
+            Some(b) if b.returns => {
+                b.tails.push(Tail { span: at, ty: t, sites: Vec::new() });
+            }
+            _ => self.error(codes::CONTROL, "return outside a function", span),
+        }
+        Ty::Never
     }
 
     fn var(&mut self, name: &str, span: Span) -> Ty {
@@ -270,6 +410,15 @@ impl Checker<'_> {
                 self.store.pure_fn(vec![item.clone()], Ty::option(item))
             }
             "None" => Ty::option(self.store.fresh()),
+            "boundary" => {
+                // fn(fn(fn(T) -> Never) -> T) -> T: the callback's requirements are
+                // the call's (provisional: audit decision P6).
+                let t = self.store.fresh();
+                let exit = self.store.pure_fn(vec![t.clone()], Ty::Never);
+                let req = self.store.req();
+                let body = Ty::func(vec![exit], t.clone(), req);
+                Ty::func(vec![body], t, req)
+            }
             _ => {
                 if let Some(t) = self.union_ctor(None, name, span) {
                     return t;
@@ -281,7 +430,17 @@ impl Checker<'_> {
     }
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Ty {
+        let hint = self.lambda_hint.take();
         let params = self.at_site(span, |c| c.param_types(&l.params));
+        if let Some(Ty::Fn(expected, ..)) = hint.map(|h| self.store.prune(&h))
+            && expected.len() == params.len()
+        {
+            for ((p, ty), e) in l.params.iter().zip(&params).zip(&expected) {
+                if p.ty.is_none() {
+                    self.unify(codes::TYPE_MISMATCH, p.name.span, "", ty, e);
+                }
+            }
+        }
         let req = self.closure_row(l.requires.as_ref(), span);
         self.scope.push();
         self.scope.depth += 1;
@@ -291,8 +450,11 @@ impl Checker<'_> {
         }
         let declared = l.ret.as_ref().map(|t| self.at_site(span, |c| c.resolve(t)));
         let opts = self.fn_boundary_opts("This closure", declared.as_ref());
-        self.push_boundary(opts);
+        self.push_boundary(BoundaryOpts { returns: true, ..opts });
+        // A transfer does not cross a function (§2.2).
+        let loops = std::mem::take(&mut self.loops);
         self.block(&l.body, true);
+        self.loops = loops;
         let boundary = self.pop_boundary();
         let ret = self.complete(
             boundary,
@@ -394,11 +556,19 @@ impl Checker<'_> {
                 Ty::Bool
             }
             _ => {
+                // Both operands are Int, or (except for %) both Float (provisional:
+                // audit decision P9). An undetermined operand defaults to Int.
+                let float = op != BinaryOp::Rem
+                    && [&l, &r].iter().any(|t| matches!(self.store.prune(t), Ty::Float));
+                let num = if float { Ty::Float } else { Ty::Int };
                 let context = format!("{sym} operand");
-                self.flow(codes::TYPE_MISMATCH, left.anchor(), &context, &l, &Ty::Int);
-                self.flow(codes::TYPE_MISMATCH, right.anchor(), &context, &r, &Ty::Int);
-                if matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul) {
-                    Ty::Int
+                self.flow(codes::TYPE_MISMATCH, left.anchor(), &context, &l, &num);
+                self.flow(codes::TYPE_MISMATCH, right.anchor(), &context, &r, &num);
+                if matches!(
+                    op,
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
+                ) {
+                    num
                 } else {
                     Ty::Bool
                 }
@@ -409,6 +579,9 @@ impl Checker<'_> {
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
         if let Some(t) = self.qualified_ctor(object, name, at) {
             return t;
+        }
+        if matches!(&object.kind, ExprKind::Var(n) if n == "List") && self.is_prelude("List") {
+            return self.list_function(name, at);
         }
         let o = self.expr(object);
         let o = self.store.prune(&o);
@@ -423,15 +596,26 @@ impl Checker<'_> {
                     .filter(|s| s.op(name).is_some())
                     .map(|s| s.name.clone())
                     .collect();
-                // No effect has this operation: a field of a record (§2.3).
                 if candidates.is_empty() {
-                    return self.field(&o, name, at);
+                    // Operations are capitalized; a lower-case name is a field of a
+                    // record (§2.3).
+                    if !name.starts_with(char::is_uppercase) {
+                        return self.field(&o, name, at);
+                    }
+                    let message = format!("No effect declares an operation {name}");
+                    self.error(codes::UNKNOWN_OPERATION, message, at);
+                    return Ty::Unknown;
                 }
                 let [only] = candidates.as_slice() else {
-                    self.incomplete(
-                        format!("Cannot tell which effect's {name} this selects; annotate the receiver with its effect"),
+                    // Decided at the end of the group: still undetermined there, it is
+                    // ambiguous (an error); determined later, it was not checked.
+                    self.deferred_receivers.push(Deferred {
+                        ty: o.clone(),
+                        message: format!(
+                            "Cannot tell which effect's {name} this selects; annotate the receiver with its effect"
+                        ),
                         at,
-                    );
+                    });
                     return Ty::Unknown;
                 };
                 let only = only.clone();
@@ -491,6 +675,35 @@ impl Checker<'_> {
         }
     }
 
+    /// No binding or declaration hides the prelude name `name`.
+    fn is_prelude(&self, name: &str) -> bool {
+        self.scope.lookup(name).is_none()
+            && !self.decls.contains_key(name)
+            && !self.globals.contains_key(name)
+    }
+
+    /// `List.each` and `List.map` (provisional: audit decision P6). The callback's
+    /// requirements are the call's.
+    fn list_function(&mut self, name: &str, at: Span) -> Ty {
+        let item = self.store.fresh();
+        let req = self.store.req();
+        match name {
+            "each" => {
+                let f = Ty::func(vec![item.clone()], Ty::Unit, req);
+                Ty::func(vec![Ty::list(item), f], Ty::Unit, req)
+            }
+            "map" => {
+                let out = self.store.fresh();
+                let f = Ty::func(vec![item.clone()], out.clone(), req);
+                Ty::func(vec![Ty::list(item), f], Ty::list(out), req)
+            }
+            _ => {
+                self.error(codes::UNKNOWN_NAME, format!("List has no function {name}"), at);
+                Ty::Unknown
+            }
+        }
+    }
+
     fn is_prelude_err(&self, callee: &Expr) -> bool {
         matches!(&callee.kind, ExprKind::Var(n) if n == "Err")
             && self.scope.lookup("Err").is_none()
@@ -504,10 +717,20 @@ impl Checker<'_> {
         let c = self.expr(callee);
         let c = self.store.prune(&c);
         let holes = args.iter().filter(|a| matches!(a, Arg::Hole(_))).count();
+        let expected = match &c {
+            Ty::Fn(params, ..) if params.len() == args.len() => Some(params.clone()),
+            _ => None,
+        };
         let arg_tys: Vec<Option<(Ty, Span)>> = args
             .iter()
-            .map(|a| match a {
-                Arg::Expr(x) => Some((self.expr(x), x.anchor())),
+            .enumerate()
+            .map(|(i, a)| match a {
+                Arg::Expr(x) => {
+                    if matches!(x.kind, ExprKind::Lambda(_)) {
+                        self.lambda_hint = expected.as_ref().map(|ps| ps[i].clone());
+                    }
+                    Some((self.expr(x), x.anchor()))
+                }
                 Arg::Hole(_) => None,
             })
             .collect();
@@ -637,6 +860,26 @@ impl Checker<'_> {
         result
     }
 
+    /// Installing `name` runs its setup (and a machine's `initial`) here, before the
+    /// handled expression: their failures propagate from this point to the nearest
+    /// boundary (§6.1.8, §6.5 "Initialization", §8.3.3).
+    fn install_fails(&mut self, name: &str, at: Span) {
+        let Some(row) = self.setup_fails.get(name).copied() else { return };
+        let names = self.store.row_names(row).clone();
+        self.deferred_setup.push(DeferredSetup {
+            row,
+            names: names.clone(),
+            message: format!(
+                "A failure in the setup of {name} propagates to the function that installs it; that destination is not checked"
+            ),
+            at,
+        });
+        if !names.is_empty() {
+            let fixed = self.store.row(names, true);
+            self.fail(fixed, at);
+        }
+    }
+
     fn with(&mut self, w: &With) -> Ty {
         let impl_ty = self.expr(&w.implementation);
         let impl_ty = self.store.prune(&impl_ty);
@@ -644,10 +887,12 @@ impl Checker<'_> {
         let (effect, answer) = match &impl_ty {
             Ty::Config(c) => {
                 self.require_row(c.deps);
+                self.install_fails(&c.name, at);
                 (Some(c.effect.clone()), c.answer.clone())
             }
             Ty::Handler(h) => {
                 self.require_row(h.deps);
+                self.install_fails(&h.name, at);
                 if !h.params.is_empty() {
                     let message = format!(
                         "{} expects {} configuration argument(s); write {}(...)",

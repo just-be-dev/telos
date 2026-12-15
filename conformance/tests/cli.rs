@@ -46,25 +46,52 @@ fn the_core_run_loads_through_the_checker() {
     let runs = counts(&out, "runs:");
     assert!(runs[0] > 0, "no normative run passes: {out}");
 
-    // Effects, handlers and machines are not implemented: their runs stay pending on
-    // the runtime, never fall back or fail.
-    let o = run(&["--quiet", "machines/door-complete", "machines/atm", "checker/incomplete"]);
+    // Effects, handlers and machines run through the façade: every run of these
+    // machine cases passes, with nothing failing or pending.
+    let o = run(&["--quiet", "machines/door-complete", "machines/atm"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    let pending = pending_by_component(&out);
-    assert!(pending[1] > 0 && pending[2] > 0, "{out}");
+    let runs = counts(&out, "runs:");
+    assert_eq!((runs[1], runs[2]), (0, 0), "{out}");
+    assert!(runs[0] >= 10, "{out}");
+
+    // What the checker cannot establish stays pending on it (no core case is
+    // incomplete any more; see `incomplete_corpus`).
+    let dir = incomplete_corpus("lenient");
+    let o = run(&["--cases", dir.to_str().expect("utf-8")]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert_eq!(pending_by_component(&stdout(&o))[1], 1, "{}", stdout(&o));
+}
+
+/// A corpus of one program the checker reports incomplete: `x.Get` is checked before
+/// `g`, later in the same declaration group, decides `x`'s effect.
+fn incomplete_corpus(name: &str) -> PathBuf {
+    let dir = temp_dir(name);
+    fs::write(
+        dir.join("receiver-decided-later.telos"),
+        "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n",
+    )
+    .expect("write");
+    fs::write(
+        dir.join("receiver-decided-later.json"),
+        r#"{ "format": "telos-conformance/1", "title": "t", "source": "receiver-decided-later.telos",
+             "tier": "normative", "load": "ok", "runs": [] }"#,
+    )
+    .expect("write");
+    dir
 }
 
 #[test]
 fn strict_run_fails_on_pending_normative_items() {
-    let o = run(&["--strict", "machines/door-complete"]);
+    let dir = incomplete_corpus("strict");
+    let o = run(&["--strict", "--cases", dir.to_str().expect("utf-8")]);
     assert_eq!(o.status.code(), Some(1));
     let out = stdout(&o);
-    assert!(out.contains("pend machines/door-complete"), "{out}");
+    assert!(out.contains("pend receiver-decided-later"), "{out}");
     assert!(
         out.contains(
-            "pending normative run 0 (A complete door machine loads and runs): runtime: \
-             with is not supported by this runtime yet"
+            "pending normative load: checker: semantic load: check incomplete (Cannot tell \
+             which effect's Get this selects"
         ),
         "{out}"
     );
@@ -125,8 +152,9 @@ fn the_extension_corpus_runs_by_feature() {
     let [cases, pass, fail, ..] = counts(&out, "  load-time-checking")[..] else { panic!("{out}") };
     assert!(cases > 0 && pass > 0 && fail == 0, "{out}");
 
+    // The negative case passes; pending programs alone do not fail a run.
     let o = run(&["--feature", "numerics", "--negative"]);
-    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
     assert!(out.contains("1 cases"), "{out}");
     assert!(out.contains("pending/numerics/"), "{out}");
@@ -156,8 +184,8 @@ fn bad_extension_arguments_exit_2() {
 
 #[test]
 fn spec_mode_applies_the_reviewed_overrides() {
-    let o = run(&["--spec", "--quiet"]);
-    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let o = run(&["--spec", "--strict", "--quiet"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
     assert_eq!(pending_by_component(&out)[0], 0, "{out}");
     assert!(counts(&out, "runs:")[0] > 0, "no normative run passes: {out}");
@@ -165,7 +193,10 @@ fn spec_mode_applies_the_reviewed_overrides() {
     let moved = counts(&out, "runs moved unchanged to split fixtures:");
     let superseded = counts(&out, "runs superseded by a static rejection (not executed):");
     assert!(moved.iter().sum::<u64>() > 0 && superseded.iter().sum::<u64>() > 0, "{out}");
-    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+    // Every normative item passes: no mismatch and nothing pending.
+    let items = counts(&out, "all items:");
+    assert_eq!((items[1], items[2]), (0, 0), "{out}");
+    assert!(out.ends_with("PASS\n"), "{out}");
 
     // An overridden case passes where reference mode fails it.
     let o = run(&["--spec", "checker/missing-ok", "checker/unused-result-warning"]);

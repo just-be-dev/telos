@@ -352,3 +352,132 @@ error runtime 2:1 "Duplicate declaration f"
 case runtime:77
 source "effect E = | Op\nfn main() { 1 }"
 value 1
+case runtime:78
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  let start = 10\n  { let first = Counter.Next\n first + Counter.Next } with counting_from(start)\n}"
+value 21
+case runtime:79
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  {\n    let a = Counter.Next\n    let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second\n    (a, middle, Counter.Next)\n  } with counting_from(10) as first\n}"
+value (10, (50, 11, 51), 12)
+case runtime:80
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  {\n    let a = Counter.Next\n    let b = { Counter.Next with first } with counting_from(100)\n    (a, b, Counter.Next)\n  } with counting_from(1) as first\n}"
+value (1, 2, 3)
+case runtime:81
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  let c = counting_from\n  let configured = c(3)\n  (Counter.Next with configured, Counter.Next with configured, configured, c, Counter)\n}"
+value (3, 3, <impl counting_from(...)>, <impl counting_from>, <effect Counter>)
+case runtime:82
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn draw() { Counter.Next }\nfn later() { fn() { draw() } }\nfn main() {\n  let work = later() with counting_from(1)\n  (work() with counting_from(10), work() with counting_from(20), draw() with counting_from(1))\n}"
+value (10, 20, 1)
+case runtime:83
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn tag(n, offset) { (n, Counter.Next + offset) }\nfn main() {\n  { let work = tag(Counter.Next, _)\n (work(0), work(0)) } with counting_from(0)\n}"
+value ((0, 1), (0, 2))
+case runtime:84
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  let escaped = fn() { c.Next } with counting_from(0) as c\n  escaped() with counting_from(5)\n}"
+error runtime 12:26 "Installation is no longer active"
+case runtime:85
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  let r = { c } with counting_from(0) as c\n  r\n}"
+value <installation counting_from>
+case runtime:86
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() {\n  let r = { c } with counting_from(0) as c\n  1 with r\n}"
+error runtime 13:5 "Installation is no longer active"
+case runtime:87
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Next() with counting_from(0) }"
+error runtime 11:25 "0 is not callable"
+case runtime:88
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { 1 with 2 }"
+error runtime 11:15 "with expects a configured implementation or live reference"
+case runtime:89
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Next with counting_from }"
+error runtime 11:26 "with expects a configured implementation or live reference"
+case runtime:90
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Prev }"
+error runtime 11:21 "Counter has no operation Prev"
+case runtime:91
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl doubled() for Counter {\n  Next => Counter.Next * 2\n}\nfn main() { (Counter.Next, Counter.Next) with doubled() with counting_from(5) }"
+value (10, 12)
+case runtime:92
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\neffect Log =\n  | Info(text: String) -> Int\nimpl lengths() for Log {\n  Info(text) => Counter.Next\n}\nfn main() {\n  { (Log.Info(\"a\"), Counter.Next, Log.Info(\"b\")) } with lengths() with counting_from(7)\n}"
+value (7, 8, 9)
+case runtime:93
+source "effect Choose =\n  | Value -> Int\nimpl add_one() for Choose {\n  Value with resume => {\n    let answer = resume(10)\n    answer + 1\n  }\n}\nfn main() { (Choose.Value * 2 with add_one, Choose.Value + Choose.Value with add_one) }"
+value (21, 22)
+case runtime:94
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl fixed(value: Int) for Counter {\n  Next with resume => resume(value)\n}\nfn main() { (Counter.Next, Counter.Next) with fixed(7) }"
+value (7, 7)
+case runtime:95
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl twice() for Counter {\n  Next with resume => {\n    let a = resume(1)\n    let b = resume(2)\n    a + b\n  }\n}\nfn main() { Counter.Next with twice() }"
+error runtime 14:19 "Continuation already resumed; a continuation is one-shot"
+case runtime:96
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl stop() for Counter {\n  Next with resume => 0\n}\nfn main() { { let n = Counter.Next\n n + 100 } with stop }"
+value 0
+case runtime:97
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl grab() for Counter {\n  Next with resume => resume\n}\nfn main() {\n  let k = Counter.Next with grab()\n  (k, k(1))\n}"
+error runtime 16:8 "Continuation was discarded when its clause finished"
+case runtime:98
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl stop() for Counter {\n  Next with resume => 0\n}\nfn main() {\n  let inner = fn() { Counter.Next } with counting_from(1) as c\n  ({ let n = Counter.Next\n (n, c.Next) } with counting_from(5) as c) with stop\n}"
+value (5, 6)
+case runtime:99
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl stop() for Counter {\n  Next with resume => 0\n}\nfn main() {\n  mut saved = fn() { 0 }\n  let r = { let x = Counter.Next\n saved = fn() { inner.Next }\n x } with stop with counting_from(1) as inner\n  (r, saved())\n}"
+value (0, 0)
+case runtime:100
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl later() for Counter {\n  Next with resume => {\n    let k = resume\n    k(3) + 100\n  }\n}\nfn main() { (Counter.Next + 1) * 2 with later }"
+value 108
+case runtime:101
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl trace() for Counter {\n  Next with resume => {\n    let r = resume(Counter.Next)\n    (r, Counter.Next)\n  }\n}\nfn main() { (Counter.Next, Counter.Next) with trace with counting_from(1) }"
+value (((1, 2), 3), 4)
+case runtime:102
+source "effect Directory =\n  | Find(id: Int) -> String\nimpl mock() for Directory {\n  Find(42) => \"alice\"\n  Find(_) => \"nobody\"\n}\nfn main() { (Directory.Find(42), Directory.Find(7)) with mock }"
+value ("alice", "nobody")
+case runtime:103
+source "effect Pairs =\n  | Put(key: String, value: (Int, Int)) -> Int\nimpl sums() for Pairs {\n  Put(\"zero\", _) => 0\n  Put(k, (a, b)) => a + b\n}\nfn main() { (Pairs.Put(\"zero\", (1, 2)), Pairs.Put(\"x\", (3, 4))) with sums }"
+value (0, 7)
+case runtime:104
+source "effect Only =\n  | Get(n: Int) -> Int\nimpl ones() for Only {\n  Get(1) => 1\n}\nfn main() { (Only.Get(1), Only.Get(2)) with ones }"
+error runtime 6:35 "No clause of impl ones matched <op Only.Get(2)>"
+case runtime:105
+source "effect Two =\n  | A -> Int\n  | B -> Int\nimpl bad() for Two {\n  A(x) => 1\n}\nfn main() { 1 }"
+error runtime 5:3 "Clause A has 1 patterns but Two.A takes 0 arguments"
+case runtime:106
+source "impl lost() for Missing {\n  A => 1\n}\nfn main() { 1 }"
+error runtime 1:1 "impl lost is for unknown effect Missing"
+case runtime:107
+source "effect Two =\n  | A -> Int\nimpl bad() for Two {\n  C => 1\n}\nfn main() { 1 }"
+error runtime 4:3 "Two has no operation C"
+case runtime:108
+source "effect Log =\n  | Info(text: String) -> Int\nimpl count() for Log {\n  Info(t) => 1\n}\nfn main() {\n  let info = Log.Info\n  let bound = Log.Info(_)\n  ((info(\"a\"), bound(\"b\"), info) with count, info, Log)\n}"
+value ((1, 1, <op constructor Log.Info>), <op constructor Log.Info>, <effect Log>)
+case runtime:109
+source "effect Log =\n  | Info(text: String) -> Int\nfn main() { Log.Info(1, 2) }"
+error host - "main requires host capabilities; use start() or run() to execute it"
+case runtime:110
+source "effect Log =\n  | Info(text: String) -> Int\nfn main() { (1).Info }"
+error runtime 3:17 "Cannot select .Info from 1"
+case runtime:111
+source "error Denied\neffect Gate =\n  | Open(n: Int) -> Result<Int, Denied>\nimpl strict() for Gate {\n  Open(0) => Denied\n  Open(n) => n * 10\n}\nfn main() { (Gate.Open(1), Gate.Open(0)) with strict }"
+value (Ok(10), Err(Denied))
+case runtime:112
+source "error Denied\neffect Gate =\n  | Open(n: Int) -> Int\nimpl strict() for Gate {\n  Open(n) => Denied\n}\nfn main() { Gate.Open(1) with strict }"
+error runtime 7:22 "The Open clause failed with Denied, but Open declares no error"
+case runtime:113
+source "error Denied\neffect Gate =\n  | Open(n: Int) -> Result<Int, Denied>\nimpl strict() for Gate {\n  Open(n) => Denied\n}\nfn f() { Gate.Open(1)! + 1 }\nfn main() { (f() with strict, 2) }"
+value (Err(Denied), 2)
+case runtime:114
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nerror Stop\nfn f() { { let n = Counter.Next\n Stop } with counting_from(0) as c }\nfn main() { f() }"
+value Err(Stop)
+case runtime:115
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nerror Stop\nimpl failing() for Counter {\n  Next with resume => Stop\n}\nfn f() { { Counter.Next + 1 } with failing }\nfn main() { f() }"
+value Err(Stop)
+case runtime:116
+source "error E\neffect Ask =\n  | Get -> Int\nimpl give() for Ask {\n  Get => E\n}\nfn main() { Ask.Get with give }"
+error runtime 7:17 "The Get clause failed with E, but Get declares no error"
+case runtime:117
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nimpl seeded(a: Int, b: Int) for Counter {\n  let base = a * b\n  mut n = base\n  n = n + 1\n  let _ = 0\n  Next => {\n    n = n + base\n    n\n  }\n}\nfn main() { (Counter.Next, Counter.Next) with seeded(2, 3) }"
+value (13, 19)
+case runtime:118
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Next with counting_from(1, 2) }"
+error runtime 11:44 "counting_from expects 1 configuration argument(s)"
+case runtime:119
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Next with counting_from(true) }"
+error runtime 7:27 "+ expects Int operands, got true and 1"
+case runtime:120
+source "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\nfn main() { Counter.Next }"
+error host - "main requires host capabilities; use start() or run() to execute it"

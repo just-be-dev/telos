@@ -18,16 +18,19 @@ use std::rc::Rc;
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
 use telos_syntax::ast::BinaryOp;
 
+use crate::builtins::{self, BuiltinFrame};
 use crate::codes;
 use crate::completion::Insertion;
 use crate::data::{self, DataFrame};
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
-use crate::ir::{Code, Node, NodeId, StmtKind};
+use crate::ir::{Code, InterpNode, LoopNode, Node, NodeId, StmtKind};
 use crate::lower::{Global, Globals};
 use crate::patterns::{self, PatternFrame};
+use crate::stack::Stack;
 use crate::value::{
-    Closure, Family, Partial, Tuple, Value, Variant, format_value, is_comparable, values_equal,
+    Closure, Family, Partial, Tuple, Value, Variant, format_float, format_value, is_comparable,
+    values_equal,
 };
 
 /// The environment of an evaluation: a view of a scope in the heap, or `None` for
@@ -65,6 +68,42 @@ pub(crate) enum Control {
     Return(Value),
     /// Unwind an expected error to the nearest completion boundary.
     Fail(Value),
+    /// Unwind to the target of a control transfer.
+    Transfer(Transfer),
+}
+
+/// A control transfer (§2.2, §7.1): unwinds frames to its target.
+#[derive(Debug)]
+pub(crate) enum Transfer {
+    /// `break`: the innermost running loop completes with the value.
+    Break(Value),
+    /// `continue`: the innermost running loop starts its next iteration.
+    Continue,
+    /// `return`: the innermost function completes with the value.
+    Return(Value),
+    /// An exit function: the `boundary` frame with this id completes with the value.
+    Exit { id: u64, value: Value },
+}
+
+/// Where [`Frame::Loop`] is.
+#[derive(Debug)]
+pub(crate) enum LoopPhase {
+    /// Evaluating a `while` condition.
+    Cond,
+    /// Evaluating a `for` list.
+    Items,
+    /// Running the body of a `loop` or `while`.
+    Body,
+    /// Running the body of a `for` on the item before `next`.
+    Iter { list: Rc<Tuple>, next: u32 },
+}
+
+impl LoopPhase {
+    /// Whether a `break` or `continue` here targets this loop: not from its
+    /// condition or list, which belong to the enclosing loop.
+    fn in_body(&self) -> bool {
+        matches!(self, Self::Body | Self::Iter { .. })
+    }
 }
 
 /// A continuation frame: what to do with the value of the expression in [`Control`].
@@ -93,7 +132,6 @@ pub(crate) enum Frame {
     /// The body of `closure`: the completion boundary of a call.
     Return { closure: Rc<Closure>, capture: bool },
     /// Owned by [`handlers`].
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerFrame),
     /// Owned by [`patterns`].
     #[allow(dead_code, reason = "constructed once patterns are implemented")]
@@ -102,6 +140,14 @@ pub(crate) enum Frame {
     Data(DataFrame),
     /// A completed tail waiting for its value (§8.3.2).
     Complete { node: NodeId },
+    /// Interpolated string `node` has displayed its parts before `index` into `text`.
+    Interp { node: NodeId, env: Env, index: u32, text: String },
+    /// Loop `node`.
+    Loop { node: NodeId, env: Env, phase: LoopPhase },
+    /// The value of a `break` (`is_break`) or `return`.
+    Leave { is_break: bool },
+    /// Owned by [`builtins`].
+    Builtin(Box<BuiltinFrame>),
 }
 
 /// The state of one run.
@@ -110,10 +156,14 @@ pub struct Machine {
     pub(crate) code: Rc<Code>,
     pub(crate) globals: Rc<Globals>,
     pub(crate) heap: Heap,
-    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames: Stack,
     /// `None` once the run has finished.
     pub(crate) control: Option<Control>,
     pub(crate) limits: Limits,
+    /// The id of the next `boundary` frame.
+    pub(crate) boundaries: u64,
+    /// The registers of [`handlers`]: the handler context, prompts, a host request.
+    pub(crate) handlers: handlers::State,
 }
 
 /// The outcome of [`Machine::run`].
@@ -123,6 +173,8 @@ pub(crate) enum Outcome {
     Done(Value),
     /// The budget ran out; the run can continue.
     Paused,
+    /// An operation reached the host; answer it with [`handlers::answer`].
+    Suspended,
 }
 
 /// A runtime defect at `span`.
@@ -140,7 +192,27 @@ fn internal(message: &str) -> Diagnostic {
 
 impl Machine {
     pub(crate) fn new(code: Rc<Code>, globals: Rc<Globals>, limits: Limits) -> Self {
-        Self { code, globals, heap: Heap::default(), frames: Vec::new(), control: None, limits }
+        Self {
+            code,
+            globals,
+            heap: Heap::default(),
+            frames: Stack::default(),
+            control: None,
+            limits,
+            handlers: handlers::State::default(),
+            boundaries: 0,
+        }
+    }
+
+    /// A fresh `boundary` id.
+    pub(crate) fn next_boundary(&mut self) -> u64 {
+        self.boundaries += 1;
+        self.boundaries
+    }
+
+    /// Continue by unwinding the control transfer `t`.
+    pub(crate) fn transfer(&mut self, t: Transfer) {
+        self.control = Some(Control::Transfer(t));
     }
 
     /// The run's heap, for inspection.
@@ -221,11 +293,19 @@ impl Machine {
     /// `None`) and is returned as `Err`.
     pub(crate) fn run(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
         let result = self.run_inner(budget);
-        if !matches!(result, Ok(Outcome::Paused)) {
-            self.control = None;
-            self.frames.clear();
+        if !matches!(result, Ok(Outcome::Paused | Outcome::Suspended)) {
+            self.stop();
         }
         result
+    }
+
+    /// End the run: drop its frames (deactivating the installations they own) and
+    /// its handler registers.
+    pub(crate) fn stop(&mut self) {
+        self.control = None;
+        // Frames go top first, so inner installations end before outer ones.
+        while self.frames.pop().is_some() {}
+        handlers::reset(self);
     }
 
     fn run_inner(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
@@ -238,6 +318,10 @@ impl Machine {
                     Some(frame) => self.resume(frame, value)?,
                 },
                 Some(Control::Fail(error)) => self.unwind(error)?,
+                Some(Control::Transfer(t)) => self.leave(t)?,
+            }
+            if self.control.is_none() && handlers::is_suspended(self) {
+                return Ok(Outcome::Suspended);
             }
             if self.frames.len() > self.limits.max_frames {
                 return Err(defect(
@@ -268,16 +352,24 @@ impl Machine {
 
     /// Collect the heap. Roots: the control register, every frame and the globals.
     pub(crate) fn collect(&mut self) {
-        let Self { heap, frames, control, globals, .. } = self;
+        let Self { heap, frames, control, globals, handlers: state, .. } = self;
         heap.collect(|t| {
             match control {
                 Some(Control::Eval { env, .. }) => t.env(*env),
-                Some(Control::Return(v) | Control::Fail(v)) => t.value(v),
+                Some(
+                    Control::Return(v)
+                    | Control::Fail(v)
+                    | Control::Transfer(
+                        Transfer::Break(v) | Transfer::Return(v) | Transfer::Exit { value: v, .. },
+                    ),
+                ) => t.value(v),
+                Some(Control::Transfer(Transfer::Continue)) => {}
                 None => {}
             }
             for frame in frames.iter() {
                 trace_frame(frame, t);
             }
+            handlers::trace_state(state, t);
             for global in globals.values() {
                 if let Global::Value(v) = global {
                     t.value(v);
@@ -345,22 +437,153 @@ impl Machine {
                 self.push(Frame::Callee { node: id, env, capture });
                 self.eval_next(*callee, env, false);
             }
-            Node::Handler(h) => handlers::eval(self, h, env, capture)?,
+            Node::Handler(h) => handlers::eval(self, h, id, env)?,
             Node::Pattern(p) => patterns::eval(self, id, p, env, capture)?,
             Node::Data(d) => data::eval(self, id, d, env)?,
             Node::Complete { inner, .. } => {
                 self.push(Frame::Complete { node: id });
                 self.eval_next(*inner, env, false);
             }
-            Node::Unsupported(feature) => {
-                return Err(defect(
-                    codes::UNSUPPORTED,
-                    format!("{feature} is not supported by this runtime yet"),
-                    span,
-                ));
+            Node::List(items) => match items.first() {
+                None => self.give(Value::list(Vec::new())),
+                Some(&first) => {
+                    self.push(Frame::Tuple {
+                        node: id,
+                        env,
+                        items: Vec::with_capacity(items.len()),
+                    });
+                    self.eval_next(first, env, false);
+                }
+            },
+            Node::Interp(_) => self.interp(id, env, 0, String::new())?,
+            Node::Loop { kind, body } => match kind {
+                LoopNode::Loop => {
+                    self.push(Frame::Loop { node: id, env, phase: LoopPhase::Body });
+                    self.eval_next(*body, env, false);
+                }
+                LoopNode::While(cond) => {
+                    self.push(Frame::Loop { node: id, env, phase: LoopPhase::Cond });
+                    self.eval_next(*cond, env, false);
+                }
+                LoopNode::For { items, .. } => {
+                    self.push(Frame::Loop { node: id, env, phase: LoopPhase::Items });
+                    self.eval_next(*items, env, false);
+                }
+            },
+            Node::Break(None) => self.transfer(Transfer::Break(Value::Unit)),
+            Node::Return(None) => self.transfer(Transfer::Return(Value::Unit)),
+            Node::Break(Some(value)) | Node::Return(Some(value)) => {
+                let is_break = matches!(code.node(id), Node::Break(_));
+                self.push(Frame::Leave { is_break });
+                self.eval_next(*value, env, false);
             }
+            Node::Continue => self.transfer(Transfer::Continue),
         }
         Ok(())
+    }
+
+    /// Display the parts of interpolated string `node` from `index` on, appending to
+    /// `text`, until one needs evaluating.
+    fn interp(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        index: u32,
+        mut text: String,
+    ) -> Result<(), Diagnostic> {
+        let code = Rc::clone(&self.code);
+        let Node::Interp(parts) = code.node(node) else { return Err(internal("not a string")) };
+        for (i, part) in parts.iter().enumerate().skip(index as usize) {
+            match part {
+                InterpNode::Text(t) => text.push_str(t),
+                InterpNode::Expr(e) => {
+                    let index = u32::try_from(i + 1).unwrap_or(u32::MAX);
+                    self.push(Frame::Interp { node, env, index, text });
+                    self.eval_next(*e, env, false);
+                    return Ok(());
+                }
+            }
+        }
+        self.give(Value::str(&text));
+        Ok(())
+    }
+
+    /// Run the next iteration of `for` loop `node` over `list` from item `next`, or
+    /// complete it with `()`.
+    fn iterate(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        list: Rc<Tuple>,
+        next: u32,
+    ) -> Result<(), Diagnostic> {
+        let code = Rc::clone(&self.code);
+        let Node::Loop { kind: LoopNode::For { binder, .. }, body } = code.node(node) else {
+            return Err(internal("not a for loop"));
+        };
+        let Some(item) = list.items().get(next as usize).cloned() else {
+            self.give(Value::Unit);
+            return Ok(());
+        };
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Iter { list, next: next + 1 } });
+        match binder {
+            Some(name) => {
+                let binding = Binding { name: name.clone(), value: item, mutable: false };
+                let scope = Some(self.heap.alloc(env, vec![binding]));
+                self.start_block(*body, scope, true)
+            }
+            None => {
+                self.eval_next(*body, env, false);
+                Ok(())
+            }
+        }
+    }
+
+    /// Unwind the control transfer `t` to its target, ending the installations it
+    /// leaves (§7.1: cleanup in nesting order). The checker rejects transfers without
+    /// one, so not finding it is an internal error, except for an exit whose
+    /// `boundary` is not on the stack: completed, or captured in a continuation (a
+    /// transfer never re-enters a suspended computation; provisional).
+    fn leave(&mut self, t: Transfer) -> Result<(), Diagnostic> {
+        while let Some(frame) = self.frames.pop() {
+            match (&t, frame) {
+                (Transfer::Break(_) | Transfer::Continue, Frame::Return { .. }) => break,
+                (Transfer::Break(_), Frame::Loop { phase, .. }) if phase.in_body() => {
+                    let Transfer::Break(value) = t else { unreachable!() };
+                    self.give(value);
+                    return Ok(());
+                }
+                (Transfer::Continue, frame @ Frame::Loop { .. }) => {
+                    let Frame::Loop { phase, .. } = &frame else { unreachable!() };
+                    if phase.in_body() {
+                        return self.resume(frame, Value::Unit);
+                    }
+                }
+                (Transfer::Return(_), frame @ Frame::Return { .. }) => {
+                    let Transfer::Return(value) = t else { unreachable!() };
+                    return self.resume(frame, value);
+                }
+                (Transfer::Exit { id, .. }, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::Boundary { id: target } if target == *id) =>
+                {
+                    let Transfer::Exit { value, .. } = t else { unreachable!() };
+                    self.give(value);
+                    return Ok(());
+                }
+                // Leaving an installation's frames ends it, and restores the handler
+                // context they changed; a clause left this way abandons its request.
+                (_, Frame::Handler(frame)) => handlers::abandon(self, frame),
+                _ => {}
+            }
+        }
+        Err(match t {
+            Transfer::Exit { .. } => defect(
+                codes::CONTROL,
+                "exit was called outside its boundary: the boundary has completed, or is \
+                 suspended in a continuation the exit cannot reach",
+                None,
+            ),
+            _ => internal("a control transfer has no target"),
+        })
     }
 
     fn unknown(&self, name: &str, what: &str, span: Option<Span>) -> Diagnostic {
@@ -495,13 +718,16 @@ impl Machine {
             }
             Frame::Tuple { node, env, mut items } => {
                 items.push(value);
-                let Node::Tuple(nodes) = code.node(node) else {
+                let (Node::Tuple(nodes) | Node::List(nodes)) = code.node(node) else {
                     return Err(internal("not a tuple"));
                 };
                 match nodes.get(items.len()) {
                     Some(&next) => {
                         self.push(Frame::Tuple { node, env, items });
                         self.eval_next(next, env, false);
+                    }
+                    None if matches!(code.node(node), Node::List(_)) => {
+                        self.give(Value::list(items));
                     }
                     None => self.give(Value::Tuple(Rc::new(Tuple::new(items)))),
                 }
@@ -527,6 +753,7 @@ impl Machine {
             }
             Frame::Negate { node } => match value {
                 Value::Int(n) => self.give(Value::Int(n.neg())),
+                Value::Float(x) => self.give(Value::Float(-x)),
                 other => {
                     return Err(defect(
                         codes::TYPE_MISMATCH,
@@ -589,6 +816,63 @@ impl Machine {
             Frame::Handler(frame) => handlers::resume(self, frame, value)?,
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
             Frame::Data(frame) => data::resume(self, frame, value)?,
+            Frame::Builtin(frame) => builtins::resume(self, *frame, value)?,
+            Frame::Interp { node, env, index, mut text } => {
+                display(&mut text, &value);
+                self.interp(node, env, index, text)?;
+            }
+            Frame::Leave { is_break } => {
+                self.transfer(if is_break {
+                    Transfer::Break(value)
+                } else {
+                    Transfer::Return(value)
+                });
+            }
+            Frame::Loop { node, env, phase } => {
+                let Node::Loop { kind, body } = code.node(node) else {
+                    return Err(internal("not a loop"));
+                };
+                match (kind, phase) {
+                    (LoopNode::Loop, _) => {
+                        self.push(Frame::Loop { node, env, phase: LoopPhase::Body });
+                        self.eval_next(*body, env, false);
+                    }
+                    (LoopNode::While(cond), LoopPhase::Body) => {
+                        self.push(Frame::Loop { node, env, phase: LoopPhase::Cond });
+                        self.eval_next(*cond, env, false);
+                    }
+                    (LoopNode::While(_), _) => match value {
+                        Value::Bool(true) => {
+                            self.push(Frame::Loop { node, env, phase: LoopPhase::Body });
+                            self.eval_next(*body, env, false);
+                        }
+                        Value::Bool(false) => self.give(Value::Unit),
+                        other => {
+                            return Err(defect(
+                                codes::TYPE_MISMATCH,
+                                format!(
+                                    "while condition must be a Bool, got {}",
+                                    format_value(&other)
+                                ),
+                                Some(code.span(node)),
+                            ));
+                        }
+                    },
+                    (LoopNode::For { .. }, LoopPhase::Iter { list, next }) => {
+                        self.iterate(node, env, list, next)?;
+                    }
+                    (LoopNode::For { .. }, _) => match value {
+                        Value::List(list) => self.iterate(node, env, list, 0)?,
+                        other => {
+                            return Err(defect(
+                                codes::TYPE_MISMATCH,
+                                format!("for expects a List, got {}", format_value(&other)),
+                                Some(code.span(node)),
+                            ));
+                        }
+                    },
+                }
+            }
             Frame::Complete { node } => {
                 let Node::Complete { wrap, target, .. } = code.node(node) else {
                     return Err(internal("not a completion"));
@@ -698,6 +982,7 @@ impl Machine {
             Value::Partial(p) => Some(p.holes()),
             Value::Constructor(c) => Some(c.arity),
             Value::Handler(h) => handlers::arity(h),
+            Value::Builtin(b) => Some(b.arity()),
             _ => None,
         };
         if arity != Some(args.len()) {
@@ -773,6 +1058,7 @@ impl Machine {
                     return Ok(());
                 }
                 Value::Handler(h) => return handlers::apply(self, &h, args, site, capture),
+                Value::Builtin(b) => return builtins::apply(self, &b, args, site),
                 other => {
                     return Err(defect(
                         codes::NOT_CALLABLE,
@@ -854,6 +1140,9 @@ fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, 
             Ok(Value::Bool(values_equal(&left, &right) == (op == BinaryOp::Eq)))
         }
         _ => {
+            if let (Value::Float(a), Value::Float(b)) = (&left, &right) {
+                return float_binary(op, *a, *b, span);
+            }
             let (Value::Int(a), Value::Int(b)) = (&left, &right) else {
                 return Err(defect(
                     codes::TYPE_MISMATCH,
@@ -870,6 +1159,8 @@ fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, 
                 BinaryOp::Add => Value::Int(a.add(b)),
                 BinaryOp::Sub => Value::Int(a.sub(b)),
                 BinaryOp::Mul => Value::Int(a.mul(b)),
+                BinaryOp::Div => Value::Int(a.div(b).ok_or_else(|| division_by_zero(op, span))?),
+                BinaryOp::Rem => Value::Int(a.rem(b).ok_or_else(|| division_by_zero(op, span))?),
                 BinaryOp::Lt => Value::Bool(a < b),
                 BinaryOp::LtEq => Value::Bool(a <= b),
                 BinaryOp::Gt => Value::Bool(a > b),
@@ -879,7 +1170,55 @@ fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, 
     }
 }
 
-fn trace_frame(frame: &Frame, t: &mut Tracer) {
+/// Division by zero is a defect (provisional: audit decision P9 leaves open whether
+/// it is a typed failure instead).
+fn division_by_zero(op: BinaryOp, span: Span) -> Diagnostic {
+    defect(codes::DIVISION_BY_ZERO, format!("Division by zero in {}", op.as_str()), Some(span))
+}
+
+/// A binary operator on two floats (IEEE 754 binary64; provisional: audit decision
+/// P9). A result that is not finite is a defect; `%` takes Int operands only.
+fn float_binary(op: BinaryOp, a: f64, b: f64, span: Span) -> Result<Value, Diagnostic> {
+    let value = match op {
+        BinaryOp::Add => a + b,
+        BinaryOp::Sub => a - b,
+        BinaryOp::Mul => a * b,
+        BinaryOp::Div if b == 0.0 => return Err(division_by_zero(op, span)),
+        BinaryOp::Div => a / b,
+        BinaryOp::Lt => return Ok(Value::Bool(a < b)),
+        BinaryOp::LtEq => return Ok(Value::Bool(a <= b)),
+        BinaryOp::Gt => return Ok(Value::Bool(a > b)),
+        BinaryOp::GtEq => return Ok(Value::Bool(a >= b)),
+        _ => {
+            return Err(defect(
+                codes::TYPE_MISMATCH,
+                format!("{} expects Int operands", op.as_str()),
+                Some(span),
+            ));
+        }
+    };
+    if !value.is_finite() {
+        return Err(defect(
+            codes::FLOAT_OVERFLOW,
+            format!("{} overflowed the Float range", op.as_str()),
+            Some(span),
+        ));
+    }
+    Ok(Value::Float(value))
+}
+
+/// How an interpolated value displays (provisional: audit decision P7): a string as
+/// its text, a number or `Bool` as written; anything else as it prints.
+fn display(out: &mut String, value: &Value) {
+    match value {
+        Value::Str(s) => out.push_str(s),
+        Value::Float(x) => out.push_str(&format_float(*x)),
+        other => out.push_str(&format_value(other)),
+    }
+}
+
+/// Report the scopes and values `frame` keeps alive.
+pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
     match frame {
         Frame::Block { env, .. } | Frame::If { env, .. } | Frame::BinaryLeft { env, .. } => {
             t.env(*env)
@@ -896,7 +1235,18 @@ fn trace_frame(frame: &Frame, t: &mut Tracer) {
         }
         Frame::BinaryRight { left, .. } => t.value(left),
         Frame::Return { closure, .. } => t.env(closure.env),
-        Frame::Negate { .. } | Frame::Propagate { .. } | Frame::Complete { .. } => {}
+        Frame::Negate { .. }
+        | Frame::Propagate { .. }
+        | Frame::Complete { .. }
+        | Frame::Leave { .. } => {}
+        Frame::Interp { env, .. } => t.env(*env),
+        Frame::Loop { env, phase, .. } => {
+            t.env(*env);
+            if let LoopPhase::Iter { list, .. } = phase {
+                list.items().iter().for_each(|v| t.value(v));
+            }
+        }
+        Frame::Builtin(f) => builtins::trace_frame(f, t),
         Frame::Handler(f) => handlers::trace_frame(f, t),
         Frame::Pattern(f) => patterns::trace_frame(f, t),
         Frame::Data(f) => data::trace_frame(f, t),

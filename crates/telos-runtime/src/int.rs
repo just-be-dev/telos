@@ -135,6 +135,38 @@ impl Int {
         Self::from_big(self.to_big() * other.to_big())
     }
 
+    /// `self / other`, truncating toward zero (provisional: audit decision P9); `None`
+    /// when `other` is zero.
+    #[must_use]
+    pub fn div(&self, other: &Self) -> Option<Self> {
+        if other.is_zero() {
+            return None;
+        }
+        if let (Repr::Small(a), Repr::Small(b)) = (&self.0, &other.0)
+            && let Some(n) = a.checked_div(*b)
+        {
+            return Some(Self(Repr::Small(n)));
+        }
+        // `BigInt`'s `/` truncates toward zero.
+        Some(Self::from_big(self.to_big() / other.to_big()))
+    }
+
+    /// `self % other`, with the sign of `self` (provisional: audit decision P9); `None`
+    /// when `other` is zero.
+    #[must_use]
+    pub fn rem(&self, other: &Self) -> Option<Self> {
+        if other.is_zero() {
+            return None;
+        }
+        if let (Repr::Small(a), Repr::Small(b)) = (&self.0, &other.0)
+            && let Some(n) = a.checked_rem(*b)
+        {
+            return Some(Self(Repr::Small(n)));
+        }
+        // `BigInt`'s `%` has the sign of the dividend.
+        Some(Self::from_big(self.to_big() % other.to_big()))
+    }
+
     /// `-self`.
     #[must_use]
     pub fn neg(&self) -> Self {

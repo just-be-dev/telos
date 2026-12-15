@@ -20,7 +20,7 @@ mod expr;
 mod pattern;
 mod rows;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use telos_core::{Code, Diagnostic, Phase, Severity, Span};
 use telos_syntax::ast::{
@@ -177,6 +177,9 @@ struct Boundary {
     absence: data::Absence,
     /// The tails collected for completion; only destinations collect them.
     tails: Vec<Tail>,
+    /// A `return` here completes the body like a tail: a function, closure or
+    /// returning clause body.
+    returns: bool,
 }
 
 // --- signatures ----------------------------------------------------------------------------------
@@ -287,6 +290,17 @@ pub(crate) struct Checker<'p> {
     boundaries: Vec<Boundary>,
     /// Comparisons of values whose type was still unknown; checked at the end of a group.
     deferred_compare: Vec<(Ty, Span)>,
+    /// Completions decided for a tail of a type variable (§8.3.3), checked at the end
+    /// of the group: they stand only if the variable is still generic there.
+    deferred_generic: Vec<Deferred>,
+    /// `.Op` selections on a receiver of unknown effect, checked at the end of the group.
+    deferred_receivers: Vec<Deferred>,
+    /// The failures of each `impl`'s or machine's setup (and machine `initial`), by
+    /// declaration name: they propagate to the function that installs it (§6.1.8, §6.5).
+    setup_fails: HashMap<String, RowId>,
+    /// Installations checked against a setup failure set that was still open (the
+    /// declaration is in the same group); re-checked at the end of the group.
+    deferred_setup: Vec<DeferredSetup>,
     insertions: Vec<Insertion>,
     /// The requirement frames of the bodies being checked, innermost last.
     req_frames: Vec<rows::ReqFrame>,
@@ -304,6 +318,37 @@ pub(crate) struct Checker<'p> {
     type_params: HashMap<String, Ty>,
     /// The aliases being expanded, to reject cycles.
     expanding: Vec<String>,
+    /// The loops around the expression being checked, innermost last; a closure body
+    /// starts with none (§2.2: a transfer does not cross a function).
+    loops: Vec<LoopCtx>,
+    /// The expected type of the lambda about to be checked, from the parameter of the
+    /// function it is passed to: its unannotated parameters take theirs.
+    lambda_hint: Option<Ty>,
+}
+
+/// A decision taken while a type variable was undetermined, re-examined when its
+/// declaration group is generalized.
+struct Deferred {
+    ty: Ty,
+    message: String,
+    at: Span,
+}
+
+/// An installation whose setup failures were taken as `names` while the set could
+/// still grow.
+struct DeferredSetup {
+    row: RowId,
+    names: BTreeSet<String>,
+    message: String,
+    at: Span,
+}
+
+/// A loop a `break` or `continue` can target.
+struct LoopCtx {
+    /// `loop`, whose `break` may carry a value; `while` and `for` complete with `()`.
+    carries_value: bool,
+    /// The join of the break values so far, `Never` before the first.
+    ty: Ty,
 }
 
 impl<'p> Checker<'p> {
@@ -323,6 +368,10 @@ impl<'p> Checker<'p> {
             scope: Scope::root(),
             boundaries: Vec::new(),
             deferred_compare: Vec::new(),
+            deferred_generic: Vec::new(),
+            deferred_receivers: Vec::new(),
+            setup_fails: HashMap::new(),
+            deferred_setup: Vec::new(),
             insertions: Vec::new(),
             req_frames: Vec::new(),
             cells: 0,
@@ -331,6 +380,8 @@ impl<'p> Checker<'p> {
             types: BTreeMap::new(),
             type_params: HashMap::new(),
             expanding: Vec::new(),
+            loops: Vec::new(),
+            lambda_hint: None,
         }
     }
 
@@ -598,6 +649,7 @@ impl<'p> Checker<'p> {
         };
         let simple = match name {
             "Int" => Some(Ty::Int),
+            "Float" => Some(Ty::Float),
             "String" => Some(Ty::Str),
             "Bool" => Some(Ty::Bool),
             "Unit" => Some(Ty::Unit),
@@ -613,6 +665,12 @@ impl<'p> Checker<'p> {
                     return Ty::Unknown;
                 }
                 return Ty::option(self.resolve(&args[0]));
+            }
+            "List" => {
+                if !arity(self, 1) {
+                    return Ty::Unknown;
+                }
+                return Ty::list(self.resolve(&args[0]));
             }
             "Result" => {
                 if args.is_empty() || args.len() > 2 {
@@ -720,6 +778,9 @@ impl<'p> Checker<'p> {
     fn check_group(&mut self, group: &[Checked<'p>]) {
         self.store.level = 1;
         self.deferred_compare.clear();
+        self.deferred_generic.clear();
+        self.deferred_receivers.clear();
+        self.deferred_setup.clear();
         let mut sigs = Vec::new();
         for decl in group {
             let sig = self.signature(*decl);
@@ -744,10 +805,40 @@ impl<'p> Checker<'p> {
                 );
             }
         }
+        self.check_deferred();
         self.report_violations();
         self.store.level = 0;
         for (decl, sig) in group.iter().zip(sigs) {
             self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
+        }
+    }
+
+    /// Re-examine, before the group is generalized, the decisions taken while a type or
+    /// failure set was still open.
+    fn check_deferred(&mut self) {
+        // §8.3.3: forwarding and insertion are decided at the generic definition with
+        // rigid parameters. A tail of a variable that stays generic is a payload (a rigid
+        // parameter is never itself a `Result` or option); one that the rest of the group
+        // determined could have been either, so the decision is not established.
+        for d in std::mem::take(&mut self.deferred_generic) {
+            if !matches!(self.store.prune(&d.ty), Ty::Var(_)) {
+                self.incomplete(d.message, d.at);
+            }
+        }
+        // §5 (inference 3): a receiver whose effect nothing in the group determines is
+        // genuinely ambiguous: rejected at its source. One determined later in the group
+        // was not checked against it.
+        for d in std::mem::take(&mut self.deferred_receivers) {
+            if matches!(self.store.prune(&d.ty), Ty::Var(_)) {
+                self.error(codes::AMBIGUOUS, d.message, d.at);
+            } else {
+                self.incomplete(d.message, d.at);
+            }
+        }
+        for d in std::mem::take(&mut self.deferred_setup) {
+            if *self.store.row_names(d.row) != d.names {
+                self.incomplete(d.message, d.at);
+            }
         }
     }
 
@@ -776,6 +867,8 @@ impl<'p> Checker<'p> {
                 Ty::func(params, ret, req)
             }
             Checked::Impl(d) => {
+                let fails = self.store.open_row();
+                self.setup_fails.insert(d.name.name.clone(), fails);
                 let resumes = d.clauses.iter().any(|c| c.resume.is_some());
                 let answer = resumes.then(|| self.store.fresh());
                 let deps = self.store.req();
@@ -788,6 +881,8 @@ impl<'p> Checker<'p> {
                 }))
             }
             Checked::Machine(d) => {
+                let fails = self.store.open_row();
+                self.setup_fails.insert(d.name.name.clone(), fails);
                 let owner = format!("machine {}", d.name.name);
                 let deps = self.declared_row(d.requires.as_ref(), owner, d.span);
                 Ty::Handler(Box::new(HandlerTy {
@@ -911,7 +1006,7 @@ fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
 }
 
 fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
-    use telos_syntax::ast::{Arg, Else};
+    use telos_syntax::ast::{Arg, Else, LoopKind};
     match &e.kind {
         ExprKind::Var(name) => {
             out.insert(name.clone());
@@ -970,7 +1065,33 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             mention_expr(value, out);
             mention_expr(fallback, out);
         }
-        ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Unit => {}
+        ExprKind::List(items) => items.iter().for_each(|i| mention_expr(i, out)),
+        ExprKind::Interp(parts) => {
+            for part in parts {
+                if let telos_syntax::ast::InterpPart::Expr(e) = part {
+                    mention_expr(e, out);
+                }
+            }
+        }
+        ExprKind::Loop(l) => {
+            match &l.kind {
+                LoopKind::Loop => {}
+                LoopKind::While(cond) => mention_expr(cond, out),
+                LoopKind::For { items, .. } => mention_expr(items, out),
+            }
+            mention_stmts(&l.body.stmts, out);
+        }
+        ExprKind::Break(value) | ExprKind::Return(value) => {
+            if let Some(value) = value {
+                mention_expr(value, out);
+            }
+        }
+        ExprKind::Int(_)
+        | ExprKind::Float(_)
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Unit
+        | ExprKind::Continue => {}
     }
 }
 

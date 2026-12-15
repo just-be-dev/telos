@@ -416,6 +416,72 @@ impl Printer<'_> {
                 self.at(at);
                 self.w(")");
             }
+            ExprKind::Float(text) => {
+                self.open("float ");
+                self.w(text);
+                self.at(at);
+                self.w(")");
+            }
+            ExprKind::Interp(parts) => {
+                self.open("interp");
+                self.at(at);
+                for part in parts {
+                    self.sp();
+                    match part {
+                        InterpPart::Text(text) => self.w(&json_string(text)),
+                        InterpPart::Expr(e) => self.expr(e),
+                    }
+                }
+                self.w(")");
+            }
+            ExprKind::List(items) => {
+                self.open("list");
+                self.at(at);
+                for item in items {
+                    self.sp();
+                    self.expr(item);
+                }
+                self.w(")");
+            }
+            ExprKind::Loop(l) => {
+                match &l.kind {
+                    LoopKind::Loop => {
+                        self.open("loop");
+                        self.at(at);
+                    }
+                    LoopKind::While(cond) => {
+                        self.open("while");
+                        self.at(at);
+                        self.sp();
+                        self.expr(cond);
+                    }
+                    LoopKind::For { binder, items } => {
+                        self.open("for ");
+                        self.w(&binder.name);
+                        self.at(at);
+                        self.sp();
+                        self.expr(items);
+                    }
+                }
+                self.sp();
+                self.block(&l.body);
+                self.w(")");
+            }
+            ExprKind::Break(value) | ExprKind::Return(value) => {
+                self.open(if matches!(e.kind, ExprKind::Break(_)) { "break" } else { "return" });
+                self.at(at);
+                self.sp();
+                match value {
+                    Some(value) => self.expr(value),
+                    None => self.w("-"),
+                }
+                self.w(")");
+            }
+            ExprKind::Continue => {
+                self.open("continue");
+                self.at(at);
+                self.w(")");
+            }
             ExprKind::Bool(value) => {
                 self.open(if *value { "bool true" } else { "bool false" });
                 self.at(at);

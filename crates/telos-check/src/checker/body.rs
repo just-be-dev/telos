@@ -17,6 +17,7 @@ pub(super) struct BoundaryOpts {
     pub(super) dynamic: Option<String>,
     pub(super) row: Option<RowId>,
     pub(super) absence: super::data::Absence,
+    pub(super) returns: bool,
 }
 
 impl Checker<'_> {
@@ -30,6 +31,7 @@ impl Checker<'_> {
             absence: opts.absence,
             reported_dynamic: false,
             tails: Vec::new(),
+            returns: opts.returns,
         });
     }
 
@@ -66,7 +68,7 @@ impl Checker<'_> {
         }
         let declared = decl.ret.as_ref().map(|_| (**ret).clone());
         let opts = self.fn_boundary_opts(&decl.name.name, declared.as_ref());
-        self.push_boundary(opts);
+        self.push_boundary(BoundaryOpts { returns: true, ..opts });
         self.block(&decl.body, true);
         let boundary = self.pop_boundary();
         let name = decl.name.name.clone();
@@ -91,14 +93,13 @@ impl Checker<'_> {
         scope
     }
 
-    /// The setup statements of an `impl` or machine: failures there go to the installer.
-    fn setup(&mut self, stmts: &[Stmt], what: &str) {
-        self.push_boundary(BoundaryOpts {
-            dynamic: Some(format!(
-                "A failure in {what} propagates to the function that installs it; that destination is not checked"
-            )),
-            ..BoundaryOpts::default()
-        });
+    /// The setup statements of an `impl` or machine. Their failures go to the function
+    /// that installs it (§6.1.8: installation can fail; §6.5: a failure in setup or
+    /// `initial` skips the left operand), so they are collected in the declaration's
+    /// setup failure set, which each `with` raises at its installation.
+    fn setup(&mut self, stmts: &[Stmt], name: &str) {
+        let row = self.setup_fails.get(name).copied();
+        self.push_boundary(BoundaryOpts { row, ..BoundaryOpts::default() });
         for stmt in stmts {
             self.stmt(stmt, false);
         }
@@ -157,7 +158,7 @@ impl Checker<'_> {
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved = std::mem::replace(&mut self.scope, fresh_scope);
         self.push_req_frame(handler_deps(sig));
-        self.setup(&decl.init, &format!("the setup of impl {name}"));
+        self.setup(&decl.init, &name);
         let mut answers = Vec::new();
         if let Some(effect) = self.effect_of("impl", &name, &decl.effect.name, decl.span) {
             answers = self.impl_clauses(decl, sig, &effect);
@@ -299,7 +300,7 @@ impl Checker<'_> {
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved_scope = std::mem::replace(&mut self.scope, fresh_scope);
         self.push_req_frame(handler_deps(sig));
-        self.setup(&decl.init, &format!("the setup of machine {name}"));
+        self.setup(&decl.init, &name);
         let state = match &decl.state {
             MachineState::Cases(_) => Ty::State(name.clone()),
             MachineState::Type(t) => self.at_site(decl.span, |c| c.resolve(t)),
@@ -330,12 +331,8 @@ impl Checker<'_> {
             }
         }
         let saved_ctors = std::mem::replace(&mut self.ctors, ctors);
-        self.push_boundary(BoundaryOpts {
-            dynamic: Some(format!(
-                "A failure in the initial state of machine {name} propagates to the function that installs it; that destination is not checked"
-            )),
-            ..BoundaryOpts::default()
-        });
+        let row = self.setup_fails.get(&name).copied();
+        self.push_boundary(BoundaryOpts { row, ..BoundaryOpts::default() });
         let initial = self.expr(&decl.initial);
         self.pop_boundary();
         let context = format!("machine {name}: initial");

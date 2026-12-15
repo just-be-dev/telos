@@ -10,6 +10,43 @@ use std::path::{Path, PathBuf};
 use telos_core::Source;
 use telos_syntax::{dump::dump, parse};
 
+/// Cases the reference rejects for a construct it does not support and this parser
+/// accepts (lists, floats, `/` and `%`, loops and transfers, interpolation): the
+/// case name and the reference's error, to notice when the fixture changes. Past
+/// that error this parser may accept the program or stop at a later one.
+const EXTENSIONS: &[(&str, &str)] = &[
+    ("tree-sitter-telos/test/fixtures/direct.telos", "Unexpected character '['"),
+    ("spec/01-complete-script.md:48", "Expected a new line but found '/'"),
+    ("spec/03-direct-calls.md:70", "Unexpected character '['"),
+    (
+        "spec/05a-effect-declarations.md:11",
+        "String interpolation is not supported by this prototype",
+    ),
+    ("spec/05a-effect-declarations.md:73", "Unexpected 'for'"),
+    ("spec/05a-effect-declarations.md:85", "Unexpected 'for'"),
+    ("spec/05a-effect-declarations.md:157", "Expected a new line but found '/'"),
+    ("spec/05b-generic-effects-and-rows.md:192", "Unexpected character '['"),
+    (
+        "spec/06a-parameterized-handlers.md:88",
+        "String interpolation is not supported by this prototype",
+    ),
+    (
+        "spec/06a-parameterized-handlers.md:268",
+        "String interpolation is not supported by this prototype",
+    ),
+    (
+        "spec/06b-handler-lifetimes-and-machines.md:7",
+        "String interpolation is not supported by this prototype",
+    ),
+    ("spec/09-concurrency.md:184", "Unexpected character '['"),
+    ("test/interpreter.test.js:374", "String interpolation is not supported by this prototype"),
+    ("hand-written:6", "Float literals are not supported by this prototype"),
+    ("hand-written:8", "String interpolation is not supported by this prototype"),
+    ("hand-written:24", "'return' is not supported by this prototype"),
+    ("hand-written:25", "'loop' is not supported by this prototype"),
+    ("hand-written:38", "Expected a new line but found '/'"),
+];
+
 struct Case {
     name: String,
     source: String,
@@ -126,6 +163,16 @@ fn rust_parser_matches_the_reference_on_the_corpus() {
     let mut failures = Vec::new();
     for case in &cases {
         let got = actual(case);
+        if let Some((_, message)) = EXTENSIONS.iter().find(|(name, _)| *name == case.name) {
+            let reference = case.expected.join("\n");
+            assert!(
+                reference.starts_with("error ") && reference.ends_with(&format!("{message:?}")),
+                "{}: the reference now gives {reference}",
+                case.name
+            );
+            assert_ne!(got, case.expected, "{}: no longer an extension", case.name);
+            continue;
+        }
         if got != case.expected && !superseded(case, &got) {
             failures.push(format!(
                 "--- {}\nexpected:\n{}\nactual:\n{}",

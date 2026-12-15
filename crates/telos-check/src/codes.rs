@@ -50,6 +50,13 @@ pub const HANDLER: Code = Code::new("handler");
 pub const MACHINE: Code = Code::new("machine");
 /// A `requires` clause names something that is not an effect.
 pub const REQUIREMENTS: Code = Code::new("requirements");
+/// `break`, `continue` or `return` without a target, or a `break` value a loop cannot
+/// carry (§2.2).
+pub const CONTROL: Code = Code::new("control");
+/// A construct with more than one interpretation that nothing in its declaration group
+/// decides, such as `.Op` on a receiver of unknown effect when several effects declare
+/// `Op`: rejected at its source until annotated (§5 "Inference and interfaces" 3).
+pub const AMBIGUOUS: Code = Code::new("ambiguous");
 /// Something the checker did not establish; always [`Severity::Incomplete`](telos_core::Severity).
 pub const UNCHECKED: Code = Code::new("unchecked");
 /// A record names a field twice, lacks a field that is read, or a spread overlaps

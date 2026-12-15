@@ -1,18 +1,21 @@
 //! Lowering the AST to [`Code`] and building a program's globals (`buildGlobals`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
+use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Completions, Target, Wrap};
 use crate::data;
 use crate::fallible::{self, Fallible};
 use crate::handlers;
 use crate::int::Int;
-use crate::ir::{Block, Code, FnCode, FnId, Node, NodeId, Stmt, StmtKind as IrStmt};
+use crate::ir::{
+    Block, Code, FnCode, FnId, InterpNode, LoopNode, Node, NodeId, Stmt, StmtKind as IrStmt,
+};
 use crate::patterns::{self, CtorInfo};
 use crate::value::{Closure, Constructor, Family, Name, Value};
 
@@ -22,6 +25,7 @@ pub(crate) enum Global {
     /// A value: a function, a constructor, and later effects and implementations.
     Value(Value),
     /// A declaration this runtime cannot run yet; using it fails naming `feature`.
+    #[allow(dead_code, reason = "no declaration is deferred this way since effects run")]
     Unsupported { feature: &'static str },
 }
 
@@ -42,9 +46,6 @@ pub(crate) struct Lowerer {
     error: Option<Diagnostic>,
     /// Every union's alternatives, spreads expanded, for `Union.Ctor`.
     unions: HashMap<Name, Vec<(Name, CtorInfo)>>,
-    /// The effects, implementations and machines, whose members this runtime does not
-    /// run yet.
-    handler_globals: HashSet<Name>,
 }
 
 /// Lower `program` and build its globals.
@@ -72,6 +73,7 @@ pub(crate) fn load(
         ctors.push((tag.into(), CtorInfo { family, arity: 1, union: false }));
     }
     globals.insert("None".into(), Global::Value(Value::none()));
+    globals.insert("boundary".into(), Global::Value(Value::Builtin(Builtin::Boundary)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {
@@ -88,37 +90,13 @@ pub(crate) fn load(
             ));
         }
     }
-    let mut handler_globals = HashSet::new();
-    for decl in &program.decls {
-        if let Decl::Machine(m) = decl
-            && let Some(effect) = &m.inline_effect
-        {
-            handler_globals.insert(Name::from(effect.name.as_str()));
-        }
-        if matches!(decl, Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_)) {
-            handler_globals.insert(Name::from(decl.name().as_str()));
-        }
-    }
+    let effects = handlers::effects(program);
     let mut lw = Lowerer {
         code: Code::default(),
         completions,
         ctors,
         error: None,
         unions: data::unions(program),
-        handler_globals,
-    };
-    // A declaration `handlers` cannot lower yet: its bodies went unchecked, so a later
-    // load error may not be the first the program has.
-    let mut unchecked: Option<&'static str> = None;
-    let first_error = |lw: &mut Lowerer, unchecked: Option<&'static str>| {
-        lw.error.take().map(|error| match unchecked {
-            Some(feature) => Diagnostic::error(
-                Phase::Runtime,
-                codes::UNSUPPORTED,
-                format!("{feature} are not checked at load by this runtime yet"),
-            ),
-            None => error,
-        })
     };
     for decl in &program.decls {
         let name: Name = decl.name().name.as_str().into();
@@ -141,20 +119,15 @@ pub(crate) fn load(
             // Its constructors are globals already.
             Decl::Type(_) => continue,
             Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
-                for (inline, global) in handlers::globals(&mut lw, decl)? {
-                    if let Global::Unsupported { feature } = global {
-                        unchecked = unchecked.or(Some(feature));
-                    }
-                    globals.insert(inline, global);
-                }
-                if let Some(error) = first_error(&mut lw, unchecked) {
+                globals.extend(handlers::declare(&mut lw, decl, &effects)?);
+                if let Some(error) = lw.error.take() {
                     return Err(error);
                 }
                 continue;
             }
         };
         globals.insert(name, global);
-        if let Some(error) = first_error(&mut lw, unchecked) {
+        if let Some(error) = lw.error.take() {
             return Err(error);
         }
     }
@@ -347,18 +320,12 @@ impl Lowerer {
         alts.iter().find(|(n, _)| &**n == name).map(|(_, i)| i.clone())
     }
 
-    /// Whether `name` is an effect, implementation or machine.
-    pub(crate) fn is_handler_global(&self, name: &str) -> bool {
-        self.handler_globals.contains(name)
-    }
-
     /// The completion the checker recorded at `span`, if any.
     pub(crate) fn completion_at(&self, span: Span, target: Target) -> Option<Wrap> {
         self.completions.at(span, target)
     }
 
     /// Run `f` with `extra` constructors visible to patterns (a machine's states).
-    #[allow(dead_code, reason = "for machines, in handlers")]
     pub(crate) fn with_constructors<R>(
         &mut self,
         extra: Vec<(Name, CtorInfo)>,
@@ -369,6 +336,16 @@ impl Lowerer {
         let out = f(self);
         self.ctors.truncate(depth);
         out
+    }
+
+    /// Whether the checker decided completions (§8.3.2).
+    pub(crate) const fn is_elaborated(&self) -> bool {
+        self.completions.is_elaborated()
+    }
+
+    /// The load-time error recorded so far, if any, as an `Err`.
+    pub(crate) fn take_error(&mut self) -> Result<(), Diagnostic> {
+        self.error.take().map_or(Ok(()), Err)
     }
 
     /// Record a load-time error; the first one recorded fails the load.
@@ -408,7 +385,14 @@ impl Lowerer {
                     .collect();
                 Node::Call { callee, args }
             }
-            ExprKind::Member { object, name } => data::lower_member(self, object, name),
+            ExprKind::Member { object, name } => {
+                match (&object.kind, Builtin::list_function(&name.name)) {
+                    (ExprKind::Var(list), Some(b)) if list == "List" => {
+                        Node::Const(Value::Builtin(b))
+                    }
+                    _ => data::lower_member(self, object, name),
+                }
+            }
             ExprKind::Record(entries) => data::lower_record(self, entries),
             ExprKind::Absent { operand, .. } => data::lower_absent(self, operand, e.span),
             ExprKind::OptionalMember { object, name, .. } => {
@@ -419,6 +403,55 @@ impl Lowerer {
             }
             ExprKind::With(w) => handlers::lower_with(self, w),
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
+            ExprKind::Float(text) => match text.replace('_', "").parse::<f64>() {
+                Ok(x) if x.is_finite() => Node::Const(Value::Float(x)),
+                _ => {
+                    self.reject(
+                        Diagnostic::error(
+                            Phase::Runtime,
+                            codes::UNSUPPORTED,
+                            format!("The float literal {text} is out of range"),
+                        )
+                        .with_span(span),
+                    );
+                    Node::Const(Value::Unit)
+                }
+            },
+            ExprKind::List(items) => Node::List(items.iter().map(|i| self.expr(i)).collect()),
+            ExprKind::Interp(parts) => Node::Interp(
+                parts
+                    .iter()
+                    .map(|p| match p {
+                        ast::InterpPart::Text(t) => InterpNode::Text(t.as_str().into()),
+                        ast::InterpPart::Expr(e) => InterpNode::Expr(self.expr(e)),
+                    })
+                    .collect(),
+            ),
+            ExprKind::Loop(l) => {
+                let kind = match &l.kind {
+                    ast::LoopKind::Loop => LoopNode::Loop,
+                    ast::LoopKind::While(cond) => LoopNode::While(self.expr(cond)),
+                    ast::LoopKind::For { binder, items } => LoopNode::For {
+                        binder: (binder.name != "_").then(|| binder.as_str().into()),
+                        items: self.expr(items),
+                    },
+                };
+                Node::Loop { kind, body: self.block(&l.body) }
+            }
+            ExprKind::Break(value) => Node::Break(value.as_ref().map(|v| self.expr(v))),
+            ExprKind::Continue => Node::Continue,
+            // The returned value is a tail of the function (§8.3.2).
+            ExprKind::Return(Some(value)) => {
+                let id = self.expr(value);
+                Node::Return(Some(self.complete(id, value.span, Target::Value)))
+            }
+            ExprKind::Return(None) => match self.completions.at(e.span, Target::Value) {
+                Some(_) => {
+                    let unit = self.code.add(Node::Const(Value::Unit), span);
+                    Node::Return(Some(self.complete(unit, e.span, Target::Value)))
+                }
+                None => Node::Return(None),
+            },
         };
         self.code.add(node, span)
     }

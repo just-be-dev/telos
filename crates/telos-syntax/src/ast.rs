@@ -37,6 +37,9 @@
 //! - **Inline machine effects** (`effect = | Op ...` inside a machine) stay in
 //!   [`MachineDecl::inline_effect`], named after the machine with its first letter
 //!   upper-cased.
+//! - **Compound assignment** `x += e` (also `-=`, `*=`, `/=`, `%=`) is the
+//!   assignment `x = x + e`, the operator and the read of `x` with the span of the
+//!   compound operator.
 
 use telos_core::Span;
 
@@ -293,6 +296,10 @@ pub enum BinaryOp {
     Add,
     Sub,
     Mul,
+    /// `/`: Int division truncating toward zero, or Float division.
+    Div,
+    /// `%`: Int remainder with the sign of the dividend.
+    Rem,
 }
 
 impl BinaryOp {
@@ -311,6 +318,8 @@ impl BinaryOp {
             Self::Add => "+",
             Self::Sub => "-",
             Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
         }
     }
 
@@ -323,7 +332,7 @@ impl BinaryOp {
             Self::Eq | Self::NotEq => 3,
             Self::Lt | Self::LtEq | Self::Gt | Self::GtEq => 4,
             Self::Add | Self::Sub => 5,
-            Self::Mul => 6,
+            Self::Mul | Self::Div | Self::Rem => 6,
         }
     }
 }
@@ -351,8 +360,15 @@ pub struct Expr {
 pub enum ExprKind {
     /// An integer literal.
     Int(IntLiteral),
+    /// A float literal: its source text (`1.5`).
+    Float(String),
     /// A string literal, escapes decoded.
     Str(String),
+    /// A string with interpolated names or field paths, `"Rolled {n}"` (provisional:
+    /// audit decision P7). At least one part is [`InterpPart::Expr`].
+    Interp(Vec<InterpPart>),
+    /// `[a, b, ...]`, zero or more items.
+    List(Vec<Expr>),
     /// `true` or `false`.
     Bool(bool),
     /// `()`.
@@ -436,6 +452,14 @@ pub enum ExprKind {
         /// The `??`.
         op_span: Span,
     },
+    /// `loop { ... }`, `while cond { ... }` or `for x in items { ... }`.
+    Loop(Box<Loop>),
+    /// `break` or `break value`: leave the innermost loop (§2.2).
+    Break(Option<Box<Expr>>),
+    /// `continue`: start the innermost loop's next iteration (§2.2).
+    Continue,
+    /// `return` or `return value`: leave the innermost function (§2.2).
+    Return(Option<Box<Expr>>),
 }
 
 /// One entry of a record expression.
@@ -450,6 +474,41 @@ pub enum RecordEntry {
     },
     /// `..record`: the fields of an existing record.
     Spread(Expr),
+}
+
+/// A part of an interpolated string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InterpPart {
+    /// Literal text.
+    Text(String),
+    /// A name or a field path ([`ExprKind::Var`] or [`ExprKind::Member`]s on one).
+    Expr(Expr),
+}
+
+/// A loop. A value-carrying `break` targets only [`LoopKind::Loop`] (§2.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loop {
+    /// Which loop.
+    pub kind: LoopKind,
+    /// The body, run once per iteration.
+    pub body: Block,
+}
+
+/// The forms of [`Loop`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoopKind {
+    /// `loop`: until a `break`.
+    Loop,
+    /// `while cond`: while `cond` is `true`.
+    While(Expr),
+    /// `for binder in items`: once per item of a `List`, in order (provisional:
+    /// audit decision P6).
+    For {
+        /// The item's name in the body (`_` discards).
+        binder: Ident,
+        /// The list.
+        items: Expr,
+    },
 }
 
 /// `body with implementation as alias`.

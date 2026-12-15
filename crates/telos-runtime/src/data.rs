@@ -173,16 +173,17 @@ pub(crate) fn ctor_value(name: &Name, info: &CtorInfo) -> Value {
 
 // --- lowering ------------------------------------------------------------------------
 
-/// Lower `object.name`: a qualified union constructor, a field of a record, or (for an
-/// effect, implementation or machine) an operation this runtime does not run yet.
+/// Lower `object.name`: a qualified union constructor, an effect operation (a
+/// capitalized name), or a field of a record.
 pub(crate) fn lower_member(lw: &mut Lowerer, object: &ast::Expr, name: &ast::Ident) -> Node {
-    if let ExprKind::Var(owner) = &object.kind {
-        if let Some(info) = lw.union_ctor(owner, &name.name) {
-            return Node::Const(ctor_value(&name.as_str().into(), &info));
-        }
-        if lw.is_handler_global(owner) {
-            return handlers::lower_member(lw, object, name);
-        }
+    if let ExprKind::Var(owner) = &object.kind
+        && let Some(info) = lw.union_ctor(owner, &name.name)
+    {
+        return Node::Const(ctor_value(&name.as_str().into(), &info));
+    }
+    // Operations are capitalized (`Ask.Get`, `h.Put`); a lower-case name is a field.
+    if name.name.starts_with(char::is_uppercase) {
+        return handlers::lower_member(lw, object, name);
     }
     Node::Data(DataNode::Field { object: lw.expr(object), name: name.as_str().into() })
 }

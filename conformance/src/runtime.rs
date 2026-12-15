@@ -13,26 +13,61 @@
 //! | `variant` with another family | [`Family::Named`] |
 //! | `opaque` | [`HostValue::Opaque`] (refused as an argument, as in the reference) |
 //!
+//! Executions run in the façade, effects, handlers and machines included: a request
+//! of a granted effect suspends with a [`telos::Token`], which `resume` and `cancel`
+//! consume once. The runtime keeps every execution it started, and which execution
+//! each token belongs to, so a reused token reaches its own execution and is refused
+//! there with the façade's one-shot message.
+//!
 //! What the façade cannot do yet is [`Pending`] (component `runtime`), never a
-//! failure and never a fallback to the TypeScript reference: signatures, calls and
-//! starts of entries whose requirement row is not proven empty, and runs that reach an
-//! effect, handler or machine. Executions never suspend yet, so `resume` and `cancel`
-//! stay pending.
+//! failure and never a fallback to the TypeScript reference: signatures whose
+//! requirement row is not established, and runs that reach a construct the runtime
+//! does not implement.
 
-use std::convert::Infallible;
+use std::collections::HashMap;
 
-use telos::{CallError, Family, HostValue, Int};
+use telos::{CallError, Execution, Family, HostValue, Int, Token};
 
 use crate::adapter::{Component, Failed, Pending, Returned, Runtime, State, Step};
-use crate::format::{IntText, Signature, Value};
+use crate::format::{IntText, Request, Signature, Value};
 use crate::syntax::failed_of;
 
 /// The runtime of the `telos` crate.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TelosRuntime;
+#[derive(Debug, Default)]
+pub struct TelosRuntime {
+    executions: Vec<Execution>,
+    /// The execution of each token issued, consumed ones included.
+    tokens: HashMap<Token, usize>,
+}
+
+impl TelosRuntime {
+    /// Drive execution `index` until it ends or suspends.
+    fn advance(
+        &mut self,
+        index: usize,
+        state: Result<telos::State, CallError>,
+    ) -> Step<Result<State<Token>, Failed>> {
+        Ok(match state {
+            Ok(telos::State::Done(value)) => Ok(State::Done(returned(&value))),
+            Ok(telos::State::Suspended(s)) => {
+                self.tokens.insert(s.token, index);
+                Ok(State::Suspended { request: request(&s.request), token: s.token })
+            }
+            Err(e) => Err(failed(e)?),
+        })
+    }
+
+    fn execution(&mut self, token: Token) -> Result<(usize, &mut Execution), Failed> {
+        let index = *self
+            .tokens
+            .get(&token)
+            .ok_or_else(|| Failed::host("This token was not issued by this runtime"))?;
+        Ok((index, &mut self.executions[index]))
+    }
+}
 
 impl Runtime<telos::Program> for TelosRuntime {
-    type Token = Infallible;
+    type Token = Token;
 
     fn signature(
         &mut self,
@@ -67,18 +102,57 @@ impl Runtime<telos::Program> for TelosRuntime {
         entry: &str,
         args: &[Value],
         capabilities: &[String],
-    ) -> Step<Result<State<Infallible>, Failed>> {
+    ) -> Step<Result<State<Token>, Failed>> {
         let args = match host_args(args) {
             Ok(args) => args,
             Err(f) => return Ok(Err(f)),
         };
         let capabilities: Vec<&str> = capabilities.iter().map(String::as_str).collect();
-        let finished =
-            program.start(entry, &args, &capabilities).and_then(|mut execution| execution.finish());
-        Ok(match finished {
-            Ok(value) => Ok(State::Done(returned(&value))),
+        let mut execution = match program.start(entry, &args, &capabilities) {
+            Ok(execution) => execution,
+            Err(e) => return Ok(Err(failed(e)?)),
+        };
+        let state = execution.run();
+        let index = self.executions.len();
+        self.executions.push(execution);
+        self.advance(index, state)
+    }
+
+    fn resume(
+        &mut self,
+        _: &telos::Program,
+        token: &Token,
+        answer: &Value,
+    ) -> Step<Result<State<Token>, Failed>> {
+        let answer = match to_host(answer) {
+            Ok(answer) => answer,
+            Err(f) => return Ok(Err(f)),
+        };
+        let (index, execution) = match self.execution(*token) {
+            Ok(found) => found,
+            Err(f) => return Ok(Err(f)),
+        };
+        let state = execution.resume(*token, &answer);
+        self.advance(index, state)
+    }
+
+    fn cancel(&mut self, _: &telos::Program, token: &Token) -> Step<Result<(), Failed>> {
+        let (_, execution) = match self.execution(*token) {
+            Ok(found) => found,
+            Err(f) => return Ok(Err(f)),
+        };
+        Ok(match execution.cancel(*token) {
+            Ok(()) => Ok(()),
             Err(e) => Err(failed(e)?),
         })
+    }
+}
+
+fn request(r: &telos::Request) -> Request {
+    Request {
+        effect: r.effect.clone(),
+        op: r.op.clone(),
+        args: r.args.iter().map(to_fixture).collect(),
     }
 }
 
@@ -165,6 +239,10 @@ pub fn to_fixture(value: &HostValue) -> Value {
         // telos-conformance/1 has no record form: a record compares by its rendering.
         HostValue::Record(_) => Value::Opaque(value.to_string()),
         HostValue::Opaque(text) => Value::Opaque(text.clone()),
+        // telos-conformance/1 has no Float or List form (provisional: audit decisions
+        // P6, P9), so no case can expect one: the rendering never matches an
+        // expected value, and a case observing one fails rather than passes.
+        HostValue::Float(_) | HostValue::List(_) => Value::Opaque(value.to_string()),
     }
 }
 

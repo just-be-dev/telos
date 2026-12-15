@@ -1,0 +1,30 @@
+// A machine, an installation and host effects in one run: the host answers each
+// Console request; the machine keeps the running total.
+
+effect Console =
+    | Read(prompt: String) -> Int
+    | Show(line: String)
+
+effect Tally =
+    | Add(n: Int) -> Int
+
+machine tally() for Tally {
+    state = Int
+    initial 0
+    n, Add(k) => (n + k, n + k)
+}
+
+fn rounds(left: Int, total: Int) -> Int {
+    if left == 0 {
+        total
+    } else {
+        let n = Console.Read("number")
+        rounds(left - 1, Tally.Add(n))
+    }
+}
+
+fn main(count: Int) -> Int {
+    let total = rounds(count, 0) with tally()
+    Console.Show("done")
+    total
+}

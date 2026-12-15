@@ -123,7 +123,7 @@ fn self_referential_closures_are_collected() {
                 assert_eq!(format_value(&v), "0");
                 break;
             }
-            Step::Failed(d) => panic!("{d:?}"),
+            other => panic!("{other:?}"),
         }
     }
     let heap = run.machine().heap();
@@ -186,12 +186,31 @@ fn programs_are_shared_by_independent_runs() {
     assert_eq!((format_value(&x), format_value(&y)), ("16".into(), "9".into()));
 }
 
+// Provisional: audit decisions P2, P6, P7 and P9.
 #[test]
-fn unsupported_constructs_fail_with_a_code_at_their_position() {
-    let p = program("effect Log = | Say(String)\nfn main() {\n  Log.Say(\"x\")\n}");
-    let d = p.call("main", vec![]).expect_err("unsupported");
-    assert_eq!(d.code, codes::UNSUPPORTED);
-    assert!(d.span.is_some());
-    let p = program("fn main() {\n  1 with h\n}");
-    assert_eq!(p.call("main", vec![]).expect_err("unsupported").code, codes::UNSUPPORTED);
+fn loops_transfers_interpolation_and_numerics() {
+    let p = program(
+        "fn sum(items) { mut t = 0\n for x in items { if x < 0 { continue }\n t = t + x }\n t }\n\
+         fn first_big(items) { for x in items { if x > 9 { return Some(x) } }\n None }\n\
+         fn count() { mut i = 0\n while i < 100000 { i = i + 1 }\n i }\n\
+         fn find() { loop { break 42 } }\n\
+         fn greet(name) { \"hi {name}, \\{ok}\" }\n\
+         fn nums() { (7 / 2, -7 / 2, -7 % 2, 7 % -2, 1.5 * 2.0, 1.0 / 4.0) }\n\
+         fn zero(n) { 1 / n }\n\
+         fn fzero() { 1.0 / 0.0 }\n\
+         fn mapped() { List.map([1, 2, 3], fn(x) { x * 10 }) }\n\
+         fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { if x == 2 { exit(x) } })\n 0 }) }\n\
+         fn big() { 100000000000000000000 / 3 }\n\
+         fn sums() { (sum([1, -5, 2, 3]), first_big([1, 12, 30]), first_big([1])) }",
+    );
+    assert_eq!(call(&p, "sums", vec![]), "(6, Some(12), None)");
+    assert_eq!(call(&p, "count", vec![]), "100000");
+    assert_eq!(call(&p, "find", vec![]), "42");
+    assert_eq!(call(&p, "greet", vec![Value::str("ann")]), "\"hi ann, {ok}\"");
+    assert_eq!(call(&p, "nums", vec![]), "(3, -3, -1, 1, 3.0, 0.25)");
+    assert_eq!(call(&p, "zero", vec![Value::int(0)]), "division-by-zero: Division by zero in /");
+    assert_eq!(call(&p, "fzero", vec![]), "division-by-zero: Division by zero in /");
+    assert_eq!(call(&p, "mapped", vec![]), "[10, 20, 30]");
+    assert_eq!(call(&p, "early", vec![]), "2");
+    assert_eq!(call(&p, "big", vec![]), "33333333333333333333");
 }

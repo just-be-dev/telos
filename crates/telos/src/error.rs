@@ -79,14 +79,14 @@ impl std::error::Error for LoadError {}
 pub enum CallError {
     /// The host broke the entry's contract: no such function, wrong arguments, a
     /// value that does not fit, a missing or undeclared capability, `call` on an entry
-    /// with requirements ([`telos_core::Phase::Host`], no location).
+    /// with requirements, an operation of an ungranted effect, a token that is not
+    /// pending, an answer that does not fit ([`telos_core::Phase::Host`], no location).
     Host(Diagnostic),
     /// A defect ended the run (§8: not an expected error; those come back as `Err`
     /// values). Located in the program.
     Failed(Diagnostic),
-    /// This implementation cannot run the entry yet: its requirements are not
-    /// established, or the run reached an unimplemented construct (effects, handlers,
-    /// machines).
+    /// This implementation cannot do it yet: the run reached a construct the runtime
+    /// does not implement.
     Unsupported(Diagnostic),
 }
 
