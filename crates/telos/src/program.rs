@@ -1,13 +1,12 @@
 //! Loading through the checker gate, and running entries.
 
 use telos_check::{CheckReport, LoadPolicy, Status};
-use telos_core::{Code, Diagnostic, Phase, Source};
+use telos_core::{Diagnostic, Phase, Source};
 use telos_runtime::completion::{Insertion, Target, Wrap};
 use telos_runtime::{Limits, Value, codes};
 use telos_syntax::ast::{self, Decl, TypeKind};
-use telos_syntax::lexer::{Keyword, Token, TokenKind, tokenize};
 
-use crate::entries::{Entries, Entry, Requirements};
+use crate::entries::{Entries, Entry};
 use crate::error::{CallError, LoadError, Unestablished};
 use crate::value::{Declared, HostValue};
 
@@ -16,8 +15,8 @@ use crate::value::{Declared, HostValue};
 pub struct Signature {
     /// Parameter names, in order.
     pub params: Vec<String>,
-    /// The effects the host must grant, sorted. Only entries whose row is proven empty
-    /// have a signature yet (see [`Requirements`]).
+    /// The effects the host must grant: the written `requires` row in its order, or
+    /// the inferred row sorted (`Heap`, a runtime operation, is not listed).
     pub requirements: Vec<String>,
 }
 
@@ -51,11 +50,10 @@ impl Program {
     /// # Errors
     ///
     /// As [`load`], without the syntax case.
-    pub fn from_parsed(source: &Source, parsed: ast::Program) -> Result<Self, LoadError> {
+    pub fn from_parsed(_source: &Source, parsed: ast::Program) -> Result<Self, LoadError> {
         // `AllowIncomplete` keeps the report of an incomplete program for the error.
         let loaded =
             telos_check::admit(parsed, LoadPolicy::AllowIncomplete).map_err(LoadError::Rejected)?;
-        let tokens = tokenize(source).unwrap_or_default();
         let (program, report) = loaded.into_parts();
         if report.status == Status::Incomplete {
             return Err(LoadError::Incomplete {
@@ -63,15 +61,7 @@ impl Program {
                 report: Box::new(report),
             });
         }
-        let entries = Entries::of(source, &tokens, &program);
-        if !entries.effects.is_empty()
-            && let Some(span) = explicit_row(source, &tokens)
-        {
-            return Err(LoadError::Incomplete {
-                reason: Unestablished::RequirementRows(span),
-                report: Box::new(report),
-            });
-        }
+        let entries = Entries::of(&program, &report);
         let insertions: Vec<Insertion> =
             report.elaboration.insertions.iter().map(insertion).collect();
         let runtime =
@@ -99,25 +89,23 @@ impl Program {
         &self.report
     }
 
-    /// What is known about `entry`'s requirement row; `None` if there is no such
-    /// function.
+    /// The effects `entry` requires of the host (as in [`Signature::requirements`]);
+    /// `None` if there is no such function.
     #[must_use]
-    pub fn requirements(&self, entry: &str) -> Option<Requirements> {
-        self.entries.functions.get(entry).map(|e| e.requirements)
+    pub fn requirements(&self, entry: &str) -> Option<&[String]> {
+        self.entries.functions.get(entry).map(|e| e.requirements.as_slice())
     }
 
     /// The contract of `entry`.
     ///
     /// # Errors
     ///
-    /// [`CallError::Host`] if there is no such function, [`CallError::Unsupported`]
-    /// if its requirements are not established.
+    /// [`CallError::Host`] if there is no such function.
     pub fn signature(&self, entry: &str) -> Result<Signature, CallError> {
         let e = self.entry(entry)?;
-        pure(entry, e)?;
         Ok(Signature {
             params: e.params.iter().map(|p| p.name.name.clone()).collect(),
-            requirements: Vec::new(),
+            requirements: e.requirements.clone(),
         })
     }
 
@@ -131,7 +119,11 @@ impl Program {
     /// [`CallError::Unsupported`] for an entry this implementation cannot run yet.
     pub fn call(&self, entry: &str, args: &[HostValue]) -> Result<HostValue, CallError> {
         let e = self.entry(entry)?;
-        pure(entry, e)?;
+        if !e.requirements.is_empty() {
+            return Err(host(format!(
+                "{entry} requires host capabilities; use start() or run() to execute it"
+            )));
+        }
         let values = self.arguments(entry, e, args)?;
         let mut execution = self.begin(entry, values, Limits::default())?;
         execution.finish()
@@ -143,9 +135,9 @@ impl Program {
     /// # Errors
     ///
     /// [`CallError::Host`] for a missing entry, arguments that do not fit, or a
-    /// capability that is not an effect the program declares;
-    /// [`CallError::Unsupported`] if the entry's requirements are not established
-    /// (effects, handlers and machines are not implemented yet).
+    /// capability that is not an effect the program declares, or a required effect
+    /// the host does not grant; [`CallError::Unsupported`] when the run reaches an
+    /// effect, handler or machine (not implemented by the runtime yet).
     pub fn start(
         &self,
         entry: &str,
@@ -176,7 +168,18 @@ impl Program {
                 )));
             }
         }
-        pure(entry, e)?;
+        let missing: Vec<&str> = e
+            .requirements
+            .iter()
+            .map(String::as_str)
+            .filter(|r| !capabilities.contains(r))
+            .collect();
+        if !missing.is_empty() {
+            return Err(host(format!(
+                "{entry} requires {}, which the host does not provide",
+                missing.join(", ")
+            )));
+        }
         self.begin(entry, values, limits)
     }
 
@@ -275,24 +278,6 @@ fn classify(d: Diagnostic) -> CallError {
     }
 }
 
-/// `Ok` if `entry`'s requirement row is proven empty.
-fn pure(name: &str, entry: &Entry) -> Result<(), CallError> {
-    match entry.requirements {
-        Requirements::None => Ok(()),
-        Requirements::Unknown => Err(CallError::Unsupported(Diagnostic::error(
-            Phase::Host,
-            REQUIREMENTS_UNKNOWN,
-            format!(
-                "The requirements of {name} are not established: requirement rows, effects, \
-                 handlers and machines are not implemented yet"
-            ),
-        ))),
-    }
-}
-
-/// An entry whose requirement row this implementation cannot establish yet.
-pub const REQUIREMENTS_UNKNOWN: Code = Code::new("requirements-unknown");
-
 /// The reference's `checkValue`: `Int`, `Bool`, `String` and `Unit` (also written
 /// `()`) are checked, tuples item by item; other annotations accept any value.
 fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), CallError> {
@@ -336,15 +321,6 @@ fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), Call
     Ok(())
 }
 
-/// The first explicit `requires` row (anything but `requires _`), by its row's span.
-fn explicit_row(source: &Source, tokens: &[Token]) -> Option<telos_core::Span> {
-    tokens.windows(2).find_map(|pair| {
-        (matches!(pair[0].kind, TokenKind::Keyword(Keyword::Requires))
-            && source.slice(pair[1].span) != Some("_"))
-        .then_some(pair[0].span)
-    })
-}
-
 fn insertion(i: &telos_check::Insertion) -> Insertion {
     Insertion {
         span: i.span,
@@ -379,5 +355,41 @@ mod tests {
     fn unannotated_parameters_take_any_value() {
         let ty = ast::Type { kind: TypeKind::Hole, span: telos_core::Span::new(0, 0) };
         assert!(check_value(&ty, &HostValue::Unit, "x").is_ok());
+    }
+
+    fn program(text: &str) -> Program {
+        let source = Source::new("t.telos", text).expect("small source");
+        load(&source).expect("loads")
+    }
+
+    #[test]
+    fn signatures_list_checked_requirement_rows() {
+        let p = program(
+            "effect Counter =\n    | Next -> Int\neffect Log =\n    | Info(m: String) -> Unit\n\
+             fn draw() { Counter.Next }\n\
+             fn both() requires Log | Counter { draw() }\n\
+             fn pure(n: Int) { n + 1 }\n",
+        );
+        let sig = |name| p.signature(name).expect("signature").requirements;
+        assert_eq!(sig("draw"), ["Counter"]);
+        // A written row is the advertised contract, in its written order.
+        assert_eq!(sig("both"), ["Log", "Counter"]);
+        assert!(sig("pure").is_empty());
+        assert_eq!(
+            p.call("pure", &[HostValue::Int(telos_runtime::Int::from(1))]),
+            Ok(HostValue::Int(telos_runtime::Int::from(2)))
+        );
+        assert!(matches!(p.call("draw", &[]), Err(CallError::Host(_))));
+        assert!(matches!(p.start("draw", &[], &[]), Err(CallError::Host(_))));
+    }
+
+    #[test]
+    fn a_row_violation_is_rejected_at_load() {
+        let source = Source::new(
+            "t.telos",
+            "effect Counter =\n    | Next -> Int\nfn f() requires {} { Counter.Next }\n",
+        )
+        .expect("small source");
+        assert!(matches!(load(&source), Err(LoadError::Rejected(_))));
     }
 }

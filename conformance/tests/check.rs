@@ -5,7 +5,7 @@
 
 mod support;
 
-use telos_conformance::check::{CHECK_INCOMPLETE, REQUIREMENT_ROWS};
+use telos_conformance::check::CHECK_INCOMPLETE;
 use telos_conformance::corpus::{self, LoadedCase};
 use telos_conformance::extensions::{self, Extensions};
 use telos_conformance::format::{FailureKind, LoadOutcome, Tier};
@@ -58,26 +58,14 @@ fn core_check_reports() {
             v => panic!("{}: every source with a check parses: {v:?}", c.id),
         }
     }
-    assert_eq!(pass, 58);
+    assert_eq!(pass, 66);
     assert_eq!(
         fail,
         [
-            // A narrower span than the prototype: the name, not the declaration or body.
-            "checker/error-type-position",
-            "checker/if-branch-mismatch",
             // §8.3.2 inserts the `Ok`: the program is valid under the spec.
             "checker/missing-ok",
-            "checker/return-type-mismatch",
-            "checker/unknown-type",
             // §8.2: a discarded Result is an error (the prototype warns).
             "checker/unused-result-warning",
-            // Requirement rows are not ported (telos-check COVERAGE).
-            "effects/row-violation",
-            // The generic `raise` tail is incomplete at another position.
-            "failures/intrinsic-errors",
-            // Other codes for machine patterns.
-            "machines/door-alternatives-bind-different-names",
-            "machines/door-unknown-state",
         ]
     );
 }
@@ -113,22 +101,19 @@ fn core_loads_through_the_checker() {
         }
     }
     assert_eq!(syntax, 11);
-    // checker/literal-clause-coverage-warning, checker/missing-ok, machines/atm,
-    // machines/dispatch, machines/door-complete, patterns/match.
-    assert_eq!(loaded, 6);
+    // aliases/pattern-aliases, checker/literal-clause-coverage-warning,
+    // checker/missing-ok, effects/host-boundary, machines/atm, machines/dispatch,
+    // machines/door-complete, patterns/match.
+    assert_eq!(loaded, 8);
     assert_eq!(
         pending,
-        [
-            "checker/incomplete-ambiguous-operation",
-            "checker/incomplete-failing-setup",
-            "effects/host-boundary",
-            "effects/row-violation",
-        ]
+        ["checker/incomplete-ambiguous-operation", "checker/incomplete-failing-setup"]
     );
     // The prototype's load-time rejections: all but one at the same location.
     let wrong: Vec<_> = rejected_at_load.iter().filter(|(_, ok)| !ok).map(|(id, _)| id).collect();
     assert_eq!(wrong, ["patterns/mixed-pattern-kinds"]);
-    assert_eq!(rejected_at_load.len(), 21);
+    // effects/row-violation among them: its row violation is found at load.
+    assert_eq!(rejected_at_load.len(), 22);
     // Expected to load; the checker rejects them.
     let legacy: Vec<_> =
         statically_rejected.iter().filter(|(_, t)| *t == Tier::Legacy).map(|(id, _)| id).collect();
@@ -142,16 +127,17 @@ fn core_loads_through_the_checker() {
             "machines/door-unexpected-pair",
         ]
     );
-    assert_eq!(statically_rejected.len() - legacy.len(), 36);
+    assert_eq!(statically_rejected.len() - legacy.len(), 35);
 }
 
 #[test]
-fn incomplete_and_requirement_rows_stay_pending() {
+fn incomplete_checks_stay_pending_and_rows_load() {
     let cases = support::corpus();
     let find = |id: &str| cases.iter().find(|c| c.id == id).expect("case");
     let load = |id| verdict(&run(find(id), NORMATIVE), &Subject::Load);
     assert!(pending_on(&load("checker/incomplete-failing-setup"), CHECK_INCOMPLETE));
-    assert!(pending_on(&load("effects/host-boundary"), REQUIREMENT_ROWS));
+    // Its `requires` rows are checked, so the load passes.
+    assert_eq!(load("effects/host-boundary"), Verdict::Pass);
 }
 
 /// Extension negatives are static rejections (`loc: null` is not pinned yet).
@@ -172,8 +158,8 @@ fn extension_loads_through_the_checker() {
             Verdict::Pending(_) => pending.push(id),
         }
     }
-    assert_eq!((pass.len(), fail.len()), (21, 58));
-    assert_eq!(pending, ["durability/deterministic-requests"]);
+    assert_eq!((pass.len(), fail.len()), (22, 58));
+    assert!(pending.is_empty(), "{pending:?}");
     for id in [
         // The spec-derived load-time-checking feature passes whole.
         "static/completion-insertion",

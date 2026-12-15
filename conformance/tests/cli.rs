@@ -64,7 +64,7 @@ fn strict_run_fails_on_pending_normative_items() {
     assert!(
         out.contains(
             "pending normative run 0 (A complete door machine loads and runs): runtime: \
-             The requirements of main are not established"
+             with is not supported by this runtime yet"
         ),
         "{out}"
     );

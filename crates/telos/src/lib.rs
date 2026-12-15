@@ -21,9 +21,9 @@
 //! 1. **syntax**: `telos-syntax`;
 //! 2. **check**: `telos-check`. Only a verified report is admitted (warnings
 //!    allowed). A rejection is [`LoadError::Rejected`] with the checker's diagnostics;
-//!    an incomplete report is [`LoadError::Incomplete`], never run with guesses. So is
-//!    a program that declares effects and writes an explicit `requires` row, because
-//!    the checker does not check rows yet ([`Unestablished::RequirementRows`]);
+//!    an incomplete report is [`LoadError::Incomplete`], never run with guesses. The checker
+//!    infers every requirement row and checks written bounds, so an admitted
+//!    program's rows are established;
 //! 3. **runtime load**: `telos_runtime::Program::load_elaborated` with exactly the
 //!    checker's completions (§8.3.2), converted one for one, so the runtime never
 //!    decides an `Ok` by looking at a value.
@@ -38,10 +38,11 @@
 //!
 //! # Not implemented yet
 //!
-//! Effects, handlers, machines and requirement inference live on other branches. Until
-//! they land, an entry is run only if its requirement row is *proven* empty (see
-//! [`Requirements`]); anything else is [`CallError::Unsupported`], as is a run that
-//! reaches an unimplemented construct. There is no fallback to the TypeScript
+//! Each entry's [`Signature`] lists the effects its checked requirement row needs;
+//! [`Program::call`] refuses an entry with requirements and [`Program::start`] one
+//! whose requirements the host does not grant (§10, "Start"). The runtime does not
+//! implement effects, handlers and machines yet: a run that reaches one is
+//! [`CallError::Unsupported`]. There is no fallback to the TypeScript
 //! reference. Executions never suspend on a host request yet, so there are no tokens,
 //! `resume` or `cancel`.
 
@@ -52,8 +53,7 @@ mod error;
 mod program;
 mod value;
 
-pub use entries::Requirements;
 pub use error::{CallError, LoadError, Unestablished};
-pub use program::{Execution, Program, Progress, REQUIREMENTS_UNKNOWN, Signature, load};
+pub use program::{Execution, Program, Progress, Signature, load};
 pub use telos_runtime::Int;
 pub use value::{Family, HostValue};

@@ -1,36 +1,28 @@
 //! What the host needs to know about entry functions before running one: parameter
-//! names and annotations, and whether the entry's requirements are known to be empty.
+//! names and annotations, and the effects the entry requires (§10, "Start").
 //!
-//! `telos-check` does not infer requirement rows yet (its `COVERAGE.md`), so this crate
-//! cannot compute an entry's requirements in general. It can prove the common case
-//! exactly: an entry that, through every top-level function it names, never names an
-//! `effect`, `impl` or `machine` declaration (or an inline machine effect) performs no
-//! operation and installs no handler, so its requirement row is empty (§10, "Start").
-//! The analysis is over identifier tokens inside each function's span, so it is
-//! conservative: a local variable that shadows such a declaration makes the entry
-//! [`Requirements::Unknown`], never wrongly pure. Unknown entries are reported as
-//! unsupported, not run.
+//! The requirements come from `telos-check`, which infers every function's requirement
+//! row and checks written bounds ([`telos_check::Signature`]): an entry with a written
+//! row advertises that row in its written order (§5.4, "Declared contract"); an entry
+//! without one advertises its inferred row, sorted. `Heap` is left out: it is a trusted
+//! runtime operation the host does not grant (§5.1), and persistent cells are the
+//! runtime's to provide.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
-use telos_core::Source;
+use telos_check::CheckReport;
 use telos_syntax::ast::{self, Decl};
-use telos_syntax::lexer::{Token, TokenKind};
 
-/// What is known about an entry's requirement row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Requirements {
-    /// Proven empty: the entry is pure and runs with `call`.
-    None,
-    /// Not established: the entry may perform effects.
-    Unknown,
-}
+/// The runtime operation every runtime provides; never a host capability.
+const HEAP: &str = "Heap";
 
 /// One top-level function as the host sees it.
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
     pub(crate) params: Vec<ast::Param>,
-    pub(crate) requirements: Requirements,
+    /// The effects the host must grant to start the entry. Empty: a pure entry that
+    /// runs with `call`.
+    pub(crate) requirements: Vec<String>,
 }
 
 /// The entries of a program and the effects it declares.
@@ -42,84 +34,39 @@ pub(crate) struct Entries {
 }
 
 impl Entries {
-    /// Analyse `program`, whose source tokenizes to `tokens`.
-    pub(crate) fn of(source: &Source, tokens: &[Token], program: &ast::Program) -> Self {
+    /// The entries of `program`, verified as `report`.
+    pub(crate) fn of(program: &ast::Program, report: &CheckReport) -> Self {
         let mut effects = BTreeSet::new();
-        let mut effectful: HashSet<&str> = HashSet::new();
+        let mut functions = HashMap::new();
         for decl in &program.decls {
             match decl {
                 Decl::Effect(e) => {
                     effects.insert(e.name.name.clone());
-                    effectful.insert(e.name.as_str());
                 }
                 Decl::Machine(m) => {
                     if let Some(effect) = &m.inline_effect {
                         effects.insert(effect.name.name.clone());
-                        effectful.insert(effect.name.as_str());
                     }
-                    effectful.insert(m.name.as_str());
                 }
-                Decl::Impl(i) => {
-                    effectful.insert(i.name.as_str());
+                Decl::Fn(f) => {
+                    let requirements = requirements(report, f.name.as_str());
+                    functions.insert(
+                        f.name.name.clone(),
+                        Entry { params: f.params.clone(), requirements },
+                    );
                 }
-                Decl::Fn(_) | Decl::Error(_) => {}
+                Decl::Impl(_) | Decl::Error(_) => {}
             }
         }
-        let fns: Vec<&ast::FnDecl> = program
-            .decls
-            .iter()
-            .filter_map(|d| match d {
-                Decl::Fn(f) => Some(f),
-                _ => None,
-            })
-            .collect();
-        let fn_names: HashSet<&str> = fns.iter().map(|f| f.name.as_str()).collect();
-        // Per function: whether it names an effectful declaration, and the functions it names.
-        let mut direct: HashMap<&str, bool> = HashMap::new();
-        let mut calls: HashMap<&str, Vec<&str>> = HashMap::new();
-        for f in &fns {
-            let mut names_effect = false;
-            let mut callees = Vec::new();
-            let inside = tokens
-                .iter()
-                .filter(|t| t.span.start >= f.span.start && t.span.end <= f.span.end)
-                .filter(|t| matches!(t.kind, TokenKind::Ident | TokenKind::Upper));
-            for token in inside {
-                let Some(name) = source.slice(token.span) else { continue };
-                if effectful.contains(name) {
-                    names_effect = true;
-                } else if fn_names.contains(name) {
-                    callees.push(name);
-                }
-            }
-            direct.insert(f.name.as_str(), names_effect);
-            calls.insert(f.name.as_str(), callees);
-        }
-        // Propagate along calls to a fixed point.
-        let mut impure: HashSet<&str> =
-            direct.iter().filter(|(_, e)| **e).map(|(name, _)| *name).collect();
-        loop {
-            let before = impure.len();
-            for (name, callees) in &calls {
-                if !impure.contains(name) && callees.iter().any(|c| impure.contains(c)) {
-                    impure.insert(name);
-                }
-            }
-            if impure.len() == before {
-                break;
-            }
-        }
-        let functions = fns
-            .iter()
-            .map(|f| {
-                let requirements = if impure.contains(f.name.as_str()) {
-                    Requirements::Unknown
-                } else {
-                    Requirements::None
-                };
-                (f.name.name.clone(), Entry { params: f.params.clone(), requirements })
-            })
-            .collect();
         Self { functions, effects }
     }
+}
+
+/// The host-facing requirement row of function `name`.
+fn requirements(report: &CheckReport, name: &str) -> Vec<String> {
+    // A verified report has a signature for every function.
+    let Some(signature) = report.signatures.get(name) else { return Vec::new() };
+    let row = signature.declared.as_ref().unwrap_or(&signature.requires);
+    let mut seen = BTreeSet::new();
+    row.iter().filter(|r| r.as_str() != HEAP && seen.insert(r.as_str())).cloned().collect()
 }

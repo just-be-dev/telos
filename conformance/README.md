@@ -74,11 +74,12 @@ The binary loads with the real parser and the real checker: `telos-syntax`
 `telos-check` too (`TelosChecker`). Signatures and runs go to the `telos`
 façade (`crates/telos`, `src/runtime.rs`, `TelosRuntime`): it runs the program
 the checker admitted, with the checker's elaboration applied, and converts host
-values exactly in both directions (fixture `int` strings are unbounded). An
-entry runs only when it provably needs no capability: an entry that may perform
-an effect, install a handler or use a machine is pending (`runtime: The
-requirements of <entry> are not established: ...`), never run under a guess.
-`start`, `resume` and `cancel` stay pending. There is no fallback to the
+values exactly in both directions (fixture `int` strings are unbounded). Signatures
+list the requirement rows `telos-check` infers and checks; `call` refuses an
+entry with requirements and `start` one whose requirements the host does not
+grant. A run that reaches an effect operation, `with` or a machine is pending
+(`runtime: <construct> is not supported by this runtime yet`), never run under a
+guess. `resume` and `cancel` stay pending. There is no fallback to the
 TypeScript reference anywhere.
 
 1. **Syntax**: a lexical or syntax error is the load outcome, judged with its
@@ -91,33 +92,30 @@ TypeScript reference anywhere.
      use for load rejections) at the first error diagnostic, with its message;
    - **incomplete**: pending (`checker: semantic load: check incomplete (...)`);
      the checker could not establish the program, so it is never `ok`;
-   - **verified** (warnings allowed): `ok`, except that a source with an explicit
-     `requires` row stays pending (`checker: semantic load: requirement rows not
-     checked`): `telos-check` does not check requirement rows yet, and the
-     reference rejects row violations at load.
+   - **verified** (warnings allowed): `ok`. `telos-check` infers requirement
+     rows and checks written `requires` bounds, so a row violation is a
+     rejection at load, as in the reference.
 
 `SyntaxParser::new()` alone (no semantic gate) still answers pending for every
 source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
 #### Counts (as of this writing; tests pin relations, not totals)
 
-Core, 83 cases: items normative 91 pass / 107 fail / 33 pending, legacy 9 / 26 /
-0; runs normative 4 / 45 / 24, legacy 1 / 21 / 0; pending by component parser 0,
-checker 14, runtime 19. The lenient run exits 1 (see below); `--informative`
-adds message drift (80 / 118 / 33). Check items: 58 of 68 pass. Every run
+Core, 83 cases: items normative 115 pass / 92 fail / 24 pending, legacy 9 / 26 /
+0; runs normative 12 / 39 / 22, legacy 1 / 21 / 0; pending by component parser 0,
+checker 2, runtime 22. The lenient run exits 1 (see below); `--informative`
+adds message drift (100 / 107 / 24). Check items: 66 of 68 pass. Every run
 that fails, fails because its load did (a static rejection).
 
-Spec mode (`--spec`), 96 cases: items normative 149 / 22 / 89, legacy 9 / 0 /
-1; runs normative 4 / 6 / 61, legacy 1 / 0 / 1; pending by component checker
-65 (53 requirement rows, 12 incomplete checks), runtime 25. The passing runs are
-`patterns/match`'s pure entries; most other runnable programs write a `requires`
-row and wait for the row check.
+Spec mode (`--spec`), 96 cases: items normative 204 / 1 / 55, legacy 10 / 0 /
+0; runs normative 19 / 0 / 52, legacy 2 / 0 / 0; pending by component checker
+12 (incomplete checks), runtime 43 (runs that reach `with` or an effect
+operation).
 
-Extensions, 80 cases: loads 21 pass / 58 fail / 1 pending
-(`durability/deterministic-requests`, a `requires` row); `--feature
-load-time-checking` passes all 7 loads and 8 of its 9 runs (the ninth needs
-requirements the façade cannot establish yet). Most failures are still syntax the
-TS-parity parser rejects.
+Extensions, 80 cases: loads 22 pass / 58 fail / 0 pending; `--feature
+load-time-checking` passes all 7 loads and 8 of its 9 runs (the ninth reaches
+an effect the runtime does not implement yet). Most failures are still syntax
+the TS-parity parser rejects.
 
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails
 in a case whose load passes, and every pending one has a known reason.
@@ -129,29 +127,21 @@ check (the checker there is opt-in) and whose ill-typed functions fail only when
 called. Under the spec those programs are rejected when they load, so they
 differ here. None is an adapter error; they are listed in `tests/check.rs`.
 
-- **Expected `ok`, statically rejected** (36 normative, 5 legacy cases). 31
+- **Expected `ok`, statically rejected** (35 normative, 5 legacy cases). 31
   normative `checker/*` and `effects/handlers`/`failures/intrinsic-errors` cases
   carry an opt-in `check` report that rejects them; their `load: "ok"` describes
-  the prototype. `calls/direct-calls`, `calls/pipes`, `machines/instances` and
-  `aliases/pattern-aliases` have no `check` but keep ill-typed functions next to
-  well-typed ones (`wrong_arity`, `overfull`, `private_state`, run as legacy
-  runs); the whole file is rejected, so their normative runs fail as blocked by
-  the load. `aliases/pattern-aliases` is rejected for an `unreachable` arm after
-  `Err(NotFound(id) as e)`, which looks like a checker false positive (the error
-  set of the generic scrutinee should stay open). `checker/unused-result-warning`
+  the prototype. `calls/direct-calls`, `calls/pipes` and `machines/instances`
+  have no `check` but keep ill-typed functions next to well-typed ones
+  (`wrong_arity`, `overfull`, `private_state`, run as legacy runs); the whole
+  file is rejected, so their normative runs fail as blocked by the load.
+  `checker/unused-result-warning`
   is rejected because §8.2 makes a discarded `Result` an error (the prototype
   warns). The 5 legacy cases are the runtime defects the spec rejects statically,
   as their `quirk` says.
 - **Load-time rejections**: 21 of 22 pass at the reference's location;
   `patterns/mixed-pattern-kinds` is located at the arm (4:9), the prototype at the
-  `match` (2:5). `effects/row-violation` stays pending (requirement rows).
-- **Check reports** (10 fail): narrower spans than the prototype
-  (`error-type-position`, `if-branch-mismatch`, `return-type-mismatch`,
-  `unknown-type`), different codes for machine patterns
-  (`door-alternatives-bind-different-names`, `door-unknown-state`), the generic
-  `raise` tail reported at another position (`failures/intrinsic-errors`),
-  requirement rows (`effects/row-violation` verifies), and two spec-over-prototype
-  differences: `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`) and
+  `match` (2:5). `effects/row-violation` is rejected at the reference's location.
+- **Check reports** (2 fail), both spec-over-prototype differences: `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`) and
   `checker/unused-result-warning` rejects (§8.2).
 - **Extensions**: 5 negatives pass for an unrelated reason (`Task`, `boundary`
   and `fail` are not built-ins: `concurrency/child-outlives-capability`,

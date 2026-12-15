@@ -7,11 +7,11 @@
 //! - no signature or run fails in a case whose load passes: every executed run agrees
 //!   with the corpus, and a run that fails does so only because its load did (a static
 //!   rejection, judged by `tests/check.rs`);
-//! - whatever the façade cannot run is pending with a reason (unchecked requirement
-//!   rows, an incomplete check, requirements not established), never a failure and
-//!   never a fallback to the TypeScript reference.
+//! - whatever the façade cannot run is pending with a reason (an incomplete check, or
+//!   a run that reaches an effect, handler or machine the runtime does not implement),
+//!   never a failure and never a fallback to the TypeScript reference.
 
-use telos_conformance::check::{CHECK_INCOMPLETE, REQUIREMENT_ROWS};
+use telos_conformance::check::CHECK_INCOMPLETE;
 use telos_conformance::corpus::{self, LoadedCase};
 use telos_conformance::spec;
 use telos_conformance::{
@@ -49,10 +49,8 @@ fn executes(subject: &Subject) -> bool {
 fn known_pending(verdict: &Verdict) -> bool {
     let Verdict::Pending(p) = verdict else { return true };
     match p.component {
-        Component::Checker => {
-            p.feature.starts_with(CHECK_INCOMPLETE) || p.feature == REQUIREMENT_ROWS
-        }
-        Component::Runtime => p.feature.starts_with("The requirements of "),
+        Component::Checker => p.feature.starts_with(CHECK_INCOMPLETE),
+        Component::Runtime => p.feature.ends_with("is not supported by this runtime yet"),
         Component::Parser => false,
     }
 }
@@ -122,18 +120,37 @@ fn pure_match_runs_pass_and_effectful_ones_stay_pending() {
     }
 }
 
-/// The spec splits of `calls/direct-calls` hold pure host-call runs (arity, argument
-/// types, missing entries), but the program declares effects and writes `requires`
-/// rows, which `telos-check` does not check yet: the load stays pending, so nothing
-/// runs. When rows are checked this test must change to expect those runs to pass.
+/// The spec split `calls/direct-calls/typed` declares effects and writes `requires`
+/// rows. `telos-check` checks those rows, so the program loads; every signature
+/// (including the effectful entries' requirements) and the pure host-call runs
+/// (entry arguments, arity, argument types, missing entries, an eager call of an
+/// entry with requirements) pass. Runs that reach `with` or an operation stay
+/// pending on the runtime.
 #[test]
-fn typed_splits_with_requirement_rows_wait_for_the_row_check() {
+fn typed_splits_load_with_checked_requirement_rows() {
     let reports = spec_reports();
     let report = reports.iter().find(|r| r.id == "calls/direct-calls/typed").expect("split");
-    let load = report.items.iter().find(|i| i.subject == Subject::Load).expect("load");
-    assert!(
-        matches!(&load.verdict, Verdict::Pending(p) if p.feature == REQUIREMENT_ROWS),
-        "{:?}",
-        load.verdict
-    );
+    for item in &report.items {
+        match &item.subject {
+            Subject::Load | Subject::Signature(_) => {
+                assert_eq!(item.verdict, Verdict::Pass, "{:?}", item.subject);
+            }
+            _ => assert!(
+                matches!(&item.verdict, Verdict::Pass)
+                    || matches!(&item.verdict, Verdict::Pending(p) if p.component == Component::Runtime),
+                "{:?}: {:?}",
+                item.subject,
+                item.verdict
+            ),
+        }
+    }
+    for name in [
+        "entry arguments",
+        "host passes the wrong number of arguments",
+        "host passes a String for an Int parameter",
+        "no such entry",
+        "an entry with requirements cannot be called eagerly",
+    ] {
+        assert_eq!(run_verdict(report, name), &Verdict::Pass, "{name}");
+    }
 }

@@ -5,7 +5,7 @@
 use std::fmt;
 
 use telos_check::CheckReport;
-use telos_core::{Diagnostic, Span};
+use telos_core::Diagnostic;
 
 /// Why the checker could not establish a program that has no errors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,10 +13,6 @@ pub enum Unestablished {
     /// The report is [`telos_check::Status::Incomplete`]: its incomplete diagnostics
     /// name the parts the checker did not decide (e.g. a completion it could not infer).
     Check,
-    /// The program declares effects and writes an explicit `requires` row (here). The
-    /// checker does not check requirement rows yet, and the spec rejects a row
-    /// violation at load, so admitting the program could run one it would reject.
-    RequirementRows(Span),
 }
 
 /// Why [`load`](crate::load) or [`Program::from_parsed`](crate::Program::from_parsed)
@@ -44,7 +40,7 @@ pub enum LoadError {
 
 impl LoadError {
     /// The diagnostic that decided the refusal: the syntax error, the first checker
-    /// error or incomplete, or the runtime's. `None` for unchecked requirement rows.
+    /// error or incomplete, or the runtime's.
     #[must_use]
     pub fn diagnostic(&self) -> Option<&Diagnostic> {
         match self {
@@ -53,7 +49,6 @@ impl LoadError {
             Self::Incomplete { reason: Unestablished::Check, report } => {
                 report.incompletes().next()
             }
-            Self::Incomplete { reason: Unestablished::RequirementRows(_), .. } => None,
         }
     }
 
@@ -69,9 +64,6 @@ impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Rejected(e) => write!(f, "{e}"),
-            Self::Incomplete { reason: Unestablished::RequirementRows(_), .. } => {
-                f.write_str("Requirement rows are not checked yet")
-            }
             other => match other.diagnostic() {
                 Some(d) => f.write_str(&d.message),
                 None => f.write_str("Load refused"),

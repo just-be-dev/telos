@@ -67,26 +67,20 @@ overrides applied and every run moved or superseded.
 
 ## Counts (`tests/spec.rs`)
 
-Spec mode, 96 cases (83 core + 13 splits): items normative 145 pass / 22 fail /
-93 pending, legacy 8 / 0 / 2; runs normative 0 / 6 / 65, legacy 0 / 0 / 2.
+Spec mode, 96 cases (83 core + 13 splits), checker only (`tests/spec.rs`):
+items normative 165 pass / 1 fail / 94 pending, legacy 8 / 0 / 2. With the
+`telos` façade (`telos-conformance --spec`): items normative 204 / 1 / 55,
+legacy 10 / 0 / 0; runs normative 19 / 0 / 52, legacy 2 / 0 / 0.
 Runs moved to splits: 39 normative, 7 legacy; superseded by a static rejection:
 2 normative, 20 legacy.
 
 Reference mode for comparison: items normative 87 / 107 / 37, legacy 8 / 26 / 1;
 runs normative 0 / 45 / 28, legacy 0 / 21 / 1.
 
-The 22 normative failures left are `telos-check` discrepancies, not spec
-differences; `tests/spec.rs` lists them:
+One normative failure is left; `tests/spec.rs` lists it:
 
-- `aliases/pattern-aliases`: rejected for an `unreachable` arm after
-  `Err(NotFound(id) as e)` (likely false positive); blocks its 6 normative runs.
-- Columns differ from the reference: `checker/error-type-position`,
-  `checker/if-branch-mismatch`, `checker/return-type-mismatch`,
-  `checker/unknown-type` (load and check).
-- `effects/row-violation`: requirement rows are not checked (verifies).
-- `failures/intrinsic-errors` (and its two splits): the first check
-  diagnostic is at 46:18; the reference's (`unchecked`, the generic `raise`
-  tail) is at 44:13.
-- `machines/door-alternatives-bind-different-names` (`pattern` for `machine`),
-  `machines/door-unknown-state` (one extra `machine` diagnostic).
-- `patterns/mixed-pattern-kinds`: a syntax error at the arm, not the `match`.
+- `patterns/mixed-pattern-kinds` (load): the fixture's load expects the
+  reference runtime's mixed-kinds failure at the `match` (2:5), while its check
+  expects the checker's `pattern` error at the arm (4:9). Under load-time
+  checking the load fails at the checker's first error, so both cannot hold;
+  resolving it needs an override here, not a checker change.

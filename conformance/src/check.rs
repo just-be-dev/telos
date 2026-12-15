@@ -43,9 +43,6 @@ use crate::syntax::{SemanticLoad, SyntaxParser, failed_of, parse};
 /// What [`CheckedLoad`] reports as pending for an incomplete check.
 pub const CHECK_INCOMPLETE: &str = "semantic load: check incomplete";
 
-/// What [`CheckedLoad`] reports as pending for a verified program with a `requires` row.
-pub const REQUIREMENT_ROWS: &str = "semantic load: requirement rows not checked";
-
 /// The syntax gate followed by [`CheckedLoad`].
 #[must_use]
 pub fn checked_parser() -> SyntaxParser<CheckedLoad> {
@@ -88,9 +85,6 @@ fn load_error(error: &LoadError) -> Step<Result<telos::Program, Failed>> {
                 None => CHECK_INCOMPLETE.to_owned(),
             };
             Err(Pending::new(Component::Checker, feature))
-        }
-        LoadError::Incomplete { reason: Unestablished::RequirementRows(_), .. } => {
-            Err(Pending::new(Component::Checker, REQUIREMENT_ROWS))
         }
         LoadError::Unsupported(d) => {
             Err(Pending::new(Component::Runtime, format!("load: {}", d.message)))
@@ -150,11 +144,14 @@ mod tests {
     }
 
     #[test]
-    fn explicit_rows_keep_the_load_pending_only_where_effects_exist() {
+    fn explicit_rows_are_checked_at_load() {
         let effect = "effect Counter =\n    | Next -> Int\n";
         let row = src(&format!("{effect}fn f() -> Int requires Counter {{ Counter.Next }}\n"));
-        let pending = checked_parser().load(&row).expect_err("pending");
-        assert_eq!(pending, Pending::new(Component::Checker, REQUIREMENT_ROWS));
+        assert!(matches!(checked_parser().load(&row), Ok(Ok(_))));
+        // A body that needs more than its written row is rejected, not admitted.
+        let narrow = src(&format!("{effect}fn f() -> Int requires {{}} {{ Counter.Next }}\n"));
+        let Ok(Err(f)) = checked_parser().load(&narrow) else { panic!("expected a rejection") };
+        assert_eq!(f.kind, FailureKind::Runtime);
         let inferred = src(&format!("{effect}fn f() -> Int requires _ {{ Counter.Next }}\n"));
         assert!(matches!(checked_parser().load(&inferred), Ok(Ok(_))));
         // No effect is declared, so the empty row cannot be violated.
