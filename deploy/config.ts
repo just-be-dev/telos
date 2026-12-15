@@ -14,7 +14,7 @@ export type Env = Readonly<Record<string, string | undefined>>;
 export interface Placement {
   readonly name?: string;
   readonly domain?: string;
-  readonly routes?: ReadonlyArray<{ readonly pattern: string; readonly zoneName: string }>;
+  readonly routes?: Array<{ pattern: string; zoneName: string }>;
 }
 
 export interface DeployConfig {
