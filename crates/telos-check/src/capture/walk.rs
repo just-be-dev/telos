@@ -125,6 +125,8 @@ pub(crate) struct Analyzer<'p> {
     /// The contexts of the `Task.scope` calls around the code, innermost last: a
     /// child lives until its scope closes (§9 rule 3).
     task_scopes: Vec<Ctx>,
+    /// What joining each task handle gives: what its child's callback returns.
+    join_results: BTreeMap<RootId, Val>,
 }
 
 /// The first parameter of a prelude callback.
@@ -163,6 +165,7 @@ impl<'p> Analyzer<'p> {
             exit_roots: BTreeSet::new(),
             scope_roots: BTreeSet::new(),
             task_scopes: Vec::new(),
+            join_results: BTreeMap::new(),
         };
         for decl in &program.decls {
             match decl {
@@ -1102,11 +1105,18 @@ impl<'p> Analyzer<'p> {
             if self.nullary_ops.contains(name) {
                 return Val::owned();
             }
-            // `handle.Join` gives the child's result, not the handle.
-            if name == "Join"
-                && receiver.roots.keys().any(|r| self.info(*r).kind == RootKind::Handle)
-            {
-                return Val::owned();
+            // `handle.Join` gives the child's result, not the handle; that result may
+            // itself retain a handle or the scope (checked where it goes).
+            let handles: Vec<RootId> = receiver
+                .roots
+                .keys()
+                .copied()
+                .filter(|r| self.info(*r).kind == RootKind::Handle)
+                .collect();
+            if name == "Join" && !handles.is_empty() {
+                let results: Vec<Val> =
+                    handles.iter().filter_map(|h| self.join_results.get(h).cloned()).collect();
+                return Val::join_all(&results).via("the result of `Join`");
             }
             let _ = span;
             // Invoking it answers like a request (owned, see `operation`); the value
@@ -1271,6 +1281,7 @@ impl<'p> Analyzer<'p> {
         let scopes = std::mem::take(&mut self.task_scopes);
         let vals = self.args(args);
         self.task_scopes = scopes;
+        let result = vals.first().cloned().flatten().map(|v| self.invoked(&v)).unwrap_or_default();
         for (v, a) in vals.iter().zip(args) {
             let (Some(v), Arg::Expr(x)) = (v, a) else { continue };
             for (r, path) in self.reach(v) {
@@ -1310,6 +1321,7 @@ impl<'p> Analyzer<'p> {
         }
         // The handle is valid inside the scope; joining it gives the child's result.
         let r = self.new_root(RootKind::Handle, TASK_HANDLE, open, dest);
+        self.join_results.insert(r, result);
         Val::root(r, Rc::new(Vec::new()))
     }
 

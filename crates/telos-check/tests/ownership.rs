@@ -424,3 +424,42 @@ fn leak_argument_partial(k: String) {{
         &["error[capture]@11", "error[capture]@15", "error[capture]@19"],
     );
 }
+
+#[test]
+fn a_joined_result_carries_what_the_child_returned() {
+    // §9 rule 3: joining gives the child's result, so a child returning a sibling's
+    // handle or the scope itself must not let it leave `Task.scope` through `Join`.
+    rejects(
+        "fn leak() -> Int {
+    let h = Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { 1 })
+        let b = tasks.Fork(fn() { a })
+        b.Join
+    })!
+    h.Join
+}",
+        &["error[capture]@2"],
+    );
+    rejects(
+        "fn leak() -> Int {
+    let s = Task.scope(fn(tasks) {
+        let c = tasks.Fork(fn() { tasks })
+        c.Join
+    })!
+    0
+}",
+        &["error[capture]@2"],
+    );
+    verified(
+        "fn inside() -> Int {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { 1 })
+        let b = tasks.Fork(fn() { a })
+        b.Join.Join
+    })!
+}
+fn data() -> (Int, String) {
+    Task.scope(fn(tasks) { tasks.Fork(fn() { (1, \"x\") }).Join })!
+}",
+    );
+}
