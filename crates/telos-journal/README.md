@@ -1,12 +1,13 @@
 # telos-journal
 
-A durable host for Telos (spec §10.1–10.5, audit decision P5). It drives the checked
-`telos` façade and journals every host operation, so a run survives the loss of its
-worker by deterministic replay. It changes nothing in the language or the runtime.
+If a worker dies, a replacement can replay the run using the journal of host
+operations. `telos-journal` records those operations through the checked
+`telos` API. Replay is deterministic and needs no changes to the language or
+runtime (spec §10.1–10.5, audit decision P5).
 
-The guarantees, what is **not** guaranteed (exactly-once external effects) and the
-host's obligations are in the crate documentation (`src/lib.rs`; `cargo doc -p
-telos-journal --open`). In short:
+Replay **doesn't guarantee exactly-once external effects**. Read the crate
+docs (`src/lib.rs`; `cargo doc -p telos-journal --open`) for the guarantees
+and what your host must do.
 
 | Piece | What it does |
 | --- | --- |

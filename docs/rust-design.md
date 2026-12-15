@@ -1,9 +1,9 @@
 # Rust implementation: crate boundaries and seams
 
-Status: design note for the Rust rewrite, written with the first crate (`telos-core`).
-Only `telos-core` exists. The other crates below are the planned boundaries, created by
-the work that fills them, not ahead of it. Semantics come from `spec/` and, where the
-spec is open, from the TypeScript reference in `src/`.
+This design started when `telos-core` was the only Rust crate. The graph and
+work plan describe the original design. See [the workspace](../crates/README.md)
+for the crates you can build today. The language rules come from `spec/`;
+where it leaves a question open, we use the TypeScript reference in `src/`.
 
 ## Crate graph
 
@@ -36,15 +36,15 @@ requirement analysis at load, as `load` does in TypeScript. The checker stays op
 
 ## Seams
 
-1. **Source and diagnostics (exists).** Every phase reports `telos_core::Diagnostic`
+1. **Source and diagnostics.** Every phase reports `telos_core::Diagnostic`
    values about byte `Span`s in one `Source`. Adapters convert: the CLI renders them,
    the JS adapter builds `TelosError { kind: phase, reason: message, loc: { line, col } }`
    from `Diagnostic::js_location`, so JS callers see the TypeScript reference's columns.
    A span names no file yet; multi-module programs will need a source id in `Span` or
    alongside it.
-2. **AST (next).** The contract between `telos-syntax` and both `telos-check` and
-   `telos-runtime`. Land it first, with spans, so that the checker and the runtime can
-   be written in parallel.
+2. **AST.** The checker (`telos-check`) and evaluator (`telos-runtime`) both
+   consume the same tree from `telos-syntax`, including its source spans.
+   Agreeing on that tree lets the two crates evolve independently.
 3. **Run protocol (spec §10, §10.6).** A run is heap data, never a live native or Wasm
    call stack. The host drives it with `step(budget)`, which returns done, failed (a
    `Diagnostic` or a declared error), suspended on requests each carrying a
@@ -212,13 +212,15 @@ preemption points for CPU-bound loops (open in §9.3), and resource limits on qu
 
 ## Parallel work after this foundation
 
+The original plan split the work by dependency:
+
 1. `telos-syntax`: lexer, then AST and parser at parity with `src/parser.ts`, checked
    against the existing test corpus. The AST blocks items 2 and 3.
 2. `telos-check`: requirements analysis, then the static checker (`src/check/COVERAGE.md`).
 3. `telos-runtime`: values, the explicit-frame evaluator, handlers, machines, patterns.
 4. A conformance runner that feeds the same programs and host answers to the
    TypeScript reference and to the Rust crates and diffs results and rendered
-   diagnostics. It can start now against the TypeScript side.
+   diagnostics. This work could start with the TypeScript side alone.
 5. After 3: `telos` host API, then `telos-cli` and `telos-wasm` with the JS adapter in
    parallel. The adapter can be written against the ABI before the module exists.
 6. The README's "Not implemented" list, feature by feature, once parity holds.

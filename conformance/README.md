@@ -1,10 +1,9 @@
 # Telos conformance corpus
 
-Portable behaviour cases captured from the TypeScript reference
-(`src/`, snapshot `41710c4`). Each case is a Telos source file and a JSON
-file of expectations. Any implementation, including the Rust rewrite, can
-run the corpus without Node: read the JSON, load the source, drive the runs,
-and compare.
+Each test pairs a Telos program with a JSON file describing what the
+TypeScript reference did at `41710c4` (`src/`). To test another implementation,
+load the source, follow the runs in the JSON and compare the results.
+You don't need Node to run these cases. The Rust runner reads the same files.
 
 ```
 conformance/

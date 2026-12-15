@@ -1,9 +1,9 @@
 # Spec mode
 
-The core corpus (`conformance/cases`) records what the TypeScript reference
-snapshot does. **Reference mode** (the default) judges an implementation
-against exactly that. **Spec mode** judges it against the canonical spec where
-the spec is known to differ from the reference:
+Use **reference mode** (the default) to compare your implementation with
+the TypeScript snapshot recorded in `conformance/cases`. Use **spec mode**
+when you want the canonical spec to take precedence wherever we know the
+two disagree:
 
 ```sh
 cargo run -p telos-conformance -- --spec      # spec mode
@@ -12,9 +12,10 @@ node conformance/run.ts --spec                 # verify the split fixtures again
 node conformance/run.ts --spec --capture ID    # (re)capture a split fixture
 ```
 
-The case files are never edited for spec mode. It applies, at run time, the
-reviewed overrides in `overrides.json` and adds the split fixtures in
-`cases/`. The code is `src/spec.rs`; `tests/spec.rs` pins it.
+Spec mode leaves the original files alone. At run time the runner applies
+the reviewed overrides in `overrides.json` and adds the split fixtures in
+`cases/`. See `src/spec.rs` for the implementation and `tests/spec.rs` for
+the tests.
 
 ## What an override may change
 

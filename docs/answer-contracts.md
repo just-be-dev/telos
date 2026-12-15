@@ -1,8 +1,8 @@
 # Answer contracts and request descriptions (Rust implementation)
 
-Spec §5.9, §5.9.1, §6.1.4 and §13.1. Where the spec leaves the surface syntax
-open, the spellings below are **provisional**: the least surprising form that
-fits the existing grammar. Unsupported forms fail at load, never at run time.
+The examples below follow spec §5.9, §5.9.1, §6.1.4 and §13.1. Where the spec
+leaves syntax open, treat the spelling as provisional. The loader rejects
+unsupported forms before the program runs.
 
 ## Completion clause (provisional spelling, §13.1)
 
@@ -37,15 +37,19 @@ let request = describe Directory.Find(Counter.Next)   // Op<Directory, Int>
 Op.invoke(request)                                     // performs Find now
 ```
 
-- `describe F.Name(args)` / `describe F.Name` evaluates the arguments once, in
-  order, and does not dispatch. Only a fully applied operation named through its
-  effect is accepted: an explicit receiver (`describe c.Next`), holes and other
-  calls are rejected at load.
-- `Op.invoke(request)` performs the stored operation under the evidence current
-  at the invocation, like writing `F.Name(args)` there. Each invocation is a new
-  request; invoking a description never reuses a continuation, so one-shot
-  resumption is unchanged.
-- A description carries no installation and no requirement until invoked.
+The first line calls `Counter.Next` once and saves the result as the argument
+to `Directory.Find`. Only the second line calls `Find`. Invoke the same
+description again and you'll make another `Find` request with the same
+argument, without calling `Next` again.
+
+`describe F.Name(args)` (or `describe F.Name`) evaluates arguments once in
+order. Supply all arguments and name the operation through its effect. The
+loader rejects explicit receivers (`describe c.Next`), holes and other calls.
+
+A description captures no handler installation and adds no requirement for
+the stored operation until you invoke it. `Op.invoke(request)` uses the
+evidence in scope at the call site, just like writing `F.Name(args)` there.
+Each call creates a fresh request, so it never reuses a one-shot continuation.
 
 ## Request patterns and indexed answers (§5.9.1)
 

@@ -1,24 +1,23 @@
 # Telos
 
-Telos is a programming language with effects, handlers and machines as its core
-and a host that answers whatever the program cannot. This repository holds the
-draft specification, a Rust implementation (a native CLI, a Rust embedding API and
-a WebAssembly module with a TypeScript/Effect adapter), a browser REPL, and the
-original TypeScript prototype that now serves as a reference.
+Telos is an embeddable programming language with effects, handlers and
+state machines. You call an effect operation like `Counter.Next` the way
+you'd call a function. A handler in the script can answer the call, or you
+can leave it to the host. For example, the CLI can pause at
+`Approval.Wait("ship it")` and read your answer from standard input.
 
-**Status: pre-release.** Everything is version `0.0.0`. Nothing is published:
-the npm package is `private`, every crate sets `publish = false`, and there is no
-installer or binary release. You build from a checkout. The specification is a
-working draft (0.1) in [`spec/`](spec/README.md); the Rust code implements a large
-part of it, and the feature ledger below says exactly which part, measured on this
-commit.
+The Rust implementation includes a CLI, an embedding API and a WebAssembly
+module with a TypeScript/Effect adapter. You can also try Telos in the browser
+REPL. We keep the original TypeScript interpreter for comparison.
 
-> **What this README describes.** It was written on `f51e945` and updated when
-> `Task`, actors, selective waiting, journal format 2 and the checker fixes of the
-> semantic-rejection audit were merged in (the measurements below are from that
-> integration, see [Evidence](#evidence-commands-and-tests)). Features on other
-> branches (notably a journaled JS API) are listed as pending here, not as done.
-> Update the [ledger](#feature-ledger) when they land.
+Telos is pre-release. Build it from a checkout: there's no installer or binary
+release. All packages are at `0.0.0`, the npm package is `private` and every
+crate sets `publish = false`.
+
+The [feature ledger](#feature-ledger) tracks Rust support for
+working draft 0.1 in [`spec/`](spec/README.md). The [test results](#evidence-commands-and-tests)
+are a snapshot. Work on other branches, including the journaled JS API, counts
+as pending.
 
 ## Contents
 
@@ -68,9 +67,9 @@ telos help | --version
 ```
 
 `FILE` is a path or `-` for standard input. Below, `telos` stands for
-`target/debug/telos` or `cargo run -q -p telos-cli --`. Both commands go through the static
-checker: `run` loads through the same gate as every other entry point, so only a
-verified program runs.
+`target/debug/telos` or `cargo run -q -p telos-cli --`. Both `check` and `run`
+use the static checker. Like every other entry point, `run` only executes
+verified programs.
 
 ```sh
 # check: diagnostics, then `FILE: verified | incomplete | rejected`
@@ -88,19 +87,21 @@ echo true | telos run --entry ticket_review --grant Approval examples/approval.t
 # ((100, 101), true)
 ```
 
-Exit statuses: 0 success, 1 rejected, 2 incomplete (or a `run` that cannot run guesses),
-3 the entry returned `Err`, 4 a defect, 5 standard input ended during a host request, 64
-usage, 69 unsupported construct, 70 internal, 74 output. The full interface, the
-literal grammar and the status table are in
-[`crates/telos-cli/README.md`](crates/telos-cli/README.md). There is no flag for
-runtime limits yet.
+Exit status 0 means success. A rejected program exits with 1, an incomplete
+check with 2 (`run` won't execute it). An entry that returns `Err` exits with
+3, a defect with 4, and EOF during a host request with 5. Other errors are
+usage (64), unsupported construct (69), internal error (70) and output
+failure (74). See [`crates/telos-cli/README.md`](crates/telos-cli/README.md)
+for the full interface, literal grammar and status table. There's no flag
+for runtime limits yet.
 
 ## Rust embedding API
 
-The `telos` crate ([`crates/telos`](crates/telos)) is the host API the CLI and the
-WebAssembly module are built on: `load` (syntax, then checker, then runtime load),
-`Program::call` for entries with no requirements, and `Program::start` for an
-`Execution` that the host steps, answers (`resume`, one-shot token) or cancels.
+The CLI and WebAssembly module use the same [Rust API](crates/telos).
+`load` parses and checks the source before loading it into the runtime.
+Use `Program::call` if the entry has no requirements. Otherwise, use
+`Program::start` to get an `Execution`. Your host can step it, answer a
+request with `resume` and a one-shot token, or cancel it.
 
 ```rust
 use telos::{HostValue, load};
@@ -112,10 +113,11 @@ let sum = program.call("add", &[HostValue::int(40), HostValue::int(2)]).unwrap()
 assert_eq!(sum, HostValue::int(42));
 ```
 
-This is the crate's own doctest (`cargo test -p telos` runs it). A program the checker
-rejects or cannot establish is refused with `LoadError::Rejected` or
-`LoadError::Incomplete`; it never runs on a guess. Durable execution (journals,
-replay, recovery) is a separate native crate, `telos-journal`, with a runnable
+Run this doctest with `cargo test -p telos`. If the checker rejects the program,
+`load` returns `LoadError::Rejected`. If it can't verify the program, you get
+`LoadError::Incomplete`. Neither case starts execution.
+
+For journals, replay and recovery, use the native `telos-journal` crate. Try its
 example: `cargo run -p telos-journal --example recover -- DIR` (see
 [its README](crates/telos-journal/README.md)).
 
@@ -176,17 +178,21 @@ Failures are `Schema.TaggedError`s (`TelosSyntaxError`, `TelosRuntimeError`,
 Effect is used only at the host boundary; Telos effects are interpreted by the Rust
 runtime, not mapped onto Effect services.
 
-**Tasks.** Once a run forks tasks (§9), several host requests can be outstanding at
-once, each with the path of the task that made it (`"0"`, `"0.1"`, ...). Both `run`s
-answer every request as soon as it is issued, concurrently; the Effect API runs each
-handler in its own fiber and interrupts the handler of a request the runtime
-withdraws (a failing sibling cancelled its task, or another alternative of its
-`Wait` won). Answers that arrive together are delivered in one scheduler check, so a
-tie between a `Wait`'s alternatives goes to the first in list order. The lower-level
-`program.open(...)` execution has `outstanding()`, `complete(token, answer)` (which
-returns the requests it withdrew), `completeTogether(answers)` and `drive(answer)`;
-`start`/`resume` answers one request at a time, the first outstanding. The protocol
-is provisional (`crates/telos-wasm/README.md`, "Tasks").
+**Tasks.** After a fork (§9), the host can receive several requests at once.
+Each request includes its task's path (`"0"`, `"0.1"`, ...). Both versions of
+`run` start handling requests as they arrive, without waiting for earlier
+answers. The Effect API gives each handler its own fiber. If the runtime
+withdraws a request, Effect interrupts that fiber. This can happen when a
+sibling fails and cancels the task, or when another branch of a `Wait` wins.
+
+Answers that arrive together count as one scheduler check. If two alternatives
+of a `Wait` tie, the first in list order wins.
+
+For more control, use `program.open(...)`. The execution exposes
+`outstanding()`, `complete(token, answer)` (returns the requests it withdrew),
+`completeTogether(answers)` and `drive(answer)`. With `start`/`resume` you can
+only answer the first outstanding request, one at a time. This protocol is
+provisional (see "Tasks" in `crates/telos-wasm/README.md`).
 
 **Loading the module.** On Node and Bun the default entries read
 `$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
@@ -215,12 +221,14 @@ mise run repl:build  # bundle only, into dist/repl (part of `mise run check`)
 mise run build       # the static site into dist/repl (landing page + REPL)
 ```
 
-The REPL runs the Rust module in a web worker on 127.0.0.1 only; nothing runs on a
-server. Definitions persist across inputs, each input re-loads the whole session and
-runs from scratch, and an unhandled effect pauses to ask you for the answer. Its
-limits (no top-level `let`, host answers limited to simple values) are in
-[`repl/README.md`](repl/README.md). `site/` builds the landing page and `deploy/` holds
-the deployment configuration; deployment is not part of this README.
+The local server listens on 127.0.0.1 only. Your code runs in a browser worker
+using the Rust module. The REPL remembers definitions between inputs, but it
+reloads the session and runs it from scratch each time. If no handler answers
+an effect, the REPL asks you.
+
+See [`repl/README.md`](repl/README.md) for restrictions on host answers and
+top-level `let`. The landing page lives in `site/` and deployment settings in
+`deploy/`.
 
 ## The language at a glance
 
@@ -288,14 +296,13 @@ Rust-specific notes are in
 
 ## Feature ledger
 
-The first prototype README ended with a "Not implemented" list. This is that list,
-item by item, with where each stands on this commit. The items are reproduced
-word for word from `git show 41710c4:README.md`, and the `id` of each is its key in
-[`conformance/extensions/index.json`](conformance/extensions/index.json), which maps the
-item to acceptance cases derived from the spec (see
-[`conformance/extensions/README.md`](conformance/extensions/README.md)).
+Each row quotes an item from the prototype's "Not implemented" list
+(`git show 41710c4:README.md`). Look up its `id` in
+[`conformance/extensions/index.json`](conformance/extensions/index.json)
+to find the [acceptance cases](conformance/extensions/README.md) for that
+part of the spec.
 
-Status words, applied to the Rust implementation:
+Here's how to read the Rust results:
 
 - **checked**: every acceptance case for the item passes, and the item has no pending
   program.
@@ -327,9 +334,9 @@ Sub-rows of `concurrency-cleanup-durability`, which mixes three features:
 
 ## Provisional decisions
 
-The extension acceptance cases and the Rust implementation rest on audit decisions
-that the spec has not adopted. They can change; cases that depend on one say so in
-their `note`. From `conformance/extensions/index.json`:
+The Rust implementation and extension tests make a few choices the spec
+leaves open. These may change. Each case lists the decisions it depends on
+in its `note`. The IDs come from `conformance/extensions/index.json`:
 
 | Decision | What |
 | --- | --- |
@@ -389,15 +396,18 @@ cargo run -q -p telos-conformance -- --quiet           # reference mode: exits 1
 cargo run -q -p telos-conformance -- --spec --strict   # spec mode: reviewed overrides, exits 0
 ```
 
-The differences are deliberate and listed per case in
-`conformance/spec/overrides.json` and `conformance/README.md` ("Static rejection
-versus the prototype"). In reference mode 83 cases run: normative runs 34 pass and
-39 fail, legacy runs 1 pass and 21 fail. Every one of the 39 failing cases has a
-reviewed override (load-time typing 33; completion, discarded result, ambiguity,
-installation failure, static ownership and generic completion 1 each), so none is
-an unexplained regression. Spec mode runs 98 cases (the mixed ones split into
-fixtures) with 69 normative runs and 262 normative items passing, 0 failing.
-In short:
+Why does the first command exit with 1? In the 83 reference cases, 34
+normative runs pass and 39 fail. Of the legacy runs, 1 passes and 21 fail.
+All 39 failing cases have reviewed overrides. Load-time type checking
+accounts for 33. The other six cover completion, discarded results,
+ambiguity, installation failure, static ownership and generic completion.
+See `conformance/spec/overrides.json` and "Static rejection versus the
+prototype" in `conformance/README.md` for the individual cases.
+
+Spec mode splits mixed cases into separate fixtures, giving 98 cases.
+All 69 normative runs and 262 normative items pass.
+
+If you're moving code from the prototype, watch for these differences:
 
 - **Programs are type-checked when they load.** The prototype's `load` did not check
   types; ill-typed functions failed only when called, and the checker was opt-in.
@@ -420,9 +430,9 @@ In short:
 
 ## Evidence: commands and tests
 
-Run on the final integration of the Rust rewrite (the `Task`, Wasm ABI 3, journal
-format 2 and host-check work of `cdcf9aa`, plus the semantic-rejection audit's checker
-fixes), Rust 1.90.0, Node 24.18.1, Bun 1.4.3, macOS arm64:
+These results cover `cdcf9aa` (`Task`, Wasm ABI 3, journal format 2 and host
+checks) plus the checker fixes from the semantic-rejection audit. The tests
+ran on macOS arm64 with Rust 1.90.0, Node 24.18.1 and Bun 1.4.3:
 
 | Command | Result |
 | --- | --- |
@@ -437,21 +447,23 @@ fixes), Rust 1.90.0, Node 24.18.1, Bun 1.4.3, macOS arm64:
 | `scripts/build-wasm.sh` from a `git archive` export in `/tmp` | the same sha256 |
 | `bun run build` in that export, without Cargo or rustc on `PATH` | exit 0: `dist/` with `repl/telos.5d0381f300627b40.wasm` |
 
-The code samples above were run: the CLI examples with `target/debug/telos` (output as
-shown, exit 0; `telos check` verifies all four example programs), the Rust snippet is
-the `telos` crate's doctest, `telos-journal`'s `recover` example, and
-`examples/run.js`, `run-effect.ts`, `run-recovery.js`, `run-atm.js`, the checkers game
-(a scripted game ending in a resignation) and `node src/check/cli.ts` on the
-examples. The browser `initTelos` sample is exercised by
-`test/default-entry.test.ts` and `test/fixtures/browser-default.ts`. The REPL built
-in the Rust-free export was driven in headless Chromium (Chrome via
-`playwright-core`): `1 + 2`, an effect definition, two forked tasks answered out of
-order, and a `Wait.Choose` between a receive and a sleep, with no console errors.
+The CLI examples ran with `target/debug/telos` and printed the output shown
+above (exit 0). `telos check` verified all four example programs. The Rust
+snippet doubles as a doctest in `telos`. The example checks also covered
+`telos-journal`'s `recover`, `examples/run.js`, `run-effect.ts`,
+`run-recovery.js`, `run-atm.js`, a scripted checkers game ending in
+resignation and `node src/check/cli.ts` on the examples.
 
-The ledger table's ids and the original items are checked by `conformance/extensions/check.ts
---readme`, which reads `README.md` **at revision `41710c4`** from git, so this
-file's headings can change without affecting the index. If you reword a ledger row, the
-index is unaffected; if you rename a feature `id`, update `index.json`.
+`test/default-entry.test.ts` and `test/fixtures/browser-default.ts` exercise
+the browser `initTelos` sample. A headless Chromium test (Chrome via
+`playwright-core`) ran the REPL built without Rust. It tried `1 + 2`, defined
+an effect, answered two forked tasks out of order and ran a `Wait.Choose`
+between a receive and a sleep. The console showed no errors.
+
+`conformance/extensions/check.ts --readme` compares the index with the
+original list in `README.md` at Git revision `41710c4`. You can reword a row
+or change a heading here without affecting that check. If you rename a
+feature `id`, update `index.json`.
 
 ## Developer guide
 

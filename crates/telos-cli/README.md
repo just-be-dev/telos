@@ -1,7 +1,7 @@
 # telos-cli
 
-The native `telos` command over the Rust crates. Native only: it reads files and
-standard input, so it is listed in `native_only` in `scripts/check-rust.sh`.
+`telos` checks and runs Telos programs from files or standard input. It needs
+native I/O, so `scripts/check-rust.sh` lists this crate under `native_only`.
 
 ```sh
 cargo run -p telos-cli -- check examples/atm.telos

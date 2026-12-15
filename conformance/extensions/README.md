@@ -1,11 +1,11 @@
 # Extension acceptance cases
 
-Acceptance cases for the features the README lists under "Not implemented"
-(snapshot `41710c4`). The core corpus (`conformance/cases/`) records what
-the TypeScript reference does; these cases say what a conforming
-implementation must do once a feature lands. Their expectations come from
-the spec (`spec/`, §2–§13) and the audit decisions P1–P6, never from an
-implementation, and none of them is expected to pass on the reference.
+These tests cover the features listed under "Not implemented" in the README
+at `41710c4`. Unlike the core cases in `conformance/cases/`, they don't record
+what the TypeScript reference did. We expect none of them to pass on it.
+
+Use these cases to check a new implementation of a feature. The expected
+results come from the spec (`spec/`, §2–§13) and audit decisions P1–P6.
 
 ```
 conformance/extensions/

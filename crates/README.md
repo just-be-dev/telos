@@ -1,9 +1,9 @@
 # Rust workspace
 
-The Rust implementation of Telos lives here, one crate per directory. The TypeScript
-reference in `src/` stays the behavioral baseline until the Rust crates reach parity;
-both build from this repository and neither depends on the other. The crate plan and
-the seams between crates are in [`docs/rust-design.md`](../docs/rust-design.md).
+Each directory contains one Rust crate. You can build these crates independently
+of the TypeScript reference in `src/`, and vice versa. We compare their behavior
+against the TypeScript baseline while working toward parity. See
+[`docs/rust-design.md`](../docs/rust-design.md) for how the crates fit together.
 
 | Crate                     | What it holds                                                                     | Targets        |
 | ------------------------- | --------------------------------------------------------------------------------- | -------------- |

@@ -1,7 +1,10 @@
 # Generics, callable annotations and rows (Rust implementation)
 
-Spec §2.3.3, §5.6, §5.7, §5.8 (with §8.3.1 for the projections `*` produces).
-What the Rust crates accept, check and run, and what they still reject.
+The Rust checker uses the type arguments in a requirement to check calls
+to that effect. For example, under `requires Display<Int>`, you can pass
+an integer to `Display.Show` but not a string.
+
+See spec §2.3.3 and §5.6–§5.8, plus §8.3.1 for the projections `*` produces.
 
 ## Supported
 
@@ -22,12 +25,11 @@ fn show<T>(value: T) -> String requires Display<T> {
 
 - `fn f<A, B>`, `effect E<T>`, `impl h<T>(...) for E<T?>` parse and check.
   Type parameters are upper-case names, rigid inside the declaration's body.
-- A requirement names the effect with its arguments (`requires Display<Int>`).
-  A request inside a declaration uses the arguments that declaration wrote, so
-  `Display.Show(value)` checks `value: Int` under `requires Display<Int>`.
-  Writing a generic effect without its arguments is rejected.
-- An `impl` instantiates the effect with its written arguments; its clauses are
-  checked against that instance (parameters and answers).
+- Supply the effect's type arguments in the requirement. The checker rejects
+  a bare `Display`. In `show` above, `requires Display<T>` means the argument
+  to `Display.Show` must have type `T`.
+- The checker uses the type arguments in an `impl` to check each clause's
+  parameters and answer against that instance of the effect.
 - Installation matches by effect name; the installer type is `Impl<A, E>`
   (§6.1.8), whatever the implementation's name.
 
@@ -92,12 +94,12 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R) -> List<B> ..R {
 - Implementation expressions, forwarding, projections and interface inclusion
   (§6.1): `with h.only(...)`, `impl ... = other`, inline/anonymous implementations.
 - Generic machines.
-- A request through a live reference of a generic effect other than the alias
-  a `with ... as` binds (a parameter, a `let` copy): a reference's type does
-  not carry the instance's type arguments, so `fn f(r) { r.Show(1) }` is
-  rejected as unchecked. Through the alias the request is checked against the
-  installed instance (`d.Show("s")` under `with plus as d`, `plus` for
-  `Display<Int>`, is a type error).
+- Calls through a parameter or a `let` copy of a generic effect reference.
+  The reference type loses the instance's type arguments, so the checker
+  can't verify `fn f(r) { r.Show(1) }` and rejects it. Call through the alias
+  bound by `with ... as` instead. For example, if `plus` implements
+  `Display<Int>`, the checker knows enough inside `with plus as d` to
+  reject `d.Show("s")`.
 
 The extension cases under `conformance/extensions/cases/{callables,generics,rows}`
 track this: run `telos-conformance --feature generics-rows-impls`.

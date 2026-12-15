@@ -7,7 +7,7 @@ import { GITHUB_URL, LANDING_RESULT, LANDING_SOURCE, REPL_PATH } from "./source.
 
 const TITLE = "Telos · a small language with direct effects";
 const DESCRIPTION =
-  "Telos is an embeddable scripting language where effects are called directly, handlers are scoped implementations, and every run is deterministic and resumable.";
+  "Telos is an embeddable scripting language with deterministic, resumable runs. Call effects directly and choose a handler for each scope.";
 
 const LandingDef = Html.component({
   name: "Landing",
@@ -57,7 +57,7 @@ export const Landing = LandingDef.make({
             h.p
               .class("lead")
               .children(
-                "A small language where effects are called directly and handled by whoever is in scope.",
+                "A small scripting language where you call effects like functions and choose where to handle them.",
               ),
             h.p
               .class("actions")
@@ -72,32 +72,32 @@ export const Landing = LandingDef.make({
           .children(
             h.h2.attr("id", "language-h").children("The language"),
             h.p.children(
-              "Telos is meant to be embedded: a host loads a script, the script asks for things, the host answers. Nothing is hidden in a monad or a callback.",
+              "Suppose a script needs approval before it can continue. In a test, a handler can always say yes. In your app, the same script can pause while the host asks a user.",
             ),
             h.ul
               .class("points")
               .children(
-                Point(
-                  h,
-                  "Direct effects.",
-                  "Call Counter.Next like a function. No async colouring.",
-                ),
+                Point(h, "Direct effects.", "Call Counter.Next without making the caller async."),
                 Point(
                   h,
                   "Scoped implementations.",
-                  "impl … for Effect is installed with `with`, for exactly one expression.",
+                  "Define a handler with impl … for Effect. Use with to install it for one expression.",
                 ),
                 Point(
                   h,
                   "Host requirements.",
-                  "Operations nobody handles suspend the program and go to the host.",
+                  "If no handler answers a request, the program pauses for the host.",
                 ),
                 Point(
                   h,
                   "One-shot resumption.",
-                  "A suspension is resumed once, so runs stay deterministic.",
+                  "The host can resume each suspended request only once.",
                 ),
-                Point(h, "No eval.", "A tree-walking interpreter; no code generation."),
+                Point(
+                  h,
+                  "No eval.",
+                  "The interpreter walks the syntax tree without generating code.",
+                ),
               ),
           ),
         h.section
@@ -106,7 +106,7 @@ export const Landing = LandingDef.make({
           .children(
             h.h2.attr("id", "example-h").children("An example"),
             h.p.children(
-              "A counter handled entirely inside main. Both pairs draw from one implementation.",
+              "Both pairs share the counter inside main. The second pair starts at 12 because the first pair already used 10 and 11.",
             ),
             h.pre.class("code").attr("tabindex", "0").children(h.code.children(LANDING_SOURCE)),
             h.p

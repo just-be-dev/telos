@@ -1,18 +1,17 @@
 # telos-wasm
 
-The Telos host API (`crates/telos`: load, check, call, start, step, complete,
-cancel) as a WebAssembly module for JS hosts: Node, browsers and workers. The Rust
-runtime does all the work; there is no fallback to the TypeScript reference.
+Use `telos-wasm` to run Telos in Node, browsers or workers. The module exposes
+the Rust host API (`crates/telos`: load, check, call, start, step, complete,
+cancel). It never falls back to the TypeScript interpreter.
 
 - Target `wasm32-unknown-unknown`. The module **imports nothing**: no WASI, no
   wasm-bindgen, no generated glue. It exports one linear memory and plain
   `i32 -> i32` functions.
 - Requests and responses are UTF-8 JSON in linear memory, encoded and parsed by
   hand in `src/json.rs` (no serde).
-- `src/wasm/` in the repository root is the JS adapter over it, in the shape of
-  the reference's embedding API. It is the package's default entry (`telos-js`,
-  `telos-js/effect`, `telos-js/check`); the low-level adapter is also
-  `telos-js/wasm`.
+- The JS adapter in `src/wasm/` follows the reference's embedding API. Import
+  it through the default package entries (`telos-js`, `telos-js/effect`,
+  `telos-js/check`) or use `telos-js/wasm` for low-level access.
 
 ## Building
 

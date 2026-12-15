@@ -1,24 +1,24 @@
 # Telos browser REPL
 
-A local REPL for playing with Telos in the browser. It runs the Rust runtime
-(`crates/`, compiled to WebAssembly as `artifacts/telos.wasm`) in a web worker;
-there is no server-side execution and no other interpreter. The TypeScript
-interpreter in `src/` is the reference, not part of the page.
+Run Telos in your browser. A web worker runs the Rust interpreter from
+`crates/`, compiled to WebAssembly as `artifacts/telos.wasm`. Your code
+runs locally. The page doesn't load the TypeScript reference in `src/`.
 
 ```sh
 mise run repl            # or: bun run repl
 # Telos REPL: http://127.0.0.1:4173/        (PORT=5000 mise run repl to change)
 ```
 
-`bun install` is the only setup. The command bundles `repl/main.ts` and
+Run `bun install` once. Then `mise run repl` bundles `repl/main.ts` and
 `repl/worker.ts` into `dist/repl/` (git-ignored) and serves that directory on
-**127.0.0.1 only**. `mise run repl:build` just builds (it is part of `mise run check`).
+**127.0.0.1 only**. To build without serving, use `mise run repl:build`
+(also part of `mise run check`).
 
 ## Using it
 
-- Type Telos and press **Ctrl/⌘+Enter** (or Run). Pick a starter on the left;
-  multi-step examples load their next step after each successful run. Everything
-  in the editor can be edited before you run it.
+- Type Telos or pick a starter on the left. Edit it as you like, then press
+  **Ctrl/⌘+Enter** or click Run. In a multi-step example, the next step
+  loads automatically after a successful run.
 - **Expressions** (`1 + 2`, `square(4)`, `let x = 1` then `x + 1` over several
   lines) print their value.
 - **Definitions** (`fn`, `effect`, `impl`, `error`, `machine`) are kept for later
