@@ -86,7 +86,12 @@ fn core_loads_through_the_checker() {
                 assert!(item.verdict != Verdict::Pass, "{}: {:?}", c.id, item.subject);
             }
         }
-        if expects(c, FailureKind::Syntax) {
+        if c.id == "aliases/type-alias-declaration" {
+            // Legacy: the prototype rejects every `type` declaration; the spec (§8.2)
+            // accepts this one, so the expected syntax failure does not happen.
+            assert!(expects(c, FailureKind::Syntax) && c.case.tier == Tier::Legacy);
+            assert!(matches!(load, Verdict::Fail(_)), "{}", c.id);
+        } else if expects(c, FailureKind::Syntax) {
             assert_eq!(load, Verdict::Pass, "{}", c.id);
             syntax += 1;
         } else if let Verdict::Pending(_) = load {
@@ -100,7 +105,7 @@ fn core_loads_through_the_checker() {
             statically_rejected.push((c.id.as_str().to_owned(), c.case.tier));
         }
     }
-    assert_eq!(syntax, 11);
+    assert_eq!(syntax, 10);
     // aliases/pattern-aliases, checker/literal-clause-coverage-warning,
     // checker/missing-ok, effects/host-boundary, machines/atm, machines/dispatch,
     // machines/door-complete, patterns/match.
@@ -158,9 +163,26 @@ fn extension_loads_through_the_checker() {
             Verdict::Pending(_) => pending.push(id),
         }
     }
-    assert_eq!((pass.len(), fail.len()), (22, 58));
+    // No total: other features add cases and passes. The pinned ids are regressions.
     assert!(pending.is_empty(), "{pending:?}");
     for id in [
+        // Records, tagged unions and Option load as the spec says, positive and negative.
+        "coverage/option-covered",
+        "coverage/option-missing-none",
+        "coverage/union-missing-constructor",
+        "data/ambiguous-constructor",
+        "data/record-duplicate-field",
+        "data/record-missing-field",
+        "data/record-update-through-let",
+        "data/records",
+        "data/tagged-unions",
+        "data/union-spread-cycle",
+        "option/absence-type-mismatch",
+        "option/find-name",
+        "option/propagation",
+        "option/question-on-result",
+        "option/question-without-absence-target",
+        "option/values",
         // The spec-derived load-time-checking feature passes whole.
         "static/completion-insertion",
         "static/well-typed-script",
