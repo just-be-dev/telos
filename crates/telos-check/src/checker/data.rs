@@ -74,13 +74,13 @@ impl Checker<'_> {
                         let params =
                             decl.params.iter().map(|p| (p.name.clone(), self.store.fresh()));
                         let params: HashMap<String, Ty> = params.collect();
-                        let saved = std::mem::replace(&mut self.type_params, params);
+                        let saved = std::mem::replace(&mut self.decl_params, params);
                         self.expanding.push(decl.name.name.clone());
                         if let TypeBody::Alias(body) = &decl.body {
                             self.at_site(decl.span, |c| c.resolve(body));
                         }
                         self.expanding.pop();
-                        self.type_params = saved;
+                        self.decl_params = saved;
                     }
                 }
             }
@@ -110,7 +110,7 @@ impl Checker<'_> {
             }
             scope.insert(p.name.clone(), v);
         }
-        let saved = std::mem::replace(&mut self.type_params, scope);
+        let saved = std::mem::replace(&mut self.decl_params, scope);
         let mut alts: Vec<Alt> = Vec::new();
         let mut failed = false;
         for alt in alternatives {
@@ -135,7 +135,7 @@ impl Checker<'_> {
                 }
             }
         }
-        self.type_params = saved;
+        self.decl_params = saved;
         visiting.pop();
         if failed {
             return None;
@@ -157,7 +157,7 @@ impl Checker<'_> {
             return None;
         };
         let Some(target) = self.types.get(&name.name).copied() else {
-            let message = if self.type_params.contains_key(&name.name) {
+            let message = if self.decl_params.contains_key(&name.name) {
                 format!("Spreading the variant row {} is not supported yet", name.name)
             } else {
                 format!("Unknown union {}", name.name)
@@ -259,11 +259,11 @@ impl Checker<'_> {
                 }
                 let scope: HashMap<String, Ty> =
                     decl.params.iter().map(|p| p.name.clone()).zip(args).collect();
-                let saved = std::mem::replace(&mut self.type_params, scope);
+                let saved = std::mem::replace(&mut self.decl_params, scope);
                 self.expanding.push(name.to_owned());
                 let t = self.resolve(body);
                 self.expanding.pop();
-                self.type_params = saved;
+                self.decl_params = saved;
                 t
             }
         }
@@ -285,7 +285,7 @@ impl Checker<'_> {
             }
         }
         let rest = rest.map(|r| {
-            let t = self.type_params.get(&r.name).cloned().unwrap_or_else(|| self.store.fresh());
+            let t = self.decl_params.get(&r.name).cloned().unwrap_or_else(|| self.store.fresh());
             Box::new(t)
         });
         Ty::Record(out, rest)
@@ -722,7 +722,10 @@ fn irrefutable(p: &Pattern) -> bool {
         PatternKind::Record { fields, .. } => {
             fields.iter().all(|f| f.pattern.as_ref().is_none_or(irrefutable))
         }
-        PatternKind::Lit(_) | PatternKind::Ctor { .. } | PatternKind::Or(_) => false,
+        PatternKind::Lit(_)
+        | PatternKind::Ctor { .. }
+        | PatternKind::Request { .. }
+        | PatternKind::Or(_) => false,
     }
 }
 

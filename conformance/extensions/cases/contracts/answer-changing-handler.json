@@ -1,0 +1,106 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A completion clause maps the handled value to the installation's answer",
+  "source": "answer-changing-handler.telos",
+  "tier": "normative",
+  "spec": [
+    "\u00a76.1.4",
+    "\u00a713.1"
+  ],
+  "note": "Provisional: `return(pattern) => body` is this implementation's spelling of \u00a713.1's open completion rule.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "resuming handler pairs count and result",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "discarding handler",
+      "mode": "call",
+      "entry": "refused",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "resumed to completion",
+      "mode": "call",
+      "entry": "accepted",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "6"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "transforming handler",
+      "mode": "call",
+      "entry": "transformed",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "20"
+        }
+      }
+    },
+    {
+      "name": "no completion clause is the identity",
+      "mode": "call",
+      "entry": "identity",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "completion runs outside the installation",
+      "mode": "call",
+      "entry": "outside",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

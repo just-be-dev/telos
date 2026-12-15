@@ -72,6 +72,16 @@ fn literal_label(lit: &Literal) -> (String, &'static str) {
     }
 }
 
+/// The key a constructor or request pattern names in [`Constructors`]: `Ok`, or
+/// `Directory.Find` for a request (spec §5.9.1), with its argument patterns.
+pub(crate) fn ctor_key(p: &Pattern) -> (String, &[Pattern]) {
+    match &p.kind {
+        PatternKind::Ctor { name, args } => (name.name.clone(), args),
+        PatternKind::Request { effect, op, args } => (format!("{}.{}", effect.name, op.name), args),
+        _ => (String::new(), &[]),
+    }
+}
+
 /// A pattern as written, for messages.
 pub(crate) fn format_pattern(p: &Pattern) -> String {
     match &p.kind {
@@ -103,6 +113,15 @@ pub(crate) fn format_pattern(p: &Pattern) -> String {
             }
             format!("{{ {} }}", parts.join(", "))
         }
+        PatternKind::Request { effect, op, args } if args.is_empty() => {
+            format!("{}.{}", effect.name, op.name)
+        }
+        PatternKind::Request { effect, op, args } => format!(
+            "{}.{}({})",
+            effect.name,
+            op.name,
+            args.iter().map(format_pattern).collect::<Vec<_>>().join(", ")
+        ),
         PatternKind::Ctor { name, args } if args.is_empty() => name.name.clone(),
         PatternKind::Ctor { name, args } => {
             format!(
@@ -158,13 +177,14 @@ impl Coverage<'_> {
                 Norm::Ctor(head, items.iter().map(|i| self.normalize(i)).collect())
             }
             PatternKind::Record { fields, .. } => self.record(fields),
-            PatternKind::Ctor { name, args } => {
-                let info = self.info(&name.name);
+            PatternKind::Ctor { .. } | PatternKind::Request { .. } => {
+                let (key, args) = ctor_key(p);
+                let name = key.as_str();
+                let info = self.info(name);
                 let head = Head {
-                    family: info
-                        .map_or_else(|| format!("unknown {}", name.name), |i| i.family.clone()),
-                    key: name.name.clone(),
-                    label: name.name.clone(),
+                    family: info.map_or_else(|| format!("unknown {name}"), |i| i.family.clone()),
+                    key: name.to_owned(),
+                    label: name.to_owned(),
                     arity: info.map_or(args.len(), |i| i.arity),
                 };
                 Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())

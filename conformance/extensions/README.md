@@ -102,11 +102,11 @@ audit decisions the cases cite.
 | `control-transfers` | 3 | 6 | 1 |
 | `interpolation` | 0 | 0 | 2 |
 | `generics-rows-impls` | 7 | 9 | 0 |
-| `contracts-descriptions` | 1 | 2 | 1 |
+| `contracts-descriptions` | 2 | 5 | 0 |
 | `concurrency-cleanup-durability` | 3 | 3 | 11 |
 | `numerics` | 1 | 1 | 4 |
 
-80 cases (110 runs) and 20 pending files (12 need a host protocol, 8 a
+84 cases (116 runs) and 19 pending files (12 need a host protocol, 7 a
 spec decision). `readme` names the source: the "Not implemented" section of
 `README.md` at `41710c4`, whose nine bullets the entries quote verbatim.
 

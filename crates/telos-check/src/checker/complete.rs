@@ -55,6 +55,20 @@ impl Checker<'_> {
         if matches!(t, Ty::Never | Ty::Unknown) {
             return;
         }
+        let mark = self.store.reassume(&tail.equations);
+        self.complete_tail_under(tail, declared, context, target, at);
+        self.store.forget(mark);
+    }
+
+    fn complete_tail_under(
+        &mut self,
+        tail: &Tail,
+        declared: &Ty,
+        context: &str,
+        target: Target,
+        at: Span,
+    ) {
+        let t = self.store.prune(&tail.ty);
         let mut attempts: Vec<(Option<Wrap>, Ty)> = vec![(None, declared.clone())];
         match self.store.prune(declared) {
             Ty::Result(ok, _) => {

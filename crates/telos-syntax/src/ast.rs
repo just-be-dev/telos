@@ -152,6 +152,17 @@ pub enum PatternKind {
         /// Its argument patterns; empty without parentheses.
         args: Vec<Pattern>,
     },
+    /// `Effect.Op(P, ...)` or `Effect.Op` (spec §5.9.1): a request description
+    /// (`Op<Effect, A>`) for that operation, its stored arguments matched in order.
+    /// Matching never performs the operation.
+    Request {
+        /// The effect.
+        effect: Ident,
+        /// The operation.
+        op: Ident,
+        /// The argument patterns; empty without parentheses.
+        args: Vec<Pattern>,
+    },
     /// `P as name` (spec §2.3.6): match `P` and bind the whole matched value.
     Alias {
         /// The aliased pattern.
@@ -460,6 +471,11 @@ pub enum ExprKind {
     Continue,
     /// `return` or `return value`: leave the innermost function (§2.2).
     Return(Option<Box<Expr>>),
+    /// `describe Effect.Op(args)` (spec §5.9): evaluate the arguments once and build
+    /// an `Op<Effect, A>` request description without dispatching it. `describe` is a
+    /// contextual keyword; the parser accepts any postfix operand and the checker and
+    /// runtime accept only a fully supplied interface operation.
+    Describe(Box<Expr>),
 }
 
 /// One entry of a record expression.
@@ -681,7 +697,22 @@ pub struct ImplDecl {
     pub init: Vec<Stmt>,
     /// The operation clauses.
     pub clauses: Vec<Clause>,
+    /// `return(pattern) => body`, the completion clause (provisional syntax, §7,
+    /// §10.8.2, §13.1): maps the handled expression's normal result to the
+    /// installation's answer. `None` is the identity.
+    pub completion: Option<Completion>,
     /// From `impl` to `}`.
+    pub span: Span,
+}
+
+/// `return(pattern) => body` in an `impl`: the normal completion clause.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Completion {
+    /// Matches the handled expression's value; must be irrefutable.
+    pub pattern: Pattern,
+    /// The installation's answer.
+    pub body: Expr,
+    /// From `return` to the end of the body.
     pub span: Span,
 }
 
@@ -690,6 +721,8 @@ pub struct ImplDecl {
 pub struct FnDecl {
     /// The function name.
     pub name: Ident,
+    /// `<A, B>`: the type parameters, rigid in the body and generalized after it.
+    pub type_params: Vec<Ident>,
     /// The parameters.
     pub params: Vec<Param>,
     /// The result annotation, if written.

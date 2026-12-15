@@ -67,7 +67,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
-use telos_syntax::ast::{self, Decl, PatternKind, TypeKind};
+use telos_syntax::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
 
 use crate::codes;
 use crate::completion::Target;
@@ -174,8 +174,8 @@ pub(crate) struct HandlerDef {
 /// What selects the response to a request.
 #[derive(Debug)]
 enum HandlerKind {
-    /// Operation clauses, tried in source order.
-    Impl { clauses: Box<[ClauseDef]> },
+    /// Operation clauses, tried in source order, and the completion clause.
+    Impl { clauses: Box<[ClauseDef]>, completion: Option<CompletionDef> },
     /// A machine's transitions (spec §6.5).
     Machine(MachineDef),
 }
@@ -244,6 +244,16 @@ struct ClauseDef {
     patterns: Box<[Pat]>,
     resume: Option<Name>,
     body: NodeId,
+}
+
+/// `return(pattern) => body` (provisional syntax for spec §13.1's completion rule):
+/// maps the handled expression's value to the installation's answer.
+#[derive(Debug)]
+struct CompletionDef {
+    pattern: Pat,
+    body: NodeId,
+    /// The clause, where a value its pattern does not match is reported.
+    at: Span,
 }
 
 impl HandlerDef {
@@ -417,6 +427,18 @@ pub(crate) struct OpRef {
     op: usize,
     /// The installation an explicit receiver selected; `None` resolves at invocation.
     target: Option<Rc<Installation>>,
+    /// Under `describe`: applying it builds a [`Described`] instead of dispatching.
+    describe: bool,
+}
+
+/// `describe Effect.Op(args)`: an `Op<Effect, A>` request description (spec §5.9).
+/// It holds the evaluated arguments and no installation; `Op.invoke` performs it
+/// under the evidence current at the invocation, as often as it is invoked.
+#[derive(Debug)]
+pub(crate) struct Described {
+    effect: Rc<EffectDef>,
+    op: usize,
+    args: Box<[Value]>,
 }
 
 /// A value owned by this module.
@@ -437,6 +459,8 @@ enum Repr {
     Op(Rc<OpRef>),
     /// `resume` in an explicit clause.
     Resume(Rc<Resumption>),
+    /// `describe Random.Int(1, 6)`.
+    Described(Rc<Described>),
 }
 
 fn handler_value(repr: Repr) -> Value {
@@ -448,8 +472,8 @@ fn handler_value(repr: Repr) -> Value {
 /// A lowered handler construct.
 #[derive(Debug)]
 pub(crate) enum HandlerNode {
-    /// `object.name`.
-    Member { object: NodeId, name: Name },
+    /// `object.name`; under `describe` (`describe`) it builds a request description.
+    Member { object: NodeId, name: Name, describe: bool },
     /// `body with implementation as alias`.
     With { body: NodeId, implementation: NodeId, alias: Option<Name> },
     /// The tail of an impl's setup block: install with the setup scope.
@@ -478,6 +502,9 @@ pub(crate) enum HandlerFrame {
     Prompt { inst: Rc<Installation>, ctx: Ctx, capture: bool },
     /// A clause of `inst` is running.
     Clause(Box<ClauseFrame>),
+    /// The completion clause of an installation is running in the context outside
+    /// it; its value continues as the prompt's would have (`capture`).
+    Completion { capture: bool },
 }
 
 /// Deactivates its installation when popped, unwound or dropped.
@@ -547,7 +574,35 @@ fn load_error(code: telos_core::Code, message: String, span: Span) -> Diagnostic
 }
 
 /// The effects a program declares, inline machine effects included, by name.
+#[derive(Clone, Default)]
 pub(crate) struct Effects(HashMap<Name, Rc<EffectDef>>);
+
+impl Effects {
+    pub(crate) fn get(&self, name: &str) -> Option<Rc<EffectDef>> {
+        self.0.get(name).cloned()
+    }
+
+    /// The request-pattern constructors of the effects declared in `program`, in
+    /// declaration order: `Effect.Op`, of the family `Op/Effect` (spec §5.9.1), so a
+    /// `match` on a description covers it by naming every operation.
+    pub(crate) fn request_constructors(&self, program: &ast::Program) -> Vec<(Name, CtorInfo)> {
+        let mut out = Vec::new();
+        for decl in &program.decls {
+            let (Decl::Effect(e) | Decl::Machine(ast::MachineDecl { inline_effect: Some(e), .. })) =
+                decl
+            else {
+                continue;
+            };
+            let Some(def) = self.0.get(e.name.as_str()) else { continue };
+            let family = Family::Named(format!("Op/{}", def.name).into());
+            for op in &def.ops {
+                let info = CtorInfo { family: family.clone(), arity: op.arity, union: false };
+                out.push((format!("{}.{}", def.name, op.name).into(), info));
+            }
+        }
+        out
+    }
+}
 
 /// Collect the program's effects; declarations are mutually visible.
 pub(crate) fn effects(program: &ast::Program) -> Effects {
@@ -643,13 +698,24 @@ fn impl_def(
             body,
         });
     }
+    let completion = match &d.completion {
+        Some(c) => {
+            let pattern = patterns::lower_pattern(lw, &c.pattern)?;
+            patterns::check_binders(&[&c.pattern], c.span)?;
+            patterns::check_irrefutable(lw, &c.pattern, &format!("impl {}", d.name.as_str()))?;
+            let body = lw.expr(&c.body);
+            lw.take_error()?;
+            Some(CompletionDef { pattern, body, at: c.span })
+        }
+        None => None,
+    };
     let setup = setup_block(lw, &d.init, d.span);
     Ok(Rc::new(HandlerDef {
         name: d.name.as_str().into(),
         effect: Rc::clone(effect),
         params: d.params.iter().map(|p| Name::from(p.name.as_str())).collect(),
         setup,
-        kind: HandlerKind::Impl { clauses: clauses.into() },
+        kind: HandlerKind::Impl { clauses: clauses.into(), completion },
         elaborated: lw.is_elaborated(),
     }))
 }
@@ -874,7 +940,84 @@ fn setup_block(lw: &mut Lowerer, init: &[ast::Stmt], span: Span) -> NodeId {
 
 /// Lower `object.name`.
 pub(crate) fn lower_member(lw: &mut Lowerer, object: &ast::Expr, name: &ast::Ident) -> Node {
-    Node::Handler(HandlerNode::Member { object: lw.expr(object), name: name.as_str().into() })
+    let object = lw.expr(object);
+    Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), describe: false })
+}
+
+/// Lower `describe Effect.Op(args)` or `describe Effect.Op` (spec §5.9, Proposed
+/// spelling) to a call of the described operation's constructor: the arguments are
+/// evaluated once, in order, and the request is not dispatched. Only a fully supplied
+/// operation of a declared effect named through the effect qualifies; an explicit
+/// receiver, a hole or any other operand fails the load.
+pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) -> Node {
+    let reject = |lw: &mut Lowerer, message: String| {
+        lw.reject(load_error(codes::UNSUPPORTED, message, span));
+        Node::Const(Value::Unit)
+    };
+    let (object, name, args) = match &operand.kind {
+        ExprKind::Member { object, name } => (object, name, None),
+        ExprKind::Call { callee, args, .. } => match &callee.kind {
+            ExprKind::Member { object, name } => (object, name, Some(args)),
+            _ => {
+                return reject(
+                    lw,
+                    "describe takes an operation call F.Name(args) or a nullary F.Name".into(),
+                );
+            }
+        },
+        _ => {
+            return reject(
+                lw,
+                "describe takes an operation call F.Name(args) or a nullary F.Name".into(),
+            );
+        }
+    };
+    let effect = match &object.kind {
+        ExprKind::Var(n) if lw.effect(n).is_some() => {
+            lw.effect(n).unwrap_or_else(|| unreachable!())
+        }
+        ExprKind::Var(n) => {
+            return reject(
+                lw,
+                format!(
+                    "describe takes an operation named through its effect, not the explicit receiver {n}"
+                ),
+            );
+        }
+        _ => {
+            return reject(lw, "describe takes an operation named through its effect".into());
+        }
+    };
+    let Some(op) = effect.op(name.as_str()) else {
+        return reject(lw, format!("{} has no operation {}", effect.name, name.as_str()));
+    };
+    let args = args.map_or(&[][..], Vec::as_slice);
+    let arity = effect.ops[op].arity;
+    if args.len() != arity {
+        return reject(
+            lw,
+            format!(
+                "describe needs every argument of {}.{}: it takes {arity}, got {}",
+                effect.name,
+                name.as_str(),
+                args.len()
+            ),
+        );
+    }
+    let mut nodes = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg {
+            ast::Arg::Expr(e) => nodes.push(Some(lw.expr(e))),
+            ast::Arg::Hole(_) => {
+                return reject(lw, "describe takes no holes; supply every argument".into());
+            }
+        }
+    }
+    let object = lw.expr(object);
+    let member =
+        Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), describe: true });
+    let callee = lw.code.add(member, operand.anchor());
+    Node::Call { callee, args: nodes.into() }
 }
 
 /// Lower `body with implementation as alias`. The implementation is evaluated first.
@@ -1028,9 +1171,16 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
             m.give(value);
             Ok(())
         }
-        HandlerFrame::Prompt { ctx, capture, .. } => {
+        HandlerFrame::Prompt { inst, ctx, capture } => {
             pop_prompt(m);
             m.handlers.ctx = ctx;
+            if let HandlerKind::Impl { completion: Some(c), .. } = &inst.def.kind {
+                return complete(m, &inst, c, value, capture);
+            }
+            m.give_checked(value, capture);
+            Ok(())
+        }
+        HandlerFrame::Completion { capture } => {
             m.give_checked(value, capture);
             Ok(())
         }
@@ -1076,6 +1226,7 @@ pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) {
         | HandlerFrame::Operand { .. }
         | HandlerFrame::Setup { .. }
         | HandlerFrame::Initial { .. }
+        | HandlerFrame::Completion { .. }
         | HandlerFrame::Owner(_) => {}
         HandlerFrame::Rebind { ctx } => m.handlers.ctx = ctx,
         HandlerFrame::Prompt { ctx, .. } => {
@@ -1100,6 +1251,40 @@ pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) {
     }
 }
 
+/// The handled expression of `inst` completed normally with `value`: run the
+/// completion clause in the context outside the installation (already restored), its
+/// pattern bound in a child of the setup scope. Its value is the installation's
+/// answer, delivered where the prompt's would have been: outside the `with`, or at
+/// the `resume(v)` call that reinstated the prompt.
+fn complete(
+    m: &mut Machine,
+    inst: &Rc<Installation>,
+    c: &CompletionDef,
+    value: Value,
+    capture: bool,
+) -> Result<(), Diagnostic> {
+    let mut bindings = Vec::new();
+    if !patterns::match_all(
+        std::slice::from_ref(&c.pattern),
+        std::slice::from_ref(&value),
+        &mut bindings,
+    ) {
+        return Err(defect(
+            codes::NO_CLAUSE,
+            format!(
+                "The completion clause of impl {} does not match {}",
+                inst.def.name,
+                show(&value)
+            ),
+            Some(c.at),
+        ));
+    }
+    let env = if bindings.is_empty() { inst.env } else { Some(m.heap.alloc(inst.env, bindings)) };
+    m.push(Frame::Handler(HandlerFrame::Completion { capture }));
+    m.eval_next(c.body, env, false);
+    Ok(())
+}
+
 fn pop_prompt(m: &mut Machine) {
     let popped = m.handlers.prompts.pop();
     debug_assert_eq!(popped, Some(m.frames.len()), "prompt positions out of sync");
@@ -1117,6 +1302,7 @@ pub(crate) fn unwind(
         | HandlerFrame::Operand { .. }
         | HandlerFrame::Setup { .. }
         | HandlerFrame::Initial { .. }
+        | HandlerFrame::Completion { .. }
         | HandlerFrame::Owner(_) => Ok(false),
         HandlerFrame::Rebind { ctx } => {
             m.handlers.ctx = ctx;
@@ -1165,9 +1351,10 @@ pub(crate) fn unwind(
 /// The object of a member is known.
 fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic> {
     let code = Rc::clone(&m.code);
-    let Node::Handler(HandlerNode::Member { name, .. }) = code.node(node) else {
+    let Node::Handler(HandlerNode::Member { name, describe, .. }) = code.node(node) else {
         return Err(internal("not a member"));
     };
+    let describe = *describe;
     let span = Some(code.span(node));
     let (effect, target) = match &object {
         Value::Handler(HandlerValue(Repr::Effect(e))) => (Rc::clone(e), None),
@@ -1196,12 +1383,19 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
             span,
         ));
     };
-    if effect.ops[op].arity == 0 {
+    if describe && target.is_some() {
+        return Err(defect(
+            codes::TYPE_MISMATCH,
+            "describe takes an operation named through its effect, not an explicit receiver",
+            span,
+        ));
+    }
+    if effect.ops[op].arity == 0 && !describe {
         // A selected answer is a value even if it is an `error` (the reference
         // checks only call results).
         return dispatch(m, Request { effect, op, args: Vec::new(), target }, span, true);
     }
-    m.give(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target }))));
+    m.give(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target, describe }))));
     Ok(())
 }
 
@@ -1318,7 +1512,7 @@ fn handle(
     capture: bool,
 ) -> Result<(), Diagnostic> {
     let clauses = match &inst.def.kind {
-        HandlerKind::Impl { clauses } => clauses,
+        HandlerKind::Impl { clauses, .. } => clauses,
         HandlerKind::Machine(machine) => {
             return handle_transition(m, &inst, machine, prompt, req, site, capture);
         }
@@ -1513,6 +1707,12 @@ pub(crate) fn apply(
                     site,
                 ));
             }
+            if o.describe {
+                let described =
+                    Described { effect: Rc::clone(&o.effect), op: o.op, args: args.into() };
+                m.give(handler_value(Repr::Described(Rc::new(described))));
+                return Ok(());
+            }
             let req =
                 Request { effect: Rc::clone(&o.effect), op: o.op, args, target: o.target.clone() };
             dispatch(m, req, site, capture)
@@ -1575,11 +1775,45 @@ pub(crate) fn apply(
             m.give_checked(answer, at_request);
             Ok(())
         }
-        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) => Err(defect(
-            codes::NOT_CALLABLE,
-            format!("{} is not callable", show(&Value::Handler(callee.clone()))),
+        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) | Repr::Described(_) => {
+            Err(defect(
+                codes::NOT_CALLABLE,
+                format!("{} is not callable", show(&Value::Handler(callee.clone()))),
+                site,
+            ))
+        }
+    }
+}
+
+/// `Op.invoke(request)` (spec §5.9): perform the described operation under the
+/// evidence current here, exactly as `Effect.Op(args)` written at this site would,
+/// with the arguments evaluated when the description was built.
+pub(crate) fn invoke(
+    m: &mut Machine,
+    request: Value,
+    site: Option<Span>,
+    capture: bool,
+) -> Result<(), Diagnostic> {
+    let Value::Handler(HandlerValue(Repr::Described(d))) = &request else {
+        return Err(defect(
+            codes::TYPE_MISMATCH,
+            format!("Op.invoke expects a request description, got {}", show(&request)),
             site,
-        )),
+        ));
+    };
+    let req =
+        Request { effect: Rc::clone(&d.effect), op: d.op, args: d.args.to_vec(), target: None };
+    dispatch(m, req, site, capture)
+}
+
+/// The effect, operation and arguments of a request description, for request
+/// patterns.
+pub(crate) fn request_parts(value: &Value) -> Option<(&str, &str, &[Value])> {
+    match value {
+        Value::Handler(HandlerValue(Repr::Described(d))) => {
+            Some((&d.effect.name, &d.effect.ops[d.op].name, &d.args))
+        }
+        _ => None,
     }
 }
 
@@ -1590,7 +1824,7 @@ pub(crate) fn arity(value: &HandlerValue) -> Option<usize> {
         Repr::Op(o) => Some(o.effect.ops[o.op].arity),
         Repr::Handler(def) => Some(def.params.len()),
         Repr::Resume(_) => Some(1),
-        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) => None,
+        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) | Repr::Described(_) => None,
     }
 }
 
@@ -1706,6 +1940,10 @@ pub(crate) fn format_value(value: &HandlerValue) -> String {
         Repr::Installation(i) => format!("<installation {}>", i.def.name),
         Repr::Op(o) => format!("<op constructor {}.{}>", o.effect.name, o.effect.ops[o.op].name),
         Repr::Resume(_) => "<resume>".into(),
+        Repr::Described(d) => {
+            let args: Vec<String> = d.args.iter().map(show).collect();
+            format!("<request {}.{}({})>", d.effect.name, d.effect.ops[d.op].name, args.join(", "))
+        }
     }
 }
 
@@ -1734,6 +1972,11 @@ pub(crate) fn trace_value(value: &HandlerValue, t: &mut Tracer) {
                 && let ResumeState::Live(k) = &*cell.state.borrow()
             {
                 trace_continuation(k, t);
+            }
+        }
+        Repr::Described(d) => {
+            if t.first_visit(Rc::as_ptr(d)) {
+                d.args.iter().for_each(|v| t.value(v));
             }
         }
     }
@@ -1808,7 +2051,7 @@ fn trace_clause(c: &ClauseFrame, t: &mut Tracer) {
 /// Report the scopes and values `frame` keeps alive.
 pub(crate) fn trace_frame(frame: &HandlerFrame, t: &mut Tracer) {
     match frame {
-        HandlerFrame::Member { .. } => {}
+        HandlerFrame::Member { .. } | HandlerFrame::Completion { .. } => {}
         HandlerFrame::Operand { env, .. } | HandlerFrame::Setup { env, .. } => t.env(*env),
         HandlerFrame::Initial { caller, env, .. } => {
             t.env(*caller);

@@ -54,7 +54,12 @@ impl Checker<'_> {
 
     fn push_tail(&mut self, span: Span, ty: Ty) {
         if let Some(b) = self.boundaries.last_mut() {
-            b.tails.push(Tail { span, ty, sites: self.tail_sites.clone() });
+            b.tails.push(Tail {
+                span,
+                ty,
+                sites: self.tail_sites.clone(),
+                equations: self.store.in_force(),
+            });
         }
     }
 
@@ -219,6 +224,7 @@ impl Checker<'_> {
             }
             ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
+            ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
             ExprKind::With(w) => self.with(w),
@@ -361,7 +367,12 @@ impl Checker<'_> {
         let at = value.map_or(span, |v| v.span);
         match self.boundaries.last_mut() {
             Some(b) if b.returns => {
-                b.tails.push(Tail { span: at, ty: t, sites: Vec::new() });
+                b.tails.push(Tail {
+                    span: at,
+                    ty: t,
+                    sites: Vec::new(),
+                    equations: self.store.in_force(),
+                });
             }
             _ => self.error(codes::CONTROL, "return outside a function", span),
         }
@@ -583,6 +594,15 @@ impl Checker<'_> {
         if matches!(&object.kind, ExprKind::Var(n) if n == "List") && self.is_prelude("List") {
             return self.list_function(name, at);
         }
+        if matches!(&object.kind, ExprKind::Var(n) if n == "Op") && self.is_prelude("Op") {
+            let message = if name == "invoke" {
+                "Op.invoke must be called directly with one request description".to_owned()
+            } else {
+                format!("Op has no function {name}; it has Op.invoke(request)")
+            };
+            self.error(codes::UNKNOWN_NAME, message, at);
+            return Ty::Unknown;
+        }
         let o = self.expr(object);
         let o = self.store.prune(&o);
         let effect = match &o {
@@ -704,6 +724,124 @@ impl Checker<'_> {
         }
     }
 
+    fn is_op_invoke(&self, callee: &Expr) -> bool {
+        matches!(&callee.kind, ExprKind::Member { object, name }
+            if name.name == "invoke" && matches!(&object.kind, ExprKind::Var(n) if n == "Op"))
+            && self.is_prelude("Op")
+    }
+
+    /// `describe F.Name(args)` (spec §5.9, Proposed spelling): evaluates the
+    /// arguments once and builds an `Op<F, A>` without dispatching. Only a fully
+    /// supplied operation named through its effect qualifies: no explicit instance
+    /// receiver, no holes, no other call. Building it requires nothing of F.
+    fn describe(&mut self, operand: &Expr, at: Span) -> Ty {
+        let (object, name, args) = match &operand.kind {
+            ExprKind::Member { object, name } => (object, name, None),
+            ExprKind::Call { callee, args, .. } => match &callee.kind {
+                ExprKind::Member { object, name } => (object, name, Some(args)),
+                _ => return self.not_describable(at),
+            },
+            _ => return self.not_describable(at),
+        };
+        let effect = match &object.kind {
+            ExprKind::Var(n) => match self.scope.lookup(n).map(|b| self.store.prune(&b.ty)) {
+                Some(Ty::Live(_)) => {
+                    let message = format!(
+                        "describe takes an operation named through its effect, not the explicit receiver {n}"
+                    );
+                    self.error(codes::HANDLER, message, at);
+                    return Ty::Unknown;
+                }
+                None if matches!(self.decls.get(n), Some(Global::Effect(_))) => n.clone(),
+                _ => return self.not_describable(at),
+            },
+            _ => return self.not_describable(at),
+        };
+        let Some(op) = self.effects.get(&effect).and_then(|e| e.op(&name.name)).cloned() else {
+            let message = format!("{effect} has no operation {}", name.name);
+            self.error(codes::UNKNOWN_OPERATION, message, at);
+            return Ty::Unknown;
+        };
+        let args = args.map_or(&[][..], |a| a.as_slice());
+        if args.is_empty() && !op.params.is_empty() {
+            let message = format!(
+                "describe needs every argument of {effect}.{}; it takes {}",
+                op.name,
+                op.params.len()
+            );
+            self.error(codes::ARITY, message, at);
+            return Ty::Unknown;
+        }
+        if args.len() != op.params.len() {
+            let message = format!(
+                "{effect}.{} takes {} argument(s) but describe gives {}",
+                op.name,
+                op.params.len(),
+                args.len()
+            );
+            self.error(codes::ARITY, message, at);
+            return Ty::Unknown;
+        }
+        for (arg, param) in args.iter().zip(&op.params) {
+            match arg {
+                Arg::Expr(a) => {
+                    let t = self.expr(a);
+                    let context = format!("An argument of {effect}.{}", op.name);
+                    self.flow(codes::TYPE_MISMATCH, a.anchor(), &context, &t, param);
+                }
+                Arg::Hole(span) => {
+                    self.error(
+                        codes::HANDLER,
+                        "describe takes no holes; supply every argument",
+                        *span,
+                    );
+                }
+            }
+        }
+        Ty::Op(effect, Box::new(op.answer))
+    }
+
+    fn not_describable(&mut self, at: Span) -> Ty {
+        self.error(
+            codes::HANDLER,
+            "describe takes an operation call F.Name(args) or a nullary F.Name",
+            at,
+        );
+        Ty::Unknown
+    }
+
+    /// `Op.invoke(request)`: performs the stored operation under the current evidence
+    /// for its effect, which it therefore requires; answers `A`.
+    fn op_invoke(&mut self, args: &[Arg], at: Span) -> Ty {
+        let [Arg::Expr(request)] = args else {
+            self.error(codes::ARITY, "Op.invoke takes one request description", at);
+            return Ty::Unknown;
+        };
+        let t = self.expr(request);
+        match self.store.prune(&t) {
+            Ty::Op(effect, answer) => {
+                self.require(&effect);
+                *answer
+            }
+            Ty::Never | Ty::Unknown => Ty::Unknown,
+            Ty::Var(_) => {
+                self.incomplete(
+                    "Op.invoke of a request whose effect is not known here; its requirement is not checked",
+                    at,
+                );
+                Ty::Unknown
+            }
+            other => {
+                let message = format!(
+                    "Op.invoke expects a request description Op<F, A>, got {}",
+                    self.fmt(&other)
+                );
+                self.error(codes::TYPE_MISMATCH, message, request.anchor());
+                Ty::Unknown
+            }
+        }
+    }
+
     fn is_prelude_err(&self, callee: &Expr) -> bool {
         matches!(&callee.kind, ExprKind::Var(n) if n == "Err")
             && self.scope.lookup("Err").is_none()
@@ -713,6 +851,9 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], at: Span, capture: bool) -> Ty {
         if self.is_prelude_err(callee) {
             return self.err(args, at);
+        }
+        if self.is_op_invoke(callee) {
+            return self.op_invoke(args, at);
         }
         let c = self.expr(callee);
         let c = self.store.prune(&c);
@@ -763,6 +904,7 @@ impl Checker<'_> {
                     name: h.name.clone(),
                     effect: h.effect.clone(),
                     answer: h.answer.clone(),
+                    input: h.input.clone(),
                     deps: h.deps,
                 }));
                 (h.params.clone(), ret, h.name.clone(), None)
@@ -884,11 +1026,11 @@ impl Checker<'_> {
         let impl_ty = self.expr(&w.implementation);
         let impl_ty = self.store.prune(&impl_ty);
         let at = w.implementation.anchor();
-        let (effect, answer) = match &impl_ty {
+        let (effect, (answer, input)) = match &impl_ty {
             Ty::Config(c) => {
                 self.require_row(c.deps);
                 self.install_fails(&c.name, at);
-                (Some(c.effect.clone()), c.answer.clone())
+                (Some(c.effect.clone()), (c.answer.clone(), c.input.clone()))
             }
             Ty::Handler(h) => {
                 self.require_row(h.deps);
@@ -902,16 +1044,16 @@ impl Checker<'_> {
                     );
                     self.error(codes::HANDLER, message, at);
                 }
-                (Some(h.effect.clone()), h.answer.clone())
+                (Some(h.effect.clone()), (h.answer.clone(), h.input.clone()))
             }
-            Ty::Live(effect) => (Some(effect.clone()), None),
-            Ty::Never | Ty::Unknown => (None, None),
+            Ty::Live(effect) => (Some(effect.clone()), (None, None)),
+            Ty::Never | Ty::Unknown => (None, (None, None)),
             Ty::Var(_) => {
                 self.incomplete(
                     "The implementation supplied here has a generic type; which effect it handles is not checked",
                     at,
                 );
-                (None, None)
+                (None, (None, None))
             }
             other => {
                 let message = format!(
@@ -919,7 +1061,7 @@ impl Checker<'_> {
                     self.fmt(other)
                 );
                 self.error(codes::HANDLER, message, at);
-                (None, None)
+                (None, (None, None))
             }
         };
         self.scope.push();
@@ -929,6 +1071,12 @@ impl Checker<'_> {
         }
         let body = self.scoped_req(effect.as_deref(), |this| this.expr(&w.body));
         self.scope.pop();
+        if let Some(input) = input {
+            // The completion clause takes the body's value and produces the answer.
+            let context = "The handled body's value does not fit the completion clause";
+            self.flow(codes::TYPE_MISMATCH, w.body.anchor(), context, &body, &input);
+            return answer.unwrap_or(Ty::Unknown);
+        }
         let Some(answer) = answer else { return body };
         match self.store.join(&body, &answer) {
             Ok(t) => t,
@@ -947,7 +1095,8 @@ impl Checker<'_> {
         let mut patterns_ok = true;
         for arm in &m.arms {
             self.scope.push();
-            patterns_ok &= self.pattern(&arm.pattern, &scrutinee);
+            let mark = self.store.assumptions();
+            patterns_ok &= self.pattern_refining(&arm.pattern, &scrutinee);
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if tail {
                 let at = arm.body.anchor();
@@ -964,6 +1113,7 @@ impl Checker<'_> {
                     }
                 }
             }
+            self.store.forget(mark);
             self.scope.pop();
         }
         if patterns_ok && !m.arms.is_empty() {

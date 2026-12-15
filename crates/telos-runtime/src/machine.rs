@@ -1058,7 +1058,7 @@ impl Machine {
                     return Ok(());
                 }
                 Value::Handler(h) => return handlers::apply(self, &h, args, site, capture),
-                Value::Builtin(b) => return builtins::apply(self, &b, args, site),
+                Value::Builtin(b) => return builtins::apply(self, &b, args, site, capture),
                 other => {
                     return Err(defect(
                         codes::NOT_CALLABLE,
