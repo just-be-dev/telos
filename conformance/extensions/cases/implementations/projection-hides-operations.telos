@@ -1,0 +1,26 @@
+effect Reader =
+    | Read(key: String) -> Int
+
+effect Writer =
+    | Write(key: String, value: Int) -> Unit
+
+effect Storage =
+    | ..Reader
+    | ..Writer
+    | Delete(key: String) -> Unit
+
+impl memory() for Storage {
+    mut stored = 1
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+    Delete(key) => {
+        stored = 0
+    }
+}
+
+fn widen(reader: Reader) -> Int {
+    reader.Write("name", 1)
+    0
+}

@@ -1,0 +1,18 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn f(x: Int) -> Int requires Counter {
+    match x {
+        n if n > Counter.Next => 1
+        _ => 0
+    }
+}

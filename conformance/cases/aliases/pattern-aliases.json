@@ -1,0 +1,241 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Alias patterns and aliased installations",
+  "source": "pattern-aliases.telos",
+  "tier": "normative",
+  "spec": ["§2.3.6", "§6.1", "12.28"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "an alias binds the whole value alongside inner binders",
+      "mode": "call",
+      "entry": "aliases_bind_whole_and_parts",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "ok": {
+                    "int": "1"
+                  }
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "err": {
+                    "error": {
+                      "name": "NotFound",
+                      "fields": [
+                        {
+                          "int": "9"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "int": "9"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "err": {
+                    "error": {
+                      "name": "Unavailable",
+                      "fields": [
+                        {
+                          "string": "x"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            }
+          ]
+        },
+        "display": "((Ok(1), 1), (Err(NotFound(9)), 9), (Err(Unavailable(\"x\")), 0))"
+      }
+    },
+    {
+      "name": "as binds tighter than |; parentheses alias the or-pattern",
+      "mode": "call",
+      "entry": "or_patterns",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "1"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "2"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "tuple": [
+                {
+                  "ok": {
+                    "int": "2"
+                  }
+                },
+                {
+                  "string": "small"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "ok": {
+                    "int": "3"
+                  }
+                },
+                {
+                  "string": "other"
+                }
+              ]
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "(Ok(1), Err(NotFound(2)), (Ok(2), \"small\"), (Ok(3), \"other\"), 2)"
+      }
+    },
+    {
+      "name": "_ as x and y as x denote the same value",
+      "mode": "call",
+      "entry": "wildcard_and_name_aliases",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "(1, 2, 2)"
+      }
+    },
+    {
+      "name": "an alias shadows an outer name",
+      "mode": "call",
+      "entry": "shadowing",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "5"
+              }
+            },
+            {
+              "int": "11"
+            }
+          ]
+        },
+        "display": "(Ok(5), 11)"
+      }
+    },
+    {
+      "name": "impl clauses accept aliases on argument components",
+      "mode": "call",
+      "entry": "clause_argument_alias",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "tuple": [
+                {
+                  "int": "7"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            }
+          ]
+        },
+        "display": "(7, (7, \"x\"))"
+      }
+    },
+    {
+      "name": "two parameters may select distinct installations or alias one",
+      "mode": "call",
+      "entry": "installation_aliases",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "11"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "12"
+                },
+                {
+                  "int": "13"
+                },
+                {
+                  "int": "14"
+                }
+              ]
+            },
+            {
+              "int": "3"
+            }
+          ]
+        },
+        "display": "((1, 11, 2), (12, 13, 14), 3)"
+      }
+    }
+  ]
+}

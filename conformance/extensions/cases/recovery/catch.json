@@ -1,0 +1,310 @@
+{
+  "format": "telos-conformance/1",
+  "title": "catch on calls and blocks; failures in arms go outward; caused_by",
+  "source": "catch.telos",
+  "tier": "normative",
+  "spec": ["§8.4", "§8.5", "12a", "12.9"],
+  "note": "`caused_by` and `as` bindings in catch are §8.5 Proposed; the cause is not observable in a telos-conformance/1 value.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "found",
+      "mode": "start",
+      "entry": "display_name",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "Ada"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "Ada"
+          }
+        }
+      }
+    },
+    {
+      "name": "missing user recovers to Guest",
+      "mode": "start",
+      "entry": "display_name",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "Guest"
+          }
+        }
+      }
+    },
+    {
+      "name": "Unavailable propagates through the final !",
+      "mode": "start",
+      "entry": "display_name",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "err": {
+              "error": {
+                "name": "Unavailable",
+                "fields": [
+                  {
+                    "string": "down"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Unavailable",
+              "fields": [
+                {
+                  "string": "down"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "block catch: success",
+      "mode": "call",
+      "entry": "label",
+      "args": [
+        {
+          "string": "a"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "one"
+        }
+      }
+    },
+    {
+      "name": "block catch: ! failure inside the block",
+      "mode": "call",
+      "entry": "label",
+      "args": [
+        {
+          "string": "b"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "Unparseable"
+        }
+      }
+    },
+    {
+      "name": "block catch: first matching arm",
+      "mode": "call",
+      "entry": "label",
+      "args": [
+        {
+          "string": "c"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "Missing file"
+        }
+      }
+    },
+    {
+      "name": "a failure raised in an arm leaves the catch",
+      "mode": "call",
+      "entry": "raised_in_arm",
+      "args": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "B",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an outer catch receives it",
+      "mode": "call",
+      "entry": "outer_catches_arm_failure",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "as err re-raises the same occurrence",
+      "mode": "start",
+      "entry": "translated",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "NotFound",
+              "fields": [
+                {
+                  "int": "2"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "caused_by raises only the replacement",
+      "mode": "start",
+      "entry": "translated",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "err": {
+              "error": {
+                "name": "Unavailable",
+                "fields": [
+                  {
+                    "string": "down"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "ServiceUnavailable",
+              "fields": []
+            }
+          }
+        }
+      }
+    }
+  ]
+}

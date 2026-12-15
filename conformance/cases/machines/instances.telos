@@ -1,0 +1,96 @@
+// Machine instances: state per installation, live references, setup and
+// `initial` evaluated once per installation (§6.5, 12.27); commit on success.
+
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+// `state = T` keeps an existing type; setup and initial run once, outside.
+machine meter(offset: Int) for Meter {
+    state = Int
+
+    let base = Counter.Next
+
+    initial base + offset
+
+    n, Add(k) => n + k
+    n, Read => (n, n)
+}
+
+fn shared() {
+    {
+        Meter.Add(5)
+        let shared = Meter.Read with m
+        Meter.Add(1) with m
+        (shared, Meter.Read, Counter.Next)
+    } with meter(100) as m
+}
+fn live_reference() { shared() with counting_from(10) }
+
+fn three() {
+    let a = Meter.Read with meter(0)
+    let b = Meter.Read with meter(0)
+    let c = { Counter.Next } with meter(0)
+    (a, b, c)
+}
+fn setup_once_per_installation() { three() with counting_from(1) }
+
+error Refused
+
+effect Steps =
+    | Step(ok: Bool) -> Result<Int, Refused>
+
+machine steps() for Steps {
+    state = Int
+
+    initial 0
+
+    n, Step(true) => (n + 1, n + 1)
+    _, Step(false) => Refused
+}
+
+fn commit_on_success() {
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) with steps()
+}
+
+// The inline form declares the effect named after the machine.
+machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+fn inline_effect() {
+    {
+        let before = Toggle.Peek
+        Toggle.Flip
+        let after = Toggle.Peek
+        Toggle.Flip
+        (before, after, Toggle.Peek)
+    } with toggle()
+}
+
+fn private_state() { On }

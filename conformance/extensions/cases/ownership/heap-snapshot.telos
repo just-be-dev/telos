@@ -1,0 +1,11 @@
+fn snapshot_reader() -> (fn() -> Int requires {}) requires {} {
+    mut count = 0
+    count = 5
+    let snapshot = count
+    fn() { snapshot }
+}
+
+fn main() -> Int requires {} {
+    let read = snapshot_reader()
+    read()
+}

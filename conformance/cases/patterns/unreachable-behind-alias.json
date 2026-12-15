@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An unreachable arm is rejected behind an alias",
+  "source": "unreachable-behind-alias.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4", "12.28"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 9
+      },
+      "message": "This match arm Ok(v) as all is unreachable; earlier arms match first"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "This match arm Ok(v) as all is unreachable; earlier arms match first"
+      }
+    ],
+    "types": {
+      "f": "fn(Result<'a, Never>) -> Int"
+    }
+  },
+  "runs": []
+}

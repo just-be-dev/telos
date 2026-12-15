@@ -1,0 +1,34 @@
+error NotFound(id: Int)
+error Unavailable(reason: String)
+error ServiceUnavailable
+
+error LookupError = NotFound | Unavailable
+error RequestError = ..LookupError | ServiceUnavailable
+
+error FileError {
+    FileNotFound(path: String)
+    PermissionDenied(path: String)
+}
+
+fn lookup(n: Int) -> Result<Int, RequestError> {
+    match n {
+        0 => NotFound(0)
+        1 => Unavailable("down")
+        2 => ServiceUnavailable
+        _ => n
+    }
+}
+
+fn open(path: String) -> Result<String, FileError> {
+    match path {
+        "missing" => FileNotFound(path)
+        "secret" => PermissionDenied(path)
+        _ => path
+    }
+}
+
+fn recover(path: String) -> Result<String, PermissionDenied> {
+    (open(path)) catch {
+        FileNotFound(_) => "default"
+    }!
+}

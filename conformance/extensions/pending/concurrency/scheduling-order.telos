@@ -1,0 +1,15 @@
+// §9.3 (Proposed reference scheduler): two children that each issue a host
+// request are both suspended at once. Expected: requests Log.Ev("a") then
+// Log.Ev("b") in fork order; answering in either order yields ((), ()).
+// telos-conformance/1 has one pending request per execution, so the host
+// protocol must expose several outstanding requests (with task identity).
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() { Log.Ev("a") })
+        let b = Task.Fork(fn() { Log.Ev("b") })
+        (a.Join, b.Join)
+    })!
+}

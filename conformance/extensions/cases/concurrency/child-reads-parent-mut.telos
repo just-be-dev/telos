@@ -1,0 +1,7 @@
+fn bad() {
+    mut factor = 2
+    Task.scope(fn(tasks) {
+        let child = tasks.Fork(fn() { factor * 10 })
+        child.Join
+    })!
+}

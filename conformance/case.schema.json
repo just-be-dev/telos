@@ -1,0 +1,485 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Telos conformance case (telos-conformance/1)",
+  "$ref": "#/$defs/Case",
+  "$defs": {
+    "Loc": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "col": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["line", "col"],
+      "additionalProperties": true
+    },
+    "Failure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["syntax", "runtime", "host"]
+        },
+        "loc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Loc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "loc"],
+      "additionalProperties": true
+    },
+    "LoadOutcome": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": ["ok"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "failure": {
+              "$ref": "#/$defs/Failure"
+            }
+          },
+          "required": ["failure"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "Diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "warning", "incomplete"]
+        },
+        "loc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Loc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": ["code", "severity", "loc"],
+      "additionalProperties": true
+    },
+    "CheckExpect": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["verified", "incomplete", "rejected"]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "types": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["status", "diagnostics"],
+      "additionalProperties": true
+    },
+    "Signature": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["params", "requirements"],
+      "additionalProperties": true
+    },
+    "Value": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "int": {
+              "type": "string"
+            }
+          },
+          "required": ["int"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bool": {
+              "type": "boolean"
+            }
+          },
+          "required": ["bool"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "string": {
+              "type": "string"
+            }
+          },
+          "required": ["string"],
+          "additionalProperties": true
+        },
+        {
+          "type": "string",
+          "enum": ["unit"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tuple": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "required": ["tuple"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "$ref": "#/$defs/Value"
+            }
+          },
+          "required": ["ok"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "err": {
+              "$ref": "#/$defs/Value"
+            }
+          },
+          "required": ["err"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              },
+              "required": ["name", "fields"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["error"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "variant": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Value"
+                  }
+                }
+              },
+              "required": ["family", "tag", "fields"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["variant"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "opaque": {
+              "type": "string"
+            }
+          },
+          "required": ["opaque"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "Request": {
+      "type": "object",
+      "properties": {
+        "effect": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Value"
+          }
+        }
+      },
+      "required": ["effect", "op", "args"],
+      "additionalProperties": true
+    },
+    "Exchange": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/Request"
+            },
+            "resume": {
+              "$ref": "#/$defs/Value"
+            }
+          },
+          "required": ["request", "resume"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/Request"
+            },
+            "cancel": {
+              "type": "boolean",
+              "enum": [true]
+            }
+          },
+          "required": ["request", "cancel"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reuse": {
+              "type": "string",
+              "enum": ["resume", "cancel"]
+            },
+            "answer": {
+              "$ref": "#/$defs/Value"
+            },
+            "expect": {
+              "$ref": "#/$defs/Failure"
+            }
+          },
+          "required": ["reuse", "expect"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "Outcome": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/Value"
+            },
+            "display": {
+              "type": "string"
+            }
+          },
+          "required": ["value"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "failure": {
+              "$ref": "#/$defs/Failure"
+            }
+          },
+          "required": ["failure"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cancelled": {
+              "type": "boolean",
+              "enum": [true]
+            }
+          },
+          "required": ["cancelled"],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "pending": {
+              "$ref": "#/$defs/Request"
+            }
+          },
+          "required": ["pending"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "Run": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["call", "start"]
+        },
+        "entry": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Value"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "script": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Exchange"
+          }
+        },
+        "expect": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["normative", "legacy"]
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "quirk": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "mode", "entry", "args", "expect"],
+      "additionalProperties": true
+    },
+    "Case": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["telos-conformance/1"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["normative", "legacy"]
+        },
+        "spec": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "quirk": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "load": {
+          "$ref": "#/$defs/LoadOutcome"
+        },
+        "check": {
+          "$ref": "#/$defs/CheckExpect"
+        },
+        "signatures": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Signature"
+          }
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Run"
+          }
+        }
+      },
+      "required": ["format", "title", "source", "tier", "load", "runs"],
+      "additionalProperties": true
+    }
+  }
+}

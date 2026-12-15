@@ -1,0 +1,71 @@
+type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(w) => w * w
+    }
+}
+
+fn areas() {
+    (area(Circle(2)), area(Square(3)))
+}
+
+fn make() -> Shape {
+    Square(4)
+}
+
+type Mouse =
+    | Click(Int)
+    | Move(Int)
+
+type Key =
+    | KeyDown(String)
+
+type Input =
+    | ..Mouse
+    | ..Key
+
+fn label(event: Input) -> String {
+    match event {
+        Click(_) => "click"
+        Move(_) => "move"
+        KeyDown(k) => k
+    }
+}
+
+fn widened() {
+    (label(Click(1)), label(Move(2)), label(KeyDown("a")))
+}
+
+type Arithmetic<A> =
+    | Number(Int)
+    | Add(A, A)
+
+type Expr =
+    | ..Arithmetic<Expr>
+
+fn eval(expr: Expr) -> Int {
+    match expr {
+        Number(n) => n
+        Add(a, b) => eval(a) + eval(b)
+    }
+}
+
+fn evaluated() {
+    eval(Add(Number(1), Add(Number(2), Number(3))))
+}
+
+type DoorState =
+    | Open
+    | Closed
+
+type ConnectionState =
+    | Open
+    | Dropped
+
+fn qualified() -> DoorState {
+    DoorState.Open
+}

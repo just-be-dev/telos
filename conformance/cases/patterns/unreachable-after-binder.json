@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An arm after a binder is unreachable",
+  "source": "unreachable-after-binder.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 9
+      },
+      "message": "This match arm 0 is unreachable; earlier arms match first"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "This match arm 0 is unreachable; earlier arms match first"
+      }
+    ],
+    "types": {
+      "f": "fn(Int) -> Int"
+    }
+  },
+  "runs": []
+}

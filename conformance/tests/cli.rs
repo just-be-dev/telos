@@ -1,0 +1,194 @@
+//! The `telos-conformance` binary: exit statuses and report sections.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_telos-conformance")).args(args).output().expect("runs")
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+/// The numbers on the summary line that starts with `prefix`, in order, e.g.
+/// `[4, 45, 24, 1, 21, 0]` for `runs:      normative 4 pass, 45 fail, 24 pending |
+/// legacy 1 pass, 21 fail, 0 pending`. The totals move as the corpus and the crates
+/// grow, so tests assert relations and floors on them, and pin individual cases in
+/// `tests/runtime.rs` and `tests/check.rs`.
+fn counts(out: &str, prefix: &str) -> Vec<u64> {
+    let line =
+        out.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}: {out}"));
+    line[prefix.len()..]
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.parse().expect("number"))
+        .collect()
+}
+
+/// `pending by component: parser P, checker C, runtime R` as `[P, C, R]`.
+fn pending_by_component(out: &str) -> Vec<u64> {
+    counts(out, "pending by component:")
+}
+
+#[test]
+fn the_core_run_loads_through_the_checker() {
+    // Static rejection at load (the spec) differs from the prototype's load-then-fail
+    // and opt-in checker, so the lenient run fails; see conformance/README.md.
+    let o = run(&["--quiet"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+    assert_eq!(pending_by_component(&out)[0], 0, "the parser is complete: {out}");
+    // The runtime executes checked programs: some runs pass (`tests/runtime.rs` pins
+    // which), and none is pending on the parser.
+    let runs = counts(&out, "runs:");
+    assert!(runs[0] > 0, "no normative run passes: {out}");
+
+    // Effects, handlers and machines are not implemented: their runs stay pending on
+    // the runtime, never fall back or fail.
+    let o = run(&["--quiet", "machines/door-complete", "machines/atm", "checker/incomplete"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let out = stdout(&o);
+    let pending = pending_by_component(&out);
+    assert!(pending[1] > 0 && pending[2] > 0, "{out}");
+}
+
+#[test]
+fn strict_run_fails_on_pending_normative_items() {
+    let o = run(&["--strict", "machines/door-complete"]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = stdout(&o);
+    assert!(out.contains("pend machines/door-complete"), "{out}");
+    assert!(
+        out.contains(
+            "pending normative run 0 (A complete door machine loads and runs): runtime: \
+             The requirements of main are not established"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("FAIL (strict"), "{out}");
+}
+
+#[test]
+fn strict_run_fails_when_nothing_is_selected() {
+    assert_eq!(run(&["--strict", "no-such-area/"]).status.code(), Some(1));
+    assert_eq!(run(&["no-such-area/"]).status.code(), Some(0));
+}
+
+#[test]
+fn bad_arguments_and_malformed_corpora_exit_2() {
+    assert_eq!(run(&["--frobnicate"]).status.code(), Some(2));
+    assert_eq!(run(&["--cases"]).status.code(), Some(2));
+
+    let dir = temp_dir("malformed");
+    fs::write(dir.join("bad.json"), r#"{ "format": "telos-conformance/1" }"#).expect("write");
+    let o = run(&["--cases", dir.to_str().expect("utf-8")]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("malformed corpus: bad:"));
+
+    let missing_source = temp_dir("missing-source");
+    fs::write(
+        missing_source.join("x.json"),
+        r#"{ "format": "telos-conformance/1", "title": "t", "source": "x.telos",
+             "tier": "normative", "load": "ok", "runs": [] }"#,
+    )
+    .expect("write");
+    assert_eq!(run(&["--cases", missing_source.to_str().expect("utf-8")]).status.code(), Some(2));
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("telos-conformance-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+#[test]
+fn the_extension_corpus_runs_by_feature() {
+    // The parser is at parity with the TypeScript prototype, so it rejects most
+    // extension syntax: those loads fail (exit 1) rather than pass or stay pending.
+    // The checker statically rejects the negatives that parse.
+    let o = run(&["--extensions", "--quiet"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("80 cases"), "{out}");
+    assert!(out.contains("pending programs (not cases; never pass): 20"), "{out}");
+    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+
+    // The checker gates loading: every load passes and nothing fails.
+    let o = run(&["--feature", "load-time-checking"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let out = stdout(&o);
+    // `  load-time-checking   N cases: P pass, F fail, Q pending; ...`
+    let [cases, pass, fail, ..] = counts(&out, "  load-time-checking")[..] else { panic!("{out}") };
+    assert!(cases > 0 && pass > 0 && fail == 0, "{out}");
+
+    let o = run(&["--feature", "numerics", "--negative"]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = stdout(&o);
+    assert!(out.contains("1 cases"), "{out}");
+    assert!(out.contains("pending/numerics/"), "{out}");
+
+    let listed = stdout(&run(&["--list-features"]));
+    assert_eq!(listed.lines().count(), 10, "{listed}");
+}
+
+#[test]
+fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
+    let o = run(&["--strict", "--feature", "interpolation"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).contains("pending programs remain"));
+}
+
+#[test]
+fn bad_extension_arguments_exit_2() {
+    assert_eq!(run(&["--feature", "no-such-feature"]).status.code(), Some(2));
+    assert_eq!(run(&["--feature"]).status.code(), Some(2));
+    assert_eq!(run(&["--positive", "--negative"]).status.code(), Some(2));
+    let empty = temp_dir("empty-extensions");
+    assert_eq!(
+        run(&["--extensions", "--cases", empty.to_str().expect("utf-8")]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn spec_mode_applies_the_reviewed_overrides() {
+    let o = run(&["--spec", "--quiet"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert_eq!(pending_by_component(&out)[0], 0, "{out}");
+    assert!(counts(&out, "runs:")[0] > 0, "no normative run passes: {out}");
+    assert!(counts(&out, "spec overrides applied:")[0] > 0, "{out}");
+    let moved = counts(&out, "runs moved unchanged to split fixtures:");
+    let superseded = counts(&out, "runs superseded by a static rejection (not executed):");
+    assert!(moved.iter().sum::<u64>() > 0 && superseded.iter().sum::<u64>() > 0, "{out}");
+    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+
+    // An overridden case passes where reference mode fails it.
+    let o = run(&["--spec", "checker/missing-ok", "checker/unused-result-warning"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert_eq!(run(&["checker/missing-ok"]).status.code(), Some(1));
+
+    // --both runs both and reports both.
+    let o = run(&["--both", "--quiet", "checker/missing-ok"]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = stdout(&o);
+    assert!(out.contains("== reference mode") && out.contains("== spec mode"), "{out}");
+
+    // A broken overrides file is malformed input (exit 2), not a quiet pass.
+    let dir = std::env::temp_dir().join(format!("telos-spec-{}", std::process::id()));
+    fs::create_dir_all(dir.join("cases")).expect("test input");
+    fs::write(
+        dir.join("overrides.json"),
+        r#"{"format":"telos-spec-overrides/1","overrides":[{"case":"checker/arity",
+            "basis":"load-time-typing","cite":[],"reason":"","load":"ok"}]}"#,
+    )
+    .expect("test input");
+    let o = run(&["--spec", "--spec-dir", dir.to_str().expect("test input")]);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(o.status.code(), Some(2), "{}", stdout(&o));
+    assert!(run(&["--spec", "--extensions"]).status.code() == Some(2));
+}

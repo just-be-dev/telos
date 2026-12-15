@@ -1,0 +1,44 @@
+effect Reader =
+    | Read(key: String) -> Int
+
+effect Writer =
+    | Write(key: String, value: Int) -> Unit
+
+effect Storage =
+    | ..Reader
+    | ..Writer
+    | Delete(key: String) -> Unit
+
+impl memory() for Storage {
+    mut stored = 1
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+    Delete(key) => {
+        stored = 0
+    }
+}
+
+fn get_name() -> Int requires Reader {
+    Reader.Read("name")
+}
+
+fn inspect(reader: Reader) -> Int {
+    reader.Read("name")
+}
+
+fn as_reader(store: Storage) -> Reader {
+    store
+}
+
+fn views() {
+    {
+        Writer.Write("name", 2)
+        let a = get_name()
+        let b = inspect(store)
+        let view = as_reader(store)
+        Storage.Delete("name")
+        (a, b, view.Read("name"))
+    } with memory() as store
+}

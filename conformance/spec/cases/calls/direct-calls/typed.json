@@ -1,0 +1,324 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Direct calls, partial application and closures (well-typed part)",
+  "source": "typed.telos",
+  "tier": "normative",
+  "spec": ["§3", "12.26"],
+  "note": "Spec-mode split of cases/calls/direct-calls: its well-typed part, line for line, with the ill-typed functions blanked out. Runs and signatures are copied from it.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "count": "count(Int) for Counter",
+      "next": "fn() -> Int requires Counter",
+      "pair": "fn() -> (Int, Int) requires Counter",
+      "step": "fn(String) -> () requires Logger",
+      "callbacks": "fn() -> Int requires Logger",
+      "tag": "fn('a, Int) -> ('a, Int) requires Counter",
+      "partial": "fn() -> ((Int, Int), (Int, Int))",
+      "draw": "fn() -> Int requires Counter",
+      "later": "fn() -> fn() -> Int",
+      "returned_closure": "fn() -> (Int, Int, Int)",
+      "stored": "fn() -> (Int, Int, Int)",
+      "shared_location": "fn() -> Int",
+      "save": "fn() -> fn() -> (Int, Int)",
+      "saved": "fn() -> (Int, (Int, Int), Int)",
+      "twice": "fn(Int) -> Int",
+      "add": "fn(Int, Int) -> Int"
+    }
+  },
+  "signatures": {
+    "callbacks": {
+      "params": [],
+      "requirements": ["Logger"]
+    },
+    "later": {
+      "params": [],
+      "requirements": []
+    },
+    "save": {
+      "params": [],
+      "requirements": []
+    },
+    "saved": {
+      "params": [],
+      "requirements": []
+    },
+    "draw": {
+      "params": [],
+      "requirements": ["Counter"]
+    },
+    "add": {
+      "params": ["a", "b"],
+      "requirements": []
+    }
+  },
+  "runs": [
+    {
+      "name": "a call runs now, a callback repeats",
+      "mode": "start",
+      "entry": "callbacks",
+      "args": [],
+      "capabilities": ["Logger"],
+      "script": [
+        {
+          "request": {
+            "effect": "Logger",
+            "op": "Info",
+            "args": [
+              {
+                "string": "now"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Logger",
+            "op": "Info",
+            "args": [
+              {
+                "string": "constructed"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Logger",
+            "op": "Info",
+            "args": [
+              {
+                "string": "work"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Logger",
+            "op": "Info",
+            "args": [
+              {
+                "string": "work"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        },
+        "display": "1"
+      }
+    },
+    {
+      "name": "partial application evaluates supplied arguments once",
+      "mode": "call",
+      "entry": "partial",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            }
+          ]
+        },
+        "display": "((0, 1), (0, 2))"
+      }
+    },
+    {
+      "name": "returned closure uses the invocation site's default",
+      "mode": "call",
+      "entry": "returned_closure",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "20"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        },
+        "display": "(10, 20, 1)"
+      }
+    },
+    {
+      "name": "stored answers never repeat an operation",
+      "mode": "call",
+      "entry": "stored",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "5"
+            },
+            {
+              "int": "6"
+            }
+          ]
+        },
+        "display": "(5, 5, 6)"
+      }
+    },
+    {
+      "name": "closures share a mutable location",
+      "mode": "call",
+      "entry": "shared_location",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "9"
+        },
+        "display": "9"
+      }
+    },
+    {
+      "name": "saved function runs under the invocation default",
+      "mode": "call",
+      "entry": "saved",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "tuple": [
+                {
+                  "int": "8"
+                },
+                {
+                  "int": "9"
+                }
+              ]
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "(1, (8, 9), 2)"
+      }
+    },
+    {
+      "name": "entry arguments",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "40"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "42"
+        },
+        "display": "42"
+      }
+    },
+    {
+      "name": "host passes the wrong number of arguments",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "add expects 2 argument(s), got 1"
+        }
+      }
+    },
+    {
+      "name": "host passes a String for an Int parameter",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "string": "1"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "Expected Int for argument a of add, got \"1\""
+        }
+      }
+    },
+    {
+      "name": "no such entry",
+      "mode": "call",
+      "entry": "missing",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "No function named missing"
+        }
+      }
+    },
+    {
+      "name": "an entry with requirements cannot be called eagerly",
+      "mode": "call",
+      "entry": "draw",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "draw requires host capabilities; use start() or run() to execute it"
+        }
+      },
+      "tier": "legacy",
+      "quirk": "Host API shape (call vs start) is the prototype's; the spec leaves the embedding API open (§13)."
+    }
+  ]
+}

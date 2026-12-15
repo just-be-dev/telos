@@ -1,0 +1,16 @@
+// §9 rule 4, §9.1, audit R12: child `a` fails with Boom while `b` waits on the
+// host. Expected: b's pending Log.Ev("b") request is cancelled by the runtime
+// (not by the host), b's cleanup runs, then main returns Err(Boom).
+// Needs a host protocol for runtime-initiated cancellation of a request.
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn() {
+        let b = Task.Fork(fn() { Log.Ev("b") })
+        let a = Task.Fork(fn() { Boom })
+        (a.Join!, b.Join)
+    })!
+}

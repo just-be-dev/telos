@@ -1,0 +1,29 @@
+fn first_negative(numbers: List<Int>) -> Int? {
+    boundary(fn(exit) {
+        List.each(numbers, fn(n) {
+            if n < 0 {
+                exit(Some(n))
+            }
+        })
+        None
+    })
+}
+
+fn results() {
+    (first_negative([2, -3, -4]), first_negative([1, 2]))
+}
+
+effect Log =
+    | Visit(n: Int) -> Unit
+
+fn traced() -> Int? requires Log {
+    boundary(fn(exit) {
+        List.each([2, -3, -4], fn(n) {
+            Log.Visit(n)
+            if n < 0 {
+                exit(Some(n))
+            }
+        })
+        None
+    })
+}

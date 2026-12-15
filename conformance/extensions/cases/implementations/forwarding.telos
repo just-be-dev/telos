@@ -1,0 +1,46 @@
+effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+effect Log =
+    | Info(message: String) -> Unit
+
+impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+impl audited(base: Kv) for Kv {
+    ..base
+
+    Write(key, value) => {
+        Log.Info(key)
+        base.Write(key, value)
+    }
+}
+
+impl audit_writes() for Kv {
+    ..Kv
+
+    Write(key, value) => {
+        Log.Info(key)
+        Kv.Write(key, value)
+    }
+}
+
+fn explicit_base() -> Int requires Log {
+    {
+        Kv.Write("a", 5)
+        Kv.Read("a")
+    } with audited(raw) with memory() as raw
+}
+
+fn outer_default() -> Int requires Log {
+    {
+        Kv.Write("b", 6)
+        Kv.Read("b")
+    } with audit_writes() with memory()
+}

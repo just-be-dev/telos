@@ -1,0 +1,89 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Inline, anonymous and parameterized implementation expressions",
+  "source": "expressions.telos",
+  "tier": "normative",
+  "spec": ["§6.1.5", "§6.1.6", "§6.1.7", "12.17", "12.18"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each with creates a fresh instance",
+      "mode": "call",
+      "entry": "sample_counts",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "11"
+                },
+                {
+                  "int": "12"
+                }
+              ]
+            },
+            {
+              "int": "11"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a parameterized expression bound at module level",
+      "mode": "call",
+      "entry": "sample_pair",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "11"
+            },
+            {
+              "int": "12"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "only the selected branch is evaluated",
+      "mode": "call",
+      "entry": "chosen",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a generic implementation expression",
+      "mode": "call",
+      "entry": "sourced",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "42"
+            },
+            {
+              "int": "42"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

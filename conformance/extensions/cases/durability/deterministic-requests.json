@@ -1,0 +1,262 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Identical host answers give identical requests and results",
+  "source": "deterministic-requests.telos",
+  "tier": "normative",
+  "spec": ["§2.4", "§10", "§10.1", "12.2"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "approved",
+      "mode": "start",
+      "entry": "publish_report",
+      "args": [
+        {
+          "string": "q3"
+        }
+      ],
+      "capabilities": ["Model", "Approval", "Reports"],
+      "script": [
+        {
+          "request": {
+            "effect": "Model",
+            "op": "Draft",
+            "args": [
+              {
+                "string": "q3"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "string": "text"
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "text"
+              }
+            ]
+          },
+          "resume": {
+            "bool": true
+          }
+        },
+        {
+          "request": {
+            "effect": "Reports",
+            "op": "Publish",
+            "args": [
+              {
+                "string": "text"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "string": "https://r/1"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "https://r/1"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "approved again: same requests, same result",
+      "mode": "start",
+      "entry": "publish_report",
+      "args": [
+        {
+          "string": "q3"
+        }
+      ],
+      "capabilities": ["Model", "Approval", "Reports"],
+      "script": [
+        {
+          "request": {
+            "effect": "Model",
+            "op": "Draft",
+            "args": [
+              {
+                "string": "q3"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "string": "text"
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "text"
+              }
+            ]
+          },
+          "resume": {
+            "bool": true
+          }
+        },
+        {
+          "request": {
+            "effect": "Reports",
+            "op": "Publish",
+            "args": [
+              {
+                "string": "text"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "string": "https://r/1"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "https://r/1"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "denied",
+      "mode": "start",
+      "entry": "publish_report",
+      "args": [
+        {
+          "string": "q3"
+        }
+      ],
+      "capabilities": ["Model", "Approval", "Reports"],
+      "script": [
+        {
+          "request": {
+            "effect": "Model",
+            "op": "Draft",
+            "args": [
+              {
+                "string": "q3"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "string": "text"
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "text"
+              }
+            ]
+          },
+          "resume": {
+            "bool": false
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a model failure skips approval and publication",
+      "mode": "start",
+      "entry": "publish_report",
+      "args": [
+        {
+          "string": "q3"
+        }
+      ],
+      "capabilities": ["Model", "Approval", "Reports"],
+      "script": [
+        {
+          "request": {
+            "effect": "Model",
+            "op": "Draft",
+            "args": [
+              {
+                "string": "q3"
+              }
+            ]
+          },
+          "resume": {
+            "err": {
+              "error": {
+                "name": "ModelError",
+                "fields": [
+                  {
+                    "string": "busy"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "ModelError",
+              "fields": [
+                {
+                  "string": "busy"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "format": "telos-conformance/1",
+  "title": "loop, while, for, break, continue and return",
+  "source": "loops.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.1", "§7.1", "12a"],
+  "note": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line). Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "break with a value",
+      "mode": "call",
+      "entry": "first_break",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "loop as an initializer",
+      "mode": "call",
+      "entry": "break_value",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "40"
+        }
+      }
+    },
+    {
+      "name": "continue skips an element",
+      "mode": "call",
+      "entry": "sum_skipping_two",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "while runs until its condition fails",
+      "mode": "call",
+      "entry": "countdown",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    },
+    {
+      "name": "bare break leaves while",
+      "mode": "call",
+      "entry": "while_break",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "break targets the innermost loop",
+      "mode": "call",
+      "entry": "inner_break",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    },
+    {
+      "name": "return leaves the function from inside for",
+      "mode": "call",
+      "entry": "first_negative",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "-3"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a long loop runs in constant stack",
+      "mode": "call",
+      "entry": "spin",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "1000000"
+        }
+      }
+    }
+  ]
+}

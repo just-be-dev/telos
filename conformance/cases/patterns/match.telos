@@ -1,0 +1,105 @@
+// `match` (spec §§2.2, 2.3.4, 8.2): first matching arm, literal, tuple, Bool,
+// Unit, Result and error patterns, or-patterns, single evaluation.
+
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+fn sign(n) {
+    match n {
+        0 => "zero"
+        n => if n > 0 { "positive" } else { "negative" }
+    }
+}
+fn both(pair) {
+    match pair {
+        (true, true) => 2
+        (true, false) | (false, true) => 1
+        (false, false) => 0
+    }
+}
+fn unit() { match () { () => "unit" } }
+fn greet(s) {
+    match s {
+        "héllo" => 1
+        "👋" => 2
+        _ => 0
+    }
+}
+fn literals() {
+    (sign(0), sign(5), sign(-2), both((true, false)), both((false, false)), unit(), greet("👋"), greet("héllo"), greet("hello"))
+}
+
+fn lookup(id) {
+    if id == 1 { Ok("Ada") } else if id == 2 { Err(NotFound(id)) } else { Err(Unavailable("down")) }
+}
+fn label(id) {
+    match lookup(id) {
+        Ok(name) => name
+        Err(NotFound(_)) => "Guest"
+        Err(Unavailable(_)) => "Offline"
+    }
+}
+fn results() { (label(1), label(2), label(3)) }
+
+effect Counter =
+    | Next -> Int
+
+impl counting() for Counter {
+    mut n = 0
+    Next => {
+        n = n + 1
+        n
+    }
+}
+fn scrutinee_once() {
+    {
+        let picked = match Counter.Next {
+            1 => "one"
+            2 => "two"
+            _ => "many"
+        }
+        (picked, Counter.Next)
+    } with counting()
+}
+
+// A host value matches like a script value.
+fn host_result(r) {
+    match r {
+        Ok(n) => n + 1
+        Err(_) => 0
+    }
+}
+
+// `()` in match arms, impl arguments and machine state heads.
+effect Cell =
+    | Put(key: Unit, value: Int) -> Int
+    | Get -> Unit
+
+impl cell() for Cell {
+    Put((), value) => value
+    Get => ()
+}
+
+machine unit_state() for Cell {
+    state = Unit
+
+    initial ()
+
+    () as s, Put(_, value) => (s, value)
+    () {
+        Get => ()
+    }
+}
+fn unit_patterns() {
+    let a = match () { () => "unit" }
+    (a, Cell.Put((), 1) with cell(), Cell.Put((), 2) with unit_state(), Cell.Get with unit_state())
+}
+
+// Untyped error sets are open: an unlisted error reaches no arm.
+fn open(r) {
+    match r {
+        Ok(_) => "ok"
+        Err(NotFound(_)) => "missing"
+    }
+}
+fn unlisted_error() { open(Err(Unavailable("x"))) }

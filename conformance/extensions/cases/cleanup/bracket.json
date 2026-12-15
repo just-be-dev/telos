@@ -1,0 +1,337 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Release runs once on every exit, in reverse acquisition order",
+  "source": "bracket.telos",
+  "tier": "normative",
+  "spec": ["§2.5", "§4.2", "§7", "§7.1", "§9", "12a", "12.2"],
+  "note": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order. Audit R4: `return` ends only its callback and `break` cannot cross one (P2), so `boundary` is the transfer that leaves the body.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "normal completion",
+      "mode": "start",
+      "entry": "normal",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "use"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "a failing body still releases",
+      "mode": "start",
+      "entry": "failing",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Boom",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a failure after the last use releases once at scope exit",
+      "mode": "start",
+      "entry": "validated",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "use"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Boom",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a failed acquire runs neither body nor release",
+      "mode": "start",
+      "entry": "failed_acquire",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Boom",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a boundary exit releases before landing",
+      "mode": "start",
+      "entry": "exited",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "use"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "nested resources release in reverse order",
+      "mode": "start",
+      "entry": "nested",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq a"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq b"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "use"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel b"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel a"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": "unit"
+      }
+    },
+    {
+      "name": "a discarded continuation unwinds the resource once",
+      "mode": "start",
+      "entry": "discarded",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+// §4.2, §6.2, audit R11: File.open is a host/standard-library capability defined
+// with the cleanup primitive. Expected with a host file system holding
+// "dashboard.log": the file opens, both writes happen, it closes exactly once
+// after the body and before file_logger returns; opening failure skips the body.
+// The File capability and its host protocol are not specified.
+effect Logger =
+    | Info(message: String) -> Unit
+
+fn file_logger(path: String, body) {
+    File.open(path, fn(file) {
+        let log = impl Logger {
+            Info(message) => file.Write(message)
+        }
+        body() with log
+    })!
+}
+
+fn main() {
+    file_logger("dashboard.log", fn() {
+        Logger.Info("one")
+        Logger.Info("two")
+    })
+}

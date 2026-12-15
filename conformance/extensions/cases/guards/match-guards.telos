@@ -1,0 +1,43 @@
+fn size(x: Int) -> String {
+    match x {
+        n if n > 3 => "big"
+        _ => "small"
+    }
+}
+
+// Arms are tried in order; a false guard falls through.
+fn order(x: Int) -> Int {
+    match x {
+        n if n > 9 => 1
+        n if n > 3 => 2
+        _ => 3
+    }
+}
+
+// The alias is bound before the guard runs.
+fn keep_positive(o: Int?) -> Int? {
+    match o {
+        Some(n) as s if n > 0 => s
+        _ => None
+    }
+}
+
+fn aliases() {
+    (keep_positive(Some(2)), keep_positive(Some(0)))
+}
+
+type Ev =
+    | A(Int)
+    | B(Int)
+
+// The guard applies to both alternatives.
+fn either(event: Ev, c: Bool) -> Int {
+    match event {
+        A(n) | B(n) if c => n
+        _ => 0
+    }
+}
+
+fn alternatives() {
+    (either(A(4), true), either(B(5), true), either(A(4), false), either(B(5), false))
+}

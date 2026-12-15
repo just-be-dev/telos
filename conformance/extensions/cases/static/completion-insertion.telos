@@ -1,0 +1,27 @@
+error E
+
+fn result_tail() -> Result<Int, E> {
+    1
+}
+
+fn option_tail() -> Int? {
+    1
+}
+
+// Each tail arm is checked against the destination on its own.
+fn nested(kind: Int) -> Result<Int?, E> {
+    match kind {
+        0 => 42
+        1 => None
+        _ => Ok(Some(42))
+    }
+}
+
+// Unannotated: an Int branch and a None branch infer Int? in either order.
+fn pick(flag: Bool) {
+    if flag { 1 } else { None }
+}
+
+fn pick_reversed(flag: Bool) {
+    if flag { None } else { 1 }
+}

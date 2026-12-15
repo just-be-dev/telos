@@ -1,0 +1,11 @@
+// audit R5, 12a last rows, 12.3: the host cancels while the body waits on
+// Log.Ev("use"). Expected: the release still runs exactly once (Log.Ev("rel")
+// requested after the cancel), the outcome is cancelled, and reusing the token
+// fails. telos-conformance/1 ends a run at cancel; the host protocol must allow
+// requests issued by cleanup after a cancellation.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+}

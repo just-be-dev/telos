@@ -1,0 +1,36 @@
+type User = { id: Int, name: String }
+
+fn make(id: Int, name: String) -> User {
+    { id: id, name: name }
+}
+
+fn fields() {
+    let u = make(1, "Ada")
+    (u.id, u.name)
+}
+
+fn name_of(u) {
+    u.name
+}
+
+fn extra_fields() {
+    name_of({ id: 2, name: "Bo", admin: true })
+}
+
+fn spread() {
+    let u = make(1, "Ada")
+    let v = { ..u, name: "Grace" }
+    (u.name, v.name, v.id)
+}
+
+fn rest() {
+    let { name, ..others } = { id: 3, name: "Cy" }
+    (name, others.id)
+}
+
+fn update() {
+    mut a = { x: 1 }
+    let b = a
+    a.x = 2
+    (a.x, b.x)
+}

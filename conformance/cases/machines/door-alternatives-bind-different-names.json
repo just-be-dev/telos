@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "State alternatives must bind the same names",
+  "source": "door-alternatives-bind-different-names.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 19,
+        "col": 5
+      },
+      "message": "The alternatives of a pattern must bind the same names: {} vs {n}"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "machine",
+        "severity": "error",
+        "loc": {
+          "line": 19,
+          "col": 5
+        },
+        "message": "The alternatives of a pattern must bind the same names: {} vs {n}"
+      }
+    ],
+    "types": {
+      "door": "door() for Door",
+      "main": "fn() -> Result<(), Nope>"
+    }
+  },
+  "runs": []
+}

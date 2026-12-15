@@ -1,0 +1,9 @@
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn find_name(id: Int) -> Result<String?, Unavailable> requires Users {
+    let name = Users.Find(id)!?
+    Ok(Some(name))
+}

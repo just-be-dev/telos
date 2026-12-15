@@ -1,0 +1,23 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn apply(f: fn(Int) -> Int, x: Int) -> Int {
+    f(x)
+}
+
+fn install(source: Impl<Int, Counter>, seed: Int) -> Int {
+    Counter.Next with source(seed)
+}
+
+fn main() {
+    (apply(fn(n) { n + 1 }, 1), install(counting_from, 7))
+}

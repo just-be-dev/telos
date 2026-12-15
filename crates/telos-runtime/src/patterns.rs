@@ -1,0 +1,484 @@
+//! `match` and patterns (spec §2.2, §2.3): resolving patterns at load, checking them
+//! (the reference's `checkMatch`), and the matcher that `match`, operation clauses and
+//! machine transitions share.
+//!
+//! | Hook | Called by | For |
+//! | --- | --- | --- |
+//! | [`lower_match`] | [`Lowerer::expr`] | `match scrutinee { arms }` |
+//! | [`eval`] | `Machine::eval` for [`Node::Pattern`] | pushing a [`PatternFrame`] and evaluating the scrutinee |
+//! | [`resume`] | `Machine::resume` for `Frame::Pattern` | the scrutinee's value: pick the first matching arm, bind its names in a new scope, evaluate the body in tail position |
+//! | [`trace_frame`] | the collector | the scope a frame keeps |
+//!
+//! For [`handlers`](crate::handlers): [`lower_pattern`] and [`check_binders`] resolve
+//! and check a clause's patterns, [`coverage::analyze`] checks its rows, and
+//! [`match_all`] matches the operation's arguments (and a machine's state) at run time.
+//!
+//! # Semantics
+//!
+//! Constructors are resolved statically, when the program loads, against the prelude
+//! (`Ok`, `Err`, `Some`, `None`), the program's `error` declarations and constructors
+//! a handler adds (a machine's states, [`Lowerer::with_constructors`]). A pattern that
+//! names an unknown constructor or gives it the wrong number of fields fails the load;
+//! so does a `match` with an unreachable arm or one that does not cover its cases
+//! (spec §2.3.4; `Int` and `String` literals and open error sets are left to run time).
+//! A value no arm covers at run time is a defect, not an expected error.
+//!
+//! Matching evaluates nothing (§2.3.5): it is a pure function of a value and a pattern,
+//! written with an explicit work list since values nest deeper than the native stack.
+//! An alias binds the value its subpattern matched; or-alternatives are tried left to
+//! right and bind the same names (checked at load).
+
+pub(crate) mod coverage;
+
+use std::rc::Rc;
+
+use telos_core::{Diagnostic, Phase, Span};
+use telos_syntax::ast::{self, Literal, PatternKind};
+
+use crate::codes;
+use crate::completion::Target;
+use crate::heap::{Binding, Tracer};
+use crate::int::Int;
+use crate::ir::{Node, NodeId};
+use crate::lower::Lowerer;
+use crate::machine::{Env, Frame, Machine, defect};
+use crate::value::{Family, Name, Value, format_value, values_equal};
+
+/// What a pattern needs to know about a constructor it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CtorInfo {
+    /// Its family: values of other families never match.
+    pub(crate) family: Family,
+    /// Its number of fields.
+    pub(crate) arity: usize,
+}
+
+/// A pattern with its constructors resolved. Its nesting is the source's, bounded by
+/// the parser's limit.
+#[derive(Debug)]
+pub(crate) enum Pat {
+    /// `_`.
+    Wild,
+    /// `x`.
+    Bind(Name),
+    /// `1`, `"s"`, `true`: equal values match.
+    Lit(Value),
+    /// `()` (no items) or `(p, q, ...)`.
+    Tuple(Box<[Pat]>),
+    /// `Name(p, ...)` or `Name`.
+    Ctor { family: Family, tag: Name, args: Box<[Pat]> },
+    /// `p as x`.
+    Alias(Box<Pat>, Name),
+    /// `p | q`.
+    Or(Box<[Pat]>),
+}
+
+/// One arm of a lowered `match`.
+#[derive(Debug)]
+pub(crate) struct Arm {
+    pattern: Pat,
+    body: NodeId,
+}
+
+/// A lowered `match`.
+#[derive(Debug)]
+pub(crate) struct PatternNode {
+    scrutinee: NodeId,
+    arms: Box<[Arm]>,
+}
+
+/// A `match` waiting for its scrutinee.
+#[derive(Debug)]
+pub(crate) struct PatternFrame {
+    node: NodeId,
+    env: Env,
+}
+
+fn load_error(code: telos_core::Code, message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic::error(Phase::Runtime, code, message).with_span(span)
+}
+
+// --- lowering and load-time checks ---------------------------------------------------
+
+/// Lower `match scrutinee { arms }`, the expression at `span`. With `tail`, the arms
+/// are in return position (§8.3.2). Checks the match first, as the reference does
+/// before the matches nested in it; a failed check is recorded with
+/// [`Lowerer::reject`].
+pub(crate) fn lower_match(
+    lw: &mut Lowerer,
+    m: &ast::Match,
+    span: Span,
+    tail: Option<Target>,
+) -> Node {
+    let mut patterns = Vec::with_capacity(m.arms.len());
+    let mut ok = true;
+    for arm in &m.arms {
+        match lower_pattern(lw, &arm.pattern)
+            .and_then(|p| check_binders(&[&arm.pattern], arm.span).map(|_| p))
+        {
+            Ok(p) => patterns.push(p),
+            Err(e) => {
+                lw.reject(e);
+                ok = false;
+                break;
+            }
+        }
+    }
+    if ok && let Err(e) = check_coverage(lw, m, span) {
+        lw.reject(e);
+    }
+    let scrutinee = lw.expr(&m.scrutinee);
+    let bodies: Vec<NodeId> = m
+        .arms
+        .iter()
+        .map(|arm| match tail {
+            Some(target) => lw.tail_expr(&arm.body, target),
+            None => lw.expr(&arm.body),
+        })
+        .collect();
+    if !ok {
+        return Node::Const(Value::Unit);
+    }
+    let arms = patterns.into_iter().zip(bodies).map(|(pattern, body)| Arm { pattern, body });
+    Node::Pattern(PatternNode { scrutinee, arms: arms.collect() })
+}
+
+/// `checkMatch`'s coverage part: no unreachable arm, no missing case.
+fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagnostic> {
+    let rows: Vec<Vec<&ast::Pattern>> = m.arms.iter().map(|a| vec![&a.pattern]).collect();
+    let result = coverage::analyze(&rows, lw.constructors(), false)
+        .map_err(|message| load_error(codes::PATTERN, message, span))?;
+    if let Some(&first) = result.unreachable.first() {
+        let arm = &m.arms[first];
+        return Err(load_error(
+            codes::UNREACHABLE,
+            format!(
+                "This match arm {} is unreachable; earlier arms match first",
+                coverage::format_pattern(&arm.pattern)
+            ),
+            arm.span,
+        ));
+    }
+    if let Some(missing) = result.missing {
+        return Err(load_error(
+            codes::NON_EXHAUSTIVE,
+            format!(
+                "This match does not cover {}; add an arm for it or a catch-all _",
+                missing.join(", ")
+            ),
+            span,
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve `p`'s constructors (`checkPattern`): each must exist and get its fields.
+///
+/// # Errors
+///
+/// A load-time [`codes::PATTERN`] diagnostic at the first offending constructor.
+pub(crate) fn lower_pattern(lw: &Lowerer, p: &ast::Pattern) -> Result<Pat, Diagnostic> {
+    Ok(match &p.kind {
+        PatternKind::Wild => Pat::Wild,
+        PatternKind::Bind(name) => Pat::Bind(name.as_str().into()),
+        PatternKind::Lit(lit) => Pat::Lit(match lit {
+            Literal::Int(n) => Value::Int(Int::from_literal(n)),
+            Literal::Str(s) => Value::str(s),
+            Literal::Bool(b) => Value::Bool(*b),
+        }),
+        PatternKind::Tuple(items) => {
+            Pat::Tuple(items.iter().map(|i| lower_pattern(lw, i)).collect::<Result<_, _>>()?)
+        }
+        PatternKind::Alias { pattern, name, .. } => {
+            Pat::Alias(Box::new(lower_pattern(lw, pattern)?), name.as_str().into())
+        }
+        PatternKind::Or(alts) => {
+            Pat::Or(alts.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?)
+        }
+        PatternKind::Ctor { name, args } => {
+            let Some(info) = lw.constructor(&name.name) else {
+                return Err(load_error(
+                    codes::PATTERN,
+                    format!("Unknown constructor {} in a pattern", name.name),
+                    p.span,
+                ));
+            };
+            if info.arity != args.len() {
+                return Err(load_error(
+                    codes::PATTERN,
+                    format!(
+                        "{} has {} field(s) but the pattern gives {}",
+                        name.name,
+                        info.arity,
+                        args.len()
+                    ),
+                    p.span,
+                ));
+            }
+            let family = info.family.clone();
+            let args = args.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?;
+            Pat::Ctor { family, tag: name.as_str().into(), args }
+        }
+    })
+}
+
+/// The names one alternative of `p` binds, in order (`binders`), checking that the
+/// alternatives of each or-pattern bind the same names and none twice.
+fn binders(p: &ast::Pattern, at: Span, out: &mut Vec<String>) -> Result<(), Diagnostic> {
+    match &p.kind {
+        PatternKind::Wild | PatternKind::Lit(_) => {}
+        PatternKind::Bind(name) => out.push(name.name.clone()),
+        PatternKind::Alias { pattern, name, .. } => {
+            binders(pattern, at, out)?;
+            out.push(name.name.clone());
+        }
+        PatternKind::Tuple(items) | PatternKind::Ctor { args: items, .. } => {
+            for item in items {
+                binders(item, at, out)?;
+            }
+        }
+        PatternKind::Or(alts) => {
+            let mut sets = Vec::with_capacity(alts.len());
+            for alt in alts {
+                let mut names = Vec::new();
+                binders(alt, at, &mut names)?;
+                reject_duplicates(&names, at)?;
+                sets.push(names);
+            }
+            let key = |names: &[String]| {
+                let mut sorted = names.to_vec();
+                sorted.sort();
+                sorted.join(", ")
+            };
+            let first = sets.first().cloned().unwrap_or_default();
+            for names in &sets[1.min(sets.len())..] {
+                if key(names) != key(&first) {
+                    return Err(load_error(
+                        codes::PATTERN,
+                        format!(
+                            "The alternatives of a pattern must bind the same names: {{{}}} vs {{{}}}",
+                            key(&first),
+                            key(names)
+                        ),
+                        p.span,
+                    ));
+                }
+            }
+            out.extend(first);
+        }
+    }
+    Ok(())
+}
+
+fn reject_duplicates(names: &[String], at: Span) -> Result<(), Diagnostic> {
+    let mut seen = std::collections::HashSet::new();
+    for name in names {
+        if !seen.insert(name) {
+            return Err(load_error(
+                codes::PATTERN,
+                format!("{name} is bound twice in one pattern; use a different name"),
+                at,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Check the patterns of one arm or clause taken as a whole (a machine clause's state
+/// and argument patterns together): a name is bound at most once per alternative
+/// (§2.3.6). Returns the bound names. Errors are reported at `at`, the arm or clause.
+///
+/// # Errors
+///
+/// A load-time [`codes::PATTERN`] diagnostic.
+pub(crate) fn check_binders(
+    patterns: &[&ast::Pattern],
+    at: Span,
+) -> Result<Vec<String>, Diagnostic> {
+    let mut names = Vec::new();
+    for p in patterns {
+        binders(p, at, &mut names)?;
+    }
+    reject_duplicates(&names, at)?;
+    Ok(names)
+}
+
+// --- matching ------------------------------------------------------------------------
+
+/// Match `values` against `patterns` position by position, appending the bindings to
+/// `out`. On failure `out` is left as it was. `patterns` and `values` have one length.
+pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Binding>) -> bool {
+    if patterns.len() != values.len() {
+        return false;
+    }
+    let mark = out.len();
+    // Each choice point: the work left when it was taken and the bindings made so far.
+    let mut choices: Vec<(Vec<(&Pat, &Value)>, usize)> =
+        vec![(patterns.iter().zip(values).rev().collect(), mark)];
+    'choice: while let Some((mut work, bound)) = choices.pop() {
+        out.truncate(bound);
+        while let Some((p, v)) = work.pop() {
+            match p {
+                Pat::Wild => {}
+                Pat::Bind(name) => out.push(binding(name, v)),
+                Pat::Lit(lit) => {
+                    if !values_equal(lit, v) {
+                        continue 'choice;
+                    }
+                }
+                Pat::Tuple(items) if items.is_empty() => {
+                    if !matches!(v, Value::Unit) {
+                        continue 'choice;
+                    }
+                }
+                Pat::Tuple(items) => match v {
+                    Value::Tuple(t) if t.items().len() == items.len() => {
+                        work.extend(items.iter().zip(t.items()).rev());
+                    }
+                    _ => continue 'choice,
+                },
+                Pat::Ctor { family, tag, args } => match v {
+                    Value::Variant(x)
+                        if x.family() == family
+                            && x.tag() == &**tag
+                            && x.fields().len() == args.len() =>
+                    {
+                        work.extend(args.iter().zip(x.fields()).rev());
+                    }
+                    _ => continue 'choice,
+                },
+                Pat::Alias(inner, name) => {
+                    // Binds the whole value; bindings are unordered within a pattern.
+                    out.push(binding(name, v));
+                    work.push((inner, v));
+                }
+                Pat::Or(alts) => {
+                    let Some((first, rest)) = alts.split_first() else { continue 'choice };
+                    for alt in rest.iter().rev() {
+                        let mut alternative = work.clone();
+                        alternative.push((alt, v));
+                        choices.push((alternative, out.len()));
+                    }
+                    work.push((first, v));
+                }
+            }
+        }
+        return true;
+    }
+    out.truncate(mark);
+    false
+}
+
+/// Match `value` against `pattern` (`matchPattern`), appending the bindings to `out`.
+pub(crate) fn match_pattern(pattern: &Pat, value: &Value, out: &mut Vec<Binding>) -> bool {
+    match_all(std::slice::from_ref(pattern), std::slice::from_ref(value), out)
+}
+
+fn binding(name: &Name, value: &Value) -> Binding {
+    Binding { name: Rc::clone(name), value: value.clone(), mutable: false }
+}
+
+// --- evaluation ----------------------------------------------------------------------
+
+/// Start evaluating the `match` `node` (with `id`) in `env`. Arm bodies run in tail
+/// position, so an error value there fails whatever `capture` is (as in the reference).
+pub(crate) fn eval(
+    m: &mut Machine,
+    id: NodeId,
+    node: &PatternNode,
+    env: Env,
+    _capture: bool,
+) -> Result<(), Diagnostic> {
+    m.push(Frame::Pattern(PatternFrame { node: id, env }));
+    m.eval_next(node.scrutinee, env, false);
+    Ok(())
+}
+
+/// Deliver the scrutinee's value to `frame`, just popped from the stack: the first arm
+/// whose pattern matches runs, with its bindings in a new scope.
+pub(crate) fn resume(m: &mut Machine, frame: PatternFrame, value: Value) -> Result<(), Diagnostic> {
+    let code = Rc::clone(&m.code);
+    let Node::Pattern(node) = code.node(frame.node) else {
+        return Err(defect(codes::INTERNAL, "not a match", None));
+    };
+    let mut bindings = Vec::new();
+    for arm in &node.arms {
+        if match_pattern(&arm.pattern, &value, &mut bindings) {
+            let env = if bindings.is_empty() {
+                frame.env
+            } else {
+                Some(m.heap.alloc(frame.env, bindings))
+            };
+            m.eval_next(arm.body, env, false);
+            return Ok(());
+        }
+    }
+    Err(defect(
+        codes::NON_EXHAUSTIVE,
+        format!("Defect: no match arm covers {}", format_value(&value)),
+        Some(code.span(frame.node)),
+    ))
+}
+
+/// Report the scopes and values `frame` keeps alive.
+pub(crate) fn trace_frame(frame: &PatternFrame, tracer: &mut Tracer) {
+    tracer.env(frame.env);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(p: Pat) -> Pat {
+        Pat::Ctor { family: Family::Result, tag: "Ok".into(), args: Box::new([p]) }
+    }
+
+    fn names(out: &[Binding]) -> Vec<String> {
+        let mut n: Vec<String> =
+            out.iter().map(|b| format!("{}={}", b.name, format_value(&b.value))).collect();
+        n.sort();
+        n
+    }
+
+    #[test]
+    fn or_alternatives_backtrack_and_keep_only_the_winning_bindings() {
+        // (Ok(x), 1) | (x, _) against (Ok(5), 2): the first alternative binds x, then fails.
+        let first = Pat::Tuple(Box::new([ok(Pat::Bind("x".into())), Pat::Lit(Value::int(1))]));
+        let second = Pat::Tuple(Box::new([Pat::Bind("x".into()), Pat::Wild]));
+        let p = Pat::Alias(Box::new(Pat::Or(Box::new([first, second]))), "t".into());
+        let v = Value::tuple(vec![Value::ok(Value::int(5)), Value::int(2)]);
+        let mut out = Vec::new();
+        assert!(match_pattern(&p, &v, &mut out));
+        assert_eq!(names(&out), ["t=(Ok(5), 2)", "x=Ok(5)"]);
+    }
+
+    #[test]
+    fn a_failed_match_leaves_the_bindings_as_they_were() {
+        let p = Pat::Tuple(Box::new([Pat::Bind("a".into()), Pat::Lit(Value::Bool(true))]));
+        let v = Value::tuple(vec![Value::int(1), Value::Bool(false)]);
+        let mut out = vec![binding(&"z".into(), &Value::Unit)];
+        assert!(!match_pattern(&p, &v, &mut out));
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn families_tags_and_unit_must_agree() {
+        let none = Pat::Ctor { family: Family::Option, tag: "None".into(), args: Box::new([]) };
+        assert!(match_pattern(&none, &Value::none(), &mut Vec::new()));
+        let err_none = Pat::Ctor { family: Family::Error, tag: "None".into(), args: Box::new([]) };
+        assert!(!match_pattern(&err_none, &Value::none(), &mut Vec::new()));
+        assert!(match_pattern(&Pat::Tuple(Box::new([])), &Value::Unit, &mut Vec::new()));
+        assert!(!match_pattern(&Pat::Tuple(Box::new([])), &Value::int(0), &mut Vec::new()));
+    }
+
+    #[test]
+    fn deep_values_match_without_native_recursion() {
+        let mut v = Value::int(0);
+        for _ in 0..200_000 {
+            v = Value::ok(v);
+        }
+        let mut out = Vec::new();
+        assert!(match_pattern(&ok(Pat::Bind("inner".into())), &v, &mut out));
+        assert!(match_pattern(&Pat::Bind("all".into()), &v, &mut out));
+    }
+}

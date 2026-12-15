@@ -1,0 +1,31 @@
+// Dispatch-time failures (§6.5, 12.27).
+
+effect Dial =
+    | Turn(n: Int) -> Int
+
+machine dial() for Dial {
+    state = Int
+
+    initial 0
+
+    n, Turn(1) => (n + 1, n + 1)
+}
+
+// A request without a matching clause is an invalid transition.
+fn invalid_transition() { (Dial.Turn(1), Dial.Turn(2)) with dial() }
+
+effect Echo =
+    | Ask(target: Echo) -> Int
+    | Value -> Int
+
+machine echo(value: Int) for Echo {
+    state = Int
+
+    initial value
+
+    n, Ask(target) => (n, target.Value)
+    n, Value => (n, n)
+}
+
+fn other() { (Echo.Ask(outer) with echo(2)) with echo(1) as outer }
+fn own() { Echo.Ask(me) with echo(1) as me }

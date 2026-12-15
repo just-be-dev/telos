@@ -1,0 +1,84 @@
+fn first_break() {
+    loop {
+        break 1
+    }
+}
+
+fn break_value(start: Int) -> Int {
+    mut candidate = start
+    let n = loop {
+        candidate = candidate + 1
+        if candidate > 3 {
+            break candidate
+        }
+    }
+    n * 10
+}
+
+fn sum_skipping_two() {
+    mut s = 0
+    for x in [1, 2, 3] {
+        if x == 2 {
+            continue
+        }
+        s += x
+    }
+    s
+}
+
+fn countdown() {
+    mut n = 3
+    mut steps = 0
+    while n > 0 {
+        n = n - 1
+        steps += 1
+    }
+    steps
+}
+
+fn while_break() {
+    mut n = 0
+    while true {
+        n += 1
+        if n == 5 {
+            break
+        }
+    }
+    n
+}
+
+fn inner_break() {
+    mut count = 0
+    for i in [1, 2, 3] {
+        for j in [1, 2, 3] {
+            if j == 2 {
+                break
+            }
+            count += 1
+        }
+    }
+    count
+}
+
+fn negative(xs: List<Int>) -> Int? {
+    for x in xs {
+        if x < 0 {
+            return Some(x)
+        }
+    }
+    None
+}
+
+fn first_negative() {
+    (negative([2, -3, -4]), negative([1, 2]))
+}
+
+fn spin() {
+    mut i = 0
+    loop {
+        if i == 1000000 {
+            break i
+        }
+        i += 1
+    }
+}

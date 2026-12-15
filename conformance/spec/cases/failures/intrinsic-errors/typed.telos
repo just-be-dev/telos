@@ -1,0 +1,60 @@
+// Intrinsic failure (spec §8.1–8.2): evaluating a declared error raises it;
+// the nearest function completes with Err. Postfix `!` propagates one layer.
+// `Err(...)` captures its operand instead of raising it.
+
+error NotFound(id: Int)
+error Unavailable(reason: String)
+error Odd(n: Int)
+error Missing
+
+fn check(n) { if n == 3 { Odd(n) } else { n * 2 } }
+fn twice(n) { check(n)! + check(n + 2)! }
+fn propagation() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
+
+// A bare error stops an initializer; a failing payload argument fails first.
+fn stop() {
+    let unused = NotFound(1)
+    42
+}
+fn nested() { Err(NotFound(Unavailable("down"))) }
+fn forward(flag) { if flag { NotFound(2) } else { Ok(3) } }
+fn capture_and_raise() { (stop(), nested(), forward(false), forward(true), Err(NotFound(4))) }
+
+fn find(id) { if id > 0 { Ok(id * 10) } else { Err(Unavailable("offline")) } }
+fn require(id) {
+    match (find(id)!) {
+        10 => NotFound(id)
+        n => n + 1
+    }
+}
+fn inside_match() { (require(2), require(1), require(0)) }
+
+fn classify(r) {
+    match r {
+        Ok(n) => match n {
+            0 => NotFound(0)
+            _ => n
+        }
+        Err(e) => e
+    }
+}
+fn nested_arms() { (classify(Ok(3)), classify(Ok(0)), classify(Err(Unavailable("x")))) }
+
+// A bound occurrence re-raises; `Err(e)` captures it again.
+fn raise(r) {
+    match r {
+        Ok(n) => n
+        Err(e) => e
+    }
+}
+fn recapture(r) {
+    match r {
+        Ok(n) => (Ok(n), n)
+        Err(Missing as e) => (Err(e), 0)
+    }
+}
+fn missing() { Missing }
+
+// A callback is a failure boundary of its own.
+fn call(f) { f() }
+fn callback_boundary() { (call(fn() { Missing }), call(fn() { 5 })) }
