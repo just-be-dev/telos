@@ -14,7 +14,7 @@
 #      cannot resolve, so it is inspected rather than loaded.)
 #
 # Needs a wasi-sdk: WASI_SDK_PATH, or the copy tree-sitter caches in
-# ~/.cache/tree-sitter/wasi-sdk after `npm run wasm` in tree-sitter-telos.
+# ~/.cache/tree-sitter/wasi-sdk after `mise run grammar:wasm`. Run it as `mise run editor:verify`.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +28,7 @@ path=$(sed -n 's/^path = "\(.*\)"/\1/p' "$here/extension.toml")
 sdk=${WASI_SDK_PATH:-$HOME/.cache/tree-sitter/wasi-sdk}
 clang="$sdk/bin/clang"
 if [ ! -x "$clang" ]; then
-  echo "error: no wasi-sdk clang at $clang (set WASI_SDK_PATH or run 'npm run wasm' in tree-sitter-telos once)" >&2
+  echo "error: no wasi-sdk clang at $clang (set WASI_SDK_PATH or run 'mise run grammar:wasm' once)" >&2
   exit 1
 fi
 
@@ -69,7 +69,7 @@ JS
 
 ts="$root/tree-sitter-telos/node_modules/.bin/tree-sitter"
 if [ ! -x "$ts" ]; then
-  echo "error: run 'npm ci' in tree-sitter-telos first" >&2
+  echo "error: run 'mise run setup' first" >&2
   exit 1
 fi
 (cd "$checkout/$path" && "$ts" build --wasm -o "$work/cli.wasm" . >/dev/null)

@@ -6,7 +6,7 @@
 //! whole corpus, the examples (approval, ATM, a checkers game driven by a host), the
 //! load gates, the step budget, one-shot tokens, cancellation, limits and malformed
 //! input. After a deliberate change, re-record with
-//! `TELOS_BLESS=1 cargo test -p telos-wasm --test protocol`.
+//! `mise run wasm:bless`.
 //!
 //! One line per exchange: `{"op":...,"request":"<JSON text>","response":"<JSON text>"}`.
 //! Requests are text, so malformed ones are recorded byte for byte (as long as they
@@ -794,7 +794,7 @@ fn native_transcript_is_current() {
         let line = recorded.lines().zip(actual.lines()).position(|(a, b)| a != b);
         panic!(
             "{FIXTURE} is stale (first difference at line {}); re-record with \
-             TELOS_BLESS=1 cargo test -p telos-wasm --test protocol",
+             mise run wasm:bless",
             line.map_or_else(|| "end".to_owned(), |l| (l + 1).to_string()),
         );
     }

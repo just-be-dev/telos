@@ -6,7 +6,7 @@
 # that only works on one machine, this script points the manifest at the
 # checkout it lives in and at the last commit that changed the grammar.
 #
-# Usage: editors/zed/setup.sh            (from anywhere inside the repo)
+# Usage: mise run editor:zed
 # Then in Zed: "zed: install dev extension" and pick the editors/zed folder.
 set -eu
 

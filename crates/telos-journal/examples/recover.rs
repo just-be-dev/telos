@@ -2,7 +2,7 @@
 //! pretend payment provider, so recovery can be tried by hand.
 //!
 //! ```text
-//! cargo run -p telos-journal --example recover -- DIR [--approve NAME] [--crash-in-charge] [--decline]
+//! mise run example:journal DIR [--approve NAME] [--crash-in-charge] [--decline]
 //! ```
 //!
 //! Each invocation is one worker. It opens `DIR/order.journal` (starting run `order-1`

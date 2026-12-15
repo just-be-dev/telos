@@ -27,7 +27,7 @@ export function readWasm(path: string | URL = defaultWasmPath()): Uint8Array {
   try {
     return readFileSync(path);
   } catch (error) {
-    throw new Error(`No Telos Wasm module at ${String(path)}: run scripts/build-wasm.sh`, {
+    throw new Error(`No Telos Wasm module at ${String(path)}: run mise run build:wasm`, {
       cause: error,
     });
   }

@@ -7,7 +7,7 @@
 //
 // It never runs a case. The expectations were recorded from the TypeScript
 // reference interpreter, which has since been removed; the Rust runner
-// (`cargo run -p telos-conformance`) executes them against the Rust crates.
+// (`mise run conformance:rust`) executes them against the Rust crates.
 //
 // Exit status 1 when a case is malformed or its source is missing.
 

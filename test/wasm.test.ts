@@ -164,7 +164,7 @@ describe("the module", () => {
     assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0 });
     assert.strictEqual(ABI_VERSION, 3);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
-      /build-wasm/,
+      /mise run build:wasm/,
     );
   });
 });

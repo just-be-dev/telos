@@ -6,9 +6,9 @@
 // of every input of the build (the Rust sources of telos-wasm's local crates,
 // Cargo.toml, Cargo.lock, rust-toolchain.toml and scripts/build-wasm.sh).
 //
-//   node scripts/wasm-artifact.ts update    rebuild with scripts/build-wasm.sh, copy, record
-//   node scripts/wasm-artifact.ts check     the artifact matches its manifest and the sources
-//   node scripts/wasm-artifact.ts check --rebuild   ...and a fresh build has the same bytes
+//   mise run wasm:artifact             rebuild with scripts/build-wasm.sh, copy, record
+//   mise run wasm:check                the artifact matches its manifest and the sources
+//   mise run wasm:check --rebuild      ...and a fresh build has the same bytes
 //
 // `check` needs no Cargo: the site build (site/build.ts) runs it and refuses to
 // publish a module older than the Rust sources. After a change under crates/ (or a
@@ -80,7 +80,7 @@ export function sourceDigest(crates: ReadonlyArray<string>): { digest: string; f
 
 export const readManifest = (): Manifest => JSON.parse(readFileSync(MANIFEST, "utf8"));
 
-const REBUILD = "node scripts/wasm-artifact.ts update (needs Cargo), then commit artifacts/";
+const REBUILD = "mise run wasm:artifact, then commit artifacts/";
 
 /**
  * The artifact's bytes after checking them against the manifest and the manifest
@@ -207,7 +207,7 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
       }
       console.log(`artifacts/telos.wasm is current (sha256 ${manifest.sha256})`);
     } else {
-      console.error("usage: node scripts/wasm-artifact.ts update | check [--rebuild]");
+      console.error("usage: mise run wasm:artifact | mise run wasm:check [--rebuild]");
       process.exitCode = 2;
     }
   } catch (error) {

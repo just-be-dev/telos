@@ -46,7 +46,7 @@ const failures = [];
 const fail = (msg) => failures.push(msg);
 
 if (!existsSync(wasmPath)) {
-  console.error(`missing ${wasmPath}; run \`npm run wasm\` first`);
+  console.error(`missing ${wasmPath}; run \`mise run grammar:wasm\` first`);
   process.exit(2);
 }
 

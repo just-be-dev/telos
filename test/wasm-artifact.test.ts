@@ -8,7 +8,7 @@ import { DEFAULT_WASM_PATH } from "../src/wasm/node.ts";
 
 describe("artifacts/telos.wasm", () => {
   it("matches its manifest and the current Rust sources", () => {
-    // Throws "stale ... run node scripts/wasm-artifact.ts update" after a change under crates/.
+    // Throws "stale ... run mise run wasm:artifact" after a change under crates/.
     expect(() => verifiedArtifact()).not.toThrow();
   });
 
@@ -17,7 +17,7 @@ describe("artifacts/telos.wasm", () => {
     () => {
       const { manifest } = verifiedArtifact();
       const fresh = createHash("sha256").update(readFileSync(DEFAULT_WASM_PATH)).digest("hex");
-      expect(fresh, "rebuild with node scripts/wasm-artifact.ts update").toBe(manifest.sha256);
+      expect(fresh, "rebuild with mise run wasm:artifact").toBe(manifest.sha256);
     },
   );
 });

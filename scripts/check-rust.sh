@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks for the Rust workspace (crates/): format, lint, tests, docs, and a wasm32 build
-# of the portable crates. Run from anywhere: `mise run check:rust` or this script.
+# of the portable crates. Run it as `mise run check:rust`.
 # --locked makes every step fail rather than change Cargo.lock.
 set -euo pipefail
 cd "$(dirname "$0")/.."
