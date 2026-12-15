@@ -83,8 +83,10 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
   if (!existsSync(join(CASES, dirname(id), c.source))) out.push(`missing source ${c.source}`);
   if (c.tier !== "normative") out.push("extension cases are normative");
   if ((c.spec ?? []).length === 0) out.push("no spec reference");
-  if (c.check !== undefined)
-    out.push("check reports (codes, locations) are not pinned for extensions");
+  if (c.check !== undefined && c.load === "ok")
+    out.push("check reports are pinned only for negative extension cases");
+  if (c.check !== undefined && c.check.status !== "rejected")
+    out.push("a negative case's check report is rejected");
   if (c.load !== "ok") {
     if (c.runs.length > 0) out.push("a program that fails to load has no runs");
     if (c.load.failure.loc !== null)

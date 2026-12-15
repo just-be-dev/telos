@@ -31,11 +31,12 @@ directories with the same types. Extension cases add three conventions:
   and no runs. `kind` is `syntax` only where the spec makes the construct
   non-syntax (reserved keywords, guards on impl clauses); every other
   static rejection uses `runtime`, the kind the core corpus uses for load
-  errors. **`loc: null` and the missing `message` mean "not pinned"**: the
-  location and wording come from the implementation. When a feature
-  lands, run it, review the reported location against the spec and pin
-  `loc` (and a `check` report if the checker covers it). Until then, a
-  runner compares only that loading fails and its `kind`.
+  errors. The load failure keeps `loc: null` and no `message`: which
+  static check fired is pinned by the case's `check` report instead, with
+  the `code`, `severity` and `loc` of every diagnostic in order (normative)
+  and its `message` (informative). Review each location against the spec
+  before pinning it. A case without a `check` report compares only that
+  loading fails and its `kind`.
 - **Pending** files are plain Telos with a header comment stating the
   intended outcome and what is missing. They are not cases: either
   `telos-conformance/1` cannot express the host side (several outstanding
@@ -183,8 +184,8 @@ spec decision). `readme` names the source: the "Not implemented" section of
 2. Implement until the positive runs produce the expected values and the
    negative sources are rejected at load:
    `cargo run -q -p telos-conformance -- --feature <id>`.
-3. Pin what the spec left to you: `loc` (and optionally `message`, `check`)
-   of the negative cases.
+3. Pin what the spec left to you: the `check` report (codes and
+   locations) of the negative cases.
 4. When a case turns out to contradict the spec, fix the case and say why
    in the commit; when it contradicts a provisional decision you are
    changing, update `note` and the affected expectations together.
@@ -212,8 +213,9 @@ header comment.
 
 ## Known limits
 
-- Static rejections cannot say *which* check fired, since locations and
-  diagnostic codes are not pinned. Pin them when the checker lands.
+- A static rejection says *which* check fired only through its `check`
+  report; a checker other than `telos-check` may report other codes or
+  locations, and then fails those items.
 - Several cases use Proposed syntax (`describe`, `caused_by`, field update,
   `Impl<..>` types); `note` says so.
 - `bracket(acquire, release, use)` stands in for the undecided cleanup
