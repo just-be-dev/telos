@@ -1,0 +1,11 @@
+effect T =
+    | Tick -> Unit
+    | Read -> Int
+machine m() for T {
+    state =
+        | A
+        | B
+    initial A
+    A, Tick => B
+    s, Read => (s, 0)
+}

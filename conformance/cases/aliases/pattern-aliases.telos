@@ -1,0 +1,84 @@
+// Alias patterns `p as name` (spec §2.3.6, acceptance 12.28) and aliased
+// installations (`with ... as name`, §6.1).
+
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+fn whole(r) {
+    match r {
+        Ok(n) as whole => (whole, n)
+        Err(NotFound(id) as e) => (Err(e), id)
+        Err(e) => (Err(e), 0)
+    }
+}
+fn aliases_bind_whole_and_parts() {
+    (whole(Ok(1)), whole(Err(NotFound(9))), whole(Err(Unavailable("x"))))
+}
+
+// `as` binds tighter than `|`.
+fn each_alternative(r) {
+    match r {
+        Ok(1) as e | Err(_) as e => e
+        _ => Err(NotFound(0))
+    }
+}
+fn small(r) {
+    match r {
+        (Ok(1) | Ok(2)) as e => (e, "small")
+        other => (other, "other")
+    }
+}
+fn payload(r) {
+    match r {
+        Ok((1 | 2) as e) => e
+        _ => 0
+    }
+}
+fn or_patterns() {
+    (each_alternative(Ok(1)), each_alternative(Err(NotFound(2))), small(Ok(2)), small(Ok(3)), payload(Ok(2)))
+}
+
+fn same_value(v) {
+    match v {
+        (_ as x, y as z) => (x, y, z)
+    }
+}
+fn wildcard_and_name_aliases() { same_value((1, 2)) }
+
+effect Counter =
+    | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut n = start
+    Next => {
+        n = n + 1
+        n
+    }
+}
+
+// An alias shadows an outer name; `with ... as` in the arm body is unrelated.
+fn shadowing() {
+    let value = "outer"
+    match Ok(5) {
+        Ok(_) as value => (value, c.Next with counting(10) as c)
+        Err(_) => (Ok(0), 0)
+    }
+}
+
+effect Store =
+    | Put(entry: (Int, String)) -> (Int, (Int, String))
+
+impl store() for Store {
+    Put((id, _) as entry) => (id, entry)
+}
+fn clause_argument_alias() { Store.Put((7, "x")) with store() }
+
+// Two parameters may name distinct installations or alias one.
+fn migrate(source: Counter, dest: Counter) {
+    (Counter.Next with source, Counter.Next with dest, source.Next)
+}
+fn installation_aliases() {
+    (migrate(a, b), migrate(b, b), Counter.Next)
+      with counting(0) as a
+      with counting(10) as b
+}

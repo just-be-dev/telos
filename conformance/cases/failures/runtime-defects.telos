@@ -1,0 +1,17 @@
+// Ill-typed but well-formed scripts. The spec rejects them statically; the
+// reference (without its opt-in checker) fails when the operation runs.
+
+fn add_string() -> Int { 1 + "one" }
+fn negate_string() { -"a" }
+fn if_int() { if 1 { 2 } else { 3 } }
+fn and_int() { true && 1 }
+fn short_circuit() { (false && 1, true || 1) }
+fn compare_functions() { add_string == add_string }
+fn compare_mixed() { 1 == "1" }
+fn unknown_name() { nope }
+fn immutable() {
+    let x = 1
+    x = 2
+    x
+}
+fn select_from_int() { 1.Next }

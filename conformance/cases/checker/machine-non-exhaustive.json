@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A machine missing a (state, operation) pair",
+  "source": "machine-non-exhaustive.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 1
+      },
+      "message": "machine m does not handle T.Tick in state B"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 1
+        },
+        "message": "machine m does not handle T.Tick in state B"
+      }
+    ],
+    "types": {
+      "m": "m() for T"
+    }
+  },
+  "runs": []
+}

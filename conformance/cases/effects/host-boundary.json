@@ -1,0 +1,287 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Host boundary: tokens, cancellation, answer checks, capabilities",
+  "source": "host-boundary.telos",
+  "tier": "normative",
+  "spec": ["§9"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "counting_from": "counting_from(Int) for Counter",
+      "review": "fn(String) -> (Int, Bool) requires Approval"
+    }
+  },
+  "signatures": {
+    "review": {
+      "params": ["text"],
+      "requirements": ["Approval"]
+    }
+  },
+  "runs": [
+    {
+      "name": "the host handles one operation through a one-shot token",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "draft"
+              }
+            ]
+          },
+          "resume": {
+            "bool": false
+          }
+        },
+        {
+          "reuse": "resume",
+          "answer": {
+            "bool": true
+          },
+          "expect": {
+            "kind": "host",
+            "loc": null,
+            "message": "This suspension token was already resumed; a token is one-shot"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-1"
+            },
+            {
+              "bool": false
+            }
+          ]
+        },
+        "display": "(-1, false)"
+      }
+    },
+    {
+      "name": "a resumed token cannot be cancelled",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "draft"
+              }
+            ]
+          },
+          "resume": {
+            "bool": true
+          }
+        },
+        {
+          "reuse": "cancel",
+          "expect": {
+            "kind": "host",
+            "loc": null,
+            "message": "This suspension token was already resumed; a token is one-shot"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "bool": true
+            }
+          ]
+        },
+        "display": "(1, true)"
+      }
+    },
+    {
+      "name": "cancelling consumes the token; a late completion is rejected",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "draft"
+              }
+            ]
+          },
+          "cancel": true
+        },
+        {
+          "reuse": "resume",
+          "answer": {
+            "bool": true
+          },
+          "expect": {
+            "kind": "host",
+            "loc": null,
+            "message": "This suspension token was already cancelled; a token is one-shot"
+          }
+        }
+      ],
+      "expect": {
+        "cancelled": true
+      }
+    },
+    {
+      "name": "host answers are checked against the declared answer type",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [
+        {
+          "request": {
+            "effect": "Approval",
+            "op": "Wait",
+            "args": [
+              {
+                "string": "draft"
+              }
+            ]
+          },
+          "resume": {
+            "string": "yes"
+          }
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "Expected Bool for answer to Approval.Wait, got \"yes\""
+        }
+      }
+    },
+    {
+      "name": "the script may stop while a request is pending",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [],
+      "expect": {
+        "pending": {
+          "effect": "Approval",
+          "op": "Wait",
+          "args": [
+            {
+              "string": "draft"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "missing capabilities are rejected before any script code runs",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "string": "draft"
+        }
+      ],
+      "script": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "review requires Approval, which the host does not provide"
+        }
+      }
+    },
+    {
+      "name": "call() refuses an entry that needs host capabilities",
+      "mode": "call",
+      "entry": "review",
+      "args": [
+        {
+          "string": "x"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "review requires host capabilities; use start() or run() to execute it"
+        }
+      }
+    },
+    {
+      "name": "an unknown entry is rejected",
+      "mode": "start",
+      "entry": "pair_does_not_exist",
+      "args": [],
+      "script": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "No function named pair_does_not_exist"
+        }
+      }
+    },
+    {
+      "name": "entry arguments are checked against declared types",
+      "mode": "start",
+      "entry": "review",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "capabilities": ["Approval"],
+      "script": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "Expected String for argument text of review, got 1"
+        }
+      }
+    }
+  ]
+}

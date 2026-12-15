@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Coverage of tuples: (false, _) is missing",
+  "source": "missing-tuple-component.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 5
+      },
+      "message": "This match does not cover (false, _); add an arm for it or a catch-all _"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 5
+        },
+        "message": "This match does not cover (false, _); add an arm for it or a catch-all _"
+      }
+    ],
+    "types": {
+      "f": "fn((Bool, 'a)) -> 'a"
+    }
+  },
+  "runs": []
+}

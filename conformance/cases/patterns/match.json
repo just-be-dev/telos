@@ -1,0 +1,197 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Match: arms, literals, tuples, results, single evaluation",
+  "source": "match.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§2.3.4", "§8.2"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "sign": "fn(Int) -> String",
+      "both": "fn((Bool, Bool)) -> Int",
+      "unit": "fn() -> String",
+      "greet": "fn(String) -> Int",
+      "literals": "fn() -> (String, String, String, Int, Int, String, Int, Int, Int)",
+      "lookup": "fn(Int) -> Result<String, NotFound | Unavailable>",
+      "label": "fn(Int) -> String",
+      "results": "fn() -> (String, String, String)",
+      "counting": "counting() for Counter",
+      "scrutinee_once": "fn() -> (String, Int)",
+      "host_result": "fn(Result<Int, Never>) -> Int",
+      "cell": "cell() for Cell",
+      "unit_state": "unit_state() for Cell",
+      "unit_patterns": "fn() -> (String, Int, Int, ())",
+      "open": "fn(Result<'a, NotFound>) -> String",
+      "unlisted_error": "fn() -> String"
+    }
+  },
+  "runs": [
+    {
+      "name": "first matching arm; Int, String, Bool, tuple and () patterns",
+      "mode": "call",
+      "entry": "literals",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "zero"
+            },
+            {
+              "string": "positive"
+            },
+            {
+              "string": "negative"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "string": "unit"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        },
+        "display": "(\"zero\", \"positive\", \"negative\", 1, 0, \"unit\", 2, 1, 0)"
+      }
+    },
+    {
+      "name": "matching a captured Result with nested error patterns",
+      "mode": "call",
+      "entry": "results",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "Ada"
+            },
+            {
+              "string": "Guest"
+            },
+            {
+              "string": "Offline"
+            }
+          ]
+        },
+        "display": "(\"Ada\", \"Guest\", \"Offline\")"
+      }
+    },
+    {
+      "name": "the scrutinee is evaluated once, before any arm",
+      "mode": "call",
+      "entry": "scrutinee_once",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "one"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "(\"one\", 2)"
+      }
+    },
+    {
+      "name": "a host-built Ok matches",
+      "mode": "call",
+      "entry": "host_result",
+      "args": [
+        {
+          "ok": {
+            "int": "1"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        },
+        "display": "2"
+      }
+    },
+    {
+      "name": "a host-built Err of a declared error matches",
+      "mode": "call",
+      "entry": "host_result",
+      "args": [
+        {
+          "err": {
+            "error": {
+              "name": "NotFound",
+              "fields": [
+                {
+                  "int": "3"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        },
+        "display": "0"
+      }
+    },
+    {
+      "name": "() in arms, impl arguments and machine states",
+      "mode": "call",
+      "entry": "unit_patterns",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "unit"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            "unit"
+          ]
+        },
+        "display": "(\"unit\", 1, 2, ())"
+      }
+    },
+    {
+      "name": "an unlisted error is a defect at run time",
+      "mode": "call",
+      "entry": "unlisted_error",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 100,
+            "col": 5
+          },
+          "message": "Defect: no match arm covers Err(Unavailable(\"x\"))"
+        }
+      },
+      "tier": "legacy",
+      "quirk": "Without types the reference treats error sets as open and fails with a defect when no arm matches; a typed implementation rejects the non-exhaustive match statically."
+    }
+  ]
+}

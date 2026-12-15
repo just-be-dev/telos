@@ -1,0 +1,46 @@
+// Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
+
+effect Counter = | Next -> Int
+impl count(n) for Counter {
+    mut i = n
+    Next => {
+        let value = i
+        i = i + 1
+        value
+    }
+}
+fn next() -> Int { Counter.Next }
+
+fn sub(a, b) { a - b }
+fn make() {
+    Counter.Next
+    sub
+}
+fn apply(f, n) { f(n) }
+
+// Value pipes: grouping, holes and nested partials.
+fn values() {
+    mut n = 0
+    n = 1 + 2
+      |> sub(1)
+      <| sub(10)
+    (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
+}
+
+// Evaluation order across suspension: the piped input first.
+fn ordered() { next() <| make()(next()) }
+
+// Piping into a call that already has all its arguments.
+fn overfull() { 3 |> make() }
+
+// Closure pipes wrap the accumulated input only.
+fn twice(body) { (body(), body()) }
+fn double(n) { n * 2 }
+fn skip(body, n) { n }
+fn wrap(n, body) { (n, body()) }
+fn flow() { next() |> double <- twice() }
+fn nested() { next() -> twice -> twice }
+fn ignored() requires {} { next() -> skip(5) }
+fn closures() {
+    (flow() with count(2), (next() with count(2)) -> twice, next() <- wrap(next()) with count(1))
+}

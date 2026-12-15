@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A Bool match missing false",
+  "source": "bool-coverage.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 1,
+        "col": 17
+      },
+      "message": "This match does not cover false; add an arm for it or a catch-all _"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 1,
+          "col": 17
+        },
+        "message": "This match does not cover false; add an arm for it or a catch-all _"
+      }
+    ],
+    "types": {
+      "g": "fn(Bool) -> Int"
+    }
+  },
+  "runs": []
+}
