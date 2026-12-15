@@ -28,6 +28,9 @@
 //!   requests. Installations are delimiter frames on the machine's stack; a request
 //!   moves the frames above its handler's delimiter into a one-shot continuation.
 //! - `patterns`: `match`, its load-time checks and the matcher handlers share.
+//! - [`scheduler`]: deterministic task scheduling primitives (spec §9.3–§9.5): the
+//!   ready queue, task paths, scopes and cancellation, decisions and mailboxes. Generic
+//!   over the per-task fiber; not yet wired to the evaluator.
 //!
 //! # Host requests
 //!
@@ -55,6 +58,7 @@ mod ir;
 mod lower;
 mod machine;
 mod patterns;
+pub mod scheduler;
 mod stack;
 pub mod value;
 
