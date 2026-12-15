@@ -157,6 +157,39 @@ impl Printer<'_> {
             }
             Decl::Machine(d) => self.machine(d),
             Decl::Type(d) => self.type_decl(d),
+            Decl::ErrorSet(d) => {
+                self.open(if d.grouped { "errorgroup " } else { "errorset " });
+                self.w(&d.name.name);
+                self.at(d.span);
+                for m in &d.members {
+                    self.sp();
+                    if m.spread {
+                        self.w("..");
+                    }
+                    self.w(&m.name.name);
+                }
+                self.w(")");
+            }
+        }
+    }
+
+    fn arms(&mut self, arms: &[MatchArm]) {
+        for arm in arms {
+            self.sp();
+            self.open("arm");
+            self.at(arm.span);
+            self.sp();
+            self.pattern(&arm.pattern);
+            if let Some(guard) = &arm.guard {
+                self.sp();
+                self.open("if");
+                self.sp();
+                self.expr(guard);
+                self.w(")");
+            }
+            self.sp();
+            self.expr(&arm.body);
+            self.w(")");
         }
     }
 
@@ -643,16 +676,24 @@ impl Printer<'_> {
                 self.at(at);
                 self.sp();
                 self.expr(&m.scrutinee);
-                for arm in &m.arms {
-                    self.sp();
-                    self.open("arm");
-                    self.at(arm.span);
-                    self.sp();
-                    self.pattern(&arm.pattern);
-                    self.sp();
-                    self.expr(&arm.body);
-                    self.w(")");
-                }
+                self.arms(&m.arms);
+                self.w(")");
+            }
+            ExprKind::Catch { operand, arms, .. } => {
+                self.open("catch");
+                self.at(at);
+                self.sp();
+                self.expr(operand);
+                self.arms(arms);
+                self.w(")");
+            }
+            ExprKind::CausedBy { error, cause, .. } => {
+                self.open("caused_by");
+                self.at(at);
+                self.sp();
+                self.expr(error);
+                self.sp();
+                self.expr(cause);
                 self.w(")");
             }
             ExprKind::Record(entries) => {

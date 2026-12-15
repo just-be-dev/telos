@@ -16,15 +16,35 @@ export const FORMAT = "telos-conformance/1";
 export const IntText = Schema.String.check(Schema.isPattern(/^-?(0|[1-9][0-9]*)$/));
 
 /**
+ * A finite IEEE 754 binary64 value as decimal text (`1.5`, `-0.0`, `3`,
+ * `1e-7`, `2.5E+300`). The text denotes the nearest binary64 value (ties to
+ * even, as `Number(text)` and Rust's `str::parse::<f64>` read it), which must
+ * be finite. Two float texts are equal when they denote the same value, `-0.0`
+ * and `0.0` being different values (see `floatEquals`). Provisional: audit
+ * decision P9 (Float is a finite binary64).
+ */
+export const FloatText = Schema.String.check(
+  Schema.isPattern(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/),
+  Schema.makeFilter((text: string) => Number.isFinite(Number(text)), {
+    expected: "a finite binary64 value",
+  }),
+);
+
+/** Whether two float texts denote the same binary64 value (`-0` differs from `0`). */
+export const floatEquals = (a: string, b: string): boolean => Object.is(Number(a), Number(b));
+
+/**
  * A Telos value. Externally tagged, one key per object (serde's default enum
  * encoding), except `"unit"`.
  */
 export type Value =
   | { readonly int: string }
+  | { readonly float: string }
   | { readonly bool: boolean }
   | { readonly string: string }
   | "unit"
   | { readonly tuple: ReadonlyArray<Value> }
+  | { readonly list: ReadonlyArray<Value> }
   | { readonly ok: Value }
   | { readonly err: Value }
   | { readonly error: { readonly name: string; readonly fields: ReadonlyArray<Value> } }
@@ -41,10 +61,12 @@ const ValueRef = Schema.suspend((): Schema.Codec<Value> => Value);
 
 export const Value: Schema.Codec<Value> = Schema.Union([
   Schema.Struct({ int: IntText }),
+  Schema.Struct({ float: FloatText }),
   Schema.Struct({ bool: Schema.Boolean }),
   Schema.Struct({ string: Schema.String }),
   Schema.Literal("unit"),
   Schema.Struct({ tuple: Schema.Array(ValueRef) }),
+  Schema.Struct({ list: Schema.Array(ValueRef) }),
   Schema.Struct({ ok: ValueRef }),
   Schema.Struct({ err: ValueRef }),
   Schema.Struct({ error: Schema.Struct({ name: Schema.String, fields: Schema.Array(ValueRef) }) }),

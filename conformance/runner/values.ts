@@ -8,6 +8,9 @@ import type * as Fixture from "./fixture.ts";
 export function toHost(v: Fixture.Value): Value {
   if (v === "unit") return UNIT;
   if ("int" in v) return BigInt(v.int);
+  // The reference has no Float or List (provisional: audit decisions P6, P9).
+  if ("float" in v) throw new Error(`The reference has no Float: ${v.float}`);
+  if ("list" in v) throw new Error("The reference has no List");
   if ("bool" in v) return v.bool;
   if ("string" in v) return v.string;
   if ("tuple" in v) return new Tuple(v.tuple.map(toHost));

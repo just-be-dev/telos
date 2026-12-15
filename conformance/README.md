@@ -268,10 +268,12 @@ After the script, the run's `expect` is checked. An `Outcome` is one of:
 | JSON | Telos |
 |---|---|
 | `{ "int": "-12" }` | `Int`, exact, as decimal text (never a float) |
+| `{ "float": "0.5" }` | `Float`, a finite binary64 as decimal text (`-?(0\|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, nearest value); compared by value, so `"0.5"` equals `"5e-1"` and `"-0.0"` differs from `"0.0"`. Provisional: audit decision P9 |
 | `{ "bool": true }` | `Bool` |
 | `{ "string": "héllo" }` | `String` |
 | `"unit"` | `()` |
 | `{ "tuple": [v, ...] }` | tuple |
+| `{ "list": [v, ...] }` | `List<T>`, items in order. Provisional: audit decision P6 |
 | `{ "ok": v }` / `{ "err": v }` | `Ok(v)` / `Err(v)` |
 | `{ "error": { "name": "NotFound", "fields": [v] } }` | an error value |
 | `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type or machine state |
@@ -313,4 +315,6 @@ prototype; a conforming implementation may differ as their `quirk` says.
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
 - The `variant` and `opaque` value forms are defined but no case returns
-  one yet.
+  one yet. `float` and `list` are used by extension cases only: the
+  reference interpreter has neither, and its runner rejects a core case
+  that uses them.

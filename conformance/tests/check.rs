@@ -95,9 +95,13 @@ fn core_loads_through_the_checker() {
                 assert!(item.verdict != Verdict::Pass, "{}: {:?}", c.id, item.subject);
             }
         }
-        if c.id == "aliases/type-alias-declaration" {
-            // Legacy: the prototype rejects every `type` declaration; the spec (§8.2)
-            // accepts this one, so the expected syntax failure does not happen.
+        if matches!(
+            c.id.as_str(),
+            "aliases/type-alias-declaration" | "failures/catch-block" | "patterns/guard"
+        ) {
+            // Legacy: the prototype rejects every `type` declaration, `catch` and match
+            // guards; the spec accepts them (§8.2, §8.4, §2.3.4), so the expected syntax
+            // failure does not happen.
             assert!(expects(c, FailureKind::Syntax) && c.case.tier == Tier::Legacy);
             assert!(matches!(load, Verdict::Fail(_)), "{}", c.id);
         } else if expects(c, FailureKind::Syntax) {
@@ -114,7 +118,7 @@ fn core_loads_through_the_checker() {
             statically_rejected.push((c.id.as_str().to_owned(), c.case.tier));
         }
     }
-    assert_eq!(syntax, 10);
+    assert_eq!(syntax, 8);
     // aliases/pattern-aliases, checker/incomplete-failing-setup,
     // checker/literal-clause-coverage-warning, checker/missing-ok, effects/host-boundary,
     // machines/atm, machines/dispatch, machines/door-complete, patterns/match.
@@ -227,6 +231,15 @@ fn extension_loads_through_the_checker() {
         "descriptions/hole",
         "descriptions/match-coverage",
         "generics/rigid-parameter",
+        "numerics/division-by-zero",
+        "numerics/float",
+        "numerics/int-width",
+        "numerics/remainder-and-negatives",
+        // Interpolation (provisional: audit decision P7).
+        "interpolation/basic",
+        "interpolation/display",
+        "interpolation/escape-and-rejection",
+        "interpolation/not-displayable",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }

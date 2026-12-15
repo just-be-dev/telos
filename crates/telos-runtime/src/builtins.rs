@@ -28,6 +28,9 @@ pub enum Builtin {
     OpInvoke,
     /// The exit function of the `boundary` frame with this id.
     Exit(u64),
+    /// `error caused_by cause` (§8.5): yields `error`; the cause is diagnostic only.
+    /// Produced by lowering, never named by a program.
+    CausedBy,
 }
 
 impl Builtin {
@@ -49,6 +52,7 @@ impl Builtin {
             Self::Boundary => "boundary",
             Self::OpInvoke => "Op.invoke",
             Self::Exit(_) => "exit",
+            Self::CausedBy => "caused_by",
         }
     }
 
@@ -57,6 +61,7 @@ impl Builtin {
         match self {
             Self::ListEach | Self::ListMap => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
+            Self::CausedBy => 2,
         }
     }
 }
@@ -111,6 +116,10 @@ pub(crate) fn apply(
         Builtin::OpInvoke => crate::handlers::invoke(m, arg(), site, capture),
         Builtin::Exit(id) => {
             m.transfer(Transfer::Exit { id: *id, value: arg() });
+            Ok(())
+        }
+        Builtin::CausedBy => {
+            m.give_checked(arg(), capture);
             Ok(())
         }
     }

@@ -140,8 +140,8 @@ fn the_extension_corpus_runs_by_feature() {
     let o = run(&["--extensions", "--quiet"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("84 cases"), "{out}");
-    assert!(out.contains("pending programs (not cases; never pass): 19"), "{out}");
+    assert!(out.contains("92 cases"), "{out}");
+    assert!(out.contains("pending programs (not cases; never pass): 13"), "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
 
     // The checker gates loading: every load passes and nothing fails.
@@ -152,12 +152,17 @@ fn the_extension_corpus_runs_by_feature() {
     let [cases, pass, fail, ..] = counts(&out, "  load-time-checking")[..] else { panic!("{out}") };
     assert!(cases > 0 && pass > 0 && fail == 0, "{out}");
 
-    // The negative case passes; pending programs alone do not fail a run.
-    let o = run(&["--feature", "numerics", "--negative"]);
+    // The negative cases pass; pending programs alone do not fail a run.
+    let o = run(&["--feature", "control-transfers", "--negative"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("1 cases"), "{out}");
-    assert!(out.contains("pending/numerics/"), "{out}");
+    assert!(out.contains("6 cases"), "{out}");
+    assert!(out.contains("pending/control/"), "{out}");
+
+    // Numerics passes whole, even under --strict (provisional: audit decision P9).
+    let o = run(&["--strict", "--feature", "numerics"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert!(stdout(&o).contains("6 cases"), "{}", stdout(&o));
 
     let listed = stdout(&run(&["--list-features"]));
     assert_eq!(listed.lines().count(), 10, "{listed}");
@@ -165,7 +170,8 @@ fn the_extension_corpus_runs_by_feature() {
 
 #[test]
 fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
-    let o = run(&["--strict", "--feature", "interpolation"]);
+    // Its negative cases pass; the pending program alone fails a strict run.
+    let o = run(&["--strict", "--feature", "control-transfers", "--negative"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(stdout(&o).contains("pending programs remain"));
 }

@@ -1,0 +1,59 @@
+# telos-journal
+
+A durable host for Telos (spec §10.1–10.5, audit decision P5). It drives the checked
+`telos` façade and journals every host operation, so a run survives the loss of its
+worker by deterministic replay. It changes nothing in the language or the runtime.
+
+The guarantees, what is **not** guaranteed (exactly-once external effects) and the
+host's obligations are in the crate documentation (`src/lib.rs`; `cargo doc -p
+telos-journal --open`). In short:
+
+| Piece | What it does |
+| --- | --- |
+| `DurableProgram` | Loads through the checker gate and pins the run to the SHA-256 of the source, the semantics version, the build and the codec version. |
+| `DurableRun::start` | Commits a header (run, pins, entry, arguments, effect bindings with versions and classes), then runs to the first host operation. |
+| Operation IDs | `run/task/seq` (`order-7/0/2`); the same program and answers give the same IDs. |
+| Requests | Committed before the host sees them, with a canonical input digest. |
+| `answer` / `cancel` | Take a `Correlation` (`op@input-digest`), check the answer's type, commit it, then continue. Stale, duplicate and wrong-input answers are refused. |
+| `begin_dispatch` | Marks that an operation may leave the process; recovery then reports it `MaybeDelivered` for reconciliation. |
+| `DurableRun::recover` | Checks the pins, re-executes with recorded answers (no dispatch) and stops on the first divergence; returns the pending operation or the committed outcome. |
+| `DurableRun::verify` | Re-executes a whole journal read-only and checks every record and the outcome. |
+| `MemoryStore`, `FileStore` | Conditional (compare-and-append) stores; the file store `fsync`s each append, holds an OS lock and cuts an interrupted final append on open. |
+| `codec` | Exact, canonical value encoding: unbounded `Int`, bit-exact `Float`, nominal variants, records; code values are refused. |
+
+Not yet: concurrent tasks (every ID is on the root task `0`), timers and deadlines,
+leases, quotas, checkpoints and compaction, `bracket` cleanup across worker loss.
+
+## Trying recovery by hand
+
+`examples/recover.rs` is a worker you can kill, for `examples/order.telos` (an order
+with a record argument, a tagged-union quote, an approval wait, and a charge whose
+decline becomes `PaymentFailed caused_by Declined`). Each invocation is one worker on
+`DIR/order.journal`; a pretend provider in `DIR/provider.ledger` deduplicates charges by
+operation ID:
+
+```sh
+D=$(mktemp -d)
+cargo run -p telos-journal --example recover -- $D                 # quotes, then waits for approval
+cargo run -p telos-journal --example recover -- $D --approve ada --crash-in-charge
+                                                                    # approves, charges, aborts before the receipt is journaled
+cargo run -p telos-journal --example recover -- $D                 # recovers: charge is MaybeDelivered, reconciled
+                                                                    # from the ledger by op ID, not charged again
+cargo run -p telos-journal --example recover -- $D                 # a finished run recovers to its committed outcome
+```
+
+Add `--decline` to the charging worker to see the declared error come back. The worker
+replays the journal without asking any provider again; only the pending operation is
+served. The practical rules it follows: call `begin_dispatch` before a command leaves
+the process and send the op ID as the idempotency key; on `MaybeDelivered`, ask the
+provider about that ID before dispatching again; a wait is reattached under the same
+`Correlation`; an observation may be asked again.
+
+Tests: `cargo test -p telos-journal`. `tests/durability.rs` runs the pending
+extension examples `durability/replay` and `durability/collection-independence`,
+crash windows between every pair of commits, torn file appends at every byte, and
+worker processes aborted mid-run and recovered in the test process.
+`tests/typed_recovery.rs` does the same on `examples/order.telos` with typed payloads:
+record arguments, union, `Option` and `Result` answers with declared errors, a
+`caused_by` failure, refused ill-typed answers on a recovered run, and `verify` of the
+finished file.

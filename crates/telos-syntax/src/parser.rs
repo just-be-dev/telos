@@ -13,6 +13,13 @@ use crate::ast::*;
 use crate::lexer::{InterpPiece, Keyword, Symbol, Token, TokenKind, tokenize};
 use crate::{NESTING_TOO_DEEP, SYNTAX};
 
+/// What one `error` declaration declares.
+enum ErrorDecls {
+    One(ErrorDecl),
+    /// A named set, with the members a grouped set declares.
+    Set(ErrorSetDecl, Vec<ErrorDecl>),
+}
+
 /// The default for [`ParseOptions::max_depth`].
 ///
 /// At this depth, parsing needs at most about 400 KiB of stack in an optimized build
@@ -286,7 +293,13 @@ impl Parser<'_> {
             // `error` and `machine` are contextual so that existing scripts may keep
             // them as ordinary names.
             } else if self.is_word("error") && self.is_upper_at(1) {
-                Decl::Error(self.error_decl()?)
+                match self.error_decl()? {
+                    ErrorDecls::One(d) => Decl::Error(d),
+                    ErrorDecls::Set(set, members) => {
+                        decls.extend(members.into_iter().map(Decl::Error));
+                        Decl::ErrorSet(set)
+                    }
+                }
             } else if self.is_word("machine") {
                 Decl::Machine(self.machine_decl()?)
             } else if self.is_word("type") && self.is_upper_at(1) {
@@ -361,11 +374,62 @@ impl Parser<'_> {
         Ok(cases)
     }
 
-    fn error_decl(&mut self) -> PResult<ErrorDecl> {
+    /// `error Name(fields)`, a named set `error Name = A | ..Set` or a group
+    /// `error Name { A(fields) B }` (§8.5).
+    fn error_decl(&mut self) -> PResult<ErrorDecls> {
         let start = self.next().span.start; // `error`
         let name = self.expect_upper()?;
+        if self.is_sym(Symbol::Eq) && !self.peek().newline_before {
+            self.next();
+            if self.is_sym(Symbol::Bar) {
+                self.next();
+            }
+            let mut members = Vec::new();
+            loop {
+                let spread = self.is_sym(Symbol::DotDot);
+                if spread {
+                    self.next();
+                }
+                members.push(ErrorSetMember { name: self.expect_upper()?, spread });
+                if !self.is_sym(Symbol::Bar) {
+                    break;
+                }
+                self.next();
+            }
+            let span = self.span_from(start);
+            let set = ErrorSetDecl { name, members, grouped: false, span };
+            return Ok(ErrorDecls::Set(set, Vec::new()));
+        }
+        if self.is_sym(Symbol::LBrace) && !self.peek().newline_before {
+            let open = self.next().span;
+            let mut errors = Vec::new();
+            while !self.is_sym(Symbol::RBrace) {
+                if self.is_eof() {
+                    return Err(self.error_here("Unterminated error group"));
+                }
+                let member_start = self.start();
+                let member = self.expect_upper()?;
+                let fields =
+                    if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
+                errors.push(ErrorDecl { name: member, fields, span: self.span_from(member_start) });
+                self.expect_new_line()?;
+            }
+            self.expect_sym(Symbol::RBrace)?;
+            if errors.is_empty() {
+                return Err(syntax_error(format!("Error group {} is empty", name.name), open));
+            }
+            let members = errors
+                .iter()
+                .map(|e| ErrorSetMember { name: e.name.clone(), spread: false })
+                .collect();
+            let span = self.span_from(start);
+            return Ok(ErrorDecls::Set(
+                ErrorSetDecl { name, members, grouped: true, span },
+                errors,
+            ));
+        }
         let fields = if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
-        Ok(ErrorDecl { name, fields, span: self.span_from(start) })
+        Ok(ErrorDecls::One(ErrorDecl { name, fields, span: self.span_from(start) }))
     }
 
     // --- type declarations (spec §2.3) ---------------------------------------
@@ -714,6 +778,12 @@ impl Parser<'_> {
                 let span = self.span_from(clause_start);
                 clauses.push(Clause { op, patterns, resume, body, span });
             } else {
+                if self.is_upper_at(0) && self.is_kw_at(Keyword::If, 1) {
+                    return Err(syntax_error(
+                        "Guards are allowed on match and catch arms only, not on operation clauses",
+                        self.peek_at(1).span,
+                    ));
+                }
                 if !clauses.is_empty() || completion.is_some() {
                     return Err(self.error_here(
                         "Only operation clauses may follow the first clause of an impl",
@@ -1646,6 +1716,7 @@ impl Parser<'_> {
                 self.postfix_tail(start, expr)
             }
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
+            _ if self.at_catch() || self.is_word("caused_by") => self.postfix_tail(start, expr),
             _ => Ok(expr),
         }
     }
@@ -1658,6 +1729,25 @@ impl Parser<'_> {
             let token = self.peek();
             if token.newline_before {
                 break;
+            }
+            if self.at_catch() {
+                let keyword = self.next().span;
+                self.enter()?;
+                let arms = self.arms("catch")?;
+                let kind = ExprKind::Catch { operand: Box::new(expr), arms, keyword };
+                wraps += 1;
+                expr = Expr { kind, span: self.span_from(start) };
+                continue;
+            }
+            if self.is_word("caused_by") {
+                let keyword = self.next().span;
+                self.enter()?;
+                let cause = self.postfix()?;
+                let kind =
+                    ExprKind::CausedBy { error: Box::new(expr), cause: Box::new(cause), keyword };
+                wraps += 1;
+                expr = Expr { kind, span: self.span_from(start) };
+                continue;
             }
             let TokenKind::Symbol(symbol) = token.kind else { break };
             let span = token.span;
@@ -1934,29 +2024,44 @@ impl Parser<'_> {
         self.nested(|p| {
             let start = p.expect_kw(Keyword::Match)?.start;
             let scrutinee = p.expression()?;
-            let open = p.expect_sym(Symbol::LBrace)?;
-            if p.is_sym(Symbol::RBrace) {
-                return Err(syntax_error("A match needs at least one arm", open));
-            }
-            let mut arms = Vec::new();
-            while !p.is_sym(Symbol::RBrace) {
-                if p.is_eof() {
-                    return Err(p.error_here("Unterminated match"));
-                }
-                let arm_start = p.start();
-                let pattern = p.pattern()?;
-                if p.is_kw(Keyword::If) {
-                    return Err(p.error_here("Match guards are not supported by this prototype"));
-                }
-                p.expect_sym(Symbol::FatArrow)?;
-                let body = p.expression()?;
-                arms.push(MatchArm { pattern, body, span: p.span_from(arm_start) });
-                p.expect_new_line()?;
-            }
-            p.expect_sym(Symbol::RBrace)?;
+            let arms = p.arms("match")?;
             let kind = ExprKind::Match(Box::new(Match { scrutinee, arms }));
             Ok(Expr { kind, span: p.span_from(start) })
         })
+    }
+
+    /// `catch {` on the line of its operand (§8.4); `catch` is contextual.
+    fn at_catch(&self) -> bool {
+        self.is_word("catch") && !self.peek().newline_before && self.is_sym_at(Symbol::LBrace, 1)
+    }
+
+    /// `{ pattern [if guard] => body ... }`, one arm per line: the arms of a `match` or
+    /// a `catch` (`what`). Guards are provisional (audit decision P1).
+    fn arms(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
+        let open = self.expect_sym(Symbol::LBrace)?;
+        if self.is_sym(Symbol::RBrace) {
+            return Err(syntax_error(format!("A {what} needs at least one arm"), open));
+        }
+        let mut arms = Vec::new();
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_eof() {
+                return Err(self.error_here(format!("Unterminated {what}")));
+            }
+            let arm_start = self.start();
+            let pattern = self.pattern()?;
+            let guard = if self.is_kw(Keyword::If) {
+                self.next();
+                Some(self.expression()?)
+            } else {
+                None
+            };
+            self.expect_sym(Symbol::FatArrow)?;
+            let body = self.expression()?;
+            arms.push(MatchArm { pattern, guard, body, span: self.span_from(arm_start) });
+            self.expect_new_line()?;
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        Ok(arms)
     }
 
     fn lambda(&mut self) -> PResult<Expr> {

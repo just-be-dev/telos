@@ -59,6 +59,7 @@
 
 #![forbid(unsafe_code)]
 
+mod conform;
 mod entries;
 mod error;
 mod execution;

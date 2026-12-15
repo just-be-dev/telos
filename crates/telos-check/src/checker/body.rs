@@ -316,14 +316,12 @@ impl Checker<'_> {
         answers
     }
 
-    /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
-    /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
     /// Report `pattern` unless it matches every value of `ty`.
     fn irrefutable(&mut self, pattern: &Pattern, ty: &Ty, place: &str) {
         let rows = vec![vec![pattern]];
         let known = self.known_rows(std::slice::from_ref(ty));
         let ctors = self.typed_ctors(std::slice::from_ref(ty), &[pattern], pattern.span, &known);
-        match coverage::analyze(&rows, &ctors, false) {
+        match coverage::analyze(&rows, &[], &ctors, false) {
             Ok(r) => {
                 if let Some(missing) = r.missing {
                     let message = format!(
@@ -338,6 +336,8 @@ impl Checker<'_> {
         }
     }
 
+    /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
+    /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
     fn impl_coverage(
         &mut self,
         rows: &[Vec<&Pattern>],
@@ -350,7 +350,7 @@ impl Checker<'_> {
         let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
         let known = self.known_rows(columns);
         let ctors = self.typed_ctors(columns, &all, span, &known);
-        let strict = match coverage::analyze(rows, &ctors, false) {
+        let strict = match coverage::analyze(rows, &[], &ctors, false) {
             Ok(r) => r,
             Err(reason) => return self.error(codes::PATTERN, reason, span),
         };
@@ -362,7 +362,7 @@ impl Checker<'_> {
         let Some(missing) = strict.missing else { return };
         let args =
             if missing.is_empty() { String::new() } else { format!("({})", missing.join(", ")) };
-        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &ctors, true);
+        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &[], &ctors, true);
         if lenient.is_ok_and(|r| r.missing.is_some()) {
             self.error(
                 codes::NON_EXHAUSTIVE,
@@ -511,7 +511,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let ctors = self.ctor_infos(&self.ctors.clone());
-            let result = match coverage::analyze(&rows, &ctors, true) {
+            let result = match coverage::analyze(&rows, &[], &ctors, true) {
                 Ok(r) => r,
                 Err(reason) => {
                     self.error(codes::PATTERN, reason, decl.clauses[clauses[0]].span);

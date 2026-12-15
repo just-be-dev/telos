@@ -11,6 +11,7 @@ the seams between crates are in [`docs/rust-design.md`](../docs/rust-design.md).
 | [`telos-syntax`](telos-syntax) | Lexer, spanned AST and parser at parity with `src/parser.ts`, checked against a shared corpus | native, wasm32 |
 | [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions and the load gate; see its `COVERAGE.md` | native, wasm32 |
 | [`telos-cli`](telos-cli) | The `telos` binary: `telos check` (the format and exit statuses of `src/check/cli.ts`) and `telos run` for pure entries; see its `README.md` | native only |
+| [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, audit P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
 | [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 
 ## Toolchain

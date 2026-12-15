@@ -1,22 +1,32 @@
-//! Entry arguments: each command-line `ARG` is one Telos literal, read with the Telos
-//! lexer and converted to a [`HostValue`] exactly (an `Int` is unbounded).
+//! Host values as text: each command-line `ARG`, and each line the host answers a
+//! request with, is one Telos literal, read with the Telos lexer and converted to a
+//! [`HostValue`] exactly (an `Int` is unbounded, a `Float` bit-exact). Nothing is
+//! evaluated: the literal is data, and the checked façade decides whether it fits
+//! ([`telos::Program::start`], [`telos::Execution::complete`]).
 //!
 //! ```text
 //! value  = ["-"] INT | ["-"] FLOAT | "true" | "false" | STRING | "(" ")"
 //!        | "(" value ")" | "(" value ("," value)+ [","] ")"
 //!        | "[" [ value ("," value)* [","] ] "]"
-//!        | UPPER [ "(" [ value ("," value)* [","] ] ")" ]
+//!        | "{" [ field ("," field)* [","] ] "}"
+//!        | [ UPPER "." ] UPPER [ "(" [ value ("," value)* [","] ] ")" ]
+//! field  = IDENT ":" value
 //! ```
 //!
 //! A `FLOAT` (`1.5`) is read as the nearest binary64 value and must be finite; a
-//! `[...]` is a `List` (provisional: audit decisions P6, P9). A string with an
-//! interpolation (`"{x}"`) is not a literal.
-//! `Ok`, `Err` and `Some` take one value and `None` none; any other upper-case name
-//! is an `error` value (`NotFound("x")`), which the façade checks against the
-//! program's declarations. Whether the value fits the parameter is the façade's
-//! decision too ([`telos::Program::start`]).
+//! `[...]` is a `List` (provisional: audit decisions P6, P9); `{ x: 1 }` is a record.
+//! A string with an interpolation (`"{x}"`) is not a literal; `\{` is a brace.
+//! `Ok`, `Err` and `Some` take one value and `None` none; any other constructor is
+//! resolved against the program's declarations by [`telos::Program::constructor`]:
+//! an `error` (`NotFound("x")`) or a tagged union's constructor (`Circle(1.0)`,
+//! `DoorState.Open` when the short name is ambiguous).
+//!
+//! [`render`] writes a value back in this grammar, so what `run` prints (results and
+//! requests) reads back as the same value.
 
-use telos::{HostValue, Int};
+use std::collections::BTreeMap;
+
+use telos::{Family, HostValue, Int, Program};
 use telos_core::Source;
 use telos_syntax::lexer::{Keyword, Symbol, Token, TokenKind, tokenize};
 
@@ -28,8 +38,8 @@ const MAX_DEPTH: usize = 64;
 /// # Errors
 ///
 /// A one-line message naming the argument.
-pub(crate) fn parse(index: usize, text: &str) -> Result<HostValue, String> {
-    literal(&format!("argument {index}"), text)
+pub(crate) fn parse(program: &Program, index: usize, text: &str) -> Result<HostValue, String> {
+    literal(program, &format!("argument {index}"), text)
 }
 
 /// Parse `text`, one line the host answered a request with.
@@ -37,15 +47,15 @@ pub(crate) fn parse(index: usize, text: &str) -> Result<HostValue, String> {
 /// # Errors
 ///
 /// A one-line message quoting the answer.
-pub(crate) fn parse_answer(text: &str) -> Result<HostValue, String> {
-    literal("answer", text)
+pub(crate) fn parse_answer(program: &Program, text: &str) -> Result<HostValue, String> {
+    literal(program, "answer", text)
 }
 
-fn literal(what: &str, text: &str) -> Result<HostValue, String> {
+fn literal(program: &Program, what: &str, text: &str) -> Result<HostValue, String> {
     let fail = |message: &str| format!("{what} `{text}`: {message}");
     let source = Source::new(what, text).map_err(|e| fail(&e.to_string()))?;
     let tokens = tokenize(&source).map_err(|d| fail(&d.message))?;
-    let mut parser = Parser { source: &source, tokens: &tokens, pos: 0 };
+    let mut parser = Parser { program, source: &source, tokens: &tokens, pos: 0 };
     let value = parser.value(0).map_err(|m| fail(&m))?;
     match parser.peek() {
         TokenKind::Eof => Ok(value),
@@ -54,13 +64,14 @@ fn literal(what: &str, text: &str) -> Result<HostValue, String> {
 }
 
 struct Parser<'a> {
+    program: &'a Program,
     source: &'a Source,
     tokens: &'a [Token],
     pos: usize,
 }
 
 const EXPECTED: &str = "expected a Telos literal: an Int, a Float, true, false, a \"string\", (), \
-                        a tuple, a [list] or a constructor such as Some(1)";
+                        a tuple, a [list], a { record } or a constructor such as Some(1)";
 
 /// The finite binary64 value of float literal `text` (`1_000.5`).
 fn float(text: &str) -> Result<f64, String> {
@@ -124,6 +135,10 @@ impl Parser<'_> {
             TokenKind::Symbol(Symbol::LBracket) => {
                 self.advance();
                 self.list(depth).map(HostValue::List)
+            }
+            TokenKind::Symbol(Symbol::LBrace) => {
+                self.advance();
+                self.record(depth).map(HostValue::Record)
             }
             TokenKind::Interp(_) => {
                 Err("a string with an interpolation is not a literal; write \\{ for a brace".into())
@@ -210,35 +225,268 @@ impl Parser<'_> {
         }
     }
 
-    fn constructor(&mut self, depth: usize) -> Result<HostValue, String> {
-        let name = self.text().to_owned();
-        self.advance();
-        let fields = if self.eat(Symbol::LParen) { self.items(depth)? } else { Vec::new() };
-        let one = |fields: Vec<HostValue>| -> Result<HostValue, String> {
-            let count = fields.len();
-            let mut fields = fields.into_iter();
-            match (fields.next(), count) {
-                (Some(value), 1) => Ok(value),
-                _ => Err(format!("{name} takes one value, got {count}")),
+    /// `name: value` entries after `{`, through `}`.
+    fn record(&mut self, depth: usize) -> Result<BTreeMap<String, HostValue>, String> {
+        let mut fields = BTreeMap::new();
+        loop {
+            if self.eat(Symbol::RBrace) {
+                return Ok(fields);
             }
-        };
-        match name.as_str() {
-            "Ok" => one(fields).map(HostValue::ok),
-            "Err" => one(fields).map(HostValue::err),
-            "Some" => one(fields).map(HostValue::some),
-            "None" if fields.is_empty() => Ok(HostValue::none()),
-            "None" => Err("None takes no value".into()),
-            _ => Ok(HostValue::error(name, fields)),
+            if !matches!(self.peek(), TokenKind::Ident) {
+                return Err(match self.peek() {
+                    TokenKind::Eof => "missing `}`".into(),
+                    _ => format!("expected a field name, found `{}`", self.text()),
+                });
+            }
+            let name = self.text().to_owned();
+            self.advance();
+            if !self.eat(Symbol::Colon) {
+                return Err(format!("expected `:` after field {name}"));
+            }
+            let value = self.value(depth + 1)?;
+            if fields.insert(name.clone(), value).is_some() {
+                return Err(format!("field {name} is written twice"));
+            }
+            if !self.eat(Symbol::Comma) && !matches!(self.peek(), TokenKind::Symbol(Symbol::RBrace))
+            {
+                return Err(match self.peek() {
+                    TokenKind::Eof => "missing `}`".into(),
+                    _ => format!("expected `,` or `}}`, found `{}`", self.text()),
+                });
+            }
         }
     }
+
+    fn constructor(&mut self, depth: usize) -> Result<HostValue, String> {
+        let mut union = None;
+        let mut name = self.text().to_owned();
+        self.advance();
+        if self.eat(Symbol::Dot) {
+            if !matches!(self.peek(), TokenKind::Upper) {
+                return Err(format!("expected a constructor after `{name}.`"));
+            }
+            union = Some(std::mem::replace(&mut name, self.text().to_owned()));
+            self.advance();
+        }
+        let family = self
+            .program
+            .constructor(union.as_deref(), &name)
+            .map_err(|e| e.diagnostic().message.clone())?;
+        let fields = if self.eat(Symbol::LParen) { self.items(depth)? } else { Vec::new() };
+        let arity = match family {
+            Family::Result | Family::Option if name == "None" => Some(0),
+            Family::Result | Family::Option => Some(1),
+            Family::Error | Family::Named(_) => None,
+        };
+        match arity {
+            Some(0) if !fields.is_empty() => Err(format!("{name} takes no value")),
+            Some(n) if n != fields.len() => {
+                Err(format!("{name} takes one value, got {}", fields.len()))
+            }
+            // The façade checks a declared constructor's field count and types.
+            _ => Ok(HostValue::Variant { family, tag: name, fields }),
+        }
+    }
+}
+
+/// `value` as a literal [`parse`] reads back: strings escaped (`\"`, `\\`, `\n`,
+/// `\t`, `\{`), a `Float` with the shortest digits that round-trip and never an
+/// exponent, records with their field names, and a union constructor qualified by
+/// its union (`DoorState.Open`) when its short name would not resolve to it.
+/// Values a host cannot write back (functions) show as the runtime renders them.
+pub(crate) fn render(program: &Program, value: &HostValue) -> String {
+    enum Piece<'a> {
+        Value(&'a HostValue),
+        Text(&'static str),
+        Label(String),
+    }
+    fn items<'a>(work: &mut Vec<Piece<'a>>, items: &'a [HostValue], close: &'static str) {
+        work.push(Piece::Text(close));
+        for (i, item) in items.iter().enumerate().rev() {
+            work.push(Piece::Value(item));
+            if i > 0 {
+                work.push(Piece::Text(", "));
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut work = vec![Piece::Value(value)];
+    while let Some(piece) = work.pop() {
+        let v = match piece {
+            Piece::Text(text) => {
+                out.push_str(text);
+                continue;
+            }
+            Piece::Label(text) => {
+                out.push_str(&text);
+                continue;
+            }
+            Piece::Value(v) => v,
+        };
+        match v {
+            HostValue::Unit => out.push_str("()"),
+            HostValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            HostValue::Int(n) => out.push_str(&n.to_string()),
+            HostValue::Float(x) => out.push_str(&float_literal(*x)),
+            HostValue::String(s) => string_literal(&mut out, s),
+            HostValue::Opaque(text) => out.push_str(text),
+            HostValue::List(xs) => {
+                out.push('[');
+                items(&mut work, xs, "]");
+            }
+            HostValue::Tuple(xs) => {
+                out.push('(');
+                items(&mut work, xs, ")");
+            }
+            HostValue::Record(fields) if fields.is_empty() => out.push_str("{}"),
+            HostValue::Record(fields) => {
+                out.push_str("{ ");
+                work.push(Piece::Text(" }"));
+                for (i, (name, field)) in fields.iter().enumerate().rev() {
+                    work.push(Piece::Value(field));
+                    work.push(Piece::Label(format!("{name}: ")));
+                    if i > 0 {
+                        work.push(Piece::Text(", "));
+                    }
+                }
+            }
+            HostValue::Variant { family, tag, fields } => {
+                if let Family::Named(union) = family
+                    && program.constructor(None, tag).ok().as_ref() != Some(family)
+                {
+                    out.push_str(union);
+                    out.push('.');
+                }
+                out.push_str(tag);
+                if !fields.is_empty() {
+                    out.push('(');
+                    items(&mut work, fields, ")");
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A finite `Float` as a literal: the shortest decimal digits that round-trip
+/// (Rust's `Display` for `f64`, which never uses an exponent), with a `.0` added
+/// when there is no point, so `1e23` reads back as the same binary64 value.
+fn float_literal(x: f64) -> String {
+    if !x.is_finite() {
+        return format!("{x:?}");
+    }
+    let mut text = x.to_string();
+    if !text.contains('.') {
+        text.push_str(".0");
+    }
+    text
+}
+
+/// `s` as a Telos string literal. Telos has the escapes `\n`, `\t`, `\"`, `\\` and
+/// `\{`; other characters, including other control characters, are written as is.
+fn string_literal(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '{' => out.push_str("\\{"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const DECLS: &str = "error NotFound(key: String)\nerror Empty\n\
+                         type Door = | Open | Closed\ntype Conn = | Open | Shut\n\
+                         type Shape = | Circle(Float) | Dot\ntype More = | ..Shape | Star\n\
+                         fn main() -> Int { 1 }\n";
+
+    fn program() -> Program {
+        let source = Source::new("t", DECLS).expect("source");
+        telos::load(&source).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+
+    fn parse(index: usize, text: &str) -> Result<HostValue, String> {
+        super::parse(&program(), index, text)
+    }
+
     fn ok(text: &str) -> HostValue {
         parse(1, text).unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    fn named(union: &str, tag: &str, fields: Vec<HostValue>) -> HostValue {
+        HostValue::Variant { family: Family::Named(union.into()), tag: tag.into(), fields }
+    }
+
+    #[test]
+    fn records_and_declared_constructors() {
+        let point = ok("{ y: -2, x: 1, }");
+        let fields =
+            BTreeMap::from([("x".into(), HostValue::int(1)), ("y".into(), HostValue::int(-2))]);
+        assert_eq!(point, HostValue::Record(fields));
+        assert_eq!(ok("{}"), HostValue::Record(BTreeMap::new()));
+        assert_eq!(ok("Circle(1.5)"), named("Shape", "Circle", vec![HostValue::Float(1.5)]));
+        // A spread names the constructors it brings in; the value keeps its declaring union.
+        assert_eq!(ok("More.Dot"), named("Shape", "Dot", Vec::new()));
+        assert_eq!(ok("Star"), named("More", "Star", Vec::new()));
+        assert_eq!(ok("Door.Open"), named("Door", "Open", Vec::new()));
+        assert_eq!(
+            ok("Some({ door: Conn.Open })"),
+            HostValue::some(HostValue::Record(BTreeMap::from([(
+                "door".into(),
+                named("Conn", "Open", Vec::new())
+            )])))
+        );
+        assert_eq!(ok("Option.None"), HostValue::none());
+        for (text, expected) in [
+            ("Open", "Open is ambiguous: write Conn.Open or Door.Open"),
+            ("Nope(1)", "No constructor or error named Nope"),
+            ("Door.Shut", "No constructor Shut in Door"),
+            ("Room.Open", "No union named Room"),
+            ("Door.", "expected a constructor after `Door.`"),
+            ("{ x: 1, x: 2 }", "field x is written twice"),
+            ("{ x 1 }", "expected `:` after field x"),
+            ("{ 1: 2 }", "expected a field name, found `1`"),
+            ("{ x: 1", "missing `}`"),
+            ("{ x: 1 y: 2 }", "expected `,` or `}`, found `y`"),
+        ] {
+            let error = parse(1, text).expect_err(text);
+            assert!(error.contains(expected), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn rendering_reads_back() {
+        let p = program();
+        for text in [
+            r#""a\"b\n\t\\ \{x} é""#,
+            "100000000000000000000000.0",
+            "0.30000000000000004",
+            "-0.0",
+            "123456789012345678901234567890",
+            "[1, (2, \"x\"), { a: [], b: Some(None) }]",
+            "Door.Open",
+            "Closed",
+            "Circle(-1.5)",
+            "Err(NotFound(\"k\"))",
+            "Ok(Empty)",
+            "{}",
+            "()",
+        ] {
+            let value = ok(text);
+            assert_eq!(render(&p, &value), text, "renders as written");
+            assert_eq!(ok(&render(&p, &value)), value, "reads back");
+        }
+        let tiny = HostValue::Float(f64::from_bits(1));
+        assert_eq!(ok(&render(&p, &tiny)), tiny, "the least subnormal is exact");
+        assert_eq!(ok(&render(&p, &HostValue::Float(1e300))), HostValue::Float(1e300));
     }
 
     #[test]
