@@ -1,7 +1,13 @@
+// The REPL engine over the real Rust runtime: the Wasm module the global setup
+// builds (or TELOS_WASM), instantiated as the browser worker does.
 import { describe, expect, it } from "vitest";
 import { ReplEngine, isDefinition, parseAnswer, type Outcome } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
-import { Tuple, UNIT, formatValue, ok } from "../src/index.ts";
+import { TelosWasm, TelosWasmTrap, Tuple, UNIT, formatValue, ok } from "../src/wasm/index.ts";
+import { readWasm } from "../src/wasm/node.ts";
+
+const module = new WebAssembly.Module(readWasm(process.env["TELOS_WASM"]));
+const newEngine = (): ReplEngine => ReplEngine.fromModule(module);
 
 const text = (o: Outcome): string => {
   if (o.type === "value") return o.text;
@@ -16,14 +22,14 @@ const errorOf = (o: Outcome) => {
 
 describe("REPL engine", () => {
   it("evaluates bare expressions and multi-statement inputs", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     expect(text(repl.submit("1 + 2 * 3"))).toBe("7");
     expect(text(repl.submit("let a = 4\nlet b = 5\n(a * b, a == b)"))).toBe("(20, false)");
     expect(repl.submit("  // only a comment\n").type).toBe("empty");
   });
 
   it("keeps definitions across inputs and lets them be redefined", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     expect(repl.submit("fn double(n) { n * 2 }")).toEqual({ type: "defined", names: ["double"] });
     expect(text(repl.submit("double(21)"))).toBe("42");
     repl.submit("fn double(n) { n * 3 }");
@@ -32,20 +38,20 @@ describe("REPL engine", () => {
   });
 
   it("splits several declarations in one input", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     const o = repl.submit("// helpers\nfn a() { 1 }\n\nfn b() { a() + 1 }");
     expect(o).toEqual({ type: "defined", names: ["a", "b"] });
     expect(text(repl.submit("b()"))).toBe("2");
   });
 
   it("does not forget bindings it never promised to keep", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     repl.submit("let x = 1\nx");
     expect(errorOf(repl.submit("x")).message).toMatch(/Unknown name x/);
   });
 
   it("rejects an invalid definition and leaves the session unchanged", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     repl.submit("fn ok_fn() { 1 }");
     const e = errorOf(repl.submit("fn bad() { 1 +\n}"));
     expect(e.kind).toBe("syntax");
@@ -55,37 +61,63 @@ describe("REPL engine", () => {
   });
 
   it("reports positions relative to the input, on the first line too", () => {
-    const repl = new ReplEngine();
-    expect(errorOf(repl.submit("1 +"))).toMatchObject({ kind: "syntax", line: 1, col: 4 });
+    const repl = newEngine();
+    expect(errorOf(repl.submit("1 +"))).toMatchObject({
+      kind: "syntax",
+      message: "Unexpected end of input",
+      line: 1,
+      col: 4,
+    });
+    // The Rust checker finds an unknown name before anything runs.
     const e = errorOf(repl.submit("let a = 1\nlet b = nope\nb"));
-    expect(e).toMatchObject({ kind: "runtime", line: 2, col: 9 });
+    expect(e).toMatchObject({ kind: "check", message: "Unknown name nope", line: 2, col: 9 });
     expect(errorOf(repl.submit("nope + 1"))).toMatchObject({ line: 1, col: 1 });
   });
 
   it("attributes runtime errors inside earlier definitions to them", () => {
-    const repl = new ReplEngine();
-    repl.submit("fn boom() {\n    1 + (1, 2)\n}");
+    const repl = newEngine();
+    // (A type error such as `1 + (1, 2)` no longer gets this far: the checker
+    // refuses the definition.) No clause of `ones` matches Get(2) at run time.
+    repl.submit("effect Only =\n  | Get(n: Int) -> Int\nimpl ones() for Only {\n  Get(1) => 1\n}");
+    repl.submit("fn boom() {\n    Only.Get(2) with ones\n}");
     const e = errorOf(repl.submit("boom()"));
-    expect(e).toMatchObject({ kind: "runtime", inDefinition: "boom", line: 2 });
+    expect(e).toMatchObject({
+      kind: "runtime",
+      message: "No clause of impl ones matched <op Only.Get(2)>",
+      inDefinition: "boom",
+      line: 2,
+      col: 13,
+    });
+  });
+
+  it("refuses an ill-typed definition with the checker's location", () => {
+    const repl = newEngine();
+    repl.submit("fn ok_fn() { 1 }");
+    const e = errorOf(repl.submit("fn boom() {\n    1 + (1, 2)\n}"));
+    expect(e).toMatchObject({ kind: "check", line: 2, col: 9 });
+    expect(e.message).toMatch(/expected Int/);
+    expect(repl.definitions().map((d) => d.name)).toEqual(["ok_fn"]);
   });
 
   it("explains mixed definitions and expressions", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     const e = errorOf(repl.submit("fn f() { 1 }\nf()"));
     expect(e.hint).toMatch(/separate inputs/);
   });
 
   it("turns runaway recursion into an error instead of crashing", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     repl.submit("fn spin(n) { spin(n + 1) }");
-    expect(errorOf(repl.submit("spin(0)")).message).toMatch(/Stack overflow/);
+    expect(errorOf(repl.submit("spin(0)")).message).toMatch(
+      /^Recursion too deep: the run exceeded its limit of 100000 frames/,
+    );
     expect(text(repl.submit("1"))).toBe("1");
   });
 
   it("restores and resets sessions", () => {
-    const a = new ReplEngine();
+    const a = newEngine();
     a.submit("fn one() { 1 }");
-    const b = new ReplEngine();
+    const b = newEngine();
     b.restore(a.definitions());
     expect(text(b.submit("one()"))).toBe("1");
     b.reset();
@@ -93,7 +125,7 @@ describe("REPL engine", () => {
   });
 
   it("asks the host to answer unhandled effects, then continues", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     repl.submit(
       'effect Approval =\n    | Wait(text: String) -> Bool\nfn review(t: String) { if Approval.Wait(t) { (t, "yes") } else { (t, "no") } }',
     );
@@ -102,16 +134,59 @@ describe("REPL engine", () => {
     // A malformed answer keeps the request open.
     expect(errorOf(repl.answer("maybe")).message).toMatch(/Cannot write maybe/);
     expect(repl.hasPendingRequest()).toBe(true);
+    // So does an answer of the wrong type: the runtime checks it against Wait's
+    // declared answer type and the same one-shot token stays open.
+    expect(errorOf(repl.answer("1"))).toMatchObject({
+      kind: "host",
+      message: "Expected Bool for answer to Approval.Wait, got 1",
+    });
+    expect(repl.hasPendingRequest()).toBe(true);
     expect(text(repl.answer("true"))).toBe('("v1", "yes")');
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
   it("can cancel a pending request", () => {
-    const repl = new ReplEngine();
+    const repl = newEngine();
     repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
     expect(repl.submit("go()").type).toBe("request");
     expect(repl.cancel()).toEqual({ type: "cancelled" });
     expect(repl.hasPendingRequest()).toBe(false);
+  });
+
+  it("frees every run it starts, answered, cancelled or abandoned", () => {
+    const telos = TelosWasm.instantiateSync(module);
+    const repl = new ReplEngine(() => telos);
+    repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
+    repl.submit("go()");
+    repl.answer('"a"');
+    repl.submit("go()");
+    repl.cancel();
+    repl.submit("go()");
+    repl.submit("1 + 1"); // abandons the waiting run
+    repl.submit("go()");
+    repl.reset();
+    expect(telos.stats()).toEqual({ programs: 0, executions: 0 });
+  });
+
+  it("starts a fresh instance after a trap and keeps the definitions", () => {
+    const instances: Array<TelosWasm> = [];
+    const repl = new ReplEngine(() => {
+      const telos = TelosWasm.instantiateSync(module);
+      instances.push(telos);
+      return telos;
+    });
+    repl.submit("fn one() { 1 }");
+    // A trap is a runtime bug or exhausted memory; stand one in for the first instance.
+    const [first] = instances;
+    if (first === undefined) throw new Error("no instance");
+    first.load = () => {
+      throw new TelosWasmTrap(new WebAssembly.RuntimeError("unreachable"));
+    };
+    const e = errorOf(repl.submit("one()"));
+    expect(e.kind).toBe("internal");
+    expect(e.message).toMatch(/trapped and was restarted; definitions are kept/);
+    expect(instances).toHaveLength(2);
+    expect(text(repl.submit("one()"))).toBe("1");
   });
 });
 
@@ -154,7 +229,7 @@ describe("starter examples", () => {
 
   for (const example of EXAMPLES.filter((e) => !skipped.has(e.id))) {
     it(`runs every step of "${example.title}"`, () => {
-      const repl = new ReplEngine();
+      const repl = newEngine();
       for (const step of example.steps) {
         let o = repl.submit(step);
         if (o.type === "request") o = repl.answer(answers[example.id] ?? "()");
@@ -166,7 +241,7 @@ describe("starter examples", () => {
 
   it("evaluates the showcase answers", () => {
     const run = (id: string): Array<Outcome> => {
-      const repl = new ReplEngine();
+      const repl = newEngine();
       const steps = EXAMPLES.find((e) => e.id === id)?.steps ?? [];
       return steps.map((s) => {
         const o = repl.submit(s);

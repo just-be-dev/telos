@@ -1,38 +1,49 @@
-// The REPL engine: a persistent *session* on top of the Telos interpreter.
+// The REPL engine: a persistent *session* on top of the Telos runtime, the Rust
+// runtime compiled to WebAssembly (crates/telos-wasm, through src/wasm/). There is
+// no TypeScript interpreter here and no fallback to one: parsing, checking and
+// evaluation all happen in the module, and its errors are the REPL's errors.
 //
 // Telos programs are made of declarations (effect, error, impl, machine, fn);
-// the interpreter has no top-level statements and no top-level state. The
-// engine therefore keeps a list of definition sources and rebuilds the
-// program from them on every input:
+// there are no top-level statements and no top-level state. The engine therefore
+// keeps a list of definition sources and rebuilds the program from them on every
+// input:
 //
-//   - a definition input (starts with effect/error/impl/machine/fn) is split
-//     into declarations; each replaces an earlier one of the same name and the
-//     whole session is re-loaded to validate it (an invalid input is rejected
-//     and the session is unchanged);
-//   - anything else is an expression (or a few statements): it is wrapped as
-//     the body of a hidden function and run against the session's definitions.
+//   - a definition input (starts with effect/error/impl/machine/fn) is split into
+//     declarations (the module's `outline`); each replaces an earlier one of the
+//     same name and the whole session is loaded to validate it (an invalid input is
+//     rejected and the session is unchanged);
+//   - anything else is an expression (or a few statements): it is wrapped as the
+//     body of a hidden function and run against the session's definitions.
 //
 // Consequence: values do not outlive an input. `let` bindings and machine or
 // handler state exist only inside the input that created them.
 //
-// This module has no DOM or worker dependencies so it can be unit-tested.
+// This module has no DOM or worker dependencies so it can be unit-tested in Node
+// against the same module the browser loads.
 
-import { parse } from "../src/parser.ts";
-import type * as Ast from "../src/ast.ts";
 import {
+  Execution,
   TelosError,
+  TelosWasm,
+  TelosWasmError,
+  TelosWasmTrap,
   Tuple,
   UNIT,
   err,
   formatValue,
-  load,
   ok,
-  type State,
-  type Suspended,
+  type Step,
   type Value,
-} from "../src/index.ts";
+} from "../src/wasm/index.ts";
 
 export const ENTRY = "__it";
+
+/**
+ * Bounds for one input's run. The runtime's defaults (2^21 frames) take seconds to
+ * reach; a REPL should report runaway recursion well inside its timeout, and these
+ * leave the examples and ordinary recursion far from the limit.
+ */
+export const REPL_LIMITS = { maxFrames: 100_000, maxScopes: 200_000 } as const;
 const PREFIX = `fn ${ENTRY}() { `;
 
 export interface Definition {
@@ -42,7 +53,8 @@ export interface Definition {
 }
 
 export interface ReplError {
-  readonly kind: "syntax" | "runtime" | "host" | "internal";
+  /** "check" is a static rejection by the checker; "internal" a runtime fault. */
+  readonly kind: "syntax" | "check" | "runtime" | "host" | "internal";
   readonly message: string;
   /** Position inside the submitted input (1-based), when known. */
   readonly line?: number;
@@ -82,22 +94,6 @@ function firstCode(input: string): string {
 export const isDefinition = (input: string): boolean => DEFINITION_START.test(firstCode(input));
 export const isBlank = (input: string): boolean => firstCode(input) === "";
 
-const declName = (d: Ast.Decl): string => d.name;
-const declKind = (d: Ast.Decl): Definition["kind"] => {
-  switch (d.kind) {
-    case "EffectDecl":
-      return "effect";
-    case "ErrorDecl":
-      return "error";
-    case "ImplDecl":
-      return "impl";
-    case "MachineDecl":
-      return "machine";
-    case "FnDecl":
-      return "fn";
-  }
-};
-
 /** One piece of the composed program source, for mapping error lines back. */
 interface Segment {
   /** 1-based first line in the composed source. */
@@ -115,16 +111,19 @@ interface Segment {
 const lineCount = (s: string): number => s.split("\n").length;
 
 /** Split definition source into one chunk per declaration, cut at line starts. */
-function splitDeclarations(input: string): Array<Definition & { readonly line: number }> {
-  const decls = parse(input).decls;
+function splitDeclarations(
+  telos: TelosWasm,
+  input: string,
+): Array<Definition & { readonly line: number }> {
+  const decls = telos.outline(input);
   const lines = input.split("\n");
   return decls.map((decl, i) => {
-    const first = i === 0 ? 1 : decl.loc.line;
+    const first = i === 0 ? 1 : decl.line;
     const next = decls[i + 1];
-    const last = next ? next.loc.line - 1 : lines.length;
+    const last = next ? next.line - 1 : lines.length;
     return {
-      name: declName(decl),
-      kind: declKind(decl),
+      name: decl.name,
+      kind: decl.kind,
       source: lines
         .slice(first - 1, last)
         .join("\n")
@@ -213,9 +212,32 @@ export function parseAnswer(text: string): Value {
 
 // --- the engine -------------------------------------------------------------------
 
+/** A run waiting for the host: its execution, the one-shot token and where it came from. */
+interface Pending {
+  readonly execution: Execution;
+  readonly token: string;
+  readonly segments: ReadonlyArray<Segment>;
+}
+
 export class ReplEngine {
+  readonly #instantiate: () => TelosWasm;
+  #telos: TelosWasm;
   #defs: Array<Definition> = [];
-  #pending: { token: Suspended; segments: ReadonlyArray<Segment> } | null = null;
+  #pending: Pending | null = null;
+
+  /**
+   * `instantiate` makes a fresh instance of the module; it is called now and again
+   * after a trap (a trapped instance is unusable).
+   */
+  constructor(instantiate: () => TelosWasm) {
+    this.#instantiate = instantiate;
+    this.#telos = instantiate();
+  }
+
+  /** An engine over a compiled module (instantiated synchronously, as a worker may). */
+  static fromModule(module: WebAssembly.Module): ReplEngine {
+    return new ReplEngine(() => TelosWasm.instantiateSync(module));
+  }
 
   definitions(): ReadonlyArray<Definition> {
     return this.#defs;
@@ -226,23 +248,47 @@ export class ReplEngine {
   }
 
   reset(): void {
+    this.#drop();
     this.#defs = [];
-    this.#pending = null;
   }
 
   /** Replace the session with previously accepted definitions (after a worker restart). */
   restore(defs: ReadonlyArray<Definition>): void {
+    this.#drop();
     this.#defs = [...defs];
-    this.#pending = null;
   }
 
   submit(input: string): Outcome {
-    this.#pending = null;
+    this.#drop();
     if (isBlank(input)) return { type: "empty" };
+    return this.#guard([], () =>
+      isDefinition(input) ? this.#define(input) : this.#evaluate(input),
+    );
+  }
+
+  /** Abandon a waiting run: cancelling it unwinds it (its cleanup runs) and frees it. */
+  #drop(): void {
+    const pending = this.#pending;
+    this.#pending = null;
+    if (pending === null || this.#telos.trapped) return;
     try {
-      return isDefinition(input) ? this.#define(input) : this.#evaluate(input);
+      pending.execution.cancel(pending.token);
+    } catch {
+      // Already finished or freed: nothing left to unwind.
+    }
+  }
+
+  /** Run `f`; a thrown error becomes an error outcome, and a trap a fresh instance. */
+  #guard(segments: ReadonlyArray<Segment>, f: () => Outcome): Outcome {
+    try {
+      return f();
     } catch (e) {
-      return { type: "error", error: toReplError(e, []) };
+      const inner = e instanceof Located ? e.inner : e;
+      if (inner instanceof TelosWasmTrap || this.#telos.trapped) {
+        this.#pending = null;
+        this.#telos = this.#instantiate();
+      }
+      return { type: "error", error: toReplError(e, segments) };
     }
   }
 
@@ -277,7 +323,7 @@ export class ReplEngine {
   #define(input: string): Outcome {
     let chunks: ReturnType<typeof splitDeclarations>;
     try {
-      chunks = splitDeclarations(input);
+      chunks = splitDeclarations(this.#telos, input);
     } catch (e) {
       // Parsed on its own, so positions are already relative to the input.
       throw withSegments(e, [
@@ -292,7 +338,7 @@ export class ReplEngine {
       null,
     );
     try {
-      load(source);
+      this.#telos.load(source).dispose();
     } catch (e) {
       throw withSegments(e, segments);
     }
@@ -307,22 +353,33 @@ export class ReplEngine {
     const wrapper = `${PREFIX}${input}\n}`;
     const { source, segments } = this.#compose(this.#defs, [], wrapper, input);
     try {
-      const program = load(source);
-      const caps = program.signature(ENTRY).requirements;
-      return this.#settle(program.start(ENTRY, [], { capabilities: caps }), segments);
+      const program = this.#telos.load(source);
+      let execution: Execution;
+      try {
+        const caps = program.signature(ENTRY).requirements;
+        execution = program.open(ENTRY, [], { capabilities: caps, limits: REPL_LIMITS });
+      } finally {
+        // A started execution keeps running without its program.
+        program.dispose();
+      }
+      return this.#settle(execution, execution.run(), segments);
     } catch (e) {
       throw withSegments(e, segments);
     }
   }
 
-  #settle(state: State, segments: ReadonlyArray<Segment>): Outcome {
-    if (state.status === "done") return { type: "value", text: formatValue(state.value) };
-    this.#pending = { token: state, segments };
+  #settle(
+    execution: Execution,
+    step: Exclude<Step, { status: "paused" }>,
+    segments: ReadonlyArray<Segment>,
+  ): Outcome {
+    if (step.status === "done") return { type: "value", text: formatValue(step.value) };
+    this.#pending = { execution, token: step.token, segments };
     return {
       type: "request",
-      effect: state.request.effect,
-      op: state.request.op,
-      args: state.request.args.map(formatValue),
+      effect: step.request.effect,
+      op: step.request.op,
+      args: step.request.args.map(formatValue),
     };
   }
 
@@ -344,19 +401,26 @@ export class ReplEngine {
         error: { kind: "host", message: e instanceof Error ? e.message : String(e) },
       };
     }
-    this.#pending = null;
     try {
-      return this.#settle(pending.token.resume(value), pending.segments);
+      pending.execution.complete(pending.token, value);
     } catch (e) {
-      // A wrong-typed answer is a host error and the token is spent.
-      return { type: "error", error: toReplError(e, pending.segments) };
+      // The runtime checks the answer against the operation's declared answer type;
+      // a refused answer leaves the run suspended on the same token: keep waiting.
+      if (e instanceof TelosWasmError && !this.#telos.trapped) {
+        return { type: "error", error: toReplError(e, []) };
+      }
+      return this.#guard(pending.segments, () => {
+        throw e;
+      });
     }
+    this.#pending = null;
+    return this.#guard(pending.segments, () =>
+      this.#settle(pending.execution, pending.execution.run(), pending.segments),
+    );
   }
 
   cancel(): Outcome {
-    const pending = this.#pending;
-    this.#pending = null;
-    pending?.token.cancel();
+    this.#drop();
     return { type: "cancelled" };
   }
 }
@@ -375,15 +439,18 @@ class Located extends Error {
 const withSegments = (e: unknown, segments: ReadonlyArray<Segment>): Located =>
   new Located(e, segments);
 
+const kindOf = (e: TelosError): ReplError["kind"] =>
+  e instanceof TelosWasmError && e.phase === "check" ? "check" : e.kind;
+
 function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError {
   const e = raw instanceof Located ? raw.inner : raw;
   const segs = raw instanceof Located ? raw.segments : segments;
   if (e instanceof TelosError) {
     const hint =
-      e.kind === "syntax" && /Expected a declaration/.test(e.reason)
+      e.kind === "syntax" && /^Expected a declaration/.test(e.reason)
         ? "Definitions and expressions go in separate inputs."
         : undefined;
-    const base = { kind: e.kind, message: e.reason, ...(hint ? { hint } : {}) } as const;
+    const base = { kind: kindOf(e), message: e.reason, ...(hint ? { hint } : {}) } as const;
     if (!e.loc) return base;
     const { loc } = e;
     const seg = segs.find((s) => loc.line >= s.start && loc.line < s.start + s.lines);
@@ -394,13 +461,17 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
     const line = seg.inputLine + (loc.line - seg.start);
     const col = loc.line === seg.start ? Math.max(1, loc.col - seg.colShift) : loc.col;
     // A problem at the wrapper's closing brace means "the input ended too soon".
-    if (seg.inputEnd && line > seg.inputEnd.line) return { ...base, ...seg.inputEnd };
+    // The brace is the wrapper's, not the user's: name what they can see.
+    if (seg.inputEnd && line > seg.inputEnd.line) {
+      const message = base.message.replace(/^Unexpected '\}'$/, "Unexpected end of input");
+      return { ...base, message, ...seg.inputEnd };
+    }
     return { ...base, line, col };
   }
-  if (e instanceof RangeError) {
+  if (e instanceof TelosWasmTrap) {
     return {
-      kind: "runtime",
-      message: "Stack overflow: the recursion is too deep (or never ends).",
+      kind: "internal",
+      message: `The Telos runtime trapped and was restarted; definitions are kept. (${String(e.cause)})`,
     };
   }
   return { kind: "internal", message: e instanceof Error ? e.message : String(e) };

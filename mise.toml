@@ -75,8 +75,16 @@ description = "Run conformance/extensions against the Rust crates, e.g. `-- --fe
 run = "cargo run -q -p telos-conformance -- --extensions"
 
 [tasks."build:wasm"]
-description = "Build the Rust runtime as dist/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
+description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
 run = "scripts/build-wasm.sh"
+
+[tasks."wasm:artifact"]
+description = "Rebuild the committed module artifacts/telos.wasm and its manifest (commit both after a change under crates/)"
+run = "node scripts/wasm-artifact.ts update"
+
+[tasks."wasm:check"]
+description = "Check artifacts/telos.wasm against its manifest and the Rust sources (add --rebuild to compare a fresh build)"
+run = "node scripts/wasm-artifact.ts check"
 
 [tasks."check:rust"]
 description = "Rust workspace (crates/): fmt, clippy, tests, docs and a wasm32 build"

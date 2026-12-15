@@ -18,7 +18,7 @@ runtime does all the work; there is no fallback to the TypeScript reference.
 mise run build:wasm          # or scripts/build-wasm.sh
 ```
 
-Writes `dist/wasm/telos.wasm` and prints its size and SHA-256. The script uses the
+Writes `target/wasm/telos.wasm` and prints its size and SHA-256. The script uses the
 toolchain pinned in `rust-toolchain.toml` (installs the `wasm32-unknown-unknown`
 target if missing), `--locked`, and the `wasm-release` profile from the workspace
 `Cargo.toml` (`opt-level = "s"`, fat LTO, one codegen unit, debug info stripped;

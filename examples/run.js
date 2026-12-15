@@ -1,7 +1,9 @@
-// Runs examples/approval.telos through the embedding API.
+// Runs examples/approval.telos through the embedding API, on the Rust runtime
+// compiled to Wasm (telos-js/wasm; the module: see src/wasm/node.ts).
 //   node examples/run.js
 import { readFileSync } from "node:fs";
-import { load, formatValue } from "telos-js";
+import { formatValue } from "telos-js/wasm";
+import { load } from "telos-js/wasm/node";
 
 const source = readFileSync(new URL("./approval.telos", import.meta.url), "utf8");
 const program = load(source);

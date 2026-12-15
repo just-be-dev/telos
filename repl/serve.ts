@@ -1,10 +1,14 @@
 // Serves the built site (landing page at /, REPL at /repl/) on loopback only.
 // Run with: bun repl/serve.ts. It only serves files under dist/; input never
-// reaches the server. Headers mirror repl/_headers, which Cloudflare applies.
+// reaches the server. Headers are repl/_headers applied the way Cloudflare does
+// (repl/headers.ts), except that nothing is cached.
 import { Effect } from "effect";
+import { readFileSync } from "node:fs";
 import { buildSite } from "../site/build.ts";
+import { headersFor, parseHeaders } from "./headers.ts";
 
 const dir = await Effect.runPromise(buildSite());
+const rules = parseHeaders(readFileSync(`${dir}_headers`, "utf8"));
 const port = Number(process.env["PORT"] ?? 4173);
 const types: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -12,6 +16,7 @@ const types: Record<string, string> = {
   js: "text/javascript",
   map: "application/json",
   woff2: "font/woff2",
+  wasm: "application/wasm",
 };
 
 const resolve = (pathname: string): string | undefined => {
@@ -34,11 +39,9 @@ const server = Bun.serve({
     if (!(await file.exists())) return new Response("Not found", { status: 404 });
     return new Response(file, {
       headers: {
+        ...headersFor(rules, url.pathname),
         "content-type": types[path.split(".").pop() ?? ""] ?? "application/octet-stream",
         "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "content-security-policy":
-          "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       },
     });
   },

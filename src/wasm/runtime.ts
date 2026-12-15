@@ -1,7 +1,7 @@
 // The Rust runtime (crates/telos-wasm) as a WebAssembly module, behind the same
 // embedding shape as the TypeScript reference in src/program.ts:
 //
-//   const telos = await TelosWasm.instantiate(bytes);   // dist/wasm/telos.wasm
+//   const telos = await TelosWasm.instantiate(bytes);   // target/wasm/telos.wasm
 //   const program = telos.load(source);                 // every load gate runs in Rust
 //   program.call("main");
 //   let s = program.start("flow", [], { capabilities: ["Approval"] });

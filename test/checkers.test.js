@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { load, UNIT, formatValue } from "../src/index.js";
+import { UNIT, formatValue } from "../src/wasm/index.ts";
+import { load } from "../src/wasm/node.ts";
 import {
   source, createBoard, makeHandlers, parseCommand, playCheckers, render, COMMAND,
 } from "../examples/checkers/checkers.js";

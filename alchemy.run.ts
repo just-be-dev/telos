@@ -24,7 +24,8 @@ export default Alchemy.Stack(
       command: "bun run build",
       outdir: "dist",
       compatibility: { date: "2026-10-04" },
-      // Headers come from dist/repl/_headers (source: repl/_headers).
+      // Headers come from dist/_headers (source: repl/_headers). The build checks
+      // the committed artifacts/telos.wasm is current: the runner has no Cargo.
       ...placement,
     });
     return { url: site.url };

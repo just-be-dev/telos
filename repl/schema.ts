@@ -13,7 +13,7 @@ export const DefinitionSchema = Schema.Struct({
 });
 
 export const ReplErrorSchema = Schema.Struct({
-  kind: Schema.Literals(["syntax", "runtime", "host", "internal"]),
+  kind: Schema.Literals(["syntax", "check", "runtime", "host", "internal"]),
   message: Schema.String,
   line: Schema.optionalKey(Schema.Finite),
   col: Schema.optionalKey(Schema.Finite),

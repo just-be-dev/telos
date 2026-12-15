@@ -1,4 +1,4 @@
-// Vitest global setup: build dist/wasm/telos.wasm (Cargo is incremental, so an
+// Vitest global setup: build target/wasm/telos.wasm (Cargo is incremental, so an
 // up-to-date module costs a second) before test/wasm.test.ts instantiates it.
 // Set TELOS_WASM to a prebuilt module to skip the build and test that file instead.
 import { execFileSync } from "node:child_process";

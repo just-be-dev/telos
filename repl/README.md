@@ -1,7 +1,9 @@
 # Telos browser REPL
 
-A local REPL for playing with Telos in the browser. It runs the real TypeScript
-interpreter from `src/` in a web worker; there is no server-side execution.
+A local REPL for playing with Telos in the browser. It runs the Rust runtime
+(`crates/`, compiled to WebAssembly as `artifacts/telos.wasm`) in a web worker;
+there is no server-side execution and no other interpreter. The TypeScript
+interpreter in `src/` is the reference, not part of the page.
 
 ```sh
 mise run repl            # or: bun run repl
@@ -48,35 +50,40 @@ changing the language:
   `it`/`_` for the previous result.
 - An input is either all definitions or an expression, not both. The first
   token decides (`effect`, `error`, `impl`, `machine` or `fn NAME` means
-  definitions).
+  definitions). The runtime's `outline` splits a definitions input into its
+  declarations, so redefining one name keeps the others.
+- Every program is checked before it runs (the Rust checker): an unknown name or
+  a type error is a `check error` with its position, and nothing runs.
 - A definition changes the whole program, so one that breaks another (for
   example redefining an effect that an `impl` uses) is rejected as a whole.
-- Everything the prototype does not implement (see the main README, "Not
-  implemented") is not implemented here, and errors are the interpreter's.
+- Errors are the Rust runtime's and checker's.
 - Host answers are limited to Int, String, Bool, Unit, tuples, `Ok`, `Err`.
-  Answers to effects are checked against declared types only as far as the
-  interpreter checks them.
+  The runtime checks an answer against the operation's declared answer type; a
+  refused answer leaves the same request open.
 - Timeouts and Stop restart the worker, so a long-running program loses its work;
-  nothing is resumable. Runaway recursion ends in a "Stack overflow" error
-  rather than a hang.
+  nothing is resumable. Runaway recursion ends in a "Recursion too deep" error
+  (100 000 frames per input) rather than a hang.
 - Transcript and session live in the page only; reload starts fresh.
 
 ## Safety
 
-The interpreter never uses `eval` or `new Function`. Input is passed to the
-Telos lexer/parser in the worker; the server serves only fixed static files
-and never receives input. Output is inserted with `textContent` (no
-`innerHTML`), and the page and server send a Content-Security-Policy that
-allows only same-origin scripts and workers and no network connections.
+Nothing uses `eval` or `new Function`. Input is passed to the Telos runtime in
+the worker; the server serves only fixed static files and never receives input.
+Output is inserted with `textContent` (no `innerHTML`), and the page and server
+send a Content-Security-Policy that allows only same-origin scripts and workers
+and no network connections. Only `worker.js` gets more: `connect-src 'self'` to
+fetch `telos.<sha>.wasm` beside it and `'wasm-unsafe-eval'` to compile it (never
+`'unsafe-eval'`). The worker checks the module's SHA-256 against the one it was
+built with before compiling it.
 The deployed site sends the same policy (plus `frame-ancestors 'none'`,
 `nosniff`, and a few isolation headers) from `repl/_headers`; see
 [Deployment](#deployment).
 
 ## Deployment
 
-The site is static: `dist/repl` served by Cloudflare Workers static assets, no
+The site is static: `dist/` served by Cloudflare Workers static assets, no
 server code and no API. `alchemy.run.ts` declares one assets-only Worker whose
-build command is `bun run build` (`bun repl/build.ts`) with output `dist/repl`.
+build command is `bun run build` (`bun site/build.ts`) with output `dist/`.
 `deploy/config.ts` reads the variables the [projects.just-be.dev](https://projects.just-be.dev)
 runner sets:
 
@@ -102,20 +109,42 @@ bunx alchemy plan --stage check --no-input       # needs a Cloudflare profile
 bunx alchemy dev --stage check --no-input        # local workerd on :1337, local state
 ```
 
-`repl/_headers` becomes `dist/repl/_headers`. Workers assets apply it to every
-file, including `worker.js`; a dedicated worker enforces the CSP of its own
-script response, so the worker gets the same lock-down as the page.
+`repl/_headers` becomes `dist/_headers`. Workers assets apply every matching
+rule to a file; a dedicated worker enforces the CSP of its own script response,
+so the `/repl/worker.js` rule detaches the page policy (`! Content-Security-Policy`)
+and sets the worker's. `repl/headers.ts` applies the file the same way for
+`serve.ts` and `test/headers.test.ts`.
+
+### The Wasm module
+
+The Projects runner has Bun but no Cargo, so the module is committed:
+`artifacts/telos.wasm` plus `artifacts/telos.wasm.json` (size, SHA-256,
+toolchain, and a digest of every Rust input: the crates telos-wasm is built
+from, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `scripts/build-wasm.sh`).
+`repl/build.ts` refuses to build when the artifact does not match the manifest
+or the sources (`scripts/wasm-artifact.ts check`), then copies it to
+`dist/repl/telos.<sha16>.wasm` (cached as immutable). Nothing else from
+`artifacts/` or `target/wasm/` is published.
+
+```
+mise run wasm:artifact          # after a change under crates/ (needs Cargo); commit artifacts/
+mise run wasm:check             # no Cargo needed; add -- --rebuild to compare a fresh build
+```
+
+The build is reproducible (pinned toolchain, `--locked`, paths remapped), and
+`test/wasm-artifact.test.ts` checks the artifact against a fresh build.
 
 ## Layout
 
 ```
-engine.ts    session logic: classify input, re-load, run, answers, error positions
-             (no DOM; unit-tested in test/repl-engine.test.ts)
-worker.ts    web worker around the engine
+engine.ts    session logic over the Wasm runtime: classify input, re-load, run,
+             answers, error positions (no DOM; test/repl-engine.test.ts)
+worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
+headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
 main.ts      the page: editor, transcript, Stop/timeout, examples
 examples.ts  starter examples (every step is run by the tests)
-build.ts     Bun.build into dist/repl (also copies _headers)
+build.ts     Bun.build into dist/repl, plus the checked Wasm module
 _headers     security headers for the deployed site
 serve.ts     loopback static server
 bun.d.ts     the few Bun types used, so no @types/bun dependency
