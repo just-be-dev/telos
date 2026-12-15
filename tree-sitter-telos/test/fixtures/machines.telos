@@ -26,7 +26,7 @@ machine atm() for ATM {
         let receipt = Bank.Withdraw(account, amount)!
         (Authenticated(account), receipt)
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Locked, Withdraw(_) => NotAuthenticated
     Authenticated(account), Authenticate(_) => Authenticated(account)
     _, Logout => Locked
 }
@@ -67,13 +67,13 @@ machine game() for Game {
             Ended => Choosing(opponent(player))
         }
     }
-    Over(_), Move(_, _) => fail(GameOver)
+    Over(_), Move(_, _) => GameOver
 
     Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
     Over(winner), Resign => Over(winner)
 
     Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+    Choosing(_) | Jumping(_, _), Winner => InProgress
 }
 
 // Setup statements between `state` and `initial`, and a requires row.
@@ -129,7 +129,7 @@ machine grouped() for ATM {
     }
     (Locked | Authenticated(_)) as s, Authenticate(_) => s
     Locked as s {
-        Withdraw(_) => fail(NotAuthenticated)
+        Withdraw(_) => NotAuthenticated
         Logout => s
     }
     Over(winner) as s, Winner => (s, winner)

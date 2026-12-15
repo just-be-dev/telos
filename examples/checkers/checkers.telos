@@ -231,7 +231,7 @@ effect Game =
 fn legal(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) requires Board {
     let problem = check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
     if problem != "" {
-        fail(IllegalMove(problem))
+        IllegalMove(problem)
     }
 }
 
@@ -271,15 +271,15 @@ machine game(first: Int) for Game {
 
     // The read-only replies share a state head and keep the state as it was.
     Choosing(player) as s {
-        Winner => fail(InProgress)
+        Winner => InProgress
         Turn => (s, (player, 0, 0))
     }
     Jumping(player, row, col) as s {
-        Winner => fail(InProgress)
+        Winner => InProgress
         Turn => (s, (player, row, col))
     }
     Over(winner) as s {
-        Move(_, _, _, _) => fail(GameOver)
+        Move(_, _, _, _) => GameOver
         Resign => s
         Winner => (s, winner)
         Turn => (s, (0, 0, 0))

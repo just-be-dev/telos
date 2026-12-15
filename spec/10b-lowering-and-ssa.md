@@ -66,6 +66,8 @@ fn @name(%id: Int) -> Result<^ok(String), ^err(LookupError)> requires Users {
 
 The error edge can forward directly here because there is no intervening handler or cleanup. For `let r = (require_user(id))`, both edges instead construct the appropriate `Ok` or `Err` at a common join if `r` must be materialized. A `catch` supplies a local error destination. Passing the same occurrence through a destination preserves its identity. An uncaught `Fail` crosses any required cleanup before the function's error destination receives it.
 
+Lower `NotFound(id)` by evaluating the payload, creating a fresh occurrence and transferring to the nearest failure destination through cleanup. A bare bound `err` uses the same edge with the existing occurrence. Neither has a normal successor: emit no binding or lexical return on that path even in `let x = err` or `return err`. In `Err(err)` instead, construct a result on the normal path. For §8.5’s proposed `caused_by`, retain the original as a diagnostic link on the new occurrence before transfer or capture.
+
 **Core.** Ordinary value returns are the baseline for generic, indirect and host calls. A backend may split the completion modes established in §8.3 into internal destinations. For `Result<User?, E>` these are `success(User)`, `absent()` and `failure(e)` carrying the original occurrence. A caller using `!?` can route those edges to its continuation, lexical absence exit and active failure boundary respectively. A caller retaining the outcome must observe `Ok(Some(user))`, `Ok(None)` or `Err(e)`. Keep deeper layers as data. Preserve cleanup, diagnostic identity, scheduling and logical metering on both backends.
 
 An explicit `!` after a scoped execution forwards one outer failure after the wrapper finishes. Each retry executes the same reusable callback afresh.
@@ -195,7 +197,9 @@ A backend returning `20` skipped the rest of the clause. A backend returning `21
 | Explicit scoped exit through `boundary` | Lexically selected escape prompt and `abort` with cleanup |
 | Callback argument | Ordinary function value with its own return target (§3) |
 | Postfix `?` | Option case split and lexical return on absence, with cleanup |
-| `!`, `catch`, `fail` | Case analysis, local failure delimiter and a non-resumable transfer preserving the error occurrence |
+| Bare error or bound occurrence | Non-resumable `abort` to the failure delimiter with a fresh or existing occurrence respectively |
+| `Err` | Construct a result without aborting |
+| `!`, `catch` | Case analysis with failure transfer, and result recovery with a local failure delimiter for blocks |
 | `mut` | Private state operations, optimized to block arguments when confined |
 | Handler with implicit resumption | An operation clause ending in tail resumption |
 | Explicit operation description | Evaluate arguments and retain the nominal tag, answer contract and payload |

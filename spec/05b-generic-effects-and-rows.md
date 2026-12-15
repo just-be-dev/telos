@@ -148,7 +148,7 @@ Deduplicate a diamond when both paths contribute the same nominal operation with
 Keep three facts distinct.
 
 1. **Declared contract.** Preserve the advertised outcome shape and requirements even if a particular body never exercises them. In particular, `Fail<Never>` records a result layer with no possible failure payload. It is distinct from an omitted failure label.
-2. **Body behavior.** Track performed operations and transfers with their actual destinations. Calls contribute their invocation requirements along with those of callee and argument evaluation. Its returned `None` or `Err` is data until a construct consumes it. Propagation checks the outer layer and targets the appropriate boundary (§7.2). Keep a forwarded value distinct from a raised failure.
+2. **Body behavior.** Track performed operations and transfers with their actual destinations. Calls contribute their invocation requirements along with those of callee and argument evaluation. A returned `None` or `Err` is data until a construct consumes it. A bare declared error or bound occurrence contributes a failure transfer, not a normal payload (§8.1). Propagation checks the outer layer and targets the appropriate boundary (§7.2). Keep a forwarded value distinct from a raised failure.
 3. **Materialized outcome.** On ordinary completion, apply §8.3 to the payload and the declared completion projection. Preserve this value contract even when an optimized backend uses several destinations (§10.7.2).
 
 For a function `find(id) -> Result<User?, DbError> requires Database`, all three expressions below request `Database`. Assume no local implementation discharges it yet.

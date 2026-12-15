@@ -18,7 +18,7 @@ let b = later()                // Draw again.
 
 A reference to a function retains its invocation contract. Creating a closure checks its captures now and records its body requirements for invocation. A closure referencing an explicitly bound instance retains evidence from that scope and must obey §6.4. A `with` expression supplies implementations for calls made within its scope (§3.4). A stored answer never repeats the call that produced it.
 
-The direct model replaces the former `run` prefix and automatic wrapping in `Effect<A, R>`. Migrate an ordinary producer to `fn f() -> A` with inferred requirements or `fn f() -> A requires R`. To return delayed work explicitly, return a function, e.g. `fn later() { fn() { die_roll() } }`. Calling `later()` needs no random source. Calling `later()()` does.
+To return delayed work, return a function. For example, `fn later() { fn() { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.
 
 Pass callbacks inside the argument list or through a pipe. A following block never supplies an argument. For example, `Task.Fork(fn() { fetch() })` gives the child the work. In `Task.Fork(fetch())`, the parent calls `fetch` first and the call type-checks only if the result is itself a suitable callback.
 
@@ -36,7 +36,7 @@ Pass callbacks inside the argument list or through a pipe. A following block nev
 
 An ordinary call must account for every explicit parameter. Resolve implicit implementation parameters separately (§3.4). There is no implicit currying. Each standalone `_` in an immediate argument slot leaves one distinct parameter open. Its type and position come from that slot. Holes belong to the innermost call containing them as arguments. In `List.map(xs, add(1, _))` only `add` is partially applied. In `List.map(_, add(1, _))` both calls are partial. This rule introduces no general expression shorthand such as `_ + 1`.
 
-To delay a pure calculation, pass a zero-argument closure such as `fn() { double(21) }`. For a function with a dependency, `fetch_user(id)` already produces a computation. Wrapping it in `fn() { fetch_user(id) }` adds a step that returns the computation.
+To delay a calculation, pass a zero-argument closure such as `fn() { double(21) }` or `fn() { fetch_user(id) }`. The same rule applies to pure and effectful functions. Calling `fetch_user(id)` performs the lookup immediately. Creating the closure defers the lookup and its requirements until invocation.
 
 ```text
 fn add(a: Int, b: Int) -> Int { a + b }
@@ -46,7 +46,7 @@ let later = fn() { increment(4) }
 let five = later()
 ```
 
-Evaluate the callee first, then each supplied argument once in source order, skipping holes. Explicit executions in argument expressions happen at that point. Retain the values in their original slots. Further partial application uses the remaining slots in order. For example, `charge(current_customer(), _)` selects a customer once, while `fn(amount) { charge(current_customer(), amount) }` selects one on each call.
+Evaluate the callee first, then each supplied argument once in source order, skipping holes. Calls and effects in supplied arguments occur at that point. Retain the values in their original slots. Further partial application uses the remaining slots in order. For example, `charge(current_customer(), _)` selects a customer once, while `fn(amount) { charge(current_customer(), amount) }` selects one on each call.
 
 Preserve the result, completion layers, symbolic rows and invocation requirements of the original callable after substitution. Check captures, lifetimes, ownership and sharing at every step (§6.4). Partial application preserves any restriction on reuse and inherits restrictions from the stored arguments. Filling the last open slot calls the original function.
 

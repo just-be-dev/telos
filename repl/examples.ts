@@ -131,13 +131,13 @@ machine atm() for ATM {
         let receipt = Bank.Withdraw(account, amount)!
         (Authenticated(account), receipt)
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Locked, Withdraw(_) => NotAuthenticated
     Authenticated(account), Authenticate(_) => Authenticated(account)
     _, Logout => Locked
 }
 
 impl test_bank(pin: String) for Bank {
-    Authenticate(given) => if given == pin { Ok(7) } else { Err(BankError) }
+    Authenticate(given) => if given == pin { 7 } else { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }`,
       `fn session() {

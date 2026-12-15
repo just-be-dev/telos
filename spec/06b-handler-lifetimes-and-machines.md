@@ -167,7 +167,7 @@ machine atm() for ATM {
             let account = Bank.Authenticate(pin)!
             Authenticated(account)
         }
-        Withdraw(_) => fail(NotAuthenticated)
+        Withdraw(_) => NotAuthenticated
     }
     Authenticated(account) as s {
         Withdraw(amount) => {
@@ -193,7 +193,7 @@ This is the same machine as the one above, except that `Authenticate(_) => s` re
 
 The rule keys on the declaration, never on the shape of the value. Write the reply as a plain `T`. An already wrapped `Ok(…)` or `Some(…)` is not a reply. The state is never assigned and there is no `become`. A clause reads the state only through its state pattern, and the next state is its value.
 
-**Commit and failure.** The instance keeps one private state cell. On a request, read it, run the selected clause in the implementation's outer environment (§6.1), and write the next state only when the clause completes normally. The write happens before the answer is delivered. Postfix `!` and `?` inside a clause, and `fail(e)`, exit the clause with its failure or absence. The caller receives it as the operation's `Err` or `None`, subject to the declared answer (§7.2), and the state is unchanged. The same holds for cancellation, a defect or any other transfer out of the clause. Only the state cell is covered. Effects the clause already performed, such as a bank call, writes through captured `mut` cells and external operations, are not undone. A clause that must be all-or-nothing orders its effects so the fallible step comes last. A `return` in a clause targets the clause and takes the value shape of the table above.
+**Commit and failure.** The instance keeps one private state cell. On a request, read it, run the selected clause in the implementation's outer environment (§6.1), and write the next state only when the clause completes normally. The write happens before the answer is delivered. A bare error or bound occurrence, the failure branch of `!` and the absent branch of `?` skip the transition when they exit the clause. The caller receives the failure or absence as the operation's `Err` or `None`, subject to the declared answer (§7.2), and the state is unchanged. Cancellation, defects and other transfers out of the clause also leave the state unchanged. An explicit `Err(e)` is data, not a substitute for a transition. Only the state cell is covered. Effects the clause already performed, such as a bank call, writes through captured `mut` cells and external operations, are not undone. A clause that must be all-or-nothing orders its effects so the fallible step comes last. A `return` in a clause targets the clause and takes the value shape of the table above.
 
 **Requirements and calls.** Clauses, setup and `initial` use direct calls. The compiler infers their requirements as for `impl`. An optional `requires` row after `for E` bounds them. A call in a clause such as `Bank.Authenticate(pin)!` resolves in the environment outside the installation (§6.1), so a machine cannot satisfy its own requirement. The machine installation discharges `E` and leaves the rest.
 
@@ -202,6 +202,8 @@ The rule keys on the declaration, never on the shape of the value. Write the rep
 **Scope and fibers.** The state cell is fiber-local like a handler's `mut` (§9.2). Its clauses are ordinary returning clauses, so `actor` (§9.4) can own a machine installation to share it. Nothing else changes about actors. The reference given by `as` has the lifetime of the installation.
 
 ```text
+error NotAuthenticated
+
 effect ATM =
     | Authenticate(pin: String) -> Result<Unit, BankError>
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
@@ -222,7 +224,7 @@ machine atm() for ATM {
         let receipt = Bank.Withdraw(account, amount)!
         (Authenticated(account), receipt)
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Locked, Withdraw(_) => NotAuthenticated
     Authenticated(account), Authenticate(_) => Authenticated(account)
     _, Logout => Locked
 }
@@ -275,19 +277,19 @@ machine game() for Game {
             Ended => Choosing(opponent(player))
         }
     }
-    Over(_), Move(_, _) => fail(GameOver)
+    Over(_), Move(_, _) => GameOver
 
     Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
     Over(winner), Resign => Over(winner)
 
     Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+    Choosing(_) | Jumping(_, _), Winner => InProgress
 }
 ```
 
 `check_move` returns `Result<Unit, IllegalMove>` and `apply_move` returns `Outcome` and needs `Board`, so `game()` requires `Board`. An illegal move fails and leaves the player to move. A failure after `apply_move` has written the `Board` would keep those writes and leave the state unchanged, which is why `check_move` runs first. A helper outside the machine cannot name its private state type, so transitions are written inline or return a tuple that the clause maps. 
 
-**Prototype.** The current prototype has `impl` with literal, `_` and binder patterns, tuples and no `match`, tagged unions, `Result`, `!`, `fail`, `as` patterns or clause groups. `machine`, grouped clauses and alias patterns are therefore design targets there, and `examples/checkers/checkers.telos` cannot use any of these forms yet. A first implementation can expand clause groups to paired clauses first, then lower `machine` to `impl` with a private `mut` state cell. It can lower `P as x` to `P` plus a binding of the matched component to `x`, which is exact where state payloads are limited as below. It can restrict state payloads to `Int`, `Bool`, `String` and tuples and encode the constructors by an `Int` tag. Dispatch is first match over clauses in source order, with the state cell tested before the argument patterns. Failure and commit are only meaningful where the prototype has a failure mechanism, so it can implement the commit on normal completion and skip commit when the clause throws. These restrictions are prototype choices, not part of the design.
+**Prototype.** The current prototype has `impl` with literal, `_` and binder patterns, tuples and no `match`, tagged unions, `Result`, `!`, intrinsic failure, `as` patterns or clause groups. `machine`, grouped clauses and alias patterns are therefore design targets there, and `examples/checkers/checkers.telos` cannot use any of these forms yet. A first implementation can expand clause groups to paired clauses first, then lower `machine` to `impl` with a private `mut` state cell. It can lower `P as x` to `P` plus a binding of the matched component to `x`, which is exact where state payloads are limited as below. It can restrict state payloads to `Int`, `Bool`, `String` and tuples and encode the constructors by an `Int` tag. Dispatch is first match over clauses in source order, with the state cell tested before the argument patterns. Failure and commit are only meaningful where the prototype has a failure mechanism, so it can implement the commit on normal completion and skip commit when the clause throws. These restrictions are prototype choices, not part of the design.
 
 
 <!-- spec-nav:start -->

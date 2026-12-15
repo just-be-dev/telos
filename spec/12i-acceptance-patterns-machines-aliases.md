@@ -42,6 +42,8 @@ These cases are provisional (§6.5 is **Proposed**).
 | --- | --- |
 | Run `session()` from §6.5 with a working `bank` | `Authenticate` moves `Locked` to `Authenticated`. `Withdraw(50)` yields the receipt and keeps the account. `Logout` returns to `Locked`. |
 | `Withdraw` while `Locked` | The caller gets `Err(NotAuthenticated)` and the state stays `Locked`. |
+| Use `return NotAuthenticated` in the locked withdrawal clause | The operand fails before returning a transition. Deliver `Err(NotAuthenticated)` without committing. |
+| Use `Err(NotAuthenticated)` as that clause’s transition | Reject the result value where a state and reply are required. |
 | `Bank.Authenticate` fails inside the `Locked, Authenticate` clause | The caller gets the bank error. The state stays `Locked`. |
 | `Bank.Withdraw` fails inside the `Authenticated` clause | The caller gets the error. The state is unchanged. No bank effect already performed is undone. |
 | Install `atm()` twice with `with`, once nested in the other | Each installation starts at `Locked` with its own state. |
@@ -52,7 +54,7 @@ These cases are provisional (§6.5 is **Proposed**).
 | Return a bare state from a non-`Unit` operation | Reject. The clause needs `(state, reply)`. |
 | Return a pair from a `Unit` operation | Reject. The clause returns the next state. |
 | Return `Ok(receipt)` as the reply of a `Result<Receipt, E>` operation | Reject. Write `receipt`. |
-| `fail(e)` in a clause whose operation has no error layer | Reject the undeclared failure. |
+| A bare error escaping a clause whose operation has no error layer | Reject the undeclared failure. |
 | Use `with resume` in a machine clause | Reject. |
 | Use `become`, an assignment to the state or a separate event declaration | Reject. These forms do not exist. |
 | Write `Locked { Authenticate(pin) => … Logout => … }` and the equivalent paired `Locked, …` clauses | Identical dispatch, answers, coverage and diagnostics except for the source location. |

@@ -30,7 +30,7 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Execute a wrapper answering `Result<Option<T>, E>` with a final `!` | Propagate only failure and retain the option. |
 | Apply `?` to a result or `!` to an option | Reject the mismatched outer layer. |
 | Match `Some(None)` against `Int??` | Preserve both layers. |
-| Evaluate `user?.name ?? fallback()` under §2.3.1's proposal | Evaluate the receiver once. Run the fallback only for absence. |
+| Evaluate `user?.name ?? fallback()` under §2.3.1 | Evaluate the receiver once. Run the fallback only for absence. |
 | Run §7.2 with a retryable failure followed by a missing user | Observe two calls, cleanup once per exited scope and a successful `Ok(None)`. |
 | Use `?` on `None` inside an explicit nested optional function | Return from that function only. Its caller can inspect the option. |
 | Return `None` as a normal optional child outcome | Do not cancel siblings for an expected failure. |
@@ -43,6 +43,8 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Check the same body against `Result<Int?, E>`, `Result<Option<Int>, E>` and an alias | Make the same insertion and forwarding choices. |
 | Return `42`, `None` or `Ok(Some(42))` at that boundary | Produce `Ok(Some(42))`, `Ok(None)` or the unchanged result respectively. |
 | Return `Ok(42)` there or return `42` at `Int??` | Reject implicit mapping or repeated optional wrapping. |
+| In a function returning `Result<Int, NotFound>`, evaluate `let n = { if flag { return NotFound(1) } else { NotFound(2) } } catch { NotFound(_) => 7 }` with `flag` true, then return `n + 1` | The operand fails before the lexical return. Recover locally and return `Ok(8)`. |
+| Replace the `return` operand above with `Err(NotFound(1))` | Return `Err(NotFound(1))` directly. Skip recovery and the addition. |
 | Initialize `let x: Int? = 42` | Require `Some(42)`. |
 | Reverse the branches of an integer and `None` in tail position | Infer `Int?` in either order. |
 | Forward `Result<Int, E>` alongside a propagated failure of type `F` | Infer one result with the union of both error sets. |

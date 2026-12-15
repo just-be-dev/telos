@@ -19,7 +19,7 @@ A block evaluates expressions in order and yields its final result. Intermediate
 | `let x = e` | Evaluate `e` once, bind its value to immutable `x`, then evaluate `B`. | Result of `B` |
 | `mut x = e` | Evaluate `e` once, allocate a fresh mutable location for `x`, then evaluate `B`. Closures can share the location. | Result of `B` |
 
-A new binding is invisible in its own initializer. A final `let` or `mut` has an empty body and yields `()`. Assignment updates a mutable location and yields `()`. Sections 5.1–5.3 define private state, automatic promotion and aggregate updates.
+A new binding is invisible in its own initializer. If the initializer transfers control, no binding or location is created and the body is skipped (§8.1). A final `let` or `mut` has an empty body and yields `()` on normal completion. Assignment updates a mutable location and yields `()`. Sections 5.1–5.3 define private state, automatic promotion and aggregate updates.
 
 ```text
 let result = {
@@ -48,7 +48,7 @@ let n = loop {
 
 A `loop` yields the value supplied by `break`. All reachable breaks targeting that loop must agree on a type. A bare `break` supplies `()`. A loop with no reachable break has type `Never`. Ordinary `for` and `while` loops yield `Unit` and only admit bare breaks. The transfer `break candidate` itself has type `Never` even though the enclosing loop produces a number.
 
-**Core.** `return value` targets the nearest enclosing source-level `fn`. A bare `return` supplies `()`. `break` and `continue` target the nearest enclosing loop within that function. `continue` advances to the next iteration. All three transfers have type `Never`. Reject a transfer with no target.
+**Core.** `return value` evaluates `value` first. Only if it completes normally does the return target the nearest enclosing source-level `fn`. A bare `return` supplies `()`. `break` and `continue` target the nearest enclosing loop within that function. `continue` advances to the next iteration. All three transfers have type `Never`. Reject a transfer with no target.
 
 Each `fn` establishes a fresh return target and hides outer loop targets. Section 7.1 defines scope and cleanup rules. The surface syntax for panic remains open.
 
@@ -97,7 +97,7 @@ fn city(user: User?) -> String? {
 }
 ```
 
-**Proposed conveniences.** Assume `User.address` is optional and `address.city` is a string. The following expression supplies a local fallback even in a function returning a plain string.
+**Core.** Assume `User.address` is optional and `address.city` is a string. The following expression supplies a local fallback even in a function returning a plain string.
 
 ```text
 fn city_label(user: User?) -> String {

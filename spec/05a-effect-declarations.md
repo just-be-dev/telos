@@ -159,7 +159,7 @@ error DivisionByZero
 
 fn divide(a: Int, b: Int) -> Result<Int, DivisionByZero> {
     if b == 0 {
-        fail(DivisionByZero)
+        DivisionByZero
     }
     a / b
 }

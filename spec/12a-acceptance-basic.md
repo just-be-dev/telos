@@ -28,7 +28,11 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Check the same body against `-> Result<User, _>` | Reject the missing `Users` requirement. |
 | Use `String` or an ordinary record as the error argument of `Result` | Reject the error kind mismatch. |
 | Use `Fail<NotFound>` in the capability row | Reject and suggest `Result<A, NotFound>`. |
-| Bind `let x = NotFound(1)` under §8.1 | Reject a bare error in an ordinary value position. |
+| Evaluate `let x = NotFound(1)` inside a fallible function | The initializer has type `Never`. Raise `NotFound(1)` without binding `x` or running the body. |
+| Initialize `let r: Result<Int, NotFound> = Err(NotFound(1))` | Bind the result and continue without a transfer. |
+| Evaluate `Err(NotFound(read_id()!))` when `read_id` fails | Propagate the original failure once. Construct no `NotFound`. |
+| Evaluate `NotFound(1)` inside a callback declared to return `Int` within an outer block with `catch` | Reject the callback. Its failure cannot skip the callback boundary. |
+| Use `NotFound` as an ordinary return type or construct `Err("missing")` | Reject the kind mismatch. |
 | Match two distinct error declarations with identical fields | Dispatch by nominal identity. |
 | Run `display_name` for a missing user | Return `"Guest"`. An unavailable service still propagates `Unavailable`. |
 | Cancel a computation inside a fallible function | Propagate cancellation without constructing `Err`. |
@@ -43,7 +47,9 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Evaluate `retry(3, fetch)!` | Retry failed attempts and propagate a final failure. |
 | Discard a fallible statement under §8.2 | Require explicit discard or handling. |
 | Guard a single recovery arm without covering its complement | Retain the corresponding error alternative. |
-| Re-raise a bound error with `fail(err)` | Preserve the occurrence and its source. |
+| Evaluate `err` in an `Err(err)` match arm or recovery arm | Type as `Never` and re-raise the same occurrence to the surrounding boundary. |
+| Capture that binding with `Err(err)` | Produce a result normally, preserving occurrence and source. |
+| Translate `Unavailable` with `ServiceUnavailable caused_by err` under §8.5’s proposal | Raise only a fresh `ServiceUnavailable` with the original occurrence as diagnostic cause. |
 | Drop a failed child handle | The owning scope still accounts for failure. |
 | Invoke `main` from §1 twice | Both calls return `((10, 11), (12, 13))`. |
 | Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |

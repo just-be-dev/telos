@@ -29,7 +29,7 @@ const GROUPED = `    Locked {
             let account = Bank.Authenticate(pin)!
             Authenticated(account)
         }
-        Withdraw(_) => fail(NotAuthenticated)
+        Withdraw(_) => NotAuthenticated
     }
     Authenticated(account) as s {
         Withdraw(amount) => {
@@ -45,7 +45,7 @@ const EXPANDED = `    Locked, Authenticate(pin) => {
         let account = Bank.Authenticate(pin)!
         Authenticated(account)
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Locked, Withdraw(_) => NotAuthenticated
     Authenticated(account) as s, Withdraw(amount) => {
         let receipt = Bank.Withdraw(account, amount)!
         (s, receipt)
@@ -122,7 +122,7 @@ test("host suspension and cancellation inside a group clause", () => {
 test("groups and paired clauses mix freely; clause order is the expanded source order", () => {
   // A paired clause between two groups.
   const mixed = `    Locked {
-        Withdraw(_) => fail(NotAuthenticated)
+        Withdraw(_) => NotAuthenticated
     }
     Authenticated(account), Withdraw(amount) => {
         let receipt = Bank.Withdraw(account, amount)!
@@ -140,26 +140,26 @@ test("groups and paired clauses mix freely; clause order is the expanded source 
     /Logout clause in the group Authenticated\(account\) as s \{…\} is unreachable/,
   );
   throwsTelos(
-    () => load(atmWith(GROUPED.replace("Withdraw(_) => fail(NotAuthenticated)", "Withdraw(_) => fail(NotAuthenticated)\n        Withdraw(_) => Locked"))),
+    () => load(atmWith(GROUPED.replace("Withdraw(_) => NotAuthenticated", "Withdraw(_) => NotAuthenticated\n        Withdraw(_) => Locked"))),
     "runtime",
     /Withdraw clause in the group Locked \{…\} is unreachable/,
   );
   throwsTelos(
-    () => load(atmWith(`    _, Withdraw(_) => fail(NotAuthenticated)\n${GROUPED}`)),
+    () => load(atmWith(`    _, Withdraw(_) => NotAuthenticated\n${GROUPED}`)),
     "runtime",
     /Withdraw clause in the group Locked \{…\} is unreachable/,
   );
 });
 
 test("coverage with groups only is the coverage of the expansion", () => {
-  const noLockedWithdraw = GROUPED.replace("        Withdraw(_) => fail(NotAuthenticated)\n", "");
+  const noLockedWithdraw = GROUPED.replace("        Withdraw(_) => NotAuthenticated\n", "");
   throwsTelos(
     () => load(atmWith(noLockedWithdraw)),
     "runtime",
     /does not handle ATM.Withdraw\(_\) in state Locked/,
   );
   throwsTelos(
-    () => load(atmWith(EXPANDED.replace("    Locked, Withdraw(_) => fail(NotAuthenticated)\n", ""))),
+    () => load(atmWith(EXPANDED.replace("    Locked, Withdraw(_) => NotAuthenticated\n", ""))),
     "runtime",
     /does not handle ATM.Withdraw\(_\) in state Locked/,
   );
@@ -253,7 +253,7 @@ test("the head and an operation pattern binding one name is a duplicate", () => 
 test("argument components take aliases; the operation pattern as a whole does not", () => {
   const aliased = load(
     atmWith(
-      EXPANDED.replace("Locked, Withdraw(_) => fail(NotAuthenticated)", "Locked, Withdraw(_ as m) => if m > 0 { fail(NotAuthenticated) } else { fail(NotAuthenticated) }"),
+      EXPANDED.replace("Locked, Withdraw(_) => NotAuthenticated", "Locked, Withdraw(_ as m) => if m > 0 { NotAuthenticated } else { NotAuthenticated }"),
     ),
   );
   assert.equal(show(aliased.call("offline")), "(Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))");

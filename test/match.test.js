@@ -89,13 +89,13 @@ fn main() {
   assert.equal(run(source), '("one", 2)');
 });
 
-test("! and fail inside a match leave the enclosing function, which completes with a Result", () => {
+test("! and bare errors inside a match leave the enclosing function, which completes with a Result", () => {
   const source = `${ERRORS}
 fn find(id) { if id > 0 { Ok(id * 10) } else { Err(Unavailable("offline")) } }
 // The spec's shape: propagate first, then match the success value.
 fn require(id) {
     match (find(id)!) {
-        10 => fail(NotFound(id))
+        10 => NotFound(id)
         n => n + 1
     }
 }
@@ -109,15 +109,53 @@ test("an arm body that is itself a failing match propagates from a nested arm", 
 fn classify(r) {
     match r {
         Ok(n) => match n {
-            0 => fail(NotFound(0))
+            0 => NotFound(0)
             _ => n
         }
-        Err(e) => fail(e)
+        Err(e) => e
     }
 }
 fn main() { (classify(Ok(3)), classify(Ok(0)), classify(Err(Unavailable("x")))) }
 `;
   assert.equal(run(source), '(Ok(3), Err(NotFound(0)), Err(Unavailable("x")))');
+});
+
+test("a bound error re-raises the original occurrence or can be explicitly captured", () => {
+  const program = load(`
+error Missing
+fn raise(r) {
+    match r {
+        Ok(n) => n
+        Err(e) => e
+    }
+}
+fn capture(r) {
+    match r {
+        Ok(n) => (Ok(n), n)
+        Err(Missing as e) => (Err(e), 0)
+    }
+}
+fn missing() { Missing }
+`);
+  const missing = program.call("missing");
+  assert.notEqual(program.call("missing").fields[0], missing.fields[0]);
+  assert.equal(show(program.call("raise", ok(7n))), "Ok(7)");
+  assert.equal(program.call("raise", missing).fields[0], missing.fields[0]);
+  assert.equal(show(program.call("capture", missing)), "(Err(Missing), 0)");
+});
+
+test("bare errors stop initializers and payload evaluation; Err captures only its operand", () => {
+  const source = `${ERRORS}
+fn stop() {
+    let unused = NotFound(1)
+    42
+}
+fn nested() { Err(NotFound(Unavailable("down"))) }
+fn forward(flag) { if flag { NotFound(2) } else { Ok(3) } }
+fn main() { (stop(), nested(), forward(false), Err(NotFound(4))) }
+`;
+  assert.equal(run(source), '(Err(NotFound(1)), Err(Unavailable("down")), Ok(3), Err(NotFound(4)))');
+  throwsTelos(() => run('fn main() { Err("missing") }'), "runtime", /declared error/);
 });
 
 test("a match can suspend to the host in its scrutinee and in an arm", () => {

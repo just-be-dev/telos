@@ -18,7 +18,7 @@ effect Users =
 fn require_user(id: Int) -> Result<User, NotFound | Unavailable> requires Users {
     match (Users.Find(id)!) {
         Some(user) => user
-        None => fail(NotFound(id))
+        None => NotFound(id)
     }
 }
 ```
@@ -27,11 +27,15 @@ Executing `Users.Find` returns an option inside a result. Postfix `!` propagates
 
 **Proposed reification rule.** A failure carries the declared error identity and its payload at runtime. Two declarations with identical fields remain distinguishable, including across module and host boundaries. Payload fields are ordinary typed values subject to the same lifetime, sharing and ownership checks as a normal result. The runtime may optimize the representation as long as matching and forwarding preserve the identity and payload.
 
-Use `NotFound(id)` in an error construction or pattern context. Reject `let x = NotFound(1)`, `fn f() -> NotFound` and `fail("missing")`. A regular type with the same spelling or layout cannot forge the error. A trace, message renderer or causal chain is optional diagnostic information whose precise representation is open.
+**Core.** Failure is intrinsic to evaluating a declared error. In ordinary expression position a nullary error such as `DivisionByZero`, a payload construction such as `NotFound(id)` and a bound error occurrence such as `err` all have type `Never`. Evaluate payload arguments once in source order, then raise a fresh occurrence. Evaluating a bound occurrence raises the original instead. Patterns inspect occurrences without raising them.
+
+The transfer targets the nearest enclosing failure boundary: a block with `catch`, a function (including a callback) or a returning operation clause. Infer or check failures there. Reject an unhandled alternative rather than skipping an incompatible boundary to reach an outer one. An ordinary block, binding or `return` creates no failure boundary.
+
+Reject `fn f() -> NotFound` and `Err("missing")`. A regular type with the same spelling or layout cannot forge the error. A trace, message renderer or causal chain is optional diagnostic information whose precise representation is open.
 
 ### 8.2 Results and propagation
 
-**Core.** `Result` is a value type with a success parameter and a dedicated error parameter. `Ok` carries a value. `Err` carries a reified error occurrence. Capturing the result preserves the occurrence without raising it.
+**Core.** `Result` is a value type with a success parameter and a dedicated error parameter. `Ok` carries a value. `Err` carries a reified error occurrence. `Err` explicitly captures its error operand instead of raising it. `Err(NotFound(id))` creates a fresh occurrence and `Err(err)` retains a bound one. Both produce ordinary results. This special operand position accepts an error construction or bound occurrence, not an arbitrary computation. Payload arguments still evaluate normally: in `Err(NotFound(read_id()!))`, a failure of `read_id` propagates before `NotFound` is constructed.
 
 ```text
 type Lookup = Result<User, NotFound | Unavailable>
@@ -48,7 +52,8 @@ match outcome {
 | --- | --- | --- |
 | `(require_user(id))` | `Lookup` | None |
 | `(require_user(id))!` | `User` | Either declared error |
-| `fail(NotFound(id))` | Never completes normally | A fresh `NotFound` |
+| `NotFound(id)` | No value (`Never`) | A fresh `NotFound` |
+| `Err(NotFound(id))` | `Result<User, NotFound>` given success type `User` | None |
 | `let _ = (require_user(id))` followed by a body | Result of the body | None from the discarded result |
 
 The call still requires `Users` in every case where it runs. A postfix `!` evaluates its operand once and unwraps exactly one result layer. It binds to the preceding expression, so `(load(id)!).name` reads a field of the success value. In `submit(parse(s)!)!` the inner failure skips `submit`. The outer operator handles the result of `submit` alone.
@@ -57,11 +62,11 @@ The call still requires `Users` in every case where it runs. A postfix `!` evalu
 // Equivalent to (require_user(id))!
 match (require_user(id)) {
     Ok(value) => value
-    Err(err) => fail(err)
+    Err(err) => err
 }
 ```
 
-`fail` performs the non-resumable operation `Fail<E>` and has type `Never`. The operation unwinds intervening scopes once, preserving the occurrence. It never catches cancellation, defects or lexical transfers. `Fail` belongs to internal control flow. Capability rows exclude it. A caller receiving an ordinary `Result` has no outstanding `Fail` from that call. A compiler may eliminate intermediate carriers if the distinction remains observable wherever required.
+Bare errors and the failure branch of `!` perform the same internal non-resumable operation `Fail<E>`. The operation unwinds intervening scopes once, preserving the occurrence. It never catches cancellation, defects or lexical transfers. `Fail` belongs to internal control flow. Capability rows exclude it. A caller receiving an ordinary `Result` has no outstanding `Fail` from that call. A compiler may eliminate intermediate carriers if the distinction remains observable wherever required.
 
 **Proposed diagnostics.** Reject an implicitly discarded result in statement position. Use `let _ = f()` to discard intentionally. Reject `!` on a non-result. A statically infallible result such as `Result<A, Never>` can still be unwrapped to obtain `A`.
 
@@ -106,7 +111,9 @@ An ordinary call returns the complete value. The inferred or declared row descri
 
 **Core.** Check each explicit return and each normally completing tail against its destination. Return position extends through the final expression of a block and the arms of a tail `if` or `match`. Apply the same rules to closures, callback returns and operation implementations. A non-local return uses its own destination.
 
-For an expression `x`, first accept the complete expected type unchanged. Allow widening of the outer error set when the success type matches, preserving the occurrence. Otherwise try only `Some(x)`, `Ok(x)` and `Ok(Some(x))` as permitted by the recognized outer layers. Prefer the fewest insertions. For `Result<Int?, E>`, a returned `None` becomes `Ok(None)`, a returned integer becomes `Ok(Some(n))` and an already matching result passes through unchanged.
+Evaluate the operand before transferring control. In `return NotFound(1)` the failure prevents the return, just as `let x = NotFound(1)` never binds `x` or runs its body. Neither an expected result type nor a tail position implicitly captures an error. In contrast, `return Err(NotFound(1))` returns a complete value to the lexical return target, bypassing any intervening failure handler.
+
+For a normally completing expression `x`, first accept the complete expected type unchanged. Allow widening of the outer error set when the success type matches, preserving the occurrence. Otherwise try only `Some(x)`, `Ok(x)` and `Ok(Some(x))` as permitted by the recognized outer layers. Prefer the fewest insertions. For `Result<Int?, E>`, a returned `None` becomes `Ok(None)`, a returned integer becomes `Ok(Some(n))` and an already matching result passes through unchanged.
 
 Preserve explicit constructors. Never insert a constructor inside an existing one, flatten nested outcomes, or interpret an ordinary value as a propagated transfer. For example, `Ok(42)` cannot complete `Result<Int?, E>` by silently changing its payload. Use `42` or `Ok(Some(42))`. Ordinary arguments, initializers, assignment values, record fields and collection elements receive no such conversions.
 
@@ -130,7 +137,7 @@ fn name(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
 2. Otherwise infer the least compatible outer shape that admits all paths under §8.3.2. Reuse compatible existing layers. Union propagated errors with those of forwarded outer results. An absence transfer requires an optional success position. Unify payload types across the paths, including explicit `None` branches.
 3. Require an annotation or explicit constructors or propagation if there is no unique compatible interpretation. Never guess between restructuring a returned container and preserving it as nested data. A bare `None` supplies no payload type. Use context, generalize where permitted, or request a type. Discarded input types provide no evidence for that payload.
 
-For example, a branch returning `None`, a path performing `fail(Zero)` and a tail integer infer `Result<Int?, Zero>`. When absence and failure both propagate and a tail call returns `Result<Int, E>`, use `call()!` to contribute an integer and propagate its errors. An explicit nested return type can instead preserve that result as data.
+For example, a branch returning `None`, a path raising `Zero` and a tail integer infer `Result<Int?, Zero>`. When absence and failure both propagate and a tail call returns `Result<Int, E>`, use `call()!` to contribute an integer and propagate its errors. An explicit nested return type can instead preserve that result as data.
 
 Decide forwarding and insertion while checking the generic definition with rigid parameters. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
 
@@ -161,7 +168,7 @@ fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
 
 The `NotFound` arm exits `display_name`. An unmatched `Unavailable` propagates through the final `!`. A failure raised in a recovery arm belongs to the surrounding computation and cannot re-enter the same recovery arms.
 
-A block followed by `catch` establishes a local failure boundary around the block. This catches propagated failures from multiple operations, including a failure propagated after a scoped call. To recover a single call, attach `catch` to the call before any postfix `!`, as in `(require_user(id)) catch { ... }`. No `try` keyword is needed.
+A block followed by `catch` establishes a local failure boundary around the block. This catches both bare errors and failures propagated with `!`, including after a scoped call. To recover a single call, attach `catch` to the call before any postfix `!`, as in `(require_user(id)) catch { ... }`. No `try` keyword is needed.
 
 ```text
 let label = {
@@ -180,20 +187,22 @@ let label = {
 
 ### 8.5 Reification, forwarding and diagnostics
 
-**Proposed.** Bind the original occurrence in an error context with `as`. A bare catch-all binding such as `err` receives the remaining error alternatives. The binding can be forwarded to `fail`, placed in `Err` or used as a cause. The payload fields can be used as ordinary values.
+**Proposed.** Bind the original occurrence in an error context with `as`. A bare catch-all binding such as `err` receives the remaining error alternatives. Use the binding alone to re-raise it, inside `Err` to capture it or as a diagnostic cause below. The payload fields can be used as ordinary values.
 
 ```text
 error ServiceUnavailable
 
 fn translated(id: Int) -> Result<User, NotFound | ServiceUnavailable> requires Users {
     (require_user(id)) catch {
-        NotFound(_) as err => fail(err)
-        Unavailable(_) as err => fail(ServiceUnavailable, cause: err)
+        NotFound(_) as err => err
+        Unavailable(_) as err => ServiceUnavailable caused_by err
     }
 }
 ```
 
-`fail(err)` and postfix `!` preserve an occurrence. `fail(NotFound(id))` creates a new one. Supplying a cause preserves the original for diagnostics while exposing only the replacement in the outgoing error set. Captured outcomes and causes obey lifetime and sharing checks. Trace collection is host-configurable. Inspection of origin, trace and occurrence identity requires a diagnostic capability to preserve purity.
+Bare `err` and postfix `!` preserve an occurrence. `NotFound(id)` creates a new one.
+
+**Proposed cause syntax.** Write `NewError(args) caused_by err` (or `ServiceUnavailable caused_by err` for a nullary error). This is a single error construction. Attach the bound occurrence on the right as a diagnostic cause without raising it. The construction raises only the fresh replacement, or captures it in `Err(ServiceUnavailable caused_by err)`. Only the replacement enters the error set. Captured outcomes and causes obey lifetime and sharing checks. Trace collection is host-configurable. Inspection of origin, trace and occurrence identity requires a diagnostic capability to preserve purity.
 
 **Core.** Named error unions are transparent aliases. Expand a named set with `..Name` in a union. Repeated identities merge. The alias cannot be constructed or matched as an additional error. Expansion adds no wrapper and preserves occurrence identity on forwarding. Grouped declarations introduce individual nominal identities and a union of those identities.
 

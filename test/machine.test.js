@@ -1,5 +1,5 @@
 // Machines (spec §6.5) and the failure subset they need (`error`, `Ok`/`Err`,
-// `fail`, postfix `!`). Cases follow the provisional acceptance table §12.27.
+// intrinsic failure, postfix `!`). Cases follow the provisional acceptance table §12.27.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -109,7 +109,7 @@ machine steps() for Steps {
     initial 0
 
     n, Step(true) => (n + 1, n + 1)
-    _, Step(false) => fail(Refused)
+    _, Step(false) => Refused
 }
 
 fn main() {
@@ -365,9 +365,9 @@ fn opponent(player) { if player == "black" { "white" } else { "black" } }
 
 fn check_move(piece, from, to) {
     if from == to {
-        fail(IllegalMove("no move"))
+        IllegalMove("no move")
     } else if piece != -1 && piece != from {
-        fail(IllegalMove("continue the jump"))
+        IllegalMove("continue the jump")
     }
 }
 
@@ -387,13 +387,13 @@ machine game() for Game {
         check_move(piece, from, to)!
         if Board.Apply(from, to) { Jumping(player, to) } else { Choosing(opponent(player)) }
     }
-    Over(_), Move(_, _) => fail(GameOver)
+    Over(_), Move(_, _) => GameOver
 
     Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
     Over(winner), Resign => Over(winner)
 
     Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+    Choosing(_) | Jumping(_, _), Winner => InProgress
 }
 `;
 
@@ -467,7 +467,7 @@ fn main() { Door.Open with door() }
 `;
 
 const DOOR = `    Shut, Open => Ajar(0)
-    Ajar(_), Open => fail(Nope)
+    Ajar(_), Open => Nope
     Shut, Knock => (Shut, 0)
     Ajar(n), Knock => (Ajar(n + 1), n + 1)
     _, Close => Shut`;
@@ -478,7 +478,7 @@ test("a complete door machine loads and runs", () => {
 
 test("an uncovered (state, operation) pair is rejected at load", () => {
   throwsTelos(
-    () => load(machineWith(DOOR.replace("    Ajar(_), Open => fail(Nope)\n", ""))),
+    () => load(machineWith(DOOR.replace("    Ajar(_), Open => Nope\n", ""))),
     "runtime",
     /does not handle Door.Open in state Ajar/,
   );
@@ -537,8 +537,8 @@ fn entry() { session() with atm() with test_bank("1234") }
   throwsTelos(() => load(source).call("entry"), "runtime", /write the reply itself, not Ok/);
 });
 
-test("fail in a clause whose operation declares no error is a runtime error", () => {
-  const source = machineWith(DOOR.replace("_, Close => Shut", "_, Close => fail(Nope)")).replace(
+test("a bare error in a clause whose operation declares no error is a runtime error", () => {
+  const source = machineWith(DOOR.replace("_, Close => Shut", "_, Close => Nope")).replace(
     "Door.Open with",
     "Door.Close with",
   );
@@ -628,13 +628,13 @@ test("become and state assignment do not exist", () => {
 
 // --- the failure subset ---------------------------------------------------------------
 
-test("! unwraps Ok and leaves the enclosing function with Err; fail does too", () => {
+test("! unwraps Ok and leaves the enclosing function with Err; bare errors do too", () => {
   const source = `
 error Odd(n: Int)
 
-fn check(n) { if n == 3 { fail(Odd(n)) } else { n * 2 } }
+fn check(n) { if n == 3 { Odd(n) } else { n * 2 } }
 fn twice(n) { check(n)! + check(n + 2)! }
-fn main() { (check(2), check(3), twice(2), twice(1), Odd(3) == Odd(3)) }
+fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
 `;
   assert.equal(run(source), "(Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)");
 });

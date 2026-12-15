@@ -1014,7 +1014,7 @@ machine atm() for ATM {
         let receipt = Bank.Withdraw(account, amount)!
         (Authenticated(account), receipt)
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Locked, Withdraw(_) => NotAuthenticated
     _, Logout => Locked
 }
 
@@ -1089,10 +1089,7 @@ machine atm() for ATM {
         (type_identifier)
         (clause_patterns
           (wildcard_pattern))
-        (call_expression
-          (identifier)
-          (arguments
-            (type_identifier))))
+        (type_identifier))
       (machine_clause
         (wildcard_pattern)
         (type_identifier)
@@ -1116,7 +1113,7 @@ machine game(start: Player) for Game requires Board {
 
     Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
     Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+    Choosing(_) | Jumping(_, _), Winner => InProgress
 }
 
 ------------------------------------------------------------
@@ -1212,10 +1209,7 @@ machine game(start: Player) for Game requires Board {
             (wildcard_pattern)
             (wildcard_pattern)))
         (type_identifier)
-        (call_expression
-          (identifier)
-          (arguments
-            (type_identifier)))))))
+        (type_identifier)))))
 
 ============================================================
 Machine with an inline effect and an existing state type

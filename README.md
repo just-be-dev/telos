@@ -144,7 +144,7 @@ forbids `effect` imports in the core modules.
 | Requirements | Optional result and independent `requires A \| B`, `requires {}` (closed) or omitted/`requires _` (infer) |
 | Handlers | `expr with h(args) as name`; reusable configurations, fresh setup per install, live reference rebinding, nested defaults; literal, wildcard and binder clauses run outside the installation |
 | Continuations | `Op with resume => ...`; resume once or discard the rest of the body |
-| Failures | `Ok(v)`, `Err(e)`, `fail(e)`, postfix `!`. A function, closure or clause body that uses `fail` or `!` returns `Ok(value)` or `Err(e)` (§8.3.1); clause patterns may match `Ok(p)`, `Err(p)`, error constructors and tuples |
+| Failures | `NotFound(id)` raises a declared error; a bound error raises it again. `Err(e)` captures it without raising. Postfix `!` unwraps `Ok(v)` or propagates `Err(e)` (§8.2); clause patterns may match `Ok(p)`, `Err(p)`, error constructors and tuples |
 | Patterns | `_`, binders, `Int`/`String`/`Bool` literals, `()`, tuples, constructors (`Ok`, `Err`, errors, machine states), alternatives `A \| B`, aliases `p as name` (§2.3.6); see [Patterns and match](#patterns-and-match) |
 | Machines | §6.5 subset, see [Machines](#machines) |
 | Host | Requirements not handled locally must be provided by the host |
@@ -188,7 +188,7 @@ fn label(id) {
 
 - `match e { pattern => body ... }` evaluates `e` once and runs the first
   arm whose pattern matches, one arm per line. Arm bodies run in the
-  enclosing body, so effects, host suspension, `fail` and `!` behave as
+  enclosing body, so effects, host suspension, bare errors and `!` behave as
   anywhere else there. Guards (`if`) are not supported.
 - `pattern as name` binds the whole matched value as well as the pattern's
   own binders. `as` binds tighter than `|`: `A | B as e` is `A | (B as e)`;
@@ -218,7 +218,7 @@ machine atm() for ATM {
             let account = Bank.Authenticate(pin)!
             Authenticated(account)
         }
-        Withdraw(_) => fail(NotAuthenticated)
+        Withdraw(_) => NotAuthenticated
     }
     Authenticated(account) as s {
         Withdraw(amount) => {
@@ -252,7 +252,7 @@ flow (§6.5.1) in a machine, installed once for the whole game.
   (`A(p) | B(p, _)`) must bind the same names. The body's value is the next
   state, or `(next, reply)` when the operation answers something other than
   `Unit`. For a `Result` operation the reply is written plain and `Ok` is
-  added; `fail(e)` or `!` gives the caller `Err(e)` and keeps the old state.
+  added; a bare error or `!` gives the caller `Err(e)` and keeps the old state.
 - **Dispatch.** The first clause whose state and argument patterns match
   runs. The next state is committed only when the clause completes. A failure,
   defect, cancellation or abandoned continuation leaves the state unchanged;

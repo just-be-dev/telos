@@ -85,12 +85,12 @@ machine game(first: Int) for Game {
     Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
 
     Choosing(player) as s {
-        Winner => fail(InProgress)
+        Winner => InProgress
         Turn => (s, (player, 0, 0))
     }
     Jumping(player, row, col) as s { ... }
     Over(winner) as s {
-        Move(_, _, _, _) => fail(GameOver)
+        Move(_, _, _, _) => GameOver
         Resign => s
         Winner => (s, winner)
         Turn => (s, (0, 0, 0))

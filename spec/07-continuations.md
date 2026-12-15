@@ -54,7 +54,7 @@ Targets are fiber-local. A callback that can transfer to an enclosing target mus
 | `x?` for `Option<T>` | `v: T` from `Some(v)` | `None` | Lexical return target with `None` for `U?` or `Ok(None)` for `Result<U?, F>` |
 | `x!` for `Result<T, E>` | `v: T` from `Ok(v)` | `Err(e)` | Active failure boundary accepting `E`, preserving occurrence `e` |
 
-The payload type `T` may differ from the enclosing success type `U`. Absence uses the nearest function’s return target (§2.2). The compiler constructs the required absence value directly, independently of any implicit wrapping of ordinary returns. An explicit nested `fn` creates a fresh return target. Failure follows §§8.2–8.4, including callback boundaries and local `catch` recovery. Both paths honor cleanup, task draining and fiber ownership. Neither path creates a resumable continuation.
+The payload type `T` may differ from the enclosing success type `U`. Absence uses the nearest function’s return target (§2.2). The compiler constructs the required absence value directly, independently of any implicit wrapping of ordinary returns. An explicit nested `fn` creates a fresh return target. The failure branch of `!` and a bare error target the same nearest failure boundary (§§8.1–8.4), including callback boundaries and local block `catch` recovery. Both paths honor cleanup, task draining and fiber ownership. Neither path creates a resumable continuation.
 
 ```text
 fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {

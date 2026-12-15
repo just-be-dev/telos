@@ -70,7 +70,7 @@ import {
 } from "./values.ts";
 
 /**
- * `fail(e)` or `!` on `Err(e)` in flight to the nearest completion boundary:
+ * A bare error or `!` on `Err(e)` in flight to the nearest completion boundary:
  * a function or closure body (which returns `Err(e)`), or an operation clause
  * (whose caller receives `Err(e)`). It is a JS exception so that `finally`
  * blocks unwind suspended bodies on the way.
@@ -87,32 +87,68 @@ function prelude(): Env {
   const env = new Env();
   for (const tag of ["Ok", "Err"])
     env.vars.set(tag, { value: new Constructor(RESULT_FAMILY, tag, 1), mutable: false });
-  // A Builtin is a generator; `fail` never answers, it only throws.
-  // oxlint-disable-next-line require-yield
-  const fail = new Builtin("fail", 1, function* ([e]): Eval {
-    throw new Failure(e);
-  });
-  env.vars.set("fail", { value: fail, mutable: false });
   return env;
 }
 
-// A body that uses `!` or `fail` completes with a Result: its normal value is
-// wrapped in `Ok` (spec §8.3.1). Nested closures are their own boundary.
-const failureCache = new WeakMap<Ast.Block, boolean>();
-function usesFailure(block: Ast.Block): boolean {
-  const cached = failureCache.get(block);
+function isError(v: Value): v is Variant {
+  return v instanceof Variant && v.family === ERROR_FAMILY;
+}
+
+function isErrConstructor(v: Value): boolean {
+  return v instanceof Constructor && v.family === RESULT_FAMILY && v.tag === "Err";
+}
+
+// Even an untaken failure path makes normal completion fallible. Track the
+// error bindings of each arm without evaluating it or entering nested closures.
+const failureCache = new WeakMap<Closure, boolean>();
+function usesFailure(fn: Closure): boolean {
+  const cached = failureCache.get(fn);
   if (cached !== undefined) return cached;
-  const stmt = (s: Ast.Stmt): boolean =>
-    s.kind === "Let" ? expr(s.init) : s.kind === "Assign" ? expr(s.value) : expr(s.expr);
-  const expr = (e: Ast.Expr | null): boolean => {
+  const env = fn.env;
+  let locals = new Map<string, boolean>(fn.params.map((param) => [param.name, false]));
+  function bind(p: Ast.Pattern, occurrence = false): void {
+    switch (p.kind) {
+      case "PAlias":
+        bind(p.pattern, occurrence);
+        locals.set(p.name, occurrence);
+        break;
+      case "PBind":
+        locals.set(p.name, occurrence);
+        break;
+      case "PCtor":
+        for (const arg of p.args) bind(arg, p.name === "Err");
+        break;
+      case "PTuple":
+        for (const item of p.items) bind(item);
+        break;
+      case "POr":
+        if (p.alternatives[0]) bind(p.alternatives[0], occurrence);
+        break;
+    }
+  }
+  function expr(e: Ast.Expr | null): boolean {
     if (e === null) return false;
     switch (e.kind) {
       case "Propagate":
         return true;
       case "Var":
-        return e.name === "fail";
-      case "Block":
-        return e.stmts.some(stmt);
+        if (locals.has(e.name)) return locals.get(e.name) === true;
+        const v = env.lookup(e.name)?.value;
+        return (
+          isError(v) || (v instanceof Constructor && v.family === ERROR_FAMILY && v.arity === 0)
+        );
+      case "Block": {
+        const outer = locals;
+        locals = new Map(outer);
+        const result = e.stmts.some((s) => {
+          if (s.kind !== "Let") return expr(s.kind === "Assign" ? s.value : s.expr);
+          if (expr(s.init)) return true;
+          locals.set(s.name, false);
+          return false;
+        });
+        locals = outer;
+        return result;
+      }
       case "Tuple":
         return e.items.some(expr);
       case "If":
@@ -122,18 +158,45 @@ function usesFailure(block: Ast.Block): boolean {
         return expr(e.kind === "Negate" ? e.operand : e.object);
       case "Binary":
         return expr(e.left) || expr(e.right);
-      case "Call":
-        return expr(e.callee) || e.args.some(expr);
+      case "Call": {
+        const target =
+          e.callee.kind === "Var" && !locals.has(e.callee.name)
+            ? env.lookup(e.callee.name)?.value
+            : undefined;
+        if (isErrConstructor(target)) {
+          // Only the occurrence itself is captured. Its payload can still fail.
+          const arg = e.args[0];
+          if (arg?.kind === "Var") return false;
+          if (arg?.kind === "Call") return expr(arg.callee) || arg.args.some(expr);
+        }
+        return (
+          (target instanceof Constructor &&
+            target.family === ERROR_FAMILY &&
+            !e.args.includes(null)) ||
+          expr(e.callee) ||
+          e.args.some(expr)
+        );
+      }
       case "With":
         return expr(e.body) || expr(e.implementation);
       case "Match":
-        return expr(e.scrutinee) || e.arms.some((arm) => expr(arm.body));
+        return (
+          expr(e.scrutinee) ||
+          e.arms.some((arm) => {
+            const outer = locals;
+            locals = new Map(outer);
+            bind(arm.pattern);
+            const result = expr(arm.body);
+            locals = outer;
+            return result;
+          })
+        );
       default:
         return false;
     }
-  };
-  const result = block.stmts.some(stmt);
-  failureCache.set(block, result);
+  }
+  const result = expr(fn.body);
+  failureCache.set(fn, result);
   return result;
 }
 
@@ -177,9 +240,7 @@ export function buildGlobals(program: Ast.Program): Globals {
         value = new EffectNamespace(decl);
         break;
       case "ErrorDecl":
-        value = decl.fields.length
-          ? new Constructor(ERROR_FAMILY, decl.name, decl.fields.length)
-          : new Variant(ERROR_FAMILY, decl.name);
+        value = new Constructor(ERROR_FAMILY, decl.name, decl.fields.length);
         break;
       case "MachineDecl": {
         const effect = effects.get(decl.effect);
@@ -263,7 +324,7 @@ export function* evalBlock(
   return result;
 }
 
-export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
+export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx, capture = false): Eval {
   switch (node.kind) {
     case "Int":
     case "Str":
@@ -279,7 +340,13 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
     case "Var": {
       const cell = env.lookup(node.name);
       if (!cell) throw runtimeError(`Unknown name ${node.name}`, node.loc);
-      return cell.value;
+      const v = cell.value;
+      const value =
+        v instanceof Constructor && v.family === ERROR_FAMILY && v.arity === 0
+          ? new Variant(ERROR_FAMILY, v.tag)
+          : v;
+      if (!capture && isError(value)) throw new Failure(value);
+      return value;
     }
     case "Block":
       return yield* evalBlock(node, new Env(env), ctx);
@@ -317,9 +384,13 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
         if (arg === null) {
           holes.push(args.length);
           args.push(undefined);
-        } else args.push(yield* evalExpr(arg, env, ctx));
+        } else args.push(yield* evalExpr(arg, env, ctx, isErrConstructor(callee)));
       }
-      if (!holes.length) return yield* apply(callee, args, ctx, node.loc);
+      if (!holes.length) {
+        const value = yield* apply(callee, args, ctx, node.loc);
+        if (!capture && isError(value)) throw new Failure(value);
+        return value;
+      }
       const arity =
         callee instanceof Closure
           ? callee.params.length
@@ -446,6 +517,9 @@ export function* apply(callee: Value, args: Array<Value>, ctx: Ctx, loc: Loc | n
     if (args.length !== callee.arity) {
       throw runtimeError(`${callee.tag} expects ${callee.arity} field(s), got ${args.length}`, loc);
     }
+    if (isErrConstructor(callee) && !isError(args[0])) {
+      throw runtimeError("Err expects a declared error", loc);
+    }
     return new Variant(callee.family, callee.tag, args);
   }
   if (callee instanceof OpConstructor) {
@@ -491,7 +565,7 @@ function* callClosure(fn: Closure, args: Array<Value>, ctx: Ctx, loc: Loc | null
   const env = bindParams(fn.env, fn.params, args);
   try {
     const value = yield* evalBlock(fn.body, env, ctx);
-    return usesFailure(fn.body) ? ok(value) : value;
+    return !isResult(value) && usesFailure(fn) ? ok(value) : value;
   } catch (e) {
     if (e instanceof Failure) return err(e.error);
     throw e;
@@ -595,12 +669,14 @@ function* driveLoop(inst: Installation, gen: Eval, initial: Value, markFinished:
     const { clause, env } = selectClause(inst, req, loc);
     if (clause.resume === null) {
       // Implicit resumption: the clause's value is the operation's answer.
+      const answer = req.opCase.answer;
+      const fallible = answer.kind === "TypeName" && answer.name === "Result";
       try {
         input = yield* evalExpr(clause.body, env, inst.outerCtx);
+        if (fallible && !isResult(input)) input = ok(input);
       } catch (e) {
         if (!(e instanceof Failure)) throw e;
-        const answer = req.opCase.answer;
-        if (!(answer.kind === "TypeName" && answer.name === "Result")) {
+        if (!fallible) {
           throw runtimeError(
             `The ${req.opCase.name} clause failed with ${formatValue(e.error)}, but ${req.opCase.name} declares no error`,
             loc,
