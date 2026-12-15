@@ -51,6 +51,8 @@ pub enum Builtin {
     TaskHandle(TaskId),
     /// The scope value a one-parameter `Task.scope` callback receives.
     TaskScopeValue(ScopeId),
+    /// `actor(implementation, f)` (§9.4, provisional API).
+    Actor,
 }
 
 impl Builtin {
@@ -78,6 +80,7 @@ impl Builtin {
             Self::TaskFork(_) => "Task.Fork",
             Self::TaskHandle(_) => "task",
             Self::TaskScopeValue(_) => "task scope",
+            Self::Actor => "actor",
         }
     }
 
@@ -88,7 +91,7 @@ impl Builtin {
             Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
-            Self::CausedBy => 2,
+            Self::CausedBy | Self::Actor => 2,
             Self::Bracket => 3,
         }
     }
@@ -120,6 +123,16 @@ pub(crate) enum BuiltinFrame {
     /// The bottom of a discarded continuation put back on the stack to unwind its
     /// cleanup ([`Transfer::Discard`] stops here); `next` continues after it.
     Unwound { next: Next },
+    /// `actor(implementation, f)` (§9.4): the owner task runs in the private `scope`.
+    Actor(crate::actors::Wrapper),
+    /// An actor's owner that has not started: installs `config` when first resumed.
+    ActorStart { config: Value, service: crate::actors::Service },
+    /// An actor's service loop waits for the next call or the stop signal.
+    ActorServe { service: crate::actors::Service },
+    /// An actor's operation is running; its answer goes to `to`.
+    ActorReply { to: Option<crate::scheduler::WaitKey>, service: crate::actors::Service },
+    /// A caller waits for an actor's reply.
+    ActorCall { capture: bool },
 }
 
 /// How a run continues once a release or a discard has finished.
@@ -137,7 +150,7 @@ pub(crate) enum Next {
 }
 
 impl Next {
-    fn trace(&self, t: &mut Tracer) {
+    pub(crate) fn trace(&self, t: &mut Tracer) {
         match self {
             Self::Value(v) | Self::Fail(v) | Self::Give { value: v, .. } => t.value(v),
             Self::Transfer(tr) => crate::machine::trace_transfer(tr, t),
@@ -241,6 +254,10 @@ pub(crate) fn apply(
             Ok(())
         }
         Builtin::TaskScope => crate::tasks::scope(m, arg(), site),
+        Builtin::Actor => {
+            let (config, f) = (arg(), arg());
+            crate::actors::start(m, config, f, site)
+        }
         Builtin::TaskFork(scope) => crate::tasks::fork(m, *scope, arg(), site),
         Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => {
             Err(defect(codes::NOT_CALLABLE, format!("{} is not callable", b.name()), site))
@@ -339,6 +356,18 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
         }
         BuiltinFrame::TaskBase => crate::tasks::exit(m, Ok(value)),
         BuiltinFrame::TaskStart { f } => m.apply(f, vec![], None, true),
+        BuiltinFrame::Actor(w) => crate::actors::finished(m, w, Next::Value(value)),
+        BuiltinFrame::ActorStart { config, service } => handlers::install_actor(m, service, config),
+        BuiltinFrame::ActorServe { .. } => Err(defect(
+            codes::INTERNAL,
+            "Internal error: an actor's service loop received a value",
+            None,
+        )),
+        BuiltinFrame::ActorReply { to, service } => crate::actors::replied(m, to, service, value),
+        BuiltinFrame::ActorCall { capture } => {
+            m.give_checked(value, capture);
+            Ok(())
+        }
     }
 }
 
@@ -363,5 +392,10 @@ pub(crate) fn trace_frame(frame: &BuiltinFrame, t: &mut Tracer) {
         BuiltinFrame::TaskScope { closing, .. } => closing.iter().for_each(|n| n.trace(t)),
         BuiltinFrame::TaskBase => {}
         BuiltinFrame::TaskStart { f } => t.value(f),
+        BuiltinFrame::Actor(w) => w.trace(t),
+        BuiltinFrame::ActorStart { config, .. } => t.value(config),
+        BuiltinFrame::ActorServe { .. }
+        | BuiltinFrame::ActorReply { .. }
+        | BuiltinFrame::ActorCall { .. } => {}
     }
 }

@@ -449,6 +449,11 @@ impl Checker<'_> {
                 self.store.pure_fn(vec![item.clone()], Ty::option(item))
             }
             "None" => Ty::option(self.store.fresh()),
+            "actor" => {
+                let message = "actor must be called directly: actor(implementation, fn() { ... })";
+                self.error(codes::NOT_CALLABLE, message, span);
+                Ty::Unknown
+            }
             "bracket" => {
                 let message = "bracket must be called directly: bracket(acquire, release, use)";
                 self.error(codes::NOT_CALLABLE, message, span);
@@ -1023,6 +1028,9 @@ impl Checker<'_> {
             }
             return self.task_fork(args, at);
         }
+        if matches!(&callee.kind, ExprKind::Var(n) if n == "actor") && self.is_prelude("actor") {
+            return self.actor(args, at);
+        }
         if matches!(&callee.kind, ExprKind::Var(n) if n == "bracket") && self.is_prelude("bracket")
         {
             return self.bracket(args, at);
@@ -1188,7 +1196,7 @@ impl Checker<'_> {
     /// Installing `name` runs its setup (and a machine's `initial`) here, before the
     /// handled expression: their failures propagate from this point to the nearest
     /// boundary (§6.1.8, §6.5 "Initialization", §8.3.3).
-    fn install_fails(&mut self, name: &str, at: Span) {
+    pub(super) fn install_fails(&mut self, name: &str, at: Span) {
         let Some(row) = self.setup_fails.get(name).copied() else { return };
         let names = self.store.row_names(row).clone();
         self.deferred_setup.push(DeferredSetup {

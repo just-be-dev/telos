@@ -663,6 +663,10 @@ impl Machine {
                     let BuiltinFrame::TaskScope { scope, .. } = *b else { unreachable!() };
                     return crate::tasks::close(self, scope, Next::Transfer(t));
                 }
+                (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::Actor(_)) => {
+                    let BuiltinFrame::Actor(w) = *b else { unreachable!() };
+                    return crate::actors::leave(self, w, t);
+                }
                 (Transfer::Cancel, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskBase) => {
                     return crate::tasks::exit(self, Err(()));
                 }
@@ -1090,6 +1094,10 @@ impl Machine {
                         unreachable!()
                     };
                     return builtins::release(self, release, resource, wrap, Next::Fail(error));
+                }
+                // An actor's setup failed on its owner task: the owner's exit.
+                Frame::Builtin(b) if matches!(*b, BuiltinFrame::TaskBase) => {
+                    return crate::tasks::exit(self, Ok(Value::err(error)));
                 }
                 _ => {}
             }

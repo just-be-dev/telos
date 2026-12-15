@@ -14,6 +14,11 @@
 //! - `handle.Join` waits for the child and gives `T`, including its outer result
 //!   layer when the child is fallible (§9.1: `handle.Join!` propagates it).
 //!
+//! `actor(implementation, fn() { ... })` (§9.4) runs the callback under the
+//! implementation, served by an owner task: it is typed as `f() with implementation`
+//! is. The implementation must return its answers: one with `with resume` clauses
+//! or a completion clause is rejected (§9.4.2), as is a live reference.
+//!
 //! The callbacks' requirements are the call's, as for `boundary`: a child inherits
 //! the handler context of the fork site (§9 rule 2). The capture and lifetime checks
 //! of children (§9, §9.2) are in the ownership pass.
@@ -155,5 +160,60 @@ impl Checker<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `actor(implementation, callback)`.
+    pub(super) fn actor(&mut self, args: &[Arg], at: Span) -> Ty {
+        let [Arg::Expr(config), Arg::Expr(body)] = args else {
+            let message =
+                "actor takes an implementation and a callback: actor(implementation, fn() { ... })";
+            self.error(codes::ARITY, message, at);
+            for a in args {
+                if let Arg::Expr(x) = a {
+                    self.expr(x);
+                }
+            }
+            return Ty::Unknown;
+        };
+        let impl_ty = self.expr(config);
+        let impl_ty = self.store.prune(&impl_ty);
+        let cat = config.anchor();
+        let (effect, name, returns) = match &impl_ty {
+            Ty::Config(c) => {
+                self.require_row(c.deps);
+                self.install_fails(&c.name, cat);
+                (Some(c.effect.clone()), c.name.clone(), c.answer.is_none() && c.input.is_none())
+            }
+            Ty::Handler(h) => {
+                self.require_row(h.deps);
+                self.install_fails(&h.name, cat);
+                if !h.params.is_empty() {
+                    let message = format!(
+                        "{} expects {} configuration argument(s); write {}(...)",
+                        h.name,
+                        h.params.len(),
+                        h.name
+                    );
+                    self.error(codes::HANDLER, message, cat);
+                }
+                (Some(h.effect.clone()), h.name.clone(), h.answer.is_none() && h.input.is_none())
+            }
+            Ty::Never | Ty::Unknown => (None, String::new(), true),
+            other => {
+                let message =
+                    format!("actor expects a configured implementation, got {}", self.fmt(other));
+                self.error(codes::HANDLER, message, cat);
+                (None, String::new(), true)
+            }
+        };
+        if !returns {
+            let message = format!(
+                "actor runs implementations whose clauses return their answers; {name} has a `with resume` or completion clause (§9.4.2)"
+            );
+            self.error(codes::HANDLER, message, cat);
+        }
+        self.scoped_req(effect.as_deref(), |this| {
+            this.task_callback(body, Vec::new(), "The callback of actor").1
+        })
     }
 }

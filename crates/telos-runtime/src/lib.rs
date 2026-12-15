@@ -46,6 +46,7 @@
 
 #![forbid(unsafe_code)]
 
+mod actors;
 mod builtins;
 pub mod codes;
 pub mod completion;

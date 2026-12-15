@@ -97,16 +97,16 @@ fn internal(message: &str) -> Diagnostic {
     defect(codes::INTERNAL, format!("Internal error: {message}"), None)
 }
 
-fn misuse(e: impl std::fmt::Display) -> Diagnostic {
+pub(crate) fn misuse(e: impl std::fmt::Display) -> Diagnostic {
     internal(&format!("scheduler: {e}"))
 }
 
-fn tasks(m: &mut Machine) -> Result<&mut Tasks, Diagnostic> {
+pub(crate) fn tasks(m: &mut Machine) -> Result<&mut Tasks, Diagnostic> {
     m.tasks.as_deref_mut().ok_or_else(|| internal("no tasks"))
 }
 
 /// Make the running code the root task, once.
-fn ensure(m: &mut Machine) -> Result<(), Diagnostic> {
+pub(crate) fn ensure(m: &mut Machine) -> Result<(), Diagnostic> {
     if m.tasks.is_some() {
         return Ok(());
     }
@@ -138,7 +138,7 @@ fn save(m: &mut Machine, scopes: Vec<ScopeId>) -> Fiber {
 }
 
 /// Put the current task's registers into its scheduler slot; no task is current.
-fn park_registers(m: &mut Machine) -> Result<(), Diagnostic> {
+pub(crate) fn park_registers(m: &mut Machine) -> Result<(), Diagnostic> {
     let scopes = std::mem::take(&mut tasks(m)?.scopes);
     let fiber = save(m, scopes);
     let t = tasks(m)?;
@@ -164,10 +164,21 @@ pub(crate) fn switch(m: &mut Machine) -> Result<bool, Diagnostic> {
     let resume = tasks(m)?.sched.take_resume(id);
     match resume {
         None => {}
+        // An actor's wrapper or owner waiting on its mailboxes or its owner.
+        Some(r @ (Resume::Received { .. } | Resume::Joined { .. }))
+            if crate::actors::waiting(m) =>
+        {
+            crate::actors::wake(m, r)?;
+        }
         Some(Resume::Value { value, .. }) => {
             let t = tasks(m)?;
             t.host.retain(|w| w.task != id);
-            handlers::answer(m, value)?;
+            if handlers::is_suspended(m) {
+                handlers::answer(m, value)?;
+            } else {
+                // An actor's reply (§9.4.1).
+                m.give(value);
+            }
         }
         Some(Resume::Joined { exit, .. }) => m.give(exit_value(exit, None)?),
         Some(Resume::ScopeSettled) => m.give(Value::Unit),
@@ -183,6 +194,14 @@ pub(crate) fn switch(m: &mut Machine) -> Result<bool, Diagnostic> {
         start_cancel(m);
     }
     Ok(true)
+}
+
+/// The current task was cancelled while it waited: withdraw its request and unwind.
+pub(crate) fn cancel_current(m: &mut Machine) -> Result<(), Diagnostic> {
+    let id = tasks(m)?.current.ok_or_else(|| internal("no current task"))?;
+    withdraw(m, id)?;
+    start_cancel(m);
+    Ok(())
 }
 
 /// Withdraw task `id`'s host request, if it has one (the runtime cancelled it).

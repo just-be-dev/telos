@@ -102,6 +102,36 @@ wiring, so that there is one interpreter, not a second one for tasks:
   (`Transition::receive` / `submit(.., reply = true)` / `Scheduler::reply`); `Wait`
   providers interpret request trees into one `coordinate()` transition, offering
   leaves depth-first. Timers are host events carrying the branch index.
+- **`actor(implementation, f)` (implemented, provisional, §9.4).** A library
+  wrapper (`actors.rs`): it opens a private scope, forks the owner task (path
+  `<installer>.0`), runs the implementation's setup there, then installs a
+  forwarding capability (innermost) and runs `f` on the installing task. A
+  forwarded operation is submitted to the owner's mailbox and the caller parks; the
+  owner's service loop runs one clause at a time, in arrival order, to completion,
+  and replies. The value is `f`'s, as `f() with implementation` (the result shape is
+  still a spec decision, so `pending/concurrency/actor` stays pending). Rules: a
+  setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
+  owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
+  cancellation) cancels the owner and its cleanup runs; a caller cancelled before
+  acceptance is withdrawn, after acceptance its reply is dropped (§9.4.2). The
+  checker types it like `f() with implementation` and rejects implementations with
+  `with resume` or completion clauses. Example:
+
+  ```telos
+  actor(counter(0), fn() {
+      Task.scope(fn() {
+          let a = Task.Fork(fn() { Counter.Increment })
+          let b = Task.Fork(fn() { Counter.Increment })
+          a.Join
+          b.Join
+          Counter.Get
+      })!
+  })
+  ```
+
+  Rough edges: a capability leaked past the wrapper (a closure returned from `f`)
+  falls through to the host instead of being a defect, and `actor` is a reserved
+  prelude name, not yet a value.
 
 Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
 preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.
