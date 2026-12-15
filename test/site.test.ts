@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { ReplEngine, isDefinition } from "../repl/engine.ts";
+import { EXAMPLES } from "../repl/examples.ts";
+import { checkProgram, formatDiagnostic } from "../src/check/index.ts";
+import { parse } from "../src/parser.ts";
+import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
+
+const expectVerified = (label: string, source: string) => {
+  const report = checkProgram(parse(source));
+  expect(
+    report.status,
+    `${label}:\n${report.diagnostics.map((d) => formatDiagnostic(d)).join("\n")}`,
+  ).toBe("verified");
+};
+
+describe("landing example", () => {
+  it("prints what the page says it prints", () => {
+    const repl = new ReplEngine();
+    expect(repl.submit(LANDING_SOURCE).type).toBe("defined");
+    expect(repl.submit("main()")).toEqual({ type: "value", text: LANDING_RESULT });
+  });
+
+  it("passes the static checker", () => {
+    expectVerified("landing", LANDING_SOURCE);
+  });
+});
+
+describe("REPL starter examples", () => {
+  // A session accumulates definitions, so each example's definition steps are
+  // checked together as one program.
+  for (const example of EXAMPLES) {
+    const definitions = example.steps.filter(isDefinition);
+    if (definitions.length === 0) continue;
+    it(`"${example.title}" definitions pass the static checker`, () => {
+      expectVerified(example.id, definitions.join("\n"));
+    });
+  }
+});
