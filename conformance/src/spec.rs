@@ -63,6 +63,17 @@ pub enum Basis {
     Completion,
     /// An implicitly discarded `Result` is rejected (§8.2).
     DiscardedResult,
+    /// A constraint nothing in its declaration group decides is genuinely ambiguous and
+    /// rejected at its source (§5 "Inference and interfaces" 3), where the reference
+    /// reports it as `incomplete`.
+    Ambiguity,
+    /// A failure in an implementation's setup (or a machine's `initial`) goes to the
+    /// function that installs it (§6.1.8, §6.2, §6.5 "Initialization"); the reference
+    /// leaves that destination unchecked (`incomplete`).
+    InstallationFailure,
+    /// Completion is decided at the generic definition with rigid parameters (§8.3.3);
+    /// the reference leaves a generic payload's completion to run time (`incomplete`).
+    GenericCompletion,
 }
 
 impl Basis {
@@ -73,9 +84,28 @@ impl Basis {
             Self::LoadTimeTyping => "load-time-typing",
             Self::Completion => "completion",
             Self::DiscardedResult => "discarded-result",
+            Self::Ambiguity => "ambiguity",
+            Self::InstallationFailure => "installation-failure",
+            Self::GenericCompletion => "generic-completion",
+        }
+    }
+
+    /// For a basis that decides what the reference leaves `incomplete`: the text that
+    /// marks the reference's incomplete diagnostics of that kind (diagnostic messages
+    /// are informative, but the reference names what it could not establish only there).
+    #[must_use]
+    pub const fn incomplete_marker(self) -> Option<&'static str> {
+        match self {
+            Self::Ambiguity => Some("Cannot tell which effect's"),
+            Self::InstallationFailure => Some("propagates to the function that installs it"),
+            Self::GenericCompletion => Some("has a generic type here"),
+            Self::LoadTimeTyping | Self::Completion | Self::DiscardedResult => None,
         }
     }
 }
+
+/// The diagnostic code of a static ambiguity (§5 "Inference and interfaces" 3).
+pub const AMBIGUOUS_CODE: &str = "ambiguous";
 
 /// What happens to the runs and signatures of a case whose spec load fails.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -89,7 +119,8 @@ pub enum Disposition {
     Split(Vec<String>),
 }
 
-/// One reviewed override.
+/// One reviewed override. A case has at most one per basis; two overrides of a case
+/// replace different parts (one the load, the other the check).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Override {
@@ -170,10 +201,23 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
     let core_ids: BTreeMap<&str, &LoadedCase> = core.iter().map(|c| (c.id.as_str(), c)).collect();
     let split_ids: BTreeMap<&str, &LoadedCase> =
         splits.iter().map(|c| (c.id.as_str(), c)).collect();
-    let by_case: BTreeMap<&str, &Override> =
-        overrides.overrides.iter().map(|o| (o.case.as_str(), o)).collect();
-    if by_case.len() != overrides.overrides.len() {
-        out.push("an override is listed twice for the same case".to_owned());
+    let mut by_case: BTreeMap<&str, &Override> = BTreeMap::new();
+    let mut parts: BTreeMap<&str, (bool, bool, bool)> = BTreeMap::new();
+    for o in &overrides.overrides {
+        let seen = parts.entry(o.case.as_str()).or_default();
+        let twice = (seen.0 && o.load.is_some())
+            || (seen.1 && o.check.is_some())
+            || (seen.2 && o.runs.is_some());
+        if twice {
+            out.push(format!("{}: two overrides replace the same part", o.case));
+        }
+        seen.0 |= o.load.is_some();
+        seen.1 |= o.check.is_some();
+        seen.2 |= o.runs.is_some();
+        // The one that replaces the load (a split's rejection is looked up here).
+        if o.load.is_some() || !by_case.contains_key(o.case.as_str()) {
+            by_case.insert(o.case.as_str(), o);
+        }
     }
     let mut claimed: BTreeSet<&str> = BTreeSet::new();
 
@@ -224,9 +268,19 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
 
         match o.basis {
             Basis::LoadTimeTyping => {
-                if case.load != LoadOutcome::Ok || !matches!(o.load, Some(LoadOutcome::Failure(_)))
+                // A reference load failure stands for its own load-time rejection (of
+                // kind runtime, outside the checker); under the spec the program is
+                // rejected where its check rejects it.
+                let reference_rejects =
+                    case.check.as_ref().is_some_and(|c| c.status == CheckStatus::Rejected);
+                let relocates = matches!(
+                    &case.load,
+                    LoadOutcome::Failure(Failure { kind: FailureKind::Runtime, .. })
+                ) && reference_rejects;
+                if !(case.load == LoadOutcome::Ok || relocates)
+                    || !matches!(o.load, Some(LoadOutcome::Failure(_)))
                 {
-                    bad("load-time typing turns a reference load of ok into a failure".into());
+                    bad("load-time typing turns a reference load of ok (or a load rejection outside a rejecting check) into a failure".into());
                 }
                 if o.check.is_some() {
                     bad("load-time typing leaves the check report alone".into());
@@ -288,6 +342,32 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
                     || o.load.as_ref().and_then(load_loc) != warning.and_then(|w| w.loc)
                 {
                     bad("discarded result raises the reference warning to an error and rejects the load there".into());
+                }
+            }
+            Basis::Ambiguity => {
+                let ok = case.load == LoadOutcome::Ok
+                    && case.check.as_ref().zip(o.check.as_ref()).is_some_and(|(r, c)| {
+                        raises_ambiguity(r, c)
+                            && o.load.as_ref().and_then(load_loc)
+                                == first_error(c).and_then(|d| d.loc)
+                    });
+                if !ok {
+                    bad("ambiguity raises the reference's incomplete ambiguity reports to ambiguous errors, in place, and rejects the load at the first".into());
+                }
+            }
+            Basis::InstallationFailure | Basis::GenericCompletion => {
+                let marker = o.basis.incomplete_marker().unwrap_or_default();
+                let ok = o.load.is_none()
+                    && case
+                        .check
+                        .as_ref()
+                        .zip(o.check.as_ref())
+                        .is_some_and(|(r, c)| decides(r, c, marker));
+                if !ok {
+                    bad(format!(
+                        "{} removes the reference's incomplete reports marked {marker:?} and nothing else, with the load left alone",
+                        o.basis.as_str()
+                    ));
                 }
             }
         }
@@ -369,6 +449,53 @@ fn check_split(
     }
 }
 
+fn is_marked(d: &Diagnostic, marker: &str) -> bool {
+    d.severity == Severity::Incomplete && d.message.as_deref().is_some_and(|m| m.contains(marker))
+}
+
+/// The status a report with these diagnostics has.
+fn status_of(diagnostics: &[Diagnostic]) -> CheckStatus {
+    if diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        CheckStatus::Rejected
+    } else if diagnostics.iter().any(|d| d.severity == Severity::Incomplete) {
+        CheckStatus::Incomplete
+    } else {
+        CheckStatus::Verified
+    }
+}
+
+/// `spec` is `reference` with at least one incomplete report marked `marker` removed,
+/// and nothing else changed.
+fn decides(reference: &CheckExpect, spec: &CheckExpect, marker: &str) -> bool {
+    let kept: Vec<&Diagnostic> =
+        reference.diagnostics.iter().filter(|d| !is_marked(d, marker)).collect();
+    kept.len() < reference.diagnostics.len()
+        && kept.len() == spec.diagnostics.len()
+        && kept.iter().zip(&spec.diagnostics).all(|(r, s)| {
+            (r.code.as_str(), r.severity, r.loc) == (s.code.as_str(), s.severity, s.loc)
+        })
+        && spec.status == status_of(&spec.diagnostics)
+}
+
+/// `spec` is `reference` with at least one incomplete ambiguity report turned into an
+/// `ambiguous` error at the same place, and nothing else changed.
+fn raises_ambiguity(reference: &CheckExpect, spec: &CheckExpect) -> bool {
+    let marker = Basis::Ambiguity.incomplete_marker().unwrap_or_default();
+    let mut raised = 0;
+    let same = reference.diagnostics.len() == spec.diagnostics.len()
+        && reference.diagnostics.iter().zip(&spec.diagnostics).all(|(r, s)| {
+            if (r.code.as_str(), r.severity, r.loc) == (s.code.as_str(), s.severity, s.loc) {
+                true
+            } else {
+                raised += 1;
+                is_marked(r, marker)
+                    && (s.code.as_str(), s.severity, s.loc)
+                        == (AMBIGUOUS_CODE, Severity::Error, r.loc)
+            }
+        });
+    same && raised > 0 && spec.status == status_of(&spec.diagnostics)
+}
+
 fn show_loc(loc: Option<Loc>) -> String {
     loc.map_or_else(|| "nowhere".to_owned(), |l| format!("{}:{}", l.line, l.col))
 }
@@ -400,8 +527,8 @@ pub enum Displacement {
 /// What spec mode changed in one case.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
-    /// The override's basis.
-    pub basis: Basis,
+    /// The overrides' bases, in file order.
+    pub bases: Vec<Basis>,
     /// Its citations.
     pub cite: Vec<String>,
     /// Whether it replaced the load expectation.
@@ -445,47 +572,49 @@ pub fn open(core_dir: &Path, spec_dir: &Path) -> Result<SpecCorpus, CorpusError>
 /// Apply validated overrides: replace load and check, drop displaced runs and signatures.
 #[must_use]
 pub fn apply(core: Vec<LoadedCase>, splits: Vec<LoadedCase>, overrides: &Overrides) -> SpecCorpus {
-    let by_case: BTreeMap<&str, &Override> =
-        overrides.overrides.iter().map(|o| (o.case.as_str(), o)).collect();
+    let mut by_case: BTreeMap<&str, Vec<&Override>> = BTreeMap::new();
+    for o in &overrides.overrides {
+        by_case.entry(o.case.as_str()).or_default().push(o);
+    }
     let mut applied = BTreeMap::new();
     let mut displaced = Vec::new();
     let mut cases: Vec<LoadedCase> = core.into_iter().chain(splits).collect();
     cases.sort_by(|a, b| a.id.cmp(&b.id));
     for loaded in &mut cases {
-        let Some(o) = by_case.get(loaded.id.as_str()) else { continue };
-        let case = &mut loaded.case;
-        if let Some(load) = &o.load {
-            case.load = load.clone();
-        }
-        if let Some(check) = &o.check {
-            case.check = Some(check.clone());
-        }
-        if let Some(disposition) = &o.runs {
-            let to = match disposition {
-                Disposition::RejectedAtLoad => Displacement::Rejected,
-                Disposition::Split(ids) => Displacement::Moved(ids.clone()),
-            };
-            for (index, run) in case.runs.iter().enumerate() {
-                displaced.push(Displaced {
-                    case: loaded.id.clone(),
-                    index,
-                    name: run.name.clone(),
-                    tier: case.run_tier(run),
-                    to: to.clone(),
-                });
+        let Some(os) = by_case.get(loaded.id.as_str()) else { continue };
+        let mut a = Applied { bases: Vec::new(), cite: Vec::new(), load: false, check: false };
+        for o in os {
+            let case = &mut loaded.case;
+            if let Some(load) = &o.load {
+                case.load = load.clone();
             }
-            case.runs.clear();
-            case.signatures = None;
+            if let Some(check) = &o.check {
+                case.check = Some(check.clone());
+            }
+            if let Some(disposition) = &o.runs {
+                let to = match disposition {
+                    Disposition::RejectedAtLoad => Displacement::Rejected,
+                    Disposition::Split(ids) => Displacement::Moved(ids.clone()),
+                };
+                for (index, run) in case.runs.iter().enumerate() {
+                    displaced.push(Displaced {
+                        case: loaded.id.clone(),
+                        index,
+                        name: run.name.clone(),
+                        tier: case.run_tier(run),
+                        to: to.clone(),
+                    });
+                }
+                case.runs.clear();
+                case.signatures = None;
+            }
+            a.bases.push(o.basis);
+            a.cite
+                .extend(o.cite.iter().filter(|c| !a.cite.contains(c)).cloned().collect::<Vec<_>>());
+            a.load |= o.load.is_some();
+            a.check |= o.check.is_some();
         }
-        applied.insert(
-            loaded.id.clone(),
-            Applied {
-                basis: o.basis,
-                cite: o.cite.clone(),
-                load: o.load.is_some(),
-                check: o.check.is_some(),
-            },
-        );
+        applied.insert(loaded.id.clone(), a);
     }
     SpecCorpus { cases, applied, displaced }
 }
@@ -536,8 +665,8 @@ impl SpecCorpus {
     pub fn render_ledger(&self, verbose: bool) -> String {
         let mut out = String::new();
         let mut bases: BTreeMap<Basis, usize> = BTreeMap::new();
-        for a in self.applied.values() {
-            *bases.entry(a.basis).or_default() += 1;
+        for b in self.applied.values().flat_map(|a| &a.bases) {
+            *bases.entry(*b).or_default() += 1;
         }
         let by_basis: Vec<String> =
             bases.iter().map(|(b, n)| format!("{} {n}", b.as_str())).collect();
@@ -554,8 +683,9 @@ impl SpecCorpus {
                     (true, false) => "load",
                     _ => "check",
                 };
+                let bases: Vec<&str> = a.bases.iter().map(|b| b.as_str()).collect();
                 let _ =
-                    writeln!(out, "  {id}: {what} ({}) {}", a.basis.as_str(), a.cite.join("; "));
+                    writeln!(out, "  {id}: {what} ({}) {}", bases.join(", "), a.cite.join("; "));
             }
         }
         let count = |moved: bool, tier: Tier| {

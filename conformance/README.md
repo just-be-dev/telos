@@ -101,18 +101,16 @@ source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
 #### Counts (as of this writing; tests pin relations, not totals)
 
-Core, 83 cases: items normative 137 pass / 92 fail / 2 pending, legacy 9 / 26 /
+Core, 83 cases: items normative 135 pass / 96 fail / 0 pending, legacy 9 / 26 /
 0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0; pending by component parser 0,
-checker 2, runtime 0. The lenient run exits 1 (see below); `--informative`
-adds message drift (122 / 107 / 2). Every run that fails, fails because its load
+checker 0, runtime 0. The lenient run exits 1 (see below); `--informative`
+adds message drift (122 / 109 / 0). Every run that fails, fails because its load
 did (a static rejection).
 
-Spec mode (`--spec`), 96 cases: items normative 247 / 1 / 12, legacy 10 / 0 /
-0; runs normative 62 / 0 / 9, legacy 2 / 0 / 0; pending by component checker
-12 (incomplete checks), runtime 0. Effects, handlers and machines run, host
-requests included (`TelosRuntime` answers them through one-shot tokens). The
-one failure is `patterns/mixed-pattern-kinds`, whose diagnostic the checker
-locates at a different arm than the spec expects.
+Spec mode (`--spec`), 96 cases: items normative 260 / 0 / 0, legacy 10 / 0 /
+0; runs normative 71 / 0 / 0, legacy 2 / 0 / 0; pending by component 0. Effects,
+handlers and machines run, host requests included (`TelosRuntime` answers them
+through one-shot tokens). `--spec --strict` passes.
 
 Extensions, 80 cases: loads 22 pass / 58 fail / 0 pending; `--feature
 load-time-checking` passes all 7 loads and all 9 runs. Most failures are still
@@ -128,7 +126,10 @@ check (the checker there is opt-in) and whose ill-typed functions fail only when
 called. Under the spec those programs are rejected when they load, so they
 differ here. None is an adapter error; they are listed in `tests/check.rs`.
 
-- **Expected `ok`, statically rejected** (35 normative, 5 legacy cases). 31
+- **Expected `ok`, statically rejected** (36 normative, 5 legacy cases).
+  `checker/incomplete-ambiguous-operation` is one: §5 ("Inference and
+  interfaces" 3) reports a genuinely ambiguous constraint at its source, where
+  the prototype reports it incomplete. 31
   normative `checker/*` and `effects/handlers`/`failures/intrinsic-errors` cases
   carry an opt-in `check` report that rejects them; their `load: "ok"` describes
   the prototype. `calls/direct-calls`, `calls/pipes` and `machines/instances`
@@ -142,8 +143,17 @@ differ here. None is an adapter error; they are listed in `tests/check.rs`.
 - **Load-time rejections**: 21 of 22 pass at the reference's location;
   `patterns/mixed-pattern-kinds` is located at the arm (4:9), the prototype at the
   `match` (2:5). `effects/row-violation` is rejected at the reference's location.
-- **Check reports** (2 fail), both spec-over-prototype differences: `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`) and
-  `checker/unused-result-warning` rejects (§8.2).
+- **Check reports** (5 fail), all spec-over-prototype differences:
+  `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`),
+  `checker/unused-result-warning` rejects (§8.2),
+  `checker/incomplete-ambiguous-operation` rejects (§5, above),
+  `checker/incomplete-failing-setup` verifies (§6.1.8, §6.2, §6.5: a setup
+  failure goes to the installer, which is checked) and
+  `failures/intrinsic-errors` drops its `incomplete` report (§8.3.3: a generic
+  payload's completion is decided at its definition).
+- **Incomplete checks**: no core case is left `incomplete`; `tests/check.rs`
+  keeps the pending path covered with a receiver whose effect a later function
+  of its group decides.
 - **Extensions**: 5 negatives pass for an unrelated reason (`Task`, `boundary`
   and `fail` are not built-ins: `concurrency/child-outlives-capability`,
   `child-reads-parent-mut`, `exit-from-child`, `control/boundary-result-mismatch`,

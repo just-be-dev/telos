@@ -81,7 +81,7 @@ fn check_reports_rejections_on_stdout() {
 
 #[test]
 fn check_incomplete_needs_allow_incomplete() {
-    let out = "incomplete.telos:10:13: incomplete[unchecked]: Cannot tell which effect's Get \
+    let out = "incomplete.telos:12:15: incomplete[unchecked]: Cannot tell which effect's Get \
                this selects; annotate the receiver with its effect\nincomplete.telos: incomplete\n";
     expect(&telos(&["check", "incomplete.telos"]), 2, out, "");
     expect(&telos(&["check", "--allow-incomplete", "incomplete.telos"]), 0, out, "");

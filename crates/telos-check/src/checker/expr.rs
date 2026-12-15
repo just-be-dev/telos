@@ -8,7 +8,7 @@ use telos_syntax::ast::{
 
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
-use super::{Checker, Global, LoopCtx, SiteKind, Tail, TailSite};
+use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::Target;
 use crate::types::{ConfigTy, RowId, Ty};
@@ -577,11 +577,21 @@ impl Checker<'_> {
                     .filter(|s| s.op(name).is_some())
                     .map(|s| s.name.clone())
                     .collect();
+                if candidates.is_empty() {
+                    let message = format!("No effect declares an operation {name}");
+                    self.error(codes::UNKNOWN_OPERATION, message, at);
+                    return Ty::Unknown;
+                }
                 let [only] = candidates.as_slice() else {
-                    self.incomplete(
-                        format!("Cannot tell which effect's {name} this selects; annotate the receiver with its effect"),
+                    // Decided at the end of the group: still undetermined there, it is
+                    // ambiguous (an error); determined later, it was not checked.
+                    self.deferred_receivers.push(Deferred {
+                        ty: o.clone(),
+                        message: format!(
+                            "Cannot tell which effect's {name} this selects; annotate the receiver with its effect"
+                        ),
                         at,
-                    );
+                    });
                     return Ty::Unknown;
                 };
                 let only = only.clone();
@@ -826,6 +836,26 @@ impl Checker<'_> {
         result
     }
 
+    /// Installing `name` runs its setup (and a machine's `initial`) here, before the
+    /// handled expression: their failures propagate from this point to the nearest
+    /// boundary (§6.1.8, §6.5 "Initialization", §8.3.3).
+    fn install_fails(&mut self, name: &str, at: Span) {
+        let Some(row) = self.setup_fails.get(name).copied() else { return };
+        let names = self.store.row_names(row).clone();
+        self.deferred_setup.push(DeferredSetup {
+            row,
+            names: names.clone(),
+            message: format!(
+                "A failure in the setup of {name} propagates to the function that installs it; that destination is not checked"
+            ),
+            at,
+        });
+        if !names.is_empty() {
+            let fixed = self.store.row(names, true);
+            self.fail(fixed, at);
+        }
+    }
+
     fn with(&mut self, w: &With) -> Ty {
         let impl_ty = self.expr(&w.implementation);
         let impl_ty = self.store.prune(&impl_ty);
@@ -833,10 +863,12 @@ impl Checker<'_> {
         let (effect, answer) = match &impl_ty {
             Ty::Config(c) => {
                 self.require_row(c.deps);
+                self.install_fails(&c.name, at);
                 (Some(c.effect.clone()), c.answer.clone())
             }
             Ty::Handler(h) => {
                 self.require_row(h.deps);
+                self.install_fails(&h.name, at);
                 if !h.params.is_empty() {
                     let message = format!(
                         "{} expects {} configuration argument(s); write {}(...)",

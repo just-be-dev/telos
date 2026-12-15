@@ -1,5 +1,6 @@
-// Two effects share an operation name, so the checker cannot tell which one `x.Get`
-// selects.
+// Two effects share an operation name. `x.Get` is checked before anything says which
+// effect `x` has: `g` decides it only later in the same group, so the selection is not
+// established.
 
 effect A =
     | Get -> Int
@@ -7,4 +8,8 @@ effect B =
     | Get -> Int
 
 fn main() -> Int { 1 }
-fn f(x) { x.Get }
+fn f(x) {
+    let n = x.Get
+    g(x)
+}
+fn g(y: A) -> Int { f(y) }

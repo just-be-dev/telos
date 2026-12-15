@@ -58,14 +58,23 @@ fn core_check_reports() {
             v => panic!("{}: every source with a check parses: {v:?}", c.id),
         }
     }
-    assert_eq!(pass, 66);
+    assert_eq!(pass, 63);
     assert_eq!(
         fail,
         [
+            // §5 "Inference and interfaces" 3: a genuinely ambiguous constraint is an
+            // error at its source (the prototype reports it incomplete).
+            "checker/incomplete-ambiguous-operation",
+            // §6.1.8, §6.2, §6.5: setup failures go to the installer, which is checked
+            // (the prototype leaves that destination unchecked).
+            "checker/incomplete-failing-setup",
             // §8.3.2 inserts the `Ok`: the program is valid under the spec.
             "checker/missing-ok",
             // §8.2: a discarded Result is an error (the prototype warns).
             "checker/unused-result-warning",
+            // §8.3.3: a generic payload's completion is decided at its definition (the
+            // prototype decides it at run time and reports it incomplete).
+            "failures/intrinsic-errors",
         ]
     );
 }
@@ -101,14 +110,12 @@ fn core_loads_through_the_checker() {
         }
     }
     assert_eq!(syntax, 11);
-    // aliases/pattern-aliases, checker/literal-clause-coverage-warning,
-    // checker/missing-ok, effects/host-boundary, machines/atm, machines/dispatch,
-    // machines/door-complete, patterns/match.
-    assert_eq!(loaded, 8);
-    assert_eq!(
-        pending,
-        ["checker/incomplete-ambiguous-operation", "checker/incomplete-failing-setup"]
-    );
+    // aliases/pattern-aliases, checker/incomplete-failing-setup,
+    // checker/literal-clause-coverage-warning, checker/missing-ok, effects/host-boundary,
+    // machines/atm, machines/dispatch, machines/door-complete, patterns/match.
+    assert_eq!(loaded, 9);
+    // No core case is left incomplete (see `incomplete_checks_stay_pending_and_rows_load`).
+    assert_eq!(pending, Vec::<String>::new());
     // The prototype's load-time rejections: all but one at the same location.
     let wrong: Vec<_> = rejected_at_load.iter().filter(|(_, ok)| !ok).map(|(id, _)| id).collect();
     assert_eq!(wrong, ["patterns/mixed-pattern-kinds"]);
@@ -127,7 +134,8 @@ fn core_loads_through_the_checker() {
             "machines/door-unexpected-pair",
         ]
     );
-    assert_eq!(statically_rejected.len() - legacy.len(), 35);
+    // checker/incomplete-ambiguous-operation among them (§5: ambiguous at its source).
+    assert_eq!(statically_rejected.len() - legacy.len(), 36);
 }
 
 #[test]
@@ -135,7 +143,18 @@ fn incomplete_checks_stay_pending_and_rows_load() {
     let cases = support::corpus();
     let find = |id: &str| cases.iter().find(|c| c.id == id).expect("case");
     let load = |id| verdict(&run(find(id), NORMATIVE), &Subject::Load);
-    assert!(pending_on(&load("checker/incomplete-failing-setup"), CHECK_INCOMPLETE));
+    // A receiver whose effect a later function of its group decides: `x.Get` was not
+    // checked against it, so the load is pending on the checker, never passed.
+    let mut later = support::corpus()
+        .into_iter()
+        .find(|c| c.id == "checker/incomplete-ambiguous-operation")
+        .expect("case");
+    let text = "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n";
+    later.source = telos_core::Source::new(later.source.name(), text).expect("test input");
+    later.case.check = None;
+    let v = verdict(&run(&later, NORMATIVE), &Subject::Load);
+    assert!(pending_on(&v, CHECK_INCOMPLETE), "{v:?}");
+    assert_eq!(load("checker/incomplete-failing-setup"), Verdict::Pass);
     // Its `requires` rows are checked, so the load passes.
     assert_eq!(load("effects/host-boundary"), Verdict::Pass);
 }

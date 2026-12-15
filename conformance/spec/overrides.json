@@ -310,6 +310,51 @@
       }
     },
     {
+      "case": "checker/incomplete-ambiguous-operation",
+      "basis": "ambiguity",
+      "cite": [
+        "§5 (Inference and interfaces 3: report genuinely ambiguous constraints at their source)",
+        "§10 (Load: check module and entry-point signatures)"
+      ],
+      "reason": "Both A and B declare Get and nothing in f's declaration group determines x's effect, so x.Get is genuinely ambiguous. The spec reports it at its source as an error (annotate x), and the program does not load; the reference reports the same place as incomplete and loads it.",
+      "load": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 5,
+            "col": 13
+          }
+        }
+      },
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "ambiguous",
+            "severity": "error",
+            "loc": {
+              "line": 5,
+              "col": 13
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "checker/incomplete-failing-setup",
+      "basis": "installation-failure",
+      "cite": [
+        "§6.1.8 (First-class installer types: use Result for installation failures)",
+        "§6.2 (Resource-backed handlers: a failure while installing skips the body and is reported to the caller)",
+        "§6.5 (Machines, Initialization: failure in setup or initial skips the left operand)"
+      ],
+      "reason": "The setup of x fails with A. The spec sends that failure to the function that installs x, where it joins the installer's failures like any other (no function installs x here). The reference leaves that destination unchecked and reports it incomplete at 5:13.",
+      "check": {
+        "status": "verified",
+        "diagnostics": []
+      }
+    },
+    {
       "case": "checker/inferred-error-set-coverage",
       "basis": "load-time-typing",
       "cite": [
@@ -782,6 +827,27 @@
       }
     },
     {
+      "case": "failures/intrinsic-errors",
+      "basis": "generic-completion",
+      "cite": [
+        "§8.3.3 (Inference and generic definitions: decide forwarding and insertion while checking the generic definition with rigid parameters)"
+      ],
+      "reason": "raise returns n, of the generic type 'a, from a body that can fail. The spec decides completion once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise: fn(Result<'a, Never>) -> Result<'a, Never>, as the reference infers. The reference instead leaves the wrapping to run time and reports it incomplete at 44:13.",
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "err-operand",
+            "severity": "error",
+            "loc": {
+              "line": 62,
+              "col": 26
+            }
+          }
+        ]
+      }
+    },
+    {
       "case": "failures/intrinsic-errors/err-of-string",
       "basis": "load-time-typing",
       "cite": [
@@ -800,6 +866,39 @@
         }
       },
       "runs": "rejected-at-load"
+    },
+    {
+      "case": "failures/intrinsic-errors/err-of-string",
+      "basis": "generic-completion",
+      "cite": [
+        "§8.3.3 (Inference and generic definitions: decide forwarding and insertion while checking the generic definition with rigid parameters)"
+      ],
+      "reason": "raise returns n, of the generic type 'a, from a body that can fail. The spec decides completion once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise: fn(Result<'a, Never>) -> Result<'a, Never>, as the reference infers. The reference instead leaves the wrapping to run time and reports it incomplete at 44:13.",
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "err-operand",
+            "severity": "error",
+            "loc": {
+              "line": 62,
+              "col": 26
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "failures/intrinsic-errors/typed",
+      "basis": "generic-completion",
+      "cite": [
+        "§8.3.3 (Inference and generic definitions: decide forwarding and insertion while checking the generic definition with rigid parameters)"
+      ],
+      "reason": "raise returns n, of the generic type 'a, from a body that can fail. The spec decides completion once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise: fn(Result<'a, Never>) -> Result<'a, Never>, as the reference infers. The reference instead leaves the wrapping to run time and reports it incomplete at 44:13.",
+      "check": {
+        "status": "verified",
+        "diagnostics": []
+      }
     },
     {
       "case": "failures/runtime-defects",
@@ -941,6 +1040,25 @@
         }
       },
       "runs": "rejected-at-load"
+    },
+    {
+      "case": "patterns/mixed-pattern-kinds",
+      "basis": "load-time-typing",
+      "cite": [
+        "§2 (Core: the language is statically typed)",
+        "§10 (Load: check module and entry-point signatures)",
+        "§2.3.4 (Coverage: patterns in one position have the scrutinee's type)"
+      ],
+      "reason": "The reference loader rejects the match itself (2:5) for mixing pattern kinds, outside its checker; its normative check rejects the arm 0 (pattern at 4:9), which cannot match a Result. The spec checks the program when it loads, so loading fails at the check's first error instead.",
+      "load": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 4,
+            "col": 9
+          }
+        }
+      }
     }
   ]
 }

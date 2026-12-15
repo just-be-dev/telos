@@ -24,9 +24,20 @@ the basis fixes its shape:
 
 | basis | spec | reference | spec mode |
 |---|---|---|---|
-| `load-time-typing` (47) | §2, §10: a program is checked when it loads | loads ill-typed code, fails when it runs; checker opt-in | `load` becomes a located `runtime`-kind failure |
+| `load-time-typing` (48) | §2, §10: a program is checked when it loads | loads ill-typed code, fails when it runs, or rejects it outside its checker; checker opt-in | `load` becomes a located `runtime`-kind failure at the reference check's first error (`patterns/mixed-pattern-kinds` moves the reference loader's rejection at the `match` to the arm its check rejects) |
 | `completion` (1) | §8.3.2: a tail completes a `Result` destination with `Ok` | inserts `Ok` only in bodies that can fail | `check` becomes `verified` (`checker/missing-ok`) |
 | `discarded-result` (1) | §8.2: an implicitly discarded `Result` is rejected | warns | `check` rejects with the reference's own diagnostic, as an error; `load` fails there (`checker/unused-result-warning`) |
+| `ambiguity` (1) | §5 "Inference and interfaces" 3: a genuinely ambiguous constraint is reported at its source | `incomplete` (`Cannot tell which effect's …`) | that report becomes an `ambiguous` error in place; `load` fails there (`checker/incomplete-ambiguous-operation`) |
+| `installation-failure` (1) | §6.1.8, §6.2, §6.5: a setup or `initial` failure goes to the function that installs the implementation | `incomplete` (`… propagates to the function that installs it`) | that report is dropped; nothing else changes (`checker/incomplete-failing-setup`) |
+| `generic-completion` (3) | §8.3.3: completion is decided at the generic definition with rigid parameters | `incomplete` (`… has a generic type here`) | that report is dropped; nothing else changes (`failures/intrinsic-errors` and its two splits) |
+
+The last three decide what the reference leaves `incomplete`. They may only
+change the reference's incomplete reports of their own kind, recognized by the
+reference's message (the only place the reference names what it could not
+establish), in place; every other report stays, and the status follows the
+reports left. A case may have two overrides when they replace different parts:
+`failures/intrinsic-errors` and its `err-of-string` split pair a
+`load-time-typing` load with a `generic-completion` check.
 
 Every override cites spec sections (`§…`) and gives a reason for the reviewer.
 
@@ -68,19 +79,15 @@ overrides applied and every run moved or superseded.
 ## Counts (`tests/spec.rs`)
 
 Spec mode, 96 cases (83 core + 13 splits), checker only (`tests/spec.rs`):
-items normative 165 pass / 1 fail / 94 pending, legacy 8 / 0 / 2. With the
-`telos` façade (`telos-conformance --spec`): items normative 204 / 1 / 55,
-legacy 10 / 0 / 0; runs normative 19 / 0 / 52, legacy 2 / 0 / 0.
+items normative 169 pass / 0 fail / 91 pending (nothing runs), legacy 8 / 0 / 2.
+With the `telos` façade (`telos-conformance --spec`): items normative 260 / 0 / 0,
+legacy 10 / 0 / 0; runs normative 71 / 0 / 0, legacy 2 / 0 / 0.
 Runs moved to splits: 39 normative, 7 legacy; superseded by a static rejection:
 2 normative, 20 legacy.
 
-Reference mode for comparison: items normative 87 / 107 / 37, legacy 8 / 26 / 1;
-runs normative 0 / 45 / 28, legacy 0 / 21 / 1.
+Reference mode for comparison (façade): items normative 135 / 96 / 0, legacy
+9 / 26 / 0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0.
 
-One normative failure is left; `tests/spec.rs` lists it:
-
-- `patterns/mixed-pattern-kinds` (load): the fixture's load expects the
-  reference runtime's mixed-kinds failure at the `match` (2:5), while its check
-  expects the checker's `pattern` error at the arm (4:9). Under load-time
-  checking the load fails at the checker's first error, so both cannot hold;
-  resolving it needs an override here, not a checker change.
+No normative failure is left, and nothing is pending: `--spec --strict`
+passes. `tests/spec.rs` pins the (empty) list of discrepancies, so a new one
+shows up there.
