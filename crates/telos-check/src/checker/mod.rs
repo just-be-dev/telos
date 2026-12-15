@@ -19,6 +19,7 @@ mod data;
 mod expr;
 mod pattern;
 mod rows;
+mod task;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -392,6 +393,9 @@ pub(crate) struct Checker<'p> {
     /// The expected type of the lambda about to be checked, from the parameter of the
     /// function it is passed to: its unannotated parameters take theirs.
     lambda_hint: Option<Ty>,
+    /// The `Task.scope` callbacks around the expression being checked, innermost
+    /// last: the error rows of the children forked into each (§9.1).
+    task_scopes: Vec<Vec<RowId>>,
 }
 
 /// A decision taken while a type variable was undetermined, re-examined when its
@@ -465,6 +469,7 @@ impl<'p> Checker<'p> {
             expanding: Vec::new(),
             loops: Vec::new(),
             lambda_hint: None,
+            task_scopes: Vec::new(),
         }
     }
 

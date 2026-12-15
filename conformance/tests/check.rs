@@ -245,9 +245,13 @@ fn extension_loads_through_the_checker() {
         "interpolation/not-displayable",
         // §7: a second resume is a load-time error.
         "ownership/resume-twice",
+        // §9 (provisional API `Task.scope`, `Task.Fork`, `tasks.Fork`, `Join`).
+        "concurrency/task-scope",
+        "concurrency/child-outlives-capability",
+        "concurrency/child-reads-parent-mut",
+        "concurrency/exit-from-child",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }
-    // `Task` is not a built-in yet.
-    assert!(fail.iter().any(|f| f == "concurrency/task-scope"));
+    assert!(!fail.iter().any(|f| f.starts_with("concurrency/")), "{fail:?}");
 }

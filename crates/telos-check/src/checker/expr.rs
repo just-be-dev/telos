@@ -638,6 +638,9 @@ impl Checker<'_> {
         }
         let o = self.expr(object);
         let o = self.store.prune(&o);
+        if let Some(t) = self.task_value_member(&o, name, at) {
+            return t;
+        }
         let effect = match &o {
             Ty::Effect(effect) | Ty::Live(effect) => effect.clone(),
             Ty::Never | Ty::Unknown => return o,
@@ -767,7 +770,7 @@ impl Checker<'_> {
     }
 
     /// No binding or declaration hides the prelude name `name`.
-    fn is_prelude(&self, name: &str) -> bool {
+    pub(super) fn is_prelude(&self, name: &str) -> bool {
         self.scope.lookup(name).is_none()
             && !self.decls.contains_key(name)
             && !self.globals.contains_key(name)
@@ -1008,6 +1011,17 @@ impl Checker<'_> {
         }
         if self.is_op_invoke(callee) {
             return self.op_invoke(args, at);
+        }
+        match self.task_member(callee) {
+            Some("scope") => return self.task_scope(args, at),
+            Some("Fork") => return self.task_fork(args, at),
+            _ => {}
+        }
+        if self.is_scope_fork(callee) {
+            if let ExprKind::Member { object, .. } = &callee.kind {
+                self.expr(object);
+            }
+            return self.task_fork(args, at);
         }
         if matches!(&callee.kind, ExprKind::Var(n) if n == "bracket") && self.is_prelude("bracket")
         {

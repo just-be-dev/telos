@@ -107,6 +107,23 @@ pub(crate) struct Analyzer<'p> {
     report: bool,
     found: Found,
     seen: BTreeSet<(Span, String)>,
+    /// What the first parameter of the lambda about to be walked is: a `boundary`
+    /// exit or a `Task.scope` scope.
+    lambda_role: Option<Role>,
+    /// Parameter roots that are `boundary` exits.
+    exit_roots: BTreeSet<RootId>,
+    /// Parameter roots that are `Task.scope` scopes.
+    scope_roots: BTreeSet<RootId>,
+    /// The contexts of the `Task.scope` calls around the code, innermost last: a
+    /// child lives until its scope closes (§9 rule 3).
+    task_scopes: Vec<Ctx>,
+}
+
+/// The first parameter of a prelude callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Exit,
+    Scope,
 }
 
 impl<'p> Analyzer<'p> {
@@ -132,6 +149,10 @@ impl<'p> Analyzer<'p> {
             report: false,
             found: Found::default(),
             seen: BTreeSet::new(),
+            lambda_role: None,
+            exit_roots: BTreeSet::new(),
+            scope_roots: BTreeSet::new(),
+            task_scopes: Vec::new(),
         };
         for decl in &program.decls {
             match decl {
@@ -927,11 +948,21 @@ impl<'p> Analyzer<'p> {
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Val {
         let saved = std::mem::take(&mut self.state);
+        let role = self.lambda_role.take();
         let fi = self.push_frame();
         let base = self.scopes.len();
         for (i, p) in l.params.iter().enumerate() {
             let ctx = self.ctx();
             let r = self.new_root(RootKind::Param(i), &p.name.name, p.span, ctx);
+            match role {
+                Some(Role::Exit) if i == 0 => {
+                    self.exit_roots.insert(r);
+                }
+                Some(Role::Scope) if i == 0 => {
+                    self.scope_roots.insert(r);
+                }
+                _ => {}
+            }
             self.frames[fi].params.push(r);
             let v = self.param_val(p, r);
             self.bind(&p.name.name, Binding::Val(v));
@@ -1081,7 +1112,13 @@ impl<'p> Analyzer<'p> {
                 ExprKind::Var(n) if !self.scopes.iter().any(|e| &e.name == n) => Some(n.as_str()),
                 _ => None,
             };
+            if name.name == "Fork" && self.is_task_scope(object, object_name) {
+                return self.fork(args, open);
+            }
             match object_name {
+                Some("Task") if !self.fns.contains_key("Task") && name.name == "scope" => {
+                    return self.task_scope(callee, args, open);
+                }
                 Some("List") if !self.fns.contains_key("List") => {
                     return self.list_call(&name.name, args, open);
                 }
@@ -1106,6 +1143,13 @@ impl<'p> Analyzer<'p> {
         if let ExprKind::Var(n) = &callee.kind
             && !self.scopes.iter().any(|e| &e.name == n)
         {
+            if n == "boundary"
+                && !self.fns.contains_key("boundary")
+                && let [Arg::Expr(f)] = args
+                && matches!(f.kind, ExprKind::Lambda(_))
+            {
+                self.lambda_role = Some(Role::Exit);
+            }
             if let Some(summary) = self.summaries.get(n.as_str()).cloned() {
                 let vals = self.args(args);
                 return self.apply(
@@ -1127,6 +1171,85 @@ impl<'p> Analyzer<'p> {
         let vals = self.args(args);
         let contract = cv.call.clone();
         self.apply(&cv, contract.as_deref(), &vals, args, open, "this callee")
+    }
+
+    /// Whether `object.Fork` forks a task: `Task.Fork`, or `tasks.Fork` on the
+    /// parameter of a `Task.scope` callback.
+    fn is_task_scope(&mut self, object: &Expr, prelude: Option<&str>) -> bool {
+        if prelude == Some("Task") {
+            return !self.fns.contains_key("Task") && !self.effects.contains("Task");
+        }
+        let ExprKind::Var(n) = &object.kind else { return false };
+        match self.lookup(n) {
+            Some(Binding::Val(v)) => v.roots.keys().any(|r| self.scope_roots.contains(r)),
+            _ => false,
+        }
+    }
+
+    /// `Task.scope(f)`: children forked inside live until the call completes.
+    fn task_scope(&mut self, callee: &Expr, args: &[Arg], open: Span) -> Val {
+        let ctx = self.ctx();
+        if let [Arg::Expr(f)] = args
+            && matches!(&f.kind, ExprKind::Lambda(l) if l.params.len() == 1)
+        {
+            self.lambda_role = Some(Role::Scope);
+        }
+        self.task_scopes.push(ctx);
+        let vals = self.args(args);
+        self.task_scopes.pop();
+        let _ = callee;
+        let mut out = Val::owned();
+        for v in vals.iter().flatten() {
+            if let Some(c) = &v.call {
+                out = out.join(&c.ret);
+            }
+        }
+        let _ = open;
+        out.opaque()
+    }
+
+    /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its
+    /// scope closes (§9). It may not capture a `mut` of its parent (§9.2: it gets a
+    /// snapshot only through an immutable binding) or a `boundary` exit (§7.1: the
+    /// exit's frame is on another task's stack); what it retains must outlive the
+    /// scope (§9 rule 3, §6.3).
+    fn fork(&mut self, args: &[Arg], open: Span) -> Val {
+        let dest = self.task_scopes.last().cloned().unwrap_or_default();
+        // The child body belongs to no enclosing scope of this task.
+        let scopes = std::mem::take(&mut self.task_scopes);
+        let vals = self.args(args);
+        self.task_scopes = scopes;
+        for (v, a) in vals.iter().zip(args) {
+            let (Some(v), Arg::Expr(x)) = (v, a) else { continue };
+            for (r, path) in self.reach(v) {
+                let info = self.info(r).clone();
+                let via = Self::render_path(&path);
+                if info.kind == RootKind::Cell {
+                    self.diag(
+                        "capture",
+                        format!(
+                            "A forked task cannot use `{}`{via}, a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)",
+                            info.name
+                        ),
+                        x.span,
+                    );
+                } else if self.exit_roots.contains(&r) {
+                    self.diag(
+                        "capture",
+                        format!(
+                            "A forked task cannot call the exit `{}`{via}: its `boundary` is on the parent task's stack (§7.1, §9)",
+                            info.name
+                        ),
+                        x.span,
+                    );
+                }
+            }
+            self.consume(v, x.span, "Forking this callback");
+            self.transfer(v, &dest, x.span, "The callback of `Fork`");
+        }
+        let _ = open;
+        // The handle's value is the child's result.
+        Val::owned()
     }
 
     fn args(&mut self, args: &[Arg]) -> Vec<Option<Val>> {
