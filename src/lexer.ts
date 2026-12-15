@@ -11,6 +11,7 @@ const KEYWORDS: ReadonlySet<string> = new Set([
   "as",
   "if",
   "else",
+  "match",
   "with",
   "true",
   "false",

@@ -248,9 +248,11 @@ class Parser {
     }
     const init: Array<Ast.Stmt> = [];
     while (!(this.is("ident", "initial") && !this.isSym("=", 1))) {
-      // A clause (`_, Op` or `State, Op`) before `initial`.
+      // A clause (`_, Op` or `State, Op`) or a group (`State {`) before `initial`.
       const clauseAhead =
-        this.isSym("_") || (this.is("upper") && (this.isSym(",", 1) || this.isSym("|", 1)));
+        this.isSym("_") ||
+        (this.is("upper") &&
+          (this.isSym(",", 1) || this.isSym("|", 1) || this.isSym("{", 1) || this.isKw("as", 1)));
       if (this.isSym("}") || this.is("eof") || clauseAhead) {
         throw syntaxError(`machine ${name} needs an \`initial\` state`, this.peek());
       }
@@ -263,7 +265,8 @@ class Parser {
     const clauses: Array<Ast.MachineClause> = [];
     while (!this.isSym("}")) {
       if (this.is("eof")) throw syntaxError(`Unterminated machine ${name}`, this.peek());
-      clauses.push(this.machineClause());
+      // Each item starts on its own line, so `initial` ends at its line.
+      clauses.push(...this.machineItem());
       this.expectNewLine();
     }
     this.expectSym("}");
@@ -290,18 +293,79 @@ class Parser {
     }
   }
 
-  // `P1 | P2, Op(p, ...) => body`
-  machineClause(): Ast.MachineClause {
+  /**
+   * One machine item: a paired clause `P1 | P2, Op(p, ...) => body`, or a
+   * clause group `P1 | P2 { Op(p, ...) => body ... }`, which expands in place
+   * to one paired clause per group clause (spec §6.5). After the state
+   * pattern, `,` chooses a paired clause and `{` a group.
+   */
+  machineItem(): Array<Ast.MachineClause> {
     const loc = this.loc();
-    const states = [this.pattern()];
-    while (this.isSym("|")) {
+    const state = this.pattern();
+    if (this.isSym(",")) {
       this.next();
-      states.push(this.pattern());
+      const op = this.operationHead("machine");
+      return [{ state, ...op, body: this.expression(), loc, grouped: false }];
     }
-    this.expectSym(",");
-    const op = this.expect("upper");
+    if (!this.isSym("{")) {
+      throw syntaxError(
+        `Expected ',' (a clause) or '{' (a clause group) after the state pattern, found ${describe(this.peek())}`,
+        this.peek(),
+      );
+    }
+    const open = this.expectSym("{");
+    if (this.isSym("}")) throw syntaxError("A clause group needs at least one clause", open);
+    const clauses: Array<Ast.MachineClause> = [];
+    while (!this.isSym("}")) {
+      if (this.is("eof")) throw syntaxError("Unterminated clause group", this.peek());
+      const clauseLoc = this.loc();
+      const form = this.groupClauseForm();
+      if (form === "{") throw syntaxError("Clause groups cannot be nested", clauseLoc);
+      if (form === ",") {
+        throw syntaxError(
+          "A group clause takes no state pattern; the group's head is its state",
+          clauseLoc,
+        );
+      }
+      const op = this.operationHead("machine");
+      clauses.push({ state, ...op, body: this.expression(), loc: clauseLoc, grouped: true });
+      this.expectNewLine();
+    }
+    this.expectSym("}");
+    return clauses;
+  }
+
+  /** Scan the rest of a group clause's head: `=>`, `{` or `,` at paren depth 0. */
+  groupClauseForm(): "=>" | "{" | "," | null {
+    let depth = 0;
+    for (let k = 0; ; k++) {
+      const t = this.peek(k);
+      if (t.type === "eof" || (k > 0 && t.nl)) return null;
+      if (t.type !== "symbol") continue;
+      if (t.value === "(") depth++;
+      else if (t.value === ")") depth--;
+      else if (depth === 0 && (t.value === "=>" || t.value === "{" || t.value === ","))
+        return t.value;
+    }
+  }
+
+  /**
+   * `Op(p, ...) =>` (or `with resume =>` in an impl). The argument patterns
+   * may carry `as`; the operation pattern as a whole is a request, not a
+   * value, and may not (spec §2.3.6).
+   */
+  operationHead(where: "machine" | "impl"): {
+    readonly op: string;
+    readonly patterns: Array<Ast.Pattern>;
+    readonly resume: string | null;
+  } {
+    const opTok = this.peek();
+    if (opTok.type !== "upper") {
+      throw syntaxError(`Expected an operation but found ${describe(opTok)}`, opTok);
+    }
+    this.next();
     const patterns: Array<Ast.Pattern> = [];
-    if (this.isSym("(")) {
+    if (this.isSym("(") && !this.peek().nl) {
       this.next();
       while (!this.isSym(")")) {
         patterns.push(this.pattern());
@@ -309,14 +373,25 @@ class Parser {
       }
       this.expectSym(")");
     }
-    if (this.isKw("with")) {
+    if (this.isKw("as")) {
       throw syntaxError(
-        "A machine clause cannot take `with resume`; its value is the transition",
+        `An operation pattern cannot take \`as\`; alias its arguments instead, as in ${opTok.value}(x as y)`,
         this.peek(),
       );
     }
+    let resume: string | null = null;
+    if (this.isKw("with")) {
+      if (where === "machine") {
+        throw syntaxError(
+          "A machine clause cannot take `with resume`; its value is the transition",
+          this.peek(),
+        );
+      }
+      this.next();
+      resume = this.expect("ident");
+    }
     this.expectSym("=>");
-    return { states, op, patterns, body: this.expression(), loc };
+    return { op: opTok.value, patterns, resume };
   }
 
   implDecl(): Ast.ImplDecl {
@@ -367,31 +442,46 @@ class Parser {
         }
       }
     }
-    return this.isSym("=>", k) || this.isKw("with", k);
+    // `as` is not valid here; clause() reports it.
+    return this.isSym("=>", k) || this.isKw("with", k) || this.isKw("as", k);
   }
 
   clause(): Ast.Clause {
-    const opTok = this.word("upper");
-    const patterns: Array<Ast.Pattern> = [];
-    if (this.isSym("(")) {
-      this.next();
-      while (!this.isSym(")")) {
-        patterns.push(this.pattern());
-        if (!this.isSym(")")) this.expectSym(",");
-      }
-      this.expectSym(")");
-    }
-    let resume: string | null = null;
-    if (this.isKw("with")) {
-      this.next();
-      resume = this.expect("ident");
-    }
-    this.expectSym("=>");
+    const loc = this.loc();
+    const { op, patterns, resume } = this.operationHead("impl");
     const body = this.expression();
-    return { op: opTok.value, patterns, resume, body, loc: opTok.loc };
+    return { op, patterns, resume, body, loc };
   }
 
+  // pattern      = alternatives
+  // alternatives = aliased { "|" aliased }
+  // aliased      = base [ "as" identifier ]   (`as` binds tighter than `|`)
   pattern(): Ast.Pattern {
+    const loc = this.loc();
+    const first = this.aliasedPattern();
+    if (!this.isSym("|")) return first;
+    const alternatives = [first];
+    while (this.isSym("|")) {
+      this.next();
+      alternatives.push(this.aliasedPattern());
+    }
+    return { kind: "POr", alternatives, loc };
+  }
+
+  aliasedPattern(): Ast.Pattern {
+    const pattern = this.basePattern();
+    if (!this.isKw("as")) return pattern;
+    const loc = this.expectKw("as");
+    if (!this.is("ident")) {
+      throw syntaxError(
+        `Expected a lower-case name after \`as\` but found ${describe(this.peek())}`,
+        this.peek(),
+      );
+    }
+    return { kind: "PAlias", pattern, name: this.expect("ident"), loc };
+  }
+
+  basePattern(): Ast.Pattern {
     const t = this.next();
     if (t.type === "symbol" && t.value === "_") return { kind: "PWild" };
     if (t.type === "upper") {
@@ -413,7 +503,7 @@ class Parser {
         if (!this.isSym(")")) this.expectSym(",");
       }
       this.expectSym(")");
-      // `()` is the unit pattern: an empty tuple pattern.
+      // `()` is the unit pattern: an empty tuple pattern. `(P)` only groups.
       const [only] = items;
       return items.length === 1 && only !== undefined ? only : { kind: "PTuple", items };
     }
@@ -745,6 +835,7 @@ class Parser {
           return { kind: "Bool", value: t.value === "true", loc };
         }
         if (t.value === "if") return this.ifExpr();
+        if (t.value === "match") return this.matchExpr();
         if (t.value === "fn") return this.lambda();
         break;
       case "symbol":
@@ -787,6 +878,28 @@ class Parser {
       otherwise = this.isKw("if") ? this.ifExpr() : this.block();
     }
     return { kind: "If", cond, then, otherwise, loc };
+  }
+
+  // `match scrutinee { pattern => body ... }`, one arm per line.
+  matchExpr(): Ast.Match {
+    const loc = this.expectKw("match");
+    const scrutinee = this.expression();
+    const open = this.expectSym("{");
+    if (this.isSym("}")) throw syntaxError("A match needs at least one arm", open);
+    const arms: Array<Ast.MatchArm> = [];
+    while (!this.isSym("}")) {
+      if (this.is("eof")) throw syntaxError("Unterminated match", this.peek());
+      const armLoc = this.loc();
+      const pattern = this.pattern();
+      if (this.isKw("if")) {
+        throw syntaxError("Match guards are not supported by this prototype", this.peek());
+      }
+      this.expectSym("=>");
+      arms.push({ pattern, body: this.expression(), loc: armLoc });
+      this.expectNewLine();
+    }
+    this.expectSym("}");
+    return { kind: "Match", scrutinee, arms, loc };
   }
 
   lambda(): Ast.Lambda {

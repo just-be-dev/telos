@@ -135,12 +135,13 @@ forbids `effect` imports in the core modules.
 | Declarations | `effect E = \| Op(params) -> T`, `impl name(params) for E { ... }`, `machine name(params) for E { ... }`, `error Name` / `error Name(fields)`, `fn name(params) -> T { ... }` |
 | Values | `Int` literals, strings without interpolation, `true`/`false`, `()`, tuples |
 | Bindings | `let`, `mut`, assignment, `let _ = e`, shadowing; closures share `mut` locations |
-| Expressions | blocks, `if`/`else if`/`else`, `+ - *`, comparisons, `==`/`!=`, `&&`/`\|\|`, unary `-`, direct calls, `fn(params) { ... }` closures, partial application with `_` |
+| Expressions | blocks, `if`/`else if`/`else`, `match`, `+ - *`, comparisons, `==`/`!=`, `&&`/`\|\|`, unary `-`, direct calls, `fn(params) { ... }` closures, partial application with `_` |
 | Effects | `E.Next` dispatches on selection. `E.Put` takes arguments; `E.Put(x)` dispatches now. An explicit receiver such as `store.Put` retains its identity. |
 | Requirements | Optional result and independent `requires A \| B`, `requires {}` (closed) or omitted/`requires _` (infer) |
 | Handlers | `expr with h(args) as name`; reusable configurations, fresh setup per install, live reference rebinding, nested defaults; literal, wildcard and binder clauses run outside the installation |
 | Continuations | `Op with resume => ...`; resume once or discard the rest of the body |
 | Failures | `Ok(v)`, `Err(e)`, `fail(e)`, postfix `!`. A function, closure or clause body that uses `fail` or `!` returns `Ok(value)` or `Err(e)` (§8.3.1); clause patterns may match `Ok(p)`, `Err(p)`, error constructors and tuples |
+| Patterns | `_`, binders, `Int`/`String`/`Bool` literals, `()`, tuples, constructors (`Ok`, `Err`, errors, machine states), alternatives `A \| B`, aliases `p as name` (§2.3.6); see [Patterns and match](#patterns-and-match) |
 | Machines | §6.5 subset, see [Machines](#machines) |
 | Host | Requirements not handled locally must be provided by the host |
 
@@ -169,6 +170,35 @@ to name an instance inside the body; `helper() with x` reuses it. A closure
 captures explicit names but resolves defaults when called. Expired instances
 fail on use. Use `fn() { ... }` to delay work, not a trailing block.
 
+## Patterns and match
+
+```telos
+fn label(id) {
+    match lookup(id) {
+        Ok(name) => name
+        Err(NotFound(_) as e) => describe(e)
+        Err(_) => "Offline"
+    }
+}
+```
+
+- `match e { pattern => body ... }` evaluates `e` once and runs the first
+  arm whose pattern matches, one arm per line. Arm bodies run in the
+  enclosing body, so effects, host suspension, `fail` and `!` behave as
+  anywhere else there. Guards (`if`) are not supported.
+- `pattern as name` binds the whole matched value as well as the pattern's
+  own binders. `as` binds tighter than `|`: `A | B as e` is `A | (B as e)`;
+  write `(A | B) as e` to alias the whole alternative. Every alternative
+  binds the same names, and a name bound twice in one pattern (including
+  `Ok(x) as x`) is rejected. Aliases are allowed in `match` arms, machine
+  state patterns and the argument components of impl and machine clauses;
+  an operation pattern as a whole (`Withdraw(_) as op`) is rejected.
+- Load-time checks for `match`: constructors exist with the right arity,
+  no arm is unreachable, and the arms cover the families they name (`Bool`,
+  `()`, tuples, `Ok`/`Err`, a machine's states). Without types, `Int` and
+  `String` literals need a catch-all, and error sets are open: an error no
+  arm names is a defect at runtime. Adding an alias never changes coverage.
+
 ## Machines
 
 ```telos
@@ -179,21 +209,26 @@ machine atm() for ATM {
 
     initial Locked
 
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
+    Locked {
+        Authenticate(pin) => {
+            let account = Bank.Authenticate(pin)!
+            Authenticated(account)
+        }
+        Withdraw(_) => fail(NotAuthenticated)
     }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
+    Authenticated(account) as s {
+        Withdraw(amount) => {
+            let receipt = Bank.Withdraw(account, amount)!
+            (s, receipt)
+        }
+        Authenticate(_) => s
     }
-    Locked, Withdraw(_) => fail(NotAuthenticated)
-    Authenticated(account), Authenticate(_) => Authenticated(account)
     _, Logout => Locked
 }
 ```
 
-The whole example is `examples/atm.telos` (`node examples/run-atm.js`);
+The whole example is `examples/atm.telos` (`node examples/run-atm.js`), which
+writes the same clauses in paired form;
 `examples/checkers/checkers.telos` keeps the playable checkers game's turn
 flow (§6.5.1) in a machine, installed once for the whole game.
 
@@ -203,7 +238,13 @@ flow (§6.5.1) in a machine, installed once for the whole game.
   machine; `state = T` keeps an existing type (`Int`, `Bool`, tuples...).
   Setup lines (`let`, `mut`) and `initial` run once per installation,
   outside it.
-- **Clauses** are `StatePattern, Op(patterns) => body`. Alternatives
+- **Clauses** are `StatePattern, Op(patterns) => body`, or a group
+  `StatePattern { Op(patterns) => body ... }` with one clause per line.
+  A group expands in place to one paired clause per member, so dispatch,
+  coverage and shadowing see exactly the paired form; groups and paired
+  clauses mix freely, in source order. The group head's binders and alias
+  are in scope in every member; a member may not rebind them. Groups do
+  not nest and members take no state pattern. Alternatives
   (`A(p) | B(p, _)`) must bind the same names. The body's value is the next
   state, or `(next, reply)` when the operation answers something other than
   `Unit`. For a `Result` operation the reply is written plain and `Ok` is
@@ -239,11 +280,11 @@ flow (§6.5.1) in a machine, installed once for the whole game.
   passed through mutable cells or operation answers may hide dependencies.
   Use explicit bounds for such entries. Row errors are `TelosError`s of
   kind `runtime` at load time. Result annotations do not check Telos bodies.
-- No static exhaustiveness (outside machines), capture, ownership, lifetime,
+- No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime,
   or affine checks; no automatic heap promotion effects. Missing `impl`
   clauses fail at dispatch.
 - Records, `type` declarations, tagged unions outside machine states,
-  `Option`, `match`, `?` propagation, `catch`, error unions as values
+  `Option`, match guards, `?` propagation, `catch`, error unions as values
   (`BankError | NotAuthenticated` is accepted in signatures and ignored).
 - `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`.
 - String interpolation (`{` in a string is a syntax error).
@@ -263,7 +304,8 @@ src/ast.ts          AST types
 src/lexer.ts        tokens, with a newline flag used to end expressions
 src/parser.ts       recursive descent parser to a plain-object AST
 src/requirements.ts nominal requirement inference and explicit bounds
-src/machine.ts      machine checks (coverage, shadowing), patterns, transitions
+src/patterns.ts     pattern matching, binder checks, coverage (usefulness), match checks
+src/machine.ts      machine checks (coverage, shadowing), transitions
 src/interpreter.ts  generator-based evaluator, handler installation, resume
 src/values.ts       runtime value classes and formatValue
 src/execution.ts    one stepped workflow execution; host value checks
