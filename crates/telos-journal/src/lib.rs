@@ -30,18 +30,24 @@
 //! A run's journal ([`Store`]) is append-only: a header that pins the run ID, the
 //! program (SHA-256 of the exact source), the semantics version, the implementation
 //! build, the codec version, the entry, its arguments and every effect binding with
-//! its version and [`OperationClass`]; then, per host operation, a request record
-//! (its [`OpId`], effect, operation, binding version, canonical input digest and
-//! arguments), zero or more dispatch markers, and an answer or a cancellation; and
-//! finally a terminal outcome. Values use the canonical [`codec`]: exact
+//! its version and [`OperationClass`]; then the run's events in the order they
+//! happened; and finally a terminal outcome. Per host operation there is a request
+//! record (its [`OpId`], effect, operation, binding version, canonical input digest
+//! and arguments), zero or more dispatch markers, and one outcome: an answer, a place
+//! in a batch of answers delivered together (which also records the operations whose
+//! answers were delivered: the winners of a choice), a cancellation, or a withdrawal
+//! (the runtime cancelled its task, or another alternative of its choice won). Once a
+//! program forks tasks (§9) several operations are pending at once and their records
+//! interleave. The header names the journal [`FORMAT`]; another format is a
+//! [`JournalError::Version`]. Values use the canonical [`codec`]: exact
 //! (unbounded `Int`s, bit-exact `Float`s, nested `Result`s with their nominal error
 //! identities) and refusing code values. [`FileStore`] keeps a journal in one file.
 //!
 //! # Guarantees
 //!
 //! - **Deterministic operation IDs.** Each operation is `run/task/seq`: the run, the
-//!   task path (`0` is the root; concurrent tasks will get child paths from fork order)
-//!   and the task's operation number. Re-executing the same program with the same
+//!   task path (`0` is the root, `0.1` its second child, from deterministic fork
+//!   order) and the task's operation number. Re-executing the same program with the same
 //!   answers yields the same IDs, requests and result. Repeated calls from one source
 //!   line, and a script-level retry, get new numbers.
 //! - **Append before exposure.** A request is committed before [`DurableRun::start`],
@@ -53,7 +59,9 @@
 //!   refused without effect; a refused answer leaves the operation pending.
 //! - **Strict replay.** Recovery re-executes the program and compares every operation it
 //!   produces with history: ID, effect, operation, binding version and input digest.
-//!   Recorded outcomes are fed back without dispatch. The first difference, an extra
+//!   Recorded outcomes are fed back without dispatch, at the same points and in the
+//!   same order, so the scheduler makes the same decisions; a batch must deliver to the
+//!   same winners and the runtime must withdraw the same operations. The first difference, an extra
 //!   or missing record, or a different terminal outcome stops with
 //!   [`JournalError::Divergence`] before anything is dispatched or appended. A
 //!   different source, semantics, build, codec or binding set stops earlier with
@@ -100,8 +108,10 @@
 //!
 //! # Limits of this version
 //!
-//! One task per run (every ID has task path `0`) until `telos` runs concurrent tasks;
-//! no timers, leases, quotas, checkpoints or compaction; full replay on every recovery.
+//! No timers, leases, quotas, checkpoints or compaction; full replay on every
+//! recovery. With tasks, a withdrawn operation already dispatched is the host's to
+//! retract (the journal records the withdrawal, [`DurableRun::take_withdrawn`]); an
+//! operation a recovering worker finds withdrawn in history is not reported again.
 
 #![forbid(unsafe_code)]
 

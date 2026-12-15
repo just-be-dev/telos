@@ -145,6 +145,9 @@ pub struct Run {
     withdrawn: Vec<Outstanding>,
     /// The task and request of each outstanding request, by scheduler id.
     issued: Vec<(u64, TaskPath, HostRequest)>,
+    /// Every request issued since the host last looked ([`Run::take_issued`]), in
+    /// issue order, withdrawn ones included.
+    fresh: Vec<Outstanding>,
 }
 
 /// One outstanding host request of a run with tasks ([`Run::requests`]).
@@ -249,6 +252,7 @@ impl Program {
             outstanding: Vec::new(),
             withdrawn: Vec::new(),
             issued: Vec::new(),
+            fresh: Vec::new(),
         })
     }
 
@@ -316,6 +320,11 @@ impl Run {
                 Some(request) => {
                     let token = self.tokens.issue(());
                     self.pending = Some(token);
+                    self.fresh.push(Outstanding {
+                        token,
+                        task: TaskPath::root(),
+                        request: request.clone(),
+                    });
                     Step::Suspended { token, request }
                 }
                 None => Step::Failed(host_error("Internal error: suspended without a request")),
@@ -378,12 +387,27 @@ impl Run {
         std::mem::take(&mut self.withdrawn)
     }
 
+    /// Take every request issued since the last call, in issue order, with its token
+    /// and task path: before the run forks at most one, the one [`Step::Suspended`]
+    /// reported; with tasks, every request a task made, including those the runtime
+    /// withdrew within the same step (they also appear in [`Run::take_withdrawn`]).
+    /// A durable host journals requests from this list, so its order is the issue
+    /// order replay reproduces.
+    pub fn take_issued(&mut self) -> Vec<Outstanding> {
+        std::mem::take(&mut self.fresh)
+    }
+
     /// Issue tokens for new task requests and retire withdrawn ones.
     fn sync_tasks(&mut self) {
         let Some(t) = self.machine.tasks.as_deref_mut() else { return };
         for r in std::mem::take(&mut t.issued) {
             let token = self.tokens.issue(());
             self.outstanding.push((token, r.id));
+            self.fresh.push(Outstanding {
+                token,
+                task: r.path.clone(),
+                request: r.request.clone(),
+            });
             self.issued.push((r.id, r.path, r.request));
         }
         for id in std::mem::take(&mut t.withdrawn) {
@@ -542,6 +566,7 @@ impl Run {
     /// its frames and installations are dropped and no code runs.
     pub fn abandon(&mut self) {
         self.pending = None;
+        self.fresh.clear();
         self.outstanding.clear();
         self.issued.clear();
         self.finished = true;

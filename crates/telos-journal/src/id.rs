@@ -38,8 +38,8 @@ impl fmt::Display for RunId {
 }
 
 /// A task's position in the run's task tree: the root task is `0`, its second child
-/// `0.1`. Child identities come from deterministic fork order (§10.4). Until
-/// `telos` runs concurrent tasks every operation belongs to the root.
+/// `0.1`. Child identities come from deterministic fork order (§10.4); the
+/// rendering is the runtime's (`telos::Outstanding::task`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TaskPath(Vec<u32>);
 

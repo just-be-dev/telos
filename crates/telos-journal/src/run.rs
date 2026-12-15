@@ -1,6 +1,6 @@
 //! Durable runs: start, strict replay, recovery, answers and cancellation.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 use telos::{CallError, Execution, HostValue, Limits, State, Token};
@@ -9,7 +9,8 @@ use telos_core::Source;
 use crate::codec::{CODEC_VERSION, CodecError, encode_value};
 use crate::id::{Correlation, Digest, OpId, RunId, TaskPath};
 use crate::record::{
-    Binding, Header, OperationClass, Outcome, ProgramVersion, Record, RequestRecord, input_digest,
+    Binding, FORMAT, Header, OperationClass, Outcome, ProgramVersion, Record, RequestRecord,
+    input_digest,
 };
 use crate::store::{Store, StoreError};
 
@@ -194,7 +195,9 @@ pub struct PendingOperation {
 /// Where a durable run stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
-    /// Waiting on one host operation.
+    /// Waiting on the host: this is the oldest pending operation (in issue order).
+    /// Once the program forks tasks (§9) several may be pending at once; all of them
+    /// are in [`DurableRun::pending`], and any may be answered.
     Waiting(PendingOperation),
     /// Ended; the outcome is committed.
     Finished(Outcome),
@@ -208,9 +211,13 @@ pub struct DurableRun<S: Store> {
     execution: Option<Execution>,
     /// Committed records.
     committed: u64,
-    /// The root task's next operation number.
-    seq: u64,
-    pending: Option<(Token, PendingOperation)>,
+    /// Each task's next operation number.
+    seqs: BTreeMap<TaskPath, u64>,
+    /// The pending operations, in issue order, with the execution's tokens.
+    pending: Vec<(Token, PendingOperation)>,
+    /// Operations this worker withdrew and committed as withdrawn, not yet taken by
+    /// the host.
+    withdrawn: Vec<PendingOperation>,
     status: Status,
     poisoned: bool,
     /// Verification mode: replay must account for every record and nothing is appended.
@@ -278,6 +285,7 @@ impl<S: Store> DurableRun<S> {
         let bindings = sorted(bindings)?;
         let execution = begin(program, entry, args, &bindings)?;
         let header = Header {
+            format: FORMAT.to_owned(),
             run,
             program: program.version.clone(),
             entry: entry.to_owned(),
@@ -287,7 +295,7 @@ impl<S: Store> DurableRun<S> {
         let bytes = Record::Header(header.clone()).encode().map_err(not_durable)?;
         store.append(0, &bytes)?;
         let mut this = Self::new(store, header, execution, 1, false);
-        let status = this.advance(&mut Replay { records: VecDeque::new(), next: 1 })?;
+        let status = this.advance(&mut Replay { records: VecDeque::new(), next: 1 }, None)?;
         Ok((this, status))
     }
 
@@ -339,6 +347,13 @@ impl<S: Store> DurableRun<S> {
         let Some(Record::Header(header)) = records.pop_front() else {
             return Err(JournalError::Journal("journal has no header record".to_owned()));
         };
+        if header.format != FORMAT {
+            return Err(JournalError::Version {
+                field: "journal format",
+                recorded: header.format,
+                current: FORMAT.to_owned(),
+            });
+        }
         check_version(&header.program, &program.version)?;
         let bindings = sorted(bindings)?;
         if bindings != header.bindings {
@@ -359,7 +374,7 @@ impl<S: Store> DurableRun<S> {
         }
         let execution = begin(program, &header.entry, &header.args, &bindings)?;
         let mut this = Self::new(store, header, execution, committed, read_only);
-        let status = this.advance(&mut Replay { records, next: 1 })?;
+        let status = this.advance(&mut Replay { records, next: 1 }, None)?;
         Ok((this, status))
     }
 
@@ -375,8 +390,9 @@ impl<S: Store> DurableRun<S> {
             header,
             execution: execution.into(),
             committed,
-            seq: 0,
-            pending: None,
+            seqs: BTreeMap::new(),
+            pending: Vec::new(),
+            withdrawn: Vec::new(),
             status: Status::Finished(Outcome::Cancelled),
             poisoned: false,
             read_only,
@@ -394,6 +410,22 @@ impl<S: Store> DurableRun<S> {
     #[must_use]
     pub const fn run(&self) -> &RunId {
         &self.header.run
+    }
+
+    /// Every pending operation, in issue order. Before the program forks this is at
+    /// most the one [`Status::Waiting`] names.
+    #[must_use]
+    pub fn pending(&self) -> Vec<PendingOperation> {
+        self.pending.iter().map(|(_, p)| p.clone()).collect()
+    }
+
+    /// Take the operations this worker withdrew since the last call, in order: the
+    /// runtime cancelled their task (a sibling failed, or the run is being
+    /// cancelled), or another alternative of their choice won (§9.5). Each is
+    /// committed as withdrawn: stop serving it; a later answer to it is refused as
+    /// stale. A recovering worker does not list withdrawals already in history.
+    pub fn take_withdrawn(&mut self) -> Vec<PendingOperation> {
+        std::mem::take(&mut self.withdrawn)
     }
 
     /// How many records are committed.
@@ -430,18 +462,14 @@ impl<S: Store> DurableRun<S> {
     /// [`JournalError::Stale`] when `correlation` is not pending; store errors.
     pub fn begin_dispatch(&mut self, correlation: &Correlation) -> Result<u64, JournalError> {
         self.check_writable()?;
-        let attempt = {
-            let (_, pending) = self.pending_for(correlation)?;
-            match pending.delivery {
-                Delivery::NotStarted => 1,
-                Delivery::MaybeDelivered(n) => n + 1,
-            }
+        let i = self.pending_index(correlation)?;
+        let attempt = match self.pending[i].1.delivery {
+            Delivery::NotStarted => 1,
+            Delivery::MaybeDelivered(n) => n + 1,
         };
         self.commit(&Record::Dispatched { op: correlation.op.clone(), attempt })?;
-        if let Some((_, pending)) = &mut self.pending {
-            pending.delivery = Delivery::MaybeDelivered(attempt);
-            self.status = Status::Waiting(pending.clone());
-        }
+        self.pending[i].1.delivery = Delivery::MaybeDelivered(attempt);
+        self.status = self.waiting()?;
         Ok(attempt)
     }
 
@@ -461,7 +489,8 @@ impl<S: Store> DurableRun<S> {
         value: &HostValue,
     ) -> Result<Status, JournalError> {
         self.check_writable()?;
-        let (token, _) = self.pending_for(correlation)?;
+        let i = self.pending_index(correlation)?;
+        let token = self.pending[i].0;
         let bytes = Record::Answered { op: correlation.op.clone(), value: value.clone() }
             .encode()
             .map_err(not_durable)?;
@@ -469,49 +498,99 @@ impl<S: Store> DurableRun<S> {
         // Validates the answer; a refused one leaves the request pending.
         execution.complete(token, value).map_err(JournalError::Refused)?;
         // The runtime consumed the token; until the answer is durable nothing may run.
-        self.pending = None;
+        self.pending.remove(i);
         self.append(&bytes)?;
-        self.advance(&mut Replay { records: VecDeque::new(), next: self.committed })
+        self.advance(&mut Replay { records: VecDeque::new(), next: self.committed }, None)
     }
 
-    /// Cancel the run at the pending operation: the cancellation is committed, then
-    /// the program unwinds. Its cleanup (releases of `bracket` scopes) is ordinary
-    /// work: the requests it makes are journaled and answered like any other, and the
-    /// terminal outcome is committed once it completes. While a release runs the
-    /// cancellation is masked: the operation stays pending and the run unwinds after
-    /// it is answered. Cancellation cannot retract a command already delivered
-    /// (§10.3).
+    /// Answer several pending operations in one scheduler check (§9.5.2 rule 2):
+    /// for alternatives that became ready at the same time, such as a timer and a
+    /// message observed together. Among answers to leaves of one `Wait` choice the
+    /// first in the choice's depth-first order wins and the others are withdrawn
+    /// ([`DurableRun::take_withdrawn`]); answers to different requests are all
+    /// delivered. The batch, in the order given, and the operations it delivered
+    /// are committed as one record, so replay delivers the same batch at the same
+    /// point and checks that the same operations win. Every answer is checked
+    /// before anything is delivered: a refused batch leaves every operation
+    /// pending.
+    ///
+    /// # Errors
+    ///
+    /// As [`DurableRun::answer`], for any entry, or an operation named twice.
+    pub fn answer_together(
+        &mut self,
+        answers: &[(Correlation, HostValue)],
+    ) -> Result<Status, JournalError> {
+        self.check_writable()?;
+        let mut tokens = Vec::with_capacity(answers.len());
+        for (c, value) in answers {
+            let i = self.pending_index(c)?;
+            if answers.iter().filter(|(d, _)| d.op == c.op).count() > 1 {
+                return Err(JournalError::Stale(format!(
+                    "{} is answered twice in one batch",
+                    c.op
+                )));
+            }
+            tokens.push((self.pending[i].0, value.clone()));
+        }
+        let batch: Vec<(OpId, HostValue)> =
+            answers.iter().map(|(c, v)| (c.op.clone(), v.clone())).collect();
+        // Check that every answer has a durable form before anything is delivered.
+        Record::Together { answers: batch.clone(), delivered: Vec::new() }
+            .encode()
+            .map_err(not_durable)?;
+        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
+        let delivered = execution.complete_together(&tokens).map_err(JournalError::Refused)?;
+        let delivered = self.take_delivered(&delivered);
+        let bytes = Record::Together { answers: batch, delivered }.encode().map_err(not_durable)?;
+        self.append(&bytes)?;
+        self.advance(&mut Replay { records: VecDeque::new(), next: self.committed }, None)
+    }
+
+    /// Cancel the run at a pending operation: the cancellation is committed, then
+    /// the program unwinds (every task, with tasks; their other pending operations
+    /// are withdrawn as their tasks unwind). Its cleanup (releases of `bracket`
+    /// scopes) is ordinary work: the requests it makes are journaled and answered
+    /// like any other, and the terminal outcome is committed once it completes.
+    /// While a release runs the cancellation is masked: the operation stays pending
+    /// and the run unwinds after it is answered. Cancellation cannot retract a
+    /// command already delivered (§10.3).
     ///
     /// # Errors
     ///
     /// As [`DurableRun::answer`].
     pub fn cancel(&mut self, correlation: &Correlation) -> Result<Status, JournalError> {
         self.check_writable()?;
-        let (token, pending) = self.pending_for(correlation)?;
-        let pending = pending.clone();
-        self.pending = None;
+        let i = self.pending_index(correlation)?;
+        let token = self.pending[i].0;
         self.commit(&Record::Cancelled { op: correlation.op.clone() })?;
         let mut replay = Replay { records: VecDeque::new(), next: self.committed };
-        match self.cancel_execution(token)? {
-            Cancelling::Deferred => {
-                self.pending = Some((token, pending.clone()));
-                self.status = Status::Waiting(pending.clone());
-                Ok(Status::Waiting(pending))
-            }
-            Cancelling::Unwinding => self.advance(&mut replay),
-            Cancelling::Ended(outcome) => self.finish(outcome, &mut replay),
-        }
+        let state = self.cancel_execution(token)?;
+        self.advance(&mut replay, Some(state))
     }
 
-    fn cancel_execution(&mut self, token: Token) -> Result<Cancelling, JournalError> {
+    /// Cancel the execution at `token`; the operation stays pending only if the
+    /// cancellation is masked by a running release.
+    fn cancel_execution(&mut self, token: Token) -> Result<Result<State, CallError>, JournalError> {
         let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
-        Ok(match execution.cancel(token) {
-            Ok(State::Suspended(s)) if s.token == token => Cancelling::Deferred,
-            Ok(State::Suspended(_)) => Cancelling::Unwinding,
-            Ok(State::Cancelled) => Cancelling::Ended(Outcome::Cancelled),
-            Ok(State::Done(value)) => Cancelling::Ended(Outcome::Done(value)),
-            Err(e) => Cancelling::Ended(failed(&e)),
-        })
+        let state = execution.cancel(token);
+        let masked = execution.outstanding().iter().any(|o| o.suspension.token == token);
+        if !masked {
+            self.pending.retain(|(t, _)| *t != token);
+        }
+        Ok(state)
+    }
+
+    /// Remove the operations whose answers `tokens` delivered from the pending
+    /// list, returning their IDs.
+    fn take_delivered(&mut self, tokens: &[Token]) -> Vec<OpId> {
+        tokens
+            .iter()
+            .filter_map(|t| {
+                let i = self.pending.iter().position(|(x, _)| x == t)?;
+                Some(self.pending.remove(i).1.correlation.op)
+            })
+            .collect()
     }
 
     fn check_writable(&self) -> Result<(), JournalError> {
@@ -524,26 +603,42 @@ impl<S: Store> DurableRun<S> {
         Ok(())
     }
 
-    fn pending_for(&self, c: &Correlation) -> Result<(Token, &PendingOperation), JournalError> {
-        let Some((token, pending)) = &self.pending else {
+    fn pending_index(&self, c: &Correlation) -> Result<usize, JournalError> {
+        if c.op.run != self.header.run {
             return Err(JournalError::Stale(format!(
-                "{} is not pending: run {} waits on nothing",
+                "{} belongs to another run; this is run {}",
                 c.op, self.header.run
             )));
-        };
-        if pending.correlation.op != c.op {
-            return Err(JournalError::Stale(format!(
-                "{} is not pending (already answered, cancelled or never issued); {} is",
-                c.op, pending.correlation.op
-            )));
         }
+        let Some(i) = self.pending.iter().position(|(_, p)| p.correlation.op == c.op) else {
+            let waiting: Vec<String> =
+                self.pending.iter().map(|(_, p)| p.correlation.op.to_string()).collect();
+            return Err(JournalError::Stale(if waiting.is_empty() {
+                format!("{} is not pending: run {} waits on nothing", c.op, self.header.run)
+            } else {
+                format!(
+                    "{} is not pending (already answered, withdrawn, cancelled or never \
+                     issued); pending: {}",
+                    c.op,
+                    waiting.join(", ")
+                )
+            }));
+        };
+        let pending = &self.pending[i].1;
         if pending.correlation.input != c.input {
             return Err(JournalError::Stale(format!(
                 "answer for {} names input {}, but the pending request's input is {}",
                 c.op, c.input, pending.correlation.input
             )));
         }
-        Ok((*token, pending))
+        Ok(i)
+    }
+
+    /// The status of a suspended run: its oldest pending operation.
+    fn waiting(&self) -> Result<Status, JournalError> {
+        self.pending.first().map(|(_, p)| Status::Waiting(p.clone())).ok_or_else(|| {
+            JournalError::Journal("the run is suspended but no operation is pending".into())
+        })
     }
 
     fn commit(&mut self, record: &Record) -> Result<(), JournalError> {
@@ -564,37 +659,147 @@ impl<S: Store> DurableRun<S> {
                 // The runtime may be ahead of the journal; this worker must not go on.
                 self.poisoned = true;
                 self.end_execution();
-                self.pending = None;
+                self.pending.clear();
                 Err(e.into())
             }
         }
     }
 
     /// Run until the next operation without a recorded outcome or the end, consuming
-    /// `replay` strictly.
-    fn advance(&mut self, replay: &mut Replay) -> Result<Status, JournalError> {
-        let status = self.drive(replay);
+    /// `replay` strictly. `state` is where the execution already stands (after a
+    /// cancellation, which runs it); `None` runs it first.
+    fn advance(
+        &mut self,
+        replay: &mut Replay,
+        state: Option<Result<State, CallError>>,
+    ) -> Result<Status, JournalError> {
+        let status = self.drive(replay, state);
         if status.is_err() {
             self.poisoned = true;
             self.end_execution();
-            self.pending = None;
+            self.pending.clear();
         }
         let status = status?;
         self.status = status.clone();
         Ok(status)
     }
 
-    fn drive(&mut self, replay: &mut Replay) -> Result<Status, JournalError> {
+    fn run_execution(&mut self) -> Result<Result<State, CallError>, JournalError> {
+        Ok(self.execution.as_mut().ok_or(JournalError::Poisoned)?.run())
+    }
+
+    /// The loop live runs and replay share. After every call into the execution
+    /// (run, answer, batch, cancellation) its new requests are journaled in issue
+    /// order and then its withdrawals in withdrawal order ([`Self::journal_effects`]);
+    /// replay makes the same calls at the same points (each recorded outcome is
+    /// one), so it reproduces those records exactly or diverges.
+    fn drive(
+        &mut self,
+        replay: &mut Replay,
+        state: Option<Result<State, CallError>>,
+    ) -> Result<Status, JournalError> {
+        let mut state = match state {
+            Some(state) => state,
+            None => self.run_execution()?,
+        };
         loop {
-            let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
-            let suspension = match execution.run() {
+            self.journal_effects(replay)?;
+            match state {
                 Ok(State::Done(value)) => return self.finish(Outcome::Done(value), replay),
                 Ok(State::Cancelled) => return self.finish(Outcome::Cancelled, replay),
-                Ok(State::Suspended(s)) => s,
                 Err(e) => return self.finish(failed(&e), replay),
+                Ok(State::Suspended(_)) => {}
+            }
+            // Suspended: the next recorded outcome, if any, says what happened next.
+            state = loop {
+                let Some(record) = replay.pop() else { return self.waiting() };
+                let index =
+                    |op: &OpId| self.pending.iter().position(|(_, p)| p.correlation.op == *op);
+                match &record {
+                    Record::Dispatched { op, attempt } => {
+                        let Some(i) = index(op) else {
+                            return Err(replay.diverge(Some(&record), self.expected()));
+                        };
+                        self.pending[i].1.delivery = Delivery::MaybeDelivered(*attempt);
+                    }
+                    Record::Answered { op, value } => {
+                        let Some(i) = index(op) else {
+                            return Err(replay.diverge(Some(&record), self.expected()));
+                        };
+                        let token = self.pending[i].0;
+                        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
+                        if let Err(e) = execution.complete(token, value) {
+                            return Err(replay.diverge(
+                                Some(&record),
+                                format!("a request whose answer type refuses it ({e:?})"),
+                            ));
+                        }
+                        self.pending.remove(i);
+                        break self.run_execution()?;
+                    }
+                    Record::Together { answers, delivered } => {
+                        let mut tokens = Vec::with_capacity(answers.len());
+                        for (op, value) in answers {
+                            let Some(i) = index(op) else {
+                                return Err(replay.diverge(Some(&record), self.expected()));
+                            };
+                            tokens.push((self.pending[i].0, value.clone()));
+                        }
+                        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
+                        let won = match execution.complete_together(&tokens) {
+                            Ok(won) => won,
+                            Err(e) => {
+                                return Err(replay.diverge(
+                                    Some(&record),
+                                    format!("a batch the runtime refuses ({e:?})"),
+                                ));
+                            }
+                        };
+                        let won = self.take_delivered(&won);
+                        if won != *delivered {
+                            let list: Vec<String> = won.iter().map(ToString::to_string).collect();
+                            return Err(replay.diverge(
+                                Some(&record),
+                                format!("a batch that delivered {}", list.join(", ")),
+                            ));
+                        }
+                        break self.run_execution()?;
+                    }
+                    Record::Cancelled { op } => {
+                        let Some(i) = index(op) else {
+                            return Err(replay.diverge(Some(&record), self.expected()));
+                        };
+                        let token = self.pending[i].0;
+                        break self.cancel_execution(token)?;
+                    }
+                    _ => return Err(replay.diverge(Some(&record), self.expected())),
+                }
             };
-            let request = self.request_record(&suspension.request)?;
-            self.seq += 1;
+        }
+    }
+
+    /// What a suspended run expects next from history, for a divergence report.
+    fn expected(&self) -> String {
+        let ops: Vec<String> =
+            self.pending.iter().map(|(_, p)| p.correlation.op.to_string()).collect();
+        format!("an outcome of one of the pending operations ({})", ops.join(", "))
+    }
+
+    /// Journal what the last call into the execution did: its new requests, in issue
+    /// order (each matched against history or committed before the host sees it,
+    /// §10.3 item 1), then its withdrawals, in order.
+    fn journal_effects(&mut self, replay: &mut Replay) -> Result<(), JournalError> {
+        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
+        let issued = execution.take_issued();
+        let withdrawn = execution.take_withdrawn();
+        for o in issued {
+            let task: TaskPath = o.task.parse().map_err(|e: String| {
+                JournalError::Journal(format!("the runtime reported a bad task path: {e}"))
+            })?;
+            let next = self.seqs.entry(task.clone()).or_insert(0);
+            let seq = *next;
+            *next += 1;
+            let request = self.request_record(&o.suspension.request, task, seq)?;
             let binding = self.binding(&request.effect)?;
             let mut pending = PendingOperation {
                 correlation: Correlation { op: request.op.clone(), input: request.input },
@@ -606,68 +811,39 @@ impl<S: Store> DurableRun<S> {
                 recovered: false,
             };
             match replay.pop() {
-                Some(Record::Request(recorded)) => {
-                    if !same_request(&recorded, &request) {
-                        return Err(replay.diverge(
-                            Some(&Record::Request(recorded)),
-                            Record::Request(request).describe(),
-                        ));
-                    }
+                Some(Record::Request(recorded)) if same_request(&recorded, &request) => {
+                    pending.recovered = true;
                 }
                 Some(other) => {
                     return Err(replay.diverge(Some(&other), Record::Request(request).describe()));
                 }
+                // New work: commit the intent before the host sees the request.
+                None => self.commit(&Record::Request(request))?,
+            }
+            self.pending.push((o.suspension.token, pending));
+        }
+        for w in withdrawn {
+            let token = w.suspension.token;
+            let Some(i) = self.pending.iter().position(|(t, _)| *t == token) else {
+                return Err(JournalError::Journal(format!(
+                    "the runtime withdrew {}.{} of task {}, which was not pending",
+                    w.suspension.request.effect, w.suspension.request.op, w.task
+                )));
+            };
+            let (_, pending) = self.pending.remove(i);
+            let op = pending.correlation.op.clone();
+            match replay.pop() {
+                Some(Record::Withdrawn { op: recorded }) if recorded == op => {}
+                Some(other) => {
+                    return Err(replay.diverge(Some(&other), Record::Withdrawn { op }.describe()));
+                }
                 None => {
-                    // New work: commit the intent before the host sees the request.
-                    self.commit(&Record::Request(request))?;
-                    self.pending = Some((suspension.token, pending.clone()));
-                    return Ok(Status::Waiting(pending));
-                }
-            }
-            // A recorded request: dispatch markers, then its outcome if any.
-            pending.recovered = true;
-            while let Some(Record::Dispatched { op, attempt }) = replay.records.front() {
-                if *op != pending.correlation.op {
-                    break;
-                }
-                pending.delivery = Delivery::MaybeDelivered(*attempt);
-                replay.pop();
-            }
-            // A cancellation masked by a running release leaves the operation pending,
-            // so its outcome may follow its cancellation.
-            loop {
-                match replay.pop() {
-                    None => {
-                        self.pending = Some((suspension.token, pending.clone()));
-                        return Ok(Status::Waiting(pending));
-                    }
-                    Some(Record::Answered { op, value }) if op == pending.correlation.op => {
-                        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
-                        if let Err(e) = execution.complete(suspension.token, &value) {
-                            return Err(JournalError::Divergence {
-                                record: replay.next - 1,
-                                recorded: Record::Answered { op, value }.describe(),
-                                replayed: format!("a request whose answer type refuses it ({e:?})"),
-                            });
-                        }
-                        break;
-                    }
-                    Some(Record::Cancelled { op }) if op == pending.correlation.op => {
-                        match self.cancel_execution(suspension.token)? {
-                            Cancelling::Deferred => {}
-                            Cancelling::Unwinding => break,
-                            Cancelling::Ended(outcome) => return self.finish(outcome, replay),
-                        }
-                    }
-                    Some(other) => {
-                        return Err(replay.diverge(
-                            Some(&other),
-                            format!("the outcome of {}", pending.correlation.op),
-                        ));
-                    }
+                    self.commit(&Record::Withdrawn { op })?;
+                    self.withdrawn.push(pending);
                 }
             }
         }
+        Ok(())
     }
 
     /// Check or commit the terminal outcome.
@@ -696,8 +872,13 @@ impl<S: Store> DurableRun<S> {
         Ok(Status::Finished(outcome))
     }
 
-    fn request_record(&self, request: &telos::Request) -> Result<RequestRecord, JournalError> {
-        let op = OpId { run: self.header.run.clone(), task: TaskPath::root(), seq: self.seq };
+    fn request_record(
+        &self,
+        request: &telos::Request,
+        task: TaskPath,
+        seq: u64,
+    ) -> Result<RequestRecord, JournalError> {
+        let op = OpId { run: self.header.run.clone(), task, seq };
         let input = input_digest(&request.effect, &request.op, &request.args).map_err(|e| {
             JournalError::NotDurable(format!(
                 "{}.{} ({op}) cannot be journaled: {e}; bind it to an isolated host operation",
@@ -734,10 +915,12 @@ fn begin(
         encode_value(arg).map_err(not_durable)?;
     }
     let capabilities: Vec<&str> = bindings.iter().map(|b| b.effect.as_str()).collect();
-    program
+    let mut execution = program
         .program
         .start_with(entry, args, &capabilities, program.limits)
-        .map_err(JournalError::Start)
+        .map_err(JournalError::Start)?;
+    execution.record_issued_requests();
+    Ok(execution)
 }
 
 fn sorted(bindings: &[Binding]) -> Result<Vec<Binding>, JournalError> {
@@ -805,12 +988,40 @@ impl OperationClass {
     }
 }
 
-/// What cancelling the execution did.
-enum Cancelling {
-    /// A release is running: the operation stays pending (masking).
-    Deferred,
-    /// The run unwinds; its cleanup continues as ordinary work.
-    Unwinding,
-    /// The run ended.
-    Ended(Outcome),
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::store::MemoryStore;
+
+    const LOG: &str = "effect Log =\n    | Ev(label: String) -> Unit\n\nfn main() requires Log {\n    Log.Ev(\"a\")\n}\n";
+
+    #[test]
+    fn a_journal_of_another_format_is_a_version_error() {
+        let source = Source::new("log.telos", LOG).unwrap();
+        let program = DurableProgram::load(&source).unwrap();
+        let bindings = [Binding::new("Log", "log-v1", OperationClass::Command)];
+        let store = MemoryStore::new();
+        let run = RunId::new("old").unwrap();
+        DurableRun::start(&program, store.clone(), run.clone(), "main", &[], &bindings).unwrap();
+        // Rewrite the header as format 1 (no task paths, no withdrawals or batches).
+        let mut records = store.clone().records().unwrap();
+        let Record::Header(mut header) = Record::decode(&records[0]).unwrap() else {
+            panic!("no header")
+        };
+        header.format = "telos-journal/1".to_owned();
+        records[0] = Record::Header(header).encode().unwrap();
+        let mut old = MemoryStore::new();
+        for (i, r) in records.iter().enumerate() {
+            old.append(i as u64, r).unwrap();
+        }
+        let refused = DurableRun::recover(&program, old, &bindings);
+        let Err(JournalError::Version { field, recorded, current }) = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(field, "journal format");
+        assert_eq!(recorded, "telos-journal/1");
+        assert_eq!(current, FORMAT);
+    }
 }

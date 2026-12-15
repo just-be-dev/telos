@@ -63,6 +63,9 @@ impl HostAdapter for JournalHost {
             ("concurrency/scheduling-order", "fork-order") => fork_order(input.source),
             ("concurrency/scheduling-order", "any-answer-order") => any_answer_order(input.source),
             ("concurrency/fail-fast", "runtime-cancel") => runtime_cancel(input.source),
+            ("concurrency/scheduling-order", "journaled") => scheduling_journaled(input.source),
+            ("concurrency/fail-fast", "journaled") => fail_fast_journaled(input.source),
+            ("concurrency/selective-waiting", "journaled") => selective_journaled(input.source),
             ("concurrency/selective-waiting", scenario @ ("receive-wins" | "timer-wins")) => {
                 selective_waiting(input.source, scenario == "receive-wins")
             }
@@ -946,6 +949,131 @@ fn runtime_cancel(text: &str) -> Check {
     ensure!(reuse.is_err(), "answering the withdrawn request succeeded");
     Ok("Log.Ev(\"b\") of 0.0 withdrawn by the runtime; main returned Err(Boom); the \
         withdrawn token is refused"
+        .to_owned())
+}
+
+/// `task/seq label` of each pending operation of a journaled run.
+fn task_ops(ops: &[PendingOperation]) -> Vec<String> {
+    ops.iter()
+        .map(|o| {
+            let l = match o.args.as_slice() {
+                [HostValue::String(s)] => s.clone(),
+                _ => o.operation.clone(),
+            };
+            format!("{}/{} {l}", o.correlation.op.task, o.correlation.op.seq)
+        })
+        .collect()
+}
+
+fn scheduling_journaled(text: &str) -> Check {
+    let p = load("concurrency/scheduling-order.telos", text)?;
+    let both = HostValue::Tuple(vec![HostValue::Unit, HostValue::Unit]);
+    let mut journals = Vec::new();
+    for reverse in [false, true] {
+        let store = MemoryStore::new();
+        let (mut live, _) = j(
+            "start",
+            DurableRun::start(&p, store.clone(), run_id("so")?, "main", &[], &log_bindings()),
+        )?;
+        let mut ops = live.pending();
+        let seen = task_ops(&ops);
+        ensure!(seen == ["0.0/0 a", "0.1/0 b"], "pending {seen:?}");
+        if reverse {
+            ops.reverse();
+        }
+        let first = ops.remove(0);
+        j("answer", live.answer(&first.correlation, &HostValue::Unit))?;
+        if reverse {
+            // Lose the worker after one answer; recovery replays it without asking.
+            let committed = len(&store);
+            drop(live);
+            let (again, _) = j("recover", DurableRun::recover(&p, store.clone(), &log_bindings()))?;
+            ensure!(
+                len(&store) == committed,
+                "recovery appended {} records",
+                len(&store) - committed
+            );
+            let left = again.pending();
+            ensure!(task_ops(&left) == ["0.0/0 a"], "recovered pending {:?}", task_ops(&left));
+            ensure!(left.iter().all(|o| o.recovered), "a pending operation was not recovered");
+            live = again;
+        }
+        let dup = live.answer(&first.correlation, &HostValue::Unit);
+        ensure!(matches!(dup, Err(JournalError::Stale(_))), "a duplicate answer gave {dup:?}");
+        let out = j("answer", live.answer(&ops[0].correlation, &HostValue::Unit))?;
+        ensure!(out == Status::Finished(Outcome::Done(both.clone())), "reverse={reverse}: {out:?}");
+        let (_, verified) = j("verify", DurableRun::verify(&p, store.clone(), &log_bindings()))?;
+        ensure!(verified == out, "verification gave {verified:?}");
+        journals.push(records(&store)?);
+    }
+    ensure!(journals[0] != journals[1], "different answer orders gave the same journal");
+    Ok("so/0.0/0 and so/0.1/0 pending at once; ((), ()) in fork order and in reverse order \
+        across a lost worker (nothing appended on recovery); duplicates stale; both verify"
+        .to_owned())
+}
+
+fn fail_fast_journaled(text: &str) -> Check {
+    let p = load("concurrency/fail-fast.telos", text)?;
+    let store = MemoryStore::new();
+    let (mut live, status) = j(
+        "start",
+        DurableRun::start(&p, store.clone(), run_id("ff")?, "main", &[], &log_bindings()),
+    )?;
+    let Status::Finished(Outcome::Done(v)) = &status else {
+        return Err(format!("the run ended {status:?}"));
+    };
+    let shown = format!("{v:?}");
+    ensure!(shown.contains("Err") && shown.contains("Boom"), "returned {shown}");
+    let withdrawn = live.take_withdrawn();
+    ensure!(task_ops(&withdrawn) == ["0.0/0 b"], "withdrawn {:?}", task_ops(&withdrawn));
+    // Header, b's request, its withdrawal, the outcome.
+    ensure!(len(&store) == 4, "{} records", len(&store));
+    let late = live.answer(&withdrawn[0].correlation, &HostValue::Unit);
+    ensure!(matches!(late, Err(JournalError::Stale(_))), "a late answer gave {late:?}");
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &log_bindings()))?;
+    ensure!(verified == status, "verification gave {verified:?}");
+    Ok("ff/0.0/0 Log.Ev(\"b\") committed, then its withdrawal, then Err(Boom); a late \
+        answer is stale; verified"
+        .to_owned())
+}
+
+fn selective_journaled(text: &str) -> Check {
+    let p = load("concurrency/selective-waiting.telos", text)?;
+    let bindings = [Binding::new("Wait", "wait-v1", OperationClass::Wait)];
+    let store = MemoryStore::new();
+    let (live, _) =
+        j("start", DurableRun::start(&p, store.clone(), run_id("sw")?, "main", &[], &bindings))?;
+    let seen = task_ops(&live.pending());
+    ensure!(seen == ["0/0 inbox", "0/1 Sleep"], "pending {seen:?}");
+    let committed = len(&store);
+    drop(live);
+    let (mut live, _) = j("recover", DurableRun::recover(&p, store.clone(), &bindings))?;
+    ensure!(len(&store) == committed, "recovery appended {} records", len(&store) - committed);
+    let ops = live.pending();
+    ensure!(task_ops(&ops) == seen, "recovered {:?}", task_ops(&ops));
+    ensure!(ops.iter().all(|o| o.recovered), "a leaf was not recovered");
+    let (receive, timer) = (&ops[0], &ops[1]);
+    let out = j(
+        "answer together",
+        live.answer_together(&[
+            (timer.correlation.clone(), HostValue::Unit),
+            (receive.correlation.clone(), HostValue::string("hi")),
+        ]),
+    )?;
+    let Status::Finished(Outcome::Done(v)) = &out else {
+        return Err(format!("the run ended {out:?}"));
+    };
+    ensure!(format!("{v:?}").contains("Received"), "returned {v:?}");
+    let withdrawn = live.take_withdrawn();
+    ensure!(task_ops(&withdrawn) == ["0/1 Sleep"], "withdrawn {:?}", task_ops(&withdrawn));
+    // The batch, the timer's withdrawal, the outcome.
+    ensure!(len(&store) == committed + 3, "{} records after the batch", len(&store) - committed);
+    let late = live.answer(&timer.correlation, &HostValue::Unit);
+    ensure!(matches!(late, Err(JournalError::Stale(_))), "the timer's late answer gave {late:?}");
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &bindings))?;
+    ensure!(verified == out, "verification gave {verified:?}");
+    Ok("both leaves recovered after loss without appending; the batch (timer first) committed \
+        with the receive as winner, then the timer's withdrawal; Received(..); verified"
         .to_owned())
 }
 
