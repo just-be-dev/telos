@@ -1,4 +1,4 @@
-# telos-js
+# Telos
 
 A prototype tree-walking interpreter for a small slice of the Telos draft
 specification (working draft 0.1, direct effects and scoped implementations). Strict TypeScript, run
