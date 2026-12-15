@@ -18,7 +18,7 @@ use std::rc::Rc;
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
 use telos_syntax::ast::BinaryOp;
 
-use crate::builtins::{self, BuiltinFrame};
+use crate::builtins::{self, BuiltinFrame, Next};
 use crate::codes;
 use crate::completion::{Insertion, ROW_PARAM, RowArg, Wrap};
 use crate::data::{self, DataFrame};
@@ -47,13 +47,31 @@ pub struct Limits {
     pub max_frames: usize,
     /// The most scopes the run's heap may hold after a collection.
     pub max_scopes: usize,
+    /// When the collector runs. Not observable by the program (spec 12.2): a host
+    /// test can run the same source under each policy and compare.
+    pub collection: Collection,
+}
+
+/// When a run's heap is collected. Every policy gives the same requests and result;
+/// only memory use and the heap's statistics differ.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Collection {
+    /// When enough was allocated since the last collection, or the heap is over
+    /// [`Limits::max_scopes`].
+    #[default]
+    Adaptive,
+    /// At every safe point: after each machine step and before each suspension. For
+    /// deterministic tests of collection independence; slow.
+    EverySafePoint,
+    /// Never. A heap over [`Limits::max_scopes`] still ends the run.
+    Never,
 }
 
 impl Default for Limits {
     /// 2^21 frames (about a million levels of simple recursion; frames are at most
     /// 72 bytes, so under 150 MiB) and 2^22 scopes.
     fn default() -> Self {
-        Self { max_frames: 1 << 21, max_scopes: 1 << 22 }
+        Self { max_frames: 1 << 21, max_scopes: 1 << 22, collection: Collection::Adaptive }
     }
 }
 
@@ -83,6 +101,19 @@ pub(crate) enum Transfer {
     Return(Value),
     /// An exit function: the `boundary` frame with this id completes with the value.
     Exit { id: u64, value: Value },
+    /// A discarded continuation put back on the stack unwinds to its
+    /// [`BuiltinFrame::Unwound`] marker, running its cleanup (§7).
+    Discard,
+    /// Cancellation (§10, "Cancel"): unwind the whole run, running cleanup.
+    Cancel,
+}
+
+/// Report the values `t` keeps alive.
+pub(crate) fn trace_transfer(t: &Transfer, tr: &mut Tracer) {
+    match t {
+        Transfer::Break(v) | Transfer::Return(v) | Transfer::Exit { value: v, .. } => tr.value(v),
+        Transfer::Continue | Transfer::Discard | Transfer::Cancel => {}
+    }
 }
 
 /// Where [`Frame::Loop`] is.
@@ -168,6 +199,14 @@ pub struct Machine {
     pub(crate) boundaries: u64,
     /// The registers of [`handlers`]: the handler context, prompts, a host request.
     pub(crate) handlers: handlers::State,
+    /// Cancellation was requested while a release ran; it starts when the release
+    /// completes (masking).
+    pub(crate) cancel_requested: bool,
+    /// A cancellation has unwound the whole run.
+    pub(crate) cancelled: bool,
+    /// Secondary causes for the exit report: failures of releases whose scope was
+    /// already failing or being left another way (§9.1).
+    pub(crate) causes: Vec<Value>,
 }
 
 /// The outcome of [`Machine::run`].
@@ -179,6 +218,8 @@ pub(crate) enum Outcome {
     Paused,
     /// An operation reached the host; answer it with [`handlers::answer`].
     Suspended,
+    /// A cancellation unwound the run and its cleanup completed.
+    Cancelled,
 }
 
 /// A runtime defect at `span`.
@@ -205,6 +246,9 @@ impl Machine {
             limits,
             handlers: handlers::State::default(),
             boundaries: 0,
+            cancel_requested: false,
+            cancelled: false,
+            causes: Vec::new(),
         }
     }
 
@@ -326,6 +370,7 @@ impl Machine {
                 None => return Err(internal("the run has ended")),
                 Some(Control::Eval { node, env, capture }) => self.eval(node, env, capture)?,
                 Some(Control::Return(value)) => match self.frames.pop() {
+                    None if self.cancelled => return Ok(Outcome::Cancelled),
                     None => return Ok(Outcome::Done(value)),
                     Some(frame) => self.resume(frame, value)?,
                 },
@@ -333,6 +378,9 @@ impl Machine {
                 Some(Control::Transfer(t)) => self.leave(t)?,
             }
             if self.control.is_none() && handlers::is_suspended(self) {
+                if self.limits.collection == Collection::EverySafePoint {
+                    self.collect();
+                }
                 return Ok(Outcome::Suspended);
             }
             if self.frames.len() > self.limits.max_frames {
@@ -345,18 +393,24 @@ impl Machine {
                     None,
                 ));
             }
-            if self.heap.wants_collection() || self.heap.live() > self.limits.max_scopes {
+            let over = self.heap.live() > self.limits.max_scopes;
+            let collect = match self.limits.collection {
+                Collection::Adaptive => over || self.heap.wants_collection(),
+                Collection::EverySafePoint => true,
+                Collection::Never => false,
+            };
+            if collect {
                 self.collect();
-                if self.heap.live() > self.limits.max_scopes {
-                    return Err(defect(
-                        codes::HEAP_LIMIT,
-                        format!(
-                            "Out of memory: the run exceeded its limit of {} scopes",
-                            self.limits.max_scopes
-                        ),
-                        None,
-                    ));
-                }
+            }
+            if self.heap.live() > self.limits.max_scopes {
+                return Err(defect(
+                    codes::HEAP_LIMIT,
+                    format!(
+                        "Out of memory: the run exceeded its limit of {} scopes",
+                        self.limits.max_scopes
+                    ),
+                    None,
+                ));
             }
         }
         Ok(Outcome::Paused)
@@ -364,19 +418,16 @@ impl Machine {
 
     /// Collect the heap. Roots: the control register, every frame and the globals.
     pub(crate) fn collect(&mut self) {
-        let Self { heap, frames, control, globals, handlers: state, .. } = self;
+        let Self { heap, frames, control, globals, handlers: state, causes, .. } = self;
         heap.collect(|t| {
             match control {
                 Some(Control::Eval { env, .. }) => t.env(*env),
-                Some(
-                    Control::Return(v)
-                    | Control::Fail(v)
-                    | Control::Transfer(
-                        Transfer::Break(v) | Transfer::Return(v) | Transfer::Exit { value: v, .. },
-                    ),
-                ) => t.value(v),
-                Some(Control::Transfer(Transfer::Continue)) => {}
+                Some(Control::Return(v) | Control::Fail(v)) => t.value(v),
+                Some(Control::Transfer(tr)) => trace_transfer(tr, t),
                 None => {}
+            }
+            for v in causes.iter() {
+                t.value(v);
             }
             for frame in frames.iter() {
                 trace_frame(frame, t);
@@ -566,9 +617,30 @@ impl Machine {
     /// one, so not finding it is an internal error, except for an exit whose
     /// `boundary` is not on the stack: completed, or captured in a continuation (a
     /// transfer never re-enters a suspended computation; provisional).
-    fn leave(&mut self, t: Transfer) -> Result<(), Diagnostic> {
+    fn leave(&mut self, mut t: Transfer) -> Result<(), Diagnostic> {
         while let Some(frame) = self.frames.pop() {
             match (&t, frame) {
+                (Transfer::Discard, Frame::Builtin(b))
+                    if matches!(*b, BuiltinFrame::Unwound { .. }) =>
+                {
+                    let BuiltinFrame::Unwound { next } = *b else { unreachable!() };
+                    next.proceed(self);
+                    return Ok(());
+                }
+                (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::Bracket { .. }) => {
+                    let BuiltinFrame::Bracket { release, resource, wrap } = *b else {
+                        unreachable!()
+                    };
+                    return builtins::release(self, release, resource, wrap, Next::Transfer(t));
+                }
+                // A transfer out of a release supersedes where the release was going,
+                // except a cancellation, which still happens.
+                (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::Release { .. }) => {
+                    let BuiltinFrame::Release { next, .. } = *b else { unreachable!() };
+                    if matches!(next, Next::Transfer(Transfer::Cancel)) {
+                        t = Transfer::Cancel;
+                    }
+                }
                 (Transfer::Break(_) | Transfer::Continue, Frame::Return { .. }) => break,
                 (Transfer::Break(_), Frame::Loop { phase, .. }) if phase.in_body() => {
                     let Transfer::Break(value) = t else { unreachable!() };
@@ -593,11 +665,21 @@ impl Machine {
                 }
                 // Leaving an installation's frames ends it, and restores the handler
                 // context they changed; a clause left this way abandons its request.
-                (_, Frame::Handler(frame)) => handlers::abandon(self, frame),
+                (_, Frame::Handler(frame)) => {
+                    if let Some(k) = handlers::abandon(self, frame) {
+                        handlers::discard(self, k, Next::Transfer(t));
+                        return Ok(());
+                    }
+                }
                 _ => {}
             }
         }
         Err(match t {
+            Transfer::Cancel => {
+                self.cancelled = true;
+                self.give(Value::Unit);
+                return Ok(());
+            }
             Transfer::Exit { .. } => defect(
                 codes::CONTROL,
                 "exit was called outside its boundary: the boundary has completed, or is \
@@ -960,6 +1042,12 @@ impl Machine {
                     if patterns::unwind(self, frame, &error)? {
                         return Ok(());
                     }
+                }
+                Frame::Builtin(b) if matches!(*b, BuiltinFrame::Bracket { .. }) => {
+                    let BuiltinFrame::Bracket { release, resource, wrap } = *b else {
+                        unreachable!()
+                    };
+                    return builtins::release(self, release, resource, wrap, Next::Fail(error));
                 }
                 _ => {}
             }

@@ -69,12 +69,13 @@ use std::rc::Rc;
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
 
+use crate::builtins::{BuiltinFrame, Next};
 use crate::codes;
 use crate::completion::Target;
 use crate::heap::{Binding, Tracer};
 use crate::ir::{Node, NodeId, Stmt, StmtKind};
 use crate::lower::{Global, Lowerer};
-use crate::machine::{Env, Frame, Machine, defect, trace_frame as trace_any_frame};
+use crate::machine::{Env, Frame, Machine, Transfer, defect, trace_frame as trace_any_frame};
 use crate::patterns::CtorInfo;
 use crate::patterns::coverage::{self, format_pattern};
 use crate::patterns::{self, Pat};
@@ -417,17 +418,85 @@ enum ResumeState {
 }
 
 impl Resumption {
-    /// The clause finished: drop the continuation if it was not resumed.
-    fn discard(&self) {
-        let old = {
-            let mut state = self.state.borrow_mut();
-            if !matches!(*state, ResumeState::Live(_)) {
-                return;
-            }
-            std::mem::replace(&mut *state, ResumeState::Discarded)
-        };
-        drop(old);
+    /// The clause finished: take the continuation if it was not resumed. The caller
+    /// discards it, with [`discard`] when it has cleanup to run.
+    fn take(&self) -> Option<Continuation> {
+        let mut state = self.state.borrow_mut();
+        if !matches!(*state, ResumeState::Live(_)) {
+            return None;
+        }
+        match std::mem::replace(&mut *state, ResumeState::Discarded) {
+            ResumeState::Live(k) => Some(k),
+            _ => None,
+        }
     }
+}
+
+/// Whether discarding `k` must run code: it holds a `bracket` scope or a running
+/// release, possibly in a continuation nested in it.
+fn has_cleanup(k: &Continuation) -> bool {
+    any_frame(
+        std::iter::once(&k.frames),
+        |f| matches!(f, Frame::Builtin(b) if matches!(**b, BuiltinFrame::Bracket { .. } | BuiltinFrame::Release { .. })),
+    )
+}
+
+/// Whether a release is running, on the stack or in a continuation a clause on the
+/// stack holds: cancellation is then masked until it completes.
+pub(crate) fn releasing(m: &Machine) -> bool {
+    let is_release =
+        |f: &Frame| matches!(f, Frame::Builtin(b) if matches!(**b, BuiltinFrame::Release { .. }));
+    if m.frames.iter().any(is_release) {
+        return true;
+    }
+    let nested = m.frames.iter().filter_map(|f| match f {
+        Frame::Handler(HandlerFrame::Clause(c)) => match &c.kind {
+            ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } => Some(&k.frames),
+            ClauseKind::Explicit { .. } => None,
+        },
+        _ => None,
+    });
+    any_frame(nested, is_release)
+}
+
+/// Whether a frame in `roots`, or in a continuation an implicit clause frame among
+/// them holds, satisfies `test`.
+fn any_frame<'a>(roots: impl Iterator<Item = &'a Segments>, test: impl Fn(&Frame) -> bool) -> bool {
+    let mut work: Vec<&Segments> = roots.collect();
+    while let Some(segments) = work.pop() {
+        for frame in segments.iter().flatten() {
+            if test(frame) {
+                return true;
+            }
+            if let Frame::Handler(HandlerFrame::Clause(c)) = frame
+                && let ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } = &c.kind
+            {
+                work.push(&k.frames);
+            }
+        }
+    }
+    false
+}
+
+/// Discard `k` running its cleanup (§7, spec 10b `discard r -> done`): put it back on
+/// the stack above a marker and unwind it to the marker, which continues with `next`.
+pub(crate) fn discard(m: &mut Machine, k: Continuation, next: Next) {
+    m.push(Frame::Builtin(Box::new(BuiltinFrame::Unwound { next })));
+    reinstate(m, k);
+    m.transfer(Transfer::Discard);
+}
+
+/// Cancel the pending host request (§10, "Cancel"). `true`: the run now unwinds,
+/// running its cleanup. `false`: a release is running, so the cancellation waits for
+/// it (masking) and the request stays pending.
+pub(crate) fn cancel(m: &mut Machine) -> bool {
+    if releasing(m) {
+        m.cancel_requested = true;
+        return false;
+    }
+    m.handlers.pending = None;
+    m.transfer(Transfer::Cancel);
+    true
 }
 
 /// A configured implementation, `counting_from(10)`: inert until installed.
@@ -1259,11 +1328,16 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
                     let capture = reinstate(m, k);
                     m.give_checked(answer, capture);
                 }
-                ClauseKind::Explicit { cell, ctx, capture } => {
-                    cell.discard();
-                    m.handlers.ctx = ctx;
-                    m.give_checked(value, capture);
-                }
+                ClauseKind::Explicit { cell, ctx, capture } => match cell.take() {
+                    Some(k) if has_cleanup(&k) => {
+                        discard(m, k, Next::Give { value, capture, ctx });
+                    }
+                    k => {
+                        drop(k);
+                        m.handlers.ctx = ctx;
+                        m.give_checked(value, capture);
+                    }
+                },
             }
             Ok(())
         }
@@ -1274,21 +1348,29 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
 /// `boundary` exit, §7.1) passing through it. Unlike [`unwind`] nothing recovers: an
 /// installation's frames end it and restore the handler context; a running clause
 /// abandons its request, dropping the continuation (a machine's state cell keeps the
-/// state it had, as for a failed transition).
-pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) {
+/// state it had, as for a failed transition). A continuation with cleanup to run is
+/// returned instead, for the caller to [`discard`].
+pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) -> Option<Continuation> {
     match frame {
         HandlerFrame::Member { .. }
         | HandlerFrame::Operand { .. }
         | HandlerFrame::Setup { .. }
         | HandlerFrame::Initial { .. }
         | HandlerFrame::Completion { .. }
-        | HandlerFrame::Owner(_) => {}
-        HandlerFrame::Rebind { ctx } => m.handlers.ctx = ctx,
+        | HandlerFrame::Owner(_) => None,
+        HandlerFrame::Rebind { ctx } => {
+            m.handlers.ctx = ctx;
+            None
+        }
         HandlerFrame::Prompt { ctx, .. } => {
             pop_prompt(m);
             m.handlers.ctx = ctx;
+            None
         }
         HandlerFrame::Clause(clause) => match clause.kind {
+            ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } if has_cleanup(&k) => {
+                Some(k)
+            }
             ClauseKind::Implicit(mut k) | ClauseKind::Transition { mut k, .. } => {
                 // The frames below ran in the context of the prompt now inside `k`.
                 let ctx = match k.frames.first_mut().and_then(|s| s.first_mut()) {
@@ -1297,11 +1379,16 @@ pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) {
                 };
                 drop(k);
                 m.handlers.ctx = ctx;
+                None
             }
-            ClauseKind::Explicit { cell, ctx, .. } => {
-                cell.discard();
-                m.handlers.ctx = ctx;
-            }
+            ClauseKind::Explicit { cell, ctx, .. } => match cell.take() {
+                Some(k) if has_cleanup(&k) => Some(k),
+                k => {
+                    drop(k);
+                    m.handlers.ctx = ctx;
+                    None
+                }
+            },
         },
     }
 }
@@ -1393,11 +1480,17 @@ pub(crate) fn unwind(
                     m.give_checked(Value::err(error.clone()), capture);
                     Ok(true)
                 }
-                ClauseKind::Explicit { cell, ctx, .. } => {
-                    cell.discard();
-                    m.handlers.ctx = ctx;
-                    Ok(false)
-                }
+                ClauseKind::Explicit { cell, ctx, .. } => match cell.take() {
+                    Some(k) if has_cleanup(&k) => {
+                        discard(m, k, Next::Fail(error.clone()));
+                        Ok(true)
+                    }
+                    k => {
+                        drop(k);
+                        m.handlers.ctx = ctx;
+                        Ok(false)
+                    }
+                },
             }
         }
     }
@@ -2090,7 +2183,7 @@ fn trace_installations(mut insts: Vec<Rc<Installation>>, t: &mut Tracer) {
     }
 }
 
-fn trace_ctx(ctx: &Ctx, t: &mut Tracer) {
+pub(crate) fn trace_ctx(ctx: &Ctx, t: &mut Tracer) {
     if let Some(link) = ctx {
         let mut insts = Vec::new();
         let mut ctx = Some(Rc::clone(link));

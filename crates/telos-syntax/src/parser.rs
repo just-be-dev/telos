@@ -1293,7 +1293,12 @@ impl Parser<'_> {
 
     fn param_list(&mut self) -> PResult<Vec<Param>> {
         self.comma_list(|p| {
-            let name = p.expect_ident()?;
+            // `_` names a parameter the body ignores (provisional: audit decision P4).
+            let name = if p.is_sym(Symbol::Underscore) {
+                Ident { name: "_".into(), span: p.next().span }
+            } else {
+                p.expect_ident()?
+            };
             let ty = if p.is_sym(Symbol::Colon) {
                 p.next();
                 Some(p.ty()?)

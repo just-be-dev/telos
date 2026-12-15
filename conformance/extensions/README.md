@@ -70,9 +70,10 @@ mise run conformance:extensions -- --feature control-transfers
 With `--extensions` (implied by the other flags here) the runner validates
 `index.json` against every case first (exit 2 when it disagrees), runs the
 selected cases, prints a tally per feature, and lists the selected
-features' pending files with what they need. Pending files never pass:
-under `--strict` a selection that has any fails, like pending normative
-items. An expected load failure with `loc: null` accepts any location but
+features' pending files with what they need. Pending files never pass as
+cases: under `--strict` a selection that has any fails, like pending
+normative items, unless every host check of the program passes (see Host
+checks). An expected load failure with `loc: null` accepts any location but
 still compares `kind`, so a parse error does not pass for a semantic
 rejection; `--cases DIR` names another extension root.
 
@@ -85,6 +86,56 @@ positive/negative matching the case's `load`. It never executes a case.
 To execute cases, point a runner at `cases/` instead of `../cases/`: the
 reference runner's `listCases(dir)` and `verify` accept any directory.
 Expect failures on the reference; that is the point.
+
+## Host checks
+
+Some pending programs have **host checks** (`../src/host.rs`): the
+expectations of their header comment as named scenarios, run against the
+program's source by the implementation's host adapter. The Rust runner's
+adapter is `JournalHost` (`../src/durable.rs`): `telos-journal` on the
+checked `telos` façade, with worker loss simulated by dropping a run and
+recovering from its store, and forced collection by the runtime's collection
+policy (`telos::Limits { collection: Collection::EverySafePoint | Never, .. }`,
+also on `DurableProgram::with_limits`). Cancellation runs cleanup as ordinary
+work (`Execution::cancel` returns the next state: a request issued by a
+release, or `State::Cancelled`), which provides the hooks `cleanup-requests`,
+`masked-cancel` (a cancel while a release waits leaves that request pending
+under the same token) and `exit-report` (`Execution::secondary_causes`).
+
+| program | scenarios |
+|---|---|
+| `durability/replay` | `D1` in-memory = journaled; `D2` lost at the wait, no second draft, same op_id; `D3` distinct deterministic op_ids (also from one loop line); `D4` changed program / argument stop before dispatch; `D5` nested error round-trip; `command-in-doubt` a dispatched command recovers maybe-delivered under its op_id |
+| `durability/worker-loss` | `no-cleanup-on-loss`; `recover-completes` (release once); `recover-cancels` (hook `cleanup-requests`: release once after the cancel) |
+| `cleanup/cancel-while-suspended` | `release-after-cancel` (in memory: the release is a new request after the cancel; old token dead); `journaled` (cancel committed before the release request; lost during the release, recovered maybe-delivered; verifies) |
+| `cleanup/masked-release` | `masked` (hooks `cleanup-requests`, `masked-cancel`; in memory and journaled) |
+| `cleanup/release-failure` | `secondary-cause` (hook `exit-report`: primary `Err(First)`, secondary `Second`) |
+| `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
+
+Each scenario is `pass`, `fail` (an expectation broke, or the source does
+not load) or `pending` (the
+adapter lacks a hook the scenario needs). A failed scenario fails the run;
+under `--strict` a selected pending program passes only when every scenario
+passes, and programs without host checks still fail it. Select programs by id
+prefix and scenarios as `program#scenario`:
+
+```sh
+cargo run -q -p telos-conformance -- --strict --feature concurrency-cleanup-durability durability/
+cargo run -q -p telos-conformance -- --extensions durability/replay#D2
+cargo run -q -p telos-conformance -- --extensions --json durability/   # machine-readable
+```
+
+`--json` prints `telos-conformance-extensions-report/1`: `verdict`, a
+`state` per case and per pending program (`host_checked` says whether it has
+scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
+`state` and `detail`.
+
+`cleanup/file-open` has no host checks: the `File` capability (`File.open`,
+capability values such as `file.Write`) and its host protocol are not
+specified. To add checks for another pending program (concurrency), add a
+`HostCheck` to `host::catalogue()` naming the hooks each scenario needs
+(`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`, ...);
+scenarios stay `pending` until an adapter `supports` those hooks and runs
+them. `host::validate` checks the catalogue against `index.json`.
 
 ## Index
 

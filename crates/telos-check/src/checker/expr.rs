@@ -469,6 +469,11 @@ impl Checker<'_> {
                 self.store.pure_fn(vec![item.clone()], Ty::option(item))
             }
             "None" => Ty::option(self.store.fresh()),
+            "bracket" => {
+                let message = "bracket must be called directly: bracket(acquire, release, use)";
+                self.error(codes::NOT_CALLABLE, message, span);
+                Ty::Unknown
+            }
             "boundary" => {
                 // fn(fn(fn(T) -> Never) -> T) -> T: the callback's requirements are
                 // the call's (provisional: audit decision P6).
@@ -957,6 +962,89 @@ impl Checker<'_> {
         }
     }
 
+    /// `bracket(acquire, release, use)` (provisional: audit decision P4): `acquire`
+    /// gives the resource `R`, or `Result<R, E1>` when it can fail (then neither
+    /// `use` nor `release` runs); `release(r)` gives `()` or `Result<(), E2>`;
+    /// `use(r)` gives `B`. The call gives `B`, or a result whose error set adds `E1`
+    /// and `E2` when either can fail. The callbacks' requirements are the call's.
+    fn bracket(&mut self, args: &[Arg], at: Span) -> Ty {
+        let [Arg::Expr(acquire), Arg::Expr(release), Arg::Expr(body)] = args else {
+            self.error(codes::ARITY, "bracket takes acquire, release and use, written out", at);
+            for a in args {
+                if let Arg::Expr(x) = a {
+                    self.expr(x);
+                }
+            }
+            return Ty::Unknown;
+        };
+        let req = self.store.req();
+        let callback = |c: &mut Self, x: &Expr, params: Vec<Ty>, context: &str| {
+            let ret = c.store.fresh();
+            let expected = Ty::func(params, ret.clone(), req);
+            if matches!(x.kind, ExprKind::Lambda(_)) {
+                c.lambda_hint = Some(expected.clone());
+            }
+            let t = c.expr(x);
+            c.flow(codes::TYPE_MISMATCH, x.anchor(), context, &t, &expected);
+            c.store.prune(&ret)
+        };
+        let acquired = callback(self, acquire, vec![], "The acquire of bracket");
+        let (resource, mut fails) = match acquired {
+            Ty::Result(ok, row) => (*ok, vec![row]),
+            Ty::Var(_) => {
+                let message = "The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it";
+                self.error(codes::TYPE_MISMATCH, message, acquire.anchor());
+                (Ty::Unknown, vec![])
+            }
+            other => (other, vec![]),
+        };
+        let released = callback(self, release, vec![resource.clone()], "The release of bracket");
+        match released {
+            Ty::Result(ok, row) => {
+                self.flow(
+                    codes::TYPE_MISMATCH,
+                    release.anchor(),
+                    "The release of bracket",
+                    &ok,
+                    &Ty::Unit,
+                );
+                fails.push(row);
+            }
+            Ty::Never | Ty::Unknown => {}
+            other => {
+                self.flow(
+                    codes::TYPE_MISMATCH,
+                    release.anchor(),
+                    "The release of bracket",
+                    &other,
+                    &Ty::Unit,
+                );
+            }
+        }
+        let used = callback(self, body, vec![resource], "The use of bracket");
+        self.require_row(req);
+        let mut out = used;
+        for row in fails {
+            let ok = match self.store.prune(&out) {
+                Ty::Result(ok, _) => *ok,
+                other => other,
+            };
+            let wrapped = match self.store.prune(&out) {
+                r @ Ty::Result(..) => r,
+                other => Ty::result(other, self.store.open_row()),
+            };
+            let joined = self.store.join(&wrapped, &Ty::result(ok, row));
+            match joined {
+                Ok(t) => out = t,
+                Err(m) => {
+                    self.check(codes::TYPE_MISMATCH, at, "bracket", Err(m));
+                    return Ty::Unknown;
+                }
+            }
+        }
+        out
+    }
+
     fn is_prelude_err(&self, callee: &Expr) -> bool {
         matches!(&callee.kind, ExprKind::Var(n) if n == "Err")
             && self.scope.lookup("Err").is_none()
@@ -969,6 +1057,10 @@ impl Checker<'_> {
         }
         if self.is_op_invoke(callee) {
             return self.op_invoke(args, at);
+        }
+        if matches!(&callee.kind, ExprKind::Var(n) if n == "bracket") && self.is_prelude("bracket")
+        {
+            return self.bracket(args, at);
         }
         let direct = matches!(&callee.kind, ExprKind::Var(n)
             if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());

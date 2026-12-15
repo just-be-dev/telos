@@ -5,12 +5,21 @@
 //! `boundary` takes no native stack. `boundary(f)` calls `f` with an exit function;
 //! calling it unwinds to that `boundary`'s frame, which completes with the exit's
 //! argument (§7.1). An exit called after its `boundary` completed is a defect.
+//!
+//! `bracket(acquire, release, use)` (provisional: audit decision P4) is the cleanup
+//! primitive: after a successful acquire, release runs exactly once on every exit of
+//! `use` (a value, a failure, a transfer such as a `boundary` exit, a discarded
+//! continuation or cancellation), innermost first (§7, §7.1, §9.1). A release is
+//! masked: cancellation requested while one runs waits until it completes. A failing
+//! release is the result when `use` succeeded; otherwise it is kept as a secondary
+//! cause of the run's exit report (§9.1, §13.4).
 
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Span};
 
 use crate::codes;
+use crate::handlers::{self, Ctx};
 use crate::heap::Tracer;
 use crate::machine::{Frame, Machine, Transfer, defect};
 use crate::value::{Tuple, Value, format_value};
@@ -26,6 +35,8 @@ pub enum Builtin {
     Boundary,
     /// `Op.invoke(request)` (spec §5.9).
     OpInvoke,
+    /// `bracket(acquire, release, use)` (provisional: audit decision P4).
+    Bracket,
     /// The exit function of the `boundary` frame with this id.
     Exit(u64),
     /// `error caused_by cause` (§8.5): yields `error`; the cause is diagnostic only.
@@ -51,6 +62,7 @@ impl Builtin {
             Self::ListMap => "List.map",
             Self::Boundary => "boundary",
             Self::OpInvoke => "Op.invoke",
+            Self::Bracket => "bracket",
             Self::Exit(_) => "exit",
             Self::CausedBy => "caused_by",
         }
@@ -62,6 +74,7 @@ impl Builtin {
             Self::ListEach | Self::ListMap => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
             Self::CausedBy => 2,
+            Self::Bracket => 3,
         }
     }
 }
@@ -74,6 +87,84 @@ pub(crate) enum BuiltinFrame {
     Each { f: Value, list: Rc<Tuple>, next: usize, out: Option<Vec<Value>> },
     /// The body of `boundary` whose exit has this id.
     Boundary { id: u64 },
+    /// `bracket`'s acquire is running.
+    Acquire { release: Value, body: Value },
+    /// `bracket`'s use is running on `resource`: whatever leaves this frame runs
+    /// `release(resource)` first. `wrap`: the acquire could fail, so the result is a
+    /// `Result`.
+    Bracket { release: Value, resource: Value, wrap: bool },
+    /// A release is running (masked from cancellation); `next` continues after it.
+    Release { next: Next, wrap: bool },
+    /// The bottom of a discarded continuation put back on the stack to unwind its
+    /// cleanup ([`Transfer::Discard`] stops here); `next` continues after it.
+    Unwound { next: Next },
+}
+
+/// How a run continues once a release or a discard has finished.
+#[derive(Debug)]
+pub(crate) enum Next {
+    /// `use` returned this value: it is the bracket's result.
+    Value(Value),
+    /// Deliver this value in handler context `ctx` (a clause that discarded its
+    /// continuation).
+    Give { value: Value, capture: bool, ctx: Ctx },
+    /// Continue this control transfer.
+    Transfer(Transfer),
+    /// Continue unwinding this expected error.
+    Fail(Value),
+}
+
+impl Next {
+    fn trace(&self, t: &mut Tracer) {
+        match self {
+            Self::Value(v) | Self::Fail(v) | Self::Give { value: v, .. } => t.value(v),
+            Self::Transfer(tr) => crate::machine::trace_transfer(tr, t),
+        }
+        if let Self::Give { ctx, .. } = self {
+            handlers::trace_ctx(ctx, t);
+        }
+    }
+
+    /// Continue with it.
+    pub(crate) fn proceed(self, m: &mut Machine) {
+        match self {
+            Self::Value(v) => m.give(v),
+            Self::Give { value, capture, ctx } => {
+                m.handlers.ctx = ctx;
+                m.give_checked(value, capture);
+            }
+            Self::Transfer(t) => m.transfer(t),
+            Self::Fail(e) => m.fail(e),
+        }
+    }
+}
+
+/// The payload of `Err(e)`, if `v` is one.
+fn err_payload(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Variant(var) if v.is_result() && var.tag() == "Err" => var.fields().first(),
+        _ => None,
+    }
+}
+
+/// The payload of `Ok(x)`, if `v` is one.
+fn ok_payload(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Variant(var) if v.is_result() && var.tag() == "Ok" => var.fields().first(),
+        _ => None,
+    }
+}
+
+/// Leave the `Bracket` frame of `resource` with `next`: run the release first.
+pub(crate) fn release(
+    m: &mut Machine,
+    release: Value,
+    resource: Value,
+    wrap: bool,
+    next: Next,
+) -> Result<(), Diagnostic> {
+    m.push(Frame::Builtin(Box::new(BuiltinFrame::Release { next, wrap })));
+    m.apply(release, vec![resource], None, true)
 }
 
 /// Call `b` with `args`.
@@ -114,6 +205,11 @@ pub(crate) fn apply(
             m.apply(arg(), vec![Value::Builtin(Builtin::Exit(id))], site, false)
         }
         Builtin::OpInvoke => crate::handlers::invoke(m, arg(), site, capture),
+        Builtin::Bracket => {
+            let (acquire, release, body) = (arg(), arg(), arg());
+            m.push(Frame::Builtin(Box::new(BuiltinFrame::Acquire { release, body })));
+            m.apply(acquire, vec![], site, true)
+        }
         Builtin::Exit(id) => {
             m.transfer(Transfer::Exit { id: *id, value: arg() });
             Ok(())
@@ -155,6 +251,62 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
             m.give(value);
             Ok(())
         }
+        BuiltinFrame::Acquire { release, body } => {
+            // A failed acquire runs neither use nor release.
+            if err_payload(&value).is_some() {
+                m.give(value);
+                return Ok(());
+            }
+            let (resource, wrap) = match ok_payload(&value) {
+                Some(r) => (r.clone(), true),
+                None => (value, false),
+            };
+            m.push(Frame::Builtin(Box::new(BuiltinFrame::Bracket {
+                release,
+                resource: resource.clone(),
+                wrap,
+            })));
+            m.apply(body, vec![resource], None, true)
+        }
+        BuiltinFrame::Bracket { release: r, resource, wrap } => {
+            release(m, r, resource, wrap, Next::Value(value))
+        }
+        BuiltinFrame::Release { next, wrap } => {
+            let failed = err_payload(&value).cloned();
+            let next = match next {
+                Next::Value(used) => {
+                    let wrap = wrap || value.is_result();
+                    match failed {
+                        // The use's failure stays primary; the release's is secondary.
+                        Some(e) if err_payload(&used).is_some() => {
+                            m.causes.push(e);
+                            Next::Value(used)
+                        }
+                        Some(_) => Next::Value(value),
+                        None if wrap && !used.is_result() => Next::Value(Value::ok(used)),
+                        None => Next::Value(used),
+                    }
+                }
+                other => {
+                    if let Some(e) = failed {
+                        m.causes.push(e);
+                    }
+                    other
+                }
+            };
+            // A cancellation that waited for this release starts now (masking).
+            if m.cancel_requested && !handlers::releasing(m) {
+                m.cancel_requested = false;
+                m.transfer(Transfer::Cancel);
+                return Ok(());
+            }
+            next.proceed(m);
+            Ok(())
+        }
+        BuiltinFrame::Unwound { next } => {
+            next.proceed(m);
+            Ok(())
+        }
     }
 }
 
@@ -167,5 +319,14 @@ pub(crate) fn trace_frame(frame: &BuiltinFrame, t: &mut Tracer) {
             out.iter().flatten().for_each(|v| t.value(v));
         }
         BuiltinFrame::Boundary { .. } => {}
+        BuiltinFrame::Acquire { release, body } => {
+            t.value(release);
+            t.value(body);
+        }
+        BuiltinFrame::Bracket { release, resource, .. } => {
+            t.value(release);
+            t.value(resource);
+        }
+        BuiltinFrame::Release { next, .. } | BuiltinFrame::Unwound { next } => next.trace(t),
     }
 }

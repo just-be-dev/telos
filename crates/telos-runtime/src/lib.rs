@@ -67,7 +67,7 @@ pub use builtins::Builtin;
 pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;
-pub use machine::{Limits, Machine};
+pub use machine::{Collection, Limits, Machine};
 pub use telos_core::{Token, TokenError};
 pub use value::Value;
 
@@ -102,6 +102,20 @@ pub enum Step {
         /// The operation and its arguments.
         request: HostRequest,
     },
+    /// A cancellation ([`Run::cancel`]) unwound the run and its cleanup completed.
+    Cancelled,
+}
+
+/// What [`Run::cancel`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cancel {
+    /// The token was consumed and the run unwinds: step it to run its cleanup (which
+    /// may make requests) until [`Step::Cancelled`].
+    Unwinding,
+    /// A release is running (cleanup is masked from cancellation): the request stays
+    /// pending under the same token. Once it is answered and the release completes,
+    /// the run unwinds as for [`Cancel::Unwinding`].
+    Deferred,
 }
 
 /// One execution of an entry function. Owns its frames and heap; dropping it frees
@@ -213,6 +227,7 @@ impl Program {
             match run.step(u64::MAX) {
                 Step::Done(v) => return Ok(v),
                 Step::Failed(d) => return Err(d),
+                Step::Cancelled => return Err(host_error("The run was cancelled")),
                 Step::Paused => {}
                 Step::Suspended { request, .. } => {
                     return Err(host_error(format!(
@@ -256,6 +271,10 @@ impl Run {
                 self.finished = true;
                 Step::Done(v)
             }
+            Ok(Outcome::Cancelled) => {
+                self.finished = true;
+                Step::Cancelled
+            }
             Err(d) => {
                 self.finished = true;
                 Step::Failed(d)
@@ -297,19 +316,39 @@ impl Run {
         handlers::answer(&mut self.machine, answer)
     }
 
-    /// Cancel the pending host request and end the run (spec §10, "Cancel"). The
-    /// suspended computation is unwound: every installation in it ends.
+    /// Cancel the run at its pending host request (spec §10, "Cancel"). The suspended
+    /// computation unwinds: every installation in it ends and every `bracket` scope in
+    /// it releases once, innermost first. Releases are ordinary code: step the run
+    /// until [`Step::Cancelled`], answering the requests they make. While a release
+    /// runs, cancellation is masked ([`Cancel::Deferred`]).
     ///
     /// # Errors
     ///
     /// A host [`Diagnostic`] for a token that is not pending.
-    pub fn cancel(&mut self, token: Token) -> Result<(), Diagnostic> {
+    pub fn cancel(&mut self, token: Token) -> Result<Cancel, Diagnostic> {
         self.check_token(token)?;
+        if !handlers::cancel(&mut self.machine) {
+            return Ok(Cancel::Deferred);
+        }
         self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+        self.pending = None;
+        Ok(Cancel::Unwinding)
+    }
+
+    /// Abandon the run without running its cleanup, as a lost worker does (§10.4):
+    /// its frames and installations are dropped and no code runs.
+    pub fn abandon(&mut self) {
         self.pending = None;
         self.finished = true;
         self.machine.stop();
-        Ok(())
+    }
+
+    /// The secondary causes of the run's exit report so far (§9.1): failures of
+    /// releases whose scope was already failing, being left by a transfer, discarded
+    /// or cancelled. The primary outcome is the run's result.
+    #[must_use]
+    pub fn secondary_causes(&self) -> &[Value] {
+        &self.machine.causes
     }
 
     /// The machine, for inspection (frame depth, heap size).

@@ -11,7 +11,7 @@
 use std::io::{self, BufRead, BufReader, Write};
 
 use telos::{
-    CallError, Execution, Family, HostValue, LoadError, Program, Progress, Suspension,
+    CallError, Execution, Family, HostValue, LoadError, Program, Progress, State, Suspension,
     Unestablished,
 };
 use telos_core::Source;
@@ -106,14 +106,24 @@ fn drive(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Option<HostValue>, Driven> {
+    let mut cancelled = false;
     loop {
         match execution.step(BUDGET)? {
             Progress::Done(value) => return Ok(Some(value)),
+            Progress::Cancelled => return Ok(None),
             Progress::Paused => {}
             Progress::Suspended(suspension) => {
                 if !answer(program, &mut execution, &suspension, answers, out, err)? {
-                    execution.cancel(suspension.token)?;
-                    return Ok(None);
+                    if cancelled {
+                        // Input ended while cleanup waits on the host: nothing can answer it.
+                        execution.abandon();
+                        return Ok(None);
+                    }
+                    // Cancel; the cleanup it runs is stepped (and answered) like any work.
+                    cancelled = true;
+                    if let State::Cancelled = execution.cancel(suspension.token)? {
+                        return Ok(None);
+                    }
                 }
             }
         }

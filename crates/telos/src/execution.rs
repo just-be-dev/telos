@@ -56,6 +56,8 @@ pub enum Progress {
     /// The execution waits on the host. Stepping again returns the same suspension
     /// until it is completed or cancelled.
     Suspended(Suspension),
+    /// The execution was cancelled ([`Execution::cancel`]) and its cleanup completed.
+    Cancelled,
 }
 
 /// Where an execution stands after [`Execution::run`] or [`Execution::resume`].
@@ -63,8 +65,11 @@ pub enum Progress {
 pub enum State {
     /// The entry returned this value (an `Err` for an entry that failed).
     Done(HostValue),
-    /// The execution waits on the host.
+    /// The execution waits on the host. After [`Execution::cancel`] this is a request
+    /// made by cleanup (a release), or the masked request the cancellation waits for.
     Suspended(Suspension),
+    /// The execution was cancelled and its cleanup completed.
+    Cancelled,
 }
 
 /// An execution of an entry: heap data the host drives with [`Execution::step`] (or
@@ -118,6 +123,10 @@ impl Execution {
                 Ok(Progress::Done(HostValue::from_runtime(&v)))
             }
             telos_runtime::Step::Paused => Ok(Progress::Paused),
+            telos_runtime::Step::Cancelled => {
+                self.ended = true;
+                Ok(Progress::Cancelled)
+            }
             telos_runtime::Step::Failed(d) => {
                 self.ended = true;
                 Err(classify(d))
@@ -130,8 +139,10 @@ impl Execution {
                 };
                 if !self.granted.contains(&request.effect) {
                     // As the reference's `Execution`: an ungranted operation ends the run.
+                    // Its cleanup does not run either: the run is abandoned.
+                    let _ = inner;
                     self.ended = true;
-                    self.run.cancel(inner).map_err(classify)?;
+                    self.run.abandon();
                     return Err(host(format!(
                         "Unhandled operation {}.{}: the host does not provide {}",
                         request.effect, request.op, request.effect
@@ -151,6 +162,13 @@ impl Execution {
         }
     }
 
+    /// How many heap collections this execution ran (see [`crate::Collection`]); for
+    /// host tests of collection independence.
+    #[must_use]
+    pub fn collections(&self) -> u64 {
+        self.run.machine().heap().collections()
+    }
+
     /// Step until the execution ends or waits on the host.
     ///
     /// # Errors
@@ -161,6 +179,7 @@ impl Execution {
             match self.step(u64::MAX)? {
                 Progress::Done(v) => return Ok(State::Done(v)),
                 Progress::Suspended(s) => return Ok(State::Suspended(s)),
+                Progress::Cancelled => return Ok(State::Cancelled),
                 Progress::Paused => {}
             }
         }
@@ -175,6 +194,7 @@ impl Execution {
     pub fn finish(&mut self) -> Result<HostValue, CallError> {
         match self.run()? {
             State::Done(v) => Ok(v),
+            State::Cancelled => Err(host("The execution was cancelled".to_owned())),
             State::Suspended(s) => Err(host(format!(
                 "The execution waits on {}.{}; resume or cancel it",
                 s.request.effect, s.request.op
@@ -231,19 +251,42 @@ impl Execution {
         self.run()
     }
 
-    /// Cancel the request `token` was issued for and end the execution (spec §10,
-    /// "Cancel"): the suspended computation unwinds and every installation in it ends.
+    /// Cancel the execution at the request `token` was issued for (spec §10,
+    /// "Cancel"), then run its cleanup: the suspended computation unwinds, every
+    /// installation in it ends and every `bracket` scope in it releases once,
+    /// innermost first. Returns [`State::Cancelled`] once that completes, or the
+    /// request cleanup waits on: answer it with [`Execution::resume`] as usual. If a
+    /// release is running, cancellation is masked: the same request (same token)
+    /// stays pending and the run unwinds once the release completes.
     ///
     /// # Errors
     ///
-    /// [`CallError::Host`] for a token that is not pending.
-    pub fn cancel(&mut self, token: Token) -> Result<(), CallError> {
+    /// [`CallError::Host`] for a token that is not pending; as [`Execution::step`]
+    /// for a defect in cleanup.
+    pub fn cancel(&mut self, token: Token) -> Result<State, CallError> {
         let inner = self.take_check(token)?;
-        self.run.cancel(inner).map_err(classify)?;
+        match self.run.cancel(inner).map_err(classify)? {
+            telos_runtime::Cancel::Unwinding => {
+                self.pending = None;
+                self.cancelled = Some(token);
+            }
+            telos_runtime::Cancel::Deferred => {}
+        }
+        self.run()
+    }
+
+    /// Abandon the execution without running cleanup, as a lost worker does (§10.4).
+    pub fn abandon(&mut self) {
         self.pending = None;
-        self.cancelled = Some(token);
         self.ended = true;
-        Ok(())
+        self.run.abandon();
+    }
+
+    /// The secondary causes of the exit report so far (§9.1): failures of releases
+    /// whose scope was already failing, left by a transfer, discarded or cancelled.
+    #[must_use]
+    pub fn secondary_causes(&self) -> Vec<HostValue> {
+        self.run.secondary_causes().iter().map(HostValue::from_runtime).collect()
     }
 
     /// The runtime token of `token` if it is pending; otherwise why not.
