@@ -2,7 +2,7 @@
 // the JavaScript interpreter. Effect users import "telos-js/effect" instead.
 
 export { TelosError, type Loc, type TelosErrorKind } from "./errors.ts";
-export { UNIT, Tuple, formatValue, type Value } from "./values.ts";
+export { UNIT, Tuple, Variant, err, errorValue, formatValue, ok, type Value } from "./values.ts";
 export {
   Program,
   load,

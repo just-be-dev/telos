@@ -30,7 +30,15 @@ export type Literal = bigint | string | boolean;
 export type Pattern =
   | { readonly kind: "PWild" }
   | { readonly kind: "PBind"; readonly name: string }
-  | { readonly kind: "PLit"; readonly value: Literal };
+  | { readonly kind: "PLit"; readonly value: Literal }
+  | { readonly kind: "PTuple"; readonly items: ReadonlyArray<Pattern> }
+  // `Locked` or `Authenticated(account)`: a machine state, `Ok`/`Err` or an error.
+  | {
+      readonly kind: "PCtor";
+      readonly name: string;
+      readonly args: ReadonlyArray<Pattern>;
+      readonly loc: Loc;
+    };
 
 // --- expressions -----------------------------------------------------------------
 
@@ -91,6 +99,8 @@ export type Expr =
       readonly loc: Loc;
     }
   | { readonly kind: "Member"; readonly object: Expr; readonly name: string; readonly loc: Loc }
+  // Postfix `!`: unwrap `Ok(v)` or leave the enclosing completion with `Err(e)`.
+  | { readonly kind: "Propagate"; readonly operand: Expr; readonly loc: Loc }
   | {
       readonly kind: "Call";
       readonly callee: Expr;
@@ -162,7 +172,52 @@ export interface FnDecl {
   readonly loc: Loc;
 }
 
-export type Decl = EffectDecl | ImplDecl | FnDecl;
+// `error Name` or `error Name(field: T, ...)`: a nominal error constructor.
+export interface ErrorDecl {
+  readonly kind: "ErrorDecl";
+  readonly name: string;
+  readonly fields: ReadonlyArray<Param>;
+  readonly loc: Loc;
+}
+
+// --- machines (spec §6.5) -----------------------------------------------------------
+
+/** `| Authenticated(account: Account)`: one case of a machine's private state. */
+export interface StateCase {
+  readonly name: string;
+  readonly fields: ReadonlyArray<Param>;
+  readonly loc: Loc;
+}
+
+/** `P1 | P2, Op(p, ...) => body`. */
+export interface MachineClause {
+  readonly states: ReadonlyArray<Pattern>;
+  readonly op: string;
+  readonly patterns: ReadonlyArray<Pattern>;
+  readonly body: Expr;
+  readonly loc: Loc;
+}
+
+export interface MachineDecl {
+  readonly kind: "MachineDecl";
+  readonly name: string;
+  readonly params: ReadonlyArray<Param>;
+  /** The implemented effect. For the inline form the parser also emits its EffectDecl. */
+  readonly effect: string;
+  readonly inlineEffect: boolean;
+  /** Optional `requires` bound after `for E`; null when inferred. */
+  readonly requires: ReadonlyArray<string> | null;
+  /** `state = | A | B(x: T)`: private constructors. Null for `state = T`. */
+  readonly stateCases: ReadonlyArray<StateCase> | null;
+  readonly stateType: TypeNode | null;
+  /** Setup statements between `state` and `initial`. */
+  readonly init: ReadonlyArray<Stmt>;
+  readonly initial: Expr;
+  readonly clauses: ReadonlyArray<MachineClause>;
+  readonly loc: Loc;
+}
+
+export type Decl = EffectDecl | ImplDecl | FnDecl | ErrorDecl | MachineDecl;
 
 export interface Program {
   readonly kind: "Program";

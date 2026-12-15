@@ -19,12 +19,27 @@
 // the host boundary (src/effect.ts).
 
 import { inferRequirements } from "./requirements.ts";
+import {
+  baseConstructors,
+  bindStateConstructors,
+  checkMachine,
+  checkPattern,
+  failedAnswer,
+  machineConstructors,
+  matchPattern,
+  selectTransition,
+  stateFamily,
+  transition,
+} from "./machine.ts";
 import type * as Ast from "./ast.ts";
 import { runtimeError, type Loc } from "./errors.ts";
 import {
   Builtin,
   Configuration,
   Closure,
+  Constructor,
+  ERROR_FAMILY,
+  RESULT_FAMILY,
   EffectNamespace,
   Env,
   HOST,
@@ -35,13 +50,83 @@ import {
   OpRequest,
   Tuple,
   UNIT,
+  Variant,
+  err,
   formatValue,
+  isResult,
+  ok,
   valuesEqual,
   type Ctx,
   type Eval,
   type Request,
   type Value,
 } from "./values.ts";
+
+/**
+ * `fail(e)` or `!` on `Err(e)` in flight to the nearest completion boundary:
+ * a function or closure body (which returns `Err(e)`), or an operation clause
+ * (whose caller receives `Err(e)`). It is a JS exception so that `finally`
+ * blocks unwind suspended bodies on the way.
+ */
+class Failure {
+  readonly error: Value;
+  constructor(error: Value) {
+    this.error = error;
+  }
+}
+
+// Names every program can use; declarations may shadow them.
+function prelude(): Env {
+  const env = new Env();
+  for (const tag of ["Ok", "Err"])
+    env.vars.set(tag, { value: new Constructor(RESULT_FAMILY, tag, 1), mutable: false });
+  // A Builtin is a generator; `fail` never answers, it only throws.
+  // oxlint-disable-next-line require-yield
+  const fail = new Builtin("fail", 1, function* ([e]): Eval {
+    throw new Failure(e);
+  });
+  env.vars.set("fail", { value: fail, mutable: false });
+  return env;
+}
+
+// A body that uses `!` or `fail` completes with a Result: its normal value is
+// wrapped in `Ok` (spec §8.3.1). Nested closures are their own boundary.
+const failureCache = new WeakMap<Ast.Block, boolean>();
+function usesFailure(block: Ast.Block): boolean {
+  const cached = failureCache.get(block);
+  if (cached !== undefined) return cached;
+  const stmt = (s: Ast.Stmt): boolean =>
+    s.kind === "Let" ? expr(s.init) : s.kind === "Assign" ? expr(s.value) : expr(s.expr);
+  const expr = (e: Ast.Expr | null): boolean => {
+    if (e === null) return false;
+    switch (e.kind) {
+      case "Propagate":
+        return true;
+      case "Var":
+        return e.name === "fail";
+      case "Block":
+        return e.stmts.some(stmt);
+      case "Tuple":
+        return e.items.some(expr);
+      case "If":
+        return expr(e.cond) || expr(e.then) || expr(e.otherwise);
+      case "Negate":
+      case "Member":
+        return expr(e.kind === "Negate" ? e.operand : e.object);
+      case "Binary":
+        return expr(e.left) || expr(e.right);
+      case "Call":
+        return expr(e.callee) || e.args.some(expr);
+      case "With":
+        return expr(e.body) || expr(e.implementation);
+      default:
+        return false;
+    }
+  };
+  const result = block.stmts.some(stmt);
+  failureCache.set(block, result);
+  return result;
+}
 
 function pushInstallation(ctx: Ctx, inst: Installation): Ctx {
   return { root: null, effect: inst.effect, inst, parent: ctx };
@@ -73,13 +158,29 @@ export function buildGlobals(program: Ast.Program): Globals {
   }
   // Declarations are mutually visible: build one frame and fill it.
   const rows = inferRequirements(program, effects);
-  const globals = new Env();
+  const globals = new Env(prelude());
+  const base = baseConstructors(program);
   for (const decl of program.decls) {
     let value: Value;
     switch (decl.kind) {
       case "EffectDecl":
         value = new EffectNamespace(decl);
         break;
+      case "ErrorDecl":
+        value = decl.fields.length
+          ? new Constructor(ERROR_FAMILY, decl.name, decl.fields.length)
+          : new Variant(ERROR_FAMILY, decl.name);
+        break;
+      case "MachineDecl": {
+        const effect = effects.get(decl.effect);
+        if (!effect) {
+          throw runtimeError(`machine ${decl.name} is for unknown effect ${decl.effect}`, decl.loc);
+        }
+        const ctors = machineConstructors(decl, base);
+        checkMachine(decl, effect, ctors);
+        value = new HandlerValue(decl, effect, globals, ctors);
+        break;
+      }
       case "ImplDecl": {
         const effect = effects.get(decl.effect);
         if (!effect) {
@@ -95,8 +196,9 @@ export function buildGlobals(program: Ast.Program): Globals {
               clause.loc,
             );
           }
+          for (const p of clause.patterns) checkPattern(p, base, clause.loc);
         }
-        value = new HandlerValue(decl, effect, globals);
+        value = new HandlerValue(decl, effect, globals, base);
         break;
       }
       case "FnDecl":
@@ -183,6 +285,12 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
       return yield* evalBinary(node, env, ctx);
     case "Member":
       return yield* evalMember(node, env, ctx);
+    case "Propagate": {
+      const v = yield* evalExpr(node.operand, env, ctx);
+      if (!isResult(v)) throw runtimeError(`! expects a Result, got ${formatValue(v)}`, node.loc);
+      if (v.tag === "Err") throw new Failure(v.fields[0]);
+      return v.fields[0];
+    }
     case "Call": {
       const callee = yield* evalExpr(node.callee, env, ctx);
       const args: Array<Value> = [];
@@ -201,7 +309,7 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
             ? callee.opCase.params.length
             : callee instanceof HandlerValue
               ? callee.decl.params.length
-              : callee instanceof Builtin
+              : callee instanceof Builtin || callee instanceof Constructor
                 ? callee.arity
                 : null;
       if (arity === null || arity !== args.length)
@@ -224,7 +332,8 @@ const isComparable = (v: Value): boolean =>
   typeof v === "boolean" ||
   typeof v === "string" ||
   v === UNIT ||
-  v instanceof Tuple;
+  (v instanceof Tuple && v.items.every(isComparable)) ||
+  (v instanceof Variant && v.fields.every(isComparable));
 
 function* evalBinary(node: Extract<Ast.Expr, { kind: "Binary" }>, env: Env, ctx: Ctx): Eval {
   const { op } = node;
@@ -303,6 +412,12 @@ export function* apply(callee: Value, args: Array<Value>, ctx: Ctx, loc: Loc | n
     }
     return yield* callee.call(args, ctx, loc);
   }
+  if (callee instanceof Constructor) {
+    if (args.length !== callee.arity) {
+      throw runtimeError(`${callee.tag} expects ${callee.arity} field(s), got ${args.length}`, loc);
+    }
+    return new Variant(callee.family, callee.tag, args);
+  }
   if (callee instanceof OpConstructor) {
     const n = callee.opCase.params.length;
     if (args.length !== n) {
@@ -344,7 +459,13 @@ function* callClosure(fn: Closure, args: Array<Value>, ctx: Ctx, loc: Loc | null
     );
   }
   const env = bindParams(fn.env, fn.params, args);
-  return yield* evalBlock(fn.body, env, ctx);
+  try {
+    const value = yield* evalBlock(fn.body, env, ctx);
+    return usesFailure(fn.body) ? ok(value) : value;
+  } catch (e) {
+    if (e instanceof Failure) return err(e.error);
+    throw e;
+  }
 }
 
 function* install(node: Ast.With, env: Env, ctx: Ctx): Eval {
@@ -369,8 +490,26 @@ function* install(node: Ast.With, env: Env, ctx: Ctx): Eval {
     throw runtimeError("with expects a configured implementation or live reference", node.loc);
   const { handler, args } = config;
   const { decl } = handler;
+  // Setup (and a machine's `initial`) run once per installation, outside it.
   const state = yield* evalInit(decl.init, bindParams(handler.env, decl.params, args), ctx);
-  const inst = new Installation(handler, state, ctx);
+  let machine: Installation["machine"] = null;
+  let instEnv = state;
+  if (decl.kind === "MachineDecl") {
+    instEnv = bindStateConstructors(decl, state);
+    const initial = yield* evalExpr(decl.initial, instEnv, ctx);
+    if (
+      decl.stateCases !== null &&
+      !(initial instanceof Variant && initial.family === stateFamily(decl))
+    ) {
+      throw runtimeError(
+        `machine ${decl.name}: initial must be one of its states, got ${formatValue(initial)}`,
+        decl.initial.loc,
+      );
+    }
+    machine = { state: initial, busy: false };
+  }
+  const inst = new Installation(handler, instEnv, ctx);
+  inst.machine = machine;
   inst.active = true;
   try {
     return yield* drive(inst, body(new InstallationRef(inst)));
@@ -419,10 +558,26 @@ function* driveLoop(inst: Installation, gen: Eval, initial: Value, markFinished:
       continue;
     }
     const { req, loc } = request;
+    if (inst.machine) {
+      input = yield* runTransition(inst, inst.machine, req, loc);
+      continue;
+    }
     const { clause, env } = selectClause(inst, req, loc);
     if (clause.resume === null) {
       // Implicit resumption: the clause's value is the operation's answer.
-      input = yield* evalExpr(clause.body, env, inst.outerCtx);
+      try {
+        input = yield* evalExpr(clause.body, env, inst.outerCtx);
+      } catch (e) {
+        if (!(e instanceof Failure)) throw e;
+        const answer = req.opCase.answer;
+        if (!(answer.kind === "TypeName" && answer.name === "Result")) {
+          throw runtimeError(
+            `The ${req.opCase.name} clause failed with ${formatValue(e.error)}, but ${req.opCase.name} declares no error`,
+            loc,
+          );
+        }
+        input = err(e.error);
+      }
       continue;
     }
     // Explicit continuation clause (spec §7): `resume` may be called at most
@@ -452,26 +607,60 @@ function* driveLoop(inst: Installation, gen: Eval, initial: Value, markFinished:
   }
 }
 
+/**
+ * One machine request (spec §6.5): read the state cell, run the first clause
+ * whose state and argument patterns match, and write the next state only if
+ * the clause completes normally. A failure, error, cancellation or discarded
+ * continuation leaves the cell as it was. Effects the clause already
+ * performed are not undone.
+ */
+function* runTransition(
+  inst: Installation,
+  cell: { state: Value; busy: boolean },
+  req: OpRequest,
+  loc: Loc | null,
+): Eval {
+  const { decl, ctors } = inst.handler;
+  if (decl.kind !== "MachineDecl") throw runtimeError("Not a machine", loc);
+  const selected = selectTransition(decl, ctors, inst.env, cell.state, req.opCase.name, req.args);
+  if (!selected) {
+    throw runtimeError(
+      `machine ${decl.name} has no transition for ${formatValue(req)} in state ${formatValue(cell.state)}`,
+      loc,
+    );
+  }
+  let value: Value;
+  cell.busy = true;
+  try {
+    value = yield* evalExpr(selected.clause.body, selected.env, inst.outerCtx);
+  } catch (e) {
+    if (e instanceof Failure) return failedAnswer(decl, req.opCase, e.error, loc);
+    throw e;
+  } finally {
+    cell.busy = false;
+  }
+  const { next, answer } = transition(decl, req.opCase, value, selected.clause.body.loc);
+  // Commit before the answer is delivered.
+  cell.state = next;
+  return answer;
+}
+
 function selectClause(
   inst: Installation,
   req: OpRequest,
   loc: Loc | null,
 ): { readonly clause: Ast.Clause; readonly env: Env } {
   const decl = inst.handler.decl;
+  if (decl.kind !== "ImplDecl") throw runtimeError("Not an impl", loc);
   let sawOp = false;
   for (const clause of decl.clauses) {
     if (clause.op !== req.opCase.name) continue;
     sawOp = true;
-    let env = inst.env;
-    let ok = true;
+    let env: Env | null = inst.env;
     clause.patterns.forEach((p, i) => {
-      if (!ok) return;
-      const arg = req.args[i];
-      if (p.kind === "PWild") return;
-      if (p.kind === "PBind") env = env.define(p.name, arg);
-      else if (!valuesEqual(p.value, arg)) ok = false;
+      if (env) env = matchPattern(p, req.args[i], env, inst.handler.ctors);
     });
-    if (ok) return { clause, env };
+    if (env) return { clause, env };
   }
   if (!sawOp) {
     throw runtimeError(`impl ${decl.name} has no clause for ${req.effect}.${req.opCase.name}`, loc);
@@ -483,5 +672,12 @@ function* dispatch(req: OpRequest, ctx: Ctx, loc: Loc | null): Eval {
   const selected = req.target ?? resolveDefault(ctx, req.effect);
   if (selected !== "host" && !selected.active)
     throw runtimeError(`Installation of ${selected.handler.decl.name} is no longer active`, loc);
+  if (selected !== "host" && selected.machine?.busy) {
+    // The running clause has not committed; a nested request would see stale state.
+    throw runtimeError(
+      `Defect: machine ${selected.handler.decl.name} received ${formatValue(req)} from inside its own clause`,
+      loc,
+    );
+  }
   return yield { req, target: selected === "host" ? HOST : selected, loc };
 }

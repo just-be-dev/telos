@@ -1,0 +1,61 @@
+// The ATM machine from spec §6.5 in the prototype's subset: receipts are
+// (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
+// effect: `test_bank` implements it in Telos, or the host answers it.
+
+error BankError
+error NotAuthenticated
+
+effect Bank =
+    | Authenticate(pin: String) -> Result<Int, BankError>
+    | Withdraw(account: Int, amount: Int) -> Result<(Int, Int), BankError>
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Int)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+// Requires Bank: the machine needs it and discharges ATM.
+fn main() { session() with atm() }
+
+// A wrong PIN leaves the machine Locked, so the withdrawal is refused.
+fn wrong_pin() {
+    let first = ATM.Authenticate("0000")
+    let second = ATM.Withdraw(50)
+    (first, second)
+}
+
+fn attempt() { wrong_pin() with atm() }
+
+impl test_bank(pin: String) for Bank {
+    Authenticate(given) => if given == pin { Ok(7) } else { Err(BankError) }
+    Withdraw(account, amount) => Ok((account, amount))
+}
+
+fn offline() { (session() with atm(), attempt()) with test_bank("1234") }

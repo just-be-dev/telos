@@ -100,11 +100,16 @@ class Parser {
       if (this.isKw("effect")) decls.push(this.effectDecl());
       else if (this.isKw("impl")) decls.push(this.implDecl());
       else if (this.isKw("fn")) decls.push(this.fnDecl());
+      // `error` and `machine` are contextual so that existing scripts may keep
+      // them as ordinary names.
+      else if (this.is("ident", "error") && this.is("upper", undefined, 1))
+        decls.push(this.errorDecl());
+      else if (this.is("ident", "machine")) decls.push(...this.machineDecl());
       else if (this.is("ident", "type")) {
         throw syntaxError("Type declarations are not supported by this prototype", t);
       } else {
         throw syntaxError(
-          `Expected a declaration (effect, impl or fn) but found ${describe(t)}`,
+          `Expected a declaration (effect, error, impl, machine or fn) but found ${describe(t)}`,
           t,
         );
       }
@@ -119,6 +124,12 @@ class Parser {
       throw syntaxError("Generic effects are not supported by this prototype", this.peek());
     }
     this.expectSym("=");
+    const cases = this.opCases(name);
+    if (cases.length === 0) throw syntaxError(`Effect ${name} declares no operations`, start);
+    return { kind: "EffectDecl", name, cases, loc: start };
+  }
+
+  opCases(name: string): Array<Ast.OpCase> {
     const cases: Array<Ast.OpCase> = [];
     while (this.isSym("|")) {
       this.next();
@@ -155,8 +166,159 @@ class Parser {
       }
       cases.push({ name: caseTok.value, params, answer, loc: caseTok.loc });
     }
-    if (cases.length === 0) throw syntaxError(`Effect ${name} declares no operations`, start);
-    return { kind: "EffectDecl", name, cases, loc: start };
+    return cases;
+  }
+
+  errorDecl(): Ast.ErrorDecl {
+    const start = this.loc();
+    this.expect("ident", "error");
+    const name = this.expect("upper");
+    const fields = this.isSym("(") && !this.peek().nl ? this.paramList() : [];
+    return { kind: "ErrorDecl", name, fields, loc: start };
+  }
+
+  // --- machines (spec §6.5) ------------------------------------------------
+
+  // Returns the machine, preceded by its effect for the inline form.
+  machineDecl(): Array<Ast.Decl> {
+    const start = this.loc();
+    this.expect("ident", "machine");
+    if (!this.is("ident")) {
+      throw syntaxError(
+        `A machine needs a lower-case name, found ${describe(this.peek())}`,
+        this.peek(),
+      );
+    }
+    const name = this.expect("ident");
+    if (!this.isSym("(")) {
+      throw syntaxError(
+        `machine ${name} needs a parameter list; write ${name}() for none`,
+        this.peek(),
+      );
+    }
+    const params = this.paramList();
+    let effect: string | null = null;
+    let requires: ReadonlyArray<string> | null = null;
+    if (this.isKw("for")) {
+      this.next();
+      effect = this.expect("upper");
+      requires = this.requirements();
+    }
+    this.expectSym("{");
+    const decls: Array<Ast.Decl> = [];
+    if (this.isKw("effect")) {
+      const loc = this.expectKw("effect");
+      if (effect !== null) {
+        throw syntaxError(
+          `machine ${name} implements ${effect}; drop \`for ${effect}\` or the inline \`effect =\``,
+          loc,
+        );
+      }
+      effect = name.charAt(0).toUpperCase() + name.slice(1);
+      this.expectSym("=");
+      const cases = this.opCases(effect);
+      if (cases.length === 0) throw syntaxError(`machine ${name} declares no operations`, loc);
+      decls.push({ kind: "EffectDecl", name: effect, cases, loc });
+    }
+    if (effect === null) {
+      throw syntaxError(
+        `machine ${name} needs \`for Effect\` or an inline \`effect =\` declaration`,
+        this.peek(),
+      );
+    }
+    if (!(this.is("ident", "state") && this.isSym("=", 1))) {
+      throw syntaxError(`Expected \`state =\` but found ${describe(this.peek())}`, this.peek());
+    }
+    this.next();
+    this.next();
+    let stateCases: Array<Ast.StateCase> | null = null;
+    let stateType: Ast.TypeNode | null = null;
+    if (this.isSym("|")) {
+      stateCases = [];
+      while (this.isSym("|")) {
+        this.next();
+        const tok = this.word("upper");
+        if (stateCases.some((c) => c.name === tok.value)) {
+          throw syntaxError(`Duplicate state ${tok.value}`, tok.loc);
+        }
+        const fields = this.isSym("(") && !this.peek().nl ? this.paramList() : [];
+        stateCases.push({ name: tok.value, fields, loc: tok.loc });
+      }
+    } else {
+      stateType = this.type();
+    }
+    const init: Array<Ast.Stmt> = [];
+    while (!(this.is("ident", "initial") && !this.isSym("=", 1))) {
+      // A clause (`_, Op` or `State, Op`) before `initial`.
+      const clauseAhead =
+        this.isSym("_") || (this.is("upper") && (this.isSym(",", 1) || this.isSym("|", 1)));
+      if (this.isSym("}") || this.is("eof") || clauseAhead) {
+        throw syntaxError(`machine ${name} needs an \`initial\` state`, this.peek());
+      }
+      init.push(this.statement());
+      this.expectNewLine();
+    }
+    this.next();
+    const initial = this.expression();
+    this.expectNewLine();
+    const clauses: Array<Ast.MachineClause> = [];
+    while (!this.isSym("}")) {
+      if (this.is("eof")) throw syntaxError(`Unterminated machine ${name}`, this.peek());
+      clauses.push(this.machineClause());
+      this.expectNewLine();
+    }
+    this.expectSym("}");
+    if (clauses.length === 0) throw syntaxError(`machine ${name} has no clauses`, start);
+    decls.push({
+      kind: "MachineDecl",
+      name,
+      params,
+      effect,
+      inlineEffect: decls.length > 0,
+      requires,
+      stateCases,
+      stateType,
+      init,
+      initial,
+      clauses,
+      loc: start,
+    });
+    return decls;
+  }
+
+  expectNewLine(): void {
+    if (!this.isSym("}") && !this.peek().nl) {
+      throw syntaxError(`Expected a new line but found ${describe(this.peek())}`, this.peek());
+    }
+  }
+
+  // `P1 | P2, Op(p, ...) => body`
+  machineClause(): Ast.MachineClause {
+    const loc = this.loc();
+    const states = [this.pattern()];
+    while (this.isSym("|")) {
+      this.next();
+      states.push(this.pattern());
+    }
+    this.expectSym(",");
+    const op = this.expect("upper");
+    const patterns: Array<Ast.Pattern> = [];
+    if (this.isSym("(")) {
+      this.next();
+      while (!this.isSym(")")) {
+        patterns.push(this.pattern());
+        if (!this.isSym(")")) this.expectSym(",");
+      }
+      this.expectSym(")");
+    }
+    if (this.isKw("with")) {
+      throw syntaxError(
+        "A machine clause cannot take `with resume`; its value is the transition",
+        this.peek(),
+      );
+    }
+    this.expectSym("=>");
+    return { states, op, patterns, body: this.expression(), loc };
   }
 
   implDecl(): Ast.ImplDecl {
@@ -234,6 +396,29 @@ class Parser {
   pattern(): Ast.Pattern {
     const t = this.next();
     if (t.type === "symbol" && t.value === "_") return { kind: "PWild" };
+    if (t.type === "upper") {
+      const args: Array<Ast.Pattern> = [];
+      if (this.isSym("(") && !this.peek().nl) {
+        this.next();
+        while (!this.isSym(")")) {
+          args.push(this.pattern());
+          if (!this.isSym(")")) this.expectSym(",");
+        }
+        this.expectSym(")");
+      }
+      return { kind: "PCtor", name: t.value, args, loc: this.loc(t) };
+    }
+    if (t.type === "symbol" && t.value === "(") {
+      const items: Array<Ast.Pattern> = [];
+      while (!this.isSym(")")) {
+        items.push(this.pattern());
+        if (!this.isSym(")")) this.expectSym(",");
+      }
+      this.expectSym(")");
+      // `()` is the unit pattern: an empty tuple pattern.
+      const [only] = items;
+      return items.length === 1 && only !== undefined ? only : { kind: "PTuple", items };
+    }
     if (t.type === "ident") return { kind: "PBind", name: t.value };
     if (t.type === "int" || t.type === "string") return { kind: "PLit", value: t.value };
     if (t.type === "keyword" && (t.value === "true" || t.value === "false")) {
@@ -530,8 +715,11 @@ class Parser {
         }
         this.expectSym(")");
         expr = { kind: "Call", callee: expr, args, loc: this.loc(t) };
-      } else if (this.isSym("!") || this.isSym("?")) {
-        throw syntaxError("Propagation suffixes (! and ?) are not supported by this prototype", t);
+      } else if (this.isSym("!")) {
+        this.next();
+        expr = { kind: "Propagate", operand: expr, loc: this.loc(t) };
+      } else if (this.isSym("?")) {
+        throw syntaxError("The absence suffix ? is not supported by this prototype", t);
       } else {
         break;
       }

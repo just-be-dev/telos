@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { load, UNIT } from "../src/index.js";
+import { readFileSync } from "node:fs";
+import { load, UNIT, formatValue } from "../src/index.js";
 import {
   source, createBoard, makeHandlers, parseCommand, playCheckers, render, COMMAND,
 } from "../examples/checkers/checkers.js";
@@ -237,4 +238,68 @@ test("CLI smoke test: node examples/checkers/checkers.js with piped input", () =
   assert.match(r.stdout, /Black to move .*Black quits\. White wins\./);
   // Board after f6-e5 and c3-d4.
   assert.match(r.stdout, /5  \.   \.   b   \.    5\n4    \.   w   \.   \.  4/);
+});
+
+// --- the turn flow as a machine (examples/checkers/turns.telos) --------------
+
+const turns = readFileSync(new URL("../examples/checkers/turns.telos", import.meta.url), "utf8");
+
+async function machineRun(board, name, extra = "") {
+  const said = [];
+  const handlers = makeHandlers({ board, readLine: async () => null, write: () => {} });
+  handlers.Screen.Say = (text) => (said.push(text), UNIT);
+  const machineProgram = load(`${source}\n${turns}\n${extra}`);
+  const value = await machineProgram.run(name, [], { Board: handlers.Board, Screen: handlers.Screen });
+  return { value: formatValue(value), said };
+}
+
+test("turns machine: a refused move leaves the board and the turn unchanged", async () => {
+  const board = createBoard();
+  const { value } = await machineRun(board, "opening");
+  assert.equal(
+    value,
+    "(Ok(()), Ok(()), Ok(()), " +
+      'Err(IllegalMove("A jump is available, and jumping is mandatory.")), ' +
+      `Err(IllegalMove("You have no piece on that square.")), Err(InProgress), Ok(1), Err(GameOver))`,
+  );
+  // c5xe3 removed d4; the refused a3-b4 and b6-a5 moved nothing.
+  const p = pieces(board);
+  assert.equal(p.e3, BLACK);
+  assert.equal(p.d4, undefined);
+  assert.equal(p.a3, WHITE);
+  assert.equal(p.b4, undefined);
+  assert.equal(p.b6, BLACK);
+});
+
+test("turns machine: a multi-jump keeps the turn on the jumping piece", async () => {
+  const board = boardWith({ c7: BLACK, d6: WHITE, d4: WHITE, a5: BLACK, h2: WHITE });
+  const extra = `
+fn multi() requires Board | Screen {
+    {
+        let first = Turn.Move(7, 3, 5, 5)
+        let other = Turn.Move(5, 1, 4, 2)
+        let second = Turn.Move(5, 5, 3, 3)
+        let white = Turn.Move(2, 8, 3, 7)
+        (first, other, second, white, Turn.Winner)
+    } with turns()
+}
+`;
+  const { value } = await machineRun(board, "multi", extra);
+  assert.equal(
+    value,
+    '(Ok(()), Err(IllegalMove("You must keep jumping with the piece that just jumped.")), ' +
+      "Ok(()), Ok(()), Err(InProgress))",
+  );
+  assert.deepEqual(pieces(board), { c3: BLACK, a5: BLACK, g3: WHITE });
+});
+
+test("turns machine: capturing the last movable piece ends the game", async () => {
+  const board = boardWith({ f6: BLACK, e5: WHITE });
+  const extra = `
+fn last() requires Board | Screen {
+    { (Turn.Move(6, 6, 4, 4), Turn.Winner, Turn.Move(4, 4, 3, 3)) } with turns()
+}
+`;
+  const { value } = await machineRun(board, "last", extra);
+  assert.equal(value, "(Ok(()), Ok(1), Err(GameOver))");
 });

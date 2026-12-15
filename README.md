@@ -132,7 +132,7 @@ forbids `effect` imports in the core modules.
 
 | Area | Supported |
 |---|---|
-| Declarations | `effect E = \| Op(params) -> T`, `impl name(params) for E { ... }`, `fn name(params) -> T { ... }` |
+| Declarations | `effect E = \| Op(params) -> T`, `impl name(params) for E { ... }`, `machine name(params) for E { ... }`, `error Name` / `error Name(fields)`, `fn name(params) -> T { ... }` |
 | Values | `Int` literals, strings without interpolation, `true`/`false`, `()`, tuples |
 | Bindings | `let`, `mut`, assignment, `let _ = e`, shadowing; closures share `mut` locations |
 | Expressions | blocks, `if`/`else if`/`else`, `+ - *`, comparisons, `==`/`!=`, `&&`/`\|\|`, unary `-`, direct calls, `fn(params) { ... }` closures, partial application with `_` |
@@ -140,6 +140,8 @@ forbids `effect` imports in the core modules.
 | Requirements | Optional result and independent `requires A \| B`, `requires {}` (closed) or omitted/`requires _` (infer) |
 | Handlers | `expr with h(args) as name`; reusable configurations, fresh setup per install, live reference rebinding, nested defaults; literal, wildcard and binder clauses run outside the installation |
 | Continuations | `Op with resume => ...`; resume once or discard the rest of the body |
+| Failures | `Ok(v)`, `Err(e)`, `fail(e)`, postfix `!`. A function, closure or clause body that uses `fail` or `!` returns `Ok(value)` or `Err(e)` (§8.3.1); clause patterns may match `Ok(p)`, `Err(p)`, error constructors and tuples |
+| Machines | §6.5 subset, see [Machines](#machines) |
 | Host | Requirements not handled locally must be provided by the host |
 
 ### Direct calls and pipes
@@ -167,6 +169,66 @@ to name an instance inside the body; `helper() with x` reuses it. A closure
 captures explicit names but resolves defaults when called. Expired instances
 fail on use. Use `fn() { ... }` to delay work, not a trailing block.
 
+## Machines
+
+```telos
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Int)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+```
+
+The whole example is `examples/atm.telos` (`node examples/run-atm.js`);
+`examples/checkers/turns.telos` runs the checkers turn flow (§6.5.1) as a
+machine over the rules in `checkers.telos`.
+
+- **Forms.** External (`machine m(params) for E`) or inline
+  (`effect = | Op ...`, which declares the effect `M` named after `m`).
+  `state = | A | B(x: T)` declares private cases, visible only in the
+  machine; `state = T` keeps an existing type (`Int`, `Bool`, tuples...).
+  Setup lines (`let`, `mut`) and `initial` run once per installation,
+  outside it.
+- **Clauses** are `StatePattern, Op(patterns) => body`. Alternatives
+  (`A(p) | B(p, _)`) must bind the same names. The body's value is the next
+  state, or `(next, reply)` when the operation answers something other than
+  `Unit`. For a `Result` operation the reply is written plain and `Ok` is
+  added; `fail(e)` or `!` gives the caller `Err(e)` and keeps the old state.
+- **Dispatch.** The first clause whose state and argument patterns match
+  runs. The next state is committed only when the clause completes. A failure,
+  defect, cancellation or abandoned continuation leaves the state unchanged;
+  effects the clause already performed (host calls, writes to other
+  handlers) are not undone. A clause may perform any effect, including host
+  effects, and so may suspend.
+- **Load-time checks.** Clauses name real operations, states and
+  constructors with the right arity. Every operation has a clause, and with
+  declared cases every `(state, operation)` pair has a clause that names the
+  state or uses `_`. A clause that earlier catch-all clauses (irrefutable
+  arguments and fields) already cover is unreachable and rejected. Clauses
+  that refine arguments or fields with literals are not proven exhaustive: a
+  request no clause matches is an invalid transition, reported at dispatch.
+  With `state = T` only the dispatch check applies. `requires` bounds the
+  clauses' requirements.
+- **Instances.** Each installation is a fresh instance starting at `initial`.
+  `with m() as a` names it; `body with a` shares it and its state.
+- **Not supported:** `become`, `with resume` in clauses, generic machines,
+  a request to the machine from inside its own running clause (a defect),
+  typed checks of state payloads or replies, events and message protocols.
+
 ## Not implemented
 
 - **No general type checker.** The load-time requirement analysis follows
@@ -177,10 +239,12 @@ fail on use. Use `fn() { ... }` to delay work, not a trailing block.
   passed through mutable cells or operation answers may hide dependencies.
   Use explicit bounds for such entries. Row errors are `TelosError`s of
   kind `runtime` at load time. Result annotations do not check Telos bodies.
-- No static exhaustiveness, capture, ownership, lifetime, or affine checks;
-  no automatic heap promotion effects. Missing clauses fail at dispatch.
-- Records, `type` declarations, tagged unions, `Option`/`Result`, `match`,
-  `!`/`?` propagation, `error` declarations, `catch`.
+- No static exhaustiveness (outside machines), capture, ownership, lifetime,
+  or affine checks; no automatic heap promotion effects. Missing `impl`
+  clauses fail at dispatch.
+- Records, `type` declarations, tagged unions outside machine states,
+  `Option`, `match`, `?` propagation, `catch`, error unions as values
+  (`BankError | NotAuthenticated` is accepted in signatures and ignored).
 - `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`.
 - String interpolation (`{` in a string is a syntax error).
 - Generics, row spreads, callable type annotations, forwarding, projections,
@@ -199,6 +263,7 @@ src/ast.ts          AST types
 src/lexer.ts        tokens, with a newline flag used to end expressions
 src/parser.ts       recursive descent parser to a plain-object AST
 src/requirements.ts nominal requirement inference and explicit bounds
+src/machine.ts      machine checks (coverage, shadowing), patterns, transitions
 src/interpreter.ts  generator-based evaluator, handler installation, resume
 src/values.ts       runtime value classes and formatValue
 src/execution.ts    one stepped workflow execution; host value checks
@@ -207,7 +272,8 @@ src/index.ts        public JS entry ("telos-js"); src/index.js re-exports it
 src/failures.ts     Effect tagged errors and TelosError -> failure mapping
 src/driver.ts       Effect driver behind Telos.run and Program#run
 src/effect.ts       Effect API ("telos-js/effect")
-examples/           approval.telos, run.js, run-effect.ts; checkers/ (game + host)
+examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
+                    checkers/ (game + host; turns.telos is the machine version)
 test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)
 tree-sitter-telos/  Tree-sitter grammar (editor support; own package.json)
 editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
