@@ -1,0 +1,31 @@
+// Provisional: audit decision P9. Float is a finite IEEE 754 binary64 value:
+// + - * / round to nearest, comparisons are IEEE comparisons (-0.0 == 0.0), a
+// result that is not finite is a defect at the operator, and Int and Float do
+// not mix (numerics/division-operand-type). §2.3 lists Float.
+fn main() {
+    1.5 + 1.5 == 3.0
+}
+
+fn sum() -> Float {
+    1.5 + 1.5
+}
+
+fn tenths() {
+    (0.1 + 0.2, 0.1 + 0.2 == 0.3)
+}
+
+fn half(x: Float) -> Float {
+    x / 2.0
+}
+
+fn square(x: Float) -> Float {
+    x * x
+}
+
+fn negative_zero() {
+    (-0.0, -0.0 == 0.0)
+}
+
+fn order(a: Float, b: Float) {
+    (a < b, a <= b, a > b, a >= b)
+}

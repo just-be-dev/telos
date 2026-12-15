@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { compare } from "./compare.ts";
 import * as Fixture from "./fixture.ts";
+import { formatJson } from "./json.ts";
 import { HarnessError, observe } from "./reference.ts";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -80,7 +81,7 @@ export const capture = Effect.fn("Conformance.capture")(function* (file: CaseFil
   const observed = yield* observe(file.id, draft, source);
   // The written file must be a valid strict case.
   yield* decode(Fixture.Case, file, observed);
-  yield* Effect.sync(() => writeFileSync(file.path, `${JSON.stringify(observed, null, 2)}\n`));
+  yield* Effect.sync(() => writeFileSync(file.path, formatJson(observed)));
   return observed;
 });
 
@@ -93,5 +94,5 @@ export const jsonSchema = (): string => {
     ...doc.schema,
     $defs: doc.definitions,
   };
-  return `${JSON.stringify(standalone, null, 2)}\n`;
+  return formatJson(standalone);
 };

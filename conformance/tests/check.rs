@@ -177,7 +177,7 @@ fn extension_loads_through_the_checker() {
             Verdict::Pending(_) => pending.push(id),
         }
     }
-    assert_eq!((pass.len(), fail.len()), (31, 49));
+    assert_eq!((pass.len(), fail.len()), (38, 50));
     assert!(pending.is_empty(), "{pending:?}");
     for id in [
         // The spec-derived load-time-checking feature passes whole.
@@ -195,6 +195,14 @@ fn extension_loads_through_the_checker() {
         "control/transfer-without-target",
         "control/boundary-result-mismatch",
         "numerics/division-operand-type",
+        "numerics/division-by-zero",
+        "numerics/float",
+        "numerics/int-width",
+        "numerics/remainder-and-negatives",
+        // Interpolation (provisional: audit decision P7).
+        "interpolation/display",
+        "interpolation/escape-and-rejection",
+        "interpolation/not-displayable",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }
@@ -203,6 +211,8 @@ fn extension_loads_through_the_checker() {
         "ownership/resume-twice",
         // `Task` is not a built-in yet.
         "concurrency/task-scope",
+        // A field path needs a `type` declaration, which does not parse yet.
+        "interpolation/basic",
     ] {
         assert!(fail.iter().any(|f| f == id), "{id}");
     }

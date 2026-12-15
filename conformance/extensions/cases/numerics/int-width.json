@@ -1,0 +1,66 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Int is arbitrary precision",
+  "source": "int-width.telos",
+  "tier": "normative",
+  "spec": ["§2.3", "§2.4", "§13.8"],
+  "note": "Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "i64::MAX + 1",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "below i64::MIN",
+      "mode": "call",
+      "entry": "below_i64",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "-9223372036854775809"
+        }
+      }
+    },
+    {
+      "name": "a product of host Ints wider than 128 bits",
+      "mode": "call",
+      "entry": "product",
+      "args": [
+        {
+          "int": "123456789012345678901234567890"
+        },
+        {
+          "int": "-987654321098765432109876543210"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-121932631137021795226185032733622923332237463801111263526900"
+        }
+      }
+    },
+    {
+      "name": "a 2^200 argument comes back exactly",
+      "mode": "call",
+      "entry": "same",
+      "args": [
+        {
+          "int": "1606938044258990275541962092341162602522202993782792835301376"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1606938044258990275541962092341162602522202993782792835301376"
+        }
+      }
+    }
+  ]
+}

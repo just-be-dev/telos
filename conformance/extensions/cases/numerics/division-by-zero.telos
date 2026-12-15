@@ -1,0 +1,20 @@
+// Provisional: audit decision P9. `/` and `%` with a zero divisor are defects:
+// the run fails at the operator, like the other operator defects of the core
+// corpus (failures/runtime-defects), and is not a typed failure, so the result
+// type stays Int (or Float) and the program loads. A Float zero of either sign
+// is a zero divisor too: no infinity is produced.
+fn main() {
+    4 / 0
+}
+
+fn remainder() {
+    4 % 0
+}
+
+fn divide(a: Int, b: Int) -> Int {
+    a / b
+}
+
+fn float_divide(a: Float, b: Float) -> Float {
+    a / b
+}

@@ -130,6 +130,123 @@ impl<'de> Deserialize<'de> for IntText {
     }
 }
 
+/// A finite IEEE 754 binary64 value, written in fixtures as decimal text (`"1.5"`,
+/// `"-0.0"`, `"3"`, `"1e-7"`, `"2.5E+300"`). Provisional: audit decision P9.
+///
+/// The text must match `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?` and denotes
+/// the nearest binary64 value (ties to even), which must be finite. Equality is by
+/// value, not text: `"0.5"` equals `"5e-1"`, and `-0.0` differs from `0.0` (bit
+/// equality, which for finite values is IEEE equality except for the sign of zero).
+/// It serializes in Rust's shortest round-trip form (`3.0`, `0.30000000000000004`,
+/// `1e-7`), so the runner's comparison of serialized values compares values.
+#[derive(Clone, Copy, Debug)]
+pub struct FloatText(f64);
+
+impl FloatText {
+    /// Validate decimal text in the fixture's form.
+    ///
+    /// # Errors
+    ///
+    /// Unless `text` has the fixture's form and denotes a finite value.
+    pub fn new(text: &str) -> Result<Self, InvalidFloat> {
+        let invalid = || InvalidFloat(text.to_owned());
+        if !float_syntax(text) {
+            return Err(invalid());
+        }
+        let x: f64 = text.parse().map_err(|_| invalid())?;
+        Self::finite(x).ok_or_else(invalid)
+    }
+
+    /// `x`, when it is finite.
+    #[must_use]
+    pub fn finite(x: f64) -> Option<Self> {
+        x.is_finite().then_some(Self(x))
+    }
+
+    /// The value.
+    #[must_use]
+    pub const fn get(self) -> f64 {
+        self.0
+    }
+}
+
+/// `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, without a regex engine.
+fn float_syntax(text: &str) -> bool {
+    fn digits(s: &[u8]) -> usize {
+        s.iter().take_while(|b| b.is_ascii_digit()).count()
+    }
+    let mut s = text.as_bytes();
+    if let [b'-', rest @ ..] = s {
+        s = rest;
+    }
+    let int = digits(s);
+    if int == 0 || (int > 1 && s[0] == b'0') {
+        return false;
+    }
+    s = &s[int..];
+    if let [b'.', rest @ ..] = s {
+        let n = digits(rest);
+        if n == 0 {
+            return false;
+        }
+        s = &rest[n..];
+    }
+    if let [b'e' | b'E', rest @ ..] = s {
+        let rest = match rest {
+            [b'+' | b'-', r @ ..] => r,
+            r => r,
+        };
+        let n = digits(rest);
+        if n == 0 {
+            return false;
+        }
+        s = &rest[n..];
+    }
+    s.is_empty()
+}
+
+impl PartialEq for FloatText {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for FloatText {}
+
+impl fmt::Display for FloatText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}", self.0)
+    }
+}
+
+impl Serialize for FloatText {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for FloatText {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::new(&String::deserialize(d)?).map_err(de::Error::custom)
+    }
+}
+
+/// Text that is not a finite float in the fixture's form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidFloat(pub String);
+
+impl fmt::Display for InvalidFloat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:?} is not a finite decimal float (-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?)",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for InvalidFloat {}
+
 /// Text that is not a canonical decimal integer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvalidInt(pub String);
@@ -150,6 +267,8 @@ impl std::error::Error for InvalidInt {}
 pub enum Value {
     /// `Int`, exact.
     Int(IntText),
+    /// `Float`, a finite binary64 value compared by value (provisional: audit P9).
+    Float(FloatText),
     /// `Bool`.
     Bool(bool),
     /// `String`.
@@ -158,6 +277,8 @@ pub enum Value {
     Unit,
     /// A tuple.
     Tuple(Vec<Value>),
+    /// A `List<T>`, items in order (provisional: audit decision P6).
+    List(Vec<Value>),
     /// `Ok(v)`.
     Ok(Box<Value>),
     /// `Err(v)`.
@@ -761,5 +882,57 @@ impl Case {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn float_text_accepts_decimal_forms_and_compares_values() {
+        let f = |t: &str| FloatText::new(t).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(f("0.5"), f("5e-1"));
+        assert_eq!(f("3"), f("3.0"));
+        assert_eq!(f("0.30000000000000004"), FloatText::finite(0.1 + 0.2).expect("finite"));
+        assert_ne!(f("0.3"), FloatText::finite(0.1 + 0.2).expect("finite"));
+        assert_ne!(f("-0.0"), f("0.0"));
+        assert_eq!(f("2.5E+300").get(), 2.5e300);
+        assert_eq!(f("1e-7").to_string(), "1e-7");
+        assert_eq!(f("3").to_string(), "3.0");
+        assert_eq!(f("-0.0").to_string(), "-0.0");
+        // The shortest round-trip form reads back to the same value.
+        for t in ["0.1", "1e300", "-123.456", "5e-324", "1.7976931348623157e308"] {
+            assert_eq!(f(&f(t).to_string()), f(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn float_text_rejects_other_text_and_non_finite_values() {
+        for t in [
+            "", "-", ".5", "1.", "01", "+1", "1e", "1e+", "1.5.2", "NaN", "inf", "-inf", "1e400",
+            "-1e400", "0x10", " 1", "1_0",
+        ] {
+            assert!(FloatText::new(t).is_err(), "{t:?}");
+        }
+        assert!(FloatText::finite(f64::NAN).is_none());
+        assert!(FloatText::finite(f64::INFINITY).is_none());
+    }
+
+    #[test]
+    fn float_and_list_values_round_trip_through_json() {
+        let v: Value = serde_json::from_str(r#"{ "list": [{ "float": "0.25" }, { "list": [] }] }"#)
+            .expect("v");
+        assert_eq!(
+            v,
+            Value::List(vec![
+                Value::Float(FloatText::finite(0.25).expect("finite")),
+                Value::List(vec![])
+            ])
+        );
+        assert_eq!(
+            serde_json::to_string(&v).expect("json"),
+            r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
+        );
     }
 }
