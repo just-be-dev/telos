@@ -39,6 +39,7 @@ impl HostAdapter for JournalHost {
                 | Hook::ExitReport
                 | Hook::LimitOutcome
                 | Hook::FileSystem
+                | Hook::TaskIdentity
         )
     }
 
@@ -66,6 +67,13 @@ impl HostAdapter for JournalHost {
             ("cleanup/file-open", "journaled") => file_journaled(input.source),
             ("control/recursion-limit", "limit-outcome") => limit_outcome(input.source),
             ("control/recursion-limit", "limit-releases") => limit_releases(input.source),
+            ("concurrency/scheduling-order", "fork-order") => fork_order(input.source),
+            ("concurrency/scheduling-order", "any-answer-order") => any_answer_order(input.source),
+            ("concurrency/fail-fast", "runtime-cancel") => runtime_cancel(input.source),
+            ("concurrency/selective-waiting", scenario @ ("receive-wins" | "timer-wins")) => {
+                selective_waiting(input.source, scenario == "receive-wins")
+            }
+            ("concurrency/selective-waiting", "ready-together") => ready_together(input.source),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
@@ -1062,4 +1070,119 @@ fn file_journaled(text: &str) -> Check {
         "journaled = in memory ({} requests, {out:?}); verified; file unchanged",
         files.log.len()
     ))
+}
+
+// ------------------------------------------------------------ concurrency
+
+/// `task Effect.Op(label)` of each outstanding request.
+fn outstanding(exec: &telos::Execution) -> Vec<String> {
+    exec.outstanding().iter().map(|o| format!("{} {}", o.task, ev(&o.suspension))).collect()
+}
+
+fn fork_order(text: &str) -> Check {
+    let p = load("concurrency/scheduling-order.telos", text)?;
+    let (exec, state) = start_log(&p)?;
+    ensure!(matches!(state, telos::State::Suspended(_)), "ended {state:?}");
+    let seen = outstanding(&exec);
+    ensure!(seen == ["0.0 a", "0.1 b"], "outstanding {seen:?}");
+    let o = exec.outstanding();
+    ensure!(o[0].suspension.token != o[1].suspension.token, "the requests share a token");
+    Ok("Log.Ev(\"a\") from 0.0 and Log.Ev(\"b\") from 0.1 outstanding at once, distinct tokens"
+        .to_owned())
+}
+
+fn any_answer_order(text: &str) -> Check {
+    let p = load("concurrency/scheduling-order.telos", text)?;
+    for reverse in [false, true] {
+        let (mut exec, _) = start_log(&p)?;
+        let mut tokens: Vec<telos::Token> =
+            exec.outstanding().iter().map(|o| o.suspension.token).collect();
+        ensure!(tokens.len() == 2, "{} outstanding requests", tokens.len());
+        if reverse {
+            tokens.reverse();
+        }
+        for t in tokens {
+            exec.complete(t, &HostValue::Unit).map_err(|e| format!("complete: {e}"))?;
+        }
+        let state = exec.run().map_err(|e| format!("run: {e}"))?;
+        let telos::State::Done(v) = state else {
+            return Err(format!("reverse={reverse}: ended {state:?}"));
+        };
+        let want = HostValue::Tuple(vec![HostValue::Unit, HostValue::Unit]);
+        ensure!(v == want, "reverse={reverse}: returned {v:?}");
+    }
+    Ok("answered in fork order and in reverse order: both ((), ())".to_owned())
+}
+
+fn selective_waiting(text: &str, receive_wins: bool) -> Check {
+    let p = load("concurrency/selective-waiting.telos", text)?;
+    let mut exec = p.program().start("main", &[], &["Wait"]).map_err(|e| format!("start: {e}"))?;
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    ensure!(matches!(state, telos::State::Suspended(_)), "ended {state:?}");
+    let o = exec.outstanding();
+    let seen: Vec<String> = o.iter().map(|o| format!("{} {}", o.task, ev(&o.suspension))).collect();
+    ensure!(
+        seen == ["0 Wait.Receive[String(\"inbox\")]", "0 Wait.Sleep[Int(Int(Small(5)))]"],
+        "outstanding {seen:?}"
+    );
+    let (win, lose) = if receive_wins { (&o[0], &o[1]) } else { (&o[1], &o[0]) };
+    let answer = if receive_wins { HostValue::String("hi".into()) } else { HostValue::Unit };
+    exec.complete(win.suspension.token, &answer).map_err(|e| format!("complete: {e}"))?;
+    let withdrawn: Vec<telos::Token> =
+        exec.take_withdrawn().iter().map(|w| w.suspension.token).collect();
+    ensure!(withdrawn == [lose.suspension.token], "withdrawn {withdrawn:?}");
+    let late = if receive_wins { HostValue::Unit } else { HostValue::String("kept".into()) };
+    ensure!(exec.complete(lose.suspension.token, &late).is_err(), "the loser's answer was taken");
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let telos::State::Done(v) = state else { return Err(format!("ended {state:?}")) };
+    let shown = format!("{v:?}");
+    let want = if receive_wins { "Received" } else { "TimedOut" };
+    ensure!(shown.contains(want), "returned {shown}");
+    Ok(if receive_wins {
+        "receive and timer outstanding from 0 in list order; the receive won with \"hi\"; the \
+         timer was withdrawn and its late answer refused"
+    } else {
+        "the timer won: TimedOut; the receive was withdrawn and refused, consuming nothing"
+    }
+    .to_owned())
+}
+
+fn ready_together(text: &str) -> Check {
+    let p = load("concurrency/selective-waiting.telos", text)?;
+    let mut exec = p.program().start("main", &[], &["Wait"]).map_err(|e| format!("start: {e}"))?;
+    exec.run().map_err(|e| format!("run: {e}"))?;
+    let o = exec.outstanding();
+    ensure!(o.len() == 2, "{} outstanding requests", o.len());
+    let (receive, timer) = (o[0].suspension.token, o[1].suspension.token);
+    let delivered = exec
+        .complete_together(&[(timer, HostValue::Unit), (receive, HostValue::String("hi".into()))])
+        .map_err(|e| format!("complete_together: {e}"))?;
+    ensure!(delivered == [receive], "delivered {delivered:?}");
+    let withdrawn: Vec<telos::Token> =
+        exec.take_withdrawn().iter().map(|w| w.suspension.token).collect();
+    ensure!(withdrawn == [timer], "withdrawn {withdrawn:?}");
+    ensure!(exec.complete(timer, &HostValue::Unit).is_err(), "the timer's answer was taken");
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let telos::State::Done(v) = state else { return Err(format!("ended {state:?}")) };
+    ensure!(format!("{v:?}").contains("Received"), "returned {v:?}");
+    Ok("timer and message delivered together: the receive (first in list order) won; the \
+        timer was withdrawn and refused"
+        .to_owned())
+}
+
+fn runtime_cancel(text: &str) -> Check {
+    let p = load("concurrency/fail-fast.telos", text)?;
+    let (mut exec, state) = start_log(&p)?;
+    let withdrawn = exec.take_withdrawn();
+    let seen: Vec<String> =
+        withdrawn.iter().map(|o| format!("{} {}", o.task, ev(&o.suspension))).collect();
+    ensure!(seen == ["0.0 b"], "withdrawn {seen:?}");
+    let telos::State::Done(v) = state else { return Err(format!("ended {state:?}")) };
+    let shown = format!("{v:?}");
+    ensure!(shown.contains("Err") && shown.contains("Boom"), "returned {shown}");
+    let reuse = exec.complete(withdrawn[0].suspension.token, &HostValue::Unit);
+    ensure!(reuse.is_err(), "answering the withdrawn request succeeded");
+    Ok("Log.Ev(\"b\") of 0.0 withdrawn by the runtime; main returned Err(Boom); the \
+        withdrawn token is refused"
+        .to_owned())
 }

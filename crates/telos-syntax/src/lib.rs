@@ -36,6 +36,7 @@ pub mod dump;
 pub mod lexer;
 pub mod library;
 mod parser;
+pub mod prelude;
 
 pub use parser::{DEFAULT_MAX_DEPTH, ParseOptions, parse, parse_with};
 

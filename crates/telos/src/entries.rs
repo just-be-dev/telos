@@ -58,6 +58,10 @@ impl Entries {
                 Decl::Impl(_) | Decl::Error(_) | Decl::ErrorSet(_) | Decl::Type(_) => {}
             }
         }
+        // The provisional prelude `Wait` (§9.5), unless the program names its own.
+        if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
+            effects.insert(telos_syntax::prelude::wait().name.name.clone());
+        }
         Self { functions, effects }
     }
 }

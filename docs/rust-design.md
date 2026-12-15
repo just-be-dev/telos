@@ -71,6 +71,126 @@ what lets the same interpreter run natively and inside Wasm. The parser bounds n
 depth and reports a diagnostic past the limit. Long loops and deep recursion are
 limited by the step budget and a frame limit, never by the host stack.
 
+## Concurrency (spec §9)
+
+`telos_runtime::scheduler` holds the deterministic scheduling primitives, generic over
+a per-task fiber `F` and a value type `R`; it does not evaluate anything. The planned
+wiring, so that there is one interpreter, not a second one for tasks:
+
+- **Fiber = the per-task part of `Machine`.** Split `Machine` into the run-shared part
+  (code, globals, the heap, limits) and a fiber: the segmented `Stack`, the control
+  register and `handlers::State`. `Run` owns one `Scheduler<Fiber, Value>`;
+  `Machine::run` steps the fiber of `Scheduler::current`. A step budget running out
+  keeps the current task (it is not a turn boundary); park, yield and exit end the turn
+  and `next_turn` picks the next one.
+- **Fork.** `Task.Fork` copies the eligible part of the parent's handler context into
+  a fresh fiber whose stack starts with the child's callback frame; handler lifetimes
+  and shareability are checked before this (§9, §9.2), not by the scheduler.
+- **GC.** `Machine::collect` adds `Scheduler::for_each_root` to its roots: every live
+  fiber (parked ones too) and every retained value (resumptions, unobserved exits,
+  scope failures, mailbox submissions, posted answers).
+- **Host requests.** An unhandled operation calls `park_current`; the `WaitKey` goes in
+  the request next to its token, so several requests can be outstanding, one per
+  parked task. `complete` posts `HostEvent::Complete`; `cancel(token)` posts
+  `HostEvent::Cancel` for that task. A runtime-initiated cancellation (fail-fast)
+  makes the key stale; the façade reports such requests as withdrawn and a later
+  answer is refused (`take_refused`).
+- **Journal.** `scheduler::TaskPath` renders and parses exactly like
+  `telos_journal::TaskPath` (`0`, `0.1`, `0.1.0`), from fork order. Operation IDs
+  become `run/<path of the parked task>/<that task's seq>`.
+- **Actors and `Wait`.** An actor is a forked owner reading a mailbox
+  (`Transition::receive` / `submit(.., reply = true)` / `Scheduler::reply`); `Wait`
+  providers interpret request trees into one `coordinate()` transition, offering
+  leaves depth-first. Timers are host events carrying the branch index.
+- **`actor(implementation, f)` (implemented, provisional, §9.4).** A library
+  wrapper (`actors.rs`): it opens a private scope, forks the owner task (path
+  `<installer>.0`), runs the implementation's setup there, then installs a
+  forwarding capability (innermost) and runs `f` on the installing task. A
+  forwarded operation is submitted to the owner's mailbox and the caller parks; the
+  owner's service loop runs one clause at a time, in arrival order, to completion,
+  and replies. Provisional result shape (the spec leaves it open): the wrapper
+  returns `f`'s value once the owner has finished queued calls, run its cleanup and
+  settled, as `f() with implementation` would (conformance case
+  `cases/concurrency/actor`). Rules: a
+  setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
+  owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
+  cancellation) cancels the owner and its cleanup runs; a caller cancelled before
+  acceptance is withdrawn, after acceptance its reply is dropped (§9.4.2). The
+  checker types it like `f() with implementation` and rejects implementations with
+  `with resume` or completion clauses. Example:
+
+  ```telos
+  actor(counter(0), fn() {
+      Task.scope(fn() {
+          let a = Task.Fork(fn() { Counter.Increment })
+          let b = Task.Fork(fn() { Counter.Increment })
+          a.Join
+          b.Join
+          Counter.Get
+      })!
+  })
+  ```
+
+  Capability scope (§9.4.2 "The forwarding capability remains scoped"): the
+  forwarding capability has no name, so it can only escape by inheritance. A task
+  forked from `f` into an outer scope (`tasks.Fork` on an enclosing scope) inherits
+  it and may outlive the wrapper; once the actor stopped, its first use is a defect
+  (`inactive-installation`, "The actor serving E has stopped ...") raised at the
+  call, before any request reaches the host. A closure or `describe` returned from
+  `f` is not an escape: a nested function resolves its requirements where it is
+  invoked (§5.6.1), so it uses the caller's installation (or the host, if the
+  caller's checked row says so), never the stopped actor. Not checked statically
+  yet: rejecting the outer-scope fork at load time needs the child's requirement
+  row in the capture analysis. `actor` is a reserved prelude name, not a value.
+- **Selective waiting (implemented, provisional host provider, §9.5).** A prelude
+  effect is in scope unless the program declares its own `Wait`
+  (`telos_syntax::prelude`):
+
+  ```telos
+  effect Wait =
+      | Sleep(seconds: Int) -> Unit        // seconds(n) is n, for now
+      | Receive(source: String) -> String  // a host-named message source
+  ```
+
+  `Wait.Choose(list)` and `Wait.Map(request, f)` are built-in combinators, valid
+  only under `describe`; the checker types them as §9.5.1's schematic signatures.
+  `Op.invoke` of a choice (`wait.rs`) flattens the tree depth-first in list order,
+  parks the task on one fresh decision and issues one host request per leaf, all
+  with the task's path. The host owns the clock and the message sources (decisions
+  1a and 3b): it answers a `Sleep` when the timer fires and a `Receive` with the next
+  message. The first answer settles the decision; its siblings are withdrawn at once
+  (`take_withdrawn`) and a late answer to one is refused, so a losing `Receive`
+  consumes nothing. The winner's `Map` transforms then run in the task, innermost
+  first; losers' never run. Cancelling the task withdraws every leaf. Tie rule
+  (2a, §9.5.2 rule 2): `Execution::complete_together(&[(token, answer)])` (and
+  `Run::complete_together`) delivers answers in one scheduler check, for
+  alternatives the host saw become ready at once; per decision, the delivered leaf
+  first in depth-first list order wins whatever order the batch lists them, the
+  rest are withdrawn; the batch is checked as a whole first. Answers delivered by
+  separate `complete` calls are separate checks: the first delivered wins, which is
+  the host's order, not list order. Example
+  (`pending/concurrency/selective-waiting`, host checks `receive-wins`,
+  `timer-wins`):
+
+  ```telos
+  fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+      let message = describe Wait.Map(incoming, Received)
+      let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })
+      describe Wait.Choose([message, timeout])
+  }
+  ```
+
+  Provisional, open: `Receive(String)` stands in for §9.5.1's `Offer<A>(Source<A>)`
+  (no typed sources, channels or task-completion offers yet); `Duration` is an `Int`
+  of seconds and there is no logical clock, so "all alternatives share a start time"
+  is the host's business; the CLI answers only the first outstanding leaf; an
+  installed `Wait` implementation cannot serve a choice (a runtime defect, not yet a
+  checker error, §9.5.2); journaled runs record leaves like other requests, with no
+  record of which branch won beyond the answer.
+
+Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
+preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.
+
 ## Open decisions
 
 - **Unbounded `Int`.** The TypeScript reference uses `BigInt`. Choose between a small

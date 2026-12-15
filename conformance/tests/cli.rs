@@ -134,15 +134,14 @@ fn temp_dir(name: &str) -> PathBuf {
 
 #[test]
 fn the_extension_corpus_runs_by_feature() {
-    // The parser is at parity with the TypeScript prototype, so it rejects most
-    // extension syntax: those loads fail (exit 1) rather than pass or stay pending.
-    // The checker statically rejects the negatives that parse.
+    // Every normative case passes; pending programs alone do not fail a run that is
+    // not strict.
     let o = run(&["--extensions", "--quiet"]);
-    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("92 cases"), "{out}");
-    assert!(out.contains("pending programs (not cases; never pass): 13"), "{out}");
-    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+    assert!(out.contains("93 cases"), "{out}");
+    assert!(out.contains("pending programs (not cases; never pass): 12"), "{out}");
+    assert!(out.contains("\nPASS"), "{out}");
 
     // The checker gates loading: every load passes and nothing fails.
     let o = run(&["--feature", "load-time-checking"]);
@@ -200,14 +199,21 @@ fn pending_durability_programs_run_as_host_checks() {
     let o = run(&["--strict", "--extensions", "durability/worker-loss"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
 
-    // So do the File capability (real files) and the recursion limit.
-    for program in ["cleanup/file-open", "control/recursion-limit"] {
+    // So do the File capability (real files), the recursion limit and the task
+    // programs (several outstanding requests, withdrawals, selective waiting).
+    for program in [
+        "cleanup/file-open",
+        "control/recursion-limit",
+        "concurrency/fail-fast",
+        "concurrency/scheduling-order",
+        "concurrency/selective-waiting",
+    ] {
         let o = run(&["--strict", "--extensions", program]);
         assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     }
 
     // A pending program without host checks keeps --strict failing, and says so as JSON.
-    let o = run(&["--strict", "--json", "--extensions", "concurrency/fail-fast"]);
+    let o = run(&["--strict", "--json", "--extensions", "ownership/heap-counter-aliases"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(json["format"], "telos-conformance-extensions-report/1");

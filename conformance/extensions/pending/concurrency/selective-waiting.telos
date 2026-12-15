@@ -1,6 +1,10 @@
 // §9.5, 12.24: if the receive wins the timer cannot wake the choice again; if the
 // timer wins nothing is consumed. Needs a Wait provider, logical time and a
 // host event-order protocol; none exists in telos-conformance/1.
+// Provisional host provider (host checks): the choice issues Wait.Receive("inbox")
+// then Wait.Sleep(5) from task 0, in list order; the host owns the clock and the
+// message source and answers the alternative that happens first. The other is
+// withdrawn by the runtime and refused if answered later.
 type Next =
     | Received(String)
     | TimedOut
@@ -10,4 +14,8 @@ fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
     let delay = describe Wait.Sleep(seconds(5))
     let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })
     describe Wait.Choose([message, timeout])
+}
+
+fn main() requires Wait {
+    Op.invoke(next(describe Wait.Receive("inbox")))
 }

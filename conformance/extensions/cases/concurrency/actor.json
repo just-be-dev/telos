@@ -1,0 +1,39 @@
+{
+  "format": "telos-conformance/1",
+  "title": "actor(implementation, f): f's value after the owner settles; capabilities stay scoped",
+  "source": "actor.telos",
+  "tier": "normative",
+  "spec": ["§9.4", "§9.4.1", "§9.4.2", "§5.6.1", "12.23"],
+  "note": "Provisional: the actor result shape is f's value once the owner settles (the spec leaves it open, §9.4); setup failure is the wrapper's failure; actor is a reserved prelude name, not a value.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "two forked increments joined before the read",
+      "mode": "call",
+      "entry": "example",
+      "args": [],
+      "expect": { "value": { "int": "2" } }
+    },
+    {
+      "name": "a setup failure skips f and is the wrapper's failure",
+      "mode": "call",
+      "entry": "setup_failure",
+      "args": [],
+      "expect": { "value": { "err": { "error": { "name": "Broken", "fields": [] } } } }
+    },
+    {
+      "name": "a closure returned from f resolves Counter where it is called",
+      "mode": "call",
+      "entry": "escaped_closure",
+      "args": [],
+      "expect": { "value": { "int": "5" } }
+    },
+    {
+      "name": "a task forked into an outer scope cannot use the stopped actor",
+      "mode": "call",
+      "entry": "forked_past_actor",
+      "args": [],
+      "expect": { "failure": { "kind": "runtime", "loc": { "line": 62, "col": 25 } } }
+    }
+  ]
+}

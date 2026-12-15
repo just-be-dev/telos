@@ -267,6 +267,24 @@ pub const fn catalogue() -> &'static [HostCheck] {
             ],
         },
         HostCheck {
+            program: "concurrency/scheduling-order",
+            scenarios: &[
+                Scenario {
+                    id: "fork-order",
+                    spec: "§9.3 (Proposed reference scheduler)",
+                    expect: "both children are suspended at once: Log.Ev(\"a\") from task 0.0 then \
+                             Log.Ev(\"b\") from task 0.1, in fork order, under distinct tokens",
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "any-answer-order",
+                    spec: "§9.3 (Proposed reference scheduler)",
+                    expect: "answering in fork order or in reverse order both yield ((), ())",
+                    needs: &[Hook::TaskIdentity],
+                },
+            ],
+        },
+        HostCheck {
             program: "control/recursion-limit",
             scenarios: &[
                 Scenario {
@@ -283,6 +301,44 @@ pub const fn catalogue() -> &'static [HostCheck] {
                     expect: "guarded asks Log.Ev(\"acq\"), then Log.Ev(\"rel\") once, then ends \
                              with the limit outcome, in memory and journaled (with verification)",
                     needs: &[Hook::LimitOutcome, Hook::CleanupRequests, Hook::Journal],
+                },
+            ],
+        },
+        HostCheck {
+            program: "concurrency/fail-fast",
+            scenarios: &[Scenario {
+                id: "runtime-cancel",
+                spec: "§9 rule 4, §9.1, audit R12",
+                expect: "b's Log.Ev(\"b\") is withdrawn by the runtime (the host cancels nothing); \
+                         main returns Err(Boom); the withdrawn token is refused afterwards",
+                needs: &[Hook::TaskIdentity],
+            }],
+        },
+        HostCheck {
+            program: "concurrency/selective-waiting",
+            scenarios: &[
+                Scenario {
+                    id: "receive-wins",
+                    spec: "§9.5, 12.24 (provisional host provider)",
+                    expect: "Wait.Receive(\"inbox\") then Wait.Sleep(5) are outstanding from task 0 \
+                             in list order; answering the receive returns Received(..), withdraws \
+                             the timer, and the timer's token is refused afterwards",
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "timer-wins",
+                    spec: "§9.5, 12.24 (provisional host provider)",
+                    expect: "answering the timer returns TimedOut and withdraws the receive, so \
+                             no message is consumed: the receive's token is refused afterwards",
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "ready-together",
+                    spec: "§9.5.2 rule 2 (provisional host provider)",
+                    expect: "the timer and a message delivered in one check (timer listed first) \
+                             resolve in depth-first list order: Received(..) wins, the timer is \
+                             withdrawn and refused",
+                    needs: &[Hook::TaskIdentity],
                 },
             ],
         },

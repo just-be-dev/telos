@@ -79,6 +79,7 @@ use crate::machine::{Env, Frame, Machine, Transfer, defect, trace_frame as trace
 use crate::patterns::CtorInfo;
 use crate::patterns::coverage::{self, format_pattern};
 use crate::patterns::{self, Pat};
+use crate::scheduler::MailboxId;
 use crate::stack::Segments;
 use crate::value::{Constructor, Family, Name, Value, Variant, format_value as show};
 
@@ -93,6 +94,8 @@ pub(crate) struct EffectDef {
     /// The interfaces it includes, transitively: an installation of it answers their
     /// requests too.
     includes: Box<[Name]>,
+    /// The prelude `Wait` (§9.5, provisional): its `Choose` and `Map` are built in.
+    prelude_wait: bool,
 }
 
 /// One operation of an effect.
@@ -154,7 +157,7 @@ impl EffectDef {
                 }
             })
             .collect();
-        Self { name: decl.name.as_str().into(), ops, includes }
+        Self { name: decl.name.as_str().into(), ops, includes, prelude_wait: false }
     }
 
     /// Whether an installation of this effect answers requests of `effect`.
@@ -289,6 +292,16 @@ pub(crate) struct Installation {
     /// A machine's state cell: read when a request arrives, written only when the
     /// selected clause completes normally. `None` for an impl.
     state: Option<RefCell<Value>>,
+    /// An actor's forwarding capability (§9.4): requests go to the owner's mailbox.
+    forward: Option<MailboxId>,
+}
+
+/// What runs inside a new installation: the body of `with` `node`, or an actor's
+/// service loop (§9.4).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Body {
+    With(NodeId),
+    Actor(crate::actors::Service),
 }
 
 impl Drop for Installation {
@@ -585,10 +598,10 @@ pub(crate) enum HandlerFrame {
     Operand { node: NodeId, env: Env },
     /// The setup of `def` for `with` `node` is running; [`HandlerNode::Installed`]
     /// pops this frame.
-    Setup { node: NodeId, env: Env, def: Rc<HandlerDef> },
+    Setup { body: Body, env: Env, def: Rc<HandlerDef> },
     /// A machine's `initial` for `with` `node` is running in `env` (the setup scope
     /// and the states); the body runs in `caller`.
-    Initial { node: NodeId, caller: Env, def: Rc<HandlerDef>, env: Env },
+    Initial { body: Body, caller: Env, def: Rc<HandlerDef>, env: Env },
     /// `body with live_reference`: restore `ctx` after the body.
     Rebind { ctx: Ctx },
     /// The installation's lifetime.
@@ -732,7 +745,81 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
             _ => {}
         }
     }
+    // The provisional prelude `Wait` (§9.5), unless the program declares the name.
+    if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
+        let mut def = EffectDef::new(telos_syntax::prelude::wait(), Box::default());
+        let mut ops = def.ops.into_vec();
+        for (name, arity) in [("Choose", 1), ("Map", 2)] {
+            ops.push(OpDef {
+                name: name.into(),
+                arity,
+                answer: None,
+                fallible: false,
+                unit_payload: false,
+                wrapper_payload: false,
+            });
+        }
+        def.ops = ops.into_boxed_slice();
+        def.prelude_wait = true;
+        effects.insert(Name::from("Wait"), Rc::new(def));
+    }
     Effects(effects)
+}
+
+/// The prelude globals the program's effects add: `Wait` unless declared.
+pub(crate) fn prelude_globals(effects: &Effects) -> Vec<(Name, Global)> {
+    effects
+        .0
+        .values()
+        .filter(|d| d.prelude_wait)
+        .map(|d| (d.name.clone(), Global::Value(handler_value(Repr::Effect(Rc::clone(d))))))
+        .collect()
+}
+
+/// A node of a `Wait` request tree (§9.5.1).
+pub(crate) enum WaitNode {
+    /// `Wait.Choose(requests)`.
+    Choose(Value),
+    /// `Wait.Map(request, transform)`.
+    Map(Value, Value),
+    /// A primitive request the host answers.
+    Leaf(HostRequest),
+}
+
+/// The `Wait` node `request` describes, if it is a description of the prelude `Wait`.
+pub(crate) fn wait_node(request: &Value) -> Option<WaitNode> {
+    let Value::Handler(HandlerValue(Repr::Described(d))) = request else { return None };
+    if !d.effect.prelude_wait {
+        return None;
+    }
+    let op = &d.effect.ops[d.op];
+    Some(match (&*op.name, &d.args[..]) {
+        ("Choose", [list]) => WaitNode::Choose(list.clone()),
+        ("Map", [r, f]) => WaitNode::Map(r.clone(), f.clone()),
+        _ => WaitNode::Leaf(HostRequest {
+            effect: d.effect.name.clone(),
+            op: op.name.clone(),
+            args: d.args.to_vec(),
+        }),
+    })
+}
+
+/// Whether the handler context installs an implementation of the prelude `Wait`.
+pub(crate) fn wait_installed(m: &Machine) -> bool {
+    resolve_default(&m.handlers.ctx, "Wait").is_some()
+}
+
+/// Check a host answer to the described primitive `request`.
+pub(crate) fn check_described_answer(request: &Value, value: &Value) -> Result<(), Diagnostic> {
+    let Value::Handler(HandlerValue(Repr::Described(d))) = request else {
+        return Err(host_error("Internal error: not a request description"));
+    };
+    let decl = &d.effect.ops[d.op];
+    let what = format!("answer to {}.{}", d.effect.name, decl.name);
+    if value.may_hold_env() {
+        return Err(host_error(format!("Expected a data value for {what}, got {}", show(value))));
+    }
+    check_type(decl.answer.as_ref(), value, &what)
 }
 
 /// The globals of an `effect`, `impl` or `machine` declaration, checked when the
@@ -1183,18 +1270,18 @@ pub(crate) fn eval(
             m.give(value);
         }
         HandlerNode::Installed => {
-            let Some(Frame::Handler(HandlerFrame::Setup { node, env: caller, def })) =
+            let Some(Frame::Handler(HandlerFrame::Setup { body, env: caller, def })) =
                 m.frames.pop()
             else {
                 return Err(internal("setup finished without its with"));
             };
             match &def.kind {
-                HandlerKind::Impl { .. } => activate(m, node, caller, def, env, None)?,
+                HandlerKind::Impl { .. } => activate(m, body, caller, def, env, None)?,
                 HandlerKind::Machine(machine) => {
                     // `initial` sees the setup scope and the state constructors.
                     let initial = machine.initial;
                     let env = machine.state_scope(m, env);
-                    m.push(Frame::Handler(HandlerFrame::Initial { node, caller, def, env }));
+                    m.push(Frame::Handler(HandlerFrame::Initial { body, caller, def, env }));
                     m.eval_next(initial, env, false);
                 }
             }
@@ -1207,7 +1294,7 @@ pub(crate) fn eval(
 /// run the body of `with` `node` in `caller`'s scope.
 fn activate(
     m: &mut Machine,
-    node: NodeId,
+    body: Body,
     caller: Env,
     def: Rc<HandlerDef>,
     env: Env,
@@ -1219,19 +1306,20 @@ fn activate(
         outer: m.handlers.ctx.clone(),
         active: Cell::new(true),
         state: state.map(RefCell::new),
+        forward: None,
     });
     m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
     let ctx = m.handlers.ctx.take();
     push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
     m.handlers.ctx =
         Some(Rc::new(CtxLink { inst: Some(Rc::clone(&inst)), only: None, parent: ctx }));
-    enter_body(m, node, caller, inst)
+    enter_body(m, body, caller, inst)
 }
 
 /// A machine's `initial` has its value: check it is a state and install.
 fn initial(
     m: &mut Machine,
-    node: NodeId,
+    body: Body,
     caller: Env,
     def: Rc<HandlerDef>,
     env: Env,
@@ -1251,7 +1339,7 @@ fn initial(
             Some(machine.initial_at),
         ));
     }
-    activate(m, node, caller, def, env, Some(value))
+    activate(m, body, caller, def, env, Some(value))
 }
 
 fn push_prompt(m: &mut Machine, inst: Rc<Installation>, ctx: Ctx, capture: bool) {
@@ -1260,13 +1348,18 @@ fn push_prompt(m: &mut Machine, inst: Rc<Installation>, ctx: Ctx, capture: bool)
     m.push(Frame::Handler(HandlerFrame::Prompt { inst, ctx, capture }));
 }
 
-/// Run the body of `with` `node` in `env`, binding the alias to `inst`.
+/// Run the body of `with` `node` in `env`, binding the alias to `inst`; or start an
+/// actor's service loop.
 fn enter_body(
     m: &mut Machine,
-    node: NodeId,
+    body: Body,
     env: Env,
     inst: Rc<Installation>,
 ) -> Result<(), Diagnostic> {
+    let node = match body {
+        Body::With(node) => node,
+        Body::Actor(service) => return crate::actors::ready(m, service),
+    };
     let code = Rc::clone(&m.code);
     let Node::Handler(HandlerNode::With { body, alias, .. }) = code.node(node) else {
         return Err(internal("not a with"));
@@ -1286,10 +1379,10 @@ fn enter_body(
 pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Result<(), Diagnostic> {
     match frame {
         HandlerFrame::Member { node } => member(m, node, value),
-        HandlerFrame::Operand { node, env } => install(m, node, env, value),
+        HandlerFrame::Operand { node, env } => install(m, Body::With(node), env, value),
         HandlerFrame::Setup { .. } => Err(internal("setup produced a value")),
-        HandlerFrame::Initial { node, caller, def, env } => {
-            initial(m, node, caller, def, env, value)
+        HandlerFrame::Initial { body, caller, def, env } => {
+            initial(m, body, caller, def, env, value)
         }
         HandlerFrame::Rebind { ctx } => {
             m.handlers.ctx = ctx;
@@ -1510,6 +1603,11 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
     };
     let describe = *describe;
     let span = Some(code.span(node));
+    if let Value::Builtin(b) = &object
+        && let Some(done) = crate::tasks::member(m, b, name, span)
+    {
+        return done;
+    }
     let (effect, target) = match &object {
         Value::Handler(HandlerValue(Repr::Effect(e))) => (Rc::clone(e), None),
         Value::Handler(HandlerValue(Repr::Installation(inst))) => {
@@ -1554,10 +1652,13 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
 }
 
 /// The implementation of `with` `node` is known.
-fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<(), Diagnostic> {
-    let span = Some(m.code.span(node));
+fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), Diagnostic> {
+    let span = match body {
+        Body::With(node) => Some(m.code.span(node)),
+        Body::Actor(_) => None,
+    };
     let (def, args) = match &operand {
-        Value::Handler(HandlerValue(Repr::Installation(inst))) => {
+        Value::Handler(HandlerValue(Repr::Installation(inst))) if matches!(body, Body::With(_)) => {
             if !inst.active.get() {
                 return Err(defect(
                     codes::INACTIVE_INSTALLATION,
@@ -1566,15 +1667,18 @@ fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<()
                 ));
             }
             // Rebinding changes the default, not the owner of the continuation.
-            let only = match m.code.node(node) {
-                Node::Handler(HandlerNode::With { only, .. }) => only.clone(),
-                _ => None,
+            let only = match body {
+                Body::With(node) => match m.code.node(node) {
+                    Node::Handler(HandlerNode::With { only, .. }) => only.clone(),
+                    _ => None,
+                },
+                Body::Actor(_) => None,
             };
             let ctx = m.handlers.ctx.take();
             m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
             m.handlers.ctx =
                 Some(Rc::new(CtxLink { inst: Some(Rc::clone(inst)), only, parent: ctx }));
-            return enter_body(m, node, env, Rc::clone(inst));
+            return enter_body(m, body, env, Rc::clone(inst));
         }
         Value::Handler(HandlerValue(Repr::Handler(def))) if def.params.is_empty() => {
             (Rc::clone(def), Vec::new())
@@ -1583,11 +1687,12 @@ fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<()
         // An elaborated rebinding of evidence that was absent where it was captured:
         // requests of its effect find nothing nearer than the host.
         Value::Unit
-            if matches!(
+            if matches!(body, Body::With(node) if matches!(
                 m.code.node(node),
                 Node::Handler(HandlerNode::With { only: Some(_), .. })
-            ) =>
+            )) =>
         {
+            let Body::With(node) = body else { unreachable!() };
             let code = Rc::clone(&m.code);
             let Node::Handler(HandlerNode::With { body, only, .. }) = code.node(node) else {
                 unreachable!()
@@ -1617,7 +1722,7 @@ fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<()
             .collect();
         m.heap.alloc(None, bindings)
     });
-    m.push(Frame::Handler(HandlerFrame::Setup { node, env, def }));
+    m.push(Frame::Handler(HandlerFrame::Setup { body, env, def }));
     m.start_block(setup, scope, scope.is_some())
 }
 
@@ -1663,16 +1768,37 @@ fn dispatch(
         req.op = op;
     }
     if !inst.active.get() {
-        return Err(defect(
-            codes::INACTIVE_INSTALLATION,
-            format!("Installation of {} is no longer active", inst.def.name),
-            site,
-        ));
+        // An actor's forwarding capability reached past its wrapper (a task forked
+        // into an outer scope): a defect before anything reaches the host (§9.4.2).
+        let message = if inst.forward.is_some() {
+            format!(
+                "The actor serving {} has stopped; its capability cannot be used outside \
+                 the actor's callback",
+                req.effect.name
+            )
+        } else {
+            format!("Installation of {} is no longer active", inst.def.name)
+        };
+        return Err(defect(codes::INACTIVE_INSTALLATION, message, site));
+    }
+    if let Some(calls) = inst.forward {
+        let Request { effect, op, args, .. } = req;
+        let request = handler_value(Repr::Described(Rc::new(Described {
+            effect,
+            op,
+            args: args.into_boxed_slice(),
+        })));
+        return crate::actors::call(m, calls, request, site, capture);
     }
     let prompt = m.handlers.prompts.iter().rposition(|&at| {
         matches!(m.frames.get(at), Some(Frame::Handler(HandlerFrame::Prompt { inst: p, .. })) if Rc::ptr_eq(p, &inst))
     });
     let Some(prompt) = prompt else {
+        // A forked task's stack holds no prompt of the installations it inherited
+        // (§9 rule 2): their clauses run on the requesting task's stack, in place.
+        if m.tasks.is_some() && !in_own_clause(m, &inst) {
+            return handle(m, inst, None, req, site, capture);
+        }
         // Its prompt is not on the stack: the request comes from inside one of its
         // own clauses (spec §6.5, "Self calls").
         return Err(defect(
@@ -1685,14 +1811,22 @@ fn dispatch(
             site,
         ));
     };
-    handle(m, inst, prompt, req, site, capture)
+    handle(m, inst, Some(prompt), req, site, capture)
 }
 
-/// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`.
+/// Whether a clause of `inst` is running on the current stack.
+fn in_own_clause(m: &Machine, inst: &Rc<Installation>) -> bool {
+    m.frames
+        .iter()
+        .any(|f| matches!(f, Frame::Handler(HandlerFrame::Clause(c)) if Rc::ptr_eq(&c.inst, inst)))
+}
+
+/// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`; `None`:
+/// the prompt is on another task's stack and the clause runs in place.
 fn handle(
     m: &mut Machine,
     inst: Rc<Installation>,
-    prompt: usize,
+    prompt: Option<usize>,
     req: Request,
     site: Option<Span>,
     capture: bool,
@@ -1740,6 +1874,17 @@ fn handle(
         }
     };
     let (body, resume, mut bindings) = selected;
+    if prompt.is_none() && resume.is_some() {
+        return Err(defect(
+            codes::UNSUPPORTED,
+            format!(
+                "{} resumes explicitly; a forked task cannot use it, since its continuation \
+                 would cross tasks (provisional)",
+                inst.def.describe()
+            ),
+            site,
+        ));
+    }
     let k = capture_continuation(m, prompt, capture);
     let kind = match resume {
         None => ClauseKind::Implicit(k),
@@ -1771,7 +1916,7 @@ fn handle_transition(
     m: &mut Machine,
     inst: &Rc<Installation>,
     machine: &MachineDef,
-    prompt: usize,
+    prompt: Option<usize>,
     req: Request,
     site: Option<Span>,
     capture: bool,
@@ -1852,8 +1997,17 @@ fn transition(
     Ok((next, if decl.fallible { Value::ok(reply) } else { reply }))
 }
 
-/// Move the frames from prompt `prompts[prompt]` to the top into a continuation.
-fn capture_continuation(m: &mut Machine, prompt: usize, capture: bool) -> Continuation {
+/// Move the frames from prompt `prompts[prompt]` to the top into a continuation;
+/// `None`: an empty one, for a clause running in place on a forked task.
+fn capture_continuation(m: &mut Machine, prompt: Option<usize>, capture: bool) -> Continuation {
+    let Some(prompt) = prompt else {
+        return Continuation {
+            frames: Segments::new(),
+            prompts: Vec::new(),
+            ctx: m.handlers.ctx.clone(),
+            capture,
+        };
+    };
     let base = m.handlers.prompts[prompt];
     let frames = m.frames.split_off(base);
     let prompts = m.handlers.prompts.split_off(prompt).into_iter().map(|at| at - base).collect();
@@ -1987,6 +2141,9 @@ pub(crate) fn invoke(
             site,
         ));
     };
+    if d.effect.prelude_wait && matches!(&*d.effect.ops[d.op].name, "Choose" | "Map") {
+        return crate::wait::invoke(m, request, site, capture);
+    }
     let req =
         Request { effect: Rc::clone(&d.effect), op: d.op, args: d.args.to_vec(), target: None };
     dispatch(m, req, site, capture)
@@ -2014,7 +2171,110 @@ pub(crate) fn arity(value: &HandlerValue) -> Option<usize> {
     }
 }
 
+// --- actors (§9.4) ----------------------------------------------------------------------
+
+/// Check that `config` can run as an actor: a configured implementation (or one
+/// without parameters) whose clauses return their answers. An explicit `resume`
+/// clause could keep or drop the service loop's continuation (§9.4.2, provisional).
+pub(crate) fn actor_def(config: &Value, site: Option<Span>) -> Result<(), Diagnostic> {
+    let def = match config {
+        Value::Handler(HandlerValue(Repr::Config(c))) => &c.def,
+        Value::Handler(HandlerValue(Repr::Handler(def))) if def.params.is_empty() => def,
+        _ => {
+            return Err(defect(
+                codes::TYPE_MISMATCH,
+                format!("actor expects a configured implementation, got {}", show(config)),
+                site,
+            ));
+        }
+    };
+    if let HandlerKind::Impl { clauses, completion } = &def.kind
+        && (completion.is_some() || clauses.iter().any(|c| c.resume.is_some()))
+    {
+        return Err(defect(
+            codes::UNSUPPORTED,
+            format!(
+                "actor runs implementations whose clauses return their answers; {} has a \
+                 `with resume` or completion clause (§9.4.2, provisional)",
+                def.describe()
+            ),
+            site,
+        ));
+    }
+    Ok(())
+}
+
+/// Install `config` on an actor's owner fiber: setup, then the service loop.
+pub(crate) fn install_actor(
+    m: &mut Machine,
+    service: crate::actors::Service,
+    config: Value,
+) -> Result<(), Diagnostic> {
+    install(m, Body::Actor(service), None, config)
+}
+
+/// The forwarding capability of the actor running `config`, installed in the
+/// handler context `outer`.
+pub(crate) fn actor_proxy(
+    config: &Value,
+    calls: MailboxId,
+    outer: Ctx,
+) -> Option<Rc<Installation>> {
+    let def = match config {
+        Value::Handler(HandlerValue(Repr::Config(c))) => Rc::clone(&c.def),
+        Value::Handler(HandlerValue(Repr::Handler(def))) => Rc::clone(def),
+        _ => return None,
+    };
+    Some(Rc::new(Installation {
+        def,
+        env: None,
+        outer,
+        active: Cell::new(true),
+        state: None,
+        forward: Some(calls),
+    }))
+}
+
+/// Run the next frames under `proxy`: push a frame restoring the context, then
+/// make `proxy` the innermost installation.
+pub(crate) fn enter_proxy(m: &mut Machine, proxy: Rc<Installation>) {
+    let ctx = m.handlers.ctx.take();
+    m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
+    m.handlers.ctx = Some(Rc::new(CtxLink { inst: Some(proxy), only: None, parent: ctx }));
+}
+
+/// The actor shut down: its forwarding capability no longer accepts requests.
+pub(crate) fn deactivate(inst: &Installation) {
+    inst.active.set(false);
+}
+
+/// Report what an installation keeps alive.
+pub(crate) fn trace_installation(inst: &Rc<Installation>, t: &mut Tracer) {
+    trace_installations(vec![Rc::clone(inst)], t);
+}
+
 // --- the host boundary ---------------------------------------------------------------------
+
+impl State {
+    /// The registers of a task forked with handler context `ctx` (§9 rule 2).
+    pub(crate) fn forked(ctx: Ctx) -> Self {
+        Self { ctx, prompts: Vec::new(), pending: None }
+    }
+
+    /// The host request these registers are suspended on.
+    pub(crate) fn request(&self) -> Option<HostRequest> {
+        self.pending.as_ref().map(|p| HostRequest {
+            effect: p.effect.name.clone(),
+            op: p.effect.ops[p.op].name.clone(),
+            args: p.args.clone(),
+        })
+    }
+
+    /// Withdraw the pending host request (the task was cancelled).
+    pub(crate) fn withdraw(&mut self) {
+        self.pending = None;
+    }
+}
 
 /// Whether the machine stopped on a host request.
 pub(crate) fn is_suspended(m: &Machine) -> bool {
@@ -2023,11 +2283,7 @@ pub(crate) fn is_suspended(m: &Machine) -> bool {
 
 /// The host request the machine stopped on, if it did.
 pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
-    m.handlers.pending.as_ref().map(|p| HostRequest {
-        effect: p.effect.name.clone(),
-        op: p.effect.ops[p.op].name.clone(),
-        args: p.args.clone(),
-    })
+    m.handlers.request()
 }
 
 /// Check a host answer against the pending operation's declared answer (`checkValue`):
@@ -2036,7 +2292,12 @@ pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
 /// Values that may refer to a run's scopes (functions, handler values) are rejected:
 /// they belong to the run that made them.
 pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
-    let Some(p) = &m.handlers.pending else {
+    check_answer_in(&m.handlers, value)
+}
+
+/// [`check_answer`] for the registers of a parked task.
+pub(crate) fn check_answer_in(state: &State, value: &Value) -> Result<(), Diagnostic> {
+    let Some(p) = &state.pending else {
         return Err(host_error("This run is not waiting for a host answer"));
     };
     let decl = &p.effect.ops[p.op];

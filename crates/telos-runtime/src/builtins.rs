@@ -22,6 +22,7 @@ use crate::codes;
 use crate::handlers::{self, Ctx};
 use crate::heap::Tracer;
 use crate::machine::{Frame, Machine, Transfer, defect};
+use crate::scheduler::{ScopeId, TaskId};
 use crate::value::{Tuple, Value, format_value};
 
 /// A prelude function value.
@@ -42,6 +43,19 @@ pub enum Builtin {
     /// `error caused_by cause` (§8.5): yields `error`; the cause is diagnostic only.
     /// Produced by lowering, never named by a program.
     CausedBy,
+    /// `Task.scope(f)` (§9.1, provisional API).
+    TaskScope,
+    /// `Task.Fork(f)` (`None`: the current task's innermost scope) or `tasks.Fork(f)`.
+    TaskFork(Option<ScopeId>),
+    /// A task handle, `Task<T>`; `handle.Join` waits for it.
+    TaskHandle(TaskId),
+    /// The scope value a one-parameter `Task.scope` callback receives.
+    TaskScopeValue(ScopeId),
+    /// `actor(implementation, f)` (§9.4, provisional API).
+    Actor,
+    /// `seconds(n)` (§9.5, provisional): a duration of `n` seconds of the host's time,
+    /// represented by `n` itself.
+    Seconds,
 }
 
 impl Builtin {
@@ -65,6 +79,12 @@ impl Builtin {
             Self::Bracket => "bracket",
             Self::Exit(_) => "exit",
             Self::CausedBy => "caused_by",
+            Self::TaskScope => "Task.scope",
+            Self::TaskFork(_) => "Task.Fork",
+            Self::TaskHandle(_) => "task",
+            Self::TaskScopeValue(_) => "task scope",
+            Self::Actor => "actor",
+            Self::Seconds => "seconds",
         }
     }
 
@@ -72,8 +92,10 @@ impl Builtin {
     pub(crate) fn arity(&self) -> usize {
         match self {
             Self::ListEach | Self::ListMap => 2,
-            Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
-            Self::CausedBy => 2,
+            Self::Boundary | Self::Exit(_) | Self::OpInvoke | Self::Seconds => 1,
+            Self::TaskScope | Self::TaskFork(_) => 1,
+            Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
+            Self::CausedBy | Self::Actor => 2,
             Self::Bracket => 3,
         }
     }
@@ -95,9 +117,31 @@ pub(crate) enum BuiltinFrame {
     Bracket { release: Value, resource: Value, wrap: bool },
     /// A release is running (masked from cancellation); `next` continues after it.
     Release { next: Next, wrap: bool },
+    /// The callback of `Task.scope` is running; `closing`: it finished with this and
+    /// the scope waits for its children (§9 rule 3).
+    TaskScope { scope: ScopeId, closing: Option<Next> },
+    /// The bottom of a forked task's stack: its callback's value is its exit.
+    TaskBase,
+    /// A forked task that has not started: calls `f` when first resumed.
+    TaskStart { f: Value },
     /// The bottom of a discarded continuation put back on the stack to unwind its
     /// cleanup ([`Transfer::Discard`] stops here); `next` continues after it.
     Unwound { next: Next },
+    /// `actor(implementation, f)` (§9.4): the owner task runs in the private `scope`.
+    Actor(crate::actors::Wrapper),
+    /// An actor's owner that has not started: installs `config` when first resumed.
+    ActorStart { config: Value, service: crate::actors::Service },
+    /// An actor's service loop waits for the next call or the stop signal.
+    ActorServe { service: crate::actors::Service },
+    /// An actor's operation is running; its answer goes to `to`.
+    ActorReply { to: Option<crate::scheduler::WaitKey>, service: crate::actors::Service },
+    /// A caller waits for an actor's reply.
+    ActorCall { capture: bool },
+    /// A task waits on a `Wait` decision (§9.5): per alternative its primitive
+    /// request and its transforms, innermost first ([`crate::wait`]).
+    Wait { leaves: Vec<Value>, transforms: Vec<Vec<Value>> },
+    /// A won alternative's transform `f` applies to the value it receives.
+    WaitMap { f: Value },
 }
 
 /// How a run continues once a release or a discard has finished.
@@ -115,7 +159,7 @@ pub(crate) enum Next {
 }
 
 impl Next {
-    fn trace(&self, t: &mut Tracer) {
+    pub(crate) fn trace(&self, t: &mut Tracer) {
         match self {
             Self::Value(v) | Self::Fail(v) | Self::Give { value: v, .. } => t.value(v),
             Self::Transfer(tr) => crate::machine::trace_transfer(tr, t),
@@ -140,7 +184,7 @@ impl Next {
 }
 
 /// The payload of `Err(e)`, if `v` is one.
-fn err_payload(v: &Value) -> Option<&Value> {
+pub(crate) fn err_payload(v: &Value) -> Option<&Value> {
     match v {
         Value::Variant(var) if v.is_result() && var.tag() == "Err" => var.fields().first(),
         _ => None,
@@ -217,6 +261,26 @@ pub(crate) fn apply(
         Builtin::CausedBy => {
             m.give_checked(arg(), capture);
             Ok(())
+        }
+        Builtin::TaskScope => crate::tasks::scope(m, arg(), site),
+        Builtin::Actor => {
+            let (config, f) = (arg(), arg());
+            crate::actors::start(m, config, f, site)
+        }
+        Builtin::TaskFork(scope) => crate::tasks::fork(m, *scope, arg(), site),
+        Builtin::Seconds => match arg() {
+            v @ Value::Int(_) => {
+                m.give(v);
+                Ok(())
+            }
+            other => Err(defect(
+                codes::TYPE_MISMATCH,
+                format!("seconds expects an Int, got {}", format_value(&other)),
+                site,
+            )),
+        },
+        Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => {
+            Err(defect(codes::NOT_CALLABLE, format!("{} is not callable", b.name()), site))
         }
     }
 }
@@ -309,6 +373,27 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
             next.proceed(m);
             Ok(())
         }
+        BuiltinFrame::TaskScope { scope, closing } => {
+            crate::tasks::close(m, scope, closing.unwrap_or(Next::Value(value)))
+        }
+        BuiltinFrame::TaskBase => crate::tasks::exit(m, Ok(value)),
+        BuiltinFrame::TaskStart { f } => m.apply(f, vec![], None, true),
+        BuiltinFrame::Actor(w) => crate::actors::finished(m, w, Next::Value(value)),
+        BuiltinFrame::ActorStart { config, service } => handlers::install_actor(m, service, config),
+        BuiltinFrame::ActorServe { .. } => Err(defect(
+            codes::INTERNAL,
+            "Internal error: an actor's service loop received a value",
+            None,
+        )),
+        BuiltinFrame::ActorReply { to, service } => crate::actors::replied(m, to, service, value),
+        BuiltinFrame::ActorCall { capture } => {
+            m.give_checked(value, capture);
+            Ok(())
+        }
+        BuiltinFrame::Wait { .. } => {
+            Err(defect(codes::INTERNAL, "Internal error: a Wait decision received a value", None))
+        }
+        BuiltinFrame::WaitMap { f } => m.apply(f, vec![value], None, true),
     }
 }
 
@@ -330,5 +415,17 @@ pub(crate) fn trace_frame(frame: &BuiltinFrame, t: &mut Tracer) {
             t.value(resource);
         }
         BuiltinFrame::Release { next, .. } | BuiltinFrame::Unwound { next } => next.trace(t),
+        BuiltinFrame::TaskScope { closing, .. } => closing.iter().for_each(|n| n.trace(t)),
+        BuiltinFrame::TaskBase => {}
+        BuiltinFrame::TaskStart { f } => t.value(f),
+        BuiltinFrame::Actor(w) => w.trace(t),
+        BuiltinFrame::ActorStart { config, .. } => t.value(config),
+        BuiltinFrame::ActorServe { .. }
+        | BuiltinFrame::ActorReply { .. }
+        | BuiltinFrame::ActorCall { .. } => {}
+        BuiltinFrame::Wait { leaves, transforms } => {
+            leaves.iter().chain(transforms.iter().flatten()).for_each(|v| t.value(v));
+        }
+        BuiltinFrame::WaitMap { f } => t.value(f),
     }
 }

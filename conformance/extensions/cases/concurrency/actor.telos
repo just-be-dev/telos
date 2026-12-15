@@ -1,0 +1,68 @@
+// §9.4, 12.23 (provisional result shape): actor(implementation, f) returns f's
+// value once the owner has finished queued calls, run its cleanup and settled.
+// A setup failure skips f and is the wrapper's failure. An escaping closure is
+// not an escaping capability: it resolves Counter where it is called (§5.6.1).
+// A task forked into an outer scope that uses the actor after it stopped is a
+// defect, raised before anything reaches the host.
+effect Counter =
+    | Increment -> Unit
+    | Get -> Int
+
+impl counter(initial: Int) for Counter {
+    mut value = initial
+    Increment => {
+        value = value + 1
+    }
+    Get => value
+}
+
+error Broken
+
+fn checked(n: Int) -> Result<Int, Broken> {
+    if n < 0 { Broken }
+    n
+}
+
+impl checked_counter(initial: Int) for Counter {
+    mut value = checked(initial)!
+    Increment => {
+        value = value + 1
+    }
+    Get => value
+}
+
+fn example() -> Int {
+    actor(counter(0), fn() {
+        Task.scope(fn() {
+            let a = Task.Fork(fn() { Counter.Increment })
+            let b = Task.Fork(fn() { Counter.Increment })
+            a.Join
+            b.Join
+            Counter.Get
+        })!
+    })
+}
+
+fn setup_failure() -> Result<Int, Broken> {
+    actor(checked_counter(-1), fn() { 7 })
+}
+
+fn escaped_closure() -> Int {
+    let read = actor(counter(100), fn() {
+        Counter.Increment
+        fn() { Counter.Get }
+    })
+    read() with counter(5)
+}
+
+fn forked_past_actor() {
+    Task.scope(fn(tasks) {
+        let late = actor(counter(0), fn() {
+            tasks.Fork(fn() {
+                Counter.Increment
+                Counter.Get
+            })
+        })
+        late.Join
+    })
+}

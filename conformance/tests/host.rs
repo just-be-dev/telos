@@ -275,6 +275,6 @@ fn strict_passes_only_when_every_selected_program_passes() {
     // Nothing ran at all.
     assert!(!cli::extension_passes(&sel, &summary, &[], Policy::Strict));
     // A program without host checks keeps a strict run failing.
-    let both = selection(&["durability/replay", "concurrency/actor"]);
+    let both = selection(&["durability/replay", "cleanup/file-open"]);
     assert!(!cli::extension_passes(&both, &summary, &[pass(HostState::Pass)], Policy::Strict));
 }

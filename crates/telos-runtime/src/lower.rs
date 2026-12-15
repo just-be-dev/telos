@@ -80,6 +80,8 @@ pub(crate) fn load(
     globals.insert("None".into(), Global::Value(Value::none()));
     globals.insert("boundary".into(), Global::Value(Value::Builtin(Builtin::Boundary)));
     globals.insert("bracket".into(), Global::Value(Value::Builtin(Builtin::Bracket)));
+    globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
+    globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {
@@ -97,6 +99,7 @@ pub(crate) fn load(
         }
     }
     let effects = handlers::effects(program);
+    globals.extend(handlers::prelude_globals(&effects));
     ctors.extend(effects.request_constructors(program));
     let mut lw = Lowerer {
         code: Code::default(),
@@ -430,6 +433,17 @@ impl Lowerer {
                         if op == "Op" && name.name == "invoke" && self.effect("Op").is_none() =>
                     {
                         Node::Const(Value::Builtin(Builtin::OpInvoke))
+                    }
+                    (ExprKind::Var(task), _)
+                        if task == "Task"
+                            && matches!(name.name.as_str(), "scope" | "Fork")
+                            && self.effect("Task").is_none() =>
+                    {
+                        Node::Const(Value::Builtin(if name.name == "scope" {
+                            Builtin::TaskScope
+                        } else {
+                            Builtin::TaskFork(None)
+                        }))
                     }
                     _ => data::lower_member(self, object, name),
                 }

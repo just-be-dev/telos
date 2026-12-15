@@ -28,6 +28,9 @@
 //!   requests. Installations are delimiter frames on the machine's stack; a request
 //!   moves the frames above its handler's delimiter into a one-shot continuation.
 //! - `patterns`: `match`, its load-time checks and the matcher handlers share.
+//! - [`scheduler`]: deterministic task scheduling primitives (spec §9.3–§9.5): the
+//!   ready queue, task paths, scopes and cancellation, decisions and mailboxes. Generic
+//!   over the per-task fiber; not yet wired to the evaluator.
 //!
 //! # Host requests
 //!
@@ -43,6 +46,7 @@
 
 #![forbid(unsafe_code)]
 
+mod actors;
 mod builtins;
 pub mod codes;
 pub mod completion;
@@ -55,8 +59,11 @@ mod ir;
 mod lower;
 mod machine;
 mod patterns;
+pub mod scheduler;
 mod stack;
+mod tasks;
 pub mod value;
+mod wait;
 
 use std::rc::Rc;
 
@@ -68,6 +75,8 @@ pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;
 pub use machine::{Collection, Limits, Machine};
+pub use scheduler::TaskPath;
+pub use tasks::TaskRequest;
 pub use telos_core::{Token, TokenError};
 pub use value::Value;
 
@@ -128,6 +137,25 @@ pub struct Run {
     /// from foreign ones.
     tokens: TokenTable<()>,
     pending: Option<Token>,
+    /// Once the run forked (§9): the outstanding requests of its tasks by token, in
+    /// issue order, with the scheduler's request id.
+    outstanding: Vec<(Token, u64)>,
+    /// Requests the runtime withdrew (it cancelled their task), not yet taken by the
+    /// host.
+    withdrawn: Vec<Outstanding>,
+    /// The task and request of each outstanding request, by scheduler id.
+    issued: Vec<(u64, TaskPath, HostRequest)>,
+}
+
+/// One outstanding host request of a run with tasks ([`Run::requests`]).
+#[derive(Debug, Clone)]
+pub struct Outstanding {
+    /// The one-shot handle of this request.
+    pub token: Token,
+    /// The requesting task's path (`0` is the entry's task, `0.1` its first child).
+    pub task: TaskPath,
+    /// The operation and its arguments.
+    pub request: HostRequest,
 }
 
 impl Program {
@@ -213,7 +241,15 @@ impl Program {
         let mut machine = Machine::new(Rc::clone(&self.code), Rc::clone(&self.globals), limits);
         // The host receives an `error` result as a value, as `apply` does in `call()`.
         machine.apply(Value::Closure(Rc::clone(entry)), args, None, true)?;
-        Ok(Run { machine, finished: false, tokens: TokenTable::new(), pending: None })
+        Ok(Run {
+            machine,
+            finished: false,
+            tokens: TokenTable::new(),
+            pending: None,
+            outstanding: Vec::new(),
+            withdrawn: Vec::new(),
+            issued: Vec::new(),
+        })
     }
 
     /// Run `name(args...)` to completion (`Program.call` of the reference).
@@ -251,14 +287,31 @@ impl Run {
         if self.finished {
             return Step::Failed(host_error("This run has already finished"));
         }
-        if let Some(token) = self.pending {
+        if let Some(token) = self.pending
+            && self.machine.tasks.is_none()
+        {
             return match handlers::suspended(&self.machine) {
                 Some(request) => Step::Suspended { token, request },
                 None => Step::Failed(host_error("Internal error: lost the pending request")),
             };
         }
-        match self.machine.run(budget) {
+        // As `Machine::run`, but the tasks' last requests and withdrawals are taken
+        // before a finished run drops its tasks.
+        let outcome = self.machine.run(budget);
+        if self.machine.tasks.is_some() {
+            self.sync_tasks();
+        }
+        if !matches!(outcome, Ok(Outcome::Paused | Outcome::Suspended)) {
+            self.machine.stop();
+        }
+        match outcome {
             Ok(Outcome::Paused) => Step::Paused,
+            Ok(Outcome::Suspended) if self.machine.tasks.is_some() => {
+                match self.requests().into_iter().next() {
+                    Some(r) => Step::Suspended { token: r.token, request: r.request },
+                    None => Step::Failed(host_error("Internal error: suspended without a request")),
+                }
+            }
             Ok(Outcome::Suspended) => match handlers::suspended(&self.machine) {
                 Some(request) => {
                     let token = self.tokens.issue(());
@@ -286,7 +339,74 @@ impl Run {
     #[must_use]
     pub fn pending(&self, token: Token) -> Option<HostRequest> {
         self.tokens.get(token)?;
+        if self.machine.tasks.is_some() {
+            return self.requests().into_iter().find(|r| r.token == token).map(|r| r.request);
+        }
         handlers::suspended(&self.machine)
+    }
+
+    /// Every outstanding host request, in issue order. A run without tasks has at
+    /// most one, the one [`Step::Suspended`] reports; once it forked (§9), several
+    /// tasks may wait on the host at once, and answering any one of them lets its
+    /// task continue at the next [`Run::step`] (provisional host protocol for the
+    /// reference scheduler, §9.3).
+    #[must_use]
+    pub fn requests(&self) -> Vec<Outstanding> {
+        if self.machine.tasks.is_none() {
+            return match (self.pending, handlers::suspended(&self.machine)) {
+                (Some(token), Some(request)) => {
+                    vec![Outstanding { token, task: TaskPath::root(), request }]
+                }
+                _ => Vec::new(),
+            };
+        }
+        self.outstanding
+            .iter()
+            .filter_map(|&(token, id)| {
+                let (_, task, request) = self.issued.iter().find(|(x, _, _)| *x == id)?;
+                Some(Outstanding { token, task: task.clone(), request: request.clone() })
+            })
+            .collect()
+    }
+
+    /// Take the requests the runtime withdrew since the last call, with their
+    /// (consumed) tokens: their task was cancelled (a sibling failed, §9 rule 4, or
+    /// the run is cancelled), so the host must stop serving them. This includes
+    /// requests issued and withdrawn within one [`Run::step`], which
+    /// [`Run::requests`] never listed.
+    pub fn take_withdrawn(&mut self) -> Vec<Outstanding> {
+        std::mem::take(&mut self.withdrawn)
+    }
+
+    /// Issue tokens for new task requests and retire withdrawn ones.
+    fn sync_tasks(&mut self) {
+        let Some(t) = self.machine.tasks.as_deref_mut() else { return };
+        for r in std::mem::take(&mut t.issued) {
+            let token = self.tokens.issue(());
+            self.outstanding.push((token, r.id));
+            self.issued.push((r.id, r.path, r.request));
+        }
+        for id in std::mem::take(&mut t.withdrawn) {
+            if let Some(i) = self.outstanding.iter().position(|&(_, x)| x == id) {
+                let (token, _) = self.outstanding.remove(i);
+                let _ = self.tokens.take(token);
+                if let Some(j) = self.issued.iter().position(|(x, _, _)| *x == id) {
+                    let (_, task, request) = self.issued.remove(j);
+                    self.withdrawn.push(Outstanding { token, task, request });
+                }
+            }
+        }
+    }
+
+    fn forget(&mut self, token: Token) {
+        if let Some(i) = self.outstanding.iter().position(|&(t, _)| t == token) {
+            let (_, id) = self.outstanding.remove(i);
+            self.issued.retain(|(x, _, _)| *x != id);
+        }
+    }
+
+    fn task_request(&self, token: Token) -> Option<u64> {
+        self.outstanding.iter().find(|(t, _)| *t == token).map(|&(_, id)| id)
     }
 
     fn check_token(&mut self, token: Token) -> Result<(), Diagnostic> {
@@ -310,10 +430,65 @@ impl Run {
     /// cancelled, or never issued by this run) or an ill-typed answer.
     pub fn complete(&mut self, token: Token, answer: Value) -> Result<(), Diagnostic> {
         self.check_token(token)?;
+        if let Some(id) = self.task_request(token) {
+            tasks::check_answer(&self.machine, id, &answer)?;
+            self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+            self.forget(token);
+            tasks::answer(&mut self.machine, id, answer)?;
+            // The decision's other alternatives lose now: retire their tokens.
+            self.sync_tasks();
+            return Ok(());
+        }
         handlers::check_answer(&self.machine, &answer)?;
         self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
         self.pending = None;
         handlers::answer(&mut self.machine, answer)
+    }
+
+    /// Deliver several answers in one scheduler check (spec §9.5.2 rule 2,
+    /// provisional): alternatives enabled together. Among answers to leaves of the
+    /// same `Wait` decision, the first in depth-first list order wins and the others
+    /// are withdrawn with their siblings (see [`Run::take_withdrawn`]); answers to
+    /// different decisions are all delivered, in the given order. Every token and
+    /// answer is checked first, so a refused batch changes nothing. Returns the
+    /// tokens whose answers were delivered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Run::complete`], for any entry, or a token given twice.
+    pub fn complete_together(
+        &mut self,
+        answers: Vec<(Token, Value)>,
+    ) -> Result<Vec<Token>, Diagnostic> {
+        for (i, (token, answer)) in answers.iter().enumerate() {
+            if answers[..i].iter().any(|(t, _)| t == token) {
+                return Err(host_error("A token appears twice in one delivery"));
+            }
+            self.check_token(*token)?;
+            match self.task_request(*token) {
+                Some(id) => tasks::check_answer(&self.machine, id, answer)?,
+                None => handlers::check_answer(&self.machine, answer)?,
+            }
+        }
+        // The winner of each decision: the lowest depth-first position delivered.
+        let decisions: Vec<Option<(scheduler::WaitKey, u32)>> = answers
+            .iter()
+            .map(|(t, _)| self.task_request(*t).and_then(|id| tasks::decision(&self.machine, id)))
+            .collect();
+        let mut delivered = Vec::new();
+        for (i, (token, answer)) in answers.into_iter().enumerate() {
+            let wins = match decisions[i] {
+                Some((key, branch)) => {
+                    !decisions.iter().any(|d| matches!(d, Some((k, b)) if *k == key && *b < branch))
+                }
+                None => true,
+            };
+            if wins {
+                self.complete(token, answer)?;
+                delivered.push(token);
+            }
+        }
+        Ok(delivered)
     }
 
     /// Cancel the run at its pending host request (spec §10, "Cancel"). The suspended
@@ -327,6 +502,16 @@ impl Run {
     /// A host [`Diagnostic`] for a token that is not pending.
     pub fn cancel(&mut self, token: Token) -> Result<Cancel, Diagnostic> {
         self.check_token(token)?;
+        if let Some(id) = self.task_request(token) {
+            if !tasks::cancel(&mut self.machine, id)? {
+                return Ok(Cancel::Deferred);
+            }
+            // The whole run unwinds; every other task's request is withdrawn as its
+            // task unwinds.
+            self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+            self.forget(token);
+            return Ok(Cancel::Unwinding);
+        }
         if !handlers::cancel(&mut self.machine) {
             return Ok(Cancel::Deferred);
         }
@@ -347,6 +532,13 @@ impl Run {
     /// A host [`Diagnostic`] for a token that is not pending.
     pub fn fail(&mut self, token: Token, d: Diagnostic) -> Result<(), Diagnostic> {
         self.check_token(token)?;
+        if let Some(id) = self.task_request(token) {
+            // With tasks the run is cancelled from the root first, so every task's
+            // cleanup runs; then it fails with `d`.
+            self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+            self.forget(token);
+            return tasks::fail_request(&mut self.machine, id, d);
+        }
         self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
         self.pending = None;
         handlers::fail(&mut self.machine, d);
@@ -357,6 +549,8 @@ impl Run {
     /// its frames and installations are dropped and no code runs.
     pub fn abandon(&mut self) {
         self.pending = None;
+        self.outstanding.clear();
+        self.issued.clear();
         self.finished = true;
         self.machine.stop();
     }

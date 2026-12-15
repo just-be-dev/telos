@@ -46,6 +46,19 @@ pub struct Suspension {
     pub request: Request,
 }
 
+/// One of several requests outstanding at once ([`Execution::outstanding`]): once
+/// an execution forks tasks (§9), each task may wait on the host, and the host may
+/// answer them in any order (provisional host protocol for the reference scheduler,
+/// §9.3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outstanding {
+    /// The requesting task's path: `0` is the entry's task, `0.1` the second child
+    /// it forked. Deterministic, so it identifies the task across re-executions.
+    pub task: String,
+    /// The request and its token.
+    pub suspension: Suspension,
+}
+
 /// What an [`Execution`] did in one [`Execution::step`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
@@ -81,8 +94,14 @@ pub struct Execution {
     id: u64,
     declared: Rc<Declared>,
     granted: BTreeSet<String>,
-    /// The pending request: its façade token and the runtime's.
-    pending: Option<(Token, telos_core::Token)>,
+    /// The pending requests, in issue order: façade token and the runtime's. At most
+    /// one until the execution forks tasks.
+    pending: Vec<(Token, telos_core::Token)>,
+    /// Requests the runtime withdrew (their task was cancelled), not yet taken by
+    /// the host.
+    withdrawn: Vec<Outstanding>,
+    /// Every token the runtime withdrew, to say how a reused one was consumed.
+    retired: Vec<Token>,
     /// Tokens issued so far; a token below this was consumed.
     issued: u64,
     /// The token that cancelled this execution, to say how a reused token was consumed.
@@ -97,7 +116,9 @@ impl Execution {
             id: EXECUTIONS.fetch_add(1, Ordering::Relaxed),
             declared,
             granted: capabilities.iter().map(|c| (*c).to_owned()).collect(),
-            pending: None,
+            pending: Vec::new(),
+            withdrawn: Vec::new(),
+            retired: Vec::new(),
             issued: 0,
             cancelled: None,
             ended: false,
@@ -119,7 +140,9 @@ impl Execution {
             return Err(host("This execution has already finished".to_owned()));
         }
         loop {
-            return match self.run.step(budget) {
+            let step = self.run.step(budget);
+            self.sync_withdrawn();
+            return match step {
                 telos_runtime::Step::Done(v) => {
                     self.ended = true;
                     Ok(Progress::Done(HostValue::from_runtime(&v)))
@@ -131,42 +154,110 @@ impl Execution {
                 }
                 telos_runtime::Step::Failed(d) => {
                     self.ended = true;
+                    self.pending.clear();
                     Err(classify(d))
                 }
                 telos_runtime::Step::Suspended { token: inner, request } => {
-                    let request = Request {
-                        effect: request.effect.to_string(),
-                        op: request.op.to_string(),
-                        args: request.args.iter().map(HostValue::from_runtime).collect(),
-                    };
-                    if !self.granted.contains(&request.effect) {
-                        // As the reference's `Execution`: an ungranted operation ends the run,
-                        // as a defect, so its open scopes release first (their requests are
-                        // returned like any other) and the run then fails with this.
-                        let d = Diagnostic::error(
-                            Phase::Host,
-                            codes::HOST_CALL,
-                            format!(
-                                "Unhandled operation {}.{}: the host does not provide {}",
-                                request.effect, request.op, request.effect
-                            ),
-                        );
-                        self.run.fail(inner, d).map_err(classify)?;
+                    if self.sync(inner)? {
+                        // An ungranted request ended the run as a defect: its cleanup
+                        // runs now.
                         continue;
                     }
-                    let token = match self.pending {
-                        Some((token, _)) => token,
-                        None => {
-                            let token = Token { execution: self.id, seq: self.issued };
-                            self.issued += 1;
-                            self.pending = Some((token, inner));
-                            token
-                        }
-                    };
-                    Ok(Progress::Suspended(Suspension { token, request }))
+                    let token = self
+                        .pending
+                        .iter()
+                        .find(|(_, i)| *i == inner)
+                        .map(|(t, _)| *t)
+                        .ok_or_else(|| host("Internal error: lost a pending request".to_owned()))?;
+                    Ok(Progress::Suspended(Suspension { token, request: convert(&request) }))
                 }
             };
         }
+    }
+
+    /// Issue façade tokens for the runtime's new requests (refusing ungranted ones)
+    /// and retire withdrawn ones.
+    fn sync_withdrawn(&mut self) {
+        for w in self.run.take_withdrawn() {
+            let token = match self.pending.iter().position(|(_, x)| *x == w.token) {
+                Some(i) => self.pending.remove(i).0,
+                // Issued and withdrawn within one step: the host learns of it now.
+                None => {
+                    let token = Token { execution: self.id, seq: self.issued };
+                    self.issued += 1;
+                    token
+                }
+            };
+            self.retired.push(token);
+            self.withdrawn.push(Outstanding {
+                task: w.task.to_string(),
+                suspension: Suspension { token, request: convert(&w.request) },
+            });
+        }
+    }
+
+    /// Issue façade tokens for the runtime's new requests. `true`: one of them was
+    /// ungranted, so the run now fails with a defect (as the reference's `Execution`:
+    /// its open scopes release first, and their requests are returned like any
+    /// other) and must be stepped again.
+    fn sync(&mut self, first: telos_core::Token) -> Result<bool, CallError> {
+        let mut new: Vec<(telos_core::Token, telos_runtime::HostRequest)> =
+            self.run.requests().into_iter().map(|r| (r.token, r.request)).collect();
+        if new.is_empty()
+            && let Some(request) = self.run.pending(first)
+        {
+            new.push((first, request));
+        }
+        for (inner, request) in new {
+            if self.pending.iter().any(|(_, x)| *x == inner) {
+                continue;
+            }
+            if !self.granted.contains(request.effect.as_ref()) {
+                let d = Diagnostic::error(
+                    Phase::Host,
+                    codes::HOST_CALL,
+                    format!(
+                        "Unhandled operation {}.{}: the host does not provide {}",
+                        request.effect, request.op, request.effect
+                    ),
+                );
+                self.run.fail(inner, d).map_err(classify)?;
+                return Ok(true);
+            }
+            let token = Token { execution: self.id, seq: self.issued };
+            self.issued += 1;
+            self.pending.push((token, inner));
+        }
+        Ok(false)
+    }
+
+    /// Every request the execution waits on, in issue order. Before the execution
+    /// forks this is at most the one [`Execution::pending`] reports; with tasks
+    /// (§9), several tasks may wait at once: answer any of them with
+    /// [`Execution::complete`] and step again (provisional, §9.3).
+    #[must_use]
+    pub fn outstanding(&self) -> Vec<Outstanding> {
+        let requests = self.run.requests();
+        self.pending
+            .iter()
+            .filter_map(|(token, inner)| {
+                let r = requests.iter().find(|r| r.token == *inner)?;
+                Some(Outstanding {
+                    task: r.task.to_string(),
+                    suspension: Suspension { token: *token, request: convert(&r.request) },
+                })
+            })
+            .collect()
+    }
+
+    /// Take the requests the runtime withdrew since the last call, in order: their
+    /// task was cancelled (a sibling failed, §9 rule 4, or the execution was
+    /// cancelled), so the host must stop serving them. Their tokens are consumed.
+    /// This includes requests issued and withdrawn within one step, which
+    /// [`Execution::outstanding`] never listed (they were dispatched when their task
+    /// parked).
+    pub fn take_withdrawn(&mut self) -> Vec<Outstanding> {
+        std::mem::take(&mut self.withdrawn)
     }
 
     /// How many heap collections this execution ran (see [`crate::Collection`]); for
@@ -212,16 +303,9 @@ impl Execution {
     /// The pending request, if the execution is suspended.
     #[must_use]
     pub fn pending(&self) -> Option<Suspension> {
-        let (token, inner) = self.pending?;
+        let &(token, inner) = self.pending.first()?;
         let request = self.run.pending(inner)?;
-        Some(Suspension {
-            token,
-            request: Request {
-                effect: request.effect.to_string(),
-                op: request.op.to_string(),
-                args: request.args.iter().map(HostValue::from_runtime).collect(),
-            },
-        })
+        Some(Suspension { token, request: convert(&request) })
     }
 
     /// Answer the request `token` was issued for (spec §10, "Complete"), without
@@ -244,8 +328,50 @@ impl Execution {
             conforms(&self.declared.types, ty, answer, &what).map_err(|r| host(r.0))?;
         }
         self.run.complete(inner, value).map_err(classify)?;
-        self.pending = None;
+        self.pending.retain(|(t, _)| *t != token);
+        // An answer that settles a choice (§9.5) withdraws its other alternatives.
+        self.sync_withdrawn();
         Ok(())
+    }
+
+    /// Answer several requests in one scheduler check (spec §9.5.2 rule 2,
+    /// provisional): use it for alternatives that became ready at the same time,
+    /// such as a timer and a message the host observed together. Among answers to
+    /// leaves of the same `Wait` choice, the first in depth-first list order wins and
+    /// the others are withdrawn with their siblings ([`Execution::take_withdrawn`]);
+    /// answers to different requests are all delivered. Every entry is checked
+    /// before anything is delivered, so a refused batch leaves every request
+    /// pending. Returns the tokens whose answers were delivered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Execution::complete`], for any entry, or a token given twice.
+    pub fn complete_together(
+        &mut self,
+        answers: &[(Token, HostValue)],
+    ) -> Result<Vec<Token>, CallError> {
+        let mut inner = Vec::with_capacity(answers.len());
+        for (token, answer) in answers {
+            let id = self.take_check(*token)?;
+            let value = answer.to_runtime(&self.declared).map_err(|r| host(r.0))?;
+            if let Some(request) = self.run.pending(id)
+                && let Some(ty) =
+                    self.declared.types.answer(request.effect.as_ref(), request.op.as_ref())
+            {
+                let what = format!("answer to {}.{}", request.effect, request.op);
+                conforms(&self.declared.types, ty, answer, &what).map_err(|r| host(r.0))?;
+            }
+            inner.push((id, value));
+        }
+        let delivered = self.run.complete_together(inner).map_err(classify)?;
+        let mut out = Vec::with_capacity(delivered.len());
+        for d in delivered {
+            if let Some(i) = self.pending.iter().position(|(_, x)| *x == d) {
+                out.push(self.pending.remove(i).0);
+            }
+        }
+        self.sync_withdrawn();
+        Ok(out)
     }
 
     /// [`Execution::complete`], then [`Execution::run`].
@@ -288,7 +414,7 @@ impl Execution {
         let inner = self.take_check(token)?;
         let cancel = self.run.cancel(inner).map_err(classify)?;
         if cancel == Cancel::Unwinding {
-            self.pending = None;
+            self.pending.retain(|(t, _)| *t != token);
             self.cancelled = Some(token);
         }
         Ok(cancel)
@@ -304,7 +430,7 @@ impl Execution {
 
     /// Abandon the execution without running cleanup, as a lost worker does (§10.4).
     pub fn abandon(&mut self) {
-        self.pending = None;
+        self.pending.clear();
         self.ended = true;
         self.run.abandon();
     }
@@ -321,14 +447,30 @@ impl Execution {
         if token.execution != self.id {
             return Err(host("This token belongs to another execution".to_owned()));
         }
-        match self.pending {
-            Some((pending, inner)) if pending == token => Ok(inner),
-            _ if token.seq < self.issued => {
-                let how = if self.cancelled == Some(token) { "cancelled" } else { "resumed" };
+        if let Some(&(_, inner)) = self.pending.iter().find(|(t, _)| *t == token) {
+            return Ok(inner);
+        }
+        match () {
+            () if token.seq < self.issued => {
+                let how = if self.cancelled == Some(token) {
+                    "cancelled"
+                } else if self.retired.contains(&token) {
+                    "withdrawn by the runtime"
+                } else {
+                    "resumed"
+                };
                 Err(host(format!("This suspension token was already {how}; a token is one-shot")))
             }
             _ => Err(host("This token was not issued by this execution".to_owned())),
         }
+    }
+}
+
+fn convert(request: &telos_runtime::HostRequest) -> Request {
+    Request {
+        effect: request.effect.to_string(),
+        op: request.op.to_string(),
+        args: request.args.iter().map(HostValue::from_runtime).collect(),
     }
 }
 

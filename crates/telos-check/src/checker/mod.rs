@@ -20,6 +20,8 @@ mod data;
 mod expr;
 mod pattern;
 mod rows;
+mod task;
+mod wait;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -306,6 +308,11 @@ fn declarations_in_scope(program: &Program) -> Vec<(&str, Span, Global<'_>)> {
         };
         out.push((decl.name().as_str(), decl.span(), global));
     }
+    // The provisional prelude `Wait` effect (§9.5), unless the program names its own.
+    if !out.iter().any(|(n, _, _)| *n == "Wait") {
+        let wait = telos_syntax::prelude::wait();
+        out.push((wait.name.name.as_str(), Span::new(0, 0), Global::Effect(wait)));
+    }
     out
 }
 
@@ -444,6 +451,9 @@ pub(crate) struct Checker<'p> {
     /// The expected type of the lambda about to be checked, from the parameter of the
     /// function it is passed to: its unannotated parameters take theirs.
     lambda_hint: Option<Ty>,
+    /// The `Task.scope` callbacks around the expression being checked, innermost
+    /// last: the error rows of the children forked into each (§9.1).
+    task_scopes: Vec<Vec<RowId>>,
 }
 
 /// A decision taken while a type variable was undetermined, re-examined when its
@@ -535,6 +545,7 @@ impl<'p> Checker<'p> {
             expanding: Vec::new(),
             loops: Vec::new(),
             lambda_hint: None,
+            task_scopes: Vec::new(),
         }
     }
 
