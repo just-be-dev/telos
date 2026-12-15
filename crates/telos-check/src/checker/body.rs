@@ -16,6 +16,7 @@ pub(super) struct BoundaryOpts {
     pub(super) no_layer: Option<String>,
     pub(super) dynamic: Option<String>,
     pub(super) row: Option<RowId>,
+    pub(super) absence: super::data::Absence,
 }
 
 impl Checker<'_> {
@@ -26,6 +27,7 @@ impl Checker<'_> {
             fallible: false,
             no_layer: opts.no_layer,
             dynamic: opts.dynamic,
+            absence: opts.absence,
             reported_dynamic: false,
             tails: Vec::new(),
         });
@@ -38,7 +40,8 @@ impl Checker<'_> {
     /// The failure boundary of a function or closure with an optional declared return type.
     pub(super) fn fn_boundary_opts(&self, name: &str, declared: Option<&Ty>) -> BoundaryOpts {
         let Some(d) = declared.map(|d| self.store.prune(d)) else { return BoundaryOpts::default() };
-        match d {
+        let absence = self.absence_target(&d);
+        let opts = match d {
             Ty::Var(_) | Ty::Unknown => BoundaryOpts::default(),
             Ty::Result(_, row) => BoundaryOpts { row: Some(row), ..BoundaryOpts::default() },
             d => {
@@ -50,7 +53,8 @@ impl Checker<'_> {
                     ..BoundaryOpts::default()
                 }
             }
-        }
+        };
+        BoundaryOpts { absence, ..opts }
     }
 
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {

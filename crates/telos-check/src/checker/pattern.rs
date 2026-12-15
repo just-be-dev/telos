@@ -27,7 +27,7 @@ impl Checker<'_> {
         self.unify(codes::PATTERN, p.span, &context, ty, t)
     }
 
-    fn pattern_into(&mut self, p: &Pattern, ty: &Ty, bound: &mut Vec<(String, Ty)>) -> bool {
+    pub(super) fn pattern_into(&mut self, p: &Pattern, ty: &Ty, bound: &mut Vec<(String, Ty)>) -> bool {
         match &p.kind {
             PatternKind::Wild => true,
             PatternKind::Bind(name) => {
@@ -81,7 +81,34 @@ impl Checker<'_> {
                 bound.extend(first);
                 ok
             }
+            PatternKind::Record { fields, rest } => {
+                self.record_pattern(p, fields, rest.as_ref(), ty, bound)
+            }
             PatternKind::Ctor { name, args } => {
+                let union = matches!(
+                    find_ctor(&self.ctors, &name.name),
+                    Some(s) if matches!(s.kind, CtorKind::Union { .. })
+                );
+                if union {
+                    let Some(fields) = self.union_pattern_fields(p, &name.name, ty) else {
+                        return false;
+                    };
+                    if fields.len() != args.len() {
+                        let message = format!(
+                            "{} has {} field(s) but the pattern gives {}",
+                            name.name,
+                            fields.len(),
+                            args.len()
+                        );
+                        self.error(codes::PATTERN, message, p.span);
+                        return false;
+                    }
+                    let mut ok = true;
+                    for (a, f) in args.iter().zip(&fields) {
+                        ok &= self.pattern_into(a, f, bound);
+                    }
+                    return ok;
+                }
                 let Some(sig) = find_ctor(&self.ctors, &name.name).cloned() else {
                     let message = format!("Unknown constructor {} in a pattern", name.name);
                     self.error(codes::PATTERN, message, p.span);
@@ -144,6 +171,9 @@ impl Checker<'_> {
                 (fields, Ty::Error(self.store.row([name.clone()], false)))
             }
             CtorKind::State { fields, state } => (fields.clone(), state.clone()),
+            CtorKind::Union { owner, name } => {
+                self.instantiate_ctor(owner, name).unwrap_or((Vec::new(), Ty::Unknown))
+            }
         }
     }
 
@@ -209,6 +239,7 @@ impl Checker<'_> {
         known: &[(usize, bool)],
     ) -> Constructors {
         let mut out = self.ctor_infos(&self.ctors.clone());
+        self.union_families(columns, &mut out);
         let mut named = false;
         for p in patterns {
             named |= self.names_error(p);
@@ -254,6 +285,9 @@ impl Checker<'_> {
                 items.iter().any(|a| self.names_error(a))
             }
             PatternKind::Alias { pattern, .. } => self.names_error(pattern),
+            PatternKind::Record { fields, .. } => {
+                fields.iter().filter_map(|f| f.pattern.as_ref()).any(|a| self.names_error(a))
+            }
             _ => false,
         }
     }
@@ -286,6 +320,19 @@ fn binders(p: &Pattern) -> Result<Vec<String>, String> {
             let mut out = Vec::new();
             for i in items {
                 out.append(&mut binders(i)?);
+            }
+            out
+        }
+        PatternKind::Record { fields, rest } => {
+            let mut out = Vec::new();
+            for f in fields {
+                match &f.pattern {
+                    Some(p) => out.append(&mut binders(p)?),
+                    None => out.push(f.name.name.clone()),
+                }
+            }
+            if let Some(rest) = rest.as_ref().filter(|r| r.name != "_") {
+                out.push(rest.name.clone());
             }
             out
         }

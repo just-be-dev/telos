@@ -37,8 +37,11 @@ pub enum Value {
     Str(Rc<str>),
     /// A tuple of two or more items.
     Tuple(Rc<Tuple>),
-    /// `Ok(v)`, `Err(e)`, an `error` value, and later machine states and sum types.
+    /// `Ok(v)`, `Err(e)`, an `error` value, a union constructor, and later machine
+    /// states.
     Variant(Rc<Variant>),
+    /// `{ name: value, ... }` (spec §2.3.2): a structural record.
+    Record(Rc<Record>),
     /// A constructor with fields, applied like a function: `Ok`, `Err`, `NotFound`.
     Constructor(Rc<Constructor>),
     /// A function: a top-level `fn` or a lambda with the scope it captured.
@@ -69,6 +72,50 @@ impl Tuple {
     #[must_use]
     pub fn items(&self) -> &[Value] {
         &self.items
+    }
+}
+
+/// A record's fields, sorted by name, each name once. Records are immutable: a field
+/// update (§5.3) builds a new record.
+#[derive(Debug)]
+pub struct Record {
+    fields: Box<[(Name, Value)]>,
+    has_env: bool,
+}
+
+impl Record {
+    /// A record of `fields`; a later field replaces an earlier one of the same name.
+    #[must_use]
+    pub fn new(fields: Vec<(Name, Value)>) -> Self {
+        let mut sorted: Vec<(Name, Value)> = Vec::with_capacity(fields.len());
+        for (name, value) in fields {
+            match sorted.binary_search_by(|(n, _)| n.cmp(&name)) {
+                Ok(i) => sorted[i].1 = value,
+                Err(i) => sorted.insert(i, (name, value)),
+            }
+        }
+        let has_env = sorted.iter().any(|(_, v)| v.may_hold_env());
+        Self { fields: sorted.into_boxed_slice(), has_env }
+    }
+
+    /// The fields, sorted by name.
+    #[must_use]
+    pub fn fields(&self) -> &[(Name, Value)] {
+        &self.fields
+    }
+
+    /// The value of field `name`.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.fields.binary_search_by(|(n, _)| (**n).cmp(name)).ok().map(|i| &self.fields[i].1)
+    }
+
+    /// This record with field `name` set to `value`.
+    #[must_use]
+    pub fn with(&self, name: &str, value: Value) -> Self {
+        let mut fields = self.fields.to_vec();
+        fields.push((name.into(), value));
+        Self::new(fields)
     }
 }
 
@@ -258,6 +305,7 @@ impl Value {
             Self::Closure(_) | Self::Handler(_) => true,
             Self::Tuple(t) => t.has_env,
             Self::Variant(v) => v.has_env,
+            Self::Record(r) => r.has_env,
             Self::Partial(p) => p.has_env,
             Self::Unit | Self::Bool(_) | Self::Int(_) | Self::Str(_) | Self::Constructor(_) => {
                 false
@@ -281,6 +329,11 @@ fn drain(mut stack: Vec<Value>) {
             Value::Variant(rc) => {
                 if let Ok(mut v) = Rc::try_unwrap(rc) {
                     stack.extend(std::mem::take(&mut v.fields));
+                }
+            }
+            Value::Record(rc) => {
+                if let Ok(mut r) = Rc::try_unwrap(rc) {
+                    stack.extend(std::mem::take(&mut r.fields).into_vec().into_iter().map(|(_, v)| v));
                 }
             }
             Value::Partial(rc) => {
@@ -310,6 +363,14 @@ impl Drop for Variant {
     }
 }
 
+impl Drop for Record {
+    fn drop(&mut self) {
+        if !self.fields.is_empty() {
+            drain(std::mem::take(&mut self.fields).into_vec().into_iter().map(|(_, v)| v).collect());
+        }
+    }
+}
+
 impl Drop for Partial {
     fn drop(&mut self) {
         let mut stack = vec![std::mem::replace(&mut self.callee, Value::Unit)];
@@ -330,6 +391,7 @@ pub fn is_comparable(value: &Value) -> bool {
             Value::Unit | Value::Bool(_) | Value::Int(_) | Value::Str(_) => {}
             Value::Tuple(t) => stack.extend(t.items.iter()),
             Value::Variant(x) => stack.extend(x.fields.iter()),
+            Value::Record(r) => stack.extend(r.fields.iter().map(|(_, v)| v)),
             _ => return false,
         }
     }
@@ -354,6 +416,12 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
                 if x.family == y.family && x.tag == y.tag && x.fields.len() == y.fields.len() =>
             {
                 stack.extend(x.fields.iter().zip(y.fields.iter()));
+            }
+            (Value::Record(x), Value::Record(y))
+                if x.fields.len() == y.fields.len()
+                    && x.fields.iter().zip(y.fields.iter()).all(|((a, _), (b, _))| a == b) =>
+            {
+                stack.extend(x.fields.iter().zip(y.fields.iter()).map(|((_, a), (_, b))| (a, b)));
             }
             (Value::Constructor(x), Value::Constructor(y)) if Rc::ptr_eq(x, y) => {}
             (Value::Closure(x), Value::Closure(y)) if Rc::ptr_eq(x, y) => {}
@@ -391,6 +459,7 @@ pub(crate) fn write_json_string(out: &mut String, s: &str) {
 enum Piece<'a> {
     Value(&'a Value),
     Text(&'static str),
+    Label(&'a str),
 }
 
 /// The reference's `formatValue`: `42`, `"s"`, `()`, `(1, 2)`, `Ok(3)`, `NotFound`,
@@ -403,6 +472,11 @@ pub fn format_value(value: &Value) -> String {
         let v = match piece {
             Piece::Text(t) => {
                 out.push_str(t);
+                continue;
+            }
+            Piece::Label(t) => {
+                out.push_str(t);
+                out.push_str(": ");
                 continue;
             }
             Piece::Value(v) => v,
@@ -421,6 +495,18 @@ pub fn format_value(value: &Value) -> String {
                 if !x.fields.is_empty() {
                     out.push('(');
                     push_list(&mut stack, &x.fields);
+                }
+            }
+            Value::Record(r) if r.fields.is_empty() => out.push_str("{}"),
+            Value::Record(r) => {
+                out.push_str("{ ");
+                stack.push(Piece::Text(" }"));
+                for (i, (name, value)) in r.fields.iter().enumerate().rev() {
+                    stack.push(Piece::Value(value));
+                    stack.push(Piece::Label(name));
+                    if i > 0 {
+                        stack.push(Piece::Text(", "));
+                    }
                 }
             }
             Value::Constructor(c) => {
@@ -474,6 +560,17 @@ mod tests {
             Value::Bool(false),
         ]);
         assert_eq!(format_value(&v), r#"(1, "a\"b\n\u0001", Ok(()), NotFound, false)"#);
+    }
+
+    #[test]
+    fn records_sort_their_fields_and_compare_structurally() {
+        let a = Record::new(vec![("name".into(), Value::str("Ada")), ("id".into(), Value::int(1))]);
+        let b = a.with("id", Value::int(1));
+        let (a, b) = (Value::Record(Rc::new(a)), Value::Record(Rc::new(b)));
+        assert_eq!(format_value(&a), r#"{ id: 1, name: "Ada" }"#);
+        assert!(values_equal(&a, &b) && is_comparable(&a));
+        let c = Value::Record(Rc::new(Record::new(vec![("id".into(), Value::int(1))])));
+        assert!(!values_equal(&a, &c));
     }
 
     #[test]

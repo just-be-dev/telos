@@ -240,6 +240,11 @@ impl Tracer {
                         stack.extend(x.fields().iter().cloned());
                     }
                 }
+                Value::Record(r) => {
+                    if self.seen.insert(std::rc::Rc::as_ptr(r) as usize) {
+                        stack.extend(r.fields().iter().map(|(_, v)| v.clone()));
+                    }
+                }
                 Value::Partial(p) => {
                     if self.seen.insert(std::rc::Rc::as_ptr(p) as usize) {
                         stack.push(p.callee.clone());

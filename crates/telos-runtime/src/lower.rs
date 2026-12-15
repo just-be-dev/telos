@@ -63,16 +63,16 @@ pub(crate) fn load(
     {
         let ctor = Constructor { family: family.clone(), tag: tag.into(), arity: 1 };
         globals.insert(tag.into(), Global::Value(Value::Constructor(Rc::new(ctor))));
-        ctors.push((tag.into(), CtorInfo { family, arity: 1 }));
+        ctors.push((tag.into(), CtorInfo { family, arity: 1, union: false }));
     }
     globals.insert("None".into(), Global::Value(Value::none()));
-    ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0 }));
+    ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for decl in &program.decls {
         if let Decl::Error(e) = decl {
             let name: Name = e.name.as_str().into();
             ctors.retain(|(n, _)| *n != name);
-            ctors.push((name, CtorInfo { family: Family::Error, arity: e.fields.len() }));
+            ctors.push((name, CtorInfo { family: Family::Error, arity: e.fields.len(), union: false }));
         }
     }
     let mut lw = Lowerer { code: Code::default(), completions, ctors, error: None };

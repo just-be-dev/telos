@@ -127,6 +127,10 @@ impl Checker<'_> {
                 }
                 if matches!(self.store.prune(&t), Ty::Never) { Ty::Never } else { Ty::Unit }
             }
+            StmtKind::LetPattern { pattern, init } => self.let_pattern(pattern, init, stmt.span),
+            StmtKind::SetField { root, path, value } => {
+                self.set_field(root, path, value, stmt.span)
+            }
             StmtKind::Expr(e) => {
                 let t = self.expr(e);
                 if discarded && matches!(self.store.prune(&t), Ty::Result(..)) {
@@ -213,6 +217,14 @@ impl Checker<'_> {
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
             ExprKind::With(w) => self.with(w),
             ExprKind::Match(m) => self.match_(m, e.span, false),
+            ExprKind::Record(entries) => self.record(entries, e.anchor()),
+            ExprKind::Absent { operand, .. } => self.absent(operand, e.anchor()),
+            ExprKind::OptionalMember { object, name, .. } => {
+                self.optional_member(object, &name.name, e.anchor())
+            }
+            ExprKind::Coalesce { value, fallback, .. } => {
+                self.coalesce(value, fallback, e.anchor())
+            }
         }
     }
 
@@ -259,6 +271,9 @@ impl Checker<'_> {
             }
             "None" => Ty::option(self.store.fresh()),
             _ => {
+                if let Some(t) = self.union_ctor(None, name, span) {
+                    return t;
+                }
                 self.error(codes::UNKNOWN_NAME, format!("Unknown name {name}"), span);
                 Ty::Unknown
             }
@@ -392,11 +407,15 @@ impl Checker<'_> {
     }
 
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
+        if let Some(t) = self.qualified_ctor(object, name, at) {
+            return t;
+        }
         let o = self.expr(object);
         let o = self.store.prune(&o);
         let effect = match &o {
             Ty::Effect(effect) | Ty::Live(effect) => effect.clone(),
             Ty::Never | Ty::Unknown => return o,
+            Ty::Record(..) => return self.field(&o, name, at),
             Ty::Var(_) => {
                 let candidates: Vec<String> = self
                     .effects
@@ -404,6 +423,10 @@ impl Checker<'_> {
                     .filter(|s| s.op(name).is_some())
                     .map(|s| s.name.clone())
                     .collect();
+                // No effect has this operation: a field of a record (§2.3).
+                if candidates.is_empty() {
+                    return self.field(&o, name, at);
+                }
                 let [only] = candidates.as_slice() else {
                     self.incomplete(
                         format!("Cannot tell which effect's {name} this selects; annotate the receiver with its effect"),

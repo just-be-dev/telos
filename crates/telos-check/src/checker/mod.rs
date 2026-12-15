@@ -5,7 +5,8 @@
 //! - [`expr`]: statements and expressions;
 //! - [`complete`]: the completions of §8.3.2 and return-type inference of §8.3.3;
 //! - [`pattern`]: pattern typing and binders;
-//! - [`coverage`]: usefulness and exhaustiveness (§2.3.4).
+//! - [`coverage`]: usefulness and exhaustiveness (§2.3.4);
+//! - [`data`]: type declarations, records, tagged unions and absence (§2.3).
 //!
 //! Typing is Hindley–Milner with let-generalization of top-level functions, `impl`s and
 //! machines, checked in dependency order one strongly connected group at a time, plus
@@ -14,6 +15,7 @@
 mod body;
 mod complete;
 mod coverage;
+mod data;
 mod expr;
 mod pattern;
 mod rows;
@@ -23,7 +25,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use telos_core::{Code, Diagnostic, Phase, Severity, Span};
 use telos_syntax::ast::{
     Decl, EffectDecl, ErrorDecl, Expr, ExprKind, FnDecl, ImplDecl, MachineDecl, OpCase, Param,
-    Program, Stmt, StmtKind, Type, TypeKind,
+    Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
 };
 
 use crate::codes;
@@ -107,6 +109,11 @@ enum CtorKind {
     None,
     /// A declared error: matched against error rows.
     Error(String),
+    /// A constructor of a declared tagged union: its identity.
+    Union {
+        owner: String,
+        name: String,
+    },
     /// A machine state with its field types and the state type.
     State {
         fields: Vec<Ty>,
@@ -166,6 +173,8 @@ struct Boundary {
     /// Set when the destination is only known at run time (setup, `initial`, `with resume`).
     dynamic: Option<String>,
     reported_dynamic: bool,
+    /// Whether `expr?` may exit here with absence (§2.3.1).
+    absence: data::Absence,
     /// The tails collected for completion; only destinations collect them.
     tails: Vec<Tail>,
 }
@@ -243,6 +252,8 @@ fn declarations_in_scope(program: &Program) -> Vec<(&str, Span, Global<'_>)> {
             Decl::Error(d) => Global::Error(d),
             Decl::Fn(d) => Global::Checked(Checked::Fn(d)),
             Decl::Impl(d) => Global::Checked(Checked::Impl(d)),
+            // Types live in their own namespace ([`Checker::declare_types`]).
+            Decl::Type(_) => continue,
             Decl::Machine(d) => {
                 if let Some(inline) = &d.inline_effect {
                     out.push((inline.name.as_str(), inline.span, Global::Effect(inline)));
@@ -287,6 +298,12 @@ pub(crate) struct Checker<'p> {
     type_site: Option<Span>,
     /// The tail sites around the expression being checked in return position.
     tail_sites: Vec<TailSite>,
+    /// `type` declarations by name.
+    types: BTreeMap<String, &'p TypeDecl>,
+    /// The parameters of the type declaration being resolved.
+    type_params: HashMap<String, Ty>,
+    /// The aliases being expanded, to reject cycles.
+    expanding: Vec<String>,
 }
 
 impl<'p> Checker<'p> {
@@ -311,6 +328,9 @@ impl<'p> Checker<'p> {
             cells: 0,
             type_site: None,
             tail_sites: Vec::new(),
+            types: BTreeMap::new(),
+            type_params: HashMap::new(),
+            expanding: Vec::new(),
         }
     }
 
@@ -423,6 +443,7 @@ impl<'p> Checker<'p> {
             self.decls.insert(name.to_owned(), global);
             self.order.push(name.to_owned());
         }
+        self.declare_types();
         let error_decls: Vec<&ErrorDecl> = self
             .order
             .iter()
@@ -489,6 +510,7 @@ impl<'p> Checker<'p> {
             self.base.retain(|(n, _)| *n != name);
             self.base.push((name.clone(), CtorSig { info, kind: CtorKind::Error(name) }));
         }
+        self.declare_ctors();
         self.ctors = self.base.clone();
     }
 
@@ -559,6 +581,7 @@ impl<'p> Checker<'p> {
                 Ty::Unknown
             }
             TypeKind::Name { name, args } => self.resolve_name(&name.name, args, node.span),
+            TypeKind::Record { fields, rest } => self.resolve_record(fields, rest.as_ref(), node.span),
         }
     }
 
@@ -603,6 +626,12 @@ impl<'p> Checker<'p> {
                 return Ty::result(ok, row);
             }
             _ => {}
+        }
+        if let Some(t) = self.type_params.get(name).cloned() {
+            return if arity(self, 0) { t } else { Ty::Unknown };
+        }
+        if let Some(decl) = self.types.get(name).copied() {
+            return self.resolve_declared(decl, args, span);
         }
         match self.decls.get(name) {
             Some(Global::Effect(_)) if args.is_empty() => Ty::Live(name.to_owned()),
@@ -870,7 +899,10 @@ fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
     for s in stmts {
         match &s.kind {
             StmtKind::Let { init, .. } => mention_expr(init, out),
-            StmtKind::Assign { value, .. } => mention_expr(value, out),
+            StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => {
+                mention_expr(value, out);
+            }
+            StmtKind::LetPattern { init, .. } => mention_expr(init, out),
             StmtKind::Expr(e) => mention_expr(e, out),
         }
     }
@@ -921,6 +953,20 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             for arm in &m.arms {
                 mention_expr(&arm.body, out);
             }
+        }
+        ExprKind::Record(entries) => {
+            for entry in entries {
+                match entry {
+                    telos_syntax::ast::RecordEntry::Field { value, .. } => mention_expr(value, out),
+                    telos_syntax::ast::RecordEntry::Spread(e) => mention_expr(e, out),
+                }
+            }
+        }
+        ExprKind::Absent { operand, .. } => mention_expr(operand, out),
+        ExprKind::OptionalMember { object, .. } => mention_expr(object, out),
+        ExprKind::Coalesce { value, fallback, .. } => {
+            mention_expr(value, out);
+            mention_expr(fallback, out);
         }
         ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Unit => {}
     }

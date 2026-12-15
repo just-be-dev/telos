@@ -52,3 +52,12 @@ pub const MACHINE: Code = Code::new("machine");
 pub const REQUIREMENTS: Code = Code::new("requirements");
 /// Something the checker did not establish; always [`Severity::Incomplete`](telos_core::Severity).
 pub const UNCHECKED: Code = Code::new("unchecked");
+/// A record names a field twice, lacks a field that is read, or a spread overlaps
+/// (spec §2.3.2).
+pub const RECORD: Code = Code::new("record");
+/// A short constructor name that several unions declare, or a `type` declaration that
+/// is cyclic or malformed (spec §2.3.3, §2.3.5).
+pub const TYPE_DECLARATION: Code = Code::new("type-declaration");
+/// `expr?` on something other than an option, or where the enclosing function cannot
+/// return absence (spec §2.3.1).
+pub const ABSENCE: Code = Code::new("absence");

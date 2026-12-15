@@ -42,7 +42,7 @@ use crate::int::Int;
 use crate::ir::{Node, NodeId};
 use crate::lower::Lowerer;
 use crate::machine::{Env, Frame, Machine, defect};
-use crate::value::{Family, Name, Value, format_value, values_equal};
+use crate::value::{Family, Name, Record, Value, format_value, values_equal};
 
 /// What a pattern needs to know about a constructor it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub(crate) struct CtorInfo {
     pub(crate) family: Family,
     /// Its number of fields.
     pub(crate) arity: usize,
+    /// Whether it belongs to a tagged union (`type`, §2.3.3).
+    pub(crate) union: bool,
 }
 
 /// A pattern with its constructors resolved. Its nesting is the source's, bounded by
@@ -65,12 +67,15 @@ pub(crate) enum Pat {
     Lit(Value),
     /// `()` (no items) or `(p, q, ...)`.
     Tuple(Box<[Pat]>),
-    /// `Name(p, ...)` or `Name`.
-    Ctor { family: Family, tag: Name, args: Box<[Pat]> },
+    /// `Name(p, ...)` or `Name`; no family for a short name several unions declare.
+    Ctor { family: Option<Family>, tag: Name, args: Box<[Pat]> },
     /// `p as x`.
     Alias(Box<Pat>, Name),
     /// `p | q`.
     Or(Box<[Pat]>),
+    /// `{ name: p, ..rest }`: the named fields, in source order, and the name that
+    /// binds a record of the other fields.
+    Record { fields: Box<[(Name, Pat)]>, rest: Option<Name> },
 }
 
 /// One arm of a lowered `match`.
@@ -215,9 +220,26 @@ pub(crate) fn lower_pattern(lw: &Lowerer, p: &ast::Pattern) -> Result<Pat, Diagn
                     p.span,
                 ));
             }
-            let family = info.family.clone();
+            // A short name two unions declare is resolved by the matched type, which the
+            // checker knows: any value reaching this position has that tag's family.
+            let family = (!lw.is_ambiguous(&name.name)).then(|| info.family.clone());
             let args = args.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?;
             Pat::Ctor { family, tag: name.as_str().into(), args }
+        }
+        PatternKind::Record { fields, rest } => {
+            let fields = fields
+                .iter()
+                .map(|f| {
+                    let name: Name = f.name.as_str().into();
+                    let pat = match &f.pattern {
+                        Some(p) => lower_pattern(lw, p)?,
+                        None => Pat::Bind(name.clone()),
+                    };
+                    Ok((name, pat))
+                })
+                .collect::<Result<_, Diagnostic>>()?;
+            let rest = rest.as_ref().filter(|r| r.name != "_").map(|r| r.as_str().into());
+            Pat::Record { fields, rest }
         }
     })
 }
@@ -235,6 +257,17 @@ fn binders(p: &ast::Pattern, at: Span, out: &mut Vec<String>) -> Result<(), Diag
         PatternKind::Tuple(items) | PatternKind::Ctor { args: items, .. } => {
             for item in items {
                 binders(item, at, out)?;
+            }
+        }
+        PatternKind::Record { fields, rest } => {
+            for f in fields {
+                match &f.pattern {
+                    Some(p) => binders(p, at, out)?,
+                    None => out.push(f.name.name.clone()),
+                }
+            }
+            if let Some(rest) = rest.as_ref().filter(|r| r.name != "_") {
+                out.push(rest.name.clone());
             }
         }
         PatternKind::Or(alts) => {
@@ -339,7 +372,7 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
                 },
                 Pat::Ctor { family, tag, args } => match v {
                     Value::Variant(x)
-                        if x.family() == family
+                        if family.as_ref().is_none_or(|f| x.family() == f)
                             && x.tag() == &**tag
                             && x.fields().len() == args.len() =>
                     {
@@ -347,6 +380,25 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
                     }
                     _ => continue 'choice,
                 },
+                Pat::Record { fields, rest } => {
+                    let Value::Record(r) = v else { continue 'choice };
+                    let mut items = Vec::with_capacity(fields.len());
+                    for (name, pat) in fields.iter() {
+                        let Some(field) = r.get(name) else { continue 'choice };
+                        items.push((pat, field));
+                    }
+                    if let Some(rest) = rest {
+                        let others = r
+                            .fields()
+                            .iter()
+                            .filter(|(n, _)| !fields.iter().any(|(f, _)| f == n))
+                            .cloned()
+                            .collect();
+                        let value = Value::Record(Rc::new(Record::new(others)));
+                        out.push(Binding { name: Rc::clone(rest), value, mutable: false });
+                    }
+                    work.extend(items.into_iter().rev());
+                }
                 Pat::Alias(inner, name) => {
                     // Binds the whole value; bindings are unordered within a pattern.
                     out.push(binding(name, v));
@@ -430,7 +482,7 @@ mod tests {
     use super::*;
 
     fn ok(p: Pat) -> Pat {
-        Pat::Ctor { family: Family::Result, tag: "Ok".into(), args: Box::new([p]) }
+        Pat::Ctor { family: Some(Family::Result), tag: "Ok".into(), args: Box::new([p]) }
     }
 
     fn names(out: &[Binding]) -> Vec<String> {
@@ -463,7 +515,7 @@ mod tests {
 
     #[test]
     fn families_tags_and_unit_must_agree() {
-        let none = Pat::Ctor { family: Family::Option, tag: "None".into(), args: Box::new([]) };
+        let none = Pat::Ctor { family: Some(Family::Option), tag: "None".into(), args: Box::new([]) };
         assert!(match_pattern(&none, &Value::none(), &mut Vec::new()));
         let err_none = Pat::Ctor { family: Family::Error, tag: "None".into(), args: Box::new([]) };
         assert!(!match_pattern(&err_none, &Value::none(), &mut Vec::new()));

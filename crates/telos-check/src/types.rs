@@ -4,9 +4,14 @@
 //! unification can be undone by restoring a clone of the store. The checker uses that
 //! to try the completions of §8.3.2 (`x`, `Some(x)`, `Ok(x)`, `Ok(Some(x))`) in order.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use crate::requirements::{ReqId, Reqs};
+
+mod data;
+
+pub(crate) use data::{Alt, UnionDef};
 
 /// A type variable (an index into [`Store`]).
 pub(crate) type VarId = usize;
@@ -39,6 +44,11 @@ pub(crate) enum Ty {
     Handler(Box<HandlerTy>),
     /// A configured implementation, ready for `with`.
     Config(Box<ConfigTy>),
+    /// A record: its known fields, and the remainder `..r` (a variable later bound to
+    /// another record) or `None` when closed (§2.3.2).
+    Record(BTreeMap<String, Ty>, Option<Box<Ty>>),
+    /// A declared tagged union with its type arguments (§2.3.3).
+    Union(String, Vec<Ty>),
     Var(VarId),
     /// Not checked. Always introduced together with an `incomplete` or `error` diagnostic.
     Unknown,
@@ -148,6 +158,8 @@ struct Maps<'a> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Store {
     vars: Vec<VarSlot>,
+    /// The declared tagged unions, for widening and coverage.
+    pub(crate) unions: Rc<BTreeMap<String, UnionDef>>,
     rows: Vec<RowSlot>,
     /// Requirement rows.
     pub(crate) reqs: Reqs,
@@ -331,6 +343,19 @@ impl Store {
                 self.lower_row_level(row, level);
             }
             Ty::Option(item) => self.occurs_adjust(v, &item)?,
+            Ty::Record(fields, rest) => {
+                for f in fields.values() {
+                    self.occurs_adjust(v, f)?;
+                }
+                if let Some(rest) = rest {
+                    self.occurs_adjust(v, &rest)?;
+                }
+            }
+            Ty::Union(_, args) => {
+                for a in &args {
+                    self.occurs_adjust(v, a)?;
+                }
+            }
             Ty::Error(row) => self.lower_row_level(row, level),
             Ty::Fn(params, ret, _) => {
                 for p in &params {
@@ -444,6 +469,8 @@ impl Store {
                 }
                 Ok(())
             }
+            (Ty::Record(..), Ty::Record(..)) => self.relate_records(&a, &e, mode),
+            (Ty::Union(..), Ty::Union(..)) => self.relate_unions(&a, &e, mode),
             (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
             (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
             (Ty::Handler(x), Ty::Handler(y)) if x.name == y.name => {
@@ -578,6 +605,14 @@ impl Store {
                 Ty::result(ok, self.copy_row(row, level, m.rmap))
             }
             Ty::Option(item) => Ty::option(self.copy(&item, level, m)),
+            Ty::Record(fields, rest) => {
+                let fields = fields.iter().map(|(k, f)| (k.clone(), self.copy(f, level, m))).collect();
+                let rest = rest.map(|r| Box::new(self.copy(&r, level, m)));
+                Ty::Record(fields, rest)
+            }
+            Ty::Union(name, args) => {
+                Ty::Union(name, args.iter().map(|a| self.copy(a, level, m)).collect())
+            }
             Ty::Error(row) => Ty::Error(self.copy_row(row, level, m.rmap)),
             Ty::Fn(params, ret, req) => {
                 let params = params.iter().map(|p| self.copy(p, level, m)).collect();
@@ -635,6 +670,13 @@ impl Store {
             Ty::Tuple(items) => items.iter().for_each(|i| self.req_rows(i, out)),
             Ty::Result(ok, _) => self.req_rows(&ok, out),
             Ty::Option(item) => self.req_rows(&item, out),
+            Ty::Record(fields, rest) => {
+                fields.values().for_each(|f| self.req_rows(f, out));
+                if let Some(rest) = rest {
+                    self.req_rows(&rest, out);
+                }
+            }
+            Ty::Union(_, args) => args.iter().for_each(|a| self.req_rows(a, out)),
             Ty::Handler(h) => out.push(h.deps),
             Ty::Config(c) => out.push(c.deps),
             _ => {}
@@ -650,7 +692,7 @@ impl Store {
         }
     }
 
-    fn write(&self, t: &Ty, names: &mut HashMap<VarId, String>, out: &mut String) {
+    pub(super) fn write(&self, t: &Ty, names: &mut HashMap<VarId, String>, out: &mut String) {
         match self.prune(t) {
             Ty::Int => out.push_str("Int"),
             Ty::Str => out.push_str("String"),
@@ -673,6 +715,15 @@ impl Store {
             Ty::Option(item) => {
                 self.write(&item, names, out);
                 out.push('?');
+            }
+            Ty::Record(..) => self.write_record(t, names, out),
+            Ty::Union(name, args) => {
+                out.push_str(&name);
+                if !args.is_empty() {
+                    out.push('<');
+                    self.write_list(&args, names, out);
+                    out.push('>');
+                }
             }
             Ty::Error(row) => {
                 out.push_str("error ");
@@ -726,6 +777,11 @@ impl Store {
             Ty::Tuple(items) => items.iter().any(|i| self.has_unknown(i)),
             Ty::Result(ok, _) => self.has_unknown(&ok),
             Ty::Option(item) => self.has_unknown(&item),
+            Ty::Record(fields, rest) => {
+                fields.values().any(|f| self.has_unknown(f))
+                    || rest.is_some_and(|r| self.has_unknown(&r))
+            }
+            Ty::Union(_, args) => args.iter().any(|a| self.has_unknown(a)),
             Ty::Fn(params, ret, _) => {
                 params.iter().any(|p| self.has_unknown(p)) || self.has_unknown(&ret)
             }
@@ -745,6 +801,8 @@ impl Store {
             Ty::Tuple(items) => items.iter().any(|i| self.contains_var(i)),
             Ty::Result(ok, _) => self.contains_var(&ok),
             Ty::Option(item) => self.contains_var(&item),
+            Ty::Record(fields, _) => fields.values().any(|f| self.contains_var(f)),
+            Ty::Union(_, args) => args.iter().any(|a| self.contains_var(a)),
             _ => false,
         }
     }
@@ -758,6 +816,8 @@ impl Store {
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
             Ty::Result(ok, _) => self.incomparable(&ok),
             Ty::Option(item) => self.incomparable(&item),
+            Ty::Record(fields, _) => fields.values().find_map(|f| self.incomparable(f)),
+            Ty::Union(_, args) => args.iter().find_map(|a| self.incomparable(a)),
             _ => None,
         }
     }

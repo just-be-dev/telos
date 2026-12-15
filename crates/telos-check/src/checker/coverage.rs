@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use telos_syntax::ast::{Literal, Pattern, PatternKind};
+use telos_syntax::ast::{FieldPattern, Literal, Pattern, PatternKind};
 
 use super::{CtorInfo, ERROR_FAMILY};
 
@@ -32,6 +32,9 @@ struct Mode {
     /// Treat `Int` and `String` as complete over the literals written.
     assume_literals_complete: bool,
 }
+
+/// The coverage family of record patterns that test a field.
+const RECORD_FAMILY: &str = "record";
 
 fn wilds(n: usize) -> Vec<Norm> {
     vec![Norm::Wild; n]
@@ -87,6 +90,19 @@ pub(crate) fn format_pattern(p: &Pattern) -> String {
         PatternKind::Tuple(items) => {
             format!("({})", items.iter().map(format_pattern).collect::<Vec<_>>().join(", "))
         }
+        PatternKind::Record { fields, rest } => {
+            let mut parts: Vec<String> = fields
+                .iter()
+                .map(|f| match &f.pattern {
+                    Some(p) => format!("{}: {}", f.name.name, format_pattern(p)),
+                    None => f.name.name.clone(),
+                })
+                .collect();
+            if let Some(rest) = rest {
+                parts.push(format!("..{}", rest.name));
+            }
+            format!("{{ {} }}", parts.join(", "))
+        }
         PatternKind::Ctor { name, args } if args.is_empty() => name.name.clone(),
         PatternKind::Ctor { name, args } => {
             format!(
@@ -141,6 +157,7 @@ impl Coverage<'_> {
                 };
                 Norm::Ctor(head, items.iter().map(|i| self.normalize(i)).collect())
             }
+            PatternKind::Record { fields, .. } => self.record(fields),
             PatternKind::Ctor { name, args } => {
                 let info = self.info(&name.name);
                 let head = Head {
@@ -153,6 +170,27 @@ impl Coverage<'_> {
                 Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
             }
         }
+    }
+
+    /// A record pattern: a wildcard when every field pattern is irrefutable, else one
+    /// constructor per set of named fields, its fields in name order (§2.3.2).
+    fn record(&self, fields: &[FieldPattern]) -> Norm {
+        let mut named: Vec<(&str, Norm)> = fields
+            .iter()
+            .map(|f| (f.name.name.as_str(), f.pattern.as_ref().map_or(Norm::Wild, |p| self.normalize(p))))
+            .collect();
+        if named.iter().all(|(_, n)| matches!(n, Norm::Wild)) {
+            return Norm::Wild;
+        }
+        named.sort_by(|a, b| a.0.cmp(b.0));
+        let names: Vec<&str> = named.iter().map(|(n, _)| *n).collect();
+        let head = Head {
+            family: RECORD_FAMILY.into(),
+            key: format!("{{{}}}", names.join(",")),
+            label: names.join(","),
+            arity: named.len(),
+        };
+        Norm::Ctor(head, named.into_iter().map(|(_, n)| n).collect())
     }
 
     /// The complete list of cases of a family, or `None` when open or infinite.
@@ -169,6 +207,11 @@ impl Coverage<'_> {
                     })
                     .collect(),
             );
+        }
+        if family == RECORD_FAMILY {
+            // One set of named fields is a single case; several sets are not compared.
+            let first = written.first()?;
+            return written.iter().all(|h| h.key == first.key).then(|| vec![first.clone()]);
         }
         if family == "Unit" || family.starts_with("tuple/") {
             return Some(written.iter().take(1).cloned().collect());
@@ -340,6 +383,15 @@ fn format_norm(p: &Norm) -> String {
         Norm::Or(alts) => alts.iter().map(format_norm).collect::<Vec<_>>().join(" | "),
         Norm::Ctor(h, args) if h.family.starts_with("tuple/") => {
             format!("({})", args.iter().map(format_norm).collect::<Vec<_>>().join(", "))
+        }
+        Norm::Ctor(h, args) if &*h.family == RECORD_FAMILY => {
+            let fields: Vec<String> = h
+                .label
+                .split(',')
+                .zip(args)
+                .map(|(n, a)| format!("{n}: {}", format_norm(a)))
+                .collect();
+            format!("{{ {} }}", fields.join(", "))
         }
         Norm::Ctor(h, _) if h.arity == 0 => h.label.clone(),
         Norm::Ctor(h, args) => {
