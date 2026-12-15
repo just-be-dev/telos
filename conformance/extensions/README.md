@@ -40,8 +40,7 @@ directories with the same types. Extension cases add three conventions:
   intended outcome and what is missing. They are not cases: either
   `telos-conformance/1` cannot express the host side (several outstanding
   requests, runtime cancellation, journals, limit outcomes, exit reports)
-  or the spec has not decided the behaviour (interpolation, numerics,
-  answer contracts). `index.json` tags each one `host-protocol` or
+  or the spec has not decided the behaviour (answer contracts). `index.json` tags each one `host-protocol` or
   `spec-decision`.
 
 A load failure stops a program before any run, so every negative case is
@@ -100,13 +99,13 @@ audit decisions the cases cite.
 | `coverage-ownership` | 4 | 6 | 1 |
 | `data-and-errors` | 9 | 18 | 0 |
 | `control-transfers` | 3 | 6 | 1 |
-| `interpolation` | 0 | 0 | 2 |
+| `interpolation` | 2 | 2 | 0 |
 | `generics-rows-impls` | 7 | 9 | 0 |
 | `contracts-descriptions` | 1 | 2 | 1 |
 | `concurrency-cleanup-durability` | 3 | 3 | 11 |
-| `numerics` | 1 | 1 | 4 |
+| `numerics` | 5 | 1 | 0 |
 
-80 cases (110 runs) and 20 pending files (12 need a host protocol, 8 a
+88 cases (146 runs) and 14 pending files (12 need a host protocol, 2 a
 spec decision). `readme` names the source: the "Not implemented" section of
 `README.md` at `41710c4`, whose nine bullets the entries quote verbatim.
 

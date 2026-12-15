@@ -217,6 +217,15 @@ fn extension_loads_through_the_checker() {
         "control/transfer-without-target",
         "control/boundary-result-mismatch",
         "numerics/division-operand-type",
+        "numerics/division-by-zero",
+        "numerics/float",
+        "numerics/int-width",
+        "numerics/remainder-and-negatives",
+        // Interpolation (provisional: audit decision P7).
+        "interpolation/basic",
+        "interpolation/display",
+        "interpolation/escape-and-rejection",
+        "interpolation/not-displayable",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }

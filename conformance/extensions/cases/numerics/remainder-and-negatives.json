@@ -1,0 +1,112 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Int / truncates toward zero; % takes the dividend's sign",
+  "source": "remainder-and-negatives.telos",
+  "tier": "normative",
+  "spec": ["§2.4", "§13.8"],
+  "note": "Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "(-7 / 2, -7 % 2, 7 % 3)",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-3"
+            },
+            {
+              "int": "-1"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "negative divisors",
+      "mode": "call",
+      "entry": "signs",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-3"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "-1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "big operands keep the identity",
+      "mode": "call",
+      "entry": "quotient_and_remainder",
+      "args": [
+        {
+          "int": "-1000000000000000000000000000007"
+        },
+        {
+          "int": "1000000000000003"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-999999999999997"
+            },
+            {
+              "int": "-16"
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a positive dividend and a negative divisor",
+      "mode": "call",
+      "entry": "quotient_and_remainder",
+      "args": [
+        {
+          "int": "1000000000000000000000000000007"
+        },
+        {
+          "int": "-1000000000000003"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-999999999999997"
+            },
+            {
+              "int": "16"
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

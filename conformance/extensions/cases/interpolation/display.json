@@ -1,0 +1,105 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Interpolating names of displayable types",
+  "source": "display.telos",
+  "tier": "normative",
+  "spec": ["§5", "§6.1.2"],
+  "note": "Provisional: audit decision P7 (\"{name}\" or \"{a.b}\" only, \\{ escapes; Int, Float, String and Bool display). Float display: Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "\"Rolled {n} for {name}\"",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "Rolled 6 for Ada"
+        }
+      }
+    },
+    {
+      "name": "\\{ is a literal brace",
+      "mode": "call",
+      "entry": "escaped",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "{n}"
+        }
+      }
+    },
+    {
+      "name": "Int, Float, Bool and String display; a String value is not interpolated again",
+      "mode": "call",
+      "entry": "kinds",
+      "args": [
+        {
+          "int": "-6"
+        },
+        {
+          "float": "2.5"
+        },
+        {
+          "bool": true
+        },
+        {
+          "string": "é {i}"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "-6|2.5|true|é {i}|-6-6"
+        }
+      }
+    },
+    {
+      "name": "a whole Float displays with a fraction; an empty String displays as nothing",
+      "mode": "call",
+      "entry": "kinds",
+      "args": [
+        {
+          "int": "0"
+        },
+        {
+          "float": "3"
+        },
+        {
+          "bool": false
+        },
+        {
+          "string": ""
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "0|3.0|false||00"
+        }
+      }
+    },
+    {
+      "name": "a small Float displays with an exponent",
+      "mode": "call",
+      "entry": "kinds",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "float": "0.0000001"
+        },
+        {
+          "bool": false
+        },
+        {
+          "string": "x"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "1|1e-7|false|x|11"
+        }
+      }
+    }
+  ]
+}

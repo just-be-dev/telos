@@ -7,6 +7,8 @@
 //! | Fixture | Host value |
 //! | --- | --- |
 //! | `int`, `bool`, `string`, `unit`, `tuple` | the same, `Int` unbounded |
+//! | `float` | [`HostValue::Float`], finite binary64 (provisional: audit decision P9) |
+//! | `list` | [`HostValue::List`] (provisional: audit decision P6) |
 //! | `ok`, `err` | [`Family::Result`] `Ok`, `Err` |
 //! | `error` | [`Family::Error`] |
 //! | `variant` with family `Option` | [`Family::Option`] `Some`, `None` (the reference has no `Option`) |
@@ -29,7 +31,7 @@ use std::collections::HashMap;
 use telos::{CallError, Execution, Family, HostValue, Int, Token};
 
 use crate::adapter::{Component, Failed, Pending, Returned, Runtime, State, Step};
-use crate::format::{IntText, Request, Signature, Value};
+use crate::format::{FloatText, IntText, Request, Signature, Value};
 use crate::syntax::failed_of;
 
 /// The runtime of the `telos` crate.
@@ -186,10 +188,12 @@ pub fn to_host(value: &Value) -> Result<HostValue, Failed> {
             Int::parse(text.as_str())
                 .ok_or_else(|| Failed::host(format!("Not an Int: {}", text.as_str())))?,
         ),
+        Value::Float(x) => HostValue::Float(x.get()),
         Value::Bool(b) => HostValue::Bool(*b),
         Value::String(s) => HostValue::String(s.clone()),
         Value::Unit => HostValue::Unit,
         Value::Tuple(items) => HostValue::Tuple(all(items)?),
+        Value::List(items) => HostValue::List(all(items)?),
         Value::Ok(v) => HostValue::ok(to_host(v)?),
         Value::Err(v) => HostValue::err(to_host(v)?),
         Value::Error { name, fields } => HostValue::error(name.clone(), all(fields)?),
@@ -217,8 +221,14 @@ pub fn to_fixture(value: &HostValue) -> Value {
         HostValue::Int(n) => {
             Value::Int(IntText::new(n.to_string()).unwrap_or_else(|_| IntText::from(0_i64)))
         }
+        // The façade only produces finite floats; a non-finite one (a façade bug)
+        // has no fixture form and stays visible as an opaque rendering.
+        HostValue::Float(x) => {
+            FloatText::finite(*x).map_or_else(|| Value::Opaque(value.to_string()), Value::Float)
+        }
         HostValue::String(s) => Value::String(s.clone()),
         HostValue::Tuple(items) => Value::Tuple(all(items)),
+        HostValue::List(items) => Value::List(all(items)),
         HostValue::Variant { family: Family::Result, tag, fields } if fields.len() == 1 => {
             let inner = Box::new(to_fixture(&fields[0]));
             if tag == "Ok" { Value::Ok(inner) } else { Value::Err(inner) }
@@ -239,10 +249,6 @@ pub fn to_fixture(value: &HostValue) -> Value {
         // telos-conformance/1 has no record form: a record compares by its rendering.
         HostValue::Record(_) => Value::Opaque(value.to_string()),
         HostValue::Opaque(text) => Value::Opaque(text.clone()),
-        // telos-conformance/1 has no Float or List form (provisional: audit decisions
-        // P6, P9), so no case can expect one: the rendering never matches an
-        // expected value, and a case observing one fails rather than passes.
-        HostValue::Float(_) | HostValue::List(_) => Value::Opaque(value.to_string()),
     }
 }
 
@@ -268,6 +274,12 @@ mod tests {
             },
             Value::Variant { family: "Door".into(), tag: "Open".into(), fields: vec![] },
             Value::Opaque("<fn f>".into()),
+            Value::List(vec![
+                Value::Float(FloatText::new("-0.0").expect("float")),
+                Value::Float(FloatText::new("0.30000000000000004").expect("float")),
+                Value::List(vec![]),
+                Value::List(vec![Value::Tuple(vec![Value::int(1), Value::string("a")])]),
+            ]),
         ];
         for v in values {
             assert_eq!(to_fixture(&to_host(&v).expect("converts")), v);
