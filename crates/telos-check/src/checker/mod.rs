@@ -16,6 +16,7 @@ mod complete;
 mod coverage;
 mod expr;
 mod pattern;
+mod rows;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -26,7 +27,8 @@ use telos_syntax::ast::{
 };
 
 use crate::codes;
-use crate::report::{CheckReport, Elaboration, Insertion, Status};
+use crate::report::{CheckReport, DeclKind, Elaboration, Insertion, Signature, Status};
+use crate::requirements::{HEAP, Origin, ReqId};
 use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty};
 
 // --- scopes ------------------------------------------------------------------------------
@@ -35,17 +37,24 @@ use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty};
 struct Binding {
     ty: Ty,
     mutable: bool,
+    /// The cell token (`Heap#n`) of a `mut` binding.
+    cell: Option<String>,
+    /// The function nesting depth of the binding: a closure deeper than its cell
+    /// captures it.
+    depth: usize,
 }
 
 /// Lexical scopes as a stack of frames. A function or handler body starts a new stack.
 #[derive(Debug, Default)]
 struct Scope {
     frames: Vec<HashMap<String, Binding>>,
+    /// The closure nesting depth here: 0 in a declaration's body.
+    depth: usize,
 }
 
 impl Scope {
     fn root() -> Self {
-        Self { frames: vec![HashMap::new()] }
+        Self { frames: vec![HashMap::new()], depth: 0 }
     }
 
     fn lookup(&self, name: &str) -> Option<&Binding> {
@@ -56,8 +65,15 @@ impl Scope {
         if name == "_" {
             return;
         }
+        self.bind(name, Binding { ty, mutable, cell: None, depth: self.depth });
+    }
+
+    fn bind(&mut self, name: &str, binding: Binding) {
+        if name == "_" {
+            return;
+        }
         if let Some(frame) = self.frames.last_mut() {
-            frame.insert(name.to_owned(), Binding { ty, mutable });
+            frame.insert(name.to_owned(), binding);
         }
     }
 
@@ -242,6 +258,10 @@ pub(crate) struct Checker<'p> {
     /// Comparisons of values whose type was still unknown; checked at the end of a group.
     deferred_compare: Vec<(Ty, Span)>,
     insertions: Vec<Insertion>,
+    /// The requirement frames of the bodies being checked, innermost last.
+    req_frames: Vec<rows::ReqFrame>,
+    /// Numbers cell tokens.
+    cells: usize,
 }
 
 impl<'p> Checker<'p> {
@@ -262,6 +282,8 @@ impl<'p> Checker<'p> {
             boundaries: Vec::new(),
             deferred_compare: Vec::new(),
             insertions: Vec::new(),
+            req_frames: Vec::new(),
+            cells: 0,
         }
     }
 
@@ -270,6 +292,7 @@ impl<'p> Checker<'p> {
         self.check_requires();
         self.check_groups();
         let mut types = BTreeMap::new();
+        let mut signatures = BTreeMap::new();
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
             let Some(Global::Checked(decl)) = self.decls.get(&name).copied() else { continue };
@@ -279,7 +302,9 @@ impl<'p> Checker<'p> {
             if self.store.has_unknown(&ty) && !has_error {
                 self.incomplete(format!("The type of {name} is only partly known"), decl.span());
             }
-            types.insert(name, self.store.format(&ty));
+            let formatted = self.store.format(&ty);
+            signatures.insert(name.clone(), self.interface(decl, &ty, formatted.clone()));
+            types.insert(name, formatted);
         }
         let mut diagnostics = self.diags;
         diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
@@ -290,6 +315,7 @@ impl<'p> Checker<'p> {
             status: Status::of(&diagnostics),
             diagnostics,
             types,
+            signatures,
             elaboration: Elaboration { insertions },
         }
     }
@@ -445,7 +471,8 @@ impl<'p> Checker<'p> {
         OpSig { name: c.name.name.clone(), params, answer }
     }
 
-    /// `requires` names effects. Requirement rows themselves are not inferred here.
+    /// `requires` names effects (or the built-in `Heap`). The rows are inferred in
+    /// [`rows`].
     fn check_requires(&mut self) {
         let program = self.program;
         let mut lists = Vec::new();
@@ -458,7 +485,9 @@ impl<'p> Checker<'p> {
         }
         for requires in lists.into_iter().flatten() {
             for name in requires.effects.iter().flatten() {
-                if !matches!(self.decls.get(&name.name), Some(Global::Effect(_))) {
+                if name.name != HEAP
+                    && !matches!(self.decls.get(&name.name), Some(Global::Effect(_)))
+                {
                     let message = format!("requires names {}, which is not an effect", name.name);
                     self.error(codes::REQUIREMENTS, message, name.span);
                 }
@@ -636,6 +665,7 @@ impl<'p> Checker<'p> {
                 );
             }
         }
+        self.report_violations();
         self.store.level = 0;
         for (decl, sig) in group.iter().zip(sigs) {
             self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
@@ -658,24 +688,104 @@ impl<'p> Checker<'p> {
         match decl {
             Checked::Fn(d) => {
                 let ret = self.resolve_or_fresh(d.ret.as_ref());
-                Ty::func(params, ret)
+                let owner = d.name.name.clone();
+                let req = self.declared_row(d.requires.as_ref(), owner, d.span);
+                Ty::func(params, ret, req)
             }
             Checked::Impl(d) => {
                 let resumes = d.clauses.iter().any(|c| c.resume.is_some());
                 let answer = resumes.then(|| self.store.fresh());
+                let deps = self.store.req();
                 Ty::Handler(Box::new(HandlerTy {
                     name: d.name.name.clone(),
                     effect: d.effect.name.clone(),
                     params,
                     answer,
+                    deps,
                 }))
             }
-            Checked::Machine(d) => Ty::Handler(Box::new(HandlerTy {
-                name: d.name.name.clone(),
-                effect: d.effect.name.clone(),
-                params,
-                answer: None,
-            })),
+            Checked::Machine(d) => {
+                let owner = format!("machine {}", d.name.name);
+                let deps = self.declared_row(d.requires.as_ref(), owner, d.span);
+                Ty::Handler(Box::new(HandlerTy {
+                    name: d.name.name.clone(),
+                    effect: d.effect.name.clone(),
+                    params,
+                    answer: None,
+                    deps,
+                }))
+            }
+        }
+    }
+
+    /// The requirement row of a declaration or closure: bounded by its `requires`
+    /// clause when one is written (§5 "Inference and interfaces").
+    fn declared_row(
+        &mut self,
+        requires: Option<&telos_syntax::ast::Requires>,
+        owner: String,
+        span: Span,
+    ) -> ReqId {
+        match telos_syntax::ast::Requires::bound(requires) {
+            Some(names) => {
+                let names = names.iter().map(|n| n.name.clone()).collect();
+                let level = self.store.level;
+                self.store.reqs.bounded(names, Origin { span, owner }, level)
+            }
+            None => self.store.req(),
+        }
+    }
+
+    /// The interface of a checked declaration for [`CheckReport::signatures`].
+    fn interface(&self, decl: Checked<'p>, ty: &Ty, formatted: String) -> Signature {
+        let declared = match decl {
+            Checked::Fn(d) => telos_syntax::ast::Requires::bound(d.requires.as_ref()),
+            Checked::Machine(d) => telos_syntax::ast::Requires::bound(d.requires.as_ref()),
+            Checked::Impl(_) => None,
+        }
+        .map(|names| names.iter().map(|n| n.name.clone()).collect());
+        let kind = match decl {
+            Checked::Fn(_) => DeclKind::Function,
+            Checked::Impl(_) => DeclKind::Implementation,
+            Checked::Machine(_) => DeclKind::Machine,
+        };
+        let pruned = self.store.prune(ty);
+        let (params, result, effect, req) = match &pruned {
+            Ty::Fn(params, ret, q) => {
+                let mut all = params.clone();
+                all.push((**ret).clone());
+                let mut names = self.store.format_many(&all);
+                let result = names.pop();
+                (names, result, None, Some(*q))
+            }
+            Ty::Handler(h) => {
+                (self.store.format_many(&h.params), None, Some(h.effect.clone()), Some(h.deps))
+            }
+            _ => (Vec::new(), None, None, None),
+        };
+        let requires = req.map(|q| self.store.reqs.effects(q)).unwrap_or_default();
+        let callback_params = match (&pruned, req) {
+            (Ty::Fn(params, ..), Some(q)) => params
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    let mut rows = Vec::new();
+                    self.store.req_rows(p, &mut rows);
+                    rows.iter().any(|r| self.store.reqs.reaches(*r, q))
+                })
+                .map(|(i, _)| i)
+                .collect(),
+            _ => Vec::new(),
+        };
+        Signature {
+            kind,
+            ty: formatted,
+            params,
+            result,
+            effect,
+            requires,
+            declared,
+            callback_params,
         }
     }
 }

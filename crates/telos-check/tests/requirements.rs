@@ -1,0 +1,317 @@
+//! Requirement-row inference (§5): the rows in [`CheckReport::signatures`] and the
+//! bounds of written `requires` clauses.
+
+use telos_check::{CheckReport, DeclKind, Status, check};
+use telos_core::Source;
+
+fn report(text: &str) -> (Source, CheckReport) {
+    let s = Source::new("test.telos", text).expect("small");
+    let program = telos_syntax::parse(&s).expect("parses");
+    let r = check(&program);
+    (s, r)
+}
+
+#[track_caller]
+fn verified(text: &str) -> CheckReport {
+    let (s, r) = report(text);
+    let rendered: Vec<String> = r.diagnostics.iter().map(|d| d.render(&s)).collect();
+    assert_eq!(r.status, Status::Verified, "{}", rendered.join("\n"));
+    r
+}
+
+#[track_caller]
+fn rows(r: &CheckReport, expected: &[(&str, &[&str])]) {
+    for (name, row) in expected {
+        let got = r.requirements(name).unwrap_or_else(|| panic!("no signature for {name}"));
+        assert_eq!(got, *row, "requirements of {name}");
+    }
+}
+
+/// The messages of the error diagnostics.
+fn errors(text: &str) -> Vec<String> {
+    let (_, r) = report(text);
+    r.errors().map(|d| format!("{}: {}", d.code, d.message)).collect()
+}
+
+const EFFECTS: &str = "
+effect Counter =
+    | Next -> Int
+effect Log =
+    | Say(String)
+impl counting(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl quiet() for Log {
+    Say(_) => ()
+}
+";
+
+fn with_effects(body: &str) -> String {
+    format!("{EFFECTS}{body}")
+}
+
+#[test]
+fn performing_and_calling_add_requirements() {
+    let r = verified(&with_effects(
+        "
+fn next() { Counter.Next }
+fn say(s: String) { Log.Say(s) }
+fn both() { say(\"x\")
+    next() }
+fn pure(n: Int) { n + 1 }
+",
+    ));
+    rows(
+        &r,
+        &[("next", &["Counter"]), ("say", &["Log"]), ("both", &["Counter", "Log"]), ("pure", &[])],
+    );
+}
+
+#[test]
+fn with_discharges_the_handled_effect_and_adds_the_handlers_needs() {
+    let r = verified(&with_effects(
+        "
+impl chatty() for Counter {
+    Next => {
+        Log.Say(\"next\")
+        1
+    }
+}
+fn counted() { (Counter.Next + Counter.Next) with counting(0) }
+fn logged() { Counter.Next with chatty() }
+fn nested() { (Counter.Next with chatty()) with quiet() }
+",
+    ));
+    rows(&r, &[("counted", &[]), ("chatty", &["Log"]), ("logged", &["Log"]), ("nested", &[])]);
+}
+
+#[test]
+fn callbacks_make_a_row_polymorphic() {
+    let r = verified(&with_effects(
+        "
+fn apply(f) { f() }
+fn twice(f) { f()
+    f() }
+fn uses() { apply(fn() { Counter.Next }) }
+fn pure() { apply(fn() { 1 }) }
+fn logs() { twice(fn() { Log.Say(\"x\") }) }
+",
+    ));
+    rows(&r, &[("apply", &[]), ("uses", &["Counter"]), ("pure", &[]), ("logs", &["Log"])]);
+    let apply = &r.signatures["apply"];
+    assert_eq!(apply.kind, DeclKind::Function);
+    assert_eq!(apply.callback_params, [0]);
+    assert!(r.signatures["uses"].callback_params.is_empty());
+}
+
+#[test]
+fn a_returned_closure_carries_its_row_to_its_callers() {
+    let r = verified(&with_effects(
+        "
+fn make() { fn() { Counter.Next } }
+fn run() { let f = make()
+    f() }
+fn keep() { make() }
+",
+    ));
+    rows(&r, &[("make", &[]), ("run", &["Counter"]), ("keep", &[])]);
+}
+
+#[test]
+fn recursion_reaches_a_fixed_point() {
+    let r = verified(&with_effects(
+        "
+fn even(n: Int) -> Bool { if n == 0 { true } else { odd(n - 1) } }
+fn odd(n: Int) -> Bool { if n == 0 { false } else { Log.Say(\"odd\")
+    even(n - 1) } }
+fn loop_(n: Int) -> Int { if n == 0 { Counter.Next } else { loop_(n - 1) } }
+",
+    ));
+    rows(&r, &[("even", &["Log"]), ("odd", &["Log"]), ("loop_", &["Counter"])]);
+}
+
+#[test]
+fn private_cells_are_discharged_and_escaping_ones_require_heap() {
+    let r = verified(
+        "
+fn local() { mut n = 0
+    n = n + 1
+    n }
+fn callback_finishes_locally() { mut n = 0
+    let bump = fn() { n = n + 1 }
+    bump()
+    bump()
+    n }
+fn counter() { mut count = 0
+    fn() { count = count + 1
+        count } }
+fn uses_counter() { let c = counter()
+    c() }
+fn snapshot() { mut count = 0
+    count = 5
+    let s = count
+    fn() { s } }
+",
+    );
+    rows(
+        &r,
+        &[
+            ("local", &[]),
+            ("callback_finishes_locally", &[]),
+            ("counter", &["Heap"]),
+            ("uses_counter", &["Heap"]),
+            ("snapshot", &[]),
+        ],
+    );
+}
+
+#[test]
+fn a_closure_stored_in_an_outer_cell_escapes() {
+    let r = verified(
+        "
+fn stash() { mut keep = fn() { 0 }
+    let inner = fn() { mut n = 0
+        keep = fn() { n }
+        n }
+    inner()
+    keep() }
+",
+    );
+    rows(&r, &[("stash", &["Heap"])]);
+}
+
+#[test]
+fn handler_setup_and_clauses_are_due_at_installation() {
+    let r = verified(&with_effects(
+        "
+impl noisy() for Counter {
+    Log.Say(\"installed\")
+    Next => 1
+}
+fn installs() { Counter.Next with noisy() }
+",
+    ));
+    rows(&r, &[("noisy", &["Log"]), ("installs", &["Log"])]);
+    let noisy = &r.signatures["noisy"];
+    assert_eq!(noisy.kind, DeclKind::Implementation);
+    assert_eq!(noisy.effect.as_deref(), Some("Counter"));
+}
+
+#[test]
+fn a_declared_row_bounds_the_inferred_one() {
+    let errs = errors(&with_effects("fn bad() -> Int requires {} { Counter.Next }"));
+    assert_eq!(errs, ["requirements: bad requires Counter outside its declared requirements"]);
+    let errs = errors(&with_effects(
+        "fn bad() -> Int requires Counter { Log.Say(\"x\")
+    Counter.Next }",
+    ));
+    assert_eq!(errs, ["requirements: bad requires Log outside its declared requirements"]);
+    let errs = errors(&with_effects("fn f() { let g = fn() requires {} { Counter.Next }\n g() }"));
+    assert_eq!(errs, ["requirements: closure requires Counter outside its declared requirements"]);
+    let errs = errors("fn leak() requires {} { mut n = 0\n fn() { n } }");
+    assert_eq!(errs, ["requirements: leak requires Heap outside its declared requirements"]);
+}
+
+#[test]
+fn a_declared_row_is_what_callers_see() {
+    let r = verified(&with_effects(
+        "
+fn wide() -> Int requires Counter | Log { Counter.Next }
+fn caller() { wide() }
+fn heap() requires Heap { mut n = 0
+    fn() { n } }
+",
+    ));
+    rows(
+        &r,
+        &[("wide", &["Counter", "Log"]), ("caller", &["Counter", "Log"]), ("heap", &["Heap"])],
+    );
+    assert_eq!(
+        r.signatures["wide"].declared.as_deref(),
+        Some(&["Counter".to_owned(), "Log".to_owned()][..])
+    );
+    assert_eq!(r.signatures["caller"].declared, None);
+}
+
+#[test]
+fn machines_check_their_bound() {
+    let errs = errors(&with_effects(
+        "
+effect Door =
+    | Open
+machine door() for Door requires {} {
+    state =
+        | Closed
+        | Opened
+
+    initial Closed
+
+    Closed, Open => {
+        Log.Say(\"open\")
+        Opened
+    }
+    Opened, Open => Opened
+}
+",
+    ));
+    assert_eq!(errs, ["requirements: machine door requires Log outside its declared requirements"]);
+}
+
+#[test]
+fn live_references_are_not_implicit_requirements() {
+    let r = verified(&with_effects(
+        "
+fn via(c: Counter) { c.Next }
+fn installs() { via(Counter) }
+",
+    ));
+    rows(&r, &[("via", &[])]);
+}
+
+#[test]
+fn partial_application_runs_nothing_until_called() {
+    let r = verified(&with_effects(
+        "
+fn add(a: Int, b: Int) { Log.Say(\"add\")
+    a + b }
+fn partial() { add(1, _) }
+fn full() { let f = add(1, _)
+    f(2) }
+",
+    ));
+    rows(&r, &[("partial", &[]), ("full", &["Log"])]);
+}
+
+/// The cases of `test/interpreter.test.js` that read `signature(...).requirements`.
+#[test]
+fn agrees_with_the_prototype_signatures() {
+    let r = verified(&with_effects(
+        "
+fn draw() -> Int requires Counter { Counter.Next }
+fn later() requires {} { fn() { draw() } }
+fn main() {
+    let work = later() with counting(1)
+    (work() with counting(10), work() with counting(20), draw() with counting(1))
+}
+fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
+fn b(n) { a(n) }
+fn c() requires Log | Counter { b(3) }
+fn main2() requires {} { b(3) with counting(4) }
+",
+    ));
+    rows(
+        &r,
+        &[
+            ("later", &[]),
+            ("main", &[]),
+            ("b", &["Counter"]),
+            ("c", &["Counter", "Log"]),
+            ("main2", &[]),
+        ],
+    );
+}

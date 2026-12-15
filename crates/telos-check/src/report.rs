@@ -112,6 +112,43 @@ impl Elaboration {
     }
 }
 
+/// What a top-level declaration is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeclKind {
+    /// `fn name(...)`.
+    Function,
+    /// `impl name(...) for Effect`.
+    Implementation,
+    /// `machine name(...) for Effect`.
+    Machine,
+}
+
+/// The checked interface of a top-level declaration: what a loader needs to call or
+/// install it without re-checking its body (§5 "Inference and interfaces", item 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signature {
+    /// Function, implementation or machine.
+    pub kind: DeclKind,
+    /// The type, as in [`CheckReport::types`].
+    pub ty: String,
+    /// The parameter types (configuration parameters for handlers).
+    pub params: Vec<String>,
+    /// The result type of a function; `None` for handlers.
+    pub result: Option<String>,
+    /// The effect an implementation or machine handles.
+    pub effect: Option<String>,
+    /// The requirement row, sorted: for a function, the implicit implementations a call
+    /// needs (beyond what its callbacks need, see `callback_params`); for a handler,
+    /// what its setup and clauses need where it is installed. Captured private cells
+    /// that may outlive the call show as `Heap`.
+    pub requires: Vec<String>,
+    /// The written `requires` bound, if any (`Some(vec![])` for `requires {}`).
+    pub declared: Option<Vec<String>>,
+    /// The parameters (by index) whose callbacks' requirements become requirements of
+    /// a call: the row is polymorphic in them (`fn apply(f) { f() }`).
+    pub callback_params: Vec<usize>,
+}
+
 /// The result of [`check`](crate::check).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckReport {
@@ -120,8 +157,12 @@ pub struct CheckReport {
     /// Every finding, sorted by position (diagnostics without a span first).
     pub diagnostics: Vec<Diagnostic>,
     /// The type of each top-level function, `impl` and machine, e.g.
-    /// `fn(Int) -> Result<Int, NotFound>`. Requirement rows are not included.
+    /// `fn(Int) -> Result<Int, NotFound>`. Requirement rows are not included; they are
+    /// in [`signatures`](Self::signatures).
     pub types: BTreeMap<String, String>,
+    /// The interface of each top-level function, `impl` and machine, including its
+    /// requirement row. Present for every name in `types`.
+    pub signatures: BTreeMap<String, Signature>,
     /// The completions the runtime must apply.
     pub elaboration: Elaboration,
 }
@@ -135,6 +176,12 @@ impl CheckReport {
     /// The errors.
     pub fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
         self.with_severity(Severity::Error)
+    }
+
+    /// The requirement row of a top-level declaration (see [`Signature::requires`]).
+    #[must_use]
+    pub fn requirements(&self, name: &str) -> Option<&[String]> {
+        self.signatures.get(name).map(|s| s.requires.as_slice())
     }
 
     /// The parts the checker did not establish.

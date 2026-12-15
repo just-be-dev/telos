@@ -89,7 +89,11 @@ impl Checker<'_> {
                     }
                 }
                 let never = matches!(self.store.prune(&t), Ty::Never);
-                self.scope.define(&name.name, t, *mutable);
+                if *mutable {
+                    self.define_cell(&name.name, t);
+                } else {
+                    self.scope.define(&name.name, t, false);
+                }
                 if never { Ty::Never } else { Ty::Unit }
             }
             StmtKind::Assign { name, value } => {
@@ -115,6 +119,8 @@ impl Checker<'_> {
                         self.error(codes::IMMUTABLE_ASSIGN, message, stmt.span);
                     }
                     Some(cell) => {
+                        self.touch(&cell);
+                        self.escape(&t, Some(cell.depth));
                         let context = format!("Assignment to {}", name.name);
                         self.flow(codes::TYPE_MISMATCH, stmt.span, &context, &t, &cell.ty);
                     }
@@ -211,8 +217,9 @@ impl Checker<'_> {
     }
 
     fn var(&mut self, name: &str, span: Span) -> Ty {
-        if let Some(local) = self.scope.lookup(name) {
-            return local.ty.clone();
+        if let Some(local) = self.scope.lookup(name).cloned() {
+            self.touch(&local);
+            return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
             return self.store.instantiate(&scheme);
@@ -222,7 +229,11 @@ impl Checker<'_> {
             Some(Global::Error(_)) => {
                 let fields = self.errors.get(name).cloned().unwrap_or_default();
                 let occurrence = Ty::Error(self.store.row([name.to_owned()], false));
-                return if fields.is_empty() { occurrence } else { Ty::func(fields, occurrence) };
+                return if fields.is_empty() {
+                    occurrence
+                } else {
+                    self.store.pure_fn(fields, occurrence)
+                };
             }
             Some(Global::Checked(_)) => {
                 // Groups follow dependencies, so this does not happen for mentioned names.
@@ -235,16 +246,16 @@ impl Checker<'_> {
             "Ok" => {
                 let ok = self.store.fresh();
                 let row = self.store.open_row();
-                Ty::func(vec![ok.clone()], Ty::result(ok, row))
+                self.store.pure_fn(vec![ok.clone()], Ty::result(ok, row))
             }
             "Err" => {
                 let row = self.store.open_row();
                 let ok = self.store.fresh();
-                Ty::func(vec![Ty::Error(row)], Ty::result(ok, row))
+                self.store.pure_fn(vec![Ty::Error(row)], Ty::result(ok, row))
             }
             "Some" => {
                 let item = self.store.fresh();
-                Ty::func(vec![item.clone()], Ty::option(item))
+                self.store.pure_fn(vec![item.clone()], Ty::option(item))
             }
             "None" => Ty::option(self.store.fresh()),
             _ => {
@@ -255,9 +266,11 @@ impl Checker<'_> {
     }
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Ty {
-        let _ = span;
         let params = self.param_types(&l.params);
+        let req = self.closure_row(l.requires.as_ref(), span);
         self.scope.push();
+        self.scope.depth += 1;
+        self.push_req_frame(req);
         for (p, ty) in l.params.iter().zip(&params) {
             self.scope.define(&p.name.name, ty.clone(), false);
         }
@@ -267,8 +280,10 @@ impl Checker<'_> {
         self.block(&l.body, true);
         let boundary = self.pop_boundary();
         let ret = self.complete(boundary, declared.as_ref(), "This closure", Target::Value);
+        self.pop_req_frame(std::slice::from_ref(&ret));
+        self.scope.depth -= 1;
         self.scope.pop();
-        Ty::func(params, ret)
+        Ty::func(params, ret, req)
     }
 
     fn if_(&mut self, i: &If, tail: bool) -> Ty {
@@ -402,8 +417,21 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_OPERATION, format!("{effect} has no operation {name}"), at);
             return Ty::Unknown;
         };
+        // Through the default route the request needs an implementation of the effect;
+        // through a live reference it goes to that installation (§5).
+        let ambient = matches!(o, Ty::Effect(_)).then_some(effect);
         // An operation without parameters executes when selected.
-        if op.params.is_empty() { op.answer } else { Ty::func(op.params, op.answer) }
+        if op.params.is_empty() {
+            if let Some(effect) = &ambient {
+                self.require(effect);
+            }
+            return op.answer;
+        }
+        let req = self.store.req();
+        if let Some(effect) = ambient {
+            self.store.reqs.add(req, [effect]);
+        }
+        Ty::func(op.params, op.answer, req)
     }
 
     fn propagate(&mut self, operand: &Expr, at: Span) -> Ty {
@@ -452,35 +480,38 @@ impl Checker<'_> {
                 Arg::Hole(_) => None,
             })
             .collect();
-        let (params, ret, what) = match &c {
+        // The row a call runs: `None` for configuring a handler, which runs nothing.
+        let (params, ret, what, req) = match &c {
             Ty::Never | Ty::Unknown => return c,
             Ty::Var(_) => {
                 let params: Vec<Ty> = args.iter().map(|_| self.store.fresh()).collect();
                 let ret = self.store.fresh();
+                let req = self.store.req();
                 self.unify(
                     codes::TYPE_MISMATCH,
                     at,
                     "",
                     &c,
-                    &Ty::func(params.clone(), ret.clone()),
+                    &Ty::func(params.clone(), ret.clone(), req),
                 );
-                (params, ret, "this function".to_owned())
+                (params, ret, "this function".to_owned(), Some(req))
             }
-            Ty::Fn(params, ret) => {
+            Ty::Fn(params, ret, req) => {
                 let what = match &callee.kind {
                     ExprKind::Var(n) => n.clone(),
                     ExprKind::Member { name, .. } => format!("operation {}", name.name),
                     _ => "this function".to_owned(),
                 };
-                (params.clone(), (**ret).clone(), what)
+                (params.clone(), (**ret).clone(), what, Some(*req))
             }
             Ty::Handler(h) => {
                 let ret = Ty::Config(Box::new(ConfigTy {
                     name: h.name.clone(),
                     effect: h.effect.clone(),
                     answer: h.answer.clone(),
+                    deps: h.deps,
                 }));
-                (h.params.clone(), ret, h.name.clone())
+                (h.params.clone(), ret, h.name.clone(), None)
             }
             other => {
                 let message = format!("{} is not callable", self.fmt(other));
@@ -497,6 +528,12 @@ impl Checker<'_> {
             self.error(codes::ARITY, message, at);
             return Ty::Unknown;
         }
+        // An operation argument goes to a handler, which may keep it.
+        if matches!(callee.kind, ExprKind::Member { .. }) {
+            for (ty, _) in arg_tys.iter().flatten() {
+                self.escape(ty, None);
+            }
+        }
         let mut rest = Vec::new();
         let mut diverges = false;
         for (i, (arg, param)) in arg_tys.iter().zip(&params).enumerate() {
@@ -511,7 +548,12 @@ impl Checker<'_> {
             self.flow(codes::TYPE_MISMATCH, *span, &context, ty, param);
         }
         if holes > 0 {
-            return Ty::func(rest, ret);
+            // A partial application runs nothing until it is called.
+            let req = req.unwrap_or_else(|| self.store.req());
+            return Ty::func(rest, ret, req);
+        }
+        if let Some(req) = req {
+            self.require_row(req);
         }
         if diverges {
             return Ty::Never;
@@ -569,8 +611,12 @@ impl Checker<'_> {
         let impl_ty = self.store.prune(&impl_ty);
         let at = w.implementation.anchor();
         let (effect, answer) = match &impl_ty {
-            Ty::Config(c) => (Some(c.effect.clone()), c.answer.clone()),
+            Ty::Config(c) => {
+                self.require_row(c.deps);
+                (Some(c.effect.clone()), c.answer.clone())
+            }
             Ty::Handler(h) => {
+                self.require_row(h.deps);
                 if !h.params.is_empty() {
                     let message = format!(
                         "{} expects {} configuration argument(s); write {}(...)",
@@ -602,10 +648,10 @@ impl Checker<'_> {
         };
         self.scope.push();
         if let Some(alias) = &w.alias {
-            let ty = effect.map_or(Ty::Unknown, Ty::Live);
+            let ty = effect.clone().map_or(Ty::Unknown, Ty::Live);
             self.scope.define(&alias.name, ty, false);
         }
-        let body = self.expr(&w.body);
+        let body = self.scoped_req(effect.as_deref(), |this| this.expr(&w.body));
         self.scope.pop();
         let Some(answer) = answer else { return body };
         match self.store.join(&body, &answer) {

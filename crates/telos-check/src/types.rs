@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::requirements::{ReqId, Reqs};
+
 /// A type variable (an index into [`Store`]).
 pub(crate) type VarId = usize;
 /// An error row (an index into [`Store`]).
@@ -25,7 +27,8 @@ pub(crate) enum Ty {
     Option(Box<Ty>),
     /// A reified error occurrence; only `Err(...)` and patterns hold one without raising it.
     Error(RowId),
-    Fn(Vec<Ty>, Box<Ty>),
+    /// Parameters, result and the requirement row of a call.
+    Fn(Vec<Ty>, Box<Ty>, ReqId),
     /// The private state of a machine.
     State(String),
     /// An effect name used as a value: `Bank.Withdraw` selects through the default route.
@@ -49,6 +52,8 @@ pub(crate) struct HandlerTy {
     pub(crate) params: Vec<Ty>,
     /// The installation answer of `with resume` clauses.
     pub(crate) answer: Option<Ty>,
+    /// What setup and clauses require: due where the handler is installed.
+    pub(crate) deps: ReqId,
 }
 
 /// A configured implementation.
@@ -57,6 +62,7 @@ pub(crate) struct ConfigTy {
     pub(crate) name: String,
     pub(crate) effect: String,
     pub(crate) answer: Option<Ty>,
+    pub(crate) deps: ReqId,
 }
 
 impl Ty {
@@ -64,8 +70,8 @@ impl Ty {
         if items.is_empty() { Ty::Unit } else { Ty::Tuple(items) }
     }
 
-    pub(crate) fn func(params: Vec<Ty>, ret: Ty) -> Ty {
-        Ty::Fn(params, Box::new(ret))
+    pub(crate) fn func(params: Vec<Ty>, ret: Ty, req: ReqId) -> Ty {
+        Ty::Fn(params, Box::new(ret), req)
     }
 
     pub(crate) fn result(ok: Ty, row: RowId) -> Ty {
@@ -131,11 +137,20 @@ enum Mode {
     Flow,
 }
 
+/// The copies made by one instantiation.
+struct Maps<'a> {
+    tmap: &'a mut HashMap<VarId, Ty>,
+    rmap: &'a mut HashMap<RowId, RowId>,
+    qmap: &'a mut HashMap<ReqId, ReqId>,
+}
+
 /// Type variables and rows. Cloning it takes a snapshot.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Store {
     vars: Vec<VarSlot>,
     rows: Vec<RowSlot>,
+    /// Requirement rows.
+    pub(crate) reqs: Reqs,
     /// The level new variables are created at (1 while a declaration group is checked).
     pub(crate) level: u32,
 }
@@ -150,6 +165,17 @@ impl Store {
     pub(crate) fn fresh(&mut self) -> Ty {
         self.vars.push(VarSlot { bound: None, level: self.level });
         Ty::Var(self.vars.len() - 1)
+    }
+
+    /// A fresh inferred requirement row.
+    pub(crate) fn req(&mut self) -> ReqId {
+        self.reqs.fresh(self.level)
+    }
+
+    /// A function type that requires nothing of its own (constructors, continuations).
+    pub(crate) fn pure_fn(&mut self, params: Vec<Ty>, ret: Ty) -> Ty {
+        let req = self.req();
+        Ty::func(params, ret, req)
     }
 
     pub(crate) fn row<I: IntoIterator<Item = String>>(&mut self, names: I, fixed: bool) -> RowId {
@@ -306,7 +332,7 @@ impl Store {
             }
             Ty::Option(item) => self.occurs_adjust(v, &item)?,
             Ty::Error(row) => self.lower_row_level(row, level),
-            Ty::Fn(params, ret) => {
+            Ty::Fn(params, ret, _) => {
                 for p in &params {
                     self.occurs_adjust(v, p)?;
                 }
@@ -399,7 +425,7 @@ impl Store {
                     self.unify_rows(*x, *y)
                 }
             }
-            (Ty::Fn(xp, xr), Ty::Fn(yp, yr)) => {
+            (Ty::Fn(xp, xr, xq), Ty::Fn(yp, yr, yq)) => {
                 if xp.len() != yp.len() {
                     return Err(Mismatch::shape(format!(
                         "expected a function of {} argument(s), found one of {}",
@@ -410,7 +436,13 @@ impl Store {
                 for (x, y) in xp.iter().zip(yp) {
                     self.relate_in(x, y, Mode::Unify, &a, &e)?;
                 }
-                self.relate_in(xr, yr, mode, &a, &e)
+                self.relate_in(xr, yr, mode, &a, &e)?;
+                if mode == Mode::Flow {
+                    self.reqs.flow(*xq, *yq);
+                } else {
+                    self.reqs.equate(*xq, *yq);
+                }
+                Ok(())
             }
             (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
             (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
@@ -421,12 +453,14 @@ impl Store {
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
+                self.reqs.equate(x.deps, y.deps);
                 Ok(())
             }
             (Ty::Config(x), Ty::Config(y)) if x.name == y.name => {
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
+                self.reqs.equate(x.deps, y.deps);
                 Ok(())
             }
             _ => fail(self),
@@ -506,7 +540,9 @@ impl Store {
     pub(crate) fn instantiate(&mut self, scheme: &Scheme) -> Ty {
         let mut tmap = HashMap::new();
         let mut rmap = HashMap::new();
-        self.copy(&scheme.ty, scheme.level, &mut tmap, &mut rmap)
+        let mut qmap = HashMap::new();
+        let mut maps = Maps { tmap: &mut tmap, rmap: &mut rmap, qmap: &mut qmap };
+        self.copy(&scheme.ty, scheme.level, &mut maps)
     }
 
     fn copy_row(&mut self, r: RowId, level: u32, rmap: &mut HashMap<RowId, RowId>) -> RowId {
@@ -523,46 +559,42 @@ impl Store {
         copy
     }
 
-    fn copy(
-        &mut self,
-        t: &Ty,
-        level: u32,
-        tmap: &mut HashMap<VarId, Ty>,
-        rmap: &mut HashMap<RowId, RowId>,
-    ) -> Ty {
+    fn copy(&mut self, t: &Ty, level: u32, m: &mut Maps<'_>) -> Ty {
         match self.prune(t) {
             Ty::Var(v) => {
                 if self.vars[v].level <= level {
                     return Ty::Var(v);
                 }
-                if let Some(copy) = tmap.get(&v) {
+                if let Some(copy) = m.tmap.get(&v) {
                     return copy.clone();
                 }
                 let copy = self.fresh();
-                tmap.insert(v, copy.clone());
+                m.tmap.insert(v, copy.clone());
                 copy
             }
-            Ty::Tuple(items) => {
-                Ty::Tuple(items.iter().map(|i| self.copy(i, level, tmap, rmap)).collect())
-            }
+            Ty::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.copy(i, level, m)).collect()),
             Ty::Result(ok, row) => {
-                let ok = self.copy(&ok, level, tmap, rmap);
-                Ty::result(ok, self.copy_row(row, level, rmap))
+                let ok = self.copy(&ok, level, m);
+                Ty::result(ok, self.copy_row(row, level, m.rmap))
             }
-            Ty::Option(item) => Ty::option(self.copy(&item, level, tmap, rmap)),
-            Ty::Error(row) => Ty::Error(self.copy_row(row, level, rmap)),
-            Ty::Fn(params, ret) => {
-                let params = params.iter().map(|p| self.copy(p, level, tmap, rmap)).collect();
-                Ty::func(params, self.copy(&ret, level, tmap, rmap))
+            Ty::Option(item) => Ty::option(self.copy(&item, level, m)),
+            Ty::Error(row) => Ty::Error(self.copy_row(row, level, m.rmap)),
+            Ty::Fn(params, ret, req) => {
+                let params = params.iter().map(|p| self.copy(p, level, m)).collect();
+                let ret = self.copy(&ret, level, m);
+                let req = self.reqs.copy(req, level, self.level, m.qmap);
+                Ty::func(params, ret, req)
             }
             Ty::Handler(h) => {
-                let params = h.params.iter().map(|p| self.copy(p, level, tmap, rmap)).collect();
-                let answer = h.answer.as_ref().map(|a| self.copy(a, level, tmap, rmap));
-                Ty::Handler(Box::new(HandlerTy { params, answer, ..*h }))
+                let params = h.params.iter().map(|p| self.copy(p, level, m)).collect();
+                let answer = h.answer.as_ref().map(|a| self.copy(a, level, m));
+                let deps = self.reqs.copy(h.deps, level, self.level, m.qmap);
+                Ty::Handler(Box::new(HandlerTy { params, answer, deps, ..*h }))
             }
             Ty::Config(c) => {
-                let answer = c.answer.as_ref().map(|a| self.copy(a, level, tmap, rmap));
-                Ty::Config(Box::new(ConfigTy { answer, ..*c }))
+                let answer = c.answer.as_ref().map(|a| self.copy(a, level, m));
+                let deps = self.reqs.copy(c.deps, level, self.level, m.qmap);
+                Ty::Config(Box::new(ConfigTy { answer, deps, ..*c }))
             }
             other => other,
         }
@@ -575,6 +607,38 @@ impl Store {
         let mut out = String::new();
         self.write(t, &mut names, &mut out);
         out
+    }
+
+    /// Several types named together: a variable has the same name in each.
+    pub(crate) fn format_many(&self, ts: &[Ty]) -> Vec<String> {
+        let mut names = HashMap::new();
+        ts.iter()
+            .map(|t| {
+                let mut out = String::new();
+                self.write(t, &mut names, &mut out);
+                out
+            })
+            .collect()
+    }
+
+    /// The requirement rows a value of this type carries: those of its functions and
+    /// configured handlers, nested ones included.
+    pub(crate) fn req_rows(&self, t: &Ty, out: &mut Vec<ReqId>) {
+        match self.prune(t) {
+            Ty::Fn(params, ret, q) => {
+                out.push(q);
+                for p in &params {
+                    self.req_rows(p, out);
+                }
+                self.req_rows(&ret, out);
+            }
+            Ty::Tuple(items) => items.iter().for_each(|i| self.req_rows(i, out)),
+            Ty::Result(ok, _) => self.req_rows(&ok, out),
+            Ty::Option(item) => self.req_rows(&item, out),
+            Ty::Handler(h) => out.push(h.deps),
+            Ty::Config(c) => out.push(c.deps),
+            _ => {}
+        }
     }
 
     fn write_list(&self, items: &[Ty], names: &mut HashMap<VarId, String>, out: &mut String) {
@@ -614,7 +678,7 @@ impl Store {
                 out.push_str("error ");
                 out.push_str(&self.format_row(row));
             }
-            Ty::Fn(params, ret) => {
+            Ty::Fn(params, ret, _) => {
                 out.push_str("fn(");
                 self.write_list(&params, names, out);
                 out.push_str(") -> ");
@@ -662,7 +726,7 @@ impl Store {
             Ty::Tuple(items) => items.iter().any(|i| self.has_unknown(i)),
             Ty::Result(ok, _) => self.has_unknown(&ok),
             Ty::Option(item) => self.has_unknown(&item),
-            Ty::Fn(params, ret) => {
+            Ty::Fn(params, ret, _) => {
                 params.iter().any(|p| self.has_unknown(p)) || self.has_unknown(&ret)
             }
             Ty::Handler(h) => {
@@ -707,7 +771,7 @@ mod tests {
     fn unify_binds_and_formats() {
         let mut s = Store::default();
         let a = s.fresh();
-        let f = Ty::func(vec![a.clone()], a.clone());
+        let f = s.pure_fn(vec![a.clone()], a.clone());
         assert_eq!(s.format(&f), "fn('a) -> 'a");
         s.unify(&a, &Ty::Int).expect("binds");
         assert_eq!(s.format(&f), "fn(Int) -> Int");
@@ -756,8 +820,9 @@ mod tests {
         let a = s.fresh();
         s.level = 0;
         let kept = s.fresh();
-        let scheme = Scheme { level: 0, ty: Ty::func(vec![a.clone()], kept.clone()) };
-        let Ty::Fn(params, ret) = s.instantiate(&scheme) else { panic!("fn") };
+        let req = s.req();
+        let scheme = Scheme { level: 0, ty: Ty::func(vec![a.clone()], kept.clone(), req) };
+        let Ty::Fn(params, ret, _) = s.instantiate(&scheme) else { panic!("fn") };
         assert!(!matches!((&params[0], &a), (Ty::Var(x), Ty::Var(y)) if x == y));
         assert!(matches!((&*ret, &kept), (Ty::Var(x), Ty::Var(y)) if x == y));
     }

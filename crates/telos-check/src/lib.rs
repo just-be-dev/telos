@@ -38,12 +38,13 @@ mod checker;
 pub mod codes;
 mod gate;
 mod report;
+mod requirements;
 mod types;
 
 use telos_syntax::ast::Program;
 
 pub use gate::{LoadError, LoadPolicy, Loaded, admit, load};
-pub use report::{CheckReport, Elaboration, Insertion, Status, Target, Wrap};
+pub use report::{CheckReport, DeclKind, Elaboration, Insertion, Signature, Status, Target, Wrap};
 
 /// Check a parsed program without running it.
 #[must_use]
