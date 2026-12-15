@@ -25,6 +25,18 @@ import {
 export type Constructors = ReadonlyMap<string, { readonly family: string; readonly arity: number }>;
 
 /** `Ok` and `Err`, plus every `error` declaration of the program. */
+/**
+ * The declarations that name globals: the source declarations, with an
+ * inline machine effect (`machine toggle() { effect = ... }` declares
+ * `Toggle`) placed just before its machine. Duplicate names are checked on
+ * this list, so an inline effect cannot redeclare an existing name.
+ */
+export function declarationsInScope(program: Ast.Program): Array<Ast.Decl> {
+  return program.decls.flatMap((d) =>
+    d.kind === "MachineDecl" && d.inlineEffect ? [d.inlineEffect, d] : [d],
+  );
+}
+
 export function baseConstructors(
   program: Ast.Program,
 ): Map<string, { family: string; arity: number }> {

@@ -3,6 +3,7 @@
 // through bindings and arguments. No script code or host handlers run here.
 import type * as Ast from "./ast.ts";
 import { runtimeError } from "./errors.ts";
+import { declarationsInScope } from "./machine.ts";
 
 type Row = Set<string>;
 type Env = Map<string, Shapes>;
@@ -225,7 +226,7 @@ export function inferRequirements(
     }
   }
 
-  for (const decl of program.decls) {
+  for (const decl of declarationsInScope(program)) {
     switch (decl.kind) {
       case "EffectDecl":
         globals.set(decl.name, [{ kind: "default", effect: decl.name }]);

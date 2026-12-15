@@ -202,9 +202,14 @@ export interface MachineDecl {
   readonly kind: "MachineDecl";
   readonly name: string;
   readonly params: ReadonlyArray<Param>;
-  /** The implemented effect. For the inline form the parser also emits its EffectDecl. */
+  /** The implemented effect's name. */
   readonly effect: string;
-  readonly inlineEffect: boolean;
+  /**
+   * The inline form's `effect = | Op ...`, which declares the effect named
+   * after the machine. It stays inside the machine so that `decls` lists the
+   * source's declarations; `declarationsInScope` adds it to the global scope.
+   */
+  readonly inlineEffect: EffectDecl | null;
   /** Optional `requires` bound after `for E`; null when inferred. */
   readonly requires: ReadonlyArray<string> | null;
   /** `state = | A | B(x: T)`: private constructors. Null for `state = T`. */

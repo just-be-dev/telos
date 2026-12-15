@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load, formatValue, TelosError, Tuple, ok, err, errorValue } from "telos-js";
+import { parse } from "../src/parser.ts";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 const show = (v) => formatValue(v);
@@ -228,6 +229,39 @@ fn main() {
 `;
   assert.equal(run(source), "(false, true, false)");
   assert.deepEqual(load(source).signature("main").requirements, []);
+});
+
+test("the AST lists source declarations; the inline effect stays inside its machine", () => {
+  // Tooling (the Tree-sitter parity check) compares these names with the
+  // source's declarations, so the derived Toggle must not appear on its own.
+  const { decls } = parse(`${TOGGLE}\nfn main() { Toggle.Peek with toggle() }`);
+  assert.deepEqual(
+    decls.map((d) => d.name),
+    ["toggle", "main"],
+  );
+  const machine = decls[0];
+  assert.equal(machine.effect, "Toggle");
+  assert.equal(machine.inlineEffect.name, "Toggle");
+  assert.deepEqual(
+    machine.inlineEffect.cases.map((c) => c.name),
+    ["Flip", "Peek"],
+  );
+  assert.equal(parse(ATM).decls.find((d) => d.name === "atm").inlineEffect, null);
+});
+
+test("an inline effect is still a global declaration: duplicates are rejected", () => {
+  throwsTelos(
+    () => load(`effect Toggle =\n    | Other\n${TOGGLE}`),
+    "runtime",
+    /Duplicate declaration Toggle/,
+  );
+  throwsTelos(() => load(`${TOGGLE}\neffect Toggle =\n    | Other`), "runtime", /Duplicate declaration Toggle/);
+  throwsTelos(() => load(`${TOGGLE}\n${TOGGLE}`), "runtime", /Duplicate declaration (Toggle|toggle)/);
+  // The derived effect is usable by name from other declarations.
+  assert.equal(
+    run(`${TOGGLE}\nfn peek() requires Toggle { Toggle.Peek }\nfn main() { peek() with toggle() }`),
+    "false",
+  );
 });
 
 test("state constructors are private to the machine", () => {

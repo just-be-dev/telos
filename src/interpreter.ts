@@ -24,6 +24,7 @@ import {
   bindStateConstructors,
   checkMachine,
   checkPattern,
+  declarationsInScope,
   failedAnswer,
   machineConstructors,
   matchPattern,
@@ -151,7 +152,8 @@ export interface Globals {
 export function buildGlobals(program: Ast.Program): Globals {
   const names = new Set<string>();
   const effects = new Map<string, Ast.EffectDecl>();
-  for (const decl of program.decls) {
+  const decls = declarationsInScope(program);
+  for (const decl of decls) {
     if (names.has(decl.name)) throw runtimeError(`Duplicate declaration ${decl.name}`, decl.loc);
     names.add(decl.name);
     if (decl.kind === "EffectDecl") effects.set(decl.name, decl);
@@ -160,7 +162,7 @@ export function buildGlobals(program: Ast.Program): Globals {
   const rows = inferRequirements(program, effects);
   const globals = new Env(prelude());
   const base = baseConstructors(program);
-  for (const decl of program.decls) {
+  for (const decl of decls) {
     let value: Value;
     switch (decl.kind) {
       case "EffectDecl":

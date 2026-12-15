@@ -104,7 +104,7 @@ class Parser {
       // them as ordinary names.
       else if (this.is("ident", "error") && this.is("upper", undefined, 1))
         decls.push(this.errorDecl());
-      else if (this.is("ident", "machine")) decls.push(...this.machineDecl());
+      else if (this.is("ident", "machine")) decls.push(this.machineDecl());
       else if (this.is("ident", "type")) {
         throw syntaxError("Type declarations are not supported by this prototype", t);
       } else {
@@ -179,8 +179,7 @@ class Parser {
 
   // --- machines (spec §6.5) ------------------------------------------------
 
-  // Returns the machine, preceded by its effect for the inline form.
-  machineDecl(): Array<Ast.Decl> {
+  machineDecl(): Ast.MachineDecl {
     const start = this.loc();
     this.expect("ident", "machine");
     if (!this.is("ident")) {
@@ -205,7 +204,7 @@ class Parser {
       requires = this.requirements();
     }
     this.expectSym("{");
-    const decls: Array<Ast.Decl> = [];
+    let inlineEffect: Ast.EffectDecl | null = null;
     if (this.isKw("effect")) {
       const loc = this.expectKw("effect");
       if (effect !== null) {
@@ -218,7 +217,7 @@ class Parser {
       this.expectSym("=");
       const cases = this.opCases(effect);
       if (cases.length === 0) throw syntaxError(`machine ${name} declares no operations`, loc);
-      decls.push({ kind: "EffectDecl", name: effect, cases, loc });
+      inlineEffect = { kind: "EffectDecl", name: effect, cases, loc };
     }
     if (effect === null) {
       throw syntaxError(
@@ -269,12 +268,12 @@ class Parser {
     }
     this.expectSym("}");
     if (clauses.length === 0) throw syntaxError(`machine ${name} has no clauses`, start);
-    decls.push({
+    return {
       kind: "MachineDecl",
       name,
       params,
       effect,
-      inlineEffect: decls.length > 0,
+      inlineEffect,
       requires,
       stateCases,
       stateType,
@@ -282,8 +281,7 @@ class Parser {
       initial,
       clauses,
       loc: start,
-    });
-    return decls;
+    };
   }
 
   expectNewLine(): void {
