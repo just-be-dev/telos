@@ -58,6 +58,11 @@ pub enum CorpusError {
         /// The case id.
         id: String,
     },
+    /// The extension index is malformed or disagrees with the files.
+    Extensions {
+        /// Every problem found.
+        problems: Vec<String>,
+    },
 }
 
 impl fmt::Display for CorpusError {
@@ -66,6 +71,7 @@ impl fmt::Display for CorpusError {
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Case { id, error } => write!(f, "{id}: {error}"),
             Self::TooLarge { id } => write!(f, "{id}: source too large"),
+            Self::Extensions { problems } => f.write_str(&problems.join("\n")),
         }
     }
 }

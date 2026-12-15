@@ -69,3 +69,40 @@ fn temp_dir(name: &str) -> PathBuf {
     fs::create_dir_all(&dir).expect("temp dir");
     dir
 }
+
+#[test]
+fn the_extension_corpus_runs_by_feature() {
+    let o = run(&["--extensions", "--quiet"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("80 cases"), "{out}");
+    assert!(out.contains("pending programs (not cases; never pass): 20"), "{out}");
+
+    let o = run(&["--feature", "numerics", "--negative"]);
+    assert_eq!(o.status.code(), Some(0));
+    let out = stdout(&o);
+    assert!(out.contains("1 cases"), "{out}");
+    assert!(out.contains("pending/numerics/"), "{out}");
+
+    let listed = stdout(&run(&["--list-features"]));
+    assert_eq!(listed.lines().count(), 10, "{listed}");
+}
+
+#[test]
+fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
+    let o = run(&["--strict", "--feature", "interpolation"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).contains("pending programs remain"));
+}
+
+#[test]
+fn bad_extension_arguments_exit_2() {
+    assert_eq!(run(&["--feature", "no-such-feature"]).status.code(), Some(2));
+    assert_eq!(run(&["--feature"]).status.code(), Some(2));
+    assert_eq!(run(&["--positive", "--negative"]).status.code(), Some(2));
+    let empty = temp_dir("empty-extensions");
+    assert_eq!(
+        run(&["--extensions", "--cases", empty.to_str().expect("utf-8")]).status.code(),
+        Some(2)
+    );
+}

@@ -52,7 +52,30 @@ its own small file rather than a run of a positive case.
 ```sh
 node conformance/extensions/check.ts              # validate structure and index (exit 1 on problems)
 node conformance/extensions/check.ts --reference  # also print whether the TS reference loads each source today
+node conformance/extensions/check.ts --readme     # also compare the bullets with README.md at the index's rev
 ```
+
+The Rust runner runs them against the Rust crates, by feature (the `id` of
+an index entry):
+
+```sh
+cargo run -q -p telos-conformance -- --list-features                 # features, case counts, spec sections
+cargo run -q -p telos-conformance -- --extensions --quiet            # every extension case
+cargo run -q -p telos-conformance -- --feature control-transfers     # one bullet (repeatable)
+cargo run -q -p telos-conformance -- --feature numerics --negative   # only its load rejections (or --positive)
+cargo run -q -p telos-conformance -- --feature data-and-errors errors/  # plus id prefixes
+cargo run -q -p telos-conformance -- --strict --feature numerics     # fail until the feature is complete
+mise run conformance:extensions -- --feature control-transfers
+```
+
+With `--extensions` (implied by the other flags here) the runner validates
+`index.json` against every case first (exit 2 when it disagrees), runs the
+selected cases, prints a tally per feature, and lists the selected
+features' pending files with what they need. Pending files never pass:
+under `--strict` a selection that has any fails, like pending normative
+items. An expected load failure with `loc: null` accepts any location but
+still compares `kind`, so a parse error does not pass for a semantic
+rejection; `--cases DIR` names another extension root.
 
 `check.ts` decodes every case with the `Case` schema (excess keys are
 errors), checks the conventions above, that requests only target granted
@@ -71,27 +94,29 @@ sections, and the ids of positive cases, negative cases and pending files
 (with `needs` and a one-line `gap`). `provisional` holds the text of the
 audit decisions the cases cite.
 
-| bullet | positive | negative | pending |
+| feature (`--feature`) | positive | negative | pending |
 |---|---:|---:|---:|
-| load-time checking | 2 | 5 | 0 |
-| coverage, ownership, lifetimes, affine, heap, missing clauses | 4 | 6 | 1 |
-| records, types, unions, Option, guards, `?`, `catch`, error sets | 9 | 18 | 0 |
-| `return`, `break`, `continue`, loops, `boundary` | 3 | 6 | 1 |
-| string interpolation | 0 | 0 | 2 |
-| generics, rows, callable types, forwarding, projections, impl expressions | 7 | 9 | 0 |
-| answer contracts, request descriptions | 1 | 2 | 1 |
-| concurrency, cleanup, durability | 3 | 3 | 10 |
-| Float, `/`, `%` | 1 | 1 | 4 |
+| `load-time-checking` | 2 | 5 | 0 |
+| `coverage-ownership` | 4 | 6 | 1 |
+| `data-and-errors` | 9 | 18 | 0 |
+| `control-transfers` | 3 | 6 | 1 |
+| `interpolation` | 0 | 0 | 2 |
+| `generics-rows-impls` | 7 | 9 | 0 |
+| `contracts-descriptions` | 1 | 2 | 1 |
+| `concurrency-cleanup-durability` | 3 | 3 | 11 |
+| `numerics` | 1 | 1 | 4 |
 
-80 cases (109 runs) and 19 pending files.
+80 cases (110 runs) and 20 pending files (12 need a host protocol, 8 a
+spec decision). `readme` names the source: the "Not implemented" section of
+`README.md` at `41710c4`, whose nine bullets the entries quote verbatim.
 
 ## Using a case when implementing a feature
 
 1. Find the bullet in `index.json`; read its positive and negative cases
    and the spec sections they cite.
 2. Implement until the positive runs produce the expected values and the
-   negative sources are rejected at load. Run them with your runner, or
-   with the reference runner pointed at `cases/`.
+   negative sources are rejected at load:
+   `cargo run -q -p telos-conformance -- --feature <id>`.
 3. Pin what the spec left to you: `loc` (and optionally `message`, `check`)
    of the negative cases.
 4. When a case turns out to contradict the spec, fix the case and say why

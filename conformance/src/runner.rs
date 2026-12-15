@@ -91,6 +91,34 @@ impl CaseReport {
     }
 }
 
+/// How an expected load failure's `loc` is compared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoadLocations {
+    /// Exactly, `null` included (the core corpus: `null` means "no location").
+    #[default]
+    Pinned,
+    /// An expected `null` means "not pinned yet": any observed location is accepted,
+    /// while `kind` is still compared. The extension corpus uses this for static
+    /// rejections whose location the spec leaves to the implementation. A syntax failure
+    /// never satisfies an expected `runtime` rejection.
+    UnpinnedWhenNull,
+}
+
+/// Comparison settings for a corpus run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// Normative or also informative fields.
+    pub strictness: Strictness,
+    /// How expected load-failure locations are compared.
+    pub load_locations: LoadLocations,
+}
+
+impl From<Strictness> for Settings {
+    fn from(strictness: Strictness) -> Self {
+        Self { strictness, load_locations: LoadLocations::Pinned }
+    }
+}
+
 /// Run every expectation of `loaded` against `imp`.
 pub fn run_case<P, C, R>(
     imp: &mut Implementation<P, C, R>,
@@ -102,6 +130,21 @@ where
     C: Checker,
     R: Runtime<P::Program>,
 {
+    run_case_with(imp, loaded, Settings::from(strictness))
+}
+
+/// [`run_case`] with explicit [`Settings`].
+pub fn run_case_with<P, C, R>(
+    imp: &mut Implementation<P, C, R>,
+    loaded: &LoadedCase,
+    settings: Settings,
+) -> CaseReport
+where
+    P: Parser,
+    C: Checker,
+    R: Runtime<P::Program>,
+{
+    let Settings { strictness, load_locations } = settings;
     let LoadedCase { id, case, source } = loaded;
     let judge = Judge { source, strictness };
     let mut items = Vec::new();
@@ -118,7 +161,15 @@ where
                 Ok(_) => LoadOutcome::Ok,
                 Err(f) => LoadOutcome::Failure(judge.failure(f)),
             };
-            let mismatches = compare("$.load", &case.load, &observed, strictness);
+            let compared = match (&case.load, &observed, load_locations) {
+                (
+                    LoadOutcome::Failure(Failure { loc: None, .. }),
+                    LoadOutcome::Failure(o),
+                    LoadLocations::UnpinnedWhenNull,
+                ) => LoadOutcome::Failure(Failure { loc: None, ..o.clone() }),
+                _ => observed.clone(),
+            };
+            let mismatches = compare("$.load", &case.load, &compared, strictness);
             item(Subject::Load, case.tier, Verdict::from_mismatches(mismatches));
             loaded.map_err(|_| Blocked::NotLoaded(observed))
         }
@@ -356,7 +407,7 @@ impl Tally {
         self.pass + self.fail + self.pending
     }
 
-    fn add(&mut self, verdict: &Verdict) {
+    pub(crate) fn add(&mut self, verdict: &Verdict) {
         match verdict {
             Verdict::Pass => self.pass += 1,
             Verdict::Fail(_) => self.fail += 1,
@@ -446,7 +497,21 @@ where
     C: Checker,
     R: Runtime<P::Program>,
 {
-    let reports: Vec<CaseReport> = cases.iter().map(|c| run_case(imp, c, strictness)).collect();
+    run_all_with(imp, cases, Settings::from(strictness))
+}
+
+/// [`run_all`] with explicit [`Settings`].
+pub fn run_all_with<P, C, R>(
+    imp: &mut Implementation<P, C, R>,
+    cases: &[LoadedCase],
+    settings: Settings,
+) -> (Vec<CaseReport>, Summary)
+where
+    P: Parser,
+    C: Checker,
+    R: Runtime<P::Program>,
+{
+    let reports: Vec<CaseReport> = cases.iter().map(|c| run_case_with(imp, c, settings)).collect();
     let summary = Summary::of(&reports);
     (reports, summary)
 }

@@ -53,6 +53,10 @@ cargo run -q -p telos-conformance -- --cases DIR     # another corpus directory
 mise run conformance:rust -- --strict
 ```
 
+`--extensions`, `--feature ID`, `--positive`/`--negative` and
+`--list-features` run `extensions/` instead, by README bullet; see
+`extensions/README.md`.
+
 Every expectation is an item with a tier: the load outcome, the checker report,
 each signature and each run. Each item passes, fails with mismatches (JSON
 paths, as in the reference runner) or is **pending** because the implementation

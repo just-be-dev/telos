@@ -3,6 +3,8 @@
 //!
 //! - [`format`](mod@format): serde types for case files, strict, with [`format::Case::validate`].
 //! - [`corpus`]: finding and reading cases and their sources.
+//! - [`extensions`]: the extension corpus (`conformance/extensions`): its index of README
+//!   bullets, feature selection, and pending programs that are not cases yet.
 //! - [`adapter`]: the seam an implementation plugs into, as a [`Parser`], a [`Checker`]
 //!   and a [`Runtime`]; any operation may answer [`Pending`].
 //! - [`runner`]: one [`Verdict`] per expectation (load, check, signature, run), with its
@@ -18,6 +20,7 @@ pub mod adapter;
 pub mod cli;
 pub mod compare;
 pub mod corpus;
+pub mod extensions;
 pub mod format;
 pub mod loc;
 pub mod runner;
@@ -27,4 +30,7 @@ pub use adapter::{
     NoRuntime, Parser, Pending, Returned, Runtime, State, Step,
 };
 pub use compare::{Mismatch, Strictness};
-pub use runner::{CaseReport, Item, Policy, Subject, Summary, Tally, Verdict, run_all, run_case};
+pub use runner::{
+    CaseReport, Item, LoadLocations, Policy, Settings, Subject, Summary, Tally, Verdict, run_all,
+    run_all_with, run_case, run_case_with,
+};
