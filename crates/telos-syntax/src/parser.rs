@@ -1025,7 +1025,9 @@ impl Parser<'_> {
     /// The operator of `x op= e`: `op` and `=` written together after a name.
     fn compound_operator(&self) -> Option<BinaryOp> {
         let (op, eq) = (self.peek_at(1), self.peek_at(2));
-        if op.newline_before || eq.kind != TokenKind::Symbol(Symbol::Eq) || op.span.end != eq.span.start
+        if op.newline_before
+            || eq.kind != TokenKind::Symbol(Symbol::Eq)
+            || op.span.end != eq.span.start
         {
             return None;
         }

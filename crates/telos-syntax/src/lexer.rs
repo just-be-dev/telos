@@ -633,10 +633,8 @@ mod tests {
             .map(|p| match p {
                 InterpPiece::Text(t) => format!("text {t}"),
                 InterpPiece::Path(names) => {
-                    let names: Vec<String> = names
-                        .iter()
-                        .map(|(n, s)| format!("{n}@{}-{}", s.start, s.end))
-                        .collect();
+                    let names: Vec<String> =
+                        names.iter().map(|(n, s)| format!("{n}@{}-{}", s.start, s.end)).collect();
                     format!("path {}", names.join("."))
                 }
             })
