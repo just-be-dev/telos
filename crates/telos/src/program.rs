@@ -236,8 +236,9 @@ impl Program {
     }
 }
 
-/// The reference's `checkValue`: `Int`, `Bool`, `String` and `Unit` (also written
-/// `()`) are checked, tuples item by item; other annotations accept any value.
+/// The reference's `checkValue`: `Int`, `Float`, `Bool`, `String` and `Unit` (also
+/// written `()`) are checked, tuples and `List<T>` item by item; other annotations
+/// accept any value.
 fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), CallError> {
     let mut work = vec![(ty, value)];
     while let Some((ty, value)) = work.pop() {
@@ -258,9 +259,16 @@ fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), Call
                     )));
                 }
             },
+            TypeKind::Name { name, args } if name.as_str() == "List" && args.len() == 1 => {
+                let HostValue::List(items) = value else {
+                    return Err(host(format!("Expected a List for {what}, got {value}")));
+                };
+                work.extend(items.iter().map(|v| (&args[0], v)));
+            }
             TypeKind::Name { name, .. } => {
                 let fits = match name.as_str() {
                     "Int" => matches!(value, HostValue::Int(_)),
+                    "Float" => matches!(value, HostValue::Float(_)),
                     "Bool" => matches!(value, HostValue::Bool(_)),
                     "String" => matches!(value, HostValue::String(_)),
                     "Unit" => *value == HostValue::Unit,

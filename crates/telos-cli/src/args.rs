@@ -2,11 +2,15 @@
 //! lexer and converted to a [`HostValue`] exactly (an `Int` is unbounded).
 //!
 //! ```text
-//! value  = ["-"] INT | "true" | "false" | STRING | "(" ")"
+//! value  = ["-"] INT | ["-"] FLOAT | "true" | "false" | STRING | "(" ")"
 //!        | "(" value ")" | "(" value ("," value)+ [","] ")"
+//!        | "[" [ value ("," value)* [","] ] "]"
 //!        | UPPER [ "(" [ value ("," value)* [","] ] ")" ]
 //! ```
 //!
+//! A `FLOAT` (`1.5`) is read as the nearest binary64 value and must be finite; a
+//! `[...]` is a `List` (provisional: audit decisions P6, P9). A string with an
+//! interpolation (`"{x}"`) is not a literal.
 //! `Ok`, `Err` and `Some` take one value and `None` none; any other upper-case name
 //! is an `error` value (`NotFound("x")`), which the façade checks against the
 //! program's declarations. Whether the value fits the parameter is the façade's
@@ -55,8 +59,16 @@ struct Parser<'a> {
     pos: usize,
 }
 
-const EXPECTED: &str = "expected a Telos literal: an Int, true, false, a \"string\", (), a tuple \
-                        or a constructor such as Some(1)";
+const EXPECTED: &str = "expected a Telos literal: an Int, a Float, true, false, a \"string\", (), \
+                        a tuple, a [list] or a constructor such as Some(1)";
+
+/// The finite binary64 value of float literal `text` (`1_000.5`).
+fn float(text: &str) -> Result<f64, String> {
+    match text.replace('_', "").parse::<f64>() {
+        Ok(x) if x.is_finite() => Ok(x),
+        _ => Err(format!("the Float {text} is out of range")),
+    }
+}
 
 impl Parser<'_> {
     fn peek(&self) -> &TokenKind {
@@ -98,12 +110,23 @@ impl Parser<'_> {
                         self.advance();
                         Ok(HostValue::Int(Int::from_literal(&literal).neg()))
                     }
-                    _ => Err("expected an integer after `-`".into()),
+                    TokenKind::Float(literal) => {
+                        self.advance();
+                        Ok(HostValue::Float(-float(&literal)?))
+                    }
+                    _ => Err("expected a number after `-`".into()),
                 }
             }
-            // No host form yet (provisional: audit decisions P6, P9).
-            TokenKind::Float(_) | TokenKind::Interp(_) => {
-                Err(format!("`{}` is not a supported literal", self.text()))
+            TokenKind::Float(literal) => {
+                self.advance();
+                Ok(HostValue::Float(float(&literal)?))
+            }
+            TokenKind::Symbol(Symbol::LBracket) => {
+                self.advance();
+                self.list(depth).map(HostValue::List)
+            }
+            TokenKind::Interp(_) => {
+                Err("a string with an interpolation is not a literal; write \\{ for a brace".into())
             }
             TokenKind::Keyword(Keyword::True) => {
                 self.advance();
@@ -163,6 +186,25 @@ impl Parser<'_> {
                 return Err(match self.peek() {
                     TokenKind::Eof => "missing `)`".into(),
                     _ => format!("expected `,` or `)`, found `{}`", self.text()),
+                });
+            }
+        }
+    }
+
+    /// Comma-separated values after `[`, through `]`.
+    fn list(&mut self, depth: usize) -> Result<Vec<HostValue>, String> {
+        let mut items = Vec::new();
+        loop {
+            if self.eat(Symbol::RBracket) {
+                return Ok(items);
+            }
+            items.push(self.value(depth + 1)?);
+            if !self.eat(Symbol::Comma)
+                && !matches!(self.peek(), TokenKind::Symbol(Symbol::RBracket))
+            {
+                return Err(match self.peek() {
+                    TokenKind::Eof => "missing `]`".into(),
+                    _ => format!("expected `,` or `]`, found `{}`", self.text()),
                 });
             }
         }
@@ -233,6 +275,24 @@ mod tests {
     }
 
     #[test]
+    fn floats_and_lists() {
+        assert_eq!(ok("1.5"), HostValue::Float(1.5));
+        assert_eq!(ok("-0.25"), HostValue::Float(-0.25));
+        assert_eq!(ok("[]"), HostValue::List(Vec::new()));
+        assert_eq!(
+            ok("[1, -2, [3.0],]"),
+            HostValue::List(vec![
+                HostValue::int(1),
+                HostValue::int(-2),
+                HostValue::List(vec![HostValue::Float(3.0)])
+            ])
+        );
+        assert_eq!(ok("[1.5, 2.0]").to_string(), "[1.5, 2.0]");
+        let huge = format!("1{}.0", "0".repeat(400));
+        assert!(parse(1, &huge).expect_err("huge").contains("out of range"));
+    }
+
+    #[test]
     fn malformed_arguments_are_named() {
         for (text, expected) in [
             ("hello", "argument 1 `hello`: `hello` is not a literal"),
@@ -243,8 +303,10 @@ mod tests {
             ("Some", "Some takes one value, got 0"),
             ("Ok(1, 2)", "Ok takes one value, got 2"),
             ("None(1)", "None takes no value"),
-            ("-true", "expected an integer after `-`"),
-            ("1.5", "argument 1 `1.5`: "),
+            ("-true", "expected a number after `-`"),
+            ("[1, 2", "missing `]`"),
+            ("[1 2]", "expected `,` or `]`, found `2`"),
+            (r#""a{b}""#, "interpolation is not a literal"),
             (r#""unterminated"#, "argument 1 `\"unterminated`: "),
         ] {
             let error = parse(1, text).expect_err(text);

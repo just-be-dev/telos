@@ -4,7 +4,7 @@
 //! change its value layout without changing the host API. Conversion is exact: an
 //! [`Int`] is unbounded both ways, strings are passed through unchanged, and every
 //! runtime value has exactly one host form. Values a host cannot build (functions,
-//! partial applications, constructors, handlers, and for now lists and floats) come out as [`HostValue::Opaque`] with
+//! partial applications, constructors, handlers) come out as [`HostValue::Opaque`] with
 //! the runtime's rendering and are refused going in.
 //!
 //! Both directions use an explicit work stack, so a deeply nested value (a long chain
@@ -31,7 +31,10 @@ pub enum Family {
 }
 
 /// A value as the host sees it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Equality is structural, with a `Float` compared as IEEE 754 does (provisional:
+/// audit decision P9), so `HostValue` is `PartialEq` but not `Eq`.
+#[derive(Clone, Debug, PartialEq)]
 pub enum HostValue {
     /// `()`.
     Unit,
@@ -39,8 +42,12 @@ pub enum HostValue {
     Bool(bool),
     /// `Int`, exact and unbounded.
     Int(Int),
+    /// `Float`: a finite IEEE 754 binary64 value (provisional: audit decision P9).
+    Float(f64),
     /// `String`.
     String(String),
+    /// `List<T>`, items in order (provisional: audit decision P6).
+    List(Vec<HostValue>),
     /// A tuple of two or more items.
     Tuple(Vec<HostValue>),
     /// A constructed value: `Ok(1)`, `None`, `NotFound("x")`.
@@ -52,7 +59,8 @@ pub enum HostValue {
         /// The fields, in order.
         fields: Vec<HostValue>,
     },
-    /// A function, partial application, constructor or handler: the host may look at
+    /// A function, partial application, constructor, handler or prelude function
+    /// (`List.map`, `boundary`): the host may look at
     /// its rendering (`<fn f>`, `<closure>`) but cannot pass it back.
     Opaque(String),
 }
@@ -108,7 +116,8 @@ impl fmt::Display for HostValue {
             Some(v) => f.write_str(&rt::format_value(&v)),
             None => match self {
                 Self::Opaque(text) => f.write_str(text),
-                _ => f.write_str("<opaque>"),
+                // An opaque item or a non-finite Float inside: no Telos rendering.
+                _ => write!(f, "{self:?}"),
             },
         }
     }
@@ -128,6 +137,7 @@ pub(crate) struct Declared {
 enum Build<'a> {
     Visit(&'a HostValue),
     Tuple(usize),
+    List(usize),
     Variant(rt::Family, &'a str, usize),
 }
 
@@ -151,6 +161,7 @@ impl HostValue {
         enum Out<'a> {
             Visit(&'a Value),
             Tuple(usize),
+            List(usize),
             Variant(&'a Variant),
         }
         let mut work = vec![Out::Visit(value)];
@@ -162,8 +173,13 @@ impl HostValue {
                     Value::Bool(b) => done.push(Self::Bool(*b)),
                     Value::Int(n) => done.push(Self::Int(n.clone())),
                     Value::Str(s) => done.push(Self::String(s.to_string())),
+                    Value::Float(x) => done.push(Self::Float(*x)),
                     Value::Tuple(t) => {
                         work.push(Out::Tuple(t.items().len()));
+                        work.extend(t.items().iter().rev().map(Out::Visit));
+                    }
+                    Value::List(t) => {
+                        work.push(Out::List(t.items().len()));
                         work.extend(t.items().iter().rev().map(Out::Visit));
                     }
                     Value::Variant(x) => {
@@ -175,15 +191,14 @@ impl HostValue {
                     | Value::Partial(_)
                     | Value::Handler(_)
                     | Value::Builtin(_) => done.push(Self::Opaque(rt::format_value(v))),
-                    // No host form yet (telos-conformance/1 has none; provisional:
-                    // audit decisions P6, P9): the host sees the rendering.
-                    Value::Float(_) | Value::List(_) => {
-                        done.push(Self::Opaque(rt::format_value(v)));
-                    }
                 },
                 Out::Tuple(n) => {
                     let items = done.split_off(done.len() - n);
                     done.push(Self::Tuple(items));
+                }
+                Out::List(n) => {
+                    let items = done.split_off(done.len() - n);
+                    done.push(Self::List(items));
                 }
                 Out::Variant(x) => {
                     let fields = done.split_off(done.len() - x.fields().len());
@@ -211,8 +226,16 @@ fn convert_in(value: &HostValue, declared: Option<&Declared>) -> Result<Value, R
                 HostValue::Bool(b) => done.push(Value::Bool(*b)),
                 HostValue::Int(n) => done.push(Value::Int(n.clone())),
                 HostValue::String(s) => done.push(Value::str(s)),
+                HostValue::Float(x) if x.is_finite() => done.push(Value::Float(*x)),
+                HostValue::Float(x) => {
+                    return Err(Refused(format!("A Float must be finite, got {x}")));
+                }
                 HostValue::Tuple(items) => {
                     work.push(Build::Tuple(items.len()));
+                    work.extend(items.iter().rev().map(Build::Visit));
+                }
+                HostValue::List(items) => {
+                    work.push(Build::List(items.len()));
                     work.extend(items.iter().rev().map(Build::Visit));
                 }
                 HostValue::Variant { family, tag, fields } => {
@@ -229,6 +252,10 @@ fn convert_in(value: &HostValue, declared: Option<&Declared>) -> Result<Value, R
             Build::Tuple(n) => {
                 let items = done.split_off(done.len() - n);
                 done.push(Value::tuple(items));
+            }
+            Build::List(n) => {
+                let items = done.split_off(done.len() - n);
+                done.push(Value::list(items));
             }
             Build::Variant(family, tag, n) => {
                 let fields = done.split_off(done.len() - n);
@@ -319,6 +346,25 @@ mod tests {
             v.to_string(),
             "(-123456789012345678901234567890, \"é\u{1F600}\", Ok(Some(())), Err(NotFound(true)), None)"
         );
+    }
+
+    // Provisional: audit decisions P6, P9.
+    #[test]
+    fn floats_and_lists_have_host_forms() {
+        let v = HostValue::List(vec![
+            HostValue::Float(1.5),
+            HostValue::Float(-0.0),
+            HostValue::List(vec![HostValue::Tuple(vec![HostValue::int(1), HostValue::Float(2.0)])]),
+        ]);
+        let rt = v.to_runtime(&declared()).expect("converts");
+        assert_eq!(HostValue::from_runtime(&rt), v);
+        assert_eq!(v.to_string(), "[1.5, -0.0, [(1, 2.0)]]");
+        assert_eq!(HostValue::List(Vec::new()).to_string(), "[]");
+        for x in [f64::NAN, f64::INFINITY] {
+            let nested = HostValue::List(vec![HostValue::Float(x)]);
+            let refused = nested.to_runtime(&declared()).expect_err("refused").0;
+            assert!(refused.starts_with("A Float must be finite"), "{refused}");
+        }
     }
 
     #[test]

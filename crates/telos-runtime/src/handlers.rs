@@ -1609,7 +1609,8 @@ pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
 }
 
 /// Check a host answer against the pending operation's declared answer (`checkValue`):
-/// `Int`, `Bool`, `String`, `Unit` and tuples of them; other types are accepted.
+/// `Int`, `Float`, `Bool`, `String`, `Unit`, and tuples and `List<T>`s of them; other
+/// types are accepted.
 /// Values that may refer to a run's scopes (functions, handler values) are rejected:
 /// they belong to the run that made them.
 pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
@@ -1649,11 +1650,22 @@ fn check_type(ty: Option<&ast::Type>, value: &Value, what: &str) -> Result<(), D
                 }
                 continue;
             }
+            Some(TypeKind::Name { name, args }) if name.as_str() == "List" && args.len() == 1 => {
+                let Value::List(items) = value else {
+                    return Err(host_error(format!(
+                        "Expected a List for {what}, got {}",
+                        show(value)
+                    )));
+                };
+                work.extend(items.items().iter().map(|v| (args.first(), v)));
+                continue;
+            }
             Some(TypeKind::Name { name, .. }) => name.as_str(),
             Some(_) => continue,
         };
         let ok = match expected {
             "Int" => matches!(value, Value::Int(_)),
+            "Float" => matches!(value, Value::Float(_)),
             "Bool" => matches!(value, Value::Bool(_)),
             "String" => matches!(value, Value::Str(_)),
             "Unit" => matches!(value, Value::Unit),

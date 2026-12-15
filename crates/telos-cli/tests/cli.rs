@@ -212,6 +212,36 @@ fn granted_effects_reach_the_host_and_are_answered_from_stdin() {
     );
 }
 
+// Provisional: audit decisions P2, P6, P7, P9.
+#[test]
+fn floats_lists_and_loops_run_checked() {
+    expect(&telos(&["run", "--entry", "mean", "loops.telos", "[1.5, 2.5, -1.0]"]), 0, "1.0\n", "");
+    expect(
+        &telos(&["run", "--entry", "halves", "loops.telos", "[7, -7, 0]"]),
+        0,
+        "[3, -3, 0]\n",
+        "",
+    );
+    expect(
+        &telos(&["run", "--entry", "halves", "loops.telos", "[1, 2.0]"]),
+        64,
+        "",
+        "loops.telos: error[host-call]: Expected Int for argument items of halves, got 2.0\n",
+    );
+    // `break` after the host refuses the third item; the machine kept 1 + 2.
+    let run = telos_with(
+        &["run", "--grant", "Console", "--entry", "approved", "loops.telos", "[1, 2, 3, 4]"],
+        "true\ntrue\nfalse\n",
+    );
+    expect(
+        &run,
+        0,
+        "? Console.Approve(\"add 1?\")\n? Console.Approve(\"add 2?\")\n\
+         ? Console.Approve(\"add 3?\")\n3\n",
+        "",
+    );
+}
+
 #[test]
 fn the_end_of_input_cancels_a_pending_request() {
     expect(
