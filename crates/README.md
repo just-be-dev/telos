@@ -8,6 +8,7 @@ the seams between crates are in [`docs/rust-design.md`](../docs/rust-design.md).
 | Crate                     | What it holds                                                                     | Targets        |
 | ------------------------- | --------------------------------------------------------------------------------- | -------------- |
 | [`telos-core`](telos-core) | Source text, byte spans, UTF-8/UTF-16 positions, diagnostics, one-shot tokens | native, wasm32 |
+| [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 
 ## Toolchain
 
