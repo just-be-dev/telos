@@ -1,0 +1,30 @@
+//! Runs the portable conformance corpus (`conformance/cases`, format
+//! `telos-conformance/1`) against a Rust implementation of Telos.
+//!
+//! - [`format`](mod@format): serde types for case files, strict, with [`format::Case::validate`].
+//! - [`corpus`]: finding and reading cases and their sources.
+//! - [`adapter`]: the seam an implementation plugs into, as a [`Parser`], a [`Checker`]
+//!   and a [`Runtime`]; any operation may answer [`Pending`].
+//! - [`runner`]: one [`Verdict`] per expectation (load, check, signature, run), with its
+//!   tier, and a [`Summary`] that keeps legacy divergences apart from normative failures.
+//! - [`loc`]: the one conversion from byte spans to fixture locations (columns count
+//!   Unicode scalar values).
+//! - [`compare`]: normative and informative comparison with JSON-path mismatches.
+//! - [`cli`]: the `telos-conformance` command, reusable with another adapter.
+//!
+//! See `conformance/README.md` for usage and how to plug in an implementation.
+
+pub mod adapter;
+pub mod cli;
+pub mod compare;
+pub mod corpus;
+pub mod format;
+pub mod loc;
+pub mod runner;
+
+pub use adapter::{
+    CheckDiagnostic, CheckReport, Checker, Component, Failed, Implementation, NoChecker, NoParser,
+    NoRuntime, Parser, Pending, Returned, Runtime, State, Step,
+};
+pub use compare::{Mismatch, Strictness};
+pub use runner::{CaseReport, Item, Policy, Subject, Summary, Tally, Verdict, run_all, run_case};

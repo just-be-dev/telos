@@ -13,6 +13,8 @@ conformance/
   cases/<area>/<name>.json
   run.ts                reference runner (Node, Effect)
   runner/               format schema, reference adapter, comparison
+  Cargo.toml, src/      Rust runner (crate telos-conformance, a workspace member)
+  tests/                Rust tests of the runner and the corpus
 ```
 
 Areas: `calls` (direct calls, partial application, closures, pipes),
@@ -36,6 +38,49 @@ repository's dependencies first (`npm ci`). The runner prints `ok` or
 values, and exits 1 on any failure. For `start` runs whose script only
 resumes, the reference runner also drives the entry through the Effect
 driver (`Telos.runWith`) and requires the same outcome as the token API.
+
+### Rust runner
+
+`telos-conformance` (Rust 1.90, serde) decodes the same files strictly and runs
+them against the Rust crates through an adapter seam:
+
+```sh
+cargo run -q -p telos-conformance --                 # lenient: fails only on normative mismatches
+cargo run -q -p telos-conformance -- --strict        # also fails while normative items are pending
+cargo run -q -p telos-conformance -- --quiet calls/  # id prefixes, failures and summary only
+cargo run -q -p telos-conformance -- --informative   # also compare message/display/types
+cargo run -q -p telos-conformance -- --cases DIR     # another corpus directory
+mise run conformance:rust -- --strict
+```
+
+Every expectation is an item with a tier: the load outcome, the checker report,
+each signature and each run. Each item passes, fails with mismatches (JSON
+paths, as in the reference runner) or is **pending** because the implementation
+does not do it yet. Normative failures are listed per case; legacy failures are
+listed apart as *legacy divergences* and never fail the run. Exit status: 0 when
+the run passes, 1 for normative mismatches (or, with `--strict`, any pending
+normative item or an empty selection), 2 for bad arguments or a malformed corpus.
+
+Until the Rust parser exists every item is pending: the lenient run passes and
+`--strict` fails.
+
+To plug in an implementation, implement the traits in `src/adapter.rs` and pass
+them to `cli::main` (in `src/main.rs`, or in a bin or test of your own crate):
+
+- `Parser::load(&Source) -> Step<Result<Program, Failed>>`;
+- `Checker::check(&Source) -> Step<CheckReport>`;
+- `Runtime<Program>`: `signature`, `call`, `start`, `resume`, `cancel`. Each
+  defaults to pending (`Err(Pending)`), so a runtime can land one operation at
+  a time.
+
+Values cross the seam in fixture form (`format::Value`, `format::Request`).
+Locations cross as byte `Span`s into the `Source` the runner passed; the runner
+converts them to fixture locations in `src/loc.rs`, the one place that counts
+columns. `telos_core::Position` has no scalar column: its `utf16_column` (the
+TypeScript lexer's `col`) and `utf8_column` differ from the fixture column as
+soon as a non-ASCII character precedes the location on its line. Today no
+corpus location has one, so the corpus alone cannot catch a wrong unit; the
+Rust tests pin the conversion with synthetic sources.
 
 ### Authoring a case
 
