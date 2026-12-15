@@ -3,11 +3,12 @@
 //!
 //! Worker loss is dropping a [`DurableRun`] (a lost worker runs no code) and recovering
 //! from its store; the in-memory baseline is a plain [`telos::Execution`]. The adapter
-//! provides [`Hook::Journal`] only: the façade has no control that forces collection
-//! and no protocol for requests issued by cleanup after a cancel, so scenarios needing
-//! those stay pending.
+//! provides [`Hook::Journal`] and [`Hook::ForcedCollection`] (the runtime's
+//! [`Collection`] policy, through [`DurableProgram::with_limits`] and
+//! [`telos::Program::start_with`]). The façade has no protocol for requests issued by
+//! cleanup after a cancel, so scenarios needing [`Hook::CleanupRequests`] stay pending.
 
-use telos::HostValue;
+use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
 use telos_journal::{
     Binding, Delivery, DurableProgram, DurableRun, JournalError, MemoryStore, OperationClass,
@@ -22,7 +23,7 @@ pub struct JournalHost;
 
 impl HostAdapter for JournalHost {
     fn supports(&self, hook: Hook) -> bool {
-        hook == Hook::Journal
+        matches!(hook, Hook::Journal | Hook::ForcedCollection)
     }
 
     fn run(&mut self, input: &ScenarioInput<'_>) -> Observed {
@@ -36,6 +37,9 @@ impl HostAdapter for JournalHost {
             ("durability/worker-loss", "no-cleanup-on-loss") => worker_loss(input.source, false),
             ("durability/worker-loss", "recover-completes") => worker_loss(input.source, true),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
+            ("durability/collection-independence", "forced-collection") => {
+                forced_collection(input.source)
+            }
             (program, scenario) => {
                 return Observed::pending(format!(
                     "JournalHost has no implementation of {program}#{scenario}"
@@ -165,12 +169,26 @@ fn in_memory(
     caps: &[&str],
     answer: impl Fn(&str, &str) -> Result<HostValue, String>,
 ) -> Result<(Vec<String>, HostValue), String> {
-    let mut exec = p.program().start(entry, args, caps).map_err(|e| format!("start: {e}"))?;
+    let (trace, value, _) = in_memory_with(p, Limits::default(), entry, args, caps, answer)?;
+    Ok((trace, value))
+}
+
+/// [`in_memory`] under `limits`, with the number of heap collections it ran.
+fn in_memory_with(
+    p: &DurableProgram,
+    limits: Limits,
+    entry: &str,
+    args: &[HostValue],
+    caps: &[&str],
+    answer: impl Fn(&str, &str) -> Result<HostValue, String>,
+) -> Result<(Vec<String>, HostValue, u64), String> {
+    let mut exec =
+        p.program().start_with(entry, args, caps, limits).map_err(|e| format!("start: {e}"))?;
     let mut state = exec.run().map_err(|e| format!("run: {e}"))?;
     let mut trace = Vec::new();
     loop {
         match state {
-            telos::State::Done(v) => return Ok((trace, v)),
+            telos::State::Done(v) => return Ok((trace, v, exec.collections())),
             telos::State::Suspended(s) => {
                 trace.push(format!("{}.{}{:?}", s.request.effect, s.request.op, s.request.args));
                 let value = answer(&s.request.effect, &s.request.op)?;
@@ -506,4 +524,81 @@ fn collection_baseline(text: &str) -> Check {
         traces[0].iter().map(|l| l.split('|').nth(1).unwrap_or_default().to_owned()).collect();
     ensure!(journaled == plain, "journaled requests {journaled:?}, in memory {plain:?}");
     Ok("a, b, c then 3 in memory, in two journals and on verification".to_owned())
+}
+
+/// The runtime's limits with collection `policy`.
+fn collecting(policy: Collection) -> Limits {
+    Limits { collection: policy, ..Limits::default() }
+}
+
+/// The requests, the journal's records and the number of collections of a run.
+type Journaled = (Vec<String>, Vec<Vec<u8>>, u64);
+
+/// Run `p` journaled under `policy`.
+fn journaled_under(p: &DurableProgram, policy: Collection) -> Result<Journaled, String> {
+    let p = p.clone().with_limits(collecting(policy));
+    let store = MemoryStore::new();
+    let (mut live, status) = j(
+        "start",
+        DurableRun::start(&p, store.clone(), run_id("c")?, "main", &[], &log_bindings()),
+    )?;
+    let (ops, out) = drive(&mut live, waiting("start", status)?, |_| Ok(HostValue::Unit))?;
+    ensure!(out == Outcome::Done(HostValue::int(3)), "{policy:?}: journaled result {out:?}");
+    let collections = live.collections();
+    let (_, verified) = j("verify", DurableRun::verify(&p, store.clone(), &log_bindings()))?;
+    ensure!(verified == Status::Finished(out), "{policy:?}: verification gave {verified:?}");
+    Ok((ops.iter().map(line).collect(), records(&store)?, collections))
+}
+
+fn forced_collection(text: &str) -> Check {
+    let p = load("durability/collection-independence.telos", text)?;
+    let unit = |_: &str, _: &str| Ok(HostValue::Unit);
+    // In memory: no collection at all, then a collection at every safe point.
+    let (none, none_value, none_gcs) =
+        in_memory_with(&p, collecting(Collection::Never), "main", &[], &["Log"], unit)?;
+    let (forced, forced_value, forced_gcs) =
+        in_memory_with(&p, collecting(Collection::EverySafePoint), "main", &[], &["Log"], unit)?;
+    ensure!(none_gcs == 0, "Collection::Never collected {none_gcs} times");
+    // At least one per suspension (three) plus one per step between them.
+    ensure!(forced_gcs > 3, "Collection::EverySafePoint collected only {forced_gcs} times");
+    ensure!(forced == none, "in memory, forced collection asked {forced:?}, none {none:?}");
+    ensure!(forced_value == none_value, "results {forced_value:?} and {none_value:?}");
+    ensure!(none_value == HostValue::int(3), "result {none_value:?}");
+    // Journaled: the same requests, op_ids, digests and journal bytes.
+    let (none_ops, none_records, none_jgcs) = journaled_under(&p, Collection::Never)?;
+    let (forced_ops, forced_records, forced_jgcs) =
+        journaled_under(&p, Collection::EverySafePoint)?;
+    ensure!(none_jgcs == 0, "journaled Collection::Never collected {none_jgcs} times");
+    ensure!(forced_jgcs > 3, "journaled forced run collected only {forced_jgcs} times");
+    ensure!(forced_ops == none_ops, "journaled requests {forced_ops:?} vs {none_ops:?}");
+    ensure!(forced_records == none_records, "the journals differ");
+    // A worker that never collected is lost at the second request; a recovering worker
+    // that collects at every safe point replays its journal and finishes it.
+    let never = p.clone().with_limits(collecting(Collection::Never));
+    let store = MemoryStore::new();
+    let (mut live, status) = j(
+        "start",
+        DurableRun::start(&never, store.clone(), run_id("c")?, "main", &[], &log_bindings()),
+    )?;
+    let first = waiting("start", status)?;
+    let second =
+        waiting("answer", j("answer", live.answer(&first.correlation, &HostValue::Unit))?)?;
+    drop(live);
+    let forced_p = p.clone().with_limits(collecting(Collection::EverySafePoint));
+    let (mut back, status) =
+        j("recover", DurableRun::recover(&forced_p, store.clone(), &log_bindings()))?;
+    let again = waiting("recover", status)?;
+    ensure!(again.correlation == second.correlation, "recovery asked {}", line(&again));
+    let (rest, out) = drive(&mut back, again, |_| Ok(HostValue::Unit))?;
+    ensure!(out == Outcome::Done(HostValue::int(3)), "recovered result {out:?}");
+    ensure!(back.collections() > 0, "the recovering worker never collected");
+    let mut mixed = vec![line(&first)];
+    mixed.extend(rest.iter().map(line));
+    ensure!(mixed == none_ops, "recovered requests {mixed:?} vs {none_ops:?}");
+    ensure!(records(&store)? == none_records, "the recovered journal differs");
+    Ok(format!(
+        "a, b, c then 3 with 0 and {forced_gcs} collections in memory, 0 and {forced_jgcs} \
+         journaled (identical journals), and across a lost never-collecting worker recovered \
+         by a forced-collecting one"
+    ))
 }

@@ -192,8 +192,12 @@ fn pending_durability_programs_run_as_host_checks() {
     let out = stdout(&o);
     assert!(out.contains("durability/replay#D4") && !out.contains("#D2"), "{out}");
 
+    // Forced collection is a hook JournalHost provides: the program passes strict.
+    let o = run(&["--strict", "--extensions", "durability/collection-independence"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
     // A scenario waiting for a hook keeps --strict failing, and says so as JSON.
-    let o = run(&["--strict", "--json", "--extensions", "durability/collection-independence"]);
+    let o = run(&["--strict", "--json", "--extensions", "durability/worker-loss#recover-cancels"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(json["format"], "telos-conformance-extensions-report/1");
@@ -212,11 +216,8 @@ fn pending_durability_programs_run_as_host_checks() {
             })
             .map(|c| c["state"].clone())
     };
-    assert_eq!(state("durability/collection-independence#baseline"), Some("pass".into()));
-    assert_eq!(
-        state("durability/collection-independence#forced-collection"),
-        Some("pending".into())
-    );
+    assert_eq!(state("durability/worker-loss#recover-cancels"), Some("pending".into()));
+    assert_eq!(json["host_checks"].as_array().map(Vec::len), Some(1));
     assert_eq!(json["pending_programs"][0]["state"], "pending");
     assert_eq!(json["pending_programs"][0]["host_checked"], true);
 

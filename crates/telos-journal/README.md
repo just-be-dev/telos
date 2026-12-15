@@ -52,7 +52,9 @@ provider about that ID before dispatching again; a wait is reattached under the 
 Tests: `cargo test -p telos-journal`. `tests/durability.rs` runs the pending
 extension examples `durability/replay` and `durability/collection-independence`,
 crash windows between every pair of commits, torn file appends at every byte, and
-worker processes aborted mid-run and recovered in the test process.
+worker processes aborted mid-run and recovered in the test process, and a journal
+written without collection recovered by a worker that collects at every safe point
+(`DurableProgram::with_limits`; the collection policy is not pinned).
 `tests/typed_recovery.rs` does the same on `examples/order.telos` with typed payloads:
 record arguments, union, `Option` and `Result` answers with declared errors, a
 `caused_by` failure, refused ill-typed answers on a recovered run, and `verify` of the

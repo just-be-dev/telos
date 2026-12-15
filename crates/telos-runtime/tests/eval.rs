@@ -2,7 +2,7 @@
 //! resource limits, step budgets, the collector and the host entry contract.
 
 use telos_core::{Phase, Source};
-use telos_runtime::{Limits, Program, Run, Step, Value, codes, value::format_value};
+use telos_runtime::{Collection, Limits, Program, Run, Step, Value, codes, value::format_value};
 
 fn program(text: &str) -> Program {
     let source = Source::new("test", text).expect("small");
@@ -213,4 +213,43 @@ fn loops_transfers_interpolation_and_numerics() {
     assert_eq!(call(&p, "mapped", vec![]), "[10, 20, 30]");
     assert_eq!(call(&p, "early", vec![]), "2");
     assert_eq!(call(&p, "big", vec![]), "33333333333333333333");
+}
+
+#[test]
+fn the_collection_policy_changes_collections_not_results() {
+    // Every level allocates scopes that become garbage at once.
+    let p = program(
+        "fn spin(n, acc) {\n if n == 0 { acc } else {\n let f = fn() { n }\n spin(n - 1, acc + f())\n }\n}",
+    );
+    let run_under = |collection| {
+        let limits = Limits { collection, ..Limits::default() };
+        let mut run =
+            p.start_with("spin", vec![Value::int(500), Value::int(0)], limits).expect("starts");
+        let (step, pauses) = finish(&mut run, 1);
+        let Step::Done(v) = step else { panic!("{step:?}") };
+        let heap = run.machine().heap();
+        (format_value(&v), heap.collections(), heap.live(), pauses)
+    };
+    let (adaptive, adaptive_gcs, _, steps) = run_under(Collection::Adaptive);
+    let (never, never_gcs, never_live, _) = run_under(Collection::Never);
+    let (forced, forced_gcs, forced_live, _) = run_under(Collection::EverySafePoint);
+    assert_eq!(adaptive, "125250");
+    assert_eq!((never.as_str(), forced.as_str()), ("125250", "125250"));
+    assert_eq!(adaptive_gcs, 0, "too little garbage for an adaptive collection");
+    assert_eq!(never_gcs, 0);
+    // A collection after every step; a budget of 1 pauses after each but the last.
+    assert!(forced_gcs >= u64::from(steps), "{forced_gcs} collections, {steps} steps");
+    assert!(forced_live < never_live, "forced {forced_live} live scopes, never {never_live}");
+}
+
+#[test]
+fn without_collection_the_heap_limit_still_ends_the_run() {
+    let p = program(
+        "fn spin(n) {\n if n == 0 { 0 } else {\n let f = fn() { n }\n spin(n - 1) + 0 * f()\n }\n}",
+    );
+    let limits = Limits { max_scopes: 1_000, collection: Collection::Never, ..Limits::default() };
+    let mut run = p.start_with("spin", vec![Value::int(10_000)], limits).expect("starts");
+    let (step, _) = finish(&mut run, u64::MAX);
+    let Step::Failed(d) = step else { panic!("expected a failure, got {step:?}") };
+    assert_eq!(d.code, codes::HEAP_LIMIT);
 }

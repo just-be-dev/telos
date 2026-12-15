@@ -12,7 +12,7 @@
 //! [`JournalHost`](crate::JournalHost) (`telos-journal` on the checked `telos` façade);
 //! [`NoHost`] leaves every scenario pending. A scenario whose hooks the adapter does not
 //! [`supports`](HostAdapter::supports) is pending without running, so a hook added
-//! later (forced collection, cleanup requests after a cancel, task identity) turns
+//! later (cleanup requests after a cancel, task identity) turns
 //! pending scenarios into executed ones without touching the runner.
 //!
 //! A pending program counts as covered only when every one of its scenarios passes;
@@ -34,7 +34,8 @@ pub enum Hook {
     /// A journal: start, answer, dispatch markers, cancellation, worker loss, recovery
     /// and verification of a run (§10.1–10.5).
     Journal,
-    /// A control that collects at every safe point of a run (§12.2, audit D8).
+    /// A control that collects at every safe point of a run, or never (§12.2, audit
+    /// D8); in Rust, `telos::Limits::collection`.
     ForcedCollection,
     /// Requests issued by cleanup code after the host cancels a pending operation
     /// (§10.4, §13; `pending/cleanup/cancel-while-suspended`).

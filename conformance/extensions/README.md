@@ -94,13 +94,15 @@ expectations of their header comment as named scenarios, run against the
 program's source by the implementation's host adapter. The Rust runner's
 adapter is `JournalHost` (`../src/durable.rs`): `telos-journal` on the
 checked `telos` façade, with worker loss simulated by dropping a run and
-recovering from its store.
+recovering from its store, and forced collection by the runtime's collection
+policy (`telos::Limits { collection: Collection::EverySafePoint | Never, .. }`,
+also on `DurableProgram::with_limits`).
 
 | program | scenarios |
 |---|---|
 | `durability/replay` | `D1` in-memory = journaled; `D2` lost at the wait, no second draft, same op_id; `D3` distinct deterministic op_ids (also from one loop line); `D4` changed program / argument stop before dispatch; `D5` nested error round-trip; `command-in-doubt` a dispatched command recovers maybe-delivered under its op_id |
 | `durability/worker-loss` | `no-cleanup-on-loss`; `recover-completes` (release once); `recover-cancels` (needs hook `cleanup-requests`) |
-| `durability/collection-independence` | `baseline` (no forced collection); `forced-collection` (needs hook `forced-collection`) |
+| `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
 
 Each scenario is `pass`, `fail` (an expectation broke, or the source does
 not load: `worker-loss` needs `bracket` and `fn(_)`) or `pending` (the
@@ -122,7 +124,7 @@ scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 
 To add checks for another pending program (cleanup, concurrency), add a
 `HostCheck` to `host::catalogue()` naming the hooks each scenario needs
-(`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`);
+(`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`, ...);
 scenarios stay `pending` until an adapter `supports` those hooks and runs
 them. `host::validate` checks the catalogue against `index.json`.
 

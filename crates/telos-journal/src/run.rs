@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use telos::{CallError, Execution, HostValue, State, Token};
+use telos::{CallError, Execution, HostValue, Limits, State, Token};
 use telos_core::Source;
 
 use crate::codec::{CODEC_VERSION, CodecError, encode_value};
@@ -23,6 +23,7 @@ pub const SEMANTICS_VERSION: &str = "telos-rust-pre-1";
 pub struct DurableProgram {
     program: telos::Program,
     version: ProgramVersion,
+    limits: Limits,
 }
 
 impl DurableProgram {
@@ -42,6 +43,7 @@ impl DurableProgram {
                 implementation: format!("telos-journal {}", env!("CARGO_PKG_VERSION")),
                 codec: CODEC_VERSION,
             },
+            limits: Limits::default(),
         })
     }
 
@@ -50,6 +52,15 @@ impl DurableProgram {
     #[must_use]
     pub fn with_implementation(mut self, build: &str) -> Self {
         self.version.implementation = build.to_owned();
+        self
+    }
+
+    /// Run executions with the runtime's `limits` (frames, scopes, collection
+    /// policy). Not pinned: the collection policy is not observable (spec 12.2), so
+    /// a journal written under one policy replays under another.
+    #[must_use]
+    pub const fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
         self
     }
 
@@ -204,6 +215,8 @@ pub struct DurableRun<S: Store> {
     poisoned: bool,
     /// Verification mode: replay must account for every record and nothing is appended.
     read_only: bool,
+    /// Heap collections of executions this run has ended.
+    collections: u64,
 }
 
 impl<S: Store> fmt::Debug for DurableRun<S> {
@@ -367,6 +380,7 @@ impl<S: Store> DurableRun<S> {
             status: Status::Finished(Outcome::Cancelled),
             poisoned: false,
             read_only,
+            collections: 0,
         }
     }
 
@@ -386,6 +400,19 @@ impl<S: Store> DurableRun<S> {
     #[must_use]
     pub const fn committed(&self) -> u64 {
         self.committed
+    }
+
+    /// How many heap collections this worker's execution of the run ran, ended or
+    /// not (see [`DurableProgram::with_limits`]).
+    #[must_use]
+    pub fn collections(&self) -> u64 {
+        self.collections + self.execution.as_ref().map_or(0, Execution::collections)
+    }
+
+    fn end_execution(&mut self) {
+        if let Some(e) = self.execution.take() {
+            self.collections += e.collections();
+        }
     }
 
     /// Give the store back (e.g. to simulate a crash and recover from it).
@@ -525,7 +552,7 @@ impl<S: Store> DurableRun<S> {
             Err(e) => {
                 // The runtime may be ahead of the journal; this worker must not go on.
                 self.poisoned = true;
-                self.execution = None;
+                self.end_execution();
                 self.pending = None;
                 Err(e.into())
             }
@@ -538,7 +565,7 @@ impl<S: Store> DurableRun<S> {
         let status = self.drive(replay);
         if status.is_err() {
             self.poisoned = true;
-            self.execution = None;
+            self.end_execution();
             self.pending = None;
         }
         let status = status?;
@@ -624,7 +651,7 @@ impl<S: Store> DurableRun<S> {
 
     /// Check or commit the terminal outcome.
     fn finish(&mut self, outcome: Outcome, replay: &mut Replay) -> Result<Status, JournalError> {
-        self.execution = None;
+        self.end_execution();
         match replay.pop() {
             Some(Record::Terminal(recorded)) => {
                 if !same_outcome(&recorded, &outcome)? {
@@ -686,7 +713,10 @@ fn begin(
         encode_value(arg).map_err(not_durable)?;
     }
     let capabilities: Vec<&str> = bindings.iter().map(|b| b.effect.as_str()).collect();
-    program.program.start(entry, args, &capabilities).map_err(JournalError::Start)
+    program
+        .program
+        .start_with(entry, args, &capabilities, program.limits)
+        .map_err(JournalError::Start)
 }
 
 fn sorted(bindings: &[Binding]) -> Result<Vec<Binding>, JournalError> {

@@ -132,13 +132,73 @@ fn worker_loss_scenarios_hold_on_a_loadable_stand_in() {
 }
 
 #[test]
-fn collection_independence_runs_the_baseline_and_waits_for_a_collector_hook() {
+fn collection_independence_holds_under_forced_collection() {
     let states = run(&mut JournalHost, &["durability/collection-independence"], &[]);
     let (state, detail) = &states["durability/collection-independence#baseline"];
     assert_eq!(*state, HostState::Pass, "{detail}");
     let (state, detail) = &states["durability/collection-independence#forced-collection"];
+    assert_eq!(*state, HostState::Pass, "{detail}");
+    // The collector really ran: "with 0 and N collections in memory", N > 3.
+    let forced: u64 = detail
+        .split("with 0 and ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("a collection count");
+    assert!(forced > 3, "{detail}");
+}
+
+/// A host without the collector hook leaves only the forced scenario pending.
+struct JournalOnly;
+
+impl HostAdapter for JournalOnly {
+    fn supports(&self, hook: Hook) -> bool {
+        hook == Hook::Journal
+    }
+
+    fn run(&mut self, input: &ScenarioInput<'_>) -> Observed {
+        JournalHost.run(input)
+    }
+}
+
+#[test]
+fn a_host_without_the_collector_hook_leaves_forced_collection_pending() {
+    let states = run(&mut JournalOnly, &["durability/collection-independence"], &[]);
+    assert_eq!(states["durability/collection-independence#baseline"].0, HostState::Pass);
+    let (state, detail) = &states["durability/collection-independence#forced-collection"];
     assert_eq!(*state, HostState::Pending);
     assert!(detail.contains("forced-collection"), "{detail}");
+}
+
+/// The collection-independence program with garbage on every iteration: closures
+/// capturing the loop scope. Forced collection must not change its trace either.
+const GARBAGE: &str = "effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut items = 0
+    for label in [\"a\", \"b\", \"c\"] {
+        let f = fn() { label }
+        let g = fn() { f() }
+        Log.Ev(g())
+        items += 1
+    }
+    items
+}
+";
+
+#[test]
+fn forced_collection_holds_on_a_program_that_makes_garbage() {
+    let check = host::check_for("durability/collection-independence").expect("listed");
+    let scenario = check.scenarios.iter().find(|s| s.id == "forced-collection").expect("listed");
+    let dir = extensions::default_dir().join("pending");
+    let o = JournalHost.run(&ScenarioInput {
+        program: check.program,
+        source: GARBAGE,
+        scenario,
+        pending_dir: Path::new(&dir),
+    });
+    assert_eq!(o.state, HostState::Pass, "{}", o.detail);
 }
 
 #[test]

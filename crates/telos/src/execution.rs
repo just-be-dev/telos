@@ -151,6 +151,13 @@ impl Execution {
         }
     }
 
+    /// How many heap collections this execution ran (see [`crate::Collection`]); for
+    /// host tests of collection independence.
+    #[must_use]
+    pub fn collections(&self) -> u64 {
+        self.run.machine().heap().collections()
+    }
+
     /// Step until the execution ends or waits on the host.
     ///
     /// # Errors
