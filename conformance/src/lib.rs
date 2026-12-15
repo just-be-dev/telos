@@ -8,7 +8,9 @@
 //! - [`adapter`]: the seam an implementation plugs into, as a [`Parser`], a [`Checker`]
 //!   and a [`Runtime`]; any operation may answer [`Pending`].
 //! - [`syntax`]: the real parser adapter: `telos-syntax` as the syntax gate of loading,
-//!   with the semantic gate pending until declarations are built.
+//!   with a pluggable semantic gate ([`SemanticLoad`]).
+//! - [`check`](mod@check): `telos-check` as the [`Checker`] and as the semantic load gate
+//!   ([`CheckedLoad`]): a checker rejection is a static load rejection.
 //! - [`runner`]: one [`Verdict`] per expectation (load, check, signature, run), with its
 //!   tier, and a [`Summary`] that keeps legacy divergences apart from normative failures.
 //! - [`loc`]: the one conversion from byte spans to fixture locations (columns count
@@ -19,6 +21,7 @@
 //! See `conformance/README.md` for usage and how to plug in an implementation.
 
 pub mod adapter;
+pub mod check;
 pub mod cli;
 pub mod compare;
 pub mod corpus;
@@ -32,6 +35,7 @@ pub use adapter::{
     CheckDiagnostic, CheckReport, Checker, Component, Failed, Implementation, NoChecker, NoParser,
     NoRuntime, Parser, Pending, Returned, Runtime, State, Step,
 };
+pub use check::{CheckedLoad, TelosChecker, checked_parser};
 pub use compare::{Mismatch, Strictness};
 pub use runner::{
     CaseReport, Item, LoadLocations, Policy, Settings, Subject, Summary, Tally, Verdict, run_all,

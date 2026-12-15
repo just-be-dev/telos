@@ -6,8 +6,8 @@
 //! 1. **Syntax**: lexing and parsing. A failure here is the whole load outcome: a
 //!    `syntax` failure at the parser's error position.
 //! 2. **Semantics**: building declarations from the tree (names bound twice, unknown
-//!    effects, unreachable arms, ... reported as `runtime` failures at load). No Rust
-//!    crate does this yet.
+//!    effects, unreachable arms, ... reported as `runtime` failures at load). The binary
+//!    uses `telos-check` here ([`crate::check::CheckedLoad`]).
 //!
 //! In the reference only the lexer and the parser raise `syntax` failures, but the
 //! format lets building declarations raise them too ([`FailureKind::Syntax`]), so a

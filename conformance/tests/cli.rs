@@ -13,39 +13,44 @@ fn stdout(o: &Output) -> String {
 }
 
 #[test]
-fn lenient_run_passes_syntax_cases_and_leaves_the_rest_pending() {
+fn the_core_run_loads_through_the_checker() {
+    // Static rejection at load (the spec) differs from the prototype's load-then-fail
+    // and opt-in checker on 36 normative cases, so the lenient run fails; see
+    // conformance/README.md. Nothing runs: no run passes.
     let o = run(&["--quiet"]);
-    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
     assert!(out.contains("83 cases"), "{out}");
     assert!(
         out.contains(
-            "runs:      normative 0 pass, 0 fail, 73 pending | legacy 0 pass, 0 fail, 22 pending"
+            "runs:      normative 0 pass, 45 fail, 28 pending | legacy 0 pass, 21 fail, 1 pending"
         ),
         "{out}"
     );
-    // The binary uses the real parser: the 11 syntax-error loads pass (8 normative, 3
-    // legacy); every source that parses stays pending on the semantic gate.
     assert!(
         out.contains(
-            "all items: normative 8 pass, 0 fail, 223 pending | legacy 3 pass, 0 fail, 32 pending"
+            "all items: normative 87 pass, 107 fail, 37 pending | legacy 8 pass, 26 fail, 1 pending"
         ),
         "{out}"
     );
-    assert!(out.contains("pending by component: parser 187, checker 68, runtime 0"), "{out}");
-    let o = run(&["--quiet", "--informative"]);
+    assert!(out.contains("pending by component: parser 0, checker 14, runtime 24"), "{out}");
+    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+
+    // Cases the checker verifies (or leaves incomplete) stay pending on the runtime.
+    let o = run(&["--quiet", "machines/door-complete", "machines/atm", "checker/incomplete"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert!(stdout(&o).contains("pending by component: parser 0, checker 2, runtime 14"));
 }
 
 #[test]
 fn strict_run_fails_on_pending_normative_items() {
-    let o = run(&["--strict", "machines/"]);
+    let o = run(&["--strict", "machines/door-complete"]);
     assert_eq!(o.status.code(), Some(1));
     let out = stdout(&o);
-    assert!(out.contains("pend machines/atm"), "{out}");
+    assert!(out.contains("pend machines/door-complete"), "{out}");
     assert!(
         out.contains(
-            "pending normative load: parser: semantic load (source parsed; declarations not built)"
+            "pending normative run 0 (A complete door machine loads and runs): runtime: call"
         ),
         "{out}"
     );
@@ -90,6 +95,7 @@ fn temp_dir(name: &str) -> PathBuf {
 fn the_extension_corpus_runs_by_feature() {
     // The parser is at parity with the TypeScript prototype, so it rejects most
     // extension syntax: those loads fail (exit 1) rather than pass or stay pending.
+    // The checker statically rejects the negatives that parse.
     let o = run(&["--extensions", "--quiet"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
@@ -97,10 +103,10 @@ fn the_extension_corpus_runs_by_feature() {
     assert!(out.contains("pending programs (not cases; never pass): 20"), "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
 
-    // A feature whose cases all parse is pending, so the lenient run passes.
+    // The checker gates loading: every load passes, runs stay pending on the runtime.
     let o = run(&["--feature", "load-time-checking"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
-    assert!(stdout(&o).contains("7 cases: 0 pass, 0 fail, 16 pending"));
+    assert!(stdout(&o).contains("7 cases: 7 pass, 0 fail, 9 pending"));
 
     let o = run(&["--feature", "numerics", "--negative"]);
     assert_eq!(o.status.code(), Some(1));

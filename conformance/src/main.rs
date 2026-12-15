@@ -1,17 +1,17 @@
 //! `telos-conformance`: run the corpus against the Rust implementation.
 //!
-//! Loading uses the real `telos-syntax` parser ([`SyntaxParser`]): a syntax error is the
-//! load outcome and is judged, while a source that parses stays pending until a semantic
-//! gate builds its declarations. No checker or runtime exists yet, so those items are
-//! pending too: the lenient run passes unless a syntax verdict differs, and `--strict`
-//! fails. Replace the remaining parts as they land (see `conformance/README.md`).
+//! Loading uses the real `telos-syntax` parser followed by `telos-check` as the semantic
+//! gate ([`checked_parser`]): a syntax error or a static rejection is the load outcome
+//! and is judged; an incomplete check stays pending. Checker reports come from
+//! `telos-check` ([`TelosChecker`]). No runtime exists yet, so signatures and runs are
+//! pending: nothing is executed. See `conformance/README.md`.
 
 use std::process::ExitCode;
 
-use telos_conformance::{Implementation, NoChecker, NoRuntime, SyntaxParser, cli};
+use telos_conformance::{Implementation, NoRuntime, TelosChecker, checked_parser, cli};
 
 fn main() -> ExitCode {
     let imp =
-        Implementation { parser: SyntaxParser::new(), checker: NoChecker, runtime: NoRuntime };
+        Implementation { parser: checked_parser(), checker: TelosChecker, runtime: NoRuntime };
     cli::main(imp, std::env::args().skip(1))
 }

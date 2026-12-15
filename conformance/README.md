@@ -65,45 +65,81 @@ listed apart as *legacy divergences* and never fail the run. Exit status: 0 when
 the run passes, 1 for normative mismatches (or, with `--strict`, any pending
 normative item or an empty selection), 2 for bad arguments or a malformed corpus.
 
-The binary loads with the real parser (`src/syntax.rs`, `SyntaxParser` over
-`telos-syntax`). Loading has two gates, as in the reference's `load`
-(`parse`, then `buildGlobals`):
+The binary loads with the real parser and the real checker: `telos-syntax`
+(`src/syntax.rs`, `SyntaxParser`) for the syntax gate, then `telos-check`
+(`src/check.rs`, `CheckedLoad`) for the semantic gate. Checker reports come from
+`telos-check` too (`TelosChecker`). There is no runtime: no Telos code is
+executed, and signatures and runs of a loaded program stay pending.
 
-1. **Syntax** is real: a lexical or syntax error is the load outcome, judged
-   with its location and message. All 11 core cases that expect a syntax
-   failure pass (8 normative, 3 legacy, also under `--informative`).
-2. **Semantics** (building declarations; load-time `runtime` rejections) does
-   not exist yet. A source that parses is **pending**
-   (`parser: semantic load (source parsed; declarations not built)`), never
-   loaded, so its signatures and runs stay pending too. This holds even when a
-   case expects a syntax failure, since the format lets building declarations
-   raise one (extension case `control/reserved-keyword`).
+1. **Syntax**: a lexical or syntax error is the load outcome, judged with its
+   location and message. All 11 core cases that expect a syntax failure pass
+   (8 normative, 3 legacy, also under `--informative`).
+2. **Semantics**: the parsed program goes through `telos_check::admit`. The
+   spec checks a program when it loads (the snapshot's missing load-time
+   checking is an extension feature, `load-time-checking`), so:
+   - **rejected**: the load fails with kind `runtime` (the kind both corpora
+     use for load rejections) at the first error diagnostic, with its message;
+   - **incomplete**: pending (`checker: semantic load: check incomplete (...)`);
+     the checker could not establish the program, so it is never `ok`;
+   - **verified** (warnings allowed): `ok`, except that a source with an explicit
+     `requires` row stays pending (`checker: semantic load: requirement rows not
+     checked`): `telos-check` does not check requirement rows yet, and the
+     reference rejects row violations at load.
 
-Counts today (no checker or runtime): core 83 cases, items normative 8 pass /
-0 fail / 223 pending, legacy 3 / 0 / 32, pending by component parser 187,
-checker 68; the lenient run passes and `--strict` fails. The extension corpus
-(80 cases) loads 1 pass / 55 fail / 24 pending: the parser is at parity with
-the TypeScript prototype and rejects the unimplemented syntax, so
-`--extensions` exits 1.
+`SyntaxParser::new()` alone (no semantic gate) still answers pending for every
+source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
-#### Next integration: the semantic gate
+#### Counts (`tests/cli.rs`, `tests/check.rs`)
 
-1. In the crate that builds declarations, implement
-   `telos_conformance::SemanticLoad`: `load_parsed(&Source, ast::Program) ->
-   Step<Result<Program, Failed>>`. Return `Ok(Err(Failed { kind: Runtime, span,
-   message }))` for a load-time rejection, with the byte `Span` of the node the
-   reference locates (`decl.loc`, a pattern's binding, ...). Keep answering
-   `Err(Pending)` for constructs it does not build yet; never `Ok(Ok(_))` for a
-   program whose declarations were not all built.
-2. In `src/main.rs`, swap `SyntaxParser::new()` for
-   `SyntaxParser::new().with_semantics(YourLoad)`. The parser's `Program` becomes
-   your loaded program, which is what `Runtime<Program>` receives.
-3. A checker or runtime that needs the tree calls `syntax::parse(&source,
-   ParseOptions::default())`; convert any other `telos_core::Diagnostic` with
-   `syntax::failed_of`.
-4. Update the pinned counts in `tests/syntax.rs` and `tests/cli.rs`: core cases
-   that expect `runtime` load failures and `ok` loads move from pending to
-   pass/fail.
+Core, 83 cases: items normative 87 pass / 107 fail / 37 pending, legacy 8 / 26 /
+1; runs normative 0 / 45 / 28, legacy 0 / 21 / 1; pending by component parser 0,
+checker 14, runtime 24. The lenient run exits 1 (see below); `--informative`
+adds message drift (76 / 118 / 37). Check items: 58 of 68 pass.
+
+Extensions, 80 cases: loads 21 pass / 58 fail / 1 pending
+(`durability/deterministic-requests`, a `requires` row); `--feature
+load-time-checking` passes all 7 loads (its 9 runs are pending on the runtime).
+Most failures are still syntax the TS-parity parser rejects.
+
+#### Static rejection versus the prototype
+
+The core corpus records the TypeScript snapshot, whose `load` does not type
+check (the checker there is opt-in) and whose ill-typed functions fail only when
+called. Under the spec those programs are rejected when they load, so they
+differ here. None is an adapter error; they are listed in `tests/check.rs`.
+
+- **Expected `ok`, statically rejected** (36 normative, 5 legacy cases). 31
+  normative `checker/*` and `effects/handlers`/`failures/intrinsic-errors` cases
+  carry an opt-in `check` report that rejects them; their `load: "ok"` describes
+  the prototype. `calls/direct-calls`, `calls/pipes`, `machines/instances` and
+  `aliases/pattern-aliases` have no `check` but keep ill-typed functions next to
+  well-typed ones (`wrong_arity`, `overfull`, `private_state`, run as legacy
+  runs); the whole file is rejected, so their normative runs fail as blocked by
+  the load. `aliases/pattern-aliases` is rejected for an `unreachable` arm after
+  `Err(NotFound(id) as e)`, which looks like a checker false positive (the error
+  set of the generic scrutinee should stay open). `checker/unused-result-warning`
+  is rejected because §8.2 makes a discarded `Result` an error (the prototype
+  warns). The 5 legacy cases are the runtime defects the spec rejects statically,
+  as their `quirk` says.
+- **Load-time rejections**: 21 of 22 pass at the reference's location;
+  `patterns/mixed-pattern-kinds` is located at the arm (4:9), the prototype at the
+  `match` (2:5). `effects/row-violation` stays pending (requirement rows).
+- **Check reports** (10 fail): narrower spans than the prototype
+  (`error-type-position`, `if-branch-mismatch`, `return-type-mismatch`,
+  `unknown-type`), different codes for machine patterns
+  (`door-alternatives-bind-different-names`, `door-unknown-state`), the generic
+  `raise` tail reported at another position (`failures/intrinsic-errors`),
+  requirement rows (`effects/row-violation` verifies), and two spec-over-prototype
+  differences: `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`) and
+  `checker/unused-result-warning` rejects (§8.2).
+- **Extensions**: 5 negatives pass for an unrelated reason (`Task`, `boundary`
+  and `fail` are not built-ins: `concurrency/child-outlives-capability`,
+  `child-reads-parent-mut`, `exit-from-child`, `control/boundary-result-mismatch`,
+  `errors/fail-call`); `ownership/resume-twice` loads (continuation ownership is
+  not checked); `control/reserved-keyword` loads (the parser takes `while` as a
+  name); `concurrency/task-scope` is rejected (`Task`).
+
+Retiering or splitting the core cases above is corpus work, not done here.
 
 Columns: report byte spans only. `Diagnostic::render` and
 `Diagnostic::js_location` count UTF-16 units (the TypeScript `col`), one more
