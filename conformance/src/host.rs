@@ -34,26 +34,25 @@ pub enum Hook {
     /// A journal: start, answer, dispatch markers, cancellation, worker loss, recovery
     /// and verification of a run (§10.1–10.5).
     Journal,
-    /// A control that collects at every safe point of a run, or never (§12.2, audit
-    /// D8); in Rust, `telos::Limits::collection`.
+    /// A control that collects at every safe point of a run, or never (§12.2); in Rust, `telos::Limits::collection`.
     ForcedCollection,
     /// Requests issued by cleanup code after the host cancels a pending operation
     /// (§10.4, §13; `pending/cleanup/cancel-while-suspended`).
     CleanupRequests,
     /// Cancelling while a release waits on the host: the cancellation is masked until
-    /// the release completes (§9.1, audit R9; `pending/cleanup/masked-release`).
+    /// the release completes (§9.1; `pending/cleanup/masked-release`).
     MaskedCancel,
-    /// An exit report with secondary causes besides the primary outcome (§9.1, §13.4,
-    /// audit R8; `pending/cleanup/release-failure`).
+    /// An exit report with secondary causes besides the primary outcome (§9.1, §13.4;
+    /// `pending/cleanup/release-failure`).
     ExitReport,
     /// Several outstanding requests with task identity (§9; `pending/concurrency/*`).
     TaskIdentity,
     /// A host execution-limit outcome (frame or heap limit), distinct from a value, an
-    /// expected failure and a crash, with configurable limits (§2.5 Budgets, §10,
-    /// audit C16; `pending/control/recursion-limit`).
+    /// expected failure and a crash, with configurable limits (§2.5 Budgets, §10;
+    /// `pending/control/recursion-limit`).
     LimitOutcome,
     /// Real files below a granted directory answering the `File` capability of
-    /// `File.open` (audit R11; `pending/cleanup/file-open`).
+    /// `File.open` (`pending/cleanup/file-open`).
     FileSystem,
     /// The runtime discharges an entry's trusted `Heap` requirement: the host grants
     /// nothing for it, cannot grant it as a capability, and the entry runs with no
@@ -84,7 +83,7 @@ impl Hook {
 pub struct Scenario {
     /// Unique within its program, e.g. `D2`. Selected as `<program>#<id>`.
     pub id: &'static str,
-    /// Spec sections and audit rows it rests on.
+    /// Spec sections and scenario identifiers.
     pub spec: &'static str,
     /// The expected outcome, from the program's header comment or the cited row.
     pub expect: &'static str,

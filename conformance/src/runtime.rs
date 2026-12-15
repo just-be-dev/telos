@@ -7,8 +7,8 @@
 //! | Fixture | Host value |
 //! | --- | --- |
 //! | `int`, `bool`, `string`, `unit`, `tuple` | the same, `Int` unbounded |
-//! | `float` | [`HostValue::Float`], finite binary64 (provisional: audit decision P9) |
-//! | `list` | [`HostValue::List`] (provisional: audit decision P6) |
+//! | `float` | [`HostValue::Float`], finite binary64 (provisional: P9) |
+//! | `list` | [`HostValue::List`] (provisional: P6) |
 //! | `ok`, `err` | [`Family::Result`] `Ok`, `Err` |
 //! | `error` | [`Family::Error`] |
 //! | `variant` with family `Option` | [`Family::Option`] `Some`, `None` (the reference has no `Option`) |

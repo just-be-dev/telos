@@ -63,13 +63,13 @@ Players who want a draw can quit.
 | Whose turn it is, the forced piece, win/loss, resigning (the `game` machine) | |
 | Reading commands, help, refusing unreadable input, the end messages (`step`, `play`) | |
 
-The host does not know the rules and keeps no game state. It parses only
+The host stores the board but does not decide which moves are legal. It parses only
 syntax: `a1-h8` parses fine, and the script refuses it.
 
 ## The turn machine
 
-Turn control is a §6.5 machine, the spec's §6.5.1 example in the
-prototype's Int encoding:
+Turn control is a §6.5 machine, based on the example in §6.5.1.
+Players and squares use integers:
 
 ```telos
 machine game(first: Int) for Game {
@@ -114,34 +114,22 @@ answers commands inside that one installation until the game is over.
 
 ## Why it is shaped this way
 
-The example uses the interpreter as it is. Some prototype limits shaped the
-code:
-
-- **No loops.** Iteration is recursion, and every Telos call nests several
-  JS generator frames: recursing once per command overflows the JS stack
-  after a few hundred commands. The game is still one Telos run inside one
-  machine installation, but the loop is a doubling recursion:
-  `rounds(k)` answers up to 2^k commands with recursion only `k` deep, and
-  `keep_playing` calls it with `k = 0, 1, 2, ...`. A game of `n` commands
-  nests about `2 * log2(n)` calls. A test plays 2000 moves in one run; the
-  same game with one recursion per command overflows. Inside one command,
-  recursion is bounded: board scans walk 8 rows of 4 dark squares.
-- **`match`, but no records or tuple access.** `match` takes a `Result` apart
-  where `step` needs it: `Err(IllegalMove(reason))` yields the refusal text,
-  and `Ok(1)` picks the winner's message, so no helper effect is needed. A
-  tuple still cannot be opened in a function, so the turn tuple goes to the
-  host unopened. The board lives in the host behind the `Board`
+- **Long games.** One machine handles the whole game. `rounds(k)` reads
+  up to 2^k commands with recursion only `k` deep, and `keep_playing` calls
+  it with `k = 0, 1, 2, ...`. This kept the original JavaScript interpreter
+  from exhausting its stack. The Rust interpreter uses explicit frames.
+- **Moves.** `step` matches the result: `Err(IllegalMove(reason))` yields
+  the refusal text, and `Ok(1)` picks the winner's message. The board lives in the host behind the `Board`
   effect, and a typed move comes back one field at a time (`Input.FromRow`,
   `FromCol`, `ToRow`, `ToCol`) after `Input.Read` returns the command code.
 - **Grouped clauses.** Read-only replies (`Winner`, `Turn`) sit in groups
   that share a state head and its `as s` alias, so each reply returns `s`
   unchanged. The `Resign` clause stays paired because one alternative
   pattern covers both live states.
-- **No string operations.** Telos chooses which message to print but
-  cannot build strings, so the prompt that names a square (`jump again from
-  e5`) is formatted by the host from the turn tuple.
-- **No `/` or `%`.** Dark squares are walked by alternating the first column
-  (`3 - first`), not by testing parity.
+- **Prompts.** The host formats the turn tuple as a message such as
+  `jump again from e5`.
+- **Board scans.** Dark squares alternate between rows, so the next row
+  starts at column `3 - first`.
 - **Direct calls.** Pure helpers like `owns` and board queries use ordinary
   calls. A query's `requires Board` tells the host what to provide.
 

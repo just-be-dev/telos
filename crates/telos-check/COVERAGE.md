@@ -64,27 +64,19 @@ errors open: the catch-all is reachable and naming some errors is not a missing 
 
 Static rejection at load is the spec's behaviour; where the reference only fails a
 call at run time (fixtures marked as quirks, and embedded negative functions such as
-`wrong_arity` in `calls/direct-calls`), `check` rejects the whole program. On that
-reading every core fixture agrees except these check-report differences (spans follow the
-reference: annotation errors at the declaration, `let` or closure that writes the
-annotation; a body whose value is its only tail, and an undecidable generic tail, at
-the body; disagreeing tails at their `if` or match arm):
+`wrong_arity` in `calls/direct-calls`), `check` rejects the whole program. See [Static rejection versus the prototype](../../conformance/README.md#static-rejection-versus-the-prototype)
+for the differences in diagnostics and check reports. For example, §8.3.2
+inserts `Ok` where the prototype asked for it, and §8.2 rejects a discarded
+`Result` where the prototype warned.
 
-- `missing-ok`: the spec inserts `Ok` (§8.3.2); the prototype asks for it. Verified.
-- `unused-result-warning`: §8.2 rejects a discarded `Result`; the prototype warns.
+See the [extension cases](../../conformance/extensions/README.md) for features
+outside the prototype, including [answer contracts](../../docs/answer-contracts.md).
 
-Extensions (`conformance/extensions`) are not supported: 69 of 100 fixtures stop at
-the parser (contracts, concurrency, `break`/`return`, numerics); the concurrency
-fixtures that parse fail on the unknown built-in `Task`.
+## Checker limits
 
-## Not yet ported (follow-on work)
-
-- Requirement rows of local `let`-bound closures are monomorphic like their types;
-  a closure stored in a data structure keeps its row only as long as the structure's
-  type does (rows are not tracked through records or user generics).
+- Local `let` bindings and closures are monomorphic, including their requirement rows.
 - `Heap` escape is decided per frame, conservatively: any capture that may leave the
   frame counts, without alias analysis.
 - Impl completeness beyond clause coverage, typed coverage of records and user
-  generics, answer contracts (§10.9).
-- Generalization of local `let`s and closures.
+  generics.
 - Reporting more than one missing case per match.

@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn nested_results_keep_both_layers_and_identity() {
-        // audit D5: Ok(Err(NotFound(1))) and Ok(Err(ModelError("x"))).
+        // Nested results: Ok(Err(NotFound(1))) and Ok(Err(ModelError("x"))).
         let v =
             HostValue::ok(HostValue::err(HostValue::error("NotFound", vec![HostValue::int(1)])));
         assert_eq!(round(&v), b"VR2;Ok1;VR3;Err1;VE8;NotFound1;I1;".to_vec());

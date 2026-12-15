@@ -8,8 +8,7 @@ two disagree:
 ```sh
 cargo run -p telos-conformance -- --spec      # spec mode
 cargo run -p telos-conformance -- --both      # reference mode, then spec mode
-node conformance/run.ts --spec                 # verify the split fixtures against the reference
-node conformance/run.ts --spec --capture ID    # (re)capture a split fixture
+node conformance/run.ts --spec                 # check the format of the split fixtures
 ```
 
 Spec mode leaves the original files alone. At run time the runner applies
@@ -81,18 +80,10 @@ overrides applied and every run moved or superseded.
   splits, or be superseded by a rejected split; splits must cover every line of
   the original and change none.
 
-## Counts (`tests/spec.rs`)
+## Results
 
-Spec mode, 96 cases (83 core + 13 splits), checker only (`tests/spec.rs`):
-items normative 169 pass / 0 fail / 91 pending (nothing runs), legacy 8 / 0 / 2.
-With the `telos` façade (`telos-conformance --spec`): items normative 260 / 0 / 0,
-legacy 10 / 0 / 0; runs normative 71 / 0 / 0, legacy 2 / 0 / 0.
-Runs moved to splits: 39 normative, 7 legacy; superseded by a static rejection:
-2 normative, 20 legacy.
-
-Reference mode for comparison (façade): items normative 135 / 96 / 0, legacy
-9 / 26 / 0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0.
-
-No normative failure is left, and nothing is pending: `--spec --strict`
-passes. `tests/spec.rs` pins the (empty) list of discrepancies, so a new one
-shows up there.
+Spec mode checks 83 core cases and 15 split fixtures. The
+[results by mode](../README.md#results-by-mode) distinguish normative
+failures from allowed differences in legacy cases. `tests/spec.rs` checks
+that the overrides preserve the original runs or account for them with a
+static rejection.

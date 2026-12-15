@@ -1,11 +1,8 @@
 # Rust implementation: crate boundaries and seams
 
-This design started when `telos-core` was the only Rust crate. The graph and
-work plan describe the original design. See [the workspace](../crates/README.md)
-for the crates you can build today. The language rules come from `spec/`.
-While the crates were written, the TypeScript reference in `src/` settled what the
-spec left open. That reference was removed after commit `899777c`, so the files the
-"Ports" column and the work plan name exist only in history
+The [Rust workspace](../crates/README.md) implements the language in
+[`spec/`](../spec/README.md). The “Ports” column identifies the corresponding
+files in the TypeScript reference, last available at `899777c`
 (`git show 899777c:src/parser.ts`).
 
 ## Crate graph
@@ -15,27 +12,31 @@ telos-syntax   -> telos-core
 telos-check    -> telos-syntax, telos-core
 telos-runtime  -> telos-syntax, telos-core
 telos          -> telos-check, telos-runtime, telos-syntax, telos-core
-telos-cli      -> telos            (native binary)
-telos-wasm     -> telos            (wasm32 module)
+telos-cli      -> telos, telos-check, telos-syntax, telos-core (native binary)
+telos-journal  -> telos, telos-core
+telos-wasm     -> telos, telos-check, telos-runtime, telos-syntax, telos-core
+telos-conformance -> telos, telos-check, telos-syntax, telos-core, telos-journal
 JS adapter     -> telos-wasm       (TypeScript and Effect, loads the module)
 ```
 
 Each line lists what a crate depends on. Every crate except `telos-cli`
 builds for `wasm32-unknown-unknown`.
 
-| Crate           | Owns                                                                                                     | Ports                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `telos-core`    | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`            | `src/errors.ts`, `check/diagnostics.ts`                                    |
-| `telos-syntax`  | Lexer, AST with a `Span` on every node, parser returning the AST and its `Diagnostic`s                   | `src/lexer.ts`, `ast.ts`, `parser.ts`                                      |
-| `telos-check`   | Load-time requirement analysis and the opt-in static checker                                             | `src/requirements.ts`, `src/check/`                                        |
-| `telos-runtime` | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers | `interpreter.ts`, `machine.ts`, `patterns.ts`, `values.ts`, `execution.ts` |
-| `telos`         | The host API: load, signatures, start, step, complete, cancel                                            | `src/program.ts`                                                           |
-| `telos-cli`     | `telos run` and `telos check` with exit codes matching `src/check/cli.ts`                                | `src/check/cli.ts`, `examples/run.js`                                      |
-| `telos-wasm`    | A wasm32 module exporting the host API over linear memory                                                | `src/driver.ts` (host loop moves to JS)                                    |
-| JS adapter      | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`            | `src/index.ts`, `src/effect.ts`                                            |
+| Crate               | Owns                                                                                                     | Ports                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `telos-core`        | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`            | `src/errors.ts`, `check/diagnostics.ts`                                    |
+| `telos-syntax`      | Lexer, AST with a `Span` on every node, parser returning the AST and its `Diagnostic`s                   | `src/lexer.ts`, `ast.ts`, `parser.ts`                                      |
+| `telos-check`       | Load-time requirement analysis and type checking                                                         | `src/requirements.ts`, `src/check/`                                        |
+| `telos-runtime`     | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers | `interpreter.ts`, `machine.ts`, `patterns.ts`, `values.ts`, `execution.ts` |
+| `telos`             | The host API: load, signatures, start, step, complete, cancel                                            | `src/program.ts`                                                           |
+| `telos-cli`         | `telos run` and `telos check` with exit codes matching `src/check/cli.ts`                                | `src/check/cli.ts`, `examples/run.js`                                      |
+| `telos-journal`     | Durable execution, replay and recovery                                                                   | —                                                                          |
+| `telos-conformance` | Portable cases and host checks                                                                           | —                                                                          |
+| `telos-wasm`        | A wasm32 module exporting the host API over linear memory                                                | `src/driver.ts` (host loop moves to JS)                                    |
+| JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`            | `src/index.ts`, `src/effect.ts`                                            |
 
 `telos-runtime` does not depend on `telos-check`; the `telos` crate runs the
-requirement analysis at load, as `load` does in TypeScript. The checker stays opt-in.
+checker at load and passes its elaboration to the interpreter.
 
 ## Seams
 
@@ -43,8 +44,7 @@ requirement analysis at load, as `load` does in TypeScript. The checker stays op
    values about byte `Span`s in one `Source`. Adapters convert: the CLI renders them,
    the JS adapter builds `TelosError { kind: phase, reason: message, loc: { line, col } }`
    from `Diagnostic::js_location`, so JS callers see the TypeScript reference's columns.
-   A span names no file yet; multi-module programs will need a source id in `Span` or
-   alongside it.
+   Spans identify offsets within a single source, not a file.
 2. **AST.** The checker (`telos-check`) and evaluator (`telos-runtime`) both
    consume the same tree from `telos-syntax`, including its source spans.
    Agreeing on that tree lets the two crates evolve independently.
@@ -61,8 +61,8 @@ requirement analysis at load, as `load` does in TypeScript. The checker stays op
 5. **Wasm ABI.** `telos-wasm` exports plain functions over linear memory (allocate,
    load, start, step, complete, cancel, read result) and needs no wasm-bindgen, WASI or
    JS glue, as §10.6 asks of the baseline. The JS adapter owns memory views (reacquired
-   after growth), passes tokens as `bigint` (`Token::to_bits`) and turns host requests
-   into Effect services the way `src/driver.ts` does today.
+   after growth) and exposes the [Wasm protocol](../crates/telos-wasm/README.md)
+   through TypeScript and Effect. Telos runs its own effect handlers in Rust.
 
 ## Stack safety
 
@@ -77,13 +77,13 @@ limited by the step budget and a frame limit, never by the host stack.
 ## Concurrency (spec §9)
 
 `telos_runtime::scheduler` holds the deterministic scheduling primitives, generic over
-a per-task fiber `F` and a value type `R`; it does not evaluate anything. The planned
-wiring, so that there is one interpreter, not a second one for tasks:
+a per-task fiber `F` and a value type `R`; it does not evaluate anything. The first
+`Task.scope` starts the scheduler with the running code as its root task.
 
-- **Fiber = the per-task part of `Machine`.** Split `Machine` into the run-shared part
-  (code, globals, the heap, limits) and a fiber: the segmented `Stack`, the control
-  register and `handlers::State`. `Run` owns one `Scheduler<Fiber, Value>`;
-  `Machine::run` steps the fiber of `Scheduler::current`. A step budget running out
+- **Fibers.** Tasks share the heap. The running task keeps its stack, control
+  register and handler state in `Machine`. The scheduler stores the other
+  tasks' registers in parked fibers and swaps them at turn boundaries.
+  A step budget running out
   keeps the current task (it is not a turn boundary); park, yield and exit end the turn
   and `next_turn` picks the next one.
 - **Fork.** `Task.Fork` copies the eligible part of the parent's handler context into
@@ -201,29 +201,3 @@ wiring, so that there is one interpreter, not a second one for tasks:
 
 Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
 preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.
-
-## Open decisions
-
-- **Unbounded `Int`.** The TypeScript reference uses `BigInt`. Choose between a small
-  in-house bignum (add, sub, mul, compare, parse, print) and a crate such as
-  `num-bigint`.
-- **Diagnostic and value encoding across Wasm.** A hand-written JSON writer keeps the
-  dependency count at zero; `serde` is the alternative once structures grow.
-- **Bytecode or tree-walking over a lowered IR.** §10.6 proposes a register bytecode;
-  parity with the TypeScript reference only needs an explicit-frame evaluator. Decide
-  in `telos-runtime` before the host API is fixed.
-
-## Parallel work after this foundation
-
-The original plan split the work by dependency:
-
-1. `telos-syntax`: lexer, then AST and parser at parity with `src/parser.ts`, checked
-   against the existing test corpus. The AST blocks items 2 and 3.
-2. `telos-check`: requirements analysis, then the static checker (`src/check/COVERAGE.md`).
-3. `telos-runtime`: values, the explicit-frame evaluator, handlers, machines, patterns.
-4. A conformance runner that feeds the same programs and host answers to the
-   TypeScript reference and to the Rust crates and diffs results and rendered
-   diagnostics. This work could start with the TypeScript side alone.
-5. After 3: `telos` host API, then `telos-cli` and `telos-wasm` with the JS adapter in
-   parallel. The adapter can be written against the ABI before the module exists.
-6. The README's "Not implemented" list, feature by feature, once parity holds.

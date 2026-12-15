@@ -84,15 +84,16 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R) -> List<B> ..R {
   the function's tails read it, so the same compiled body serves every
   instantiation.
 
+## Implementation selection
+
+A call can resolve a generic requirement to a canonical implementation
+such as `impl Display<Int>` (§5.6). The checker also supports implementation
+expressions, forwarding, projections and interface inclusion (§6.1).
+
 ## Not supported (rejected at load)
 
 - A full-row function used as a first-class value (`let f = traverse`): the
   evidence is passed only to direct calls.
-- Generic implementation selection (§5.6): canonical implementations
-  (`impl Display<Int>` without a name), overlapping-instance checks, and
-  "a concrete implementation cannot solve a generic requirement".
-- Implementation expressions, forwarding, projections and interface inclusion
-  (§6.1): `with h.only(...)`, `impl ... = other`, inline/anonymous implementations.
 - Generic machines.
 - Calls through a parameter or a `let` copy of a generic effect reference.
   The reference type loses the instance's type arguments, so the checker

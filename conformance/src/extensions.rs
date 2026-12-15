@@ -42,7 +42,7 @@ pub struct Index {
     pub format: String,
     /// The README section the bullets come from.
     pub readme: ReadmeRef,
-    /// Audit decisions the cases cite (`P1` ...), by key.
+    /// Provisional decisions the cases cite (`P1` ...), by key.
     pub provisional: BTreeMap<String, String>,
     /// One entry per README bullet, in README order.
     pub bullets: Vec<Bullet>,

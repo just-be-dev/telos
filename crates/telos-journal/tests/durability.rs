@@ -1,6 +1,6 @@
 //! Durable host behaviour on the §10.1 `publish_report` program (the pending
 //! extension examples `durability/replay` and `durability/collection-independence`),
-//! audit rows D1–D5 and D7, and the §12.1 recovery scenarios this host covers.
+//! and the §12.1 recovery scenarios.
 
 #![allow(clippy::unwrap_used, missing_docs)]
 
@@ -81,7 +81,7 @@ fn drive<S: Store>(live: &mut DurableRun<S>, first: PendingOperation) -> (Vec<St
 
 #[test]
 fn identical_answers_give_identical_ids_requests_and_results() {
-    // audit D1, §12.2 "run once in memory and once with journaled replies".
+    // §12.2 "run once in memory and once with journaled replies".
     let p = program(REPLAY);
     let (a_store, b_store) = (MemoryStore::new(), MemoryStore::new());
     let (mut a, first_a) = start(&p, a_store.clone(), "r1");
@@ -126,7 +126,7 @@ fn identical_answers_give_identical_ids_requests_and_results() {
 
 #[test]
 fn recovery_after_the_draft_waits_again_without_asking_the_model() {
-    // audit D2, §10.1, §12.1 "stop after committing a model reply and before approval".
+    // §10.1, §12.1 "stop after committing a model reply and before approval".
     let p = program(REPLAY);
     let store = MemoryStore::new();
     let (mut live, draft) = start(&p, store.clone(), "r2");
@@ -190,7 +190,7 @@ fn duplicate_or_mismatched_approvals_do_not_advance() {
 
 #[test]
 fn calls_from_one_source_line_and_retries_get_distinct_deterministic_ids() {
-    // audit D3, §10.3 item 1.
+    // §10.3 item 1.
     let text = "effect Tick =\n    | Next(label: String) -> Int\n\nfn one() -> Int requires Tick {\n    Tick.Next(\"x\")\n}\n\nfn main() -> Int requires Tick {\n    mut total = 0\n    mut tries = 0\n    while (total < 3) {\n        total = total + one()\n        tries += 1\n    }\n    tries\n}\n";
     let p = program(text);
     let tick = [Binding::new("Tick", "v1", OperationClass::Observation)];
@@ -215,7 +215,7 @@ fn calls_from_one_source_line_and_retries_get_distinct_deterministic_ids() {
 
 #[test]
 fn changed_program_input_or_binding_stops_before_dispatch() {
-    // audit D4, §10.3 item 5, §12.1 "change generated code or the next tool input".
+    // §10.3 item 5, §12.1 "change generated code or the next tool input".
     let p = program(REPLAY);
     let store = MemoryStore::new();
     let (mut live, draft) = start(&p, store.clone(), "r5");
@@ -274,7 +274,7 @@ fn changed_program_input_or_binding_stops_before_dispatch() {
 
 #[test]
 fn nested_results_and_error_identities_survive_recovery() {
-    // audit D5, §12.1 "replay a nominal error inside a nested result".
+    // §12.1 "replay a nominal error inside a nested result".
     let p = program(REPLAY);
     let store = MemoryStore::new();
     let (live, draft) = start(&p, store.clone(), "r6");
@@ -386,7 +386,7 @@ fn an_uncertain_command_is_reported_for_reconciliation() {
 
 #[test]
 fn collection_example_traces_are_stable() {
-    // The pending `collection-independence` example (audit D8) under the default
+    // The pending `collection-independence` example under the default
     // collection policy: two runs and a verification agree.
     let p = program(COLLECTION);
     let log = [Binding::new("Log", "v1", OperationClass::Command)];
@@ -411,7 +411,7 @@ fn collection_example_traces_are_stable() {
 
 #[test]
 fn the_collection_policy_is_not_pinned_and_does_not_change_the_journal() {
-    // Audit D8 with the collector forced: a journal written by a worker that never
+    // With the collector forced: a journal written by a worker that never
     // collects is recovered and finished by one that collects at every safe point.
     let log = [Binding::new("Log", "v1", OperationClass::Command)];
     let under = |collection| {
@@ -575,7 +575,7 @@ fn kill_worker(phase: &str, path: &std::path::Path) -> Correlation {
 
 #[test]
 fn a_fresh_process_recovers_after_worker_loss() {
-    // audit D7 (without `bracket`, which the runtime lacks): worker processes are
+    // Worker processes are
     // aborted while suspended; this process recovers from the file.
     let p = program(REPLAY);
     let path = temp("process");

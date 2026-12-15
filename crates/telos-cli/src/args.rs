@@ -14,7 +14,7 @@
 //! ```
 //!
 //! A `FLOAT` (`1.5`) is read as the nearest binary64 value and must be finite; a
-//! `[...]` is a `List` (provisional: audit decisions P6, P9); `{ x: 1 }` is a record.
+//! `[...]` is a `List` (provisional: P6, P9); `{ x: 1 }` is a record.
 //! A string with an interpolation (`"{x}"`) is not a literal; `\{` is a brace.
 //! `Ok`, `Err` and `Some` take one value and `None` none; any other constructor is
 //! resolved against the program's declarations by [`telos::Program::constructor`]:

@@ -11,11 +11,7 @@
 //! - **rejected**: the load fails with kind `runtime` (the kind both corpora use for
 //!   load rejections) at the first error diagnostic, with its message;
 //! - **incomplete**: the checker could not establish the program, so the load is
-//!   [`Pending`] (component `checker`), never `ok`. So is a program that declares
-//!   effects and writes an explicit `requires` row: `telos-check` does not check
-//!   requirement rows yet (its `COVERAGE.md`, "Not yet ported"), while the reference
-//!   rejects row violations at load. (A program that declares no effect cannot violate
-//!   a row: the checker rejects a row naming a non-effect.)
+//!   [`Pending`] (component `checker`), never `ok`;
 //! - **refused by the runtime**: a construct the runtime does not implement is
 //!   [`Pending`] (component `runtime`); any other runtime load error fails the load;
 //! - **verified** (warnings allowed): the load is `ok` with the [`telos::Program`].
