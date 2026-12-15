@@ -1,0 +1,764 @@
+//! Types, type variables, error rows and unification: a port of `src/check/types.ts`.
+//!
+//! Variables and rows live in a [`Store`] (union-find by index), so a trial
+//! unification can be undone by restoring a clone of the store. The checker uses that
+//! to try the completions of §8.3.2 (`x`, `Some(x)`, `Ok(x)`, `Ok(Some(x))`) in order.
+
+use std::collections::{BTreeSet, HashMap};
+
+/// A type variable (an index into [`Store`]).
+pub(crate) type VarId = usize;
+/// An error row (an index into [`Store`]).
+pub(crate) type RowId = usize;
+
+/// A checker type.
+#[derive(Clone, Debug)]
+pub(crate) enum Ty {
+    Int,
+    Str,
+    Bool,
+    Unit,
+    /// No value: a failure or an unreachable branch.
+    Never,
+    Tuple(Vec<Ty>),
+    Result(Box<Ty>, RowId),
+    Option(Box<Ty>),
+    /// A reified error occurrence; only `Err(...)` and patterns hold one without raising it.
+    Error(RowId),
+    Fn(Vec<Ty>, Box<Ty>),
+    /// The private state of a machine.
+    State(String),
+    /// An effect name used as a value: `Bank.Withdraw` selects through the default route.
+    Effect(String),
+    /// A live installation reference (`with h as r`, or a parameter typed with an effect).
+    Live(String),
+    /// An `impl` or `machine` before configuration.
+    Handler(Box<HandlerTy>),
+    /// A configured implementation, ready for `with`.
+    Config(Box<ConfigTy>),
+    Var(VarId),
+    /// Not checked. Always introduced together with an `incomplete` or `error` diagnostic.
+    Unknown,
+}
+
+/// An `impl` or `machine` value before configuration.
+#[derive(Clone, Debug)]
+pub(crate) struct HandlerTy {
+    pub(crate) name: String,
+    pub(crate) effect: String,
+    pub(crate) params: Vec<Ty>,
+    /// The installation answer of `with resume` clauses.
+    pub(crate) answer: Option<Ty>,
+}
+
+/// A configured implementation.
+#[derive(Clone, Debug)]
+pub(crate) struct ConfigTy {
+    pub(crate) name: String,
+    pub(crate) effect: String,
+    pub(crate) answer: Option<Ty>,
+}
+
+impl Ty {
+    pub(crate) fn tuple(items: Vec<Ty>) -> Ty {
+        if items.is_empty() { Ty::Unit } else { Ty::Tuple(items) }
+    }
+
+    pub(crate) fn func(params: Vec<Ty>, ret: Ty) -> Ty {
+        Ty::Fn(params, Box::new(ret))
+    }
+
+    pub(crate) fn result(ok: Ty, row: RowId) -> Ty {
+        Ty::Result(Box::new(ok), row)
+    }
+
+    pub(crate) fn option(item: Ty) -> Ty {
+        Ty::Option(Box::new(item))
+    }
+}
+
+/// A failed constraint; the checker turns it into a located diagnostic.
+#[derive(Clone, Debug)]
+pub(crate) struct Mismatch {
+    pub(crate) message: String,
+    /// The failure came from an error set, not from the shape of a type.
+    pub(crate) row: bool,
+}
+
+impl Mismatch {
+    fn shape(message: String) -> Self {
+        Self { message, row: false }
+    }
+
+    fn row(message: String) -> Self {
+        Self { message, row: true }
+    }
+}
+
+type Unify<T = ()> = Result<T, Mismatch>;
+
+#[derive(Clone, Debug)]
+struct VarSlot {
+    bound: Option<Ty>,
+    level: u32,
+}
+
+#[derive(Clone, Debug)]
+struct RowSlot {
+    link: Option<RowId>,
+    names: BTreeSet<String>,
+    fixed: bool,
+    level: u32,
+}
+
+/// A generalized type: variables deeper than `level` are copied on each use.
+#[derive(Clone, Debug)]
+pub(crate) struct Scheme {
+    pub(crate) level: u32,
+    pub(crate) ty: Ty,
+}
+
+impl Scheme {
+    /// A type used as is (nothing is copied on use).
+    pub(crate) fn mono(ty: Ty) -> Self {
+        Self { level: u32::MAX, ty }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Unify,
+    Flow,
+}
+
+/// Type variables and rows. Cloning it takes a snapshot.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Store {
+    vars: Vec<VarSlot>,
+    rows: Vec<RowSlot>,
+    /// The level new variables are created at (1 while a declaration group is checked).
+    pub(crate) level: u32,
+}
+
+fn row_text<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+    let mut list: Vec<&str> = names.into_iter().map(String::as_str).collect();
+    list.sort_unstable();
+    if list.is_empty() { "Never".into() } else { list.join(" | ") }
+}
+
+impl Store {
+    pub(crate) fn fresh(&mut self) -> Ty {
+        self.vars.push(VarSlot { bound: None, level: self.level });
+        Ty::Var(self.vars.len() - 1)
+    }
+
+    pub(crate) fn row<I: IntoIterator<Item = String>>(&mut self, names: I, fixed: bool) -> RowId {
+        let names = names.into_iter().collect();
+        self.rows.push(RowSlot { link: None, names, fixed, level: self.level });
+        self.rows.len() - 1
+    }
+
+    pub(crate) fn open_row(&mut self) -> RowId {
+        self.row(std::iter::empty(), false)
+    }
+
+    /// Follow bound variables to the type they stand for (one level deep).
+    pub(crate) fn prune(&self, t: &Ty) -> Ty {
+        let mut t = t;
+        while let Ty::Var(v) = t {
+            match &self.vars[*v].bound {
+                Some(bound) => t = bound,
+                None => break,
+            }
+        }
+        t.clone()
+    }
+
+    pub(crate) fn find_row(&self, r: RowId) -> RowId {
+        let mut r = r;
+        while let Some(next) = self.rows[r].link {
+            r = next;
+        }
+        r
+    }
+
+    pub(crate) fn row_names(&self, r: RowId) -> &BTreeSet<String> {
+        &self.rows[self.find_row(r)].names
+    }
+
+    pub(crate) fn row_fixed(&self, r: RowId) -> bool {
+        self.rows[self.find_row(r)].fixed
+    }
+
+    pub(crate) fn format_row(&self, r: RowId) -> String {
+        row_text(self.row_names(r))
+    }
+
+    fn lower_row_level(&mut self, r: RowId, level: u32) {
+        let root = self.find_row(r);
+        if self.rows[root].level > level {
+            self.rows[root].level = level;
+        }
+    }
+
+    /// Equate two rows (invariant positions). An inferred row may grow into a fixed one.
+    pub(crate) fn unify_rows(&mut self, a: RowId, b: RowId) -> Unify {
+        let x = self.find_row(a);
+        let y = self.find_row(b);
+        if x == y {
+            return Ok(());
+        }
+        if self.rows[x].fixed && self.rows[y].fixed {
+            if self.rows[x].names != self.rows[y].names {
+                return Err(Mismatch::row(format!(
+                    "error sets differ: {} vs {}",
+                    row_text(&self.rows[x].names),
+                    row_text(&self.rows[y].names)
+                )));
+            }
+            self.rows[y].link = Some(x);
+            return Ok(());
+        }
+        let (keep, gone) = if self.rows[y].fixed { (y, x) } else { (x, y) };
+        if self.rows[keep].fixed {
+            let extra: Vec<&String> =
+                self.rows[gone].names.difference(&self.rows[keep].names).collect();
+            if !extra.is_empty() {
+                return Err(self.not_declared(extra, keep));
+            }
+        } else {
+            let gone_names = self.rows[gone].names.clone();
+            self.rows[keep].names.extend(gone_names);
+        }
+        self.rows[keep].level = self.rows[keep].level.min(self.rows[gone].level);
+        self.rows[gone].link = Some(keep);
+        Ok(())
+    }
+
+    fn not_declared(&self, extra: Vec<&String>, declared: RowId) -> Mismatch {
+        Mismatch::row(format!(
+            "{} is not in the declared error set {}",
+            row_text(extra),
+            row_text(&self.rows[declared].names)
+        ))
+    }
+
+    /// Let `actual` flow into `expected`, widening allowed (§8.3.2).
+    pub(crate) fn flow_row(&mut self, actual: RowId, expected: RowId) -> Unify {
+        let a = self.find_row(actual);
+        let e = self.find_row(expected);
+        if a == e {
+            return Ok(());
+        }
+        if self.rows[e].fixed {
+            let extra: Vec<&String> = self.rows[a].names.difference(&self.rows[e].names).collect();
+            if !extra.is_empty() {
+                return Err(self.not_declared(extra, e));
+            }
+            if !self.rows[a].fixed {
+                self.unify_rows(a, e)?;
+            }
+            return Ok(());
+        }
+        if self.rows[a].fixed {
+            let names = self.rows[a].names.clone();
+            self.rows[e].names.extend(names);
+            let level = self.rows[a].level;
+            self.lower_row_level(e, level);
+            return Ok(());
+        }
+        self.unify_rows(a, e)
+    }
+
+    /// Add failures to an inferred row, or check them against a fixed one.
+    pub(crate) fn add_to_row(&mut self, r: RowId, names: &BTreeSet<String>) -> Unify {
+        let root = self.find_row(r);
+        let extra: Vec<&String> = names.difference(&self.rows[root].names).collect();
+        if extra.is_empty() {
+            return Ok(());
+        }
+        if self.rows[root].fixed {
+            return Err(self.not_declared(extra, root));
+        }
+        self.rows[root].names.extend(names.iter().cloned());
+        Ok(())
+    }
+
+    fn occurs_adjust(&mut self, v: VarId, t: &Ty) -> Unify {
+        let level = self.vars[v].level;
+        match self.prune(t) {
+            Ty::Var(w) => {
+                if w == v {
+                    return Err(Mismatch::shape("a value would need an infinite type".into()));
+                }
+                if self.vars[w].level > level {
+                    self.vars[w].level = level;
+                }
+            }
+            Ty::Tuple(items) => {
+                for item in &items {
+                    self.occurs_adjust(v, item)?;
+                }
+            }
+            Ty::Result(ok, row) => {
+                self.occurs_adjust(v, &ok)?;
+                self.lower_row_level(row, level);
+            }
+            Ty::Option(item) => self.occurs_adjust(v, &item)?,
+            Ty::Error(row) => self.lower_row_level(row, level),
+            Ty::Fn(params, ret) => {
+                for p in &params {
+                    self.occurs_adjust(v, p)?;
+                }
+                self.occurs_adjust(v, &ret)?;
+            }
+            Ty::Handler(h) => {
+                for p in &h.params {
+                    self.occurs_adjust(v, p)?;
+                }
+                if let Some(answer) = &h.answer {
+                    self.occurs_adjust(v, answer)?;
+                }
+            }
+            Ty::Config(c) => {
+                if let Some(answer) = &c.answer {
+                    self.occurs_adjust(v, answer)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn bind_var(&mut self, v: VarId, t: &Ty) -> Unify {
+        let p = self.prune(t);
+        if matches!(p, Ty::Var(w) if w == v) {
+            return Ok(());
+        }
+        self.occurs_adjust(v, &p)?;
+        self.vars[v].bound = Some(p);
+        Ok(())
+    }
+
+    fn mismatch(&self, actual: &Ty, expected: &Ty) -> Mismatch {
+        Mismatch::shape(format!(
+            "expected {}, found {}",
+            self.format(expected),
+            self.format(actual)
+        ))
+    }
+
+    /// `Unify` equates two types. `Flow` lets a value of type `actual` be used where
+    /// `expected` is required: `Never` flows anywhere and result error rows may widen.
+    fn relate(&mut self, actual: &Ty, expected: &Ty, mode: Mode) -> Unify {
+        let a = self.prune(actual);
+        let e = self.prune(expected);
+        match (&a, &e) {
+            (Ty::Unknown, _) | (_, Ty::Unknown) => return Ok(()),
+            (Ty::Var(x), Ty::Var(y)) if x == y => return Ok(()),
+            (Ty::Var(x), _) => return self.bind_var(*x, &e),
+            (Ty::Never, Ty::Var(_)) if mode == Mode::Flow => return Ok(()),
+            (_, Ty::Var(y)) => return self.bind_var(*y, &a),
+            (Ty::Never, _) if mode == Mode::Flow => return Ok(()),
+            _ => {}
+        }
+        let fail = |s: &Self| Err(s.mismatch(&a, &e));
+        match (&a, &e) {
+            (Ty::Int, Ty::Int)
+            | (Ty::Str, Ty::Str)
+            | (Ty::Bool, Ty::Bool)
+            | (Ty::Unit, Ty::Unit)
+            | (Ty::Never, Ty::Never) => Ok(()),
+            (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
+                for (x, y) in xs.iter().zip(ys) {
+                    self.relate_in(x, y, mode, &a, &e)?;
+                }
+                Ok(())
+            }
+            (Ty::Result(xo, xr), Ty::Result(yo, yr)) => {
+                self.relate_in(xo, yo, mode, &a, &e)?;
+                let rows = if mode == Mode::Flow {
+                    self.flow_row(*xr, *yr)
+                } else {
+                    self.unify_rows(*xr, *yr)
+                };
+                rows.map_err(|m| {
+                    Mismatch::row(format!(
+                        "{} (expected {}, found {})",
+                        m.message,
+                        self.format(&e),
+                        self.format(&a)
+                    ))
+                })
+            }
+            (Ty::Option(x), Ty::Option(y)) => self.relate_in(x, y, mode, &a, &e),
+            (Ty::Error(x), Ty::Error(y)) => {
+                if mode == Mode::Flow {
+                    self.flow_row(*x, *y)
+                } else {
+                    self.unify_rows(*x, *y)
+                }
+            }
+            (Ty::Fn(xp, xr), Ty::Fn(yp, yr)) => {
+                if xp.len() != yp.len() {
+                    return Err(Mismatch::shape(format!(
+                        "expected a function of {} argument(s), found one of {}",
+                        yp.len(),
+                        xp.len()
+                    )));
+                }
+                for (x, y) in xp.iter().zip(yp) {
+                    self.relate_in(x, y, Mode::Unify, &a, &e)?;
+                }
+                self.relate_in(xr, yr, mode, &a, &e)
+            }
+            (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
+            (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
+            (Ty::Handler(x), Ty::Handler(y)) if x.name == y.name => {
+                for (p, q) in x.params.iter().zip(&y.params) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
+                if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
+                Ok(())
+            }
+            (Ty::Config(x), Ty::Config(y)) if x.name == y.name => {
+                if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
+                Ok(())
+            }
+            _ => fail(self),
+        }
+    }
+
+    fn relate_in(
+        &mut self,
+        actual: &Ty,
+        expected: &Ty,
+        mode: Mode,
+        outer_a: &Ty,
+        outer_e: &Ty,
+    ) -> Unify {
+        self.relate(actual, expected, mode).map_err(|m| {
+            if m.message.contains("(expected ") {
+                m
+            } else {
+                Mismatch {
+                    message: format!(
+                        "{} (expected {}, found {})",
+                        m.message,
+                        self.format(outer_e),
+                        self.format(outer_a)
+                    ),
+                    row: m.row,
+                }
+            }
+        })
+    }
+
+    pub(crate) fn unify(&mut self, a: &Ty, b: &Ty) -> Unify {
+        self.relate(a, b, Mode::Unify)
+    }
+
+    pub(crate) fn flow(&mut self, actual: &Ty, expected: &Ty) -> Unify {
+        self.relate(actual, expected, Mode::Flow)
+    }
+
+    /// The common type of two branches. `Never` gives way to the other branch. Two
+    /// results join their error rows into a fresh inferred row.
+    pub(crate) fn join(&mut self, a: &Ty, b: &Ty) -> Unify<Ty> {
+        let x = self.prune(a);
+        let y = self.prune(b);
+        match (&x, &y) {
+            (Ty::Never, _) => Ok(y),
+            (_, Ty::Never) => Ok(x),
+            (Ty::Result(xo, xr), Ty::Result(yo, yr)) => {
+                self.unify(xo, yo)?;
+                let rx = self.find_row(*xr);
+                let ry = self.find_row(*yr);
+                if rx == ry {
+                    return Ok(x);
+                }
+                if !self.rows[rx].fixed && !self.rows[ry].fixed {
+                    self.unify_rows(rx, ry)?;
+                    return Ok(x);
+                }
+                let names: Vec<String> =
+                    self.rows[rx].names.union(&self.rows[ry].names).cloned().collect();
+                let merged = self.row(names, false);
+                if !self.rows[rx].fixed {
+                    self.unify_rows(rx, merged)?;
+                }
+                if !self.rows[ry].fixed {
+                    self.unify_rows(ry, merged)?;
+                }
+                Ok(Ty::Result(xo.clone(), merged))
+            }
+            _ => {
+                self.unify(&x, &y)?;
+                Ok(x)
+            }
+        }
+    }
+
+    pub(crate) fn instantiate(&mut self, scheme: &Scheme) -> Ty {
+        let mut tmap = HashMap::new();
+        let mut rmap = HashMap::new();
+        self.copy(&scheme.ty, scheme.level, &mut tmap, &mut rmap)
+    }
+
+    fn copy_row(&mut self, r: RowId, level: u32, rmap: &mut HashMap<RowId, RowId>) -> RowId {
+        let root = self.find_row(r);
+        if self.rows[root].fixed || self.rows[root].level <= level {
+            return root;
+        }
+        if let Some(copy) = rmap.get(&root) {
+            return *copy;
+        }
+        let names = self.rows[root].names.clone();
+        let copy = self.row(names, false);
+        rmap.insert(root, copy);
+        copy
+    }
+
+    fn copy(
+        &mut self,
+        t: &Ty,
+        level: u32,
+        tmap: &mut HashMap<VarId, Ty>,
+        rmap: &mut HashMap<RowId, RowId>,
+    ) -> Ty {
+        match self.prune(t) {
+            Ty::Var(v) => {
+                if self.vars[v].level <= level {
+                    return Ty::Var(v);
+                }
+                if let Some(copy) = tmap.get(&v) {
+                    return copy.clone();
+                }
+                let copy = self.fresh();
+                tmap.insert(v, copy.clone());
+                copy
+            }
+            Ty::Tuple(items) => {
+                Ty::Tuple(items.iter().map(|i| self.copy(i, level, tmap, rmap)).collect())
+            }
+            Ty::Result(ok, row) => {
+                let ok = self.copy(&ok, level, tmap, rmap);
+                Ty::result(ok, self.copy_row(row, level, rmap))
+            }
+            Ty::Option(item) => Ty::option(self.copy(&item, level, tmap, rmap)),
+            Ty::Error(row) => Ty::Error(self.copy_row(row, level, rmap)),
+            Ty::Fn(params, ret) => {
+                let params = params.iter().map(|p| self.copy(p, level, tmap, rmap)).collect();
+                Ty::func(params, self.copy(&ret, level, tmap, rmap))
+            }
+            Ty::Handler(h) => {
+                let params = h.params.iter().map(|p| self.copy(p, level, tmap, rmap)).collect();
+                let answer = h.answer.as_ref().map(|a| self.copy(a, level, tmap, rmap));
+                Ty::Handler(Box::new(HandlerTy { params, answer, ..*h }))
+            }
+            Ty::Config(c) => {
+                let answer = c.answer.as_ref().map(|a| self.copy(a, level, tmap, rmap));
+                Ty::Config(Box::new(ConfigTy { answer, ..*c }))
+            }
+            other => other,
+        }
+    }
+
+    /// The type as users read it; variables are named `'a`, `'b`, ... in order of
+    /// appearance.
+    pub(crate) fn format(&self, t: &Ty) -> String {
+        let mut names = HashMap::new();
+        let mut out = String::new();
+        self.write(t, &mut names, &mut out);
+        out
+    }
+
+    fn write_list(&self, items: &[Ty], names: &mut HashMap<VarId, String>, out: &mut String) {
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            self.write(item, names, out);
+        }
+    }
+
+    fn write(&self, t: &Ty, names: &mut HashMap<VarId, String>, out: &mut String) {
+        match self.prune(t) {
+            Ty::Int => out.push_str("Int"),
+            Ty::Str => out.push_str("String"),
+            Ty::Bool => out.push_str("Bool"),
+            Ty::Never => out.push_str("Never"),
+            Ty::Unit => out.push_str("()"),
+            Ty::Unknown => out.push_str("?unchecked"),
+            Ty::Tuple(items) => {
+                out.push('(');
+                self.write_list(&items, names, out);
+                out.push(')');
+            }
+            Ty::Result(ok, row) => {
+                out.push_str("Result<");
+                self.write(&ok, names, out);
+                out.push_str(", ");
+                out.push_str(&self.format_row(row));
+                out.push('>');
+            }
+            Ty::Option(item) => {
+                self.write(&item, names, out);
+                out.push('?');
+            }
+            Ty::Error(row) => {
+                out.push_str("error ");
+                out.push_str(&self.format_row(row));
+            }
+            Ty::Fn(params, ret) => {
+                out.push_str("fn(");
+                self.write_list(&params, names, out);
+                out.push_str(") -> ");
+                self.write(&ret, names, out);
+            }
+            Ty::State(machine) => {
+                out.push_str("state of ");
+                out.push_str(&machine);
+            }
+            Ty::Effect(effect) => {
+                out.push_str("effect ");
+                out.push_str(&effect);
+            }
+            Ty::Live(effect) => out.push_str(&effect),
+            Ty::Handler(h) => {
+                out.push_str(&h.name);
+                out.push('(');
+                self.write_list(&h.params, names, out);
+                out.push_str(") for ");
+                out.push_str(&h.effect);
+            }
+            Ty::Config(c) => {
+                out.push_str(&c.name);
+                out.push_str("(…) for ");
+                out.push_str(&c.effect);
+            }
+            Ty::Var(v) => {
+                let next = names.len();
+                let name = names.entry(v).or_insert_with(|| {
+                    if next < 26 {
+                        format!("'{}", char::from(b'a' + u8::try_from(next).unwrap_or(0)))
+                    } else {
+                        format!("'t{next}")
+                    }
+                });
+                out.push_str(name);
+            }
+        }
+    }
+
+    /// True when the type, once resolved, mentions `Unknown`.
+    pub(crate) fn has_unknown(&self, t: &Ty) -> bool {
+        match self.prune(t) {
+            Ty::Unknown => true,
+            Ty::Tuple(items) => items.iter().any(|i| self.has_unknown(i)),
+            Ty::Result(ok, _) => self.has_unknown(&ok),
+            Ty::Option(item) => self.has_unknown(&item),
+            Ty::Fn(params, ret) => {
+                params.iter().any(|p| self.has_unknown(p)) || self.has_unknown(&ret)
+            }
+            Ty::Handler(h) => {
+                h.params.iter().any(|p| self.has_unknown(p))
+                    || h.answer.as_ref().is_some_and(|a| self.has_unknown(a))
+            }
+            Ty::Config(c) => c.answer.as_ref().is_some_and(|a| self.has_unknown(a)),
+            _ => false,
+        }
+    }
+
+    /// True when the type mentions an unbound variable in a compared position.
+    pub(crate) fn contains_var(&self, t: &Ty) -> bool {
+        match self.prune(t) {
+            Ty::Var(_) => true,
+            Ty::Tuple(items) => items.iter().any(|i| self.contains_var(i)),
+            Ty::Result(ok, _) => self.contains_var(&ok),
+            Ty::Option(item) => self.contains_var(&item),
+            _ => false,
+        }
+    }
+
+    /// The part of a type that cannot be compared with `==`, if any.
+    pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
+        match self.prune(t) {
+            p @ (Ty::Fn(..) | Ty::Handler(_) | Ty::Config(_) | Ty::Effect(_) | Ty::Live(_)) => {
+                Some(p)
+            }
+            Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
+            Ty::Result(ok, _) => self.incomparable(&ok),
+            Ty::Option(item) => self.incomparable(&item),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unify_binds_and_formats() {
+        let mut s = Store::default();
+        let a = s.fresh();
+        let f = Ty::func(vec![a.clone()], a.clone());
+        assert_eq!(s.format(&f), "fn('a) -> 'a");
+        s.unify(&a, &Ty::Int).expect("binds");
+        assert_eq!(s.format(&f), "fn(Int) -> Int");
+    }
+
+    #[test]
+    fn occurs_check() {
+        let mut s = Store::default();
+        let a = s.fresh();
+        let m = s.unify(&a, &Ty::option(a.clone())).expect_err("infinite");
+        assert!(m.message.contains("infinite"));
+    }
+
+    #[test]
+    fn rows_widen_on_flow_but_not_past_a_declared_set() {
+        let mut s = Store::default();
+        let inferred = s.row(["A".to_string()], false);
+        let declared = s.row(["A".to_string(), "B".to_string()], true);
+        s.flow(&Ty::result(Ty::Int, inferred), &Ty::result(Ty::Int, declared)).expect("widens");
+        let wide = s.row(["C".to_string()], true);
+        let m = s.flow(&Ty::Error(wide), &Ty::Error(declared)).expect_err("C undeclared");
+        assert!(m.row);
+        assert_eq!(m.message, "C is not in the declared error set A | B");
+    }
+
+    #[test]
+    fn never_flows_anywhere() {
+        let mut s = Store::default();
+        s.flow(&Ty::Never, &Ty::Int).expect("Never flows");
+        assert!(s.unify(&Ty::Never, &Ty::Int).is_err());
+    }
+
+    #[test]
+    fn snapshots_undo_trial_unification() {
+        let mut s = Store::default();
+        let a = s.fresh();
+        let saved = s.clone();
+        s.unify(&a, &Ty::Int).expect("binds");
+        s = saved;
+        assert!(matches!(s.prune(&a), Ty::Var(_)));
+    }
+
+    #[test]
+    fn instantiate_copies_generalized_variables_only() {
+        let mut s = Store { level: 1, ..Store::default() };
+        let a = s.fresh();
+        s.level = 0;
+        let kept = s.fresh();
+        let scheme = Scheme { level: 0, ty: Ty::func(vec![a.clone()], kept.clone()) };
+        let Ty::Fn(params, ret) = s.instantiate(&scheme) else { panic!("fn") };
+        assert!(!matches!((&params[0], &a), (Ty::Var(x), Ty::Var(y)) if x == y));
+        assert!(matches!((&*ret, &kept), (Ty::Var(x), Ty::Var(y)) if x == y));
+    }
+}
