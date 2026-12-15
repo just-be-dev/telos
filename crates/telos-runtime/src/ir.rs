@@ -11,9 +11,10 @@ use telos_core::Span;
 use telos_syntax::ast::BinaryOp;
 
 use crate::completion::{Target, Wrap};
+use crate::data::DataNode;
 use crate::fallible::Fallible;
 use crate::handlers::HandlerNode;
-use crate::patterns::PatternNode;
+use crate::patterns::{Pat, PatternNode};
 use crate::value::{Name, Value};
 
 /// A node in [`Code`].
@@ -90,6 +91,8 @@ pub(crate) enum Node {
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),
+    /// Records and absence, owned by [`data`](crate::data).
+    Data(DataNode),
     /// A tail whose value the checker completes (spec §8.3.2): evaluate `inner`, then
     /// add `wrap` around it (or around the reply of its `(state, reply)` pair).
     Complete { wrap: Wrap, target: Target, inner: NodeId },
@@ -119,6 +122,10 @@ pub(crate) enum StmtKind {
     Let { name: Option<Name>, mutable: bool, init: NodeId },
     /// `name = value`.
     Assign { name: Name, value: NodeId },
+    /// `let pattern = init` with an irrefutable pattern.
+    LetPattern { pattern: Pat, init: NodeId },
+    /// `root.path = value`: replace a field of the record in the `mut` binding `root`.
+    SetField { root: Name, path: Box<[Name]>, value: NodeId },
     /// An expression statement.
     Expr(NodeId),
 }

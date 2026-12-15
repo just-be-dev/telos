@@ -1,13 +1,14 @@
 //! Lowering the AST to [`Code`] and building a program's globals (`buildGlobals`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
 use crate::codes;
-use crate::completion::{Completions, Target};
+use crate::completion::{Completions, Target, Wrap};
+use crate::data;
 use crate::fallible::{self, Fallible};
 use crate::handlers;
 use crate::int::Int;
@@ -39,6 +40,11 @@ pub(crate) struct Lowerer {
     /// The first load-time error found while lowering (a pattern naming an unknown
     /// constructor, an incomplete `match`, ...).
     error: Option<Diagnostic>,
+    /// Every union's alternatives, spreads expanded, for `Union.Ctor`.
+    unions: HashMap<Name, Vec<(Name, CtorInfo)>>,
+    /// The effects, implementations and machines, whose members this runtime does not
+    /// run yet.
+    handler_globals: HashSet<Name>,
 }
 
 /// Lower `program` and build its globals.
@@ -68,14 +74,39 @@ pub(crate) fn load(
     globals.insert("None".into(), Global::Value(Value::none()));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
+    for (name, global) in data::globals(program) {
+        globals.insert(name, global);
+    }
+    ctors.extend(data::ctors(program));
     for decl in &program.decls {
         if let Decl::Error(e) = decl {
             let name: Name = e.name.as_str().into();
             ctors.retain(|(n, _)| *n != name);
-            ctors.push((name, CtorInfo { family: Family::Error, arity: e.fields.len(), union: false }));
+            ctors.push((
+                name,
+                CtorInfo { family: Family::Error, arity: e.fields.len(), union: false },
+            ));
         }
     }
-    let mut lw = Lowerer { code: Code::default(), completions, ctors, error: None };
+    let mut handler_globals = HashSet::new();
+    for decl in &program.decls {
+        if let Decl::Machine(m) = decl
+            && let Some(effect) = &m.inline_effect
+        {
+            handler_globals.insert(Name::from(effect.name.as_str()));
+        }
+        if matches!(decl, Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_)) {
+            handler_globals.insert(Name::from(decl.name().as_str()));
+        }
+    }
+    let mut lw = Lowerer {
+        code: Code::default(),
+        completions,
+        ctors,
+        error: None,
+        unions: data::unions(program),
+        handler_globals,
+    };
     // A declaration `handlers` cannot lower yet: its bodies went unchecked, so a later
     // load error may not be the first the program has.
     let mut unchecked: Option<&'static str> = None;
@@ -107,6 +138,8 @@ pub(crate) fn load(
                 tag: name.clone(),
                 arity: e.fields.len(),
             }))),
+            // Its constructors are globals already.
+            Decl::Type(_) => continue,
             Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
                 for (inline, global) in handlers::globals(&mut lw, decl)? {
                     if let Global::Unsupported { feature } = global {
@@ -206,6 +239,20 @@ impl Lowerer {
                 IrStmt::Assign { name: name.as_str().into(), value: self.expr(value) }
             }
             StmtKind::Expr(e) => IrStmt::Expr(self.expr(e)),
+            StmtKind::LetPattern { pattern, init } => {
+                let lowered = patterns::lower_pattern(self, pattern)
+                    .and_then(|p| patterns::check_binders(&[pattern], pattern.span).map(|_| p));
+                let pattern = lowered.unwrap_or_else(|e| {
+                    self.reject(e);
+                    patterns::Pat::Wild
+                });
+                IrStmt::LetPattern { pattern, init: self.expr(init) }
+            }
+            StmtKind::SetField { root, path, value } => IrStmt::SetField {
+                root: root.as_str().into(),
+                path: path.iter().map(|p| Name::from(p.as_str())).collect(),
+                value: self.expr(value),
+            },
         }
     }
 
@@ -288,6 +335,28 @@ impl Lowerer {
         &self.ctors
     }
 
+    /// Whether a short constructor name means constructors of several unions (resolved
+    /// by the matched type, which only the checker knows).
+    pub(crate) fn is_ambiguous(&self, name: &str) -> bool {
+        self.ctors.iter().filter(|(n, i)| &**n == name && i.union).count() > 1
+    }
+
+    /// Constructor `name` of union `owner`, if `owner` is a union that has it.
+    pub(crate) fn union_ctor(&self, owner: &str, name: &str) -> Option<CtorInfo> {
+        let alts = self.unions.get(owner)?;
+        alts.iter().find(|(n, _)| &**n == name).map(|(_, i)| i.clone())
+    }
+
+    /// Whether `name` is an effect, implementation or machine.
+    pub(crate) fn is_handler_global(&self, name: &str) -> bool {
+        self.handler_globals.contains(name)
+    }
+
+    /// The completion the checker recorded at `span`, if any.
+    pub(crate) fn completion_at(&self, span: Span, target: Target) -> Option<Wrap> {
+        self.completions.at(span, target)
+    }
+
     /// Run `f` with `extra` constructors visible to patterns (a machine's states).
     #[allow(dead_code, reason = "for machines, in handlers")]
     pub(crate) fn with_constructors<R>(
@@ -339,7 +408,15 @@ impl Lowerer {
                     .collect();
                 Node::Call { callee, args }
             }
-            ExprKind::Member { object, name } => handlers::lower_member(self, object, name),
+            ExprKind::Member { object, name } => data::lower_member(self, object, name),
+            ExprKind::Record(entries) => data::lower_record(self, entries),
+            ExprKind::Absent { operand, .. } => data::lower_absent(self, operand, e.span),
+            ExprKind::OptionalMember { object, name, .. } => {
+                data::lower_optional_field(self, object, name)
+            }
+            ExprKind::Coalesce { value, fallback, .. } => {
+                data::lower_coalesce(self, value, fallback)
+            }
             ExprKind::With(w) => handlers::lower_with(self, w),
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
         };

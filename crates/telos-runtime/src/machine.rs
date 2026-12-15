@@ -20,6 +20,7 @@ use telos_syntax::ast::BinaryOp;
 
 use crate::codes;
 use crate::completion::Insertion;
+use crate::data::{self, DataFrame};
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
 use crate::ir::{Code, Node, NodeId, StmtKind};
@@ -97,6 +98,8 @@ pub(crate) enum Frame {
     /// Owned by [`patterns`].
     #[allow(dead_code, reason = "constructed once patterns are implemented")]
     Pattern(PatternFrame),
+    /// Owned by [`data`].
+    Data(DataFrame),
     /// A completed tail waiting for its value (§8.3.2).
     Complete { node: NodeId },
 }
@@ -344,6 +347,7 @@ impl Machine {
             }
             Node::Handler(h) => handlers::eval(self, h, env, capture)?,
             Node::Pattern(p) => patterns::eval(self, id, p, env, capture)?,
+            Node::Data(d) => data::eval(self, id, d, env)?,
             Node::Complete { inner, .. } => {
                 self.push(Frame::Complete { node: id });
                 self.eval_next(*inner, env, false);
@@ -399,11 +403,13 @@ impl Machine {
         let last = index as usize + 1 == block.stmts.len();
         match &stmt.kind {
             StmtKind::Expr(e) if last => self.eval_next(*e, env, false),
-            StmtKind::Expr(e) | StmtKind::Let { init: e, .. } => {
+            StmtKind::Expr(e)
+            | StmtKind::Let { init: e, .. }
+            | StmtKind::LetPattern { init: e, .. } => {
                 self.push(Frame::Block { node, index, env, owned, assign: None });
                 self.eval_next(*e, env, false);
             }
-            StmtKind::Assign { name, value } => {
+            StmtKind::Assign { name, value } | StmtKind::SetField { root: name, value, .. } => {
                 let span = Some(stmt.span);
                 let at = match self
                     .heap
@@ -453,6 +459,34 @@ impl Machine {
                         let at = assign.ok_or_else(|| internal("assignment without target"))?;
                         if !self.heap.set(at, value) {
                             return Err(internal("stale environment"));
+                        }
+                    }
+                    StmtKind::SetField { path, .. } => {
+                        let at = assign.ok_or_else(|| internal("assignment without target"))?;
+                        let root = self
+                            .heap
+                            .binding(at)
+                            .map(|b| b.value.clone())
+                            .ok_or_else(|| internal("stale environment"))?;
+                        let updated = data::set_path(&root, path, value, Some(stmt.span))?;
+                        if !self.heap.set(at, updated) {
+                            return Err(internal("stale environment"));
+                        }
+                    }
+                    StmtKind::LetPattern { pattern, .. } => {
+                        let mut bindings = Vec::new();
+                        if !patterns::match_pattern(pattern, &value, &mut bindings) {
+                            return Err(defect(
+                                codes::NON_EXHAUSTIVE,
+                                format!(
+                                    "Defect: the let pattern does not match {}",
+                                    format_value(&value)
+                                ),
+                                Some(stmt.span),
+                            ));
+                        }
+                        for binding in bindings {
+                            self.bind(&mut env, &mut owned, binding)?;
                         }
                     }
                     StmtKind::Let { name: None, .. } | StmtKind::Expr(_) => {}
@@ -554,6 +588,7 @@ impl Machine {
             }
             Frame::Handler(frame) => handlers::resume(self, frame, value)?,
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
+            Frame::Data(frame) => data::resume(self, frame, value)?,
             Frame::Complete { node } => {
                 let Node::Complete { wrap, target, .. } = code.node(node) else {
                     return Err(internal("not a completion"));
@@ -572,6 +607,17 @@ impl Machine {
             }
         }
         Ok(())
+    }
+
+    /// Leave the innermost running function with `value` as its result, as a return
+    /// would (`expr?` on absence, §2.3.1).
+    pub(crate) fn exit(&mut self, value: Value) -> Result<(), Diagnostic> {
+        while let Some(frame) = self.frames.pop() {
+            if let Frame::Return { .. } = frame {
+                return self.resume(frame, value);
+            }
+        }
+        Err(internal("? exited outside a function"))
     }
 
     /// Unwind an expected error to the nearest completion boundary.
@@ -853,6 +899,7 @@ fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Negate { .. } | Frame::Propagate { .. } | Frame::Complete { .. } => {}
         Frame::Handler(f) => handlers::trace_frame(f, t),
         Frame::Pattern(f) => patterns::trace_frame(f, t),
+        Frame::Data(f) => data::trace_frame(f, t),
     }
 }
 

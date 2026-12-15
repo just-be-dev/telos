@@ -138,6 +138,17 @@ impl Analysis {
                     self.pattern(first, occurrence);
                 }
             }
+            PatternKind::Record { fields, rest } => {
+                for f in fields {
+                    match &f.pattern {
+                        Some(p) => self.pattern(p, false),
+                        None => self.bind(&f.name.name, false),
+                    }
+                }
+                if let Some(rest) = rest {
+                    self.bind(&rest.name, false);
+                }
+            }
             PatternKind::Wild | PatternKind::Lit(_) => {}
         }
     }
@@ -151,7 +162,13 @@ impl Analysis {
                         items.push(a.expr(init));
                         a.bind(&name.name, false);
                     }
-                    StmtKind::Assign { value, .. } => items.push(a.expr(value)),
+                    StmtKind::LetPattern { pattern, init } => {
+                        items.push(a.expr(init));
+                        a.pattern(pattern, false);
+                    }
+                    StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => {
+                        items.push(a.expr(value));
+                    }
                     StmtKind::Expr(e) => items.push(a.expr(e)),
                 }
             }
@@ -183,7 +200,24 @@ impl Analysis {
             }
             ExprKind::If(i) => self.if_(i),
             ExprKind::Negate(operand) => self.expr(operand),
-            ExprKind::Member { object, .. } => self.expr(object),
+            ExprKind::Member { object, .. }
+            | ExprKind::OptionalMember { object, .. }
+            | ExprKind::Absent { operand: object, .. } => self.expr(object),
+            ExprKind::Record(entries) => {
+                let items = entries
+                    .iter()
+                    .map(|e| match e {
+                        ast::RecordEntry::Field { value, .. } | ast::RecordEntry::Spread(value) => {
+                            self.expr(value)
+                        }
+                    })
+                    .collect();
+                Fallible::any(items)
+            }
+            ExprKind::Coalesce { value, fallback, .. } => {
+                let items = vec![self.expr(value), self.expr(fallback)];
+                Fallible::any(items)
+            }
             ExprKind::Binary { left, right, .. } => {
                 let items = vec![self.expr(left), self.expr(right)];
                 Fallible::any(items)

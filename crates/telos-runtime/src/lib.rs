@@ -33,6 +33,7 @@
 
 pub mod codes;
 pub mod completion;
+mod data;
 mod fallible;
 mod handlers;
 mod heap;

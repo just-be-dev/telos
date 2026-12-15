@@ -333,7 +333,9 @@ fn drain(mut stack: Vec<Value>) {
             }
             Value::Record(rc) => {
                 if let Ok(mut r) = Rc::try_unwrap(rc) {
-                    stack.extend(std::mem::take(&mut r.fields).into_vec().into_iter().map(|(_, v)| v));
+                    stack.extend(
+                        std::mem::take(&mut r.fields).into_vec().into_iter().map(|(_, v)| v),
+                    );
                 }
             }
             Value::Partial(rc) => {
@@ -366,7 +368,9 @@ impl Drop for Variant {
 impl Drop for Record {
     fn drop(&mut self) {
         if !self.fields.is_empty() {
-            drain(std::mem::take(&mut self.fields).into_vec().into_iter().map(|(_, v)| v).collect());
+            drain(
+                std::mem::take(&mut self.fields).into_vec().into_iter().map(|(_, v)| v).collect(),
+            );
         }
     }
 }

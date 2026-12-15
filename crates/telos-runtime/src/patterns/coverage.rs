@@ -205,7 +205,9 @@ impl Coverage<'_> {
     fn record(&self, fields: &[FieldPattern]) -> Norm {
         let mut named: Vec<(&str, Norm)> = fields
             .iter()
-            .map(|f| (f.name.name.as_str(), f.pattern.as_ref().map_or(Norm::Wild, |p| self.normalize(p))))
+            .map(|f| {
+                (f.name.name.as_str(), f.pattern.as_ref().map_or(Norm::Wild, |p| self.normalize(p)))
+            })
             .collect();
         if named.iter().all(|(_, n)| matches!(n, Norm::Wild)) {
             return Norm::Wild;

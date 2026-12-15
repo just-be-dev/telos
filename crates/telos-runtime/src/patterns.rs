@@ -515,9 +515,11 @@ mod tests {
 
     #[test]
     fn families_tags_and_unit_must_agree() {
-        let none = Pat::Ctor { family: Some(Family::Option), tag: "None".into(), args: Box::new([]) };
+        let none =
+            Pat::Ctor { family: Some(Family::Option), tag: "None".into(), args: Box::new([]) };
         assert!(match_pattern(&none, &Value::none(), &mut Vec::new()));
-        let err_none = Pat::Ctor { family: Family::Error, tag: "None".into(), args: Box::new([]) };
+        let err_none =
+            Pat::Ctor { family: Some(Family::Error), tag: "None".into(), args: Box::new([]) };
         assert!(!match_pattern(&err_none, &Value::none(), &mut Vec::new()));
         assert!(match_pattern(&Pat::Tuple(Box::new([])), &Value::Unit, &mut Vec::new()));
         assert!(!match_pattern(&Pat::Tuple(Box::new([])), &Value::int(0), &mut Vec::new()));
