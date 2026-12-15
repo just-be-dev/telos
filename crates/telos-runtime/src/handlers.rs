@@ -6,7 +6,7 @@
 //!
 //! | Hook | Called by | For |
 //! | --- | --- | --- |
-//! | [`globals`] | [`lower::load`](crate::lower) | the values of `effect`, `impl`, `machine` declarations |
+//! | [`effects`], [`declare`] | [`lower::load`](crate::lower) | the values of `effect`, `impl`, `machine` declarations |
 //! | [`lower_member`], [`lower_with`] | [`Lowerer::expr`] | `Effect.Op`, `body with impl as alias` |
 //! | [`eval`] | `Machine::eval` for [`Node::Handler`] | starting those nodes |
 //! | [`resume`] | `Machine::resume` for [`Frame::Handler`] | a value reaching a handler frame |
@@ -51,29 +51,35 @@
 //! - **Argument patterns** of clauses are resolved and checked at load by
 //!   [`patterns::lower_pattern`] and [`patterns::check_binders`], and matched by
 //!   [`patterns::match_all`]; this module never matches patterns itself.
-//! - **Machines** (spec §6.5) are the next [`HandlerKind`]: a machine installation is
-//!   an [`Installation`] whose kind carries the state cell, its setup is followed by
-//!   `initial` (evaluated in the setup scope before [`HandlerNode::Installed`] runs),
-//!   and [`handle`] selects a transition (state pattern plus [`ArgPatterns`]) instead
-//!   of a clause. The request path ([`dispatch`]), prompts, continuations, cleanup and
-//!   the host boundary are shared. Until then a program declaring a machine fails to
-//!   load with [`codes::UNSUPPORTED`]: the reference validates machines at load time.
+//! - **Machines** (spec §6.5) are a [`HandlerKind`] too. A machine installation is an
+//!   [`Installation`] with a state cell; its setup is followed by `initial`
+//!   ([`HandlerFrame::Initial`]), and [`handle`] selects a transition (state pattern,
+//!   then argument patterns) instead of a clause. The clause runs like an implicit
+//!   clause ([`ClauseKind::Transition`]); [`transition`] splits its value into the
+//!   next state and the answer, and the cell is written only then, before the answer
+//!   is delivered. A failure, defect, cancellation or dropped continuation leaves the
+//!   cell as it was. The request path ([`dispatch`]), prompts, continuations, cleanup
+//!   and the host boundary are shared with impls. A request to a machine from inside
+//!   its own clause finds no prompt and is a defect, the reference's `busy` check.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
-use telos_syntax::ast::{self, Decl, TypeKind};
+use telos_syntax::ast::{self, Decl, PatternKind, TypeKind};
 
 use crate::codes;
+use crate::completion::Target;
 use crate::heap::{Binding, Tracer};
 use crate::ir::{Node, NodeId, Stmt, StmtKind};
 use crate::lower::{Global, Lowerer};
 use crate::machine::{Env, Frame, Machine, defect, trace_frame as trace_any_frame};
+use crate::patterns::CtorInfo;
+use crate::patterns::coverage::{self, format_pattern};
 use crate::patterns::{self, Pat};
 use crate::stack::Segments;
-use crate::value::{Name, Value, format_value as show};
+use crate::value::{Constructor, Family, Name, Value, Variant, format_value as show};
 
 // --- declarations ---------------------------------------------------------------------
 
@@ -94,6 +100,29 @@ struct OpDef {
     /// Whether the answer is a `Result`: an implicit clause's value is then wrapped in
     /// `Ok`, and its expected errors become `Err` answers.
     fallible: bool,
+    /// Whether the success payload (`T` of `Result<T, E>`, else the answer) is `Unit`:
+    /// a machine transition then returns the next state alone (spec §6.5).
+    unit_payload: bool,
+    /// Whether the success payload is itself a `Result` or `Option`.
+    wrapper_payload: bool,
+}
+
+fn type_name(ty: &ast::Type) -> Option<&str> {
+    match &ty.kind {
+        TypeKind::Name { name, .. } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+/// The success payload of a declared answer (`answerShape`): `T` of `Result<T, E>`,
+/// else the answer itself; `None` is `Unit`.
+fn payload(answer: Option<&ast::Type>) -> Option<&ast::Type> {
+    match answer.map(|t| &t.kind) {
+        Some(TypeKind::Name { name, args }) if name.as_str() == "Result" && !args.is_empty() => {
+            args.first()
+        }
+        _ => answer,
+    }
 }
 
 impl EffectDef {
@@ -101,13 +130,23 @@ impl EffectDef {
         let ops = decl
             .cases
             .iter()
-            .map(|c| OpDef {
-                name: c.name.as_str().into(),
-                arity: c.params.len(),
-                answer: c.answer.clone(),
-                fallible: c.answer.as_ref().is_some_and(
-                    |t| matches!(&t.kind, TypeKind::Name { name, .. } if name.as_str() == "Result"),
-                ),
+            .map(|c| {
+                let payload = payload(c.answer.as_ref());
+                OpDef {
+                    name: c.name.as_str().into(),
+                    arity: c.params.len(),
+                    answer: c.answer.clone(),
+                    fallible: c.answer.as_ref().and_then(type_name) == Some("Result"),
+                    unit_payload: payload.is_none_or(|t| match &t.kind {
+                        TypeKind::Name { name, .. } => name.as_str() == "Unit",
+                        TypeKind::Tuple(items) => items.is_empty(),
+                        _ => false,
+                    }),
+                    wrapper_payload: matches!(
+                        payload.and_then(type_name),
+                        Some("Result" | "Option")
+                    ),
+                }
             })
             .collect();
         Self { name: decl.name.as_str().into(), ops }
@@ -118,7 +157,7 @@ impl EffectDef {
     }
 }
 
-/// An `impl` declaration (later also a `machine`).
+/// An `impl` or `machine` declaration.
 #[derive(Debug)]
 pub(crate) struct HandlerDef {
     name: Name,
@@ -127,6 +166,9 @@ pub(crate) struct HandlerDef {
     /// A block of the setup statements ending in [`HandlerNode::Installed`].
     setup: NodeId,
     kind: HandlerKind,
+    /// Whether the checker decided completions (§8.3.2): answers are then wrapped
+    /// only where it recorded an insertion, never by looking at a value.
+    elaborated: bool,
 }
 
 /// What selects the response to a request.
@@ -134,6 +176,65 @@ pub(crate) struct HandlerDef {
 enum HandlerKind {
     /// Operation clauses, tried in source order.
     Impl { clauses: Box<[ClauseDef]> },
+    /// A machine's transitions (spec §6.5).
+    Machine(MachineDef),
+}
+
+/// A machine: its private state and its transitions, groups already expanded.
+#[derive(Debug)]
+struct MachineDef {
+    /// The state constructors of `state = | A | B(x: T)` with their field counts, or
+    /// `None` for `state = T`.
+    states: Option<Box<[(Name, usize)]>>,
+    /// The family of the state constructors, private to this machine.
+    family: Family,
+    /// The `initial` expression, evaluated in the setup scope plus the states.
+    initial: NodeId,
+    /// Where a wrong initial value is reported.
+    initial_at: Span,
+    transitions: Box<[TransitionDef]>,
+}
+
+/// `State, Op(patterns) => body`.
+#[derive(Debug)]
+struct TransitionDef {
+    op: usize,
+    state: Pat,
+    patterns: Box<[Pat]>,
+    body: NodeId,
+    /// The body, where a malformed transition value is reported.
+    at: Span,
+}
+
+impl MachineDef {
+    fn is_state(&self, value: &Value) -> bool {
+        self.states.is_none() || matches!(value, Value::Variant(v) if *v.family() == self.family)
+    }
+
+    /// The scope `initial` and the clauses see: `env` plus the state constructors.
+    fn state_scope(&self, m: &mut Machine, env: Env) -> Env {
+        let Some(states) = &self.states else { return env };
+        let bindings = states
+            .iter()
+            .map(|(tag, arity)| {
+                let value = if *arity == 0 {
+                    Value::Variant(Rc::new(Variant::new(
+                        self.family.clone(),
+                        tag.clone(),
+                        Vec::new(),
+                    )))
+                } else {
+                    Value::Constructor(Rc::new(Constructor {
+                        family: self.family.clone(),
+                        tag: tag.clone(),
+                        arity: *arity,
+                    }))
+                };
+                Binding { name: tag.clone(), value, mutable: false }
+            })
+            .collect();
+        Some(m.heap.alloc(env, bindings))
+    }
 }
 
 /// `Op(patterns) with resume => body`.
@@ -149,6 +250,7 @@ impl HandlerDef {
     fn describe(&self) -> String {
         match self.kind {
             HandlerKind::Impl { .. } => format!("impl {}", self.name),
+            HandlerKind::Machine(_) => format!("machine {}", self.name),
         }
     }
 }
@@ -164,6 +266,9 @@ pub(crate) struct Installation {
     /// The handler context outside the installation, where its clauses run.
     outer: Ctx,
     active: Cell<bool>,
+    /// A machine's state cell: read when a request arrives, written only when the
+    /// selected clause completes normally. `None` for an impl.
+    state: Option<RefCell<Value>>,
 }
 
 impl Drop for Installation {
@@ -361,6 +466,9 @@ pub(crate) enum HandlerFrame {
     /// The setup of `def` for `with` `node` is running; [`HandlerNode::Installed`]
     /// pops this frame.
     Setup { node: NodeId, env: Env, def: Rc<HandlerDef> },
+    /// A machine's `initial` for `with` `node` is running in `env` (the setup scope
+    /// and the states); the body runs in `caller`.
+    Initial { node: NodeId, caller: Env, def: Rc<HandlerDef>, env: Env },
     /// `body with live_reference`: restore `ctx` after the body.
     Rebind { ctx: Ctx },
     /// The installation's lifetime.
@@ -397,6 +505,9 @@ enum ClauseKind {
     Implicit(Continuation),
     /// The clause's value is the installation's: deliver it as the prompt would have.
     Explicit { cell: Rc<Resumption>, ctx: Ctx, capture: bool },
+    /// A machine transition: the clause's value is split into the next state, written
+    /// to the cell, and the answer `k` resumes with. `at` is the clause body.
+    Transition { k: Continuation, at: Span },
 }
 
 /// This module's registers in the machine.
@@ -465,17 +576,14 @@ pub(crate) fn declare(
     };
     Ok(match decl {
         Decl::Effect(e) => vec![effect_global(e.name.as_str())],
-        Decl::Machine(m) => {
-            // The reference checks a machine's states and transitions when it
-            // loads, so a program with a machine cannot load faithfully yet.
-            return Err(load_error(
-                codes::UNSUPPORTED,
-                format!(
-                    "machine {} uses machines, which this runtime does not support yet",
-                    m.name.as_str()
-                ),
-                m.span,
-            ));
+        Decl::Machine(d) => {
+            let mut out = Vec::new();
+            if let Some(e) = &d.inline_effect {
+                out.push(effect_global(e.name.as_str()));
+            }
+            let def = machine_def(lw, d, &effects.0)?;
+            out.push((d.name.as_str().into(), Global::Value(handler_value(Repr::Handler(def)))));
+            out
         }
         Decl::Impl(d) => {
             let def = impl_def(lw, d, &effects.0)?;
@@ -526,7 +634,7 @@ fn impl_def(
             .map(|p| patterns::lower_pattern(lw, p))
             .collect::<Result<Box<[Pat]>, _>>()?;
         patterns::check_binders(&clause.patterns.iter().collect::<Vec<_>>(), clause.span)?;
-        let body = lw.expr(&clause.body);
+        let body = lw.tail_expr(&clause.body, Target::Value);
         lw.take_error()?;
         clauses.push(ClauseDef {
             op,
@@ -542,7 +650,208 @@ fn impl_def(
         params: d.params.iter().map(|p| Name::from(p.name.as_str())).collect(),
         setup,
         kind: HandlerKind::Impl { clauses: clauses.into() },
+        elaborated: lw.is_elaborated(),
     }))
+}
+
+/// `machine name(params) for Effect { ... }`: checked as the reference's
+/// `checkMachine` does, then lowered with the state constructors visible to the
+/// patterns and `match`es in its setup, `initial` and clause bodies.
+fn machine_def(
+    lw: &mut Lowerer,
+    d: &ast::MachineDecl,
+    effects: &HashMap<Name, Rc<EffectDef>>,
+) -> Result<Rc<HandlerDef>, Diagnostic> {
+    let name = d.name.as_str();
+    let Some(effect) = effects.get(d.effect.as_str()) else {
+        return Err(load_error(
+            codes::UNKNOWN_EFFECT,
+            format!("machine {name} is for unknown effect {}", d.effect.as_str()),
+            d.span,
+        ));
+    };
+    let family = Family::Named(format!("machine {name}").into());
+    let states: Option<Box<[(Name, usize)]>> = match &d.state {
+        ast::MachineState::Cases(cases) => {
+            Some(cases.iter().map(|c| (Name::from(c.name.as_str()), c.fields.len())).collect())
+        }
+        ast::MachineState::Type(_) => None,
+    };
+    let extra = states
+        .iter()
+        .flatten()
+        .map(|(tag, arity)| (tag.clone(), CtorInfo { family: family.clone(), arity: *arity }))
+        .collect();
+    lw.with_constructors(extra, |lw| {
+        let checked = check_machine(lw, d, effect, states.as_deref())?;
+        let setup = setup_block(lw, &d.init, d.span);
+        let initial = lw.expr(&d.initial);
+        let transitions = d
+            .clauses
+            .iter()
+            .zip(checked)
+            .map(|(clause, (op, state, patterns))| TransitionDef {
+                op,
+                state,
+                patterns,
+                body: lw.tail_expr(&clause.body, Target::Reply),
+                at: clause.body.anchor(),
+            })
+            .collect();
+        lw.take_error()?;
+        Ok(Rc::new(HandlerDef {
+            name: name.into(),
+            effect: Rc::clone(effect),
+            params: d.params.iter().map(|p| Name::from(p.name.as_str())).collect(),
+            setup,
+            kind: HandlerKind::Machine(MachineDef {
+                states,
+                family,
+                initial,
+                initial_at: d.initial.anchor(),
+                transitions,
+            }),
+            elaborated: lw.is_elaborated(),
+        }))
+    })
+}
+
+/// How diagnostics name a clause: a grouped clause names its group's head.
+fn describe_clause(clause: &ast::MachineClause) -> String {
+    match clause.group {
+        Some(_) => format!(
+            "{} clause in the group {} {{…}}",
+            clause.op.as_str(),
+            format_pattern(&clause.state)
+        ),
+        None => format!("{} clause", clause.op.as_str()),
+    }
+}
+
+/// The top-level alternatives of a state pattern, under any alias.
+fn top_alternatives<'a>(p: &'a ast::Pattern, out: &mut Vec<&'a ast::Pattern>) {
+    match &p.kind {
+        PatternKind::Alias { pattern, .. } => top_alternatives(pattern, out),
+        PatternKind::Or(alts) => alts.iter().for_each(|a| top_alternatives(a, out)),
+        _ => out.push(p),
+    }
+}
+
+/// A checked clause: its operation's index, its state pattern, its argument patterns.
+type CheckedClause = (usize, Pat, Box<[Pat]>);
+
+/// The reference's `checkMachine`: clauses name real operations and states, bind each
+/// name once, and per operation the rows (state, arguments...) pass the usefulness
+/// and exhaustiveness checks of §2.3.4. Returns each clause's operation and patterns.
+fn check_machine(
+    lw: &Lowerer,
+    d: &ast::MachineDecl,
+    effect: &EffectDef,
+    states: Option<&[(Name, usize)]>,
+) -> Result<Vec<CheckedClause>, Diagnostic> {
+    let name = d.name.as_str();
+    let mut out = Vec::with_capacity(d.clauses.len());
+    for clause in &d.clauses {
+        let op_name = clause.op.as_str();
+        let Some(op) = effect.op(op_name) else {
+            return Err(load_error(
+                codes::UNKNOWN_OPERATION,
+                format!("{} has no operation {op_name}", effect.name),
+                clause.span,
+            ));
+        };
+        let arity = effect.ops[op].arity;
+        if clause.patterns.len() != arity {
+            return Err(load_error(
+                codes::ARITY_MISMATCH,
+                format!(
+                    "Clause {op_name} has {} patterns but {}.{op_name} takes {arity} arguments",
+                    clause.patterns.len(),
+                    effect.name
+                ),
+                clause.span,
+            ));
+        }
+        let state = patterns::lower_pattern(lw, &clause.state)?;
+        let args = clause
+            .patterns
+            .iter()
+            .map(|p| patterns::lower_pattern(lw, p))
+            .collect::<Result<Box<[Pat]>, _>>()?;
+        if let Some(states) = states {
+            let mut alts = Vec::new();
+            top_alternatives(&clause.state, &mut alts);
+            for p in alts {
+                match &p.kind {
+                    PatternKind::Wild | PatternKind::Bind(_) => {}
+                    PatternKind::Ctor { name: ctor, .. } => {
+                        if !states.iter().any(|(tag, _)| **tag == *ctor.name) {
+                            return Err(load_error(
+                                codes::PATTERN,
+                                format!("{} is not a state of machine {name}", ctor.name),
+                                clause.span,
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(load_error(
+                            codes::PATTERN,
+                            format!("machine {name}: a state pattern names a state or is _"),
+                            clause.span,
+                        ));
+                    }
+                }
+            }
+        }
+        let mut all = vec![&clause.state];
+        all.extend(&clause.patterns);
+        patterns::check_binders(&all, clause.span)?;
+        out.push((op, state, args));
+    }
+    for (op, decl) in effect.ops.iter().enumerate() {
+        let clauses: Vec<&ast::MachineClause> =
+            d.clauses.iter().zip(&out).filter(|(_, c)| c.0 == op).map(|(c, _)| c).collect();
+        let Some(first) = clauses.first() else {
+            return Err(load_error(
+                codes::NO_CLAUSE,
+                format!("machine {name} has no clause for {}.{}", effect.name, decl.name),
+                d.span,
+            ));
+        };
+        let rows: Vec<Vec<&ast::Pattern>> = clauses
+            .iter()
+            .map(|c| std::iter::once(&c.state).chain(&c.patterns).collect())
+            .collect();
+        let result = coverage::analyze(&rows, lw.constructors(), true)
+            .map_err(|message| load_error(codes::PATTERN, message, first.span))?;
+        if let Some(&shadowed) = result.unreachable.first() {
+            let clause = clauses[shadowed];
+            return Err(load_error(
+                codes::UNREACHABLE,
+                format!(
+                    "machine {name}: this {} is unreachable; earlier clauses match first",
+                    describe_clause(clause)
+                ),
+                clause.span,
+            ));
+        }
+        if let Some(missing) = result.missing {
+            let mut missing = missing.into_iter();
+            let state = missing.next().unwrap_or_else(|| "_".into());
+            let args: Vec<String> = missing.collect();
+            let request = if args.is_empty() {
+                format!("{}.{}", effect.name, decl.name)
+            } else {
+                format!("{}.{}({})", effect.name, decl.name, args.join(", "))
+            };
+            return Err(load_error(
+                codes::NON_EXHAUSTIVE,
+                format!("machine {name} does not handle {request} in state {state}"),
+                d.span,
+            ));
+        }
+    }
+    Ok(out)
 }
 
 /// The setup statements as a block whose final statement, in tail position, is
@@ -602,20 +911,69 @@ pub(crate) fn eval(
             else {
                 return Err(internal("setup finished without its with"));
             };
-            let inst = Rc::new(Installation {
-                def,
-                env,
-                outer: m.handlers.ctx.clone(),
-                active: Cell::new(true),
-            });
-            m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
-            let ctx = m.handlers.ctx.take();
-            push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
-            m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(&inst), parent: ctx }));
-            enter_body(m, node, caller, inst)?;
+            match &def.kind {
+                HandlerKind::Impl { .. } => activate(m, node, caller, def, env, None)?,
+                HandlerKind::Machine(machine) => {
+                    // `initial` sees the setup scope and the state constructors.
+                    let initial = machine.initial;
+                    let env = machine.state_scope(m, env);
+                    m.push(Frame::Handler(HandlerFrame::Initial { node, caller, def, env }));
+                    m.eval_next(initial, env, false);
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// Install `def` with the setup scope `env` (and a machine's initial `state`), then
+/// run the body of `with` `node` in `caller`'s scope.
+fn activate(
+    m: &mut Machine,
+    node: NodeId,
+    caller: Env,
+    def: Rc<HandlerDef>,
+    env: Env,
+    state: Option<Value>,
+) -> Result<(), Diagnostic> {
+    let inst = Rc::new(Installation {
+        def,
+        env,
+        outer: m.handlers.ctx.clone(),
+        active: Cell::new(true),
+        state: state.map(RefCell::new),
+    });
+    m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
+    let ctx = m.handlers.ctx.take();
+    push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
+    m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(&inst), parent: ctx }));
+    enter_body(m, node, caller, inst)
+}
+
+/// A machine's `initial` has its value: check it is a state and install.
+fn initial(
+    m: &mut Machine,
+    node: NodeId,
+    caller: Env,
+    def: Rc<HandlerDef>,
+    env: Env,
+    value: Value,
+) -> Result<(), Diagnostic> {
+    let HandlerKind::Machine(machine) = &def.kind else {
+        return Err(internal("initial of an impl"));
+    };
+    if !machine.is_state(&value) {
+        return Err(defect(
+            codes::TYPE_MISMATCH,
+            format!(
+                "machine {}: initial must be one of its states, got {}",
+                def.name,
+                show(&value)
+            ),
+            Some(machine.initial_at),
+        ));
+    }
+    activate(m, node, caller, def, env, Some(value))
 }
 
 fn push_prompt(m: &mut Machine, inst: Rc<Installation>, ctx: Ctx, capture: bool) {
@@ -652,6 +1010,9 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
         HandlerFrame::Member { node } => member(m, node, value),
         HandlerFrame::Operand { node, env } => install(m, node, env, value),
         HandlerFrame::Setup { .. } => Err(internal("setup produced a value")),
+        HandlerFrame::Initial { node, caller, def, env } => {
+            initial(m, node, caller, def, env, value)
+        }
         HandlerFrame::Rebind { ctx } => {
             m.handlers.ctx = ctx;
             m.give(value);
@@ -672,11 +1033,19 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
             let ClauseFrame { inst, op, kind, .. } = *clause;
             match kind {
                 ClauseKind::Implicit(k) => {
-                    let answer = if inst.def.effect.ops[op].fallible && !value.is_result() {
-                        Value::ok(value)
-                    } else {
-                        value
-                    };
+                    let wrap = inst.def.effect.ops[op].fallible
+                        && !inst.def.elaborated
+                        && !value.is_result();
+                    let answer = if wrap { Value::ok(value) } else { value };
+                    let capture = reinstate(m, k);
+                    m.give_checked(answer, capture);
+                }
+                ClauseKind::Transition { k, at } => {
+                    let (next, answer) = transition(&inst, op, value, at)?;
+                    // Commit before the answer is delivered.
+                    if let Some(cell) = &inst.state {
+                        *cell.borrow_mut() = next;
+                    }
                     let capture = reinstate(m, k);
                     m.give_checked(answer, capture);
                 }
@@ -707,6 +1076,7 @@ pub(crate) fn unwind(
         HandlerFrame::Member { .. }
         | HandlerFrame::Operand { .. }
         | HandlerFrame::Setup { .. }
+        | HandlerFrame::Initial { .. }
         | HandlerFrame::Owner(_) => Ok(false),
         HandlerFrame::Rebind { ctx } => {
             m.handlers.ctx = ctx;
@@ -720,13 +1090,18 @@ pub(crate) fn unwind(
         HandlerFrame::Clause(clause) => {
             let ClauseFrame { inst, op, site, kind } = *clause;
             match kind {
-                ClauseKind::Implicit(k) => {
+                ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } => {
+                    // A failed transition leaves the state cell as it was.
                     let decl = &inst.def.effect.ops[op];
                     if !decl.fallible {
+                        let prefix = match inst.def.kind {
+                            HandlerKind::Impl { .. } => "The".to_owned(),
+                            HandlerKind::Machine(_) => format!("{}: the", inst.def.name),
+                        };
                         return Err(defect(
                             codes::UNDECLARED_ERROR,
                             format!(
-                                "The {op} clause failed with {}, but {op} declares no error",
+                                "{prefix} {op} clause failed with {}, but {op} declares no error",
                                 show(error),
                                 op = decl.name
                             ),
@@ -902,7 +1277,12 @@ fn handle(
     site: Option<Span>,
     capture: bool,
 ) -> Result<(), Diagnostic> {
-    let HandlerKind::Impl { clauses } = &inst.def.kind;
+    let clauses = match &inst.def.kind {
+        HandlerKind::Impl { clauses } => clauses,
+        HandlerKind::Machine(machine) => {
+            return handle_transition(m, &inst, machine, prompt, req, site, capture);
+        }
+    };
     let selected = {
         let mut saw_op = false;
         let mut selected = None;
@@ -963,6 +1343,93 @@ fn handle(
     m.push(Frame::Handler(HandlerFrame::Clause(Box::new(ClauseFrame { inst, op, site, kind }))));
     m.eval_next(body, env, false);
     Ok(())
+}
+
+/// Run the transition of machine `inst` for `req` (`runTransition`): the first clause
+/// whose state pattern matches the state cell and whose argument patterns match.
+fn handle_transition(
+    m: &mut Machine,
+    inst: &Rc<Installation>,
+    machine: &MachineDef,
+    prompt: usize,
+    req: Request,
+    site: Option<Span>,
+    capture: bool,
+) -> Result<(), Diagnostic> {
+    let state = inst.state.as_ref().map_or(Value::Unit, |cell| cell.borrow().clone());
+    let mut bindings = Vec::new();
+    let selected = machine.transitions.iter().filter(|t| t.op == req.op).find(|t| {
+        bindings.clear();
+        // The state cell is tested before the argument patterns.
+        patterns::match_pattern(&t.state, &state, &mut bindings)
+            && patterns::match_all(&t.patterns, &req.args, &mut bindings)
+    });
+    let Some(transition) = selected else {
+        return Err(defect(
+            codes::NO_CLAUSE,
+            format!(
+                "machine {} has no transition for {} in state {}",
+                inst.def.name,
+                describe_request(&req.effect, req.op, &req.args),
+                show(&state)
+            ),
+            site,
+        ));
+    };
+    let (body, at) = (transition.body, transition.at);
+    let k = capture_continuation(m, prompt, capture);
+    let env = if bindings.is_empty() { inst.env } else { Some(m.heap.alloc(inst.env, bindings)) };
+    m.handlers.ctx = inst.outer.clone();
+    let kind = ClauseKind::Transition { k, at };
+    let clause = ClauseFrame { inst: Rc::clone(inst), op: req.op, site, kind };
+    m.push(Frame::Handler(HandlerFrame::Clause(Box::new(clause))));
+    m.eval_next(body, env, false);
+    Ok(())
+}
+
+/// Split a transition clause's value into the next state and the operation's answer
+/// (`transition`). The rule keys on the declared success payload: `Unit` means the
+/// value is the next state; anything else means `(next state, reply)`. A checked
+/// program already completed the reply (§8.3.2); otherwise a fallible answer is
+/// wrapped in `Ok` here.
+fn transition(
+    inst: &Installation,
+    op: usize,
+    value: Value,
+    at: Span,
+) -> Result<(Value, Value), Diagnostic> {
+    let HandlerKind::Machine(machine) = &inst.def.kind else {
+        return Err(internal("transition of an impl"));
+    };
+    let decl = &inst.def.effect.ops[op];
+    let what = format!("{}: the {} clause", inst.def.name, decl.name);
+    let fail = |message: String| Err(defect(codes::TYPE_MISMATCH, message, Some(at)));
+    if decl.unit_payload {
+        if !machine.is_state(&value) {
+            return fail(if matches!(value, Value::Tuple(_)) {
+                format!("{what} must return the next state, not a pair; {} has no reply", decl.name)
+            } else {
+                format!("{what} must return the next state, got {}", show(&value))
+            });
+        }
+        let answer = if decl.fallible { Value::ok(Value::Unit) } else { Value::Unit };
+        return Ok((value, answer));
+    }
+    let pair = match &value {
+        Value::Tuple(t) if t.items().len() == 2 && machine.is_state(&t.items()[0]) => t,
+        _ => return fail(format!("{what} must return (next state, reply), got {}", show(&value))),
+    };
+    let (next, reply) = (pair.items()[0].clone(), pair.items()[1].clone());
+    if inst.def.elaborated {
+        return Ok((next, reply));
+    }
+    if reply.is_result() && !decl.wrapper_payload {
+        return fail(format!(
+            "{what} must write the reply itself, not {}; the answer is wrapped for it",
+            show(&reply)
+        ));
+    }
+    Ok((next, if decl.fallible { Value::ok(reply) } else { reply }))
 }
 
 /// Move the frames from prompt `prompts[prompt]` to the top into a continuation.
@@ -1227,6 +1694,9 @@ fn trace_installations(mut insts: Vec<Rc<Installation>>, t: &mut Tracer) {
             continue;
         }
         t.env(inst.env);
+        if let Some(cell) = &inst.state {
+            t.value(&cell.borrow());
+        }
         let mut ctx = inst.outer.clone();
         while let Some(link) = ctx {
             if !t.first_visit(Rc::as_ptr(&link)) {
@@ -1263,7 +1733,7 @@ fn trace_continuation(k: &Continuation, t: &mut Tracer) {
             match frame {
                 Frame::Handler(HandlerFrame::Clause(c)) => {
                     trace_clause(c, t);
-                    if let ClauseKind::Implicit(k) = &c.kind {
+                    if let ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } = &c.kind {
                         trace_ctx(&k.ctx, t);
                         work.push(&k.frames);
                     }
@@ -1288,6 +1758,10 @@ pub(crate) fn trace_frame(frame: &HandlerFrame, t: &mut Tracer) {
     match frame {
         HandlerFrame::Member { .. } => {}
         HandlerFrame::Operand { env, .. } | HandlerFrame::Setup { env, .. } => t.env(*env),
+        HandlerFrame::Initial { caller, env, .. } => {
+            t.env(*caller);
+            t.env(*env);
+        }
         HandlerFrame::Rebind { ctx } => trace_ctx(ctx, t),
         HandlerFrame::Owner(owner) => trace_installations(vec![Rc::clone(&owner.0)], t),
         HandlerFrame::Prompt { inst, ctx, .. } => {
@@ -1296,7 +1770,7 @@ pub(crate) fn trace_frame(frame: &HandlerFrame, t: &mut Tracer) {
         }
         HandlerFrame::Clause(c) => {
             trace_clause(c, t);
-            if let ClauseKind::Implicit(k) = &c.kind {
+            if let ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } = &c.kind {
                 trace_continuation(k, t);
             }
         }

@@ -273,7 +273,6 @@ impl Lowerer {
     }
 
     /// Run `f` with `extra` constructors visible to patterns (a machine's states).
-    #[allow(dead_code, reason = "for machines, in handlers")]
     pub(crate) fn with_constructors<R>(
         &mut self,
         extra: Vec<(Name, CtorInfo)>,
@@ -284,6 +283,11 @@ impl Lowerer {
         let out = f(self);
         self.ctors.truncate(depth);
         out
+    }
+
+    /// Whether the checker decided completions (§8.3.2).
+    pub(crate) const fn is_elaborated(&self) -> bool {
+        self.completions.is_elaborated()
     }
 
     /// The load-time error recorded so far, if any, as an `Err`.
