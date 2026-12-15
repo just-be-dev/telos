@@ -433,6 +433,10 @@ pub(crate) struct Checker<'p> {
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
     cells: usize,
+    /// `with`s of implementations with `mut` state: the body's row, the effect, the
+    /// implementation and where it is installed (§9.2, see
+    /// [`Checker::report_shared_installs`]).
+    shared_installs: Vec<(ReqId, String, String, Span)>,
     /// Where diagnostics about the annotation being resolved are located: the
     /// declaration, operation case, statement or closure that writes it (see
     /// [`Checker::at_site`]).
@@ -538,6 +542,7 @@ impl<'p> Checker<'p> {
             catches: Vec::new(),
             req_frames: Vec::new(),
             cells: 0,
+            shared_installs: Vec::new(),
             type_site: None,
             tail_sites: Vec::new(),
             types: BTreeMap::new(),
@@ -1428,6 +1433,7 @@ impl<'p> Checker<'p> {
         self.decide_sites();
         self.check_deferred();
         self.report_violations();
+        self.report_shared_installs();
         // Type parameters are rigid only inside their declaration; generalized after.
         self.decide_evidence();
         for (_, written) in std::mem::take(&mut self.fn_type_params) {

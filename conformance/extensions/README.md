@@ -170,12 +170,12 @@ audit decisions the cases cite.
 | `interpolation` | 2 | 2 | 0 |
 | `generics-rows-impls` | 7 | 9 | 0 |
 | `contracts-descriptions` | 2 | 5 | 0 |
-| `concurrency-cleanup-durability` | 3 | 3 | 11 |
+| `concurrency-cleanup-durability` | 5 | 7 | 10 |
 | `numerics` | 5 | 1 | 0 |
 
-92 cases (152 runs) and 13 pending files (12 need a host protocol, 1 a
-spec decision). `readme` names the source: the "Not implemented" section of
-`README.md` at `41710c4`, whose nine bullets the entries quote verbatim.
+98 cases (160 runs) and 12 pending files (all need a host protocol).
+`readme` names the source: the "Not implemented" section of `README.md` at
+`41710c4`, whose nine bullets the entries quote verbatim.
 
 ## Using a case when implementing a feature
 

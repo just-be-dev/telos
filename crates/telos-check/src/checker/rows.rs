@@ -16,7 +16,7 @@ use telos_core::Span;
 
 use super::{Binding, Checker};
 use crate::codes;
-use crate::requirements::{HEAP, ReqId};
+use crate::requirements::{FORKED, HEAP, ReqId};
 use crate::types::Ty;
 
 /// The requirement state of one body being checked.
@@ -82,6 +82,18 @@ impl Checker<'_> {
         handled: Option<&str>,
         body: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        self.installed_req(handled, None, body)
+    }
+
+    /// [`Self::scoped_req`] for a `with` of `installed`: when it keeps `mut` state,
+    /// tasks forked in the body must not perform its effect (§9.2), which is checked
+    /// once the rows are complete.
+    pub(super) fn installed_req<T>(
+        &mut self,
+        handled: Option<&str>,
+        installed: Option<(String, Span)>,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let Some(outer) = self.current_req() else { return body(self) };
         let inner = self.store.req();
         if let Some(f) = self.req_frames.last_mut() {
@@ -91,12 +103,20 @@ impl Checker<'_> {
         if let Some(f) = self.req_frames.last_mut() {
             f.body = outer;
         }
-        // An installation also discharges the interfaces its effect includes (§5.6.5).
+        // An installation also discharges the interfaces its effect includes (§5.6.5),
+        // for its own body and for the children forked there.
         let mut except: BTreeSet<String> = BTreeSet::new();
         if let Some(h) = handled {
             except.insert(h.to_owned());
             if let Some(included) = self.store.includes.get(h) {
                 except.extend(included.iter().cloned());
+            }
+            let forked: Vec<String> = except.iter().map(|e| format!("{FORKED}{e}")).collect();
+            except.extend(forked);
+            if let Some((name, span)) = installed
+                && self.stateful_impl(&name)
+            {
+                self.shared_installs.push((inner, h.to_owned(), name, span));
             }
         }
         self.store.reqs.edge(inner, outer, except);
@@ -175,6 +195,30 @@ impl Checker<'_> {
         let mut rows = Vec::new();
         self.store.req_rows(t, &mut rows);
         rows.iter().any(|r| cells.iter().any(|c| self.store.reqs.raw(*r).contains(c)))
+    }
+
+    /// Whether the implementation `name` declares a `mut` in its setup.
+    fn stateful_impl(&self, name: &str) -> bool {
+        self.program.decls.iter().any(|d| match d {
+            telos_syntax::ast::Decl::Impl(i) if i.name.name == name => i
+                .init
+                .iter()
+                .any(|s| matches!(&s.kind, telos_syntax::ast::StmtKind::Let { mutable: true, .. })),
+            _ => false,
+        })
+    }
+
+    /// Report each `with` of an implementation with `mut` state whose body forks
+    /// tasks that perform its effect (§9.2: the handler is not shared across tasks).
+    pub(super) fn report_shared_installs(&mut self) {
+        for (inner, effect, name, span) in std::mem::take(&mut self.shared_installs) {
+            if self.store.reqs.raw(inner).contains(&format!("{FORKED}{effect}")) {
+                let message = format!(
+                    "{name} keeps `mut` state, but tasks forked inside this `with` perform {effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)"
+                );
+                self.error(codes::CAPTURE, message, span);
+            }
+        }
     }
 
     /// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).

@@ -14,6 +14,11 @@
 //!
 //! Private mutable cells captured by a closure are tracked as `Heap#n` tokens (shown
 //! as `Heap`, §5.1–5.2), one per `mut` declaration.
+//!
+//! A forked child's requirements reach the fork site twice: as themselves (the child
+//! inherits the handler context, §9 rule 2) and as `Forked#E` tokens (shown as `E`)
+//! through a forking edge, so a `with` can tell that tasks forked in its body perform
+//! `E` (§9.2: a handler with `mut` state is not shared across tasks).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -25,9 +30,31 @@ pub(crate) type ReqId = usize;
 /// The built-in effect of persistent mutable state (§5.2).
 pub(crate) const HEAP: &str = "Heap";
 
-/// The effect a row name stands for: a cell token `Heap#n` is `Heap`.
+/// The prefix of a token for an effect that forked children perform.
+pub(crate) const FORKED: &str = "Forked#";
+
+/// The effect a row name stands for: a cell token `Heap#n` is `Heap`, a fork token
+/// `Forked#E` is `E`.
 pub(crate) fn effect_of(name: &str) -> &str {
-    if name.starts_with("Heap#") { HEAP } else { name }
+    if name.starts_with("Heap#") {
+        HEAP
+    } else if let Some(e) = name.strip_prefix(FORKED) {
+        e
+    } else {
+        name
+    }
+}
+
+/// What a name becomes across a forking edge: cells are checked by the ownership
+/// pass, effects become fork tokens.
+fn forked(name: &str) -> Option<String> {
+    if name.starts_with("Heap#") {
+        None
+    } else if name.starts_with(FORKED) {
+        Some(name.to_owned())
+    } else {
+        Some(format!("{FORKED}{name}"))
+    }
 }
 
 /// Where a bounded row was declared: reported when the bound is exceeded.
@@ -50,6 +77,8 @@ pub(crate) struct Violation {
 struct Edge {
     to: ReqId,
     except: BTreeSet<String>,
+    /// A forking edge: names arrive as fork tokens.
+    fork: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -131,8 +160,13 @@ impl Reqs {
             let slot = &mut self.slots[r];
             slot.names.insert(name.clone());
             for e in &slot.out {
-                if !e.except.contains(&name) {
+                if e.except.contains(&name) {
+                    continue;
+                }
+                if !e.fork {
                     work.push((e.to, name.clone()));
+                } else if let Some(n) = forked(&name) {
+                    work.push((e.to, n));
                 }
             }
         }
@@ -145,7 +179,15 @@ impl Reqs {
         }
         let names: Vec<String> =
             self.slots[from].names.iter().filter(|n| !except.contains(*n)).cloned().collect();
-        self.slots[from].out.push(Edge { to, except });
+        self.slots[from].out.push(Edge { to, except, fork: false });
+        self.add(to, names);
+    }
+
+    /// `from` is a forked child's row and `to` the fork site's: every effect of
+    /// `from` reaches `to` as a fork token.
+    pub(crate) fn fork_edge(&mut self, from: ReqId, to: ReqId) {
+        let names: Vec<String> = self.slots[from].names.iter().filter_map(|n| forked(n)).collect();
+        self.slots[from].out.push(Edge { to, except: BTreeSet::new(), fork: true });
         self.add(to, names);
     }
 
@@ -198,7 +240,7 @@ impl Reqs {
         map.insert(r, c);
         for e in edges {
             let to = self.copy(e.to, level, at, map);
-            self.slots[c].out.push(Edge { to, except: e.except });
+            self.slots[c].out.push(Edge { to, except: e.except, fork: e.fork });
         }
         c
     }
@@ -233,6 +275,22 @@ mod tests {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].effect, "Counter");
         assert!(r.raw(declared).is_empty());
+    }
+
+    #[test]
+    fn a_forking_edge_turns_effects_into_fork_tokens() {
+        let mut r = Reqs::default();
+        let child = r.fresh(1);
+        let site = r.fresh(1);
+        let outer = r.fresh(1);
+        r.fork_edge(child, site);
+        r.edge(site, outer, BTreeSet::from(["Forked#Log".to_owned()]));
+        r.add(child, ["Counter".to_owned(), "Log".to_owned(), "Heap#1".to_owned()]);
+        let raw: Vec<&str> = r.raw(site).iter().map(String::as_str).collect();
+        assert_eq!(raw, ["Forked#Counter", "Forked#Log"]);
+        assert_eq!(r.effects(site), ["Counter", "Log"]);
+        let raw: Vec<&str> = r.raw(outer).iter().map(String::as_str).collect();
+        assert_eq!(raw, ["Forked#Counter"]);
     }
 
     #[test]

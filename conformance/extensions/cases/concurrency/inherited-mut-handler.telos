@@ -1,0 +1,22 @@
+// §9.2: a handler with `mut` state is not shared across tasks. The children
+// inherit the parent's handler context (§9 rule 2), so both would draw from
+// one counter.
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn shared() -> Int {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { Counter.Next })
+        let b = tasks.Fork(fn() { Counter.Next })
+        a.Join + b.Join
+    })! with counting_from(0)
+}

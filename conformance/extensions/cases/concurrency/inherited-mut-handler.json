@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Children cannot share an inherited handler with mut state",
+  "source": "inherited-mut-handler.telos",
+  "tier": "normative",
+  "spec": ["§9", "§9.2"],
+  "note": "Provisional task API (§9.1: Task.scope, tasks.Fork, Join).",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 21,
+          "col": 27
+        },
+        "message": "counting_from keeps `mut` state, but tasks forked inside this `with` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)"
+      }
+    ]
+  },
+  "runs": []
+}

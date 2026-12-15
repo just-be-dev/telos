@@ -252,6 +252,10 @@ fn extension_loads_through_the_checker() {
         "concurrency/exit-from-child",
         "concurrency/handle-escapes-scope",
         "concurrency/scope-escapes-scope",
+        // §9.2: handlers with `mut` state are installed per task.
+        "concurrency/inherited-mut-handler",
+        "concurrency/shared-mut-instance",
+        "concurrency/per-task-handlers",
         // §9.4 (provisional result shape: f's value once the owner settles).
         "concurrency/actor",
     ] {

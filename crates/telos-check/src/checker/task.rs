@@ -28,6 +28,7 @@ use telos_syntax::ast::{Arg, Expr, ExprKind};
 
 use super::Checker;
 use crate::codes;
+use crate::requirements::ReqId;
 use crate::types::Ty;
 
 /// The nominal name of a task handle type, `Task<T>`.
@@ -56,7 +57,7 @@ impl Checker<'_> {
     }
 
     /// Check the callback `x` against `fn(params) -> ret` requiring `req`'s row.
-    fn task_callback(&mut self, x: &Expr, params: Vec<Ty>, context: &str) -> (Ty, Ty) {
+    fn task_callback(&mut self, x: &Expr, params: Vec<Ty>, context: &str) -> (ReqId, Ty) {
         let req = self.store.req();
         let ret = self.store.fresh();
         let expected = Ty::func(params, ret.clone(), req);
@@ -67,7 +68,8 @@ impl Checker<'_> {
         self.flow(codes::TYPE_MISMATCH, x.anchor(), context, &t, &expected);
         self.require_row(req);
         let ret = self.store.prune(&ret);
-        (t, ret)
+        let _ = t;
+        (req, ret)
     }
 
     fn one_callback<'a>(&mut self, args: &'a [Arg], what: &str, at: Span) -> Option<&'a Expr> {
@@ -123,7 +125,11 @@ impl Checker<'_> {
             let message = "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)";
             self.error(codes::CONTROL, message, at);
         }
-        let (_, ret) = self.task_callback(f, Vec::new(), "The callback of Fork");
+        let (req, ret) = self.task_callback(f, Vec::new(), "The callback of Fork");
+        // The child's effects also reach the fork site as fork tokens (§9.2).
+        if let Some(site) = self.current_req() {
+            self.store.reqs.fork_edge(req, site);
+        }
         if let Ty::Result(_, row) = &ret
             && let Some(children) = self.task_scopes.last_mut()
         {

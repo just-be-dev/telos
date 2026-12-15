@@ -1,0 +1,45 @@
+// §9.2: each child installs its own stateful handler; a parent may use its
+// own while its children perform nothing of it; a handler without `mut`
+// state is shared.
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+impl fixed() for Counter {
+    Next => 7
+}
+
+fn own() -> Int {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { Counter.Next with counting_from(0) })
+        let b = tasks.Fork(fn() { Counter.Next with counting_from(10) })
+        a.Join + b.Join
+    })!
+}
+
+fn parent_only() -> Int {
+    {
+        let x = Counter.Next
+        let y = Counter.Next
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn() { 100 })
+            a.Join + x + y
+        })!
+    } with counting_from(1)
+}
+
+fn stateless() -> Int {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { Counter.Next })
+        let b = tasks.Fork(fn() { Counter.Next })
+        a.Join + b.Join
+    })! with fixed()
+}

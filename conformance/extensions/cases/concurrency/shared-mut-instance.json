@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A child cannot use a stateful installation through its instance",
+  "source": "shared-mut-instance.telos",
+  "tier": "normative",
+  "spec": ["§9", "§9.2"],
+  "note": "Provisional task API (§9.1: Task.scope, tasks.Fork, Join).",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 17,
+          "col": 28
+        },
+        "message": "A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)"
+      }
+    ]
+  },
+  "runs": []
+}

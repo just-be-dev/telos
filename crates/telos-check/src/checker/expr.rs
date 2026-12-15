@@ -1488,7 +1488,12 @@ impl Checker<'_> {
                 outer: self.current_req(),
             });
         }
-        let body = self.scoped_req(effect.as_deref(), |this| this.expr(&w.body));
+        let installed = match &impl_ty {
+            Ty::Config(c) => Some((c.name.clone(), at)),
+            Ty::Handler(h) => Some((h.name.clone(), at)),
+            _ => None,
+        };
+        let body = self.installed_req(effect.as_deref(), installed, |this| this.expr(&w.body));
         if effect.is_some() {
             self.site_env.withs.pop();
         }

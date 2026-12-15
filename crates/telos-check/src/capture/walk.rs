@@ -88,6 +88,11 @@ pub(crate) struct Analyzer<'p> {
     fns: BTreeMap<&'p str, &'p FnDecl>,
     /// `impl` and `machine` names, with the effect they handle.
     handlers: BTreeMap<&'p str, &'p str>,
+    /// `impl` names whose setup declares a `mut` (§9.2: such a handler is not shared
+    /// across tasks).
+    stateful: BTreeSet<&'p str>,
+    /// Instance roots of stateful implementations (`with counting_from(1) as c`).
+    stateful_instances: BTreeSet<RootId>,
     /// Operation names with no parameters: `c.Next` invokes them without parentheses.
     nullary_ops: BTreeSet<&'p str>,
     effects: BTreeSet<&'p str>,
@@ -134,6 +139,8 @@ impl<'p> Analyzer<'p> {
         let mut a = Self {
             fns: BTreeMap::new(),
             handlers: BTreeMap::new(),
+            stateful: BTreeSet::new(),
+            stateful_instances: BTreeSet::new(),
             nullary_ops: BTreeSet::new(),
             effects: BTreeSet::new(),
             types: BTreeMap::new(),
@@ -164,6 +171,9 @@ impl<'p> Analyzer<'p> {
                 }
                 Decl::Impl(i) => {
                     a.handlers.insert(&i.name.name, &i.effect.name);
+                    if declares_mut(&i.init) {
+                        a.stateful.insert(&i.name.name);
+                    }
                 }
                 Decl::Machine(m) => {
                     a.handlers.insert(&m.name.name, &m.effect.name);
@@ -1071,6 +1081,9 @@ impl<'p> Analyzer<'p> {
         if let Some(alias) = &w.alias {
             let ctx = self.ctx();
             let r = self.new_root(RootKind::Instance, &alias.name, alias.span, ctx);
+            if handler_name(&w.implementation).is_some_and(|n| self.stateful.contains(n)) {
+                self.stateful_instances.insert(r);
+            }
             self.bind(&alias.name, Binding::Val(Val::root(r, Rc::new(Vec::new()))));
         }
         let v = self.expr(&w.body);
@@ -1263,7 +1276,16 @@ impl<'p> Analyzer<'p> {
             for (r, path) in self.reach(v) {
                 let info = self.info(r).clone();
                 let via = Self::render_path(&path);
-                if info.kind == RootKind::Cell {
+                if self.stateful_instances.contains(&r) {
+                    self.diag(
+                        "capture",
+                        format!(
+                            "A forked task cannot use `{}`{via}: its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)",
+                            info.name
+                        ),
+                        x.span,
+                    );
+                } else if info.kind == RootKind::Cell {
                     self.diag(
                         "capture",
                         format!(
@@ -1549,4 +1571,9 @@ fn handler_name(e: &Expr) -> Option<&str> {
         ExprKind::Call { callee, .. } => handler_name(callee),
         _ => None,
     }
+}
+
+/// Whether setup statements declare a `mut` (directly; nested blocks are expressions).
+fn declares_mut(init: &[Stmt]) -> bool {
+    init.iter().any(|s| matches!(&s.kind, StmtKind::Let { mutable: true, .. }))
 }
