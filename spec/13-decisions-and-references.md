@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+[Index](README.md) · Previous: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
 <!-- spec-nav:end -->
 
 ## 13. Decisions for the next revision
@@ -38,5 +38,5 @@ Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.m
 [Effekt on captures](https://effekt-lang.org/tour/captures) and [Scala tracked capabilities](https://docs.scala-lang.org/scala3/reference/experimental/capture-checking/overview.html) offer related designs. Section 6.4 retains first-class closures and infers summaries.
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+[Index](README.md) · Previous: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
 <!-- spec-nav:end -->

@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+[Index](README.md) · Previous: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md) · Next: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
 <!-- spec-nav:end -->
 
 ### 12.25 Operation constructors and implementation patterns
@@ -108,5 +108,5 @@ These cases are provisional (§2.3.6 is **Proposed**).
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+[Index](README.md) · Previous: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md) · Next: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
 <!-- spec-nav:end -->

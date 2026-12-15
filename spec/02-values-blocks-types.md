@@ -73,7 +73,7 @@ fn display(user: User?) -> String {
 
 Records have named fields and structural types. A function that only reads `u.name` can accept extra fields. A row variable represents those fields in the inferred input type, for example `{ name: String, ..r }`. Tagged unions support exhaustive pattern matching. Absence is explicit through `Option<T>`. Opaque nominal types allow a host to expose values while retaining control of their representation.
 
-The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `List<T>`. Exact numeric widths and overflow rules, module syntax and the full inference algorithm remain open. Numeric behavior must satisfy §2.4.
+The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `List<T>`. Exact numeric widths and overflow rules and the full inference algorithm remain open. See §§11.5–11.6 for modules and dynamic loading. Numeric behavior must satisfy §2.4.
 
 #### 2.3.1 Optional values
 

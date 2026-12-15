@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+[Index](README.md) · Previous: [11.5–11.6 Modules and dynamic loading](11b-modules.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
 <!-- spec-nav:end -->
 
 ## 12. Acceptance examples
@@ -75,5 +75,5 @@ These are expected outcomes for a future implementation. Cases involving propose
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+[Index](README.md) · Previous: [11.5–11.6 Modules and dynamic loading](11b-modules.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
 <!-- spec-nav:end -->

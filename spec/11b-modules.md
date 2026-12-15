@@ -1,0 +1,189 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12. Acceptance examples: base cases](12a-acceptance-basic.md)
+<!-- spec-nav:end -->
+
+### 11.5 Static modules
+
+**Core.** One source file defines one module. Its logical path comes from the host.
+The host resolves the entry module and its transitive imports to a fixed graph before
+checking the program. A path can name source, a compiled module or a typed native
+interface. Package discovery, version selection and physical locations belong to tooling
+and the host. Reject unresolved paths and, in this revision, import cycles. Mutually
+recursive functions in one module remain legal.
+
+```text
+// counters.telos
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+```
+
+```text
+// counters/local.telos
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+```
+
+```text
+// main.telos
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() with local_counter.counting_from(10)
+}
+```
+
+Each call of `main` returns `(10, 11)`. Importing the installer allocates no counter.
+The scoped call initializes one counter for both requests (§6).
+
+#### Names and visibility
+
+**Proposed syntax.** Write a slash-separated path of identifiers without an extension.
+A qualified import binds the final segment unless renamed with `as`. A selective import
+binds only the listed public names. The following alternatives each bring the same
+installer into reach.
+
+```text
+import counters/local                         // local.counting_from
+import counters/local as provider             // provider.counting_from
+import counters/local.{counting_from}         // counting_from
+```
+
+Declarations and imports are private by default. Prefix a declaration with `pub` to
+export it. A re-export such as `pub import counters/local.{counting_from}` also binds
+the name locally. A public qualified import exports its qualifier. Reject wildcard
+imports, missing or private members and conflicting bindings. A directory grants no
+special access to its descendants. A host may designate a private entry function such
+as `main` in the entry module.
+
+A public transparent type exposes its definition, including its constructors. Use
+`pub opaque type UserId = | UserId(String)` to export a nominal type while reserving
+construction, representation access and pattern matching to its defining module.
+A public contract must be expressible through public types and interfaces. Reject a
+private type leaking through an inferred signature. A public opaque type may hide a
+private representation.
+
+#### Evaluation and separate checking
+
+**Core.** Importing never executes script code, installs an implementation or grants
+a capability. Module scope admits imports, declarations and immutable constants.
+Reject top-level statements, `mut` and initializers that run arbitrary computations.
+In this revision a module-level `let` may bind literals, immutable aggregates of
+constants, references to constants, functions and installer values, including the
+implementation expressions of §6.1. Reject cyclic constant evaluation. Function and
+installer bodies remain unevaluated until called or installed respectively.
+
+Export inferred contracts (§5), including error and requirement rows, capture and
+ownership summaries, installer prerequisites and canonical evidence. Recheck affected
+callers when a contract changes. An alias or re-export preserves the defining identity
+of every type, constructor, error, effect and operation. Two distinct declarations with
+identical spelling and layout remain distinct.
+
+A named `pub impl` exports an ordinary installer. Its name has no role in automatic
+selection. Unnamed module-level implementations participate in §5.6 selection across
+the static dependency graph without a name import. Enforce ownership and coherence
+when linking. Preserve choices already made in checked bodies. A transparent alias
+for a structural record does not confer nominal ownership.
+
+### 11.6 Dynamic loading
+
+**Core.** Dynamic loading is an ordinary generic effect. A program can request a
+known module on demand or supply a path determined at runtime. In either case the
+caller specifies a statically checked value contract. The host decides which artifacts
+it will supply. A scoped implementation can instead supply a fixture.
+
+**Proposed library interface** in `std/module`:
+
+```text
+pub error LoadError(path: String, reason: String)
+
+pub effect Module<T> =
+    | Load(path: String) -> Result<T, LoadError>
+```
+
+```text
+import std/module.{Module, LoadError}
+
+type Plugin = {
+    name: String,
+    transform: fn(String) -> String requires {}
+}
+
+fn apply(path: String, input: String) -> Result<String, LoadError> requires Module<Plugin> {
+    let plugin: Plugin = Module.Load(path)!
+    plugin.transform(input)
+}
+```
+
+The expected success type selects `Module<Plugin>` under ordinary generic inference.
+Reject an ambiguous request. Postfix `!` propagates a load failure (§8). A literal path
+uses the same effect and checks. Tooling may derive the expected record from a known
+interface and defer fetching the code. No dynamic request introduces lexical names,
+types or canonical candidates into its caller.
+
+#### Checking exports
+
+**Proposed.** For a record contract, project the requested fields from public value
+exports by name. Ignore additional exports. For a direct installer contract, use
+the public value named `install`. A record can select other names or several installers.
+
+```text
+import std/module.{Module, LoadError}
+import counters.{Counter, pair}
+
+fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<Int, Counter>> {
+    let provider: Impl<Int, Counter> = Module.Load(path)!
+    pair() with provider(10)
+}
+```
+
+A module can satisfy this request with `pub impl install(start: Int) for Counter`
+using the body of `counting_from` above. Loading yields the installer. Only `with`
+runs setup. If setup or a clause needs `Logger`, the requested contract must allow
+it, for example `Impl<Int, Counter requires Logger>`. Installing that value leaves
+`Logger` outstanding unless supplied locally.
+
+Before exposing any value, the loader must verify the artifact and its dependencies
+against the requested contract and host policy. Use the same compatibility checks
+as for a statically typed value, including nominal identities, function requirements,
+installer answers and failures, captured capabilities, lifetimes and sharing rules.
+A function with an empty requirement row can still retain restricted authority (§5.4).
+The host must have enough type information to perform these checks. Reject unverifiable
+exports. Never cast on the strength of a path or field name.
+
+Missing modules, denied loads, invalid artifacts and incompatible exports return
+`Err(LoadError(...))` without exposing partial results. Cancellation and defects retain
+their ordinary semantics. Check canonical coherence within the loaded graph and at
+shared interfaces. Reject incompatible evidence. Loading cannot change resolution in
+previously checked code.
+
+#### Replay and lifetime
+
+Keep code and its checked dependencies available while any returned value or suspended
+execution refers to them. Caching code never shares fresh installation state. For durable
+host loads (§10), record the request, contract and outcome. Pin the exact successful
+artifact, dependency graph and binding versions so replay can reconstruct the values.
+Replay failures as recorded. If pinned code cannot be recovered, stop recovery instead
+of resolving the path to newer code. A host unable to guarantee recovery must decline
+the durable load before exposing values.
+
+**Open.** The binary interface format, artifact transport and cache eviction policy
+are host implementation choices. This revision specifies no runtime type reflection
+or general first-class module type.
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12. Acceptance examples: base cases](12a-acceptance-basic.md)
+<!-- spec-nav:end -->
