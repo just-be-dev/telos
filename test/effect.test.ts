@@ -103,8 +103,8 @@ describe("Effect API", () => {
 effect Ask =
     | Get -> Int
 
-fn flow() -> Effect<Int, Ask> {
-    let n = run Ask.Get
+fn flow() -> Int requires Ask {
+    let n = Ask.Get
     if n { 1 } else { 2 }
 }
 `);

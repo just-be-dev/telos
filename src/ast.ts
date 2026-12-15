@@ -50,7 +50,7 @@ export interface Lambda {
   readonly params: ReadonlyArray<Param>;
   readonly ret: TypeNode | null;
   readonly body: Block;
-  readonly trailing: boolean;
+  readonly requires: ReadonlyArray<string> | null;
   readonly loc: Loc;
 }
 
@@ -62,10 +62,11 @@ export interface If {
   readonly loc: Loc;
 }
 
-export interface Run {
-  readonly kind: "Run";
-  readonly operand: Expr;
-  readonly parenthesized: boolean;
+export interface With {
+  readonly kind: "With";
+  readonly body: Expr;
+  readonly implementation: Expr;
+  readonly alias: string | null;
   readonly loc: Loc;
 }
 
@@ -93,11 +94,11 @@ export type Expr =
   | {
       readonly kind: "Call";
       readonly callee: Expr;
-      readonly args: ReadonlyArray<Expr>;
-      readonly trailing: Lambda | null;
+      // A null argument is a partial application hole.
+      readonly args: ReadonlyArray<Expr | null>;
       readonly loc: Loc;
     }
-  | Run;
+  | With;
 
 // --- statements --------------------------------------------------------------------
 
@@ -152,6 +153,7 @@ export interface ImplDecl {
 }
 
 export interface FnDecl {
+  readonly requires: ReadonlyArray<string> | null;
   readonly kind: "FnDecl";
   readonly name: string;
   readonly params: ReadonlyArray<Param>;

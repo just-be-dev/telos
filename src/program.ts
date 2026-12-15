@@ -20,9 +20,9 @@ import type * as Ast from "./ast.ts";
 import { hostError, runtimeError } from "./errors.ts";
 import { runHostFunctions, type HostFunctions } from "./driver.ts";
 import { Execution, hostRequest, checkValue, type HostRequest, type Step } from "./execution.ts";
-import { apply, buildGlobals, execute, requirementNames } from "./interpreter.ts";
+import { apply, buildGlobals } from "./interpreter.ts";
 import { parse } from "./parser.ts";
-import { Closure, HOST_CTX, type Env, type Eval, type OpRequest, type Value } from "./values.ts";
+import { Closure, HOST_CTX, type Env, type OpRequest, type Value } from "./values.ts";
 
 export type { HostFunctions, HostRequest };
 
@@ -50,6 +50,7 @@ export type State = Done | Suspended;
 export interface Signature {
   readonly name: string;
   readonly params: ReadonlyArray<string>;
+  /** Compatibility flag: the entry needs at least one host capability. */
   readonly workflow: boolean;
   readonly requirements: ReadonlyArray<string>;
 }
@@ -91,41 +92,45 @@ export class Program {
     );
   }
 
-  /** Describe the entry contract from the declared signature. */
+  /** Describe the entry contract from the declared or inferred row. */
   signature(name: string): Signature {
     const fn = this.#entry(name);
     return {
       name,
       params: fn.params.map((p) => p.name),
-      workflow: fn.workflow,
-      requirements: requirementNames(fn.ret),
+      workflow: fn.requirements.length > 0,
+      requirements: [...fn.requirements],
     };
   }
 
   /**
-   * Call an eager entry point and return its answer. Eager entries have a
-   * closed requirement row, so they never suspend.
+   * Call an entry with no outstanding requirements synchronously.
    */
   call(name: string, ...args: Array<unknown>): Value {
     const fn = this.#entry(name);
-    if (fn.workflow) {
-      throw hostError(`${name} is a workflow constructor; use start() or run() to execute it`);
+    if (fn.requirements.length) {
+      throw hostError(`${name} requires host capabilities; use start() or run() to execute it`);
     }
     const values = this.#checkArgs(fn, args);
-    const step = apply(fn, values, HOST_CTX, null).next();
-    // Unreachable: the row is closed, so nothing can reach the host.
-    if (step.done !== true) throw runtimeError("Eager entry tried to suspend");
+    const gen = apply(fn, values, HOST_CTX, null);
+    const step = gen.next();
+    // Defend against dependencies hidden by unsupported dynamic value flows.
+    if (!step.done) {
+      gen.return(undefined);
+      throw runtimeError(
+        `Unexpected host request for ${step.value.req.effect} in closed entry ${name}`,
+      );
+    }
     return step.value;
   }
 
   /**
    * Validate the entry and the host's capabilities, then create (but do not
-   * step) an execution of the workflow `name(...args)`. Used by `start()` and
+   * step) an execution of `name(...args)`. Used by `start()` and
    * by the Effect driver.
    */
   open(name: string, args: ReadonlyArray<unknown>, capabilities: Iterable<string>): Execution {
     const fn = this.#entry(name);
-    if (!fn.workflow) throw hostError(`${name} is eager; use call() instead`);
     const values = this.#checkArgs(fn, args);
     const available = new Set(capabilities);
     for (const cap of available) {
@@ -134,19 +139,16 @@ export class Program {
       }
     }
     // Validate requirements before executing script code (spec §10, "Start").
-    const missing = requirementNames(fn.ret).filter((r) => !available.has(r));
+    const missing = fn.requirements.filter((r) => !available.has(r));
     if (missing.length > 0) {
       throw hostError(`${name} requires ${missing.join(", ")}, which the host does not provide`);
     }
-    const gen = (function* (): Eval {
-      const work = yield* apply(fn, values, HOST_CTX, null);
-      return yield* execute(work, HOST_CTX, null);
-    })();
+    const gen = apply(fn, values, HOST_CTX, null);
     return new Execution(gen, available);
   }
 
   /**
-   * Construct the workflow `name(...args)` and execute it until it finishes or
+   * Execute `name(...args)` until it finishes or
    * the host must answer an operation. Each suspension is a one-shot token.
    */
   start(name: string, args: ReadonlyArray<unknown> = [], options: StartOptions = {}): State {

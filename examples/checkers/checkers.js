@@ -3,7 +3,7 @@
 //
 // The Telos script decides everything about the game. This host provides the
 // three effects the script leaves open (Board, Screen, Input) and repeats
-// `run turn(state)` until the script reports that the game is over.
+// `turn(state)` until the script reports that the game is over.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";

@@ -7,7 +7,8 @@ const KEYWORDS: ReadonlySet<string> = new Set([
   "fn",
   "let",
   "mut",
-  "run",
+  "requires",
+  "as",
   "if",
   "else",
   "with",
@@ -18,6 +19,8 @@ const KEYWORDS: ReadonlySet<string> = new Set([
 // Longest symbols first so that "->" wins over "-".
 const SYMBOLS: ReadonlyArray<string> = [
   "|>",
+  "<|",
+  "<-",
   "->",
   "=>",
   "==",

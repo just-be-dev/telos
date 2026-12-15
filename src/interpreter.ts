@@ -18,14 +18,14 @@
 // `call()` and `start()` stay synchronous. The Effect API wraps this core at
 // the host boundary (src/effect.ts).
 
+import { inferRequirements } from "./requirements.ts";
 import type * as Ast from "./ast.ts";
 import { runtimeError, type Loc } from "./errors.ts";
 import {
   Builtin,
-  CLOSED_CTX,
+  Configuration,
   Closure,
   EffectNamespace,
-  EffectValue,
   Env,
   HOST,
   HandlerValue,
@@ -36,7 +36,6 @@ import {
   Tuple,
   UNIT,
   formatValue,
-  isComputation,
   valuesEqual,
   type Ctx,
   type Eval,
@@ -48,7 +47,7 @@ function pushInstallation(ctx: Ctx, inst: Installation): Ctx {
   return { root: null, effect: inst.effect, inst, parent: ctx };
 }
 
-function resolveDefault(ctx: Ctx, effect: string): Installation | "closed" | "host" {
+function resolveDefault(ctx: Ctx, effect: string): Installation | "host" {
   let c = ctx;
   while (c.root === null) {
     if (c.effect === effect) return c.inst;
@@ -73,6 +72,7 @@ export function buildGlobals(program: Ast.Program): Globals {
     if (decl.kind === "EffectDecl") effects.set(decl.name, decl);
   }
   // Declarations are mutually visible: build one frame and fill it.
+  const rows = inferRequirements(program, effects);
   const globals = new Env();
   for (const decl of program.decls) {
     let value: Value;
@@ -100,33 +100,12 @@ export function buildGlobals(program: Ast.Program): Globals {
         break;
       }
       case "FnDecl":
-        value = new Closure({
-          name: decl.name,
-          params: decl.params,
-          body: decl.body,
-          env: globals,
-          workflow: isEffectType(decl.ret),
-          eager: !isEffectType(decl.ret),
-          ret: decl.ret,
-        });
+        value = new Closure(decl.name, decl.params, decl.body, globals, rows.get(decl.name));
         break;
     }
     globals.vars.set(decl.name, { value, mutable: false });
   }
   return { env: globals, effects };
-}
-
-export function isEffectType(type: Ast.TypeNode | null): type is Ast.TypeName {
-  return type !== null && type.kind === "TypeName" && type.name === "Effect";
-}
-
-// Names in the requirement argument of `Effect<A, R>`.
-export function requirementNames(type: Ast.TypeNode | null): Array<string> {
-  if (!isEffectType(type)) return [];
-  const row = type.args[1];
-  if (row === undefined) return [];
-  const items = row.kind === "TypeUnion" ? row.items : [row];
-  return items.flatMap((t) => (t.kind === "TypeName" ? [t.name] : []));
 }
 
 // --- evaluation ------------------------------------------------------------
@@ -136,12 +115,8 @@ export function* evalBlock(
   env: Env,
   ctx: Ctx,
 ): Eval {
-  const stmts = block.stmts;
   let result: Value = UNIT;
-  for (let i = 0; i < stmts.length; i++) {
-    const stmt = stmts[i];
-    if (stmt === undefined) continue;
-    const last = i === stmts.length - 1;
+  for (const stmt of block.stmts) {
     switch (stmt.kind) {
       case "Let": {
         const value = yield* evalExpr(stmt.init, env, ctx);
@@ -161,13 +136,6 @@ export function* evalBlock(
       }
       case "ExprStmt": {
         result = yield* evalExpr(stmt.expr, env, ctx);
-        if (!last && isComputation(result)) {
-          // Spec §3.3: reject implicit discard of an effect value or request.
-          throw runtimeError(
-            `Implicit discard of ${formatValue(result)}; write 'run ...' to execute it or 'let _ = ...' to discard it`,
-            stmt.loc,
-          );
-        }
         break;
       }
     }
@@ -196,14 +164,7 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
     case "Block":
       return yield* evalBlock(node, new Env(env), ctx);
     case "Lambda":
-      return new Closure({
-        name: null,
-        params: node.params,
-        body: node.body,
-        env,
-        workflow: isEffectType(node.ret),
-        eager: false,
-      });
+      return new Closure(null, node.params, node.body, env);
     case "If": {
       const cond = yield* evalExpr(node.cond, env, ctx);
       if (typeof cond !== "boolean") {
@@ -223,18 +184,38 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
     case "Member":
       return yield* evalMember(node, env, ctx);
     case "Call": {
-      // Callee first, then arguments left to right (spec §2.3), then the
-      // trailing block as the final argument.
       const callee = yield* evalExpr(node.callee, env, ctx);
       const args: Array<Value> = [];
-      for (const arg of node.args) args.push(yield* evalExpr(arg, env, ctx));
-      if (node.trailing) args.push(yield* evalExpr(node.trailing, env, ctx));
-      return yield* apply(callee, args, ctx, node.loc);
+      const holes: Array<number> = [];
+      for (const arg of node.args) {
+        if (arg === null) {
+          holes.push(args.length);
+          args.push(undefined);
+        } else args.push(yield* evalExpr(arg, env, ctx));
+      }
+      if (!holes.length) return yield* apply(callee, args, ctx, node.loc);
+      const arity =
+        callee instanceof Closure
+          ? callee.params.length
+          : callee instanceof OpConstructor
+            ? callee.opCase.params.length
+            : callee instanceof HandlerValue
+              ? callee.decl.params.length
+              : callee instanceof Builtin
+                ? callee.arity
+                : null;
+      if (arity === null || arity !== args.length)
+        throw runtimeError("Invalid partial application: account for every parameter", node.loc);
+      return new Builtin("partial", holes.length, function* (rest, site, loc) {
+        const filled = args.slice();
+        holes.forEach((index, i) => {
+          filled[index] = rest[i];
+        });
+        return yield* apply(callee, filled, site, loc);
+      });
     }
-    case "Run": {
-      const operand = yield* evalExpr(node.operand, env, ctx);
-      return yield* execute(operand, ctx, node.loc);
-    }
+    case "With":
+      return yield* install(node, env, ctx);
   }
 }
 
@@ -300,13 +281,14 @@ function* evalMember(node: Extract<Ast.Expr, { kind: "Member" }>, env: Env, ctx:
   } else if (object instanceof InstallationRef) {
     effectDecl = object.installation.handler.effectDecl;
     target = object.installation;
+    if (!target.active) throw runtimeError("Installation is no longer active", node.loc);
   } else {
     throw runtimeError(`Cannot select .${node.name} from ${formatValue(object)}`, node.loc);
   }
   const opCase = effectDecl.cases.find((c) => c.name === node.name);
   if (!opCase) throw runtimeError(`${effectDecl.name} has no operation ${node.name}`, node.loc);
-  // A nullary operation is already a request; others are constructors.
-  if (opCase.params.length === 0) return new OpRequest(effectDecl.name, opCase, [], target);
+  if (opCase.params.length === 0)
+    return yield* dispatch(new OpRequest(effectDecl.name, opCase, [], target), ctx, node.loc);
   return new OpConstructor(effectDecl.name, opCase, target);
 }
 
@@ -329,14 +311,19 @@ export function* apply(callee: Value, args: Array<Value>, ctx: Ctx, loc: Loc | n
         loc,
       );
     }
-    return new OpRequest(callee.effect, callee.opCase, args, callee.target);
-  }
-  if (callee instanceof HandlerValue) return installer(callee, args, loc);
-  if (callee instanceof EffectValue || callee instanceof OpRequest) {
-    throw runtimeError(
-      `${formatValue(callee)} is a computation, not a function; use 'run' to execute it`,
+    return yield* dispatch(
+      new OpRequest(callee.effect, callee.opCase, args, callee.target),
+      ctx,
       loc,
     );
+  }
+  if (callee instanceof HandlerValue) {
+    if (args.length !== callee.decl.params.length)
+      throw runtimeError(
+        `${callee.decl.name} expects ${callee.decl.params.length} configuration argument(s)`,
+        loc,
+      );
+    return new Configuration(callee, args);
   }
   throw runtimeError(`${formatValue(callee)} is not callable`, loc);
 }
@@ -357,56 +344,39 @@ function* callClosure(fn: Closure, args: Array<Value>, ctx: Ctx, loc: Loc | null
     );
   }
   const env = bindParams(fn.env, fn.params, args);
-  if (fn.workflow) {
-    // Constructing a workflow evaluates arguments now and delays only the
-    // body. Each execution gets fresh body-local state (spec §3).
-    const label = fn.name !== null ? `${fn.name}(${args.map(formatValue).join(", ")})` : "closure";
-    return new EffectValue(label, function* (runCtx) {
-      return yield* evalBlock(fn.body, new Env(env), runCtx);
-    });
-  }
-  // Named eager functions promise a closed requirement row; closures use the
-  // invocation context.
-  return yield* evalBlock(fn.body, new Env(env), fn.eager ? CLOSED_CTX : ctx);
+  return yield* evalBlock(fn.body, env, ctx);
 }
 
-// `impl name(params) for E` applied to its parameters and a final computation
-// builds the scoped computation; `run` installs it (spec §6).
-function installer(handler: HandlerValue, args: Array<Value>, loc: Loc | null): EffectValue {
+function* install(node: Ast.With, env: Env, ctx: Ctx): Eval {
+  const operand = yield* evalExpr(node.implementation, env, ctx);
+  const body = (ref: InstallationRef) =>
+    evalExpr(
+      node.body,
+      node.alias ? env.define(node.alias, ref) : env,
+      pushInstallation(ctx, ref.installation),
+    );
+  if (operand instanceof InstallationRef) {
+    if (!operand.installation.active)
+      throw runtimeError("Installation is no longer active", node.loc);
+    // Rebinding changes lookup, not the owner of the continuation.
+    return yield* body(operand);
+  }
+  const config =
+    operand instanceof HandlerValue && operand.decl.params.length === 0
+      ? new Configuration(operand, [])
+      : operand;
+  if (!(config instanceof Configuration))
+    throw runtimeError("with expects a configured implementation or live reference", node.loc);
+  const { handler, args } = config;
   const { decl } = handler;
-  if (args.length !== decl.params.length + 1) {
-    throw runtimeError(
-      `${decl.name} expects ${decl.params.length} argument(s) and a final computation, got ${args.length} argument(s)`,
-      loc,
-    );
+  const state = yield* evalInit(decl.init, bindParams(handler.env, decl.params, args), ctx);
+  const inst = new Installation(handler, state, ctx);
+  inst.active = true;
+  try {
+    return yield* drive(inst, body(new InstallationRef(inst)));
+  } finally {
+    inst.active = false;
   }
-  const params = args.slice(0, -1);
-  const body = args[args.length - 1];
-  let bodyFor: (innerCtx: Ctx, inst: Installation) => Eval;
-  if (body instanceof EffectValue || body instanceof OpRequest) {
-    bodyFor = (innerCtx) => execute(body, innerCtx, loc);
-  } else if (body instanceof Closure && body.params.length === 0 && !body.workflow) {
-    bodyFor = (innerCtx) => callClosure(body, [], innerCtx, loc);
-  } else if (body instanceof Closure && body.params.length === 1 && !body.workflow) {
-    bodyFor = (innerCtx, inst) => callClosure(body, [new InstallationRef(inst)], innerCtx, loc);
-  } else {
-    throw runtimeError(
-      `${decl.name} expects a computation or a block with zero or one parameter as its final argument`,
-      loc,
-    );
-  }
-  return new EffectValue(`${decl.name}(...)`, function* (ctx) {
-    // Initialization runs once per installation, outside the installation.
-    const env = yield* evalInit(decl.init, bindParams(handler.env, decl.params, params), ctx);
-    const inst = new Installation(handler, env, ctx);
-    inst.active = true;
-    try {
-      const gen = bodyFor(pushInstallation(ctx, inst), inst);
-      return yield* drive(inst, gen);
-    } finally {
-      inst.active = false;
-    }
-  });
 }
 
 function* evalInit(stmts: ReadonlyArray<Ast.Stmt>, env: Env, ctx: Ctx): Eval<Env> {
@@ -415,13 +385,7 @@ function* evalInit(stmts: ReadonlyArray<Ast.Stmt>, env: Env, ctx: Ctx): Eval<Env
       const value = yield* evalExpr(stmt.init, env, ctx);
       if (stmt.name !== "_") env = env.define(stmt.name, value, stmt.mutable);
     } else {
-      // Reuse block evaluation for assignments and expression statements.
-      const unit: Ast.Stmt = {
-        kind: "ExprStmt",
-        expr: { kind: "Unit", loc: stmt.loc },
-        loc: stmt.loc,
-      };
-      yield* evalBlock({ stmts: [stmt, unit] }, env, ctx);
+      yield* evalBlock({ stmts: [stmt] }, env, ctx);
     }
   }
   return env;
@@ -515,33 +479,9 @@ function selectClause(
   throw runtimeError(`No clause of impl ${decl.name} matched ${formatValue(req)}`, loc);
 }
 
-// `run v`: execute one layer (spec §3.3).
-export function* execute(value: Value, ctx: Ctx, loc: Loc | null): Eval {
-  if (value instanceof EffectValue) return yield* value.exec(ctx);
-  if (value instanceof OpRequest) {
-    let target: Installation | typeof HOST;
-    if (value.target) {
-      target = value.target;
-      if (!target.active) {
-        throw runtimeError(`Installation of ${target.handler.decl.name} is no longer active`, loc);
-      }
-    } else {
-      const resolved = resolveDefault(ctx, value.effect);
-      if (resolved === "closed") {
-        throw runtimeError(
-          `Unhandled operation ${value.effect}.${value.opCase.name}: no installation in scope and the enclosing function's requirement row is closed (declare it '-> Effect<..., ${value.effect}>')`,
-          loc,
-        );
-      }
-      target = resolved === "host" ? HOST : resolved;
-    }
-    return yield { req: value, target, loc };
-  }
-  if (value instanceof Closure && value.params.length === 0) {
-    return yield* callClosure(value, [], ctx, loc);
-  }
-  throw runtimeError(
-    `run expects an effect value, an operation request or a nullary callback, got ${formatValue(value)}`,
-    loc,
-  );
+function* dispatch(req: OpRequest, ctx: Ctx, loc: Loc | null): Eval {
+  const selected = req.target ?? resolveDefault(ctx, req.effect);
+  if (selected !== "host" && !selected.active)
+    throw runtimeError(`Installation of ${selected.handler.decl.name} is no longer active`, loc);
+  return yield { req, target: selected === "host" ? HOST : selected, loc };
 }

@@ -1,8 +1,5 @@
 // Runtime values. Int is a JS BigInt, Bool a JS boolean, String a JS string.
 // Everything else is one of the classes below.
-//
-// These are Telos values. A Telos `EffectValue` (deferred Telos work) is not an
-// Effect from the `effect` package; see src/effect.ts for the host-side Effect API.
 
 import type * as Ast from "./ast.ts";
 import type { Loc } from "./errors.ts";
@@ -37,7 +34,7 @@ export type Value =
   | Tuple
   | Closure
   | Builtin
-  | EffectValue
+  | Configuration
   | EffectNamespace
   | OpRequest
   | OpConstructor
@@ -92,11 +89,9 @@ export class Env {
 
 /**
  * The chain of installations active at an execution site, ending in a root.
- * An eager function runs under the "closed" root: its declared row is empty,
- * so it cannot use the caller's installations or the host.
  */
 export type Ctx =
-  | { readonly root: "closed" | "host" }
+  | { readonly root: "host" }
   | {
       readonly root: null;
       readonly effect: string;
@@ -104,7 +99,6 @@ export type Ctx =
       readonly parent: Ctx;
     };
 
-export const CLOSED_CTX: Ctx = Object.freeze({ root: "closed" });
 export const HOST_CTX: Ctx = Object.freeze({ root: "host" });
 
 export const HOST: unique symbol = Symbol("host");
@@ -124,38 +118,24 @@ export type Eval<A = Value> = Generator<Request, A, Value>;
 
 // --- callables and computations -------------------------------------------------
 
-// A function declared with `fn` or a closure (trailing block or `fn(...) { }`).
 export class Closure {
   readonly name: string | null;
   readonly params: ReadonlyArray<Ast.Param>;
   readonly body: Ast.Block;
   readonly env: Env;
-  /** Calling builds an EffectValue (declared `-> Effect<...>`). */
-  readonly workflow: boolean;
-  /**
-   * A named function whose requirement row is closed; its body cannot reach
-   * the caller's installations or the host.
-   */
-  readonly eager: boolean;
-  /** Declared return type, if any. */
-  readonly ret: Ast.TypeNode | null;
-
-  constructor(options: {
-    readonly name: string | null;
-    readonly params: ReadonlyArray<Ast.Param>;
-    readonly body: Ast.Block;
-    readonly env: Env;
-    readonly workflow: boolean;
-    readonly eager: boolean;
-    readonly ret?: Ast.TypeNode | null;
-  }) {
-    this.name = options.name;
-    this.ret = options.ret ?? null;
-    this.params = options.params;
-    this.body = options.body;
-    this.env = options.env;
-    this.workflow = options.workflow;
-    this.eager = options.eager;
+  readonly requirements: ReadonlyArray<string>;
+  constructor(
+    name: string | null,
+    params: ReadonlyArray<Ast.Param>,
+    body: Ast.Block,
+    env: Env,
+    requirements: ReadonlyArray<string> = [],
+  ) {
+    this.name = name;
+    this.params = params;
+    this.body = body;
+    this.env = env;
+    this.requirements = requirements;
   }
 }
 
@@ -171,14 +151,13 @@ export class Builtin {
   }
 }
 
-// Deferred work: `Effect<A, R>`. `exec(ctx)` returns a fresh generator for one
-// execution, so nothing happens until `run` and each run starts over.
-export class EffectValue {
-  readonly label: string;
-  readonly exec: (ctx: Ctx) => Eval;
-  constructor(label: string, exec: (ctx: Ctx) => Eval) {
-    this.label = label;
-    this.exec = exec;
+// Inert until installed. Reusing this value does not share state.
+export class Configuration {
+  readonly handler: HandlerValue;
+  readonly args: ReadonlyArray<Value>;
+  constructor(handler: HandlerValue, args: ReadonlyArray<Value>) {
+    this.handler = handler;
+    this.args = args;
   }
 }
 
@@ -225,7 +204,7 @@ export class OpConstructor {
   }
 }
 
-// An `impl` declaration: a callable whose final argument is the computation.
+// An impl declaration, callable to bind its configuration arguments.
 export class HandlerValue {
   readonly decl: Ast.ImplDecl;
   readonly effectDecl: Ast.EffectDecl;
@@ -270,7 +249,7 @@ export function formatValue(v: Value): string {
   if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
   if (v instanceof Closure) return v.name !== null ? `<fn ${v.name}>` : "<closure>";
   if (v instanceof Builtin) return `<${v.name}>`;
-  if (v instanceof EffectValue) return `<effect ${v.label}>`;
+  if (v instanceof Configuration) return `<impl ${v.handler.decl.name}(...)>`;
   if (v instanceof OpRequest) {
     return `<op ${v.effect}.${v.opCase.name}(${v.args.map(formatValue).join(", ")})>`;
   }
@@ -286,8 +265,4 @@ export function valuesEqual(a: Value, b: Value): boolean {
     return a.items.length === b.items.length && a.items.every((x, i) => valuesEqual(x, b.items[i]));
   }
   return a === b;
-}
-
-export function isComputation(v: Value): v is EffectValue | OpRequest {
-  return v instanceof EffectValue || v instanceof OpRequest;
 }

@@ -59,7 +59,7 @@ Players who want a draw can quit.
 | Opening position (`new_game`, `fill_rows`) | An 8x8 array behind `Board.At` / `Board.Put` |
 | Move legality and the message for each refusal (`check_move`) | Drawing the board for `Screen.Show`, printing `Screen.Say` text |
 | Mandatory jumps, scanning the board (`any_jump`, `any_move`) | Reading a line, the prompt text, parsing `f6-e5` into numbers |
-| Applying a move, captures, crowning, multi-jump continuation (`make_move`) | Repeating `run turn(state)` until the script says the game is over |
+| Applying a move, captures, crowning, multi-jump continuation (`make_move`) | Repeating `turn(state)` until the script says the game is over |
 | Whose turn is next, win/loss, quit, help, refusing unreadable input (`turn`) | |
 
 The host does not know the rules. It hands back whatever state tuple `turn`
@@ -71,11 +71,11 @@ The example uses the interpreter as it is, with no new syntax and no
 interpreter changes. Some prototype limits shaped the code:
 
 - **No loops.** Iteration is recursion. Every Telos call nests several JS
-  generator frames, and a workflow recursing a few hundred levels deep
+  generator frames, and a function recursing a few hundred levels deep
   overflows the JS stack. So the game is not one recursive Telos loop.
   Each `turn` handles a single command and returns the next state
   `(playing, player, forced_row, forced_col, redraw)`; the host repeats
-  `run turn(...)` until `playing` is false. Inside one step, recursion is
+  `turn(...)` until `playing` is false. Inside one step, recursion is
   bounded: board scans walk 8 rows of 4 dark squares. A test plays 400
   moves in one game.
 - **No arrays, records or tuple access.** The script can build tuples but
@@ -89,9 +89,8 @@ interpreter changes. Some prototype limits shaped the code:
   `Input.Read`.
 - **No `/` or `%`.** Dark squares are walked by alternating the first column
   (`3 - first`), not by testing parity.
-- **Eager functions cannot perform effects.** Pure helpers (`owns`,
-  `may_go`, `crown_row`, ...) are eager; anything that reads the board is a
-  workflow (`-> Effect<..., Board>`) called with `run`.
+- **Direct calls.** Both pure helpers like `owns` and board queries use
+  ordinary calls. A query's `requires Board` tells the host what to provide.
 
 ## Tests
 

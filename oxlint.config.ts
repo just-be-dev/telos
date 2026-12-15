@@ -30,6 +30,7 @@ export default defineConfig({
         "src/errors.ts",
         "src/lexer.ts",
         "src/parser.ts",
+        "src/requirements.ts",
         "src/values.ts",
         "src/interpreter.ts",
         "src/execution.ts",

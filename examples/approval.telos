@@ -1,4 +1,4 @@
-// §1 of the spec, verbatim: a counter handled entirely inside `main`.
+// §1: a counter handled entirely inside main.
 effect Counter =
     | Next -> Int
 
@@ -12,29 +12,24 @@ impl counting_from(start: Int) for Counter {
     }
 }
 
-fn pair() -> Effect<(Int, Int), Counter> {
-    (run Counter.Next, run Counter.Next)
+fn pair() -> (Int, Int) {
+    (Counter.Next, Counter.Next)
 }
 
-fn main() -> ((Int, Int), (Int, Int)) {
-    run counting_from(10) {
-        let work = pair()
-        let first = run work
-        let second = run work
-        (first, second)
-    }
+fn two_pairs() {
+    (pair(), pair())
 }
 
-// Declaration from §10.1. No script installs it, so the host must.
+fn main() {
+    two_pairs() with counting_from(10)
+}
+
+// Approval remains a host requirement.
 effect Approval =
     | Wait(text: String) -> Bool
 
-// A workflow constructor: calling it builds an effect value; the host runs it.
-// Counter is handled locally; Approval is left to the host.
-fn ticket_review(text: String) -> Effect<((Int, Int), Bool), Approval> {
-    run counting_from(100) {
-        let ticket = run pair()
-        let approved = run Approval.Wait(text)
-        (ticket, approved)
-    }
+fn ticket_review(text: String) -> ((Int, Int), Bool) requires Approval {
+    let ticket = pair() with counting_from(100)
+    let approved = Approval.Wait(text)
+    (ticket, approved)
 }

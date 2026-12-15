@@ -48,10 +48,10 @@ test("§2.1 block with let bindings inside and outside an installation yields 21
 fn result() -> Int {
     let result = {
         let start = 10
-        run counting_from(start) {
-            let first = run Counter.Next
-            first + (run Counter.Next)
-        }
+        {
+            let first = Counter.Next
+            first + Counter.Next
+        } with counting_from(start)
     }
     result
 }
@@ -62,15 +62,11 @@ fn result() -> Int {
 test("§6.1 nested installations and scoped references", () => {
   const program = load(`${COUNTER}
 fn sample() -> (Int, (Int, Int, Int), Int) {
-    run counting_from(10) { first =>
-        let a = run Counter.Next
-        let middle = {
-            run counting_from(50) { second =>
-                (run Counter.Next, run first.Next, run second.Next)
-            }
-        }
-        (a, middle, run Counter.Next)
-    }
+    {
+        let a = Counter.Next
+        let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second
+        (a, middle, Counter.Next)
+    } with counting_from(10) as first
 }
 `);
   assert.equal(show(program.call("sample")), "(10, (50, 11, 51), 12)");
@@ -89,9 +85,7 @@ impl add_one() for Choose {
 }
 
 fn main() -> Int {
-    run add_one() {
-        (run Choose.Value) * 2
-    }
+    Choose.Value * 2 with add_one
 }
 `);
   assert.equal(program.call("main"), 21n);
@@ -106,9 +100,7 @@ impl fixed(value: Int) for Counter {
 }
 
 fn main() -> (Int, Int) {
-    run fixed(7) {
-        (run Counter.Next, run Counter.Next)
-    }
+    (Counter.Next, Counter.Next) with fixed(7)
 }
 `);
   assert.equal(show(program.call("main")), "(7, 7)");
@@ -127,9 +119,7 @@ impl twice() for Counter {
 }
 
 fn main() -> Int {
-    run twice() {
-        run Counter.Next
-    }
+    Counter.Next with twice()
 }
 `);
   throwsTelos(() => program.call("main"), "runtime", /already resumed/);
@@ -143,13 +133,13 @@ impl stop() for Counter {
     }
 }
 
-fn main() -> Effect<Int, Logger> {
-    run stop() {
-        run Logger.Info("before")
-        let n = run Counter.Next
-        run Logger.Info("after")
+fn main() -> Int requires Logger {
+    {
+        Logger.Info("before")
+        let n = Counter.Next
+        Logger.Info("after")
         n + 100
-    }
+    } with stop
 }
 `);
   const log = [];
@@ -162,7 +152,7 @@ fn main() -> Effect<Int, Logger> {
   assert.equal(s.value, 0n);
 });
 
-// --- construction versus execution (observable timing) ------------------------
+// --- direct calls and delayed work -------------------------------------------
 
 function drive(program, name, args = [], answers = () => UNIT) {
   const log = [];
@@ -174,82 +164,59 @@ function drive(program, name, args = [], answers = () => UNIT) {
   return { log, value: s.value };
 }
 
-test("constructing a workflow performs nothing; each run executes again", () => {
+test("a call runs now; a callback can repeat it", () => {
   const program = load(`${LOGGER}
-fn step(label: String) -> Effect<(), Logger> {
-    run Logger.Info(label)
-}
-
-fn flow() -> Effect<Int, Logger> {
-    let work = step("work")
-    run Logger.Info("constructed")
-    run work
-    run work
+fn step(label: String) { Logger.Info(label) }
+fn flow() -> Int {
+    step("now")
+    let work = fn() { step("work") }
+    Logger.Info("constructed")
+    work()
+    work()
     1
 }
 `);
   const { log, value } = drive(program, "flow");
-  assert.deepEqual(log, ['"constructed"', '"work"', '"work"']);
+  assert.deepEqual(log, ['"now"', '"constructed"', '"work"', '"work"']);
   assert.equal(value, 1n);
 });
 
-test("arguments are evaluated at construction, the body at each execution", () => {
+test("partial application stores supplied arguments; invocation runs the body", () => {
   const program = load(`${COUNTER}
-fn tag(n: Int) -> Effect<(Int, Int), Counter> {
-    (n, run Counter.Next)
-}
-
-fn main() -> ((Int, Int), (Int, Int)) {
-    run counting_from(0) {
-        let work = tag(run Counter.Next)
-        (run work, run work)
-    }
+fn tag(n, offset) { (n, Counter.Next + offset) }
+fn main() {
+    {
+        let work = tag(Counter.Next, _)
+        (work(0), work(0))
+    } with counting_from(0)
 }
 `);
   assert.equal(show(program.call("main")), "((0, 1), (0, 2))");
 });
 
-test("a workflow built under one default runs under each execution site's default", () => {
+test("a returned closure uses the invocation site's default", () => {
   const program = load(`${COUNTER}
-fn draw() -> Effect<Int, Counter> {
-    run Counter.Next
-}
-
-fn main() -> (Int, Int, Int) {
-    let work = run counting_from(1) {
-        let w = draw()
-        w
-    }
-    let a = run counting_from(10) { run work }
-    let b = run counting_from(20) { run work }
-    let c = run counting_from(1) { run Counter.Next }
-    (a, b, c)
+fn draw() -> Int requires Counter { Counter.Next }
+fn later() requires {} { fn() { draw() } }
+fn main() {
+    let work = later() with counting_from(1)
+    (work() with counting_from(10), work() with counting_from(20), draw() with counting_from(1))
 }
 `);
-  // Nothing was drawn while constructing under counting_from(1): a fresh
-  // counting_from(1) still answers 1.
+  assert.deepEqual(program.signature("later").requirements, []);
   assert.equal(show(program.call("main")), "(10, 20, 1)");
 });
 
-test("execution consumes one layer: an effect answering an effect yields it intact", () => {
+test("stored answers never repeat an operation", () => {
   const program = load(`${COUNTER}
-fn inner() -> Effect<Int, Counter> {
-    run Counter.Next
-}
-
-fn outer() -> Effect<Effect<Int, Counter>> {
-    inner()
-}
-
-fn main() -> (Int, Int) {
-    run counting_from(5) {
-        let once = run outer()
-        let first = run once
-        (first, run once)
-    }
+fn main() {
+    {
+        let once = Counter.Next
+        (once, once, Counter.Next)
+    } with counting_from(5)
 }
 `);
-  assert.equal(show(program.call("main")), "(5, 6)");
+  assert.equal(show(program.call("main")), "(5, 5, 6)");
 });
 
 test("closures share a mutable location", () => {
@@ -271,12 +238,12 @@ const HOSTED = `${COUNTER}
 effect Approval =
     | Wait(text: String) -> Bool
 
-fn review(text: String) -> Effect<(Int, Bool), Approval> {
-    run counting_from(1) {
-        let n = run Counter.Next
-        let ok = run Approval.Wait(text)
+fn review(text: String) -> (Int, Bool) requires Approval {
+    {
+        let n = Counter.Next
+        let ok = Approval.Wait(text)
         if ok { (n, true) } else { (0 - n, false) }
-    }
+    } with counting_from(1)
 }
 `;
 
@@ -312,7 +279,7 @@ test("missing capabilities are rejected before any script code runs", () => {
 
 test("entry kinds: call() for eager entries, start()/run() for workflows", () => {
   const program = load(HOSTED);
-  throwsTelos(() => program.call("review", "x"), "host", /workflow constructor/);
+  throwsTelos(() => program.call("review", "x"), "host", /requires host capabilities/);
   throwsTelos(() => program.start("pair_does_not_exist"), "host", /No function/);
   throwsTelos(() => program.start("review", [1]), "host", /Expected String/);
   assert.deepEqual(program.signature("review"), {
@@ -337,56 +304,33 @@ test("run() drives the workflow with async host functions", async () => {
 
 // --- negative cases --------------------------------------------------------------
 
-test("an eager function cannot perform an unhandled operation", () => {
-  const program = load(`${COUNTER}
-fn bad() -> Int {
-    run Counter.Next
-}
-
-fn main() -> Int {
-    run counting_from(0) { bad() }
-}
+test("explicit rows bound inferred dependencies, including recursive calls", () => {
+  const p=load(`${COUNTER}${LOGGER}
+fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
+fn b(n) { a(n) }
+fn c() requires Logger | Counter { b(3) }
+fn main() requires {} { b(3) with counting_from(4) }
 `);
-  throwsTelos(() => program.call("bad"), "runtime", /Unhandled operation Counter.Next/);
-  // Even under a caller's installation: the declared row of bad is closed.
-  throwsTelos(() => program.call("main"), "runtime", /Unhandled operation Counter.Next/);
+  assert.deepEqual(p.signature("b").requirements, ["Counter"]);
+  assert.deepEqual(p.signature("c").requirements, ["Logger","Counter"]);
+  assert.equal(p.call("main"),4n);
+  throwsTelos(()=>load(`${COUNTER}
+fn bad() -> Int requires {} { Counter.Next }
+`),"runtime",/requires Counter/);
 });
 
-test("calling an effect value is an error; run executes it", () => {
+test("answers are not callable", () => {
   const program = load(`${COUNTER}
-fn pair() -> Effect<Int, Counter> { run Counter.Next }
-
-fn main() -> Int {
-    run counting_from(0) {
-        let work = pair()
-        work()
-    }
-}
+fn main() { Counter.Next() with counting_from(0) }
 `);
-  throwsTelos(() => program.call("main"), "runtime", /is a computation, not a function; use 'run'/);
-});
-
-test("implicit discard of a computation is rejected; let _ = discards explicitly", () => {
-  const program = load(`${COUNTER}
-fn implicit() -> Int {
-    Counter.Next
-    1
-}
-
-fn explicit() -> Int {
-    let _ = Counter.Next
-    1
-}
-`);
-  throwsTelos(() => program.call("implicit"), "runtime", /Implicit discard/);
-  assert.equal(program.call("explicit"), 1n);
+  throwsTelos(() => program.call("main"), "runtime", /not callable/);
 });
 
 test("an installation reference cannot be used after its scope ends", () => {
   const program = load(`${COUNTER}
 fn main() -> Int {
-    let escaped = run counting_from(0) { c => c }
-    run counting_from(5) { run escaped.Next }
+    let escaped = fn() { c.Next } with counting_from(0) as c
+    escaped() with counting_from(5)
 }
 `);
   throwsTelos(() => program.call("main"), "runtime", /no longer active/);
@@ -403,7 +347,7 @@ impl only_a() for Two {
 }
 
 fn main() -> Int {
-    run only_a() { (run Two.A) + (run Two.B) }
+    Two.A + Two.B with only_a()
 }
 `);
   throwsTelos(() => program.call("main"), "runtime", /no clause for Two.B/);
@@ -420,7 +364,7 @@ impl mock_directory() for Directory {
 }
 
 fn main() -> (String, String) {
-    run mock_directory() { (run Directory.Find(42), run Directory.Find(7)) }
+    (Directory.Find(42), Directory.Find(7)) with mock_directory
 }
 `);
   assert.equal(show(program.call("main")), '("alice", "nobody")');
@@ -428,10 +372,12 @@ fn main() -> (String, String) {
 
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
   throwsTelos(() => load(`fn f() -> String { "Rolled {n}" }`), "syntax", /interpolation/);
-  throwsTelos(() => load(`fn f() -> Int { 1 |> g }`), "syntax", /Pipelines/);
-  throwsTelos(() => load(`fn f() -> Int { run g() + 1 }`), "syntax", /Parenthesize/);
-  throwsTelos(() => load(`fn f() -> Int { run g()! }`), "syntax", /Propagation/);
-  throwsTelos(() => load(`fn f() -> Int { add(1, _) }`), "syntax", /Partial application/);
+  throwsTelos(() => load(`fn f() -> Effect<Int, E> { g() }`), "syntax", /requires/);
+  throwsTelos(() => load(`fn f() { run g() }`), "syntax", /new line/);
+  throwsTelos(() => load(`fn f() { g() {} }`), "syntax", /new line/);
+  throwsTelos(() => load(`fn f() { g()! }`), "syntax", /Propagation/);
+  throwsTelos(() => load(`fn f() { 1 |> g(_, _) }`), "syntax", /one hole/);
+  throwsTelos(() => load(`fn f() { 1 <- g(_) }`), "syntax", /immediate holes/);
   throwsTelos(() => load(`type User = { id: Int }`), "syntax", /Type declarations/);
   throwsTelos(() => load(`fn f() -> Int { let x = 1 2 }`), "syntax", /new line/);
 });

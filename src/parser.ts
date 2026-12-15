@@ -4,7 +4,7 @@ import { tokenize, type Token, type WordType } from "./lexer.ts";
 
 // Recursive-descent parser for the subset documented in README.md.
 // Types are parsed into a small tree and kept for host-boundary checks and
-// workflow classification; there is no type checker.
+// requirement inference; there is no type checker.
 
 const BINARY_PRECEDENCE: Readonly<Record<Ast.BinaryOp, number>> = {
   "||": 1,
@@ -165,9 +165,6 @@ class Parser {
     const params = this.paramList();
     this.expectKw("for");
     const effect = this.expect("upper");
-    if (this.is("ident", "requires")) {
-      throw syntaxError("requires clauses are not supported by this prototype", this.peek());
-    }
     this.expectSym("{");
     const init: Array<Ast.Stmt> = [];
     const clauses: Array<Ast.Clause> = [];
@@ -264,8 +261,29 @@ class Parser {
       this.next();
       ret = this.type();
     }
+    const requires = this.requirements();
     const body = this.block();
-    return { kind: "FnDecl", name, params, ret, body, loc: start };
+    return { kind: "FnDecl", requires, name, params, ret, body, loc: start };
+  }
+
+  requirements(): ReadonlyArray<string> | null {
+    if (!this.isKw("requires")) return null;
+    this.next();
+    if (this.isSym("_")) {
+      this.next();
+      return null;
+    }
+    if (this.isSym("{")) {
+      this.next();
+      this.expectSym("}");
+      return [];
+    }
+    const names = new Set([this.expect("upper")]);
+    while (this.isSym("|")) {
+      this.next();
+      names.add(this.expect("upper"));
+    }
+    return [...names];
   }
 
   paramList(): Array<Ast.Param> {
@@ -304,6 +322,11 @@ class Parser {
       t = { kind: "TypeHole" };
     } else {
       const name = this.expect("upper");
+      if (name === "Effect" && this.isSym("<"))
+        throw syntaxError(
+          "Use a direct result type and requires instead of Effect<...>",
+          this.peek(),
+        );
       const args: Array<Ast.TypeNode> = [];
       if (this.isSym("<")) {
         this.next();
@@ -396,68 +419,93 @@ class Parser {
 
   // --- expressions ---------------------------------------------------------
 
-  expression(noTrailing = false): Ast.Expr {
-    return this.binary(0, noTrailing);
+  readonly #grouped = new WeakSet<Ast.Expr>();
+
+  expression(): Ast.Expr {
+    let left = this.binary(0);
+    while (this.isSym("|>") || this.isSym("<|") || this.isSym("->") || this.isSym("<-")) {
+      const op = this.next();
+      const loc = this.loc(op);
+      const stage = this.binary(0);
+      const call = stage.kind === "Call" && !this.#grouped.has(stage) ? stage : null;
+      const args = [...(call?.args ?? [])];
+      const delayed = op.value === "->" || op.value === "<-";
+      const hole = args.indexOf(null);
+      if (hole !== -1 && (delayed || args.lastIndexOf(null) !== hole)) {
+        throw syntaxError(
+          delayed
+            ? "Closure pipe stages cannot have immediate holes"
+            : "A value pipe can fill only one hole",
+          op,
+        );
+      }
+      // Lower before evaluation: a closure wraps the whole chain so far.
+      // A value pipe needs an inaccessible temporary even for last-slot insertion.
+      const name = "#input";
+      const input: Ast.Expr = delayed
+        ? {
+            kind: "Lambda",
+            params: [],
+            requires: null,
+            ret: null,
+            body: { kind: "Block", stmts: [{ kind: "ExprStmt", expr: left, loc }], loc },
+            loc,
+          }
+        : { kind: "Var", name, loc };
+      if (hole !== -1) args[hole] = input;
+      else if (op.value === "|>" || op.value === "->") args.unshift(input);
+      else args.push(input);
+      const invoke: Ast.Expr = { kind: "Call", callee: call?.callee ?? stage, args, loc };
+      left = delayed
+        ? invoke
+        : {
+            kind: "Block",
+            loc,
+            stmts: [
+              { kind: "Let", name, mutable: false, init: left, loc },
+              { kind: "ExprStmt", expr: invoke, loc },
+            ],
+          };
+    }
+    while (this.isKw("with")) {
+      const loc = this.expectKw("with");
+      const implementation = this.postfix();
+      let alias = null;
+      if (this.isKw("as")) {
+        this.next();
+        alias = this.expect("ident");
+      }
+      left = { kind: "With", body: left, implementation, alias, loc };
+    }
+    return left;
   }
 
-  binary(minPrec: number, noTrailing: boolean): Ast.Expr {
-    let left = this.unary(noTrailing);
+  binary(minPrec: number): Ast.Expr {
+    let left = this.unary();
     for (;;) {
       const t = this.peek();
       if (t.type !== "symbol" || t.nl) break;
-      if (t.value === "|>") {
-        throw syntaxError("Pipelines (|>) are not supported by this prototype", t);
-      }
       const op = t.value;
       if (!isBinaryOp(op)) break;
       const prec = BINARY_PRECEDENCE[op];
       if (prec <= minPrec) break;
-      if (left.kind === "Run" && !left.parenthesized) {
-        throw syntaxError(
-          "Parenthesize the execution before applying an operator, e.g. (run work) + 1",
-          t,
-        );
-      }
       this.next();
-      const right = this.binary(prec, noTrailing);
-      const after = this.peek();
-      if (
-        right.kind === "Run" &&
-        !right.parenthesized &&
-        after.type === "symbol" &&
-        isBinaryOp(after.value) &&
-        !after.nl
-      ) {
-        throw syntaxError("Parenthesize the execution before applying an operator", after);
-      }
+      const right = this.binary(prec);
       left = { kind: "Binary", op, left, right, loc: this.loc(t) };
     }
     return left;
   }
 
-  unary(noTrailing: boolean): Ast.Expr {
+  unary(): Ast.Expr {
     const t = this.peek();
     if (this.isSym("-")) {
       this.next();
-      return { kind: "Negate", operand: this.unary(noTrailing), loc: this.loc(t) };
+      return { kind: "Negate", operand: this.unary(), loc: this.loc(t) };
     }
-    if (this.isKw("run")) {
-      this.next();
-      // The operand is a primary expression with its selections, calls and
-      // trailing closures (spec §3.3).
-      const operand = this.postfix(noTrailing);
-      if (this.isSym("!") || this.isSym("?")) {
-        throw syntaxError(
-          "Propagation suffixes (! and ?) are not supported by this prototype",
-          this.peek(),
-        );
-      }
-      return { kind: "Run", operand, parenthesized: false, loc: this.loc(t) };
-    }
-    return this.postfix(noTrailing);
+    return this.postfix();
   }
 
-  postfix(noTrailing: boolean): Ast.Expr {
+  postfix(): Ast.Expr {
     let expr = this.primary();
     for (;;) {
       const t = this.peek();
@@ -472,21 +520,16 @@ class Parser {
         expr = { kind: "Member", object: expr, name: nameTok.value, loc: this.loc(nameTok) };
       } else if (this.isSym("(")) {
         this.next();
-        const args: Array<Ast.Expr> = [];
+        const args: Array<Ast.Expr | null> = [];
         while (!this.isSym(")")) {
-          if (this.isSym("_") && (this.isSym(",", 1) || this.isSym(")", 1))) {
-            throw syntaxError(
-              "Partial application with _ is not supported by this prototype",
-              this.peek(),
-            );
-          }
-          args.push(this.expression());
+          if (this.isSym("_")) {
+            this.next();
+            args.push(null);
+          } else args.push(this.expression());
           if (!this.isSym(")")) this.expectSym(",");
         }
         this.expectSym(")");
-        let trailing: Ast.Lambda | null = null;
-        if (!noTrailing && this.isSym("{") && !this.peek().nl) trailing = this.trailingBlock();
-        expr = { kind: "Call", callee: expr, args, trailing, loc: this.loc(t) };
+        expr = { kind: "Call", callee: expr, args, loc: this.loc(t) };
       } else if (this.isSym("!") || this.isSym("?")) {
         throw syntaxError("Propagation suffixes (! and ?) are not supported by this prototype", t);
       } else {
@@ -494,40 +537,6 @@ class Parser {
       }
     }
     return expr;
-  }
-
-  // `{ stmts }` or `{ a, b => stmts }` supplying the final argument (spec §3, §4).
-  trailingBlock(): Ast.Lambda {
-    const open = this.expectSym("{");
-    const params: Array<Ast.Param> = [];
-    let k = 0;
-    let hasParams = false;
-    while (this.is("ident", undefined, k)) {
-      if (this.isSym("=>", k + 1)) {
-        hasParams = true;
-        break;
-      }
-      if (!this.isSym(",", k + 1)) break;
-      k += 2;
-    }
-    if (hasParams) {
-      for (;;) {
-        params.push({ name: this.expect("ident"), type: null });
-        if (this.isSym("=>")) break;
-        this.expectSym(",");
-      }
-      this.expectSym("=>");
-    }
-    const stmts = this.blockBody();
-    this.expectSym("}");
-    return {
-      kind: "Lambda",
-      params,
-      ret: null,
-      body: { kind: "Block", stmts, loc: open },
-      trailing: true,
-      loc: open,
-    };
   }
 
   primary(): Ast.Expr {
@@ -555,12 +564,6 @@ class Parser {
       case "symbol":
         if (t.value === "(") return this.parenthesized();
         if (t.value === "{") return this.block();
-        if (t.value === "|>") {
-          throw syntaxError("Pipelines (|>) are not supported by this prototype", t);
-        }
-        if (t.value === "_") {
-          throw syntaxError("Partial application with _ is not supported by this prototype", t);
-        }
         break;
       case "eof":
         break;
@@ -582,16 +585,15 @@ class Parser {
     }
     this.expectSym(")");
     if (items.length === 1) {
-      return first.kind === "Run" ? { ...first, parenthesized: true } : first;
+      this.#grouped.add(first);
+      return first;
     }
     return { kind: "Tuple", items, loc: open };
   }
 
   ifExpr(): Ast.If {
     const loc = this.expectKw("if");
-    // Trailing blocks are disabled in the condition so that `if f(x) {` reads
-    // the brace as the branch, not as a callback.
-    const cond = this.expression(true);
+    const cond = this.expression();
     const then = this.block();
     let otherwise: Ast.Block | Ast.If | null = null;
     if (this.isKw("else")) {
@@ -609,8 +611,9 @@ class Parser {
       this.next();
       ret = this.type();
     }
+    const requires = this.requirements();
     const body = this.block();
-    return { kind: "Lambda", params, ret, body, trailing: false, loc };
+    return { kind: "Lambda", params, ret, body, requires, loc };
   }
 }
 

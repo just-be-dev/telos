@@ -16,7 +16,7 @@
 //   (playing: Bool, player: Int, forced_row: Int, forced_col: Int, redraw: Bool)
 // forced_row/forced_col name the piece that must keep jumping (0 when none).
 // The prototype has no loops and every call nests deeper on the JS stack, so
-// the host repeats `run turn(state)` until `playing` is false instead of the
+// the host repeats `turn(state)` until `playing` is false instead of the
 // script recursing once per move.
 
 effect Board =
@@ -82,88 +82,88 @@ fn starting_piece(row: Int) -> Int {
 
 // --- opening position ----------------------------------------------------------
 
-fn fill_row(row: Int, col: Int, piece: Int) -> Effect<Unit, Board> {
+fn fill_row(row: Int, col: Int, piece: Int) -> Unit requires Board {
     if col <= 8 {
-        run Board.Put(row, col, piece)
-        run fill_row(row, col + 2, piece)
+        Board.Put(row, col, piece)
+        fill_row(row, col + 2, piece)
     }
 }
 
 // `first` is the first dark column of the row: 1 on odd rows, 2 on even rows.
-fn fill_rows(row: Int, first: Int) -> Effect<Unit, Board> {
+fn fill_rows(row: Int, first: Int) -> Unit requires Board {
     if row <= 8 {
-        run fill_row(row, first, starting_piece(row))
-        run fill_rows(row + 1, 3 - first)
+        fill_row(row, first, starting_piece(row))
+        fill_rows(row + 1, 3 - first)
     }
 }
 
 // --- what a piece can do -----------------------------------------------------
 
-fn can_jump(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Effect<Bool, Board> {
-    let piece = run Board.At(row, col)
+fn can_jump(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Bool requires Board {
+    let piece = Board.At(row, col)
     if owns(player, piece) && may_go(piece, player, dr) && on_board(row + dr + dr, col + dc + dc) {
-        let jumped = run Board.At(row + dr, col + dc)
-        let landing = run Board.At(row + dr + dr, col + dc + dc)
+        let jumped = Board.At(row + dr, col + dc)
+        let landing = Board.At(row + dr + dr, col + dc + dc)
         owns(opponent(player), jumped) && landing == 0
     } else {
         false
     }
 }
 
-fn can_step(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Effect<Bool, Board> {
-    let piece = run Board.At(row, col)
+fn can_step(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Bool requires Board {
+    let piece = Board.At(row, col)
     if owns(player, piece) && may_go(piece, player, dr) && on_board(row + dr, col + dc) {
-        (run Board.At(row + dr, col + dc)) == 0
+        (Board.At(row + dr, col + dc)) == 0
     } else {
         false
     }
 }
 
-fn has_jump(player: Int, row: Int, col: Int) -> Effect<Bool, Board> {
-    if run can_jump(player, row, col, 1, 1) { true }
-    else if run can_jump(player, row, col, 1, -1) { true }
-    else if run can_jump(player, row, col, -1, 1) { true }
-    else { run can_jump(player, row, col, -1, -1) }
+fn has_jump(player: Int, row: Int, col: Int) -> Bool requires Board {
+    if can_jump(player, row, col, 1, 1) { true }
+    else if can_jump(player, row, col, 1, -1) { true }
+    else if can_jump(player, row, col, -1, 1) { true }
+    else { can_jump(player, row, col, -1, -1) }
 }
 
-fn has_move(player: Int, row: Int, col: Int) -> Effect<Bool, Board> {
-    if run has_jump(player, row, col) { true }
-    else if run can_step(player, row, col, 1, 1) { true }
-    else if run can_step(player, row, col, 1, -1) { true }
-    else if run can_step(player, row, col, -1, 1) { true }
-    else { run can_step(player, row, col, -1, -1) }
+fn has_move(player: Int, row: Int, col: Int) -> Bool requires Board {
+    if has_jump(player, row, col) { true }
+    else if can_step(player, row, col, 1, 1) { true }
+    else if can_step(player, row, col, 1, -1) { true }
+    else if can_step(player, row, col, -1, 1) { true }
+    else { can_step(player, row, col, -1, -1) }
 }
 
 // --- scanning the whole board (bounded: 8 rows, 4 dark squares each) ---------
 
-fn square_can(player: Int, row: Int, col: Int, jumps: Bool) -> Effect<Bool, Board> {
-    if jumps { run has_jump(player, row, col) } else { run has_move(player, row, col) }
+fn square_can(player: Int, row: Int, col: Int, jumps: Bool) -> Bool requires Board {
+    if jumps { has_jump(player, row, col) } else { has_move(player, row, col) }
 }
 
-fn row_can(player: Int, row: Int, col: Int, jumps: Bool) -> Effect<Bool, Board> {
+fn row_can(player: Int, row: Int, col: Int, jumps: Bool) -> Bool requires Board {
     if col > 8 { false }
-    else if run square_can(player, row, col, jumps) { true }
-    else { run row_can(player, row, col + 2, jumps) }
+    else if square_can(player, row, col, jumps) { true }
+    else { row_can(player, row, col + 2, jumps) }
 }
 
-fn rows_can(player: Int, row: Int, first: Int, jumps: Bool) -> Effect<Bool, Board> {
+fn rows_can(player: Int, row: Int, first: Int, jumps: Bool) -> Bool requires Board {
     if row > 8 { false }
-    else if run row_can(player, row, first, jumps) { true }
-    else { run rows_can(player, row + 1, 3 - first, jumps) }
+    else if row_can(player, row, first, jumps) { true }
+    else { rows_can(player, row + 1, 3 - first, jumps) }
 }
 
-fn any_jump(player: Int) -> Effect<Bool, Board> {
-    run rows_can(player, 1, 1, true)
+fn any_jump(player: Int) -> Bool requires Board {
+    rows_can(player, 1, 1, true)
 }
 
-fn any_move(player: Int) -> Effect<Bool, Board> {
-    run rows_can(player, 1, 1, false)
+fn any_move(player: Int) -> Bool requires Board {
+    rows_can(player, 1, 1, false)
 }
 
 // --- rules for one typed move --------------------------------------------------
 
 // "" when the move is legal, otherwise the reason it is not.
-fn check_move(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Effect<String, Board> {
+fn check_move(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> String requires Board {
     let dr = to_row - from_row
     let dc = to_col - from_col
     if on_board(from_row, from_col) == false || on_board(to_row, to_col) == false {
@@ -171,8 +171,8 @@ fn check_move(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from
     } else if forced_row > 0 && (from_row != forced_row || from_col != forced_col) {
         "You must keep jumping with the piece that just jumped."
     } else {
-        let piece = run Board.At(from_row, from_col)
-        let target = run Board.At(to_row, to_col)
+        let piece = Board.At(from_row, from_col)
+        let target = Board.At(to_row, to_col)
         if owns(player, piece) == false {
             "You have no piece on that square."
         } else if dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 {
@@ -184,33 +184,33 @@ fn check_move(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from
         } else if abs(dr) == 1 {
             if forced_row > 0 {
                 "You must jump again with this piece."
-            } else if run any_jump(player) {
+            } else if any_jump(player) {
                 "A jump is available, and jumping is mandatory."
             } else {
                 ""
             }
         } else {
-            let jumped = run Board.At(from_row + unit_step(dr), from_col + unit_step(dc))
+            let jumped = Board.At(from_row + unit_step(dr), from_col + unit_step(dc))
             if owns(opponent(player), jumped) { "" } else { "You can only jump over an opponent's piece." }
         }
     }
 }
 
 // Apply a legal move and decide who plays next.
-fn make_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Effect<(Bool, Int, Int, Int, Bool), Board | Screen> {
-    let piece = run Board.At(from_row, from_col)
+fn make_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> (Bool, Int, Int, Int, Bool) requires Board | Screen {
+    let piece = Board.At(from_row, from_col)
     let crowned = is_king(piece) == false && to_row == crown_row(player)
     let jumped = abs(to_row - from_row) == 2
-    run Board.Put(from_row, from_col, 0)
-    run Board.Put(to_row, to_col, if crowned { piece + piece } else { piece })
+    Board.Put(from_row, from_col, 0)
+    Board.Put(to_row, to_col, if crowned { piece + piece } else { piece })
     if jumped {
-        run Board.Put(from_row + unit_step(to_row - from_row), from_col + unit_step(to_col - from_col), 0)
+        Board.Put(from_row + unit_step(to_row - from_row), from_col + unit_step(to_col - from_col), 0)
     }
     if crowned {
-        run Screen.Say("Crowned! That piece is now a king.")
+        Screen.Say("Crowned! That piece is now a king.")
     }
     // Crowning ends the turn even when the new king could jump again.
-    let again = if jumped && crowned == false { run has_jump(player, to_row, to_col) } else { false }
+    let again = if jumped && crowned == false { has_jump(player, to_row, to_col) } else { false }
     if again {
         (true, player, to_row, to_col, true)
     } else {
@@ -228,52 +228,52 @@ fn quit_message(player: Int) -> String {
     if player == 1 { "Black quits. White wins." } else { "White quits. Black wins." }
 }
 
-fn help() -> Effect<Unit, Screen> {
-    run Screen.Say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
-    run Screen.Say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
-    run Screen.Say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
-    run Screen.Say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
+fn help() -> Unit requires Screen {
+    Screen.Say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
+    Screen.Say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
+    Screen.Say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
+    Screen.Say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
 }
 
 // --- game flow -----------------------------------------------------------------
 
-fn new_game() -> Effect<(Bool, Int, Int, Int, Bool), Board | Screen> {
-    run fill_rows(1, 1)
-    run Screen.Say("Checkers: Black moves first. Type ? for help.")
+fn new_game() -> (Bool, Int, Int, Int, Bool) requires Board | Screen {
+    fill_rows(1, 1)
+    Screen.Say("Checkers: Black moves first. Type ? for help.")
     (true, 1, 0, 0, true)
 }
 
 // One step of the game: read one command and answer it. Returns the next state.
-fn turn(player: Int, forced_row: Int, forced_col: Int, redraw: Bool) -> Effect<(Bool, Int, Int, Int, Bool), Board | Screen | Input> {
-    let can_play = if forced_row > 0 { true } else { run any_move(player) }
+fn turn(player: Int, forced_row: Int, forced_col: Int, redraw: Bool) -> (Bool, Int, Int, Int, Bool) requires Board | Screen | Input {
+    let can_play = if forced_row > 0 { true } else { any_move(player) }
     if can_play == false {
-        run Screen.Show(player)
-        run Screen.Say(no_moves_message(player))
+        Screen.Show(player)
+        Screen.Say(no_moves_message(player))
         (false, player, 0, 0, false)
     } else {
         if redraw {
-            run Screen.Show(player)
+            Screen.Show(player)
         }
-        let command = run Input.Read(player, forced_row, forced_col)
+        let command = Input.Read(player, forced_row, forced_col)
         if command == 1 {
-            run Screen.Say(quit_message(player))
+            Screen.Say(quit_message(player))
             (false, player, 0, 0, false)
         } else if command == 2 {
-            run help()
+            help()
             (true, player, forced_row, forced_col, false)
         } else if command == 3 {
-            run Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
+            Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
             (true, player, forced_row, forced_col, false)
         } else {
-            let from_row = run Input.FromRow
-            let from_col = run Input.FromCol
-            let to_row = run Input.ToRow
-            let to_col = run Input.ToCol
-            let problem = run check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
+            let from_row = Input.FromRow
+            let from_col = Input.FromCol
+            let to_row = Input.ToRow
+            let to_col = Input.ToCol
+            let problem = check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
             if problem == "" {
-                run make_move(player, from_row, from_col, to_row, to_col)
+                make_move(player, from_row, from_col, to_row, to_col)
             } else {
-                run Screen.Say(problem)
+                Screen.Say(problem)
                 (true, player, forced_row, forced_col, false)
             }
         }
