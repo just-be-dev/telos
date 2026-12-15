@@ -109,6 +109,9 @@ pub struct Execution {
     /// Requests the runtime withdrew (their task was cancelled), not yet taken by
     /// the host.
     withdrawn: Vec<Outstanding>,
+    /// Requests issued since the host last called [`Execution::take_issued`]; `None`
+    /// until it first does (most hosts never look, so nothing accumulates).
+    fresh: Option<Vec<Outstanding>>,
     /// Every token the runtime withdrew, to say how a reused one was consumed.
     retired: Vec<Token>,
     /// Tokens issued so far; a token below this was consumed.
@@ -127,6 +130,7 @@ impl Execution {
             granted: capabilities.iter().map(|c| (*c).to_owned()).collect(),
             pending: Vec::new(),
             withdrawn: Vec::new(),
+            fresh: None,
             retired: Vec::new(),
             issued: 0,
             cancelled: None,
@@ -150,7 +154,12 @@ impl Execution {
         }
         loop {
             let step = self.run.step(budget);
+            let failing = self.sync()?;
             self.sync_withdrawn();
+            if failing {
+                // An ungranted operation now unwinds the run as a defect.
+                continue;
+            }
             return match step {
                 telos_runtime::Step::Done(v) => {
                     self.ended = true;
@@ -167,11 +176,6 @@ impl Execution {
                     Err(classify(d))
                 }
                 telos_runtime::Step::Suspended { token: inner, request } => {
-                    if self.sync(inner)? {
-                        // An ungranted request ended the run as a defect: its cleanup
-                        // runs now.
-                        continue;
-                    }
                     let token = self
                         .pending
                         .iter()
@@ -184,19 +188,16 @@ impl Execution {
         }
     }
 
-    /// Issue façade tokens for the runtime's new requests (refusing ungranted ones)
-    /// and retire withdrawn ones.
+    /// Retire the requests the runtime withdrew, after issuing façade tokens for
+    /// any it issued meanwhile.
     fn sync_withdrawn(&mut self) {
+        let new = self.pull_issued();
+        self.record_issued(new);
         for w in self.run.take_withdrawn() {
-            let token = match self.pending.iter().position(|(_, x)| *x == w.token) {
-                Some(i) => self.pending.remove(i).0,
-                // Issued and withdrawn within one step: the host learns of it now.
-                None => {
-                    let token = Token { execution: self.id, seq: self.issued };
-                    self.issued += 1;
-                    token
-                }
+            let Some(i) = self.pending.iter().position(|(_, x)| *x == w.token) else {
+                continue;
             };
+            let token = self.pending.remove(i).0;
             self.retired.push(token);
             self.withdrawn.push(Outstanding {
                 task: w.task.to_string(),
@@ -205,39 +206,59 @@ impl Execution {
         }
     }
 
-    /// Issue façade tokens for the runtime's new requests. `true`: one of them was
-    /// ungranted, so the run now fails with a defect (as the reference's `Execution`:
-    /// its open scopes release first, and their requests are returned like any
-    /// other) and must be stepped again.
-    fn sync(&mut self, first: telos_core::Token) -> Result<bool, CallError> {
-        let mut new: Vec<(telos_core::Token, telos_runtime::HostRequest)> =
-            self.run.requests().into_iter().map(|r| (r.token, r.request)).collect();
-        if new.is_empty()
-            && let Some(request) = self.run.pending(first)
-        {
-            new.push((first, request));
+    /// Issue façade tokens, in issue order, for the requests the runtime issued.
+    fn pull_issued(&mut self) -> Vec<Outstanding> {
+        let new: Vec<Outstanding> = self
+            .run
+            .take_issued()
+            .into_iter()
+            .map(|r| {
+                let token = Token { execution: self.id, seq: self.issued };
+                self.issued += 1;
+                self.pending.push((token, r.token));
+                Outstanding {
+                    task: r.task.to_string(),
+                    suspension: Suspension { token, request: convert(&r.request) },
+                }
+            })
+            .collect();
+        new
+    }
+
+    fn record_issued(&mut self, new: Vec<Outstanding>) {
+        if let Some(fresh) = &mut self.fresh {
+            fresh.extend(new);
         }
-        for (inner, request) in new {
-            if self.pending.iter().any(|(_, x)| *x == inner) {
-                continue;
-            }
-            if !self.granted.contains(request.effect.as_ref()) {
-                let d = Diagnostic::error(
-                    Phase::Host,
-                    codes::HOST_CALL,
-                    format!(
-                        "Unhandled operation {}.{}: the host does not provide {}",
-                        request.effect, request.op, request.effect
-                    ),
-                );
-                self.run.fail(inner, d).map_err(classify)?;
-                return Ok(true);
-            }
-            let token = Token { execution: self.id, seq: self.issued };
-            self.issued += 1;
-            self.pending.push((token, inner));
-        }
-        Ok(false)
+    }
+
+    /// Issue façade tokens for the runtime's new requests and refuse an ungranted
+    /// one. `true`: an ungranted request ended the run as a defect (its open scopes
+    /// release first, their requests returned like any other); step again.
+    fn sync(&mut self) -> Result<bool, CallError> {
+        let mut new = self.pull_issued();
+        let ungranted =
+            new.iter().position(|o| !self.granted.contains(&o.suspension.request.effect));
+        let Some(i) = ungranted else {
+            self.record_issued(new);
+            return Ok(false);
+        };
+        let o = new.remove(i);
+        self.record_issued(new);
+        let request = &o.suspension.request;
+        let message = format!(
+            "Unhandled operation {}.{}: the host does not provide {}",
+            request.effect, request.op, request.effect
+        );
+        let Some(p) = self.pending.iter().position(|(t, _)| *t == o.suspension.token) else {
+            return Err(host("Internal error: lost a pending request".to_owned()));
+        };
+        let (_, inner) = self.pending.remove(p);
+        // As the reference's `Execution`: an ungranted operation ends the run as a
+        // defect, so its open scopes release first (with tasks, the run is cancelled
+        // from the root first, so every task's cleanup runs).
+        let d = Diagnostic::error(Phase::Host, codes::HOST_CALL, message);
+        self.run.fail(inner, d).map_err(classify)?;
+        Ok(true)
     }
 
     /// Every request the execution waits on, in issue order. Before the execution
@@ -275,6 +296,25 @@ impl Execution {
     #[must_use]
     pub fn token(&self, index: u64) -> Token {
         Token { execution: self.id, seq: index }
+    }
+
+    /// Take every request issued since the last call, in issue order: what a
+    /// durable host journals (§10.3 item 1) before it exposes requests. Before the
+    /// execution forks this is at most one request; with tasks, every request any
+    /// task made, including those the runtime withdrew within the same step (they
+    /// are also in [`Execution::take_withdrawn`], whose order is the withdrawal
+    /// order). Ungranted requests are not listed: they end the execution.
+    ///
+    /// Requests are kept for this list from the first call on, and from
+    /// [`Execution::record_issued_requests`]; call either before the first step so
+    /// no request is missed.
+    pub fn take_issued(&mut self) -> Vec<Outstanding> {
+        std::mem::take(self.fresh.get_or_insert_with(Vec::new))
+    }
+
+    /// Keep issued requests for [`Execution::take_issued`] from now on.
+    pub fn record_issued_requests(&mut self) {
+        self.fresh.get_or_insert_with(Vec::new);
     }
 
     /// How many heap collections this execution ran (see [`crate::Collection`]); for
@@ -448,6 +488,9 @@ impl Execution {
     /// Abandon the execution without running cleanup, as a lost worker does (§10.4).
     pub fn abandon(&mut self) {
         self.pending.clear();
+        if let Some(fresh) = &mut self.fresh {
+            fresh.clear();
+        }
         self.ended = true;
         self.run.abandon();
     }

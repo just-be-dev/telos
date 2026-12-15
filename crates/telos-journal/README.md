@@ -15,14 +15,15 @@ telos-journal --open`). In short:
 | Operation IDs | `run/task/seq` (`order-7/0/2`); the same program and answers give the same IDs. |
 | Requests | Committed before the host sees them, with a canonical input digest. |
 | `answer` / `cancel` | Take a `Correlation` (`op@input-digest`), check the answer's type, commit it, then continue. Stale, duplicate and wrong-input answers are refused. |
+| Tasks | Once a program forks (§9), `pending()` lists every pending operation (`order-7/0.1/0` is task `0.1`'s first); answer them in any order. `answer_together` commits a batch with its winners (§9.5.2); `take_withdrawn` lists operations the runtime withdrew (fail-fast, a lost choice, cancellation), each committed. |
 | `begin_dispatch` | Marks that an operation may leave the process; recovery then reports it `MaybeDelivered` for reconciliation. |
 | `DurableRun::recover` | Checks the pins, re-executes with recorded answers (no dispatch) and stops on the first divergence; returns the pending operation or the committed outcome. |
 | `DurableRun::verify` | Re-executes a whole journal read-only and checks every record and the outcome. |
 | `MemoryStore`, `FileStore` | Conditional (compare-and-append) stores; the file store `fsync`s each append, holds an OS lock and cuts an interrupted final append on open. |
 | `codec` | Exact, canonical value encoding: unbounded `Int`, bit-exact `Float`, nominal variants, records; code values are refused. |
 
-Not yet: concurrent tasks (every ID is on the root task `0`), timers and deadlines,
-leases, quotas, checkpoints and compaction, `bracket` cleanup across worker loss.
+Not yet: timers and deadlines, leases, quotas, checkpoints and compaction, `bracket`
+cleanup across worker loss.
 
 ## Trying recovery by hand
 
@@ -55,6 +56,9 @@ crash windows between every pair of commits, torn file appends at every byte, an
 worker processes aborted mid-run and recovered in the test process, and a journal
 written without collection recovered by a worker that collects at every safe point
 (`DurableProgram::with_limits`; the collection policy is not pinned).
+`tests/tasks.rs` covers runs with tasks: task-path IDs, every completion order
+verifying, recovery without re-asking, stale and late answers, fail-fast withdrawals
+and cleanup, cancellation, choices (winner, batch, loss mid-choice) and actors.
 `tests/typed_recovery.rs` does the same on `examples/order.telos` with typed payloads:
 record arguments, union, `Option` and `Result` answers with declared errors, a
 `caused_by` failure, refused ill-typed answers on a recovered run, and `verify` of the

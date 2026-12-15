@@ -97,7 +97,13 @@ wiring, so that there is one interpreter, not a second one for tasks:
   answer is refused (`take_refused`).
 - **Journal.** `scheduler::TaskPath` renders and parses exactly like
   `telos_journal::TaskPath` (`0`, `0.1`, `0.1.0`), from fork order. Operation IDs
-  become `run/<path of the parked task>/<that task's seq>`.
+  are `run/<path of the parked task>/<that task's seq>`. `Run::take_issued` (and
+  `Execution::take_issued`) list every request in issue order, withdrawn ones
+  included, so `DurableRun` journals after each call into the execution (run,
+  answer, batch, cancel) its new requests, then its withdrawals; replay makes the
+  same calls at the same recorded points and so reproduces the same records, or
+  stops with a divergence. A batch (`complete_together`) is one record with its
+  delivered operations, checked on replay. Journal format `telos-journal/2`.
 - **Actors and `Wait`.** An actor is a forked owner reading a mailbox
   (`Transition::receive` / `submit(.., reply = true)` / `Scheduler::reply`); `Wait`
   providers interpret request trees into one `coordinate()` transition, offering
@@ -186,8 +192,9 @@ wiring, so that there is one interpreter, not a second one for tasks:
   of seconds and there is no logical clock, so "all alternatives share a start time"
   is the host's business; the CLI answers only the first outstanding leaf; an
   installed `Wait` implementation cannot serve a choice (a runtime defect, not yet a
-  checker error, §9.5.2); journaled runs record leaves like other requests, with no
-  record of which branch won beyond the answer.
+  checker error, §9.5.2); journaled runs record leaves like other requests, a lost
+  leaf as a withdrawal, and answers delivered together as one batch naming the
+  winners, which replay recomputes and checks.
 
 Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
 preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.

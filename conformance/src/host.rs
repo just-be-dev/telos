@@ -282,6 +282,16 @@ pub const fn catalogue() -> &'static [HostCheck] {
                     expect: "answering in fork order or in reverse order both yield ((), ())",
                     needs: &[Hook::TaskIdentity],
                 },
+                Scenario {
+                    id: "journaled",
+                    spec: "§9.3, §10.1–10.4 (Proposed)",
+                    expect: "journaled, both requests are pending at once as run/0.0/0 and \
+                             run/0.1/0; answered in either order the run returns ((), ()) and its \
+                             journal verifies; a worker lost after one answer recovers the other \
+                             request without appending or re-asking, and a duplicate answer is \
+                             refused",
+                    needs: &[Hook::TaskIdentity, Hook::Journal],
+                },
             ],
         },
         HostCheck {
@@ -306,13 +316,23 @@ pub const fn catalogue() -> &'static [HostCheck] {
         },
         HostCheck {
             program: "concurrency/fail-fast",
-            scenarios: &[Scenario {
-                id: "runtime-cancel",
-                spec: "§9 rule 4, §9.1, audit R12",
-                expect: "b's Log.Ev(\"b\") is withdrawn by the runtime (the host cancels nothing); \
+            scenarios: &[
+                Scenario {
+                    id: "runtime-cancel",
+                    spec: "§9 rule 4, §9.1, audit R12",
+                    expect: "b's Log.Ev(\"b\") is withdrawn by the runtime (the host cancels nothing); \
                          main returns Err(Boom); the withdrawn token is refused afterwards",
-                needs: &[Hook::TaskIdentity],
-            }],
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "journaled",
+                    spec: "§9 rule 4, §10.1–10.3",
+                    expect: "journaled, b's request and its withdrawal are committed before the \
+                         outcome Err(Boom); an answer to b is refused as stale; verification \
+                         replays the same records",
+                    needs: &[Hook::TaskIdentity, Hook::Journal],
+                },
+            ],
         },
         HostCheck {
             program: "concurrency/selective-waiting",
@@ -339,6 +359,16 @@ pub const fn catalogue() -> &'static [HostCheck] {
                              resolve in depth-first list order: Received(..) wins, the timer is \
                              withdrawn and refused",
                     needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "journaled",
+                    spec: "§9.5, §10.1–10.4 (provisional host provider)",
+                    expect: "journaled, a worker lost inside the choice recovers both leaves \
+                             without appending; answers delivered together commit one batch \
+                             naming the receive as winner, then the timer's withdrawal; the run \
+                             returns Received(..), the timer's late answer is stale, and \
+                             verification delivers the same batch to the same winner",
+                    needs: &[Hook::TaskIdentity, Hook::Journal],
                 },
             ],
         },

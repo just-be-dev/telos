@@ -1,8 +1,11 @@
 //! Journal records and their canonical encoding (one store record each).
 //!
-//! A journal is `Header`, then per operation `Request`, any `Dispatched`, then
-//! `Answered` or `Cancelled`, and finally `Terminal`. The store frames and checksums
-//! records; this module only gives them exact bytes.
+//! A journal is `Header`, then the run's events in the order they happened, and
+//! finally `Terminal`. Each operation has a `Request`, any `Dispatched`, and then an
+//! outcome: `Answered`, part of a `Together` delivery, `Cancelled`, or `Withdrawn`
+//! (the runtime cancelled its task, or its choice was settled by a sibling). With
+//! tasks (§9) several operations are pending at once, so their records interleave.
+//! The store frames and checksums records; this module only gives them exact bytes.
 
 use std::fmt;
 
@@ -12,7 +15,9 @@ use crate::codec::{CodecError, Reader, Writer};
 use crate::id::{Digest, OpId, RunId, TaskPath};
 
 /// The journal format this crate writes and reads.
-pub const FORMAT: &str = "telos-journal/1";
+/// Version 2 adds task paths in operation IDs other than `0`, `Withdrawn` and
+/// `Together` records; a version-1 journal is refused (no implicit migration).
+pub const FORMAT: &str = "telos-journal/2";
 
 /// How recovery treats a bound effect's operations (§10.2). Process-bound resources
 /// (sockets, open cursors, transactions) have no class: a durable host must not bind
@@ -83,6 +88,8 @@ pub struct ProgramVersion {
 /// The first record: everything recovery needs to execute the run again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Header {
+    /// The journal format it was written in ([`FORMAT`]).
+    pub format: String,
     /// The run.
     pub run: RunId,
     /// The program pin.
@@ -134,9 +141,28 @@ pub enum Outcome {
 pub(crate) enum Record {
     Header(Header),
     Request(RequestRecord),
-    Dispatched { op: OpId, attempt: u64 },
-    Answered { op: OpId, value: HostValue },
-    Cancelled { op: OpId },
+    Dispatched {
+        op: OpId,
+        attempt: u64,
+    },
+    Answered {
+        op: OpId,
+        value: HostValue,
+    },
+    Cancelled {
+        op: OpId,
+    },
+    /// The runtime withdrew a pending operation: its task was cancelled (a sibling
+    /// failed, or the run is cancelled), or another alternative of its choice won.
+    Withdrawn {
+        op: OpId,
+    },
+    /// Answers the host delivered in one scheduler check (§9.5.2 rule 2), in the
+    /// order given, and the operations whose answers were delivered (the winners).
+    Together {
+        answers: Vec<(OpId, HostValue)>,
+        delivered: Vec<OpId>,
+    },
     Terminal(Outcome),
 }
 
@@ -152,6 +178,12 @@ impl Record {
             Self::Dispatched { op, attempt } => format!("dispatch {attempt} of {op}"),
             Self::Answered { op, value } => format!("answer to {op}: {value}"),
             Self::Cancelled { op } => format!("cancellation of {op}"),
+            Self::Withdrawn { op } => format!("withdrawal of {op}"),
+            Self::Together { answers, delivered } => format!(
+                "answers delivered together to {} (delivered: {})",
+                answers.iter().map(|(op, _)| op.to_string()).collect::<Vec<_>>().join(", "),
+                delivered.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+            ),
             Self::Terminal(o) => format!("terminal outcome {o:?}"),
         }
     }
@@ -161,7 +193,7 @@ impl Record {
         match self {
             Self::Header(h) => {
                 w.tag(b'H');
-                w.str(FORMAT);
+                w.str(&h.format);
                 w.str(h.run.as_str());
                 w.str(&h.program.source.to_string());
                 w.str(&h.program.semantics);
@@ -199,6 +231,22 @@ impl Record {
                 w.tag(b'K');
                 op(&mut w, id);
             }
+            Self::Withdrawn { op: id } => {
+                w.tag(b'W');
+                op(&mut w, id);
+            }
+            Self::Together { answers, delivered } => {
+                w.tag(b'T');
+                w.nat(answers.len() as u64);
+                for (id, value) in answers {
+                    op(&mut w, id);
+                    w.value(value)?;
+                }
+                w.nat(delivered.len() as u64);
+                for id in delivered {
+                    op(&mut w, id);
+                }
+            }
             Self::Terminal(o) => {
                 w.tag(b'Z');
                 match o {
@@ -223,12 +271,8 @@ impl Record {
         let mut r = Reader::new(bytes);
         let record = match r.tag()? {
             b'H' => {
+                // Checked against [`FORMAT`] with the other pins, as a version error.
                 let format = r.str()?;
-                if format != FORMAT {
-                    return Err(CodecError(format!(
-                        "journal format {format} is not {FORMAT}; migrate it explicitly"
-                    )));
-                }
                 let run = run_id(&r.str()?)?;
                 let source = Digest(r.bytes32()?);
                 let semantics = r.str()?;
@@ -255,6 +299,7 @@ impl Record {
                     bindings.push(Binding { effect, version, class });
                 }
                 Self::Header(Header {
+                    format,
                     run,
                     program: ProgramVersion { source, semantics, implementation, codec },
                     entry,
@@ -273,6 +318,17 @@ impl Record {
             b'X' => Self::Dispatched { op: read_op(&mut r)?, attempt: r.nat()? },
             b'A' => Self::Answered { op: read_op(&mut r)?, value: r.value()? },
             b'K' => Self::Cancelled { op: read_op(&mut r)? },
+            b'W' => Self::Withdrawn { op: read_op(&mut r)? },
+            b'T' => {
+                let n = r.len()?;
+                let mut answers = Vec::with_capacity(n);
+                for _ in 0..n {
+                    answers.push((read_op(&mut r)?, r.value()?));
+                }
+                let n = r.len()?;
+                let delivered = (0..n).map(|_| read_op(&mut r)).collect::<Result<_, _>>()?;
+                Self::Together { answers, delivered }
+            }
             b'Z' => Self::Terminal(match r.tag()? {
                 b'd' => Outcome::Done(r.value()?),
                 b'c' => Outcome::Cancelled,
