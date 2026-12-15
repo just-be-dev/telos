@@ -13,7 +13,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use telos::{
     CallError, Execution, Family, HostValue, LoadError, Progress, Suspension, Unestablished,
 };
-use telos_core::{Code, Diagnostic, Phase, Severity, Source};
+use telos_core::Source;
 
 use crate::cli::{Io, RunOptions, usage};
 use crate::exit::Exit;
@@ -22,10 +22,6 @@ use crate::{args, input};
 /// Evaluation steps per [`Execution::step`]; the slice only bounds how long the host
 /// goes without control.
 const BUDGET: u64 = 1 << 20;
-
-/// The code of the diagnostic `run` prints for an explicit `requires` row, which the
-/// checker does not check yet ([`Unestablished::RequirementRows`]).
-const REQUIREMENT_ROWS: Code = Code::new("requirement-rows-unchecked");
 
 pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
     let mut values = Vec::with_capacity(options.args.len());
@@ -165,17 +161,6 @@ fn refused(source: &Source, error: &LoadError, err: &mut dyn Write) -> io::Resul
         LoadError::Rejected(e) => (e.diagnostics.clone(), "rejected", Exit::Rejected),
         LoadError::Incomplete { reason: Unestablished::Check, report } => {
             (report.diagnostics.clone(), "incomplete", Exit::Incomplete)
-        }
-        LoadError::Incomplete { reason: Unestablished::RequirementRows(span), .. } => {
-            let d = Diagnostic::new(
-                Phase::Check,
-                Severity::Incomplete,
-                REQUIREMENT_ROWS,
-                "Requirement rows are not checked yet, so a program that declares effects \
-                 and writes an explicit `requires` row does not run",
-            )
-            .with_span(*span);
-            (vec![d], "incomplete", Exit::Incomplete)
         }
         LoadError::Unsupported(d) => (vec![d.clone()], "unsupported", Exit::Unsupported),
         LoadError::Runtime(d) => (vec![d.clone()], "refused by the runtime", Exit::Internal),

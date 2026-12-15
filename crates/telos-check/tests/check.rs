@@ -283,7 +283,17 @@ fn patterns_and_coverage() {
     rejects("fn g(b: Bool) { match b { true => 0 } }", &["error[non-exhaustive]@1"]);
     rejects("fn g(n: Int) { match n { \"a\" => 0\n _ => 1 } }", &["error[pattern]@1"]);
     rejects("fn g(p) { match p { (a, a) => a } }", &["error[pattern]@1"]);
+    // The errors of a generic scrutinee are not known: a catch-all after named ones is
+    // reachable, and naming only some is not a missing case.
+    verified(&format!(
+        "{AB}fn g(r) {{ match r {{\n Ok(n) => n\n Err(A) => 0\n Err(e) => 1 }} }}\nfn h(r) {{ match r {{\n Ok(n) => n\n Err(A) => 0\n Err(B) => 1 }} }}"
+    ));
+    // Machine clause binders are reported as `machine`; an unknown state once.
+    rejects(&machine("    A | s, Tick => A\n    s, Read => (s, 0)"), &["error[machine]@9"]);
+    rejects(&machine("    Gone, Tick => A\n    s, Read => (s, 0)"), &["error[pattern]@9"]);
 }
+
+const AB: &str = "error A\nerror B\n";
 
 const ASK: &str = "effect Ask =\n    | Get -> Int\n    | Put(n: Int) -> Unit\n";
 const TICK: &str = "effect T =\n    | Tick -> Unit\n    | Read -> Int\n";

@@ -54,8 +54,9 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
-        let Ty::Fn(params, ret) = sig else { return };
+        let Ty::Fn(params, ret, req) = sig else { return };
         let saved = std::mem::replace(&mut self.scope, Scope::root());
+        self.push_req_frame(*req);
         for (p, ty) in decl.params.iter().zip(params) {
             self.scope.define(&p.name.name, ty.clone(), false);
         }
@@ -65,10 +66,12 @@ impl Checker<'_> {
         self.block(&decl.body, true);
         let boundary = self.pop_boundary();
         let name = decl.name.name.clone();
-        let completed = self.complete(boundary, declared.as_ref(), &name, Target::Value);
+        let completed =
+            self.complete(boundary, declared.as_ref(), &name, Target::Value, Some(decl.body.span));
         if declared.is_none() {
             self.unify(codes::TYPE_MISMATCH, decl.span, "", &completed, ret);
         }
+        self.pop_req_frame(&[(**ret).clone()]);
         self.scope = saved;
     }
 
@@ -149,14 +152,19 @@ impl Checker<'_> {
         let name = decl.name.name.clone();
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved = std::mem::replace(&mut self.scope, fresh_scope);
+        self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &format!("the setup of impl {name}"));
+        let mut answers = Vec::new();
         if let Some(effect) = self.effect_of("impl", &name, &decl.effect.name, decl.span) {
-            self.impl_clauses(decl, sig, &effect);
+            answers = self.impl_clauses(decl, sig, &effect);
         }
+        self.pop_req_frame(&answers);
         self.scope = saved;
     }
 
-    fn impl_clauses(&mut self, decl: &ImplDecl, sig: &Ty, effect: &EffectSig) {
+    /// Check the clauses; returns the types of the values they answer with.
+    fn impl_clauses(&mut self, decl: &ImplDecl, sig: &Ty, effect: &EffectSig) -> Vec<Ty> {
+        let mut answers = Vec::new();
         let name = &decl.name.name;
         let answer = match sig {
             Ty::Handler(h) => h.answer.clone(),
@@ -177,11 +185,8 @@ impl Checker<'_> {
             self.check_binders(&clause.patterns, clause.span);
             if let Some(resume) = &clause.resume {
                 let result = answer.clone().unwrap_or_else(|| self.store.fresh());
-                self.scope.define(
-                    &resume.name,
-                    Ty::func(vec![op.answer.clone()], result.clone()),
-                    false,
-                );
+                let continuation = self.store.pure_fn(vec![op.answer.clone()], result.clone());
+                self.scope.define(&resume.name, continuation, false);
                 self.push_boundary(BoundaryOpts {
                     dynamic: Some(format!(
                         "A failure in the {} clause with resume propagates to the function that installs {name}; that destination is not checked",
@@ -193,13 +198,15 @@ impl Checker<'_> {
                 self.pop_boundary();
                 let context = format!("The {} clause", op.name);
                 self.flow(codes::TYPE_MISMATCH, clause.body.anchor(), &context, &body, &result);
+                answers.push(body);
             } else {
                 let opts = self.clause_boundary(&op, &format!("impl {name}"));
                 self.push_boundary(opts);
                 self.tail(&clause.body);
                 let boundary = self.pop_boundary();
                 let what = format!("The {} clause of impl {name} answers", op.name);
-                self.complete(boundary, Some(&op.answer), &what, Target::Value);
+                self.complete(boundary, Some(&op.answer), &what, Target::Value, None);
+                answers.push(op.answer.clone());
             }
             self.scope.pop();
             match by_op.iter_mut().find(|(n, ..)| *n == op.name) {
@@ -237,6 +244,7 @@ impl Checker<'_> {
                 decl.span,
             );
         }
+        answers
     }
 
     /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
@@ -251,7 +259,8 @@ impl Checker<'_> {
         span: Span,
     ) {
         let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
-        let ctors = self.typed_ctors(columns, &all, span);
+        let known = self.known_rows(columns);
+        let ctors = self.typed_ctors(columns, &all, span, &known);
         let strict = match coverage::analyze(rows, &ctors, false) {
             Ok(r) => r,
             Err(reason) => return self.error(codes::PATTERN, reason, span),
@@ -285,16 +294,17 @@ impl Checker<'_> {
         let name = decl.name.name.clone();
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved_scope = std::mem::replace(&mut self.scope, fresh_scope);
+        self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &format!("the setup of machine {name}"));
         let state = match &decl.state {
             MachineState::Cases(_) => Ty::State(name.clone()),
-            MachineState::Type(t) => self.resolve(t),
+            MachineState::Type(t) => self.at_site(decl.span, |c| c.resolve(t)),
         };
         let mut ctors = self.base.clone();
         let mut states = Vec::new();
         if let MachineState::Cases(cases) = &decl.state {
             for c in cases {
-                let fields = self.param_types(&c.fields);
+                let fields = self.at_site(decl.span, |this| this.param_types(&c.fields));
                 if c.fields.iter().any(|f| f.ty.is_none()) {
                     let message = format!(
                         "State {} of machine {name}: every field needs a type",
@@ -306,7 +316,7 @@ impl Checker<'_> {
                 let value = if fields.is_empty() {
                     state.clone()
                 } else {
-                    Ty::func(fields.clone(), state.clone())
+                    self.store.pure_fn(fields.clone(), state.clone())
                 };
                 self.scope.define(&c.name.name, value, false);
                 ctors.retain(|(n, _)| *n != c.name.name);
@@ -329,6 +339,8 @@ impl Checker<'_> {
         if let Some(effect) = self.effect_of("machine", &name, &decl.effect.name, decl.span) {
             self.machine_clauses(decl, &effect, &state, &states);
         }
+        // Replies are declared operation answers; the state stays inside the machine.
+        self.pop_req_frame(&[]);
         self.ctors = saved_ctors;
         self.scope = saved_scope;
     }
@@ -359,7 +371,11 @@ impl Checker<'_> {
             if !states.is_empty() {
                 for alt in coverage::top_alternatives(&clause.state) {
                     match &alt.kind {
-                        PatternKind::Ctor { name: ctor, .. } if !states.contains(&ctor.name) => {
+                        // An unknown constructor was reported by the pattern check.
+                        PatternKind::Ctor { name: ctor, .. }
+                            if !states.contains(&ctor.name)
+                                && super::find_ctor(&self.ctors, &ctor.name).is_some() =>
+                        {
                             let message = format!("{} is not a state of {where_}", ctor.name);
                             self.error(codes::MACHINE, message, clause.span);
                             ok = false;
@@ -377,7 +393,7 @@ impl Checker<'_> {
             let all: Vec<Pattern> = std::iter::once(clause.state.clone())
                 .chain(clause.patterns.iter().cloned())
                 .collect();
-            ok &= self.check_binders(&all, clause.span);
+            ok &= self.check_binders_as(codes::MACHINE, &all, clause.span);
             structural_ok &= ok;
             let opts = self.clause_boundary(&op, &where_);
             self.push_boundary(opts);
@@ -505,8 +521,16 @@ impl Checker<'_> {
             return;
         }
         self.flow(codes::MACHINE, at, &format!("{what}: the next state"), &next, state);
-        let tail = super::Tail { span, ty: reply };
+        let tail = super::Tail { span, ty: reply, sites: Vec::new() };
         self.complete_tail(&tail, &answer, &format!("{what}: the reply"), Target::Reply, at);
+    }
+}
+
+/// The row of what a handler's setup and clauses require.
+fn handler_deps(sig: &Ty) -> crate::requirements::ReqId {
+    match sig {
+        Ty::Handler(h) => h.deps,
+        _ => unreachable!("handlers have handler types"),
     }
 }
 

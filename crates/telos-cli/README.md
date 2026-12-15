@@ -13,7 +13,7 @@ echo 'fn main() -> Int { 6 * 7 }' | cargo run -p telos-cli -- run -
 
 ```text
 telos check [--types] [--allow-incomplete] FILE...
-telos run [--entry NAME] FILE [ARG...]
+telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
 telos help | --version
 ```
 
@@ -32,6 +32,16 @@ checker gate, then the runtime's load), so only a verified program runs, and cal
 `NAME` (default `main`) with the `ARG`s. The result goes to stdout, rendered as the
 runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flags come
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
+
+**Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host
+capability `EFFECT`, which must be an effect the program declares. The entry's checked
+requirement row must be granted in full, or `run` refuses before any script code runs
+(64). An operation that reaches the host prints as `? Effect.Op(args)` on stdout, and
+`run` reads the answer, one Telos literal per line, from standard input. The answer is
+checked against the operation's declared answer type; a refused answer is reported on
+stderr as `telos: answer refused: ...` and the same request is asked again (its one-shot
+token is still pending). The end of standard input cancels the execution (5), which
+unwinds every installation in it. With `--grant`, `FILE` cannot be `-`.
 
 Each `ARG` is one Telos literal, read with the Telos lexer and passed exactly
 (`Int` is unbounded):
@@ -55,11 +65,12 @@ values against the program's declarations.
 | ------ | --------------------------------------------------------------------------------------- |
 | 0      | every file verified (`check`), or the entry returned a value that is not `Err` (`run`)  |
 | 1      | a file was rejected (syntax or type error) or could not be read                         |
-| 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses), including programs with an explicit `requires` row, which the checker does not check yet |
+| 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses) |
 | 3      | `run`: the entry returned `Err(...)` (printed on stdout)                                |
 | 4      | `run`: a defect ended the run (§8), e.g. `error[frame-limit]`                           |
-| 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit (`error[host-call]`) |
-| 69     | not supported yet: an entry whose requirements are not proven empty, or a construct the runtime does not implement |
+| 5      | `run`: standard input ended while a host request was pending; the execution was cancelled |
+| 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit, a capability not granted or not declared (`error[host-call]`) |
+| 69     | not supported yet: a construct the runtime does not implement                            |
 | 70     | internal: the runtime refused a program the checker admitted                            |
 | 74     | output could not be written                                                             |
 
@@ -67,9 +78,4 @@ values against the program's declarations.
 
 ## Not yet
 
-Only pure entries run: an entry that may perform an effect is refused (69) because
-executions cannot suspend on a host request yet. The host loop is `drive` in
-`src/run.rs`; when `telos::Progress` gains a suspended state, that match stops
-compiling until the state is handled there, and the capabilities `run` grants go to
-`Program::start` (today it grants none). There is no flag for runtime limits or for
-granting capabilities yet.
+There is no flag for runtime limits.

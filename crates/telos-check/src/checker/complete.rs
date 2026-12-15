@@ -10,7 +10,7 @@
 
 use telos_core::Span;
 
-use super::{Boundary, Checker, Tail};
+use super::{Boundary, Checker, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::{Insertion, Target, Wrap};
 use crate::types::Ty;
@@ -21,20 +21,25 @@ impl Checker<'_> {
     }
 
     /// The type a call of this destination returns. `what` names it in diagnostics.
+    /// `body` is the destination's body, where findings about the destination as a
+    /// whole are located: a body whose value is its only tail, and an undecidable
+    /// completion (whose remedy is the declaration's return type).
     pub(super) fn complete(
         &mut self,
         boundary: Boundary,
         declared: Option<&Ty>,
         what: &str,
         target: Target,
+        body: Option<Span>,
     ) -> Ty {
         if let Some(d) = declared {
             for tail in &boundary.tails {
-                self.complete_tail(tail, d, &format!("{what} returns"), target, tail.span);
+                let at = if tail.sites.is_empty() { body.unwrap_or(tail.span) } else { tail.span };
+                self.complete_tail(tail, d, &format!("{what} returns"), target, at);
             }
             return d.clone();
         }
-        self.infer_completion(&boundary, what, target)
+        self.infer_completion(&boundary, what, target, body)
     }
 
     /// Check one tail against a declared destination, recording the insertion it needs.
@@ -78,9 +83,18 @@ impl Checker<'_> {
 
     /// §8.3.3: the least outer shape that admits every tail and failure of a destination
     /// without a declared type.
-    fn infer_completion(&mut self, boundary: &Boundary, what: &str, target: Target) -> Ty {
+    fn infer_completion(
+        &mut self,
+        boundary: &Boundary,
+        what: &str,
+        target: Target,
+        body: Option<Span>,
+    ) -> Ty {
         let tails: Vec<(Span, Ty)> =
             boundary.tails.iter().map(|t| (t.span, self.store.prune(&t.ty))).collect();
+        let mut generic_reported = false;
+        // The sites of the last tail that contributed to `payload`.
+        let mut previous: Option<&[TailSite]> = None;
         let concrete = |t: &Ty| !matches!(t, Ty::Never | Ty::Unknown | Ty::Var(_));
         let any_result = tails.iter().any(|(_, t)| matches!(t, Ty::Result(..)));
         let any_plain = tails.iter().any(|(_, t)| concrete(t) && !matches!(t, Ty::Result(..)));
@@ -92,7 +106,7 @@ impl Checker<'_> {
             payload_tails.iter().any(|(_, t)| concrete(t) && !matches!(t, Ty::Option(_)));
         let option_layer = any_option && any_bare;
         let mut payload = Ty::Never;
-        for (span, t) in &tails {
+        for ((span, t), tail) in tails.iter().zip(&boundary.tails) {
             let (span, t) = (*span, t.clone());
             let contributes = match &t {
                 Ty::Never | Ty::Unknown => continue,
@@ -103,12 +117,15 @@ impl Checker<'_> {
                     (**ok).clone()
                 }
                 Ty::Var(_) if result_layer || option_layer => {
-                    self.incomplete(
-                        format!(
-                            "{what} returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type"
-                        ),
-                        span,
-                    );
+                    if !generic_reported {
+                        generic_reported = true;
+                        self.incomplete(
+                            format!(
+                                "{what} returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type"
+                            ),
+                            body.unwrap_or(span),
+                        );
+                    }
                     continue;
                 }
                 Ty::Option(_) if option_layer => {
@@ -131,10 +148,24 @@ impl Checker<'_> {
             match self.store.join(&payload, &contributes) {
                 Ok(joined) => payload = joined,
                 Err(m) => {
-                    let context = format!("{what}: this result disagrees with the earlier ones");
-                    self.check(codes::TYPE_MISMATCH, span, &context, Err(m));
+                    // Located at the innermost `if` or `match` arm whose branches
+                    // disagree, as a non-tail `if`/`match` would report it.
+                    let site = previous.and_then(|p| common_site(p, &tail.sites));
+                    let (at, context) = match site {
+                        Some(TailSite { at, kind: SiteKind::If, .. }) => {
+                            (at, "The branches of this if disagree".to_owned())
+                        }
+                        Some(TailSite { at, kind: SiteKind::Arm, .. }) => {
+                            (at, "This match arm disagrees with the earlier arms".to_owned())
+                        }
+                        None => {
+                            (span, format!("{what}: this result disagrees with the earlier ones"))
+                        }
+                    };
+                    self.check(codes::TYPE_MISMATCH, at, &context, Err(m));
                 }
             }
+            previous = Some(&tail.sites);
         }
         if result_layer {
             if option_layer && matches!(self.store.prune(&payload), Ty::Never) {
@@ -145,4 +176,19 @@ impl Checker<'_> {
             payload
         }
     }
+}
+
+/// The innermost site two tails both pass through.
+fn common_site(a: &[TailSite], b: &[TailSite]) -> Option<TailSite> {
+    let mut site = None;
+    for (x, y) in a.iter().zip(b) {
+        if x.key != y.key {
+            break;
+        }
+        site = Some(*y);
+        if x.at != y.at {
+            break;
+        }
+    }
+    site
 }

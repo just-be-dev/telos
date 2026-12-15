@@ -224,12 +224,12 @@ fn the_end_of_input_cancels_a_pending_request() {
 
 #[test]
 fn ungranted_and_undeclared_capabilities_are_host_errors() {
+    // The checked requirement row is enforced before any script code runs.
     expect(
         &telos(&["run", "--entry", "ask", "effects.telos"]),
         64,
         "",
-        "effects.telos: error[host-call]: Unhandled operation Ask.Question: the host does not \
-         provide Ask\n",
+        "effects.telos: error[host-call]: ask requires Ask, which the host does not provide\n",
     );
     expect(
         &telos(&["run", "--grant", "Nope", "host.telos", "1"]),
@@ -259,12 +259,16 @@ fn only_verified_programs_run() {
     let incomplete = telos(&["run", "incomplete.telos"]);
     assert_eq!((incomplete.code, incomplete.out.as_str()), (2, ""));
     assert!(incomplete.err.ends_with("incomplete.telos: incomplete\n"), "{}", incomplete.err);
-    let rows = telos(&["run", "requires.telos"]);
-    assert_eq!((rows.code, rows.out.as_str()), (2, ""));
-    assert!(
-        rows.err.starts_with("requires.telos:7:33: incomplete[requirement-rows-unchecked]: "),
-        "{}",
-        rows.err
+    // A written requirement row is checked at load, and a program within it runs.
+    expect(&telos(&["run", "requires.telos"]), 0, "1\n", "");
+    expect(
+        &telos_with(
+            &["run", "--grant", "Approval", "--entry", "review", "requires.telos", "\"ok\""],
+            "true\n",
+        ),
+        0,
+        "? Approval.Wait(\"ok\")\ntrue\n",
+        "",
     );
     let missing = telos(&["run", "missing.telos"]);
     assert_eq!(missing.code, 1);

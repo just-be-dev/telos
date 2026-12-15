@@ -21,9 +21,9 @@
 //! 1. **syntax**: `telos-syntax`;
 //! 2. **check**: `telos-check`. Only a verified report is admitted (warnings
 //!    allowed). A rejection is [`LoadError::Rejected`] with the checker's diagnostics;
-//!    an incomplete report is [`LoadError::Incomplete`], never run with guesses. So is
-//!    a program that declares effects and writes an explicit `requires` row, because
-//!    the checker does not check rows yet ([`Unestablished::RequirementRows`]);
+//!    an incomplete report is [`LoadError::Incomplete`], never run with guesses. The checker
+//!    infers every requirement row and checks written bounds, so an admitted
+//!    program's rows are established;
 //! 3. **runtime load**: `telos_runtime::Program::load_elaborated` with exactly the
 //!    checker's completions (§8.3.2), converted one for one, so the runtime never
 //!    decides an `Ok` by looking at a value.
@@ -38,6 +38,11 @@
 //! [`CallError::Failed`] with the runtime's located diagnostic.
 //!
 //! # Host requests
+//!
+//! Each entry's [`Signature`] lists the effects its checked requirement row needs
+//! (`Heap` aside, a runtime operation). [`Program::call`] refuses an entry with
+//! requirements, and [`Program::start`] one whose requirements the host does not grant
+//! (§10, "Start").
 //!
 //! An operation no installation in the program handles reaches the host. If the host
 //! granted its effect, the execution suspends with a [`Suspension`]: the [`Request`]
@@ -62,6 +67,6 @@ mod value;
 
 pub use error::{CallError, LoadError, Unestablished};
 pub use execution::{Execution, Progress, Request, State, Suspension, Token};
-pub use program::{Program, REQUIREMENTS_UNKNOWN, Signature, load};
+pub use program::{Program, Signature, load};
 pub use telos_runtime::Int;
 pub use value::{Family, HostValue};

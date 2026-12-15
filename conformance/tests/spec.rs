@@ -286,8 +286,8 @@ fn spec_mode_changes_only_what_it_declares() {
     assert_eq!(changed.len(), 42);
 }
 
-/// The discrepancies spec mode leaves visible, by case and item. They are telos-check
-/// bugs or gaps, not corpus problems; fixing one changes this list on purpose.
+/// The discrepancies spec mode leaves visible, by case and item. Fixing one changes
+/// this list on purpose.
 #[test]
 fn spec_mode_keeps_the_known_discrepancies_visible() {
     let corpus = spec::open(&corpus::default_dir(), &spec::default_dir()).expect("opens");
@@ -308,23 +308,10 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
         }
     }
     let expected: BTreeMap<String, Vec<String>> = [
-        // telos-check false positive: `unreachable` after `Err(NotFound(id) as e)`.
-        ("aliases/pattern-aliases", &["load", "runs"][..]),
-        // Reported at a different column than the reference.
-        ("checker/error-type-position", &["load", "check"]),
-        ("checker/if-branch-mismatch", &["load", "check"]),
-        ("checker/return-type-mismatch", &["load", "check"]),
-        ("checker/unknown-type", &["load", "check"]),
-        // Requirement rows are not checked yet.
-        ("effects/row-violation", &["check"]),
-        // The `unchecked` incomplete diagnostic sits elsewhere.
-        ("failures/intrinsic-errors", &["check"]),
-        ("failures/intrinsic-errors/err-of-string", &["check"]),
-        ("failures/intrinsic-errors/typed", &["check"]),
-        // Machine diagnostics: another code, and one diagnostic too many.
-        ("machines/door-alternatives-bind-different-names", &["check"]),
-        ("machines/door-unknown-state", &["check"]),
-        // A syntax error located elsewhere (as in reference mode).
+        // The fixture's load expects the reference runtime's mixed-kinds failure at the
+        // `match` (2:5); its check expects the checker's `pattern` error at the arm
+        // (4:9), which telos-check reports and the checked load fails at. The two
+        // expectations cannot both hold without a spec override.
         ("patterns/mixed-pattern-kinds", &["load"]),
     ]
     .into_iter()
@@ -334,7 +321,7 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
     assert_eq!(summary.cases, 96);
     assert_eq!(
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
-        (145, 22, 93)
+        (165, 1, 94)
     );
     assert_eq!((summary.legacy.pass, summary.legacy.fail, summary.legacy.pending), (8, 0, 2));
     // Nothing runs, so no run passes in either mode.
