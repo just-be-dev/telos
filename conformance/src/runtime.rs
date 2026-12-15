@@ -237,6 +237,10 @@ pub fn to_fixture(value: &HostValue) -> Value {
             fields: all(fields),
         },
         HostValue::Opaque(text) => Value::Opaque(text.clone()),
+        // telos-conformance/1 has no Float or List form (provisional: audit decisions
+        // P6, P9), so no case can expect one: the rendering never matches an
+        // expected value, and a case observing one fails rather than passes.
+        HostValue::Float(_) | HostValue::List(_) => Value::Opaque(value.to_string()),
     }
 }
 

@@ -159,3 +159,49 @@ fn outline_lists_declarations_without_loading() {
     assert!(bad.starts_with(r#"{"error":{"kind":"syntax","reason":"syntax""#), "{bad}");
     assert!(bad.contains(r#""loc":{"line":2,"col":1}"#), "{bad}");
 }
+
+// Provisional: audit decisions P6 (List) and P9 (Float).
+#[test]
+fn floats_and_lists_round_trip() {
+    let mut s = Session::new();
+    let source = "fn mean(items: List<Float>) -> Float {\n    mut total = 0.0\n    mut count = 0.0\n    for x in items {\n        total = total + x\n        count = count + 1.0\n    }\n    total / count\n}\nfn halves(items: List<Int>) -> List<Int> { List.map(items, fn(n) { n / 2 }) }\nfn same(x: Float) -> Float { x }";
+    let mut quoted = String::new();
+    telos_wasm::json::write_string(&mut quoted, source);
+    let loaded = ask(&mut s, "load", &format!(r#"{{"source":{quoted}}}"#));
+    assert!(loaded.starts_with(r#"{"ok":{"program":1"#), "{loaded}");
+    let call = |s: &mut Session, entry: &str, arg: &str| {
+        ask(s, "call", &format!(r#"{{"program":1,"entry":"{entry}","args":[{arg}]}}"#))
+    };
+    let floats = r#"{"t":"list","items":[{"t":"float","v":"1"},{"t":"float","v":"2.5e0"},{"t":"float","v":"-0.5"}]}"#;
+    assert_eq!(call(&mut s, "mean", floats), r#"{"ok":{"value":{"t":"float","v":"1.0"}}}"#);
+    let ints = r#"{"t":"list","items":[{"t":"int","v":"10"},{"t":"int","v":"123456789012345678901234567890"}]}"#;
+    assert_eq!(
+        call(&mut s, "halves", ints),
+        r#"{"ok":{"value":{"t":"list","items":[{"t":"int","v":"5"},{"t":"int","v":"61728394506172839450617283945"}]}}}"#
+    );
+    assert_eq!(
+        call(&mut s, "halves", r#"{"t":"list","items":[]}"#),
+        r#"{"ok":{"value":{"t":"list","items":[]}}}"#
+    );
+    // Shortest round-trip text, the sign of zero and exponents survive.
+    for (x, back) in
+        [("0", "0.0"), ("-0", "-0.0"), ("1e+16", "1e16"), ("0.1", "0.1"), ("-1.25e-7", "-1.25e-7")]
+    {
+        let out = call(&mut s, "same", &format!(r#"{{"t":"float","v":"{x}"}}"#));
+        assert_eq!(out, format!(r#"{{"ok":{{"value":{{"t":"float","v":"{back}"}}}}}}"#), "{x}");
+    }
+    // Typed: an Int is not a Float, a List item is checked, non-finite is refused.
+    for (entry, bad) in [
+        ("same", r#"{"t":"int","v":"1"}"#),
+        ("mean", r#"{"t":"list","items":[{"t":"int","v":"1"}]}"#),
+        ("mean", r#"{"t":"tuple","items":[{"t":"float","v":"1"},{"t":"float","v":"2"}]}"#),
+        ("same", r#"{"t":"float","v":"NaN"}"#),
+        ("same", r#"{"t":"float","v":"-Infinity"}"#),
+        ("same", r#"{"t":"float","v":"1.5.2"}"#),
+        ("same", r#"{"t":"float","v":"inf"}"#),
+        ("same", r#"{"t":"float","v":1.5}"#),
+    ] {
+        let out = call(&mut s, entry, bad);
+        assert!(out.starts_with(r#"{"error":"#), "{entry} {bad}: {out}");
+    }
+}

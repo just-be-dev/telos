@@ -103,15 +103,20 @@ millions of suspensions uses constant memory for them.
 | `()` | `{"t":"unit"}` |
 | `Bool` | `{"t":"bool","v":true}` |
 | `Int` (exact, any size) | `{"t":"int","v":"-12345678901234567890"}` |
+| `Float` (finite binary64; provisional, audit P9) | `{"t":"float","v":"1.5"}`: shortest round-trip decimal, `-0.0` keeps its sign; going in, any JS number spelling (`1e+21`, `-0`), and `NaN`/`Infinity` are refused as not finite |
 | `String` | `{"t":"string","v":"text"}` |
+| `List<T>` (provisional, audit P6) | `{"t":"list","items":[...]}` |
 | tuple | `{"t":"tuple","items":[...]}` |
 | `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
 | a sum type's or machine's constructor | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}` |
 | a function, handler or other runtime-only value | `{"t":"opaque","text":"<closure>"}`: out only, refused going in |
 
 The JS adapter maps these to the reference's values: `bigint`, `string`, `boolean`,
-`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row. A JS `number` is refused
-(use `5n`), so an `Int` is never rounded.
+`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row; the reference has no
+Float or List, so a `Float` is a JS `number` and a `List` a (frozen) JS array. An
+`Int` is always a `bigint` and never rounded: a JS `number` is a `Float`, so `5`
+where an `Int` is declared is refused (`Expected Int ..., got 5.0`; write `5n`).
+The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 
 ### Errors
 

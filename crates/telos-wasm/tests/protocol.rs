@@ -428,6 +428,45 @@ fn values_limits_and_malformed_input(r: &mut Recorder) {
     ] {
         r.ask(op, request);
     }
+    // Float and List values (provisional: audit decisions P6, P9).
+    let numeric = quote(
+        "fn same(x: Float) -> Float { x }\n\
+         fn scale(items: List<Float>, k: Float) -> List<Float> { List.map(items, fn(x) { x * k }) }\n\
+         fn sum(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        t = t + n\n    }\n    t\n}\n",
+    );
+    let p = number(&r.ok("load", &format!(r#"{{"source":{numeric}}}"#)), "program");
+    for v in
+        ["0", "-0", "0.1", "1e16", "123456.789", "-2.5e-7", "1e400", "NaN", "Infinity", "1.2.3"]
+    {
+        r.ask(
+            "call",
+            &format!(r#"{{"program":{p},"entry":"same","args":[{{"t":"float","v":"{v}"}}]}}"#),
+        );
+    }
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"same","args":[{}]}}"#, int(1)));
+    let floats = r#"{"t":"list","items":[{"t":"float","v":"1.5"},{"t":"float","v":"-0.25"}]}"#;
+    r.ask(
+        "call",
+        &format!(r#"{{"program":{p},"entry":"scale","args":[{floats},{{"t":"float","v":"2"}}]}}"#),
+    );
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"scale","args":[{{"t":"list","items":[]}},{{"t":"float","v":"2"}}]}}"#));
+    let ints = format!(
+        r#"{{"t":"list","items":[{},{}]}}"#,
+        int(1),
+        r#"{"t":"int","v":"99999999999999999999"}"#
+    );
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"sum","args":[{ints}]}}"#));
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"sum","args":[{floats}]}}"#));
+    r.ask(
+        "call",
+        &format!(
+            r#"{{"program":{p},"entry":"sum","args":[{{"t":"tuple","items":[{},{}]}}]}}"#,
+            int(1),
+            int(2)
+        ),
+    );
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+
     let deep = format!(r#"{{"source":"x","args":{}{}}}"#, "[".repeat(5000), "]".repeat(5000));
     r.ask("load", &deep);
 

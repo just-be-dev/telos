@@ -24,7 +24,7 @@ pub struct Token {
 }
 
 /// An operation that reached the host (`HostRequest` of the reference).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     /// The effect, e.g. `Approval`.
     pub effect: String,
@@ -36,7 +36,7 @@ pub struct Request {
 }
 
 /// A pending request and the token that answers it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Suspension {
     /// The one-shot token: pass it to [`Execution::resume`], [`Execution::complete`]
     /// or [`Execution::cancel`].
@@ -46,7 +46,7 @@ pub struct Suspension {
 }
 
 /// What an [`Execution`] did in one [`Execution::step`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
     /// The entry returned this value (an `Err` for an entry that failed).
     Done(HostValue),
@@ -58,7 +58,7 @@ pub enum Progress {
 }
 
 /// Where an execution stands after [`Execution::run`] or [`Execution::resume`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum State {
     /// The entry returned this value (an `Err` for an entry that failed).
     Done(HostValue),

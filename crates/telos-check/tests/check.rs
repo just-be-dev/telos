@@ -352,23 +352,73 @@ fn rejects_discarded_results_and_warns_about_literal_only_clause_coverage() {
     );
 }
 
+/// §5 "Inference and interfaces" 3: a constraint nothing in the declaration group
+/// decides is genuinely ambiguous and reported at its source.
 #[test]
-fn reports_what_it_cannot_establish_instead_of_verifying_it() {
-    let (_, r) = report(
-        "error A\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = A\n    Get => 1\n}",
+fn rejects_an_operation_on_a_receiver_of_undetermined_effect() {
+    rejects(
+        "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) { x.Get }",
+        &["error[ambiguous]@5"],
     );
-    assert_eq!(r.status, Status::Incomplete);
-    let codes: Vec<String> = r.diagnostics.iter().map(|d| d.code.to_string()).collect();
-    assert_eq!(codes, ["unchecked"]);
-    let (_, r) =
-        report("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) { x.Get }");
-    assert_eq!(r.status, Status::Incomplete);
+    // One candidate decides it; an annotation or a later use in a later group does too.
+    let r = verified("effect A =\n    | Get -> Int\nfn f(x) { x.Get }");
+    assert_eq!(r.types["f"], "fn(A) -> Int");
+    verified("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x: A) { x.Get }");
+    rejects("effect A =\n    | Get -> Int\nfn f(x) { x.Nope }", &["error[unknown-operation]@3"]);
+}
+
+/// §6.1.8, §6.2, §6.5 "Initialization": a failure in setup or `initial` skips the
+/// handled expression and goes to the function that installs the implementation.
+#[test]
+fn setup_failures_propagate_from_the_installation() {
+    let setup = "error A\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = A\n    Get => 1\n}\n";
+    verified(setup);
+    let r = verified(&format!("{setup}fn main() {{ Ask.Get with x() }}"));
+    assert_eq!(r.types["main"], "fn() -> Result<Int, A>");
+    rejects(
+        &format!("{setup}fn main() -> Int {{ Ask.Get with x() }}"),
+        &["error[no-error-layer]@8"],
+    );
+    let r = verified(
+        "error A\neffect Ask =\n    | Get -> Int\nmachine m() for Ask {\n    state = Int\n    initial A\n    _, Get => (0, 1)\n}\nfn main() { Ask.Get with m() }",
+    );
+    assert_eq!(r.types["main"], "fn() -> Result<Int, A>");
+    // An installation the group would have to revisit when the setup's failures grow.
+    verified(
+        "error E\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}\nfn f() { Ask.Get with x() }",
+    );
+}
+
+/// §8.3.3: completion is decided at the generic definition with rigid parameters, so
+/// a payload of a generic type is wrapped like any other.
+#[test]
+fn completes_a_generic_payload_at_its_definition() {
+    let r =
+        verified("fn raise(r) {\n    match r {\n        Ok(n) => n\n        Err(e) => e\n    }\n}");
+    assert_eq!(r.types["raise"], "fn(Result<'a, Never>) -> Result<'a, Never>");
 }
 
 #[test]
+fn reports_what_it_cannot_establish_instead_of_verifying_it() {
+    // A receiver whose effect only a later use in its group determines.
+    let (_, r) = report(RECEIVER_LATER);
+    assert_eq!(r.status, Status::Incomplete);
+    let codes: Vec<String> = r.diagnostics.iter().map(|d| d.code.to_string()).collect();
+    assert_eq!(codes, ["unchecked"]);
+    // An installation checked before its setup's failures were all known.
+    assert_eq!(
+        found(
+            "error E\neffect Ask =\n    | Get -> Int\nfn f() { Ask.Get with x() }\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}"
+        ),
+        ["incomplete[unchecked]@4"]
+    );
+}
+
+const RECEIVER_LATER: &str = "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }";
+
+#[test]
 fn load_gates_on_the_report() {
-    let unchecked =
-        source("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) { x.Get }");
+    let unchecked = source(RECEIVER_LATER);
     let e = load(&unchecked, LoadPolicy::RequireVerified).expect_err("incomplete");
     assert_eq!(e.status, Status::Incomplete);
     assert!(load(&unchecked, LoadPolicy::AllowIncomplete).is_ok());

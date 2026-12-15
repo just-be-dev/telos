@@ -6,12 +6,15 @@ use std::rc::Rc;
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
+use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Completions, Target};
 use crate::fallible::{self, Fallible};
 use crate::handlers;
 use crate::int::Int;
-use crate::ir::{Block, Code, FnCode, FnId, Node, NodeId, Stmt, StmtKind as IrStmt};
+use crate::ir::{
+    Block, Code, FnCode, FnId, InterpNode, LoopNode, Node, NodeId, Stmt, StmtKind as IrStmt,
+};
 use crate::patterns::{self, CtorInfo};
 use crate::value::{Closure, Constructor, Family, Name, Value};
 
@@ -67,6 +70,7 @@ pub(crate) fn load(
         ctors.push((tag.into(), CtorInfo { family, arity: 1 }));
     }
     globals.insert("None".into(), Global::Value(Value::none()));
+    globals.insert("boundary".into(), Global::Value(Value::Builtin(Builtin::Boundary)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0 }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for decl in &program.decls {
@@ -332,9 +336,65 @@ impl Lowerer {
                     .collect();
                 Node::Call { callee, args }
             }
-            ExprKind::Member { object, name } => handlers::lower_member(self, object, name),
+            ExprKind::Member { object, name } => {
+                match (&object.kind, Builtin::list_function(&name.name)) {
+                    (ExprKind::Var(list), Some(b)) if list == "List" => {
+                        Node::Const(Value::Builtin(b))
+                    }
+                    _ => handlers::lower_member(self, object, name),
+                }
+            }
             ExprKind::With(w) => handlers::lower_with(self, w),
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
+            ExprKind::Float(text) => match text.replace('_', "").parse::<f64>() {
+                Ok(x) if x.is_finite() => Node::Const(Value::Float(x)),
+                _ => {
+                    self.reject(
+                        Diagnostic::error(
+                            Phase::Runtime,
+                            codes::UNSUPPORTED,
+                            format!("The float literal {text} is out of range"),
+                        )
+                        .with_span(span),
+                    );
+                    Node::Const(Value::Unit)
+                }
+            },
+            ExprKind::List(items) => Node::List(items.iter().map(|i| self.expr(i)).collect()),
+            ExprKind::Interp(parts) => Node::Interp(
+                parts
+                    .iter()
+                    .map(|p| match p {
+                        ast::InterpPart::Text(t) => InterpNode::Text(t.as_str().into()),
+                        ast::InterpPart::Expr(e) => InterpNode::Expr(self.expr(e)),
+                    })
+                    .collect(),
+            ),
+            ExprKind::Loop(l) => {
+                let kind = match &l.kind {
+                    ast::LoopKind::Loop => LoopNode::Loop,
+                    ast::LoopKind::While(cond) => LoopNode::While(self.expr(cond)),
+                    ast::LoopKind::For { binder, items } => LoopNode::For {
+                        binder: (binder.name != "_").then(|| binder.as_str().into()),
+                        items: self.expr(items),
+                    },
+                };
+                Node::Loop { kind, body: self.block(&l.body) }
+            }
+            ExprKind::Break(value) => Node::Break(value.as_ref().map(|v| self.expr(v))),
+            ExprKind::Continue => Node::Continue,
+            // The returned value is a tail of the function (§8.3.2).
+            ExprKind::Return(Some(value)) => {
+                let id = self.expr(value);
+                Node::Return(Some(self.complete(id, value.span, Target::Value)))
+            }
+            ExprKind::Return(None) => match self.completions.at(e.span, Target::Value) {
+                Some(_) => {
+                    let unit = self.code.add(Node::Const(Value::Unit), span);
+                    Node::Return(Some(self.complete(unit, e.span, Target::Value)))
+                }
+                None => Node::Return(None),
+            },
         };
         self.code.add(node, span)
     }

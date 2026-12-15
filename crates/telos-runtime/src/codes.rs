@@ -58,3 +58,10 @@ pub const NO_CLAUSE: Code = Code::new("no-clause");
 pub const UNDECLARED_ERROR: Code = Code::new("undeclared-error");
 /// `resume` called a second time, or after its clause finished (spec §7).
 pub const CONTINUATION_USED: Code = Code::new("continuation-used");
+/// `/` or `%` with a zero divisor (provisional: audit decision P9 leaves open whether
+/// this is a typed failure instead of a defect).
+pub const DIVISION_BY_ZERO: Code = Code::new("division-by-zero");
+/// A Float operation whose result is not finite (provisional: audit decision P9).
+pub const FLOAT_OVERFLOW: Code = Code::new("float-overflow");
+/// An exit function called after its `boundary` completed (§7.1).
+pub const CONTROL: Code = Code::new("control");

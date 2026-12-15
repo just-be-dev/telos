@@ -1063,6 +1063,41 @@ pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Resu
     }
 }
 
+/// `frame` is left by a control transfer (`break`, `continue`, `return` or a
+/// `boundary` exit, §7.1) passing through it. Unlike [`unwind`] nothing recovers: an
+/// installation's frames end it and restore the handler context; a running clause
+/// abandons its request, dropping the continuation (a machine's state cell keeps the
+/// state it had, as for a failed transition).
+pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) {
+    match frame {
+        HandlerFrame::Member { .. }
+        | HandlerFrame::Operand { .. }
+        | HandlerFrame::Setup { .. }
+        | HandlerFrame::Initial { .. }
+        | HandlerFrame::Owner(_) => {}
+        HandlerFrame::Rebind { ctx } => m.handlers.ctx = ctx,
+        HandlerFrame::Prompt { ctx, .. } => {
+            pop_prompt(m);
+            m.handlers.ctx = ctx;
+        }
+        HandlerFrame::Clause(clause) => match clause.kind {
+            ClauseKind::Implicit(mut k) | ClauseKind::Transition { mut k, .. } => {
+                // The frames below ran in the context of the prompt now inside `k`.
+                let ctx = match k.frames.first_mut().and_then(|s| s.first_mut()) {
+                    Some(Frame::Handler(HandlerFrame::Prompt { ctx, .. })) => ctx.take(),
+                    _ => clause.inst.outer.clone(),
+                };
+                drop(k);
+                m.handlers.ctx = ctx;
+            }
+            ClauseKind::Explicit { cell, ctx, .. } => {
+                cell.discard();
+                m.handlers.ctx = ctx;
+            }
+        },
+    }
+}
+
 fn pop_prompt(m: &mut Machine) {
     let popped = m.handlers.prompts.pop();
     debug_assert_eq!(popped, Some(m.frames.len()), "prompt positions out of sync");
@@ -1574,7 +1609,8 @@ pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
 }
 
 /// Check a host answer against the pending operation's declared answer (`checkValue`):
-/// `Int`, `Bool`, `String`, `Unit` and tuples of them; other types are accepted.
+/// `Int`, `Float`, `Bool`, `String`, `Unit`, and tuples and `List<T>`s of them; other
+/// types are accepted.
 /// Values that may refer to a run's scopes (functions, handler values) are rejected:
 /// they belong to the run that made them.
 pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
@@ -1614,11 +1650,22 @@ fn check_type(ty: Option<&ast::Type>, value: &Value, what: &str) -> Result<(), D
                 }
                 continue;
             }
+            Some(TypeKind::Name { name, args }) if name.as_str() == "List" && args.len() == 1 => {
+                let Value::List(items) = value else {
+                    return Err(host_error(format!(
+                        "Expected a List for {what}, got {}",
+                        show(value)
+                    )));
+                };
+                work.extend(items.items().iter().map(|v| (args.first(), v)));
+                continue;
+            }
             Some(TypeKind::Name { name, .. }) => name.as_str(),
             Some(_) => continue,
         };
         let ok = match expected {
             "Int" => matches!(value, Value::Int(_)),
+            "Float" => matches!(value, Value::Float(_)),
             "Bool" => matches!(value, Value::Bool(_)),
             "String" => matches!(value, Value::Str(_)),
             "Unit" => matches!(value, Value::Unit),

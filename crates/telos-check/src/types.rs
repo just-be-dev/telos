@@ -17,6 +17,8 @@ pub(crate) type RowId = usize;
 #[derive(Clone, Debug)]
 pub(crate) enum Ty {
     Int,
+    /// A finite binary64 float (provisional: audit decision P9).
+    Float,
     Str,
     Bool,
     Unit,
@@ -25,6 +27,8 @@ pub(crate) enum Ty {
     Tuple(Vec<Ty>),
     Result(Box<Ty>, RowId),
     Option(Box<Ty>),
+    /// `List<T>` (provisional: audit decision P6).
+    List(Box<Ty>),
     /// A reified error occurrence; only `Err(...)` and patterns hold one without raising it.
     Error(RowId),
     /// Parameters, result and the requirement row of a call.
@@ -80,6 +84,10 @@ impl Ty {
 
     pub(crate) fn option(item: Ty) -> Ty {
         Ty::Option(Box::new(item))
+    }
+
+    pub(crate) fn list(item: Ty) -> Ty {
+        Ty::List(Box::new(item))
     }
 }
 
@@ -330,7 +338,7 @@ impl Store {
                 self.occurs_adjust(v, &ok)?;
                 self.lower_row_level(row, level);
             }
-            Ty::Option(item) => self.occurs_adjust(v, &item)?,
+            Ty::Option(item) | Ty::List(item) => self.occurs_adjust(v, &item)?,
             Ty::Error(row) => self.lower_row_level(row, level),
             Ty::Fn(params, ret, _) => {
                 for p in &params {
@@ -391,6 +399,7 @@ impl Store {
         let fail = |s: &Self| Err(s.mismatch(&a, &e));
         match (&a, &e) {
             (Ty::Int, Ty::Int)
+            | (Ty::Float, Ty::Float)
             | (Ty::Str, Ty::Str)
             | (Ty::Bool, Ty::Bool)
             | (Ty::Unit, Ty::Unit)
@@ -417,7 +426,9 @@ impl Store {
                     ))
                 })
             }
-            (Ty::Option(x), Ty::Option(y)) => self.relate_in(x, y, mode, &a, &e),
+            (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => {
+                self.relate_in(x, y, mode, &a, &e)
+            }
             (Ty::Error(x), Ty::Error(y)) => {
                 if mode == Mode::Flow {
                     self.flow_row(*x, *y)
@@ -578,6 +589,7 @@ impl Store {
                 Ty::result(ok, self.copy_row(row, level, m.rmap))
             }
             Ty::Option(item) => Ty::option(self.copy(&item, level, m)),
+            Ty::List(item) => Ty::list(self.copy(&item, level, m)),
             Ty::Error(row) => Ty::Error(self.copy_row(row, level, m.rmap)),
             Ty::Fn(params, ret, req) => {
                 let params = params.iter().map(|p| self.copy(p, level, m)).collect();
@@ -634,7 +646,7 @@ impl Store {
             }
             Ty::Tuple(items) => items.iter().for_each(|i| self.req_rows(i, out)),
             Ty::Result(ok, _) => self.req_rows(&ok, out),
-            Ty::Option(item) => self.req_rows(&item, out),
+            Ty::Option(item) | Ty::List(item) => self.req_rows(&item, out),
             Ty::Handler(h) => out.push(h.deps),
             Ty::Config(c) => out.push(c.deps),
             _ => {}
@@ -653,6 +665,12 @@ impl Store {
     fn write(&self, t: &Ty, names: &mut HashMap<VarId, String>, out: &mut String) {
         match self.prune(t) {
             Ty::Int => out.push_str("Int"),
+            Ty::Float => out.push_str("Float"),
+            Ty::List(item) => {
+                out.push_str("List<");
+                self.write(&item, names, out);
+                out.push('>');
+            }
             Ty::Str => out.push_str("String"),
             Ty::Bool => out.push_str("Bool"),
             Ty::Never => out.push_str("Never"),
@@ -725,7 +743,7 @@ impl Store {
             Ty::Unknown => true,
             Ty::Tuple(items) => items.iter().any(|i| self.has_unknown(i)),
             Ty::Result(ok, _) => self.has_unknown(&ok),
-            Ty::Option(item) => self.has_unknown(&item),
+            Ty::Option(item) | Ty::List(item) => self.has_unknown(&item),
             Ty::Fn(params, ret, _) => {
                 params.iter().any(|p| self.has_unknown(p)) || self.has_unknown(&ret)
             }
@@ -744,7 +762,7 @@ impl Store {
             Ty::Var(_) => true,
             Ty::Tuple(items) => items.iter().any(|i| self.contains_var(i)),
             Ty::Result(ok, _) => self.contains_var(&ok),
-            Ty::Option(item) => self.contains_var(&item),
+            Ty::Option(item) | Ty::List(item) => self.contains_var(&item),
             _ => false,
         }
     }
@@ -757,7 +775,7 @@ impl Store {
             }
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
             Ty::Result(ok, _) => self.incomparable(&ok),
-            Ty::Option(item) => self.incomparable(&item),
+            Ty::Option(item) | Ty::List(item) => self.incomparable(&item),
             _ => None,
         }
     }

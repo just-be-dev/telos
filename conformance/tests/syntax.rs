@@ -75,7 +75,7 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
         }
     }
     // The one pass is a syntax rejection; no `ok` or `runtime` expectation passes.
-    assert_eq!(pass, ["guards/guard-on-impl-clause"]);
-    assert!(pending.contains(&"control/reserved-keyword"), "{pending:?}");
-    assert_eq!((pass.len(), fail, pending.len()), (1, 55, 24));
+    // The passes are syntax rejections (`while` is a reserved word: audit decision P2).
+    assert_eq!(pass, ["control/reserved-keyword", "guards/guard-on-impl-clause"]);
+    assert_eq!((pass.len(), fail, pending.len()), (2, 47, 31));
 }

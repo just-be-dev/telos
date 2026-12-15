@@ -52,6 +52,8 @@ Each `ARG` is one Telos literal, read with the Telos lexer and passed exactly
 | `Bool`          | `true`, `false`                                     |
 | `String`        | `"text"`, `"a\n\"b\""` (shell-quote it: `'"text"'`) |
 | `()`, tuples    | `()`, `(1, "a")`                                    |
+| `Float`         | `1.5`, `-0.25` (finite binary64; provisional, P9)   |
+| `List`          | `[]`, `[1, 2, 3]` (provisional, P6)                 |
 | `Option`        | `Some(1)`, `None`                                   |
 | `Result`        | `Ok(1)`, `Err(NotFound("x"))`                       |
 | `error` values  | `NotFound("x")`, `Empty`                            |

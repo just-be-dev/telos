@@ -43,6 +43,7 @@
 
 #![forbid(unsafe_code)]
 
+mod builtins;
 pub mod codes;
 pub mod completion;
 mod fallible;
@@ -61,6 +62,7 @@ use std::rc::Rc;
 use telos_core::{Diagnostic, Phase, TokenTable};
 use telos_syntax::ast;
 
+pub use builtins::Builtin;
 pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;

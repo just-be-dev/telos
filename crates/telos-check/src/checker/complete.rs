@@ -10,7 +10,7 @@
 
 use telos_core::Span;
 
-use super::{Boundary, Checker, SiteKind, Tail, TailSite};
+use super::{Boundary, Checker, Deferred, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::{Insertion, Target, Wrap};
 use crate::types::Ty;
@@ -92,7 +92,6 @@ impl Checker<'_> {
     ) -> Ty {
         let tails: Vec<(Span, Ty)> =
             boundary.tails.iter().map(|t| (t.span, self.store.prune(&t.ty))).collect();
-        let mut generic_reported = false;
         // The sites of the last tail that contributed to `payload`.
         let mut previous: Option<&[TailSite]> = None;
         let concrete = |t: &Ty| !matches!(t, Ty::Never | Ty::Unknown | Ty::Var(_));
@@ -117,16 +116,25 @@ impl Checker<'_> {
                     (**ok).clone()
                 }
                 Ty::Var(_) if result_layer || option_layer => {
-                    if !generic_reported {
-                        generic_reported = true;
-                        self.incomplete(
-                            format!(
-                                "{what} returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type"
-                            ),
-                            body.unwrap_or(span),
-                        );
+                    // §8.3.3: decided at the generic definition with rigid parameters, a
+                    // generic payload is wrapped like any plain one (an identity at
+                    // abstract `T` returns its argument). The decision stands only if the
+                    // variable is still generic when the group is generalized.
+                    self.deferred_generic.push(Deferred {
+                        ty: t.clone(),
+                        message: format!(
+                            "{what} returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type"
+                        ),
+                        at: body.unwrap_or(span),
+                    });
+                    if option_layer {
+                        let wrap = if result_layer { Wrap::OkSome } else { Wrap::Some };
+                        self.insert(span, wrap, target);
+                        Ty::option(t.clone())
+                    } else {
+                        self.insert(span, Wrap::Ok, target);
+                        t.clone()
                     }
-                    continue;
                 }
                 Ty::Option(_) if option_layer => {
                     if result_layer {

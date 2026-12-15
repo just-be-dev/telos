@@ -81,7 +81,7 @@ fn check_reports_rejections_on_stdout() {
 
 #[test]
 fn check_incomplete_needs_allow_incomplete() {
-    let out = "incomplete.telos:10:13: incomplete[unchecked]: Cannot tell which effect's Get \
+    let out = "incomplete.telos:12:15: incomplete[unchecked]: Cannot tell which effect's Get \
                this selects; annotate the receiver with its effect\nincomplete.telos: incomplete\n";
     expect(&telos(&["check", "incomplete.telos"]), 2, out, "");
     expect(&telos(&["check", "--allow-incomplete", "incomplete.telos"]), 0, out, "");
@@ -209,6 +209,36 @@ fn granted_effects_reach_the_host_and_are_answered_from_stdin() {
         "telos: answer refused: Expected Int for answer to Console.Read, got \"x\"\n\
          telos: answer refused: answer `nope`: `nope` is not a literal; write a String in \
          double quotes, e.g. '\"nope\"'\n",
+    );
+}
+
+// Provisional: audit decisions P2, P6, P7, P9.
+#[test]
+fn floats_lists_and_loops_run_checked() {
+    expect(&telos(&["run", "--entry", "mean", "loops.telos", "[1.5, 2.5, -1.0]"]), 0, "1.0\n", "");
+    expect(
+        &telos(&["run", "--entry", "halves", "loops.telos", "[7, -7, 0]"]),
+        0,
+        "[3, -3, 0]\n",
+        "",
+    );
+    expect(
+        &telos(&["run", "--entry", "halves", "loops.telos", "[1, 2.0]"]),
+        64,
+        "",
+        "loops.telos: error[host-call]: Expected Int for argument items of halves, got 2.0\n",
+    );
+    // `break` after the host refuses the third item; the machine kept 1 + 2.
+    let run = telos_with(
+        &["run", "--grant", "Console", "--entry", "approved", "loops.telos", "[1, 2, 3, 4]"],
+        "true\ntrue\nfalse\n",
+    );
+    expect(
+        &run,
+        0,
+        "? Console.Approve(\"add 1?\")\n? Console.Approve(\"add 2?\")\n\
+         ? Console.Approve(\"add 3?\")\n3\n",
+        "",
     );
 }
 

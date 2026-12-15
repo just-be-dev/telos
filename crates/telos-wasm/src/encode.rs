@@ -7,7 +7,9 @@
 //! | `()`                 | `{"t":"unit"}`                                               |
 //! | `Bool`               | `{"t":"bool","v":true}`                                      |
 //! | `Int` (exact)        | `{"t":"int","v":"-12345678901234567890"}` (decimal string)   |
+//! | `Float` (provisional, audit P9) | `{"t":"float","v":"1.5"}` (shortest round-trip decimal string; `-0.0` keeps its sign; going in, `NaN`/`Infinity` parse and are refused as not finite) |
 //! | `String`             | `{"t":"string","v":"text"}`                                  |
+//! | `List<T>` (provisional, audit P6) | `{"t":"list","items":[...]}`                    |
 //! | tuple                | `{"t":"tuple","items":[...]}`                                |
 //! | `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
 //! | a sum type's or machine's constructor | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}` |
@@ -44,6 +46,11 @@ pub fn write_value(out: &mut String, value: &HostValue) {
                     out.push_str(&n.to_string());
                     out.push_str(r#""}"#);
                 }
+                HostValue::Float(x) => {
+                    out.push_str(r#"{"t":"float","v":""#);
+                    out.push_str(&float_text(*x));
+                    out.push_str(r#""}"#);
+                }
                 HostValue::String(s) => {
                     out.push_str(r#"{"t":"string","v":"#);
                     write_string(out, s);
@@ -54,8 +61,12 @@ pub fn write_value(out: &mut String, value: &HostValue) {
                     write_string(out, text);
                     out.push('}');
                 }
-                HostValue::Tuple(items) => {
-                    out.push_str(r#"{"t":"tuple","items":["#);
+                HostValue::List(items) | HostValue::Tuple(items) => {
+                    out.push_str(if matches!(v, HostValue::List(_)) {
+                        r#"{"t":"list","items":["#
+                    } else {
+                        r#"{"t":"tuple","items":["#
+                    });
                     work.push(Item::Text("]}"));
                     for (i, x) in items.iter().enumerate().rev() {
                         work.push(Item::Value(x));
@@ -88,6 +99,19 @@ pub fn write_value(out: &mut String, value: &HostValue) {
                 }
             },
         }
+    }
+}
+
+/// A float as the protocol writes it: the runtime's rendering (`1.0`, `-0.0`,
+/// `1e100`), which JavaScript's `Number` reads back exactly; a non-finite value,
+/// which the runtime never makes, as JavaScript spells it.
+fn float_text(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".to_owned()
+    } else if x.is_infinite() {
+        if x > 0.0 { "Infinity" } else { "-Infinity" }.to_owned()
+    } else {
+        format!("{x:?}")
     }
 }
 
@@ -141,7 +165,20 @@ pub fn read_value(json: &Json) -> Result<HostValue, String> {
                 }
             }
         }
+        "float" => {
+            let text = string("v")?;
+            match text.parse::<f64>() {
+                // Rust also reads `inf` and `infinity`; JavaScript writes `Infinity`.
+                Ok(x) if is_float_text(&text) => HostValue::Float(x),
+                _ => {
+                    return Err(format!(
+                        "v of a float value must be a decimal number, got {text:?}"
+                    ));
+                }
+            }
+        }
         "string" => HostValue::String(string("v")?),
+        "list" => HostValue::List(read_values(field("items")?, "items of a list")?),
         "opaque" => HostValue::Opaque(string("text")?),
         "tuple" => HostValue::Tuple(read_values(field("items")?, "items of a tuple")?),
         "variant" => {
@@ -164,6 +201,25 @@ pub fn read_value(json: &Json) -> Result<HostValue, String> {
         }
         other => return Err(format!("unknown value kind {other:?}")),
     })
+}
+
+/// Whether `text` is a JavaScript number's spelling: decimal digits with an optional
+/// sign, fraction and exponent, or `NaN`/`Infinity` (refused later as not finite).
+fn is_float_text(text: &str) -> bool {
+    if matches!(text, "NaN" | "Infinity" | "-Infinity") {
+        return true;
+    }
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let (mantissa, exponent) = match body.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e.strip_prefix(['+', '-']).unwrap_or(e))),
+        None => (body, None),
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mantissa_ok = match mantissa.split_once('.') {
+        Some((whole, frac)) => digits(whole) && (frac.is_empty() || digits(frac)),
+        None => digits(mantissa),
+    };
+    mantissa_ok && exponent.is_none_or(digits)
 }
 
 /// A diagnostic as JSON. `source` locates its span: `line` and `col` are the
