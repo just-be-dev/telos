@@ -167,12 +167,41 @@ fn the_extension_corpus_runs_by_feature() {
     assert_eq!(listed.lines().count(), 10, "{listed}");
 }
 
+/// An extension root whose index lists one `host-protocol` pending program that has no
+/// host checks (`ownership/unchecked`), the shipped one with every program checked.
+fn unchecked_root() -> telos_conformance::files::TempDir {
+    let root = telos_conformance::files::TempDir::new("unchecked").expect("temp dir");
+    let shipped = telos_conformance::extensions::default_dir();
+    let mut index: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(shipped.join("index.json")).expect("index"))
+            .expect("json");
+    let bullet = index["bullets"]
+        .as_array_mut()
+        .and_then(|b| b.iter_mut().find(|b| b["id"] == "coverage-ownership"))
+        .expect("bullet");
+    bullet["positive"] = serde_json::json!([]);
+    bullet["negative"] = serde_json::json!([]);
+    bullet["pending"] = serde_json::json!([
+        { "id": "ownership/unchecked", "needs": "host-protocol", "gap": "No host checks." }
+    ]);
+    let bullets = index["bullets"].as_array_mut().expect("bullets");
+    bullets.retain(|b| b["id"] == "coverage-ownership");
+    fs::write(root.path().join("index.json"), index.to_string()).expect("write index");
+    fs::create_dir_all(root.path().join("cases")).expect("cases");
+    fs::create_dir_all(root.path().join("pending/ownership")).expect("pending");
+    fs::write(root.path().join("pending/ownership/unchecked.telos"), "fn main() { 1 }\n")
+        .expect("write program");
+    root
+}
+
 #[test]
 fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
     // A pending program without host checks alone fails a strict run.
-    let o = run(&["--strict", "--extensions", "ownership/heap-counter-aliases"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(stdout(&o).contains("pending programs remain"));
+    let root = unchecked_root();
+    let dir = root.path().to_str().expect("utf-8");
+    let o = run(&["--strict", "--extensions", "--cases", dir]);
+    assert_eq!(o.status.code(), Some(1), "{}{}", stdout(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(stdout(&o).contains("pending programs remain"), "{}", stdout(&o));
 }
 
 #[test]
@@ -212,8 +241,15 @@ fn pending_durability_programs_run_as_host_checks() {
         assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     }
 
+    // The runtime discharges Heap: the counter-aliases program passes strict.
+    let o = run(&["--strict", "--extensions", "ownership/heap-counter-aliases"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert!(stdout(&o).contains("host pass    ownership/heap-counter-aliases#discharged"));
+
     // A pending program without host checks keeps --strict failing, and says so as JSON.
-    let o = run(&["--strict", "--json", "--extensions", "ownership/heap-counter-aliases"]);
+    let root = unchecked_root();
+    let dir = root.path().to_str().expect("utf-8");
+    let o = run(&["--strict", "--json", "--extensions", "--cases", dir]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(json["format"], "telos-conformance-extensions-report/1");

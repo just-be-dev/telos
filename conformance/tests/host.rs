@@ -278,3 +278,103 @@ fn strict_passes_only_when_every_selected_program_passes() {
     let both = selection(&["durability/replay", "cleanup/file-open"]);
     assert!(!cli::extension_passes(&both, &summary, &[pass(HostState::Pass)], Policy::Strict));
 }
+
+/// Run `program#scenario` on the journal host against `source` instead of the corpus file.
+fn scenario_on(program: &str, scenario: &str, source: &str) -> Observed {
+    let check = host::check_for(program).expect("listed");
+    let scenario = check.scenarios.iter().find(|s| s.id == scenario).expect("scenario");
+    let dir = extensions::default_dir().join("pending");
+    JournalHost.run(&ScenarioInput {
+        program: check.program,
+        source,
+        scenario,
+        pending_dir: Path::new(&dir),
+    })
+}
+
+#[test]
+fn every_pending_program_has_scenarios_the_journal_host_implements() {
+    let ext = open();
+    for id in &ext.pending_files {
+        let check = host::check_for(id).unwrap_or_else(|| panic!("{id} has no host checks"));
+        let source = std::fs::read_to_string(
+            extensions::default_dir().join("pending").join(format!("{id}.telos")),
+        )
+        .expect("source");
+        for s in check.scenarios {
+            assert!(s.needs.iter().all(|h| JournalHost.supports(*h)), "{id}#{}", s.id);
+            let o = scenario_on(id, s.id, &source);
+            assert_eq!(o.state, HostState::Pass, "{id}#{}: {}", s.id, o.detail);
+        }
+    }
+}
+
+#[test]
+fn an_unknown_scenario_is_pending_and_keeps_strict_failing() {
+    const UNKNOWN: host::Scenario =
+        host::Scenario { id: "no-such", spec: "", expect: "", needs: &[] };
+    let dir = extensions::default_dir().join("pending");
+    let o = JournalHost.run(&ScenarioInput {
+        program: "durability/replay",
+        source: "",
+        scenario: &UNKNOWN,
+        pending_dir: Path::new(&dir),
+    });
+    assert_eq!(o.state, HostState::Pending, "{}", o.detail);
+}
+
+/// Mutate the corpus source of `program` and expect `scenario` to fail.
+fn mutant_fails(program: &str, scenario: &str, from: &str, to: &str) {
+    let path = extensions::default_dir().join("pending").join(format!("{program}.telos"));
+    let source = std::fs::read_to_string(path).expect("source");
+    assert!(source.contains(from), "{program} lacks {from:?}");
+    let o = scenario_on(program, scenario, &source.replacen(from, to, 1));
+    assert_eq!(o.state, HostState::Fail, "{program}#{scenario} passed a mutant: {}", o.detail);
+}
+
+#[test]
+fn scenarios_reject_mutated_programs() {
+    // Aliases that are not aliases: (1, 1, 1).
+    mutant_fails(
+        "ownership/heap-counter-aliases",
+        "discharged",
+        "let alias = a",
+        "let alias = counter()",
+    );
+    mutant_fails(
+        "ownership/heap-counter-aliases",
+        "collected-and-journaled",
+        "let alias = a",
+        "let alias = counter()",
+    );
+    // Both children asking the same thing; a result of the wrong shape.
+    let (a, b) = ("fn() { Log.Ev(\"a\") }", "fn() { Log.Ev(\"b\") }");
+    mutant_fails("concurrency/scheduling-order", "fork-order", a, b);
+    mutant_fails(
+        "concurrency/scheduling-order",
+        "any-answer-order",
+        "(a.Join, b.Join)",
+        "(a.Join, 1)",
+    );
+    mutant_fails("concurrency/scheduling-order", "journaled", b, a);
+    // No failing child: nothing is withdrawn.
+    mutant_fails("concurrency/fail-fast", "runtime-cancel", "fn() { Boom }", "fn() { 1 }");
+    mutant_fails("concurrency/fail-fast", "journaled", "fn() { Boom }", "fn() { 1 }");
+    // The timer listed first.
+    mutant_fails(
+        "concurrency/selective-waiting",
+        "ready-together",
+        "[message, timeout]",
+        "[timeout, message]",
+    );
+    // No release.
+    mutant_fails("cleanup/masked-release", "masked", "fn(_) { Log.Ev(\"rel\") }", "fn(_) { () }");
+    mutant_fails("cleanup/release-failure", "secondary-cause", "fn(_) { Second }", "fn(_) { () }");
+    // Recursion that ends.
+    mutant_fails(
+        "control/recursion-limit",
+        "limit-outcome",
+        "deep(1000000000)\n}\n\nfn guarded",
+        "deep(10)\n}\n\nfn guarded",
+    );
+}

@@ -547,3 +547,45 @@ pub(crate) fn classify(d: Diagnostic) -> CallError {
         CallError::Failed(d)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use telos_core::Source;
+
+    use crate::{HostValue, State};
+
+    const LOOP: &str = "effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut n = 0
+    while n < 200 {
+        Log.Ev(\"x\")
+        n += 1
+    }
+    n
+}
+";
+
+    /// A host that never asks for issued requests keeps none of them, however many
+    /// the run makes; one that asks gets only those since its last call.
+    #[test]
+    fn issued_requests_are_kept_only_on_request() {
+        let program =
+            crate::load(&Source::new("loop.telos", LOOP).expect("source")).expect("loads");
+        let mut exec = program.start("main", &[], &["Log"]).expect("starts");
+        let mut state = exec.run().expect("runs");
+        for i in 0..200 {
+            let State::Suspended(s) = state else { panic!("ended early: {state:?}") };
+            assert_eq!(exec.fresh.is_none(), i <= 150, "kept issued requests at {i}");
+            if i == 150 {
+                exec.record_issued_requests();
+            }
+            state = exec.resume(s.token, &HostValue::Unit).expect("resumes");
+            if i >= 150 {
+                assert_eq!(exec.take_issued().len(), usize::from(i < 199), "at {i}");
+            }
+        }
+        assert_eq!(state, State::Done(HostValue::int(200)));
+    }
+}

@@ -13,6 +13,8 @@
 //! defect with code `frame-limit` or `heap-limit` after its cleanup ran
 //! ([`Hook::LimitOutcome`]; the limits are [`Limits`]). `File` requests of
 //! `File.open` go to [`NativeFiles`] over a temporary directory ([`Hook::FileSystem`]).
+//! `Heap` is the runtime's: an entry requiring it starts with no capabilities
+//! ([`Hook::HeapDischarge`]).
 
 use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
@@ -40,6 +42,7 @@ impl HostAdapter for JournalHost {
                 | Hook::LimitOutcome
                 | Hook::FileSystem
                 | Hook::TaskIdentity
+                | Hook::HeapDischarge
         )
     }
 
@@ -80,6 +83,10 @@ impl HostAdapter for JournalHost {
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
+            }
+            ("ownership/heap-counter-aliases", "discharged") => heap_discharged(input.source),
+            ("ownership/heap-counter-aliases", "collected-and-journaled") => {
+                heap_collected_journaled(input.source)
             }
             (program, scenario) => {
                 return Observed::pending(format!(
@@ -1313,4 +1320,60 @@ fn selective_journaled(text: &str) -> Check {
     Ok("both leaves recovered after loss without appending; the batch (timer first) committed \
         with the receive as winner, then the timer's withdrawal; Received(..); verified"
         .to_owned())
+}
+
+// ------------------------------------------------------- ownership/heap-counter-aliases
+
+/// `(1, 2, 1)`: two calls through one counter's aliases, one through a fresh counter.
+fn counter_result() -> HostValue {
+    HostValue::Tuple(vec![HostValue::int(1), HostValue::int(2), HostValue::int(1)])
+}
+
+fn heap_discharged(text: &str) -> Check {
+    let p = load("ownership/heap-counter-aliases.telos", text)?;
+    let program = p.program();
+    for entry in ["main", "counter"] {
+        let s = program.signature(entry).map_err(|e| format!("signature of {entry}: {e}"))?;
+        ensure!(s.requirements.is_empty(), "{entry} advertises {:?}", s.requirements);
+    }
+    let value = program.call("main", &[]).map_err(|e| format!("call: {e}"))?;
+    ensure!(value == counter_result(), "main returned {value:?}");
+    let mut exec = program.start("main", &[], &[]).map_err(|e| format!("start: {e}"))?;
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    ensure!(state == telos::State::Done(counter_result()), "started main ended {state:?}");
+    let granted = program.start("main", &[], &["Heap"]);
+    ensure!(
+        matches!(&granted, Err(telos::CallError::Host(_))),
+        "granting Heap as a capability gave {:?}",
+        granted.map(|_| ())
+    );
+    Ok("main and counter advertise no requirement; call and start with no capabilities \
+        return (1, 2, 1); offering Heap as a capability is refused"
+        .to_owned())
+}
+
+fn heap_collected_journaled(text: &str) -> Check {
+    let p = load("ownership/heap-counter-aliases.telos", text)?;
+    let forced = p.clone().with_limits(collecting(Collection::EverySafePoint));
+    let mut exec = forced
+        .program()
+        .start_with("main", &[], &[], collecting(Collection::EverySafePoint))
+        .map_err(|e| format!("start: {e}"))?;
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let gcs = exec.collections();
+    ensure!(gcs > 3, "forced collection ran only {gcs} times");
+    ensure!(state == telos::State::Done(counter_result()), "collected main ended {state:?}");
+    let store = MemoryStore::new();
+    let (_, status) =
+        j("start", DurableRun::start(&forced, store.clone(), run_id("hc")?, "main", &[], &[]))?;
+    let want = Status::Finished(Outcome::Done(counter_result()));
+    ensure!(status == want, "the journaled run gave {status:?}");
+    // The header and the outcome: no Heap operation is journaled.
+    ensure!(len(&store) == 2, "{} records", len(&store));
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &[]))?;
+    ensure!(verified == want, "verification gave {verified:?}");
+    Ok(format!(
+        "(1, 2, 1) with {gcs} collections in memory, and journaled with no bindings (header and \
+         outcome only); verified"
+    ))
 }
