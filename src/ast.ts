@@ -38,7 +38,11 @@ export type Pattern =
       readonly name: string;
       readonly args: ReadonlyArray<Pattern>;
       readonly loc: Loc;
-    };
+    }
+  // `P as name` (spec §2.3.6): match `P` and bind the whole matched value.
+  | { readonly kind: "PAlias"; readonly pattern: Pattern; readonly name: string; readonly loc: Loc }
+  // `P1 | P2`: the first alternative that matches; all bind the same names.
+  | { readonly kind: "POr"; readonly alternatives: ReadonlyArray<Pattern>; readonly loc: Loc };
 
 // --- expressions -----------------------------------------------------------------
 
@@ -78,6 +82,20 @@ export interface With {
   readonly loc: Loc;
 }
 
+/** `pattern => body`: one arm of a `match`. */
+export interface MatchArm {
+  readonly pattern: Pattern;
+  readonly body: Expr;
+  readonly loc: Loc;
+}
+
+export interface Match {
+  readonly kind: "Match";
+  readonly scrutinee: Expr;
+  readonly arms: ReadonlyArray<MatchArm>;
+  readonly loc: Loc;
+}
+
 export type BinaryOp = "||" | "&&" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "+" | "-" | "*";
 
 export type Expr =
@@ -108,7 +126,8 @@ export type Expr =
       readonly args: ReadonlyArray<Expr | null>;
       readonly loc: Loc;
     }
-  | With;
+  | With
+  | Match;
 
 // --- statements --------------------------------------------------------------------
 
@@ -189,13 +208,20 @@ export interface StateCase {
   readonly loc: Loc;
 }
 
-/** `P1 | P2, Op(p, ...) => body`. */
+/**
+ * `P1 | P2, Op(p, ...) => body`. A clause group `Head { Op(p) => body ... }`
+ * is expanded by the parser into one such clause per group clause, in source
+ * order, each with the group's head as its state pattern.
+ */
 export interface MachineClause {
-  readonly states: ReadonlyArray<Pattern>;
+  /** The state pattern; alternatives are a `POr`. */
+  readonly state: Pattern;
   readonly op: string;
   readonly patterns: ReadonlyArray<Pattern>;
   readonly body: Expr;
   readonly loc: Loc;
+  /** True when the clause came from a clause group (diagnostics name the head). */
+  readonly grouped: boolean;
 }
 
 export interface MachineDecl {

@@ -23,15 +23,21 @@ import {
   baseConstructors,
   bindStateConstructors,
   checkMachine,
-  checkPattern,
   declarationsInScope,
   failedAnswer,
   machineConstructors,
-  matchPattern,
   selectTransition,
   stateFamily,
   transition,
 } from "./machine.ts";
+import {
+  checkBinders,
+  checkMatches,
+  checkPattern,
+  envConstructors,
+  matchAll,
+  matchPattern,
+} from "./patterns.ts";
 import type * as Ast from "./ast.ts";
 import { runtimeError, type Loc } from "./errors.ts";
 import {
@@ -120,6 +126,8 @@ function usesFailure(block: Ast.Block): boolean {
         return expr(e.callee) || e.args.some(expr);
       case "With":
         return expr(e.body) || expr(e.implementation);
+      case "Match":
+        return expr(e.scrutinee) || e.arms.some((arm) => expr(arm.body));
       default:
         return false;
     }
@@ -180,6 +188,10 @@ export function buildGlobals(program: Ast.Program): Globals {
         }
         const ctors = machineConstructors(decl, base);
         checkMachine(decl, effect, ctors);
+        // State constructors are visible in setup, `initial` and clause bodies.
+        checkMatches(decl.init, ctors);
+        checkMatches(decl.initial, ctors);
+        for (const clause of decl.clauses) checkMatches(clause.body, ctors);
         value = new HandlerValue(decl, effect, globals, ctors);
         break;
       }
@@ -198,12 +210,16 @@ export function buildGlobals(program: Ast.Program): Globals {
               clause.loc,
             );
           }
-          for (const p of clause.patterns) checkPattern(p, base, clause.loc);
+          for (const p of clause.patterns) checkPattern(p, base);
+          checkBinders(clause.patterns, clause.loc);
+          checkMatches(clause.body, base);
         }
+        checkMatches(decl.init, base);
         value = new HandlerValue(decl, effect, globals, base);
         break;
       }
       case "FnDecl":
+        checkMatches(decl.body, base);
         value = new Closure(decl.name, decl.params, decl.body, globals, rows.get(decl.name));
         break;
     }
@@ -326,6 +342,18 @@ export function* evalExpr(node: Ast.Expr, env: Env, ctx: Ctx): Eval {
     }
     case "With":
       return yield* install(node, env, ctx);
+    case "Match": {
+      // The scrutinee is evaluated once; arms are tried in source order.
+      // Bodies run in the current context, so effects, suspension and `!`
+      // behave as anywhere else in the enclosing body.
+      const value = yield* evalExpr(node.scrutinee, env, ctx);
+      const ctors = envConstructors(env);
+      for (const arm of node.arms) {
+        const local = matchPattern(arm.pattern, value, new Env(env), ctors);
+        if (local) return yield* evalExpr(arm.body, local, ctx);
+      }
+      throw runtimeError(`Defect: no match arm covers ${formatValue(value)}`, node.loc);
+    }
   }
 }
 
@@ -658,10 +686,7 @@ function selectClause(
   for (const clause of decl.clauses) {
     if (clause.op !== req.opCase.name) continue;
     sawOp = true;
-    let env: Env | null = inst.env;
-    clause.patterns.forEach((p, i) => {
-      if (env) env = matchPattern(p, req.args[i], env, inst.handler.ctors);
-    });
+    const env = matchAll(clause.patterns, req.args, inst.env, inst.handler.ctors);
     if (env) return { clause, env };
   }
   if (!sawOp) {

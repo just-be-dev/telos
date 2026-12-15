@@ -6,6 +6,16 @@
 import type * as Ast from "./ast.ts";
 import { runtimeError, type Loc } from "./errors.ts";
 import {
+  analyzeCoverage,
+  checkBinders,
+  checkPattern,
+  formatPattern,
+  matchAll,
+  matchPattern,
+  topAlternatives,
+  type Constructors,
+} from "./patterns.ts";
+import {
   Constructor,
   ERROR_FAMILY,
   Env,
@@ -17,14 +27,11 @@ import {
   formatValue,
   isResult,
   ok,
-  valuesEqual,
   type Value,
 } from "./values.ts";
 
-/** Constructor names visible to patterns, with their family and field count. */
-export type Constructors = ReadonlyMap<string, { readonly family: string; readonly arity: number }>;
+export type { Constructors };
 
-/** `Ok` and `Err`, plus every `error` declaration of the program. */
 /**
  * The declarations that name globals: the source declarations, with an
  * inline machine effect (`machine toggle() { effect = ... }` declares
@@ -37,6 +44,7 @@ export function declarationsInScope(program: Ast.Program): Array<Ast.Decl> {
   );
 }
 
+/** `Ok` and `Err`, plus every `error` declaration of the program. */
 export function baseConstructors(
   program: Ast.Program,
 ): Map<string, { family: string; arity: number }> {
@@ -75,87 +83,23 @@ export function bindStateConstructors(decl: Ast.MachineDecl, env: Env): Env {
   return out;
 }
 
-// --- patterns --------------------------------------------------------------------
-
-/** Match `value` against `pattern`, extending `env` with its binders, or return null. */
-export function matchPattern(
-  pattern: Ast.Pattern,
-  value: Value,
-  env: Env,
-  ctors: Constructors,
-): Env | null {
-  switch (pattern.kind) {
-    case "PWild":
-      return env;
-    case "PBind":
-      return env.define(pattern.name, value);
-    case "PLit":
-      return valuesEqual(pattern.value, value) ? env : null;
-    case "PTuple": {
-      if (pattern.items.length === 0) return value === UNIT ? env : null;
-      if (!(value instanceof Tuple) || value.items.length !== pattern.items.length) return null;
-      let out: Env | null = env;
-      for (let i = 0; i < pattern.items.length && out; i++) {
-        const item = pattern.items[i];
-        if (item) out = matchPattern(item, value.items[i], out, ctors);
-      }
-      return out;
-    }
-    case "PCtor": {
-      const ctor = ctors.get(pattern.name);
-      if (
-        !ctor ||
-        !(value instanceof Variant) ||
-        value.family !== ctor.family ||
-        value.tag !== pattern.name ||
-        value.fields.length !== pattern.args.length
-      )
-        return null;
-      let out: Env | null = env;
-      for (let i = 0; i < pattern.args.length && out; i++) {
-        const arg = pattern.args[i];
-        if (arg) out = matchPattern(arg, value.fields[i], out, ctors);
-      }
-      return out;
-    }
-  }
-}
-
-function binders(pattern: Ast.Pattern, out: Array<string> = []): Array<string> {
-  if (pattern.kind === "PBind") out.push(pattern.name);
-  else if (pattern.kind === "PTuple") for (const p of pattern.items) binders(p, out);
-  else if (pattern.kind === "PCtor") for (const p of pattern.args) binders(p, out);
-  return out;
-}
-
-/** Check that every constructor a pattern names exists and gets its fields. */
-export function checkPattern(pattern: Ast.Pattern, ctors: Constructors, loc: Loc): void {
-  if (pattern.kind === "PTuple") for (const p of pattern.items) checkPattern(p, ctors, loc);
-  if (pattern.kind !== "PCtor") return;
-  const ctor = ctors.get(pattern.name);
-  if (!ctor) throw runtimeError(`Unknown constructor ${pattern.name} in a pattern`, pattern.loc);
-  if (ctor.arity !== pattern.args.length) {
-    throw runtimeError(
-      `${pattern.name} has ${ctor.arity} field(s) but the pattern gives ${pattern.args.length}`,
-      pattern.loc,
-    );
-  }
-  for (const p of pattern.args) checkPattern(p, ctors, loc);
-}
-
-const irrefutable = (p: Ast.Pattern): boolean =>
-  p.kind === "PWild" ||
-  p.kind === "PBind" ||
-  (p.kind === "PTuple" && p.items.length > 0 && p.items.every(irrefutable));
-
 // --- load-time checks ------------------------------------------------------------
+
+/** How diagnostics name a clause: grouped clauses name their group's head. */
+const describeClause = (clause: Ast.MachineClause): string =>
+  clause.grouped
+    ? `${clause.op} clause in the group ${formatPattern(clause.state)} {…}`
+    : `${clause.op} clause`;
 
 /**
  * The checks the prototype can make without a type checker: clauses name
- * real operations and constructors, alternatives bind the same names, every
- * (state, operation) pair has a clause, and no clause is shadowed by earlier
- * catch-all clauses. Coverage is checked per state constructor; clauses that
- * refine arguments or fields with literals are left to dispatch.
+ * real operations and constructors, each clause binds a name at most once
+ * and its alternatives bind the same names, and per operation the rows
+ * (state, arguments...) pass the usefulness and exhaustiveness checks of
+ * §2.3.4 (see patterns.ts). Clause groups were expanded by the parser, so
+ * these checks see exactly the paired clauses they stand for. As before,
+ * `Int` and `String` literal refinements of arguments and states are left
+ * to dispatch.
  */
 export function checkMachine(
   decl: Ast.MachineDecl,
@@ -173,56 +117,40 @@ export function checkMachine(
         clause.loc,
       );
     }
-    for (const p of [...clause.states, ...clause.patterns]) checkPattern(p, ctors, clause.loc);
+    for (const p of [clause.state, ...clause.patterns]) checkPattern(p, ctors);
     if (states) {
-      for (const p of clause.states)
+      for (const p of topAlternatives(clause.state))
         if (p.kind !== "PCtor" && p.kind !== "PWild" && p.kind !== "PBind")
           throw runtimeError(`${where}: a state pattern names a state or is _`, clause.loc);
         else if (p.kind === "PCtor" && !states.includes(p.name))
           throw runtimeError(`${p.name} is not a state of ${where}`, clause.loc);
     }
-    const [first, ...rest] = clause.states.map((p) => binders(p).sort().join(","));
-    if (rest.some((names) => names !== first)) {
-      throw runtimeError(
-        `${where}: the alternatives of a state pattern must bind the same names`,
-        clause.loc,
-      );
-    }
+    checkBinders([clause.state, ...clause.patterns], clause.loc);
   }
   for (const opCase of effect.cases) {
     const clauses = decl.clauses.filter((c) => c.op === opCase.name);
     if (!clauses.length) {
       throw runtimeError(`${where} has no clause for ${effect.name}.${opCase.name}`, decl.loc);
     }
-    const all = states ?? ["*"];
-    // States fully handled by earlier clauses that accept any arguments.
-    const covered = new Set<string>();
-    for (const clause of clauses) {
-      const alternatives = clause.states.map((p) =>
-        p.kind === "PCtor" ? [p.name] : irrefutable(p) ? all : [],
-      );
-      if (alternatives.every((names) => names.length > 0 && names.every((n) => covered.has(n)))) {
-        throw runtimeError(
-          `${where}: this ${opCase.name} clause is unreachable; earlier clauses match first`,
-          clause.loc,
-        );
-      }
-      if (!clause.patterns.every(irrefutable)) continue;
-      clause.states.forEach((p, i) => {
-        const fieldsFree = p.kind !== "PCtor" || p.args.every(irrefutable);
-        if (fieldsFree) for (const n of alternatives[i] ?? []) covered.add(n);
-      });
-    }
-    if (!states) continue;
-    const mentioned = new Set(
-      clauses.flatMap((c) => c.states.flatMap((p) => (p.kind === "PCtor" ? [p.name] : states))),
+    const { unreachable, missing } = analyzeCoverage(
+      clauses.map((c) => [c.state, ...c.patterns]),
+      ctors,
+      { literalsAssumedComplete: true, loc: clauses[0]?.loc ?? decl.loc },
     );
-    const missing = states.filter((s) => !mentioned.has(s));
-    if (missing.length) {
+    const [first] = unreachable;
+    const shadowed = first === undefined ? undefined : clauses[first];
+    if (shadowed) {
       throw runtimeError(
-        `${where} does not handle ${effect.name}.${opCase.name} in state ${missing.join(", ")}`,
-        decl.loc,
+        `${where}: this ${describeClause(shadowed)} is unreachable; earlier clauses match first`,
+        shadowed.loc,
       );
+    }
+    if (missing) {
+      const [state = "_", ...args] = missing;
+      const request = args.length
+        ? `${effect.name}.${opCase.name}(${args.join(", ")})`
+        : `${effect.name}.${opCase.name}`;
+      throw runtimeError(`${where} does not handle ${request} in state ${state}`, decl.loc);
     }
   }
 }
@@ -240,14 +168,10 @@ export function selectTransition(
 ): { readonly clause: Ast.MachineClause; readonly env: Env } | null {
   for (const clause of decl.clauses) {
     if (clause.op !== op) continue;
-    for (const alternative of clause.states) {
-      let local = matchPattern(alternative, state, env, ctors);
-      for (let i = 0; i < clause.patterns.length && local; i++) {
-        const p = clause.patterns[i];
-        if (p) local = matchPattern(p, args[i], local, ctors);
-      }
-      if (local) return { clause, env: local };
-    }
+    // The state cell is tested before the argument patterns.
+    const withState = matchPattern(clause.state, state, env, ctors);
+    const local = withState && matchAll(clause.patterns, args, withState, ctors);
+    if (local) return { clause, env: local };
   }
   return null;
 }

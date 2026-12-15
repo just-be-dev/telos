@@ -116,7 +116,7 @@ export function inferRequirements(
       expr(decl.initial, env, deps);
       for (const clause of decl.clauses) {
         const local = new Map(env);
-        for (const pattern of [...clause.states, ...clause.patterns]) bindPattern(local, pattern);
+        for (const pattern of [clause.state, ...clause.patterns]) bindPattern(local, pattern);
         expr(clause.body, local, deps);
       }
       if (decl.requires) {
@@ -134,10 +134,40 @@ export function inferRequirements(
     active.delete(decl);
   }
 
-  function bindPattern(env: Env, pattern: Ast.Pattern): void {
-    if (pattern.kind === "PBind") env.set(pattern.name, []);
-    else if (pattern.kind === "PTuple") for (const p of pattern.items) bindPattern(env, p);
-    else if (pattern.kind === "PCtor") for (const p of pattern.args) bindPattern(env, p);
+  /**
+   * Bind a pattern's names, shadowing outer ones. A name bound to the whole
+   * matched value (a binder or alias at the top, in any alternative)
+   * receives `value`, so a function or installation reference keeps its
+   * shape through `match`; nested binders get scalars.
+   */
+  function bindPattern(env: Env, pattern: Ast.Pattern, value: Shapes = []): void {
+    const out = new Map<string, Shapes>();
+    const add = (name: string, shapes: Shapes) =>
+      out.set(name, [...(out.get(name) ?? []), ...shapes]);
+    const visit = (p: Ast.Pattern, v: Shapes): void => {
+      switch (p.kind) {
+        case "PBind":
+          add(p.name, v);
+          break;
+        case "PAlias":
+          visit(p.pattern, v);
+          add(p.name, v);
+          break;
+        case "POr":
+          for (const alt of p.alternatives) visit(alt, v);
+          break;
+        case "PTuple":
+          for (const item of p.items) visit(item, []);
+          break;
+        case "PCtor":
+          for (const arg of p.args) visit(arg, []);
+          break;
+        default:
+          break;
+      }
+    };
+    visit(pattern, value);
+    for (const [name, shapes] of out) env.set(name, shapes);
   }
 
   function expr(node: Ast.Expr, env: Env, row: Row): Shapes {
@@ -166,6 +196,14 @@ export function inferRequirements(
       case "If":
         visit(node.cond);
         return [...visit(node.then), ...(node.otherwise ? visit(node.otherwise) : [])];
+      case "Match": {
+        const value = visit(node.scrutinee);
+        return node.arms.flatMap((arm) => {
+          const local = new Map(env);
+          bindPattern(local, arm.pattern, value);
+          return expr(arm.body, local, row);
+        });
+      }
       case "Lambda": {
         const captured = new Map(env);
         if (node.requires) analyze(node, captured, [], new Set());
