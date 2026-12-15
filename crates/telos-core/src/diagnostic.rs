@@ -6,8 +6,8 @@
 //! message is for people and may change.
 //!
 //! Codes are kebab-case strings owned by the crate that emits them, declared as
-//! constants with [`Code::new`]. Reuse the TypeScript checker's codes
-//! (`src/check/diagnostics.ts`) for the same conditions so that reports stay comparable.
+//! constants with [`Code::new`]. Reuse an existing code for the
+//! same condition (the checker's came from the TypeScript checker) so reports stay comparable.
 
 use std::fmt;
 

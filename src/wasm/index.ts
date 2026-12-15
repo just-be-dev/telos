@@ -1,5 +1,4 @@
-// The Rust runtime through WebAssembly, with the embedding shape of the TypeScript
-// reference ("telos-js"). Effect users import "telos-js/wasm/effect"; Node hosts can
+// The Rust runtime through WebAssembly, the low-level API behind "telos-js". Effect users import "telos-js/wasm/effect"; Node hosts can
 // use `loadTelosWasm` from "telos-js/wasm/node".
 
 export { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";

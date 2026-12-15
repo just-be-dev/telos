@@ -1,23 +1,28 @@
 #!/usr/bin/env node
 // Checks the Telos grammar and the Zed queries against real programs.
 //
-//   [TELOS_INTERPRETER_ROOT=/path/to/telos] node scripts/check-fixtures.mjs [path/to/telos.wasm]
+//   node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
-// 1. Records every Telos source the interpreter test suite parses (by running
-//    `node --test` with a hook around src/parser.ts), and adds
-//    examples/*.telos and test/fixtures/*.telos.
+// 1. Collects test/fixtures/*.telos and the sources of the syntax corpus shared
+//    with the Rust parser (crates/telos-syntax/tests/fixtures/corpus.txt). The
+//    corpus was recorded from the TypeScript reference parser before it was
+//    removed; it holds the examples, the programs of the interpreter test suites
+//    and the spec's code blocks, and says which of them the reference accepted.
 // 2. Every test/fixtures/*.telos file is grammar-owned and must parse without
-//    ERROR or MISSING nodes, whatever the interpreter supports. (Files whose
-//    first line is `// grammar-only` use syntax the prototype interpreter does
-//    not implement yet, such as `machine`; they are exempt from step 3.)
-// 3. Parity with the interpreter: for every other source the JS prototype
-//    parser accepts, the Tree-sitter parse must have no ERROR or MISSING
-//    nodes, and every block must contain the same number of statements at the
-//    same position as in the JS AST. This catches newline mistakes such as
-//    `let x = f()` + `(a, b)` parsed as a call. It runs only when the
-//    interpreter speaks the direct-call syntax (see `interpreterIsDirect`);
-//    an interpreter that still needs `run` and trailing closures is reported
-//    and skipped, since this grammar deliberately no longer accepts them.
+//    ERROR or MISSING nodes. (Files whose first line is `// grammar-only` are
+//    exempt from step 3.)
+// 3. Parity with the Rust parser (crates/telos-syntax, through its `dump`
+//    example, so this step needs cargo), over the fixtures and the corpus
+//    programs the reference accepted (the language the grammar was written
+//    for; the checker tests' programs are left out, as the parity check never
+//    recorded them): when the Rust parser accepts a source, the Tree-sitter parse
+//    must have no ERROR or MISSING nodes, the same declarations, the same impl
+//    init/clauses, and every block must contain the same number of statements
+//    at the same position. This catches newline mistakes such as
+//    `let x = f()` + `(a, b)` parsed as a call.
+//    The current examples and conformance programs are parsed too, and the ones
+//    the Rust parser accepts but Tree-sitter does not are counted as grammar
+//    gaps (syntax the grammar does not cover yet), without failing the check.
 // 4. Every query file in editors/zed/languages/telos compiles.
 // 5. Highlight assertions in test/highlight/*.telos hold, resolving overlapping
 //    captures the way Zed does (the later pattern wins).
@@ -26,20 +31,15 @@
 // artifact kind Zed loads.
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname, basename, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { Parser, Language, Query } from "web-tree-sitter";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const grammarDir = resolve(here, "..");
 const repoRoot = resolve(grammarDir, "..");
 const queryDir = join(repoRoot, "editors/zed/languages/telos");
-// The interpreter checkout to compare with: this repository unless
-// TELOS_INTERPRETER_ROOT points at another one (for example a git archive of
-// the interpreter migration commit).
-const interpreterRoot = resolve(process.env.TELOS_INTERPRETER_ROOT ?? repoRoot);
 const wasmPath = resolve(process.argv[2] ?? join(grammarDir, "build/tree-sitter-telos.wasm"));
 
 const failures = [];
@@ -52,22 +52,32 @@ if (!existsSync(wasmPath)) {
 
 // --- collect sources -------------------------------------------------------
 
-function recordTestSources() {
-  const dir = mkdtempSync(join(tmpdir(), "telos-record-"));
-  const file = join(dir, "sources.jsonl");
-  const run = spawnSync(
-    process.execPath,
-    ["--import", pathToFileURL(join(here, "record-hook.mjs")).href, "--test", "test/**/*.test.js"],
-    { cwd: interpreterRoot, env: { ...process.env, TELOS_RECORD_FILE: file, TELOS_INTERPRETER_ROOT: interpreterRoot }, encoding: "utf8" },
-  );
-  if (run.status !== 0) fail(`interpreter tests failed under the recording hook:\n${run.stdout}\n${run.stderr}`);
-  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
-  rmSync(dir, { recursive: true, force: true });
-  return [...new Set(lines.map((l) => JSON.parse(l)))];
+/**
+ * The sources recorded in the syntax corpus that the reference parser accepted
+ * (no `error` line), but for the checker tests' programs.
+ */
+function corpusSources() {
+  const file = join(repoRoot, "crates/telos-syntax/tests/fixtures/corpus.txt");
+  const out = [];
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (line.startsWith("case ")) out.push({ name: `corpus.txt ${line.slice("case ".length)}`, text: "", accepted: true });
+    else if (line.startsWith("source ")) out.at(-1).text = JSON.parse(line.slice("source ".length));
+    else if (line.startsWith("error ")) out.at(-1).accepted = false;
+  }
+  return out
+    .filter((c) => c.accepted && !c.name.startsWith("corpus.txt test/check.test.ts"))
+    .map(({ name, text }) => ({ name, text, parity: true }));
 }
 
 const telosFiles = (dir) =>
   existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".telos")).map((f) => join(dir, f)) : [];
+const telosTree = (dir) =>
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true })
+        .filter((f) => f.endsWith(".telos"))
+        .sort()
+        .map((f) => join(dir, f))
+    : [];
 
 const fixtureDir = join(grammarDir, "test/fixtures");
 const fileSource = (f) => {
@@ -77,11 +87,18 @@ const fileSource = (f) => {
     text,
     fixture: f.startsWith(fixtureDir),
     grammarOnly: /^\/\/ grammar-only\b/.test(text),
+    parity: f.startsWith(fixtureDir),
   };
 };
 const sources = [
-  ...[...telosFiles(join(interpreterRoot, "examples")), ...telosFiles(fixtureDir)].map(fileSource),
-  ...recordTestSources().map((text, i) => ({ name: `test/interpreter.test.js source #${i + 1}`, text })),
+  ...[
+    ...telosTree(join(repoRoot, "examples")),
+    ...telosFiles(fixtureDir),
+    ...telosTree(join(repoRoot, "conformance/cases")),
+    ...telosTree(join(repoRoot, "conformance/spec/cases")),
+    ...telosTree(join(repoRoot, "conformance/extensions/cases")),
+  ].map(fileSource),
+  ...corpusSources(),
 ];
 
 // --- set up the parser -----------------------------------------------------
@@ -90,44 +107,76 @@ await Parser.init();
 const language = await Language.load(wasmPath);
 const parser = new Parser();
 parser.setLanguage(language);
-const { parse: jsParse } = await import(pathToFileURL(join(interpreterRoot, "src/parser.ts")).href);
-
-// The grammar follows the direct-call spec. Parity with the interpreter only
-// makes sense once the interpreter parses that syntax too: probe it with a
-// program that needs a requires clause, a pipe, a hole and `with ... as`.
-const interpreterIsDirect = (() => {
-  try {
-    jsParse("fn f() requires Log { 1 |> g(_, 2) with h() as x }");
-    return true;
-  } catch {
-    return false;
+// The Rust parser's verdict on every source: its dump lines, or null when it rejects it.
+function rustParse(texts) {
+  const run = spawnSync("cargo", ["run", "-q", "-p", "telos-syntax", "--example", "dump"], {
+    cwd: repoRoot,
+    input: texts.map((t) => `${t}\0`).join(""),
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
+  if (run.status !== 0) {
+    console.error(`cargo run -p telos-syntax --example dump failed:\n${run.error ?? ""}${run.stderr}`);
+    process.exit(2);
   }
-})();
-
-// --- structural comparison -------------------------------------------------
-
-// JS AST: every source Block as "line:col=count", count = statements.
-function jsBlocks(ast, text) {
-  const lines = text.split("\n");
+  const lines = run.stdout.split("\n");
   const out = [];
-  const seen = new Set();
-  const walk = (node) => {
-    if (!node || typeof node !== "object" || seen.has(node)) return;
-    seen.add(node);
-    if (Array.isArray(node)) return node.forEach(walk);
-    // Blocks the parser synthesises (a lowered pipe) do not start at a `{`.
-    if (node.kind === "Block" && lines[node.loc.line - 1]?.[node.loc.col - 1] === "{") out.push(`${node.loc.line}:${node.loc.col}=${node.stmts.length}`);
-    for (const value of Object.values(node)) walk(value);
-  };
-  walk(ast);
+  for (let i = 0; i < lines.length && out.length < texts.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("error ")) out.push(null);
+    else if (line.startsWith("ok ")) {
+      const n = Number(line.slice("ok ".length));
+      out.push(lines.slice(i + 1, i + 1 + n).map(readSexp));
+      i += n;
+    } else throw new Error(`unexpected dump line: ${line}`);
+  }
+  if (out.length !== texts.length) throw new Error(`dump answered ${out.length} of ${texts.length} sources`);
   return out;
 }
 
-// JS impl bodies have no loc of their own; compare them by name instead.
-function jsImpls(ast) {
-  return ast.decls
-    .filter((d) => d.kind === "ImplDecl")
-    .map((d) => `${d.name}: ${d.init.length} init, clauses ${d.clauses.map((c) => c.op).join(",")}`);
+// One dump line as nested arrays of atoms; JSON strings stay quoted.
+function readSexp(text) {
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[()]|[^\s()"]+/g) ?? [];
+  let i = 0;
+  const read = () => {
+    const token = tokens[i++];
+    if (token !== "(") return token;
+    const list = [];
+    while (tokens[i] !== ")") list.push(read());
+    i++;
+    return list;
+  };
+  return read();
+}
+
+// --- structural comparison -------------------------------------------------
+
+// Rust tree: every source block as "line:col=count", count = statements.
+function rustBlocks(decls, text) {
+  const lines = text.split("\n");
+  const out = [];
+  const walk = (node) => {
+    if (!Array.isArray(node)) return;
+    if (node[0] === "block" && node[1]?.startsWith("@")) {
+      const [line, col] = node[1].slice(1).split(":").map(Number);
+      // Only blocks written with a `{`, as Tree-sitter sees them.
+      if (lines[line - 1]?.[col - 1] === "{") out.push(`${line}:${col}=${node.length - 2}`);
+    }
+    node.forEach(walk);
+  };
+  decls.forEach(walk);
+  return out;
+}
+
+// Impl bodies, compared by name.
+function rustImpls(decls) {
+  return decls
+    .filter((d) => d[0] === "impl")
+    .map((d) => {
+      const init = d.find((c) => Array.isArray(c) && c[0] === "init") ?? ["init"];
+      const clauses = d.filter((c) => Array.isArray(c) && c[0] === "clause").map((c) => c[1]);
+      return `${d[1]}: ${init.length - 1} init, clauses ${clauses.join(",")}`;
+    });
 }
 
 const STATEMENTS = new Set(["let_declaration", "assignment", "expression_statement"]);
@@ -174,7 +223,10 @@ let rejected = 0;
 let rejectedClean = 0;
 let fixtures = 0;
 let skipped = 0;
-for (const { name, text, fixture, grammarOnly } of sources) {
+let gapChecked = 0;
+const gaps = [];
+const rustTrees = rustParse(sources.map((s) => s.text));
+for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entries()) {
   const tree = parser.parse(text);
   const err = firstError(tree.rootNode);
   if (fixture) {
@@ -184,17 +236,20 @@ for (const { name, text, fixture, grammarOnly } of sources) {
       fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
     }
   }
-  if (!interpreterIsDirect || grammarOnly) {
+  if (grammarOnly) {
     skipped++;
     continue;
   }
-  let ast = null;
-  try {
-    ast = jsParse(text);
-  } catch {
-    rejected++;
+  const decls = rustTrees[index];
+  if (!parity) {
+    if (decls) {
+      gapChecked++;
+      if (err) gaps.push(name);
+    }
+    continue;
   }
-  if (!ast) {
+  if (!decls) {
+    rejected++;
     if (!err) rejectedClean++;
     continue;
   }
@@ -206,13 +261,13 @@ for (const { name, text, fixture, grammarOnly } of sources) {
     }
     continue;
   }
-  const [jb, tb] = [jsBlocks(ast, text), tsBlocks(tree.rootNode)];
-  if (!sameList(jb, tb)) fail(`${name}: block statements differ\n  js: ${jb.join(" ")}\n  ts: ${tb.join(" ")}`);
-  const [ji, ti] = [jsImpls(ast), tsImpls(tree.rootNode)];
-  if (!sameList(ji, ti)) fail(`${name}: impl bodies differ\n  js: ${ji.join(" | ")}\n  ts: ${ti.join(" | ")}`);
-  const jsDecls = ast.decls.map((d) => d.name);
-  const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment").map((n) => n.childForFieldName("name").text);
-  if (!sameList(jsDecls, tsDecls)) fail(`${name}: declarations differ: js ${jsDecls} / ts ${tsDecls}`);
+  const [rb, tb] = [rustBlocks(decls, text), tsBlocks(tree.rootNode)];
+  if (!sameList(rb, tb)) fail(`${name}: block statements differ\n  rust: ${rb.join(" ")}\n  ts:   ${tb.join(" ")}`);
+  const [ri, ti] = [rustImpls(decls), tsImpls(tree.rootNode)];
+  if (!sameList(ri, ti)) fail(`${name}: impl bodies differ\n  rust: ${ri.join(" | ")}\n  ts:   ${ti.join(" | ")}`);
+  const rustDecls = decls.map((d) => d[1]);
+  const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment").map((n) => n.childForFieldName("name")?.text);
+  if (!sameList(rustDecls, tsDecls)) fail(`${name}: declarations differ: rust ${rustDecls} / ts ${tsDecls}`);
 }
 
 // --- queries ---------------------------------------------------------------
@@ -402,9 +457,12 @@ if (queries.indents) {
 console.log(`wasm: ${relative(process.cwd(), wasmPath) || wasmPath}`);
 console.log(`sources: ${sources.length}; grammar fixtures parsed cleanly: ${fixtures}`);
 console.log(
-  interpreterIsDirect
-    ? `interpreter parity: ${accepted} accepted by the JS parser and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`
-    : `interpreter parity: SKIPPED, ${skipped} sources; the JS parser does not speak the direct-call syntax yet`,
+  `Rust parser parity: ${accepted} accepted by the Rust parser and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
+);
+console.log(
+  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs the Rust parser accepts have ERROR or MISSING nodes${
+    gaps.length && process.env.VERBOSE ? `:\n  ${gaps.join("\n  ")}` : gaps.length ? " (VERBOSE=1 lists them)" : ""
+  }`,
 );
 console.log(`queries compiled: ${Object.keys(queries).sort().join(", ")}`);
 console.log(`highlight assertions: ${assertions}`);

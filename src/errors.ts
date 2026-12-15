@@ -1,9 +1,8 @@
-// Errors raised by the interpreter. `kind` separates source problems found while
+// The base error of the JS API. `kind` separates source problems found while
 // loading ("syntax") from problems found while executing ("runtime") and
-// contract violations at the host boundary ("host").
-//
-// The core (lexer, parser, evaluator) is synchronous and throws `TelosError`.
-// The Effect API (src/effect.ts) turns each kind into its own typed failure.
+// contract violations at the host boundary ("host"). The Wasm adapter throws
+// `TelosWasmError`, a subclass; the Effect API (src/wasm/effect.ts) turns each
+// kind into its own typed failure (src/failures.ts).
 
 export type TelosErrorKind = "syntax" | "runtime" | "host";
 
@@ -27,9 +26,3 @@ export class TelosError extends Error {
     if (loc) this.loc = { line: loc.line, col: loc.col };
   }
 }
-
-export const syntaxError = (message: string, loc?: Loc | null): TelosError =>
-  new TelosError("syntax", message, loc);
-export const runtimeError = (message: string, loc?: Loc | null): TelosError =>
-  new TelosError("runtime", message, loc);
-export const hostError = (message: string): TelosError => new TelosError("host", message);

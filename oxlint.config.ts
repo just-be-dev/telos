@@ -23,18 +23,9 @@ export default defineConfig({
   },
   overrides: [
     {
-      // The interpreter core stays free of the effect package so that
-      // `call()` and `start()` remain synchronous; only the host boundary uses it.
-      files: [
-        "src/ast.ts",
-        "src/errors.ts",
-        "src/lexer.ts",
-        "src/parser.ts",
-        "src/requirements.ts",
-        "src/values.ts",
-        "src/interpreter.ts",
-        "src/execution.ts",
-      ],
+      // The value and error model is shared by the synchronous API and the
+      // Effect API, so it stays free of the effect package.
+      files: ["src/errors.ts", "src/values.ts", "src/wasm/runtime.ts"],
       rules: {
         "no-restricted-imports": [
           "error",
@@ -43,7 +34,7 @@ export default defineConfig({
               {
                 regex: "^effect(?:/|$)",
                 message:
-                  "The interpreter core is synchronous and Effect-free; use src/failures.ts, src/driver.ts or src/effect.ts.",
+                  "The synchronous API is Effect-free; use src/failures.ts or src/wasm/effect.ts.",
               },
             ],
           },

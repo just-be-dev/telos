@@ -1,13 +1,15 @@
-// Reference runner for the portable conformance corpus.
+// Structural check of the portable conformance corpus, and the schema generator.
 //
-//   node conformance/run.ts                 verify every case against the TS reference
-//   node conformance/run.ts calls/ machines verify cases whose id starts with a filter
-//   node conformance/run.ts --capture ids   (re)write expectations of the named cases
+//   node conformance/run.ts                 decode every case strictly against runner/fixture.ts
+//   node conformance/run.ts calls/ machines only cases whose id starts with a filter
+//   node conformance/run.ts --spec [ids]    the spec-mode split fixtures (conformance/spec/cases)
 //   node conformance/run.ts --schema        regenerate conformance/case.schema.json
-//   node conformance/run.ts --spec [ids]    the same for the spec-mode split fixtures
-//                                           (conformance/spec/cases), with or without --capture
 //
-// Exit status 1 when a case does not match or cannot run.
+// It never runs a case. The expectations were recorded from the TypeScript
+// reference interpreter, which has since been removed; the Rust runner
+// (`cargo run -p telos-conformance`) executes them against the Rust crates.
+//
+// Exit status 1 when a case is malformed or its source is missing.
 
 import { writeFileSync } from "node:fs";
 import * as Effect from "effect/Effect";
@@ -15,10 +17,9 @@ import {
   CASES,
   SCHEMA_FILE,
   SPEC_CASES,
-  capture,
   jsonSchema,
   listCases,
-  verify,
+  validate,
 } from "./runner/corpus.ts";
 
 const argv = process.argv.slice(2);
@@ -31,50 +32,34 @@ const program = Effect.gen(function* () {
     yield* Effect.log(`wrote ${SCHEMA_FILE}`);
     return 0;
   }
+  if (flags.has("--capture")) {
+    yield* Effect.logError(
+      "--capture recorded expectations from the TypeScript reference, which is gone; write expectations by hand",
+    );
+    return 1;
+  }
   const files = listCases(flags.has("--spec") ? SPEC_CASES : CASES).filter(
     (f) => filters.length === 0 || filters.some((p) => f.id.startsWith(p)),
   );
-  if (flags.has("--capture")) {
-    if (filters.length === 0) {
-      yield* Effect.logError("--capture needs at least one case id or prefix");
-      return 1;
-    }
-    let failed = 0;
-    for (const file of files) {
-      const done = yield* capture(file).pipe(
-        Effect.as(true),
-        Effect.catchTag("HarnessError", (e) =>
-          Effect.sync(() => {
-            console.log(`FAIL ${file.id}\n     ${e.message}`);
-            return false;
-          }),
-        ),
-      );
-      if (done) console.log(`captured ${file.id}`);
-      else failed++;
-    }
-    return failed === 0 ? 0 : 1;
-  }
   let failed = 0;
   const tiers = { normative: 0, legacy: 0 };
   for (const file of files) {
-    const outcome = yield* verify(file).pipe(
-      Effect.map((v) => ({ ok: v.mismatches.length === 0, v, problems: v.mismatches })),
-      Effect.catchTag("HarnessError", (e) =>
-        Effect.succeed({ ok: false, v: null, problems: [e.message] }),
-      ),
+    const problem = yield* validate(file).pipe(
+      Effect.map((c) => {
+        for (const run of c.runs) tiers[run.tier ?? c.tier]++;
+        return null;
+      }),
+      Effect.catchTag("HarnessError", (e) => Effect.succeed(e.message)),
     );
-    if (outcome.v !== null) {
-      for (const run of outcome.v.case.runs) tiers[run.tier ?? outcome.v.case.tier]++;
+    if (problem !== null) {
+      console.log(`FAIL ${file.id}\n     ${problem}`);
+      failed++;
     }
-    console.log(`${outcome.ok ? "ok  " : "FAIL"} ${file.id}`);
-    for (const p of outcome.problems) console.log(`     ${p}`);
-    if (!outcome.ok) failed++;
   }
   console.log(
-    `\n${files.length - failed}/${files.length} cases match; runs: ${tiers.normative} normative, ${tiers.legacy} legacy`,
+    `${files.length - failed}/${files.length} cases well-formed; runs: ${tiers.normative} normative, ${tiers.legacy} legacy`,
   );
-  return failed === 0 ? 0 : 1;
+  return failed === 0 && files.length > 0 ? 0 : 1;
 });
 
 process.exitCode = await Effect.runPromise(program);

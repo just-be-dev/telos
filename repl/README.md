@@ -2,7 +2,7 @@
 
 Run Telos in your browser. A web worker runs the Rust interpreter from
 `crates/`, compiled to WebAssembly as `artifacts/telos.wasm`. Your code
-runs locally. The page doesn't load the TypeScript reference in `src/`.
+runs locally.
 
 ```sh
 mise run repl            # or: bun run repl

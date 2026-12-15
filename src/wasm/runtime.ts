@@ -1,5 +1,5 @@
-// The Rust runtime (crates/telos-wasm) as a WebAssembly module, behind the same
-// embedding shape as the TypeScript reference in src/program.ts:
+// The Rust runtime (crates/telos-wasm) as a WebAssembly module, behind the
+// embedding shape the JS API has always had:
 //
 //   const telos = await TelosWasm.instantiate(bytes);   // target/wasm/telos.wasm
 //   const program = telos.load(source);                 // every load gate runs in Rust
@@ -11,16 +11,16 @@
 //
 // Portable: no Node APIs, so it runs in browsers and workers too. The module imports
 // nothing; this file owns its memory views and speaks the JSON protocol documented
-// in crates/telos-wasm/README.md. Values are the reference's: Int is a BigInt
-// (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms the
-// reference lacks: Float is a JS number and List a frozen JS array (provisional,
+// in crates/telos-wasm/README.md. Values are those of src/values.ts: Int is a BigInt
+// (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms
+// added here: Float is a JS number and List a frozen JS array (provisional,
 // audit P6/P9), and a record is a `RecordValue` (its fields by name). A union
 // value is a `Variant` whose `family` is the union that declares its constructor
 // (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
 // Functions and other values that cannot leave the runtime arrive as `Opaque`.
 //
-// There is no fallback to the TypeScript interpreter: a failure here is the Rust
-// runtime's answer.
+// A failure here is the Rust runtime's answer; there is no other implementation
+// to fall back to.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
 import { Tuple, UNIT, Variant, formatValue as formatReference, type Value } from "../values.ts";
@@ -215,8 +215,8 @@ export function formatFloat(x: number): string {
 }
 
 /**
- * A value as Telos writes it (the runtime's `format_value`): the reference's
- * `formatValue`, plus the value forms only the Rust runtime has: a Float (a JS
+ * A value as Telos writes it (the runtime's `format_value`): src/values.ts's
+ * `formatValue`, plus the value forms defined here: a Float (a JS
  * number) and a List (a JS array), `[1, 2]`.
  */
 export function formatValue(v: Value): string {
@@ -270,8 +270,8 @@ interface JsonFailure {
 }
 
 /**
- * A failure the Rust runtime reported. A `TelosError` like the reference's, so
- * callers and the Effect API treat both alike; `kind` folds the checker into
+ * A failure the Rust runtime reported. A `TelosError`, so callers and the
+ * Effect API can catch it as one; `kind` folds the checker into
  * "syntax" (a load-time rejection), and `phase` keeps it apart.
  */
 export class TelosWasmError extends TelosError {
@@ -1073,13 +1073,13 @@ export class Execution {
     return abandoned;
   }
 
-  /** @internal The reference's one-shot `State` over this execution. */
+  /** @internal The one-shot `State` over this execution. */
   toState(step: Exclude<Step, { status: "paused" }>): State | Cancelled {
     if (step.status === "done") return Object.freeze({ status: "done", value: step.value });
     if (step.status === "cancelled") return Object.freeze({ status: "cancelled" });
     const { token, request } = step;
     // The runtime enforces one-shot tokens too; this check words a reuse after the
-    // execution was freed (it finished) as the runtime and the reference do.
+    // execution was freed (it finished) as the runtime does.
     let consumed: "resumed" | "cancelled" | null = null;
     const take = (): void => {
       if (consumed !== null) {

@@ -8,7 +8,8 @@ can leave it to the host. For example, the CLI can pause at
 
 The Rust implementation includes a CLI, an embedding API and a WebAssembly
 module with a TypeScript/Effect adapter. You can also try Telos in the browser
-REPL. We keep the original TypeScript interpreter for comparison.
+REPL. The Rust code is the only implementation: the original TypeScript
+interpreter has been removed ([migration note](#the-typescript-reference-removed)).
 
 Telos is pre-release. Build it from a checkout: there's no installer or binary
 release. All packages are at `0.0.0`, the npm package is `private` and every
@@ -33,7 +34,7 @@ as pending.
 - [Spec versus prototype](#spec-versus-prototype)
 - [Evidence: commands and tests](#evidence-commands-and-tests)
 - [Developer guide](#developer-guide)
-- [The TypeScript reference](#the-typescript-reference)
+- [The TypeScript reference (removed)](#the-typescript-reference-removed)
 
 ## Quick start
 
@@ -134,7 +135,6 @@ nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear mem
 | `telos-js/effect` | Effect API: `layerDefault` / `layer(bytes)`, scoped `load`, `call`, `run`, `runWith` |
 | `telos-js/check` | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin |
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers |
-| `telos-js/reference`, `/reference/effect`, `/reference/check` | The TypeScript reference interpreter, [below](#the-typescript-reference) |
 
 Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):
 
@@ -210,7 +210,7 @@ the Rust sources; after changing anything under `crates/`, run `mise run wasm:ar
 and commit both files.
 
 `telos-js/check` also installs a `telos-check` command: `node src/check/cli.ts
-[--types] [--allow-incomplete] [--reference] FILE.telos...` (exit 0 verified, 1
+[--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1
 rejected, 2 incomplete, 64 usage).
 
 ## Browser REPL
@@ -421,8 +421,7 @@ If you're moving code from the prototype, watch for these differences:
 - **Positions** are derived from byte spans; the JS adapter reports UTF-16 columns
   as the prototype's lexer did. No corpus location has a non-ASCII character before it,
   so that conversion is covered by synthetic tests only.
-- **JavaScript API changes** from the TypeScript default (use `telos-js/reference*` to
-  keep that): `load` type-checks and throws `TelosWasmError` for a rejected script;
+- **JavaScript API changes** from the TypeScript prototype: `load` type-checks and throws `TelosWasmError` for a rejected script;
   `Signature` gains `name`, `Program` gains `effects`, `functions`, `diagnostics`,
   `open`, `dispose`; values add records, opaque handles and `Option`; the Effect `load`
   needs a `TelosWasm` service and a `Scope`; checker diagnostics have the Rust shape
@@ -477,7 +476,7 @@ crates/telos-cli       the `telos` binary (native only)
 crates/telos-journal   durable host: journals, op IDs, replay, recovery (native, FileStore native only)
 crates/telos-wasm      the wasm32 module over `telos`; ABI in its README
 conformance/           telos-conformance runner, core corpus, spec overrides, extensions/
-src/                   TypeScript: src/wasm/ (adapter), src/*.ts (reference), src/check/
+src/                   TypeScript: src/wasm/ (adapter), values and errors, src/check/cli.ts
 repl/ site/ deploy/    browser REPL, landing page, deployment config
 spec/                  the draft specification
 docs/                  Rust design notes (see drift above)
@@ -504,16 +503,33 @@ Changing the spec or a feature's behaviour: add or update the case under
 `conformance/extensions/` (expectations come from the spec, never from an
 implementation), run it with `--feature`, then update the ledger row here.
 
-## The TypeScript reference
+## The TypeScript reference (removed)
 
-`src/` holds the original tree-walking prototype (strict TypeScript, run by Node's type
-stripping, no `eval`). It is the behavioural baseline the first conformance corpus was
-recorded from and is exported as `telos-js/reference`, `telos-js/reference/effect` and
-`telos-js/reference/check`. It has no `Float`, records, unions, `catch`, loops,
-interpolation or generics; it checks types only through its opt-in checker. It is
-kept for differential tests; new work targets the Rust implementation. Its checker
-coverage is in [`src/check/COVERAGE.md`](src/check/COVERAGE.md). The prototype
-README, with its full embedding and language notes, is at
-`git show 41710c4:README.md`.
+Telos started as a tree-walking interpreter in TypeScript, under `src/`. The Rust
+crates were ported from it and checked against it, and it stayed in the package as
+`telos-js/reference` for comparison. It is gone now: the Rust runtime (natively, or in
+Wasm behind `telos-js`) is the only implementation. The last commit that has it is
+`899777c`; `git show 899777c:src/interpreter.ts` shows the code, and the prototype
+README is at `git show 41710c4:README.md`.
+
+If you used it:
+
+- `telos-js/reference`, `telos-js/reference/effect` and `telos-js/reference/check`
+  no longer exist. Import `telos-js`, `telos-js/effect` and `telos-js/check`. They
+  differ as listed under [Spec versus prototype](#spec-versus-prototype): most
+  visibly, `load` type-checks, so a program the prototype loaded and failed at run
+  time may now be rejected at load.
+- `telos-check --reference` is gone; `telos-check` always runs the Rust checker.
+- `node conformance/run.ts` checks the corpus's format and no longer runs cases;
+  `--capture` is gone. Run the corpus with `cargo run -p telos-conformance`.
+- `node conformance/extensions/check.ts --reference` is gone.
+
+What the prototype did is still on record, frozen: the conformance corpus's
+expectations, the syntax and evaluation corpora the Rust parser and runtime are
+compared against, and the lexer's token positions (see
+[`crates/README.md`](crates/README.md)). Nothing regenerates them, and the Rust
+runtime is not an independent check on itself: a new expectation has to come from
+the spec. The JavaScript test suites that used to run on the prototype now run on
+the Wasm runtime.
 
 [`LICENSE`](LICENSE): MIT.

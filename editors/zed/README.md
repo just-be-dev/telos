@@ -8,8 +8,8 @@ direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `with ... as ...`, postfix `!` `?` `!?`, `match`, `error` declarations and
 `machine` declarations (external or inline effect, `state`, `initial`, paired
-`state, Operation` clause patterns; there is no `become`). It is a superset of
-what the prototype interpreter parses (`src/lexer.ts`, `src/parser.ts`).
+`state, Operation` clause patterns; there is no `become`). It covers what the TypeScript prototype parsed (its parse trees are kept in the
+Rust parser's frozen corpus); newer syntax is still being added.
 
 Nothing here is published; it is installed as a Zed *dev extension* from this
 checkout.
@@ -55,7 +55,7 @@ npm ci                  # tree-sitter-cli + web-tree-sitter, local to this folde
 npm run generate        # src/parser.c from grammar.js (committed)
 npm test                # corpus trees + highlight assertions (tree-sitter test)
 npm run wasm            # build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)
-npm run fixtures        # grammar vs. JS parser, query compilation, captures
+npm run fixtures        # grammar vs. Rust parser, query compilation, captures (needs cargo)
 cd .. && editors/zed/verify-build.sh
 ```
 
@@ -63,16 +63,16 @@ cd .. && editors/zed/verify-build.sh
 
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
-  `direct.telos`) use spec syntax the interpreter does not implement yet;
-- interpreter parity: records every Telos program the interpreter test suite
-  parses (it runs `node --test` with a hook around `src/parser.ts`), adds
-  `examples/*.telos` and the other fixtures, and for every program the JS
-  parser accepts requires a clean Tree-sitter parse, the same declarations,
-  the same impl init/clauses and the same statement count in every source
-  block. It runs only when the JS parser speaks the direct-call syntax;
-  otherwise it prints `SKIPPED`. Point `TELOS_INTERPRETER_ROOT` at another
-  checkout (for example `git archive <interpreter commit>` unpacked in a
-  temporary directory with `node_modules` linked) to compare against it;
+  `direct.telos`) are exempt from the parity check;
+- parser parity: for the other fixtures and the programs of the Rust parser's
+  frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`, which the
+  TypeScript prototype accepted), every program the Rust parser accepts
+  (through `cargo run -p telos-syntax --example dump`) needs a clean
+  Tree-sitter parse, the same declarations, the same impl init/clauses and the
+  same statement count in every source block;
+- grammar gaps: the current examples and conformance programs are parsed too,
+  and those the Rust parser accepts but Tree-sitter does not are counted (and
+  listed with `VERBOSE=1`) without failing the check;
 - compiles every query in `languages/telos/`;
 - checks the highlight assertions in `tree-sitter-telos/test/highlight/`
   with Zed's rule for overlapping captures (the later pattern wins), and

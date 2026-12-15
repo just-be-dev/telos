@@ -1,6 +1,5 @@
 // Effect API over the Rust runtime in Wasm ("telos-js/effect", also
-// "telos-js/wasm/effect"): the same operations and typed failures as src/effect.ts
-// (the TypeScript reference, "telos-js/reference/effect"), with the module as a
+// "telos-js/wasm/effect"): typed failures (src/failures.ts), the module as a
 // service and programs as scoped resources.
 //
 //   import * as Telos from "telos-js/effect";
@@ -169,7 +168,7 @@ const isCapabilityList = (
 
 /**
  * Lower-level driver: start with `options` (capabilities, limits; a bare list of
- * capabilities as the reference's `runWith` takes is accepted too) and answer every
+ * capabilities is accepted too) and answer every
  * host request with one function. Every outstanding request is answered in its
  * own fiber as soon as it is issued; answers that complete together are delivered
  * in one scheduler check (`completeTogether`, §9.5.2), and a request the runtime

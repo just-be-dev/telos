@@ -8,8 +8,7 @@
 //   const program = yield* Check.loadChecked(source); // fails with TelosTypeError
 //   // both need a TelosWasm service: provide Check.layerDefault (or layer(bytes))
 //
-// Unlike the TypeScript reference ("telos-js/reference/check"), the Rust runtime
-// checks every `load`: a rejected script never loads, and neither does one the
+// The Rust runtime checks every `load`: a rejected script never loads, and neither does one the
 // checker could not establish (`incomplete`). Diagnostics have the Rust shape
 // (`phase`, `severity`, `code`, `message`, `line`, `col`, `rendered`...).
 
@@ -63,7 +62,7 @@ export interface CheckOptions {
 
 const isError = (d: Diagnostic): boolean => d.severity === "error";
 
-/** `file:line:col: severity[code]: message`, as compilers print them (and the reference). */
+/** `file:line:col: severity[code]: message`, as compilers print them. */
 export function formatDiagnostic(d: Diagnostic, file = "<source>"): string {
   const where = d.line === undefined ? file : `${file}:${d.line}:${d.col ?? 1}`;
   return `${where}: ${d.severity}[${d.code}]: ${d.message}`;

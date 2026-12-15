@@ -174,8 +174,8 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 - `test/wasm.test.ts` (vitest): instantiates the real module, checks it imports
   nothing, **replays the transcript and requires every response byte for byte**,
   then exercises the JS adapter and the Effect API (load, call, start, step,
-  suspend, complete, cancel, dispose, handler failures, interruption) and compares
-  answers with the TypeScript reference where both run. `test/wasm-tasks.test.ts`
+  suspend, complete, cancel, dispose, handler failures, interruption) against
+  fixed expected answers. `test/wasm-tasks.test.ts`
   runs tasks and selective waiting through both: concurrent handlers, a withdrawn
   alternative's handler interrupted, ties delivered together, cleanup.
 
@@ -184,8 +184,8 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 - **Answer checks are shallow** for composite declared types: an operation declared
   `-> Result<Int, BankError>` accepts any value, an `Option` included. Primitives,
   tuple arity and opaque values are checked. This is the runtime's behaviour
-  (`handlers::check_answer`); the TypeScript reference accepts such an answer too
-  and fails later where the program uses it. The transcript records it, so a fix
+  (`handlers::check_answer`); the TypeScript prototype accepted such an answer too
+  and failed later where the program uses it. The transcript records it, so a fix
   shows up there.
 - **Nesting**: a request nested deeper than 1000 JSON levels (about 490 nested
   Telos values) is refused as malformed. Responses are not bounded, but the JS

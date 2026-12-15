@@ -1,7 +1,7 @@
 //! The real [`Parser`] adapter: `telos-syntax` behind the runner's load seam.
 //!
-//! Loading a Telos program has two gates, and the reference's `load` (`src/program.ts`)
-//! runs them in order: `parse`, then `buildGlobals` (`src/interpreter.ts`).
+//! Loading a Telos program has two gates, and the reference's `load` ran them in
+//! order: `parse`, then `buildGlobals`.
 //!
 //! 1. **Syntax**: lexing and parsing. A failure here is the whole load outcome: a
 //!    `syntax` failure at the parser's error position.

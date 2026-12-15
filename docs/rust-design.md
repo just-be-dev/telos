@@ -2,8 +2,11 @@
 
 This design started when `telos-core` was the only Rust crate. The graph and
 work plan describe the original design. See [the workspace](../crates/README.md)
-for the crates you can build today. The language rules come from `spec/`;
-where it leaves a question open, we use the TypeScript reference in `src/`.
+for the crates you can build today. The language rules come from `spec/`.
+While the crates were written, the TypeScript reference in `src/` settled what the
+spec left open. That reference was removed after commit `899777c`, so the files the
+"Ports" column and the work plan name exist only in history
+(`git show 899777c:src/parser.ts`).
 
 ## Crate graph
 

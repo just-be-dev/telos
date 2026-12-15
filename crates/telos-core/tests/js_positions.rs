@@ -1,6 +1,6 @@
 //! `Source::position` reports the same line and column as the TypeScript lexer for
-//! every token in `fixtures/js-positions.txt` (which `test/rust-positions.test.ts`
-//! keeps in sync with `src/lexer.ts`).
+//! every token in `fixtures/js-positions.txt`, a snapshot of what that lexer reported
+//! before it was removed.
 
 use telos_core::Source;
 

@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { ReplEngine, isDefinition } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
-import { checkProgram, formatDiagnostic } from "../src/check/index.ts";
-import { parse } from "../src/parser.ts";
 import { TelosWasm } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
 
-// The page runs the Rust runtime (Wasm); the static checks below stay on the
-// TypeScript checker (telos-check), whose spec they are.
+// The page runs the Rust runtime (Wasm); the static checks use its checker too.
 const module = new WebAssembly.Module(readWasm());
+const telos = TelosWasm.instantiateSync(module);
 
 const expectVerified = (label: string, source: string) => {
-  const report = checkProgram(parse(source));
+  const report = telos.check(source);
   expect(
     report.status,
-    `${label}:\n${report.diagnostics.map((d) => formatDiagnostic(d)).join("\n")}`,
+    `${label}:\n${report.diagnostics.map((d) => d.rendered ?? d.message).join("\n")}`,
   ).toBe("verified");
 };
 
@@ -37,17 +35,8 @@ describe("REPL starter examples", () => {
   for (const example of EXAMPLES) {
     const definitions = example.steps.filter(isDefinition);
     if (definitions.length === 0) continue;
-    // The TypeScript prototype has no `type` declarations (spec §2.3); examples
-    // that declare data are checked by the Rust checker the page runs.
-    // Nor error sets (§8.5) or catch (§8.4).
-    const declaresData = definitions.some(
-      (d) => /^type /m.test(d) || /^error \w+ *[={]/m.test(d) || /\bcatch\b/.test(d),
-    );
     it(`"${example.title}" definitions pass the static checker`, () => {
-      const source = definitions.join("\n");
-      if (!declaresData) return expectVerified(example.id, source);
-      const report = TelosWasm.instantiateSync(module).check(source);
-      expect(report.status, JSON.stringify(report.diagnostics)).toBe("verified");
+      expectVerified(example.id, definitions.join("\n"));
     });
   }
 });

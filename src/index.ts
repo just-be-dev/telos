@@ -5,9 +5,8 @@
 // On Node and Bun, `load` works with no setup (the module is read from disk on
 // first use). In a browser, call `await initTelos(fetch(wasmUrl))` once first.
 //
-// The TypeScript reference interpreter, the oracle the conformance corpus and
-// differential tests compare against, is "telos-js/reference" (and
-// "telos-js/reference/effect", "telos-js/reference/check").
+// This is the only implementation. The TypeScript interpreter that used to ship
+// as "telos-js/reference" is gone; see the migration note in README.md.
 
 export * from "./wasm/index.ts";
 export {

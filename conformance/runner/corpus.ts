@@ -1,14 +1,18 @@
-// Finding, reading, verifying and capturing the cases under conformance/cases.
+// Finding, reading and decoding the cases under conformance/cases.
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { compare } from "./compare.ts";
 import * as Fixture from "./fixture.ts";
 import { formatJson } from "./json.ts";
-import { HarnessError, observe } from "./reference.ts";
+
+/** The case file is malformed or its source is missing. */
+export class HarnessError extends Schema.TaggedError<
+  HarnessError,
+  { readonly brand: unique symbol }
+>()("HarnessError", { message: Schema.String }) {}
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CASES = join(ROOT, "cases");
@@ -59,30 +63,14 @@ const decode = <S extends Schema.Constraint>(schema: S, file: CaseFile, json: un
     strict,
   )(json).pipe(Effect.mapError((e) => new HarnessError({ message: `${file.id}: ${e.message}` })));
 
-export interface Verdict {
-  readonly id: string;
-  readonly case: Fixture.Case;
-  readonly mismatches: ReadonlyArray<string>;
-}
-
-/** Run a stored case on the reference and compare. */
-export const verify = Effect.fn("Conformance.verify")(function* (file: CaseFile) {
+/**
+ * Decode a stored case strictly against the format and check that its source
+ * exists. Nothing runs: the Rust runner (`telos-conformance`) executes cases.
+ */
+export const validate = Effect.fn("Conformance.validate")(function* (file: CaseFile) {
   const stored = yield* decode(Fixture.Case, file, yield* readJson(file));
-  const source = yield* readSource(file, stored.source);
-  const observed = yield* observe(file.id, stored, source);
-  const verdict: Verdict = { id: file.id, case: stored, mismatches: compare(stored, observed) };
-  return verdict;
-});
-
-/** Fill in (or overwrite) a case's expectations from the reference. */
-export const capture = Effect.fn("Conformance.capture")(function* (file: CaseFile) {
-  const draft = yield* decode(Fixture.DraftCase, file, yield* readJson(file));
-  const source = yield* readSource(file, draft.source);
-  const observed = yield* observe(file.id, draft, source);
-  // The written file must be a valid strict case.
-  yield* decode(Fixture.Case, file, observed);
-  yield* Effect.sync(() => writeFileSync(file.path, formatJson(observed)));
-  return observed;
+  yield* readSource(file, stored.source);
+  return stored;
 });
 
 /** The JSON Schema document for case files, as written to case.schema.json. */

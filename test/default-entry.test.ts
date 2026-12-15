@@ -1,8 +1,7 @@
 // The default entries ("telos-js", "telos-js/effect", "telos-js/check") run the
-// Rust runtime in Wasm, through the package's own name; the TypeScript reference
-// is only behind "telos-js/reference*". Also: the browser condition has no file
-// system loader, and a browser bundle of the defaults has neither it nor the
-// reference interpreter.
+// Rust runtime in Wasm, through the package's own name. Also: the browser
+// condition has no file system loader, and a browser bundle of the defaults has
+// none either.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,9 +13,6 @@ import * as Exit from "effect/Exit";
 import * as Telos from "telos-js";
 import * as Check from "telos-js/check";
 import * as TelosEffect from "telos-js/effect";
-import * as Reference from "telos-js/reference";
-import * as ReferenceCheck from "telos-js/reference/check";
-import * as ReferenceEffect from "telos-js/reference/effect";
 import * as Wasm from "telos-js/wasm";
 import * as WasmEffect from "telos-js/wasm/effect";
 import { sharedTelosWasm } from "telos-js/wasm/node";
@@ -25,8 +21,7 @@ import { main as cli } from "../src/check/cli.ts";
 const root = new URL("../", import.meta.url);
 const path = (relative: string): string => fileURLToPath(new URL(relative, root));
 const APPROVAL = readFileSync(new URL("examples/approval.telos", root), "utf8");
-// Well-formed, but the checker rejects it: the Rust runtime refuses it at load,
-// while the TypeScript reference (which does not check on load) loads it.
+// Well-formed, but the checker rejects it: the Rust runtime refuses it at load.
 const ILL_TYPED = 'fn main() -> Int { "not an int" }';
 
 describe("telos-js (default entry)", () => {
@@ -36,14 +31,13 @@ describe("telos-js (default entry)", () => {
     const before = telos.stats().programs;
     const program = Telos.load(APPROVAL);
     assert.instanceOf(program, Wasm.Program);
-    assert.notInstanceOf(program, Reference.Program);
     assert.strictEqual(telos.stats().programs, before + 1);
     assert.strictEqual(Telos.formatValue(program.call("main")), "((10, 11), (12, 13))");
     program.dispose();
     assert.strictEqual(telos.stats().programs, before);
   });
 
-  it("checks on load, as the Rust runtime does and the reference does not", () => {
+  it("checks on load", () => {
     let thrown: unknown;
     try {
       Telos.load(ILL_TYPED);
@@ -56,7 +50,6 @@ describe("telos-js (default entry)", () => {
       assert.strictEqual(thrown.phase, "check");
       assert.strictEqual(thrown.code, "type-mismatch");
     }
-    assert.instanceOf(Reference.load(ILL_TYPED), Reference.Program);
   });
 
   it("keeps the embedding shape: start, resume, run, signature", async () => {
@@ -93,7 +86,7 @@ describe("telos-js/effect (default entry)", () => {
         Approval: { Wait: () => Effect.succeed(true) },
       });
       assert.strictEqual(Telos.formatValue(answer), "((100, 101), true)");
-      // The reference's runWith took a bare capability list; it still does.
+      // runWith also takes a bare capability list.
       const viaList = yield* TelosEffect.runWith(
         program,
         "ticket_review",
@@ -105,13 +98,6 @@ describe("telos-js/effect (default entry)", () => {
       const rejected = yield* Effect.exit(TelosEffect.load(ILL_TYPED));
       assert.isTrue(Exit.isFailure(rejected));
     }).pipe(Effect.scoped, Effect.provide(TelosEffect.layerDefault)),
-  );
-
-  it.effect("the reference Effect API is still the TypeScript interpreter", () =>
-    Effect.gen(function* () {
-      const program = yield* ReferenceEffect.load(ILL_TYPED);
-      assert.instanceOf(program, Reference.Program);
-    }),
   );
 });
 
@@ -131,13 +117,11 @@ describe("telos-js/check (default entry)", () => {
     }).pipe(Effect.provide(Check.layerDefault)),
   );
 
-  it.effect("fails with TelosSyntaxError and TelosTypeError as the reference does", () =>
+  it.effect("fails with TelosSyntaxError and TelosTypeError", () =>
     Effect.gen(function* () {
       const syntax = yield* Effect.flip(Check.check("fn main( {"));
       assert.strictEqual(syntax._tag, "TelosSyntaxError");
       assert.deepStrictEqual(syntax.loc, { line: 1, col: 10 });
-      const referenceSyntax = yield* Effect.flip(ReferenceCheck.check("fn main( {"));
-      assert.strictEqual(referenceSyntax._tag, "TelosSyntaxError");
       const typeError = yield* Effect.flip(Check.loadChecked(ILL_TYPED));
       assert.strictEqual(typeError._tag, "TelosTypeError");
       const program = yield* Check.loadChecked(APPROVAL);
@@ -145,7 +129,7 @@ describe("telos-js/check (default entry)", () => {
     }).pipe(Effect.scoped, Effect.provide(Check.layerDefault)),
   );
 
-  it.effect("telos-check uses the Rust checker unless --reference", () =>
+  it.effect("telos-check uses the Rust checker", () =>
     Effect.gen(function* () {
       const lines: Array<string> = [];
       const quiet = <A, E>(eff: Effect.Effect<A, E>) =>
@@ -160,14 +144,13 @@ describe("telos-js/check (default entry)", () => {
         );
       assert.strictEqual(yield* quiet(cli([path("examples/atm.telos")])), 0);
       assert.strictEqual(yield* quiet(cli([path("examples/run.js")])), 1);
-      assert.strictEqual(yield* quiet(cli(["--reference", path("examples/atm.telos")])), 0);
       assert.isTrue(lines.some((l) => l.endsWith("atm.telos: verified")));
     }),
   );
 });
 
 describe("package exports", () => {
-  it("map the defaults to the Rust runtime and the reference to explicit subpaths", () => {
+  it("map every entry to the Rust runtime", () => {
     const pkg: { exports: Record<string, string> } = JSON.parse(
       readFileSync(new URL("package.json", root), "utf8"),
     );
@@ -178,9 +161,6 @@ describe("package exports", () => {
       "./wasm": "./src/wasm/index.ts",
       "./wasm/effect": "./src/wasm/effect.ts",
       "./wasm/node": "./src/wasm/node.ts",
-      "./reference": "./src/reference.ts",
-      "./reference/effect": "./src/effect.ts",
-      "./reference/check": "./src/check/index.ts",
     });
   });
 
@@ -197,7 +177,7 @@ describe("package exports", () => {
     });
   });
 
-  it("a browser bundle of the defaults has no fs loader and no reference interpreter", () => {
+  it("a browser bundle of the defaults has no fs loader", () => {
     const dir = mkdtempSync(join(tmpdir(), "telos-browser-"));
     try {
       const outfile = join(dir, "bundle.js");
@@ -216,13 +196,8 @@ describe("package exports", () => {
         "node:fs",
         "readFileSync",
         "telos.wasm",
-        // src/wasm/module.node.ts and the reference interpreter (src/parser.ts,
-        // src/interpreter.ts, src/check/checker.ts)
+        // src/wasm/module.node.ts
         "TELOS_WASM",
-        "class Parser",
-        "buildGlobals",
-        "evalExpr",
-        "checkProgram",
       ]) {
         assert.notInclude(bundle, marker, `the browser bundle contains ${marker}`);
       }

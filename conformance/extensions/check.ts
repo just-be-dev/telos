@@ -1,9 +1,8 @@
 // Structural check of the extension corpus (acceptance cases for features the
-// reference does not implement yet). It never runs a case: the expectations
+// original TypeScript prototype did not implement). It never runs a case: the expectations
 // come from the spec, not from an implementation.
 //
 //   node conformance/extensions/check.ts               validate cases, pending files and index.json
-//   node conformance/extensions/check.ts --reference   also report whether the TS reference loads each source today
 //   node conformance/extensions/check.ts --readme      also compare the bullets with README.md "Not implemented" at the index's rev (needs git)
 //
 // Exit status 1 when anything is malformed or the index disagrees with the files.
@@ -14,7 +13,6 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as Telos from "telos-js/reference/effect";
 import * as Fixture from "../runner/fixture.ts";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -113,7 +111,6 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
 };
 
 const program = Effect.gen(function* () {
-  const probe = process.argv.includes("--reference");
   const readme = process.argv.includes("--readme");
   const problems: Array<string> = [];
   const loads = new Map<string, boolean>();
@@ -198,23 +195,6 @@ const program = Effect.gen(function* () {
     }`,
   );
 
-  if (probe) {
-    // Informational: the reference prototype is expected to fail most of these.
-    let agree = 0;
-    for (const id of caseIds) {
-      const source = readFileSync(join(CASES, `${id}.telos`), "utf8");
-      const loaded = yield* Telos.load(source).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-      const wanted = loads.get(id);
-      if (loaded === wanted) agree++;
-      console.log(
-        `${loaded === wanted ? "same" : "diff"} ${id}: reference ${loaded ? "loads" : "rejects"}`,
-      );
-    }
-    console.log(`reference load outcome matches ${agree}/${caseIds.length} (runs not attempted)`);
-  }
   return problems.length === 0 ? 0 : 1;
 });
 

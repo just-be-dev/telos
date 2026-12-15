@@ -32,7 +32,6 @@ import {
   type State,
   type Value,
 } from "telos-js/wasm";
-import { load as loadReference } from "telos-js/reference";
 
 const example = (path: string): string =>
   readFileSync(new URL(`../examples/${path}`, import.meta.url), "utf8");
@@ -171,13 +170,13 @@ describe("the module", () => {
 });
 
 describe("the JS adapter", () => {
-  it("loads and calls; the answer matches the TypeScript reference", async () => {
+  it("loads and calls", async () => {
     const telos = await fresh();
     const program = telos.load(APPROVAL, { name: "approval.telos" });
     assert.includeMembers([...program.functions], ["main", "ticket_review"]);
     assert.includeMembers([...program.effects], ["Approval", "Counter"]);
     const answer = program.call("main");
-    assert.strictEqual(formatValue(answer), formatValue(loadReference(APPROVAL).call("main")));
+    assert.strictEqual(formatValue(answer), "((10, 11), (12, 13))");
     assert.deepStrictEqual(program.signature("ticket_review"), {
       name: "ticket_review",
       params: ["text"],
@@ -536,13 +535,7 @@ describe("the JS adapter", () => {
         },
       },
     });
-    const reference = await loadReference(ATM).run("main", [], {
-      Bank: {
-        Authenticate: () => ok(7n),
-        Withdraw: (account: Value) => ok(new Tuple([account, 50n])),
-      },
-    });
-    assert.strictEqual(formatValue(answer), formatValue(reference));
+    assert.strictEqual(formatValue(answer), "Ok((7, 50))");
     assert.strictEqual(calls.length, 2);
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
   });

@@ -2,7 +2,8 @@
 
 These tests cover the features listed under "Not implemented" in the README
 at `41710c4`. Unlike the core cases in `conformance/cases/`, they don't record
-what the TypeScript reference did. We expect none of them to pass on it.
+what the TypeScript reference did (it implemented none of these features, and has
+since been removed).
 
 Use these cases to check a new implementation of a feature. The expected
 results come from the spec (`spec/`, §2–§13) and audit decisions P1–P6.
@@ -52,7 +53,6 @@ its own small file rather than a run of a positive case.
 
 ```sh
 node conformance/extensions/check.ts              # validate structure and index (exit 1 on problems)
-node conformance/extensions/check.ts --reference  # also print whether the TS reference loads each source today
 node conformance/extensions/check.ts --readme     # also compare the bullets with README.md at the index's rev
 ```
 
@@ -85,9 +85,8 @@ capabilities, that every `.telos` has a JSON or a pending entry, and that
 `index.json` lists every case and pending file exactly once, with
 positive/negative matching the case's `load`. It never executes a case.
 
-To execute cases, point a runner at `cases/` instead of `../cases/`: the
-reference runner's `listCases(dir)` and `verify` accept any directory.
-Expect failures on the reference; that is the point.
+To execute cases, use the Rust runner (`--extensions`, below), or point another
+runner at `cases/` instead of `../cases/`.
 
 ## Host checks
 

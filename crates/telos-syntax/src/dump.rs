@@ -1,8 +1,9 @@
 //! A one-line-per-declaration S-expression rendering of a [`Program`].
 //!
-//! It exists to compare this parser with the TypeScript reference: `test/syntax-corpus.ts`
-//! renders the reference's tree in the same format, and the corpus fixture
-//! (`tests/fixtures/corpus.txt`) records both. It prints what the reference's tree
+//! It exists to compare this parser with the TypeScript reference, whose trees the
+//! frozen corpus fixture (`tests/fixtures/corpus.txt`) records in this format, and
+//! with the Tree-sitter grammar (`tree-sitter-telos/scripts/check-fixtures.mjs`, through
+//! the `dump` example). It prints what the reference's tree
 //! holds, so it leaves out what only this tree has (most spans, `requires _` apart
 //! from no `requires`, the group span of a machine clause) and prints a missing
 //! operation answer as `Unit`. A node that the reference gives a `loc` prints it as

@@ -1,5 +1,5 @@
-//! The diagnostic codes of the checker. They are the codes of the TypeScript checker
-//! (`src/check/diagnostics.ts`) for the same conditions; `missing-ok` is gone because the
+//! The diagnostic codes of the checker. They are the codes the TypeScript checker
+//! used for the same conditions; `missing-ok` is gone because the
 //! spec inserts `Ok` by type (§8.3.2) instead of rejecting the body.
 
 use telos_core::Code;

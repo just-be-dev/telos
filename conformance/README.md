@@ -1,17 +1,22 @@
 # Telos conformance corpus
 
 Each test pairs a Telos program with a JSON file describing what the
-TypeScript reference did at `41710c4` (`src/`). To test another implementation,
+TypeScript reference did at `41710c4` (`src/`). To test an implementation,
 load the source, follow the runs in the JSON and compare the results.
-You don't need Node to run these cases. The Rust runner reads the same files.
+The Rust runner does this for the Rust crates.
+
+The reference was removed after commit `899777c`, so the recorded expectations
+are a frozen snapshot: nothing can capture new ones from it, and the Rust
+implementation is now the only one that runs them. New cases get their
+expectations by hand, from the spec.
 
 ```
 conformance/
   case.schema.json      JSON Schema (2020-12) of a case, generated
   cases/<area>/<name>.telos
   cases/<area>/<name>.json
-  run.ts                reference runner (Node, Effect)
-  runner/               format schema, reference adapter, comparison
+  run.ts                structural check and schema generator (Node, Effect)
+  runner/               format schema and case loading
   Cargo.toml, src/      Rust runner (crate telos-conformance, a workspace member)
   tests/                Rust tests of the runner and the corpus
 ```
@@ -25,19 +30,17 @@ checker diagnostics).
 ## Running
 
 ```sh
-node conformance/run.ts                    # verify every case against the reference
+node conformance/run.ts                    # decode every case strictly against the format
 node conformance/run.ts machines/ calls/   # only ids starting with these prefixes
-node conformance/run.ts --capture aliases/ # fill or rewrite expectations from the reference
 node conformance/run.ts --schema           # regenerate case.schema.json
-node conformance/run.ts --spec             # the spec-mode split fixtures (spec/cases), also with --capture
+node conformance/run.ts --spec             # the spec-mode split fixtures (spec/cases)
 ```
 
 Node 24 runs the TypeScript directly (type stripping). Install the
-repository's dependencies first (`npm ci`). The runner prints `ok` or
-`FAIL` per case, every mismatch as a JSON path with expected and observed
-values, and exits 1 on any failure. For `start` runs whose script only
-resumes, the reference runner also drives the entry through the Effect
-driver (`Telos.runWith`) and requires the same outcome as the token API.
+repository's dependencies first (`npm ci`). `run.ts` never runs a case: it
+checks that every case decodes and that its source exists, and exits 1
+otherwise. Until the reference was removed it also ran each case on the
+reference and could `--capture` expectations from it; both are gone.
 
 ### Rust runner
 
@@ -64,7 +67,7 @@ prints the extension report, scenario states included, as JSON.
 
 Every expectation is an item with a tier: the load outcome, the checker report,
 each signature and each run. Each item passes, fails with mismatches (JSON
-paths, as in the reference runner) or is **pending** because the implementation
+paths) or is **pending** because the implementation
 does not do it yet. Normative failures are listed per case; legacy failures are
 listed apart as *legacy divergences* and never fail the run. Exit status: 0 when
 the run passes, 1 for normative mismatches (or, with `--strict`, any pending
@@ -197,7 +200,7 @@ typing, §8.3.2 completion, §8.2 discarded results), are recorded as reviewed,
 cited overrides in `spec/overrides.json`, and the five mixed cases are split
 into well-typed and ill-typed fixtures under `spec/cases`. `--spec` judges the
 Rust runner against those; the case files stay as captured, and reference mode
-ignores them. Spec mode leaves 22 normative failures, all `telos-check`
+(judging against the recorded expectations) ignores them. Spec mode leaves 22 normative failures, all `telos-check`
 discrepancies. See [`spec/README.md`](spec/README.md).
 
 ### Authoring a case
@@ -207,10 +210,11 @@ Write the `.telos` file and a draft JSON holding only the inputs: `title`,
 checker report, `signatures: ["entry", ...]` to record entry contracts, and
 `runs` without `expect`. For `start` runs, list host answers in `script` as
 `{ "resume": <value> }`, `{ "cancel": true }` or
-`{ "reuse": "resume" | "cancel", "answer"?: <value> }`; the capture fills in
-each `request` and `expect`. Then run `--capture <id>` and review the
-diff: a capture records what the reference does, so check it against the
-spec before committing.
+`{ "reuse": "resume" | "cancel", "answer"?: <value> }`. Then write each
+`request` and `expect` from the spec. There is no reference to capture them
+from any more, and the Rust runner is the implementation under test, so do
+not copy its output into a case without checking it against the spec. Run
+`node conformance/run.ts <id>` to check the format.
 
 ## Format (`telos-conformance/1`)
 
@@ -297,7 +301,7 @@ type, reused token) and have no location.
 "diagnostics": [{ "code", "severity", "loc", "message"? }] }`. `code`,
 `severity` and `loc` are normative for checker cases. Sources that do not
 parse have no `check`. The checker in this
-snapshot is an opt-in tool (`telos-js/reference/check`), so `check` on a `legacy`
+snapshot was an opt-in tool, so `check` on a `legacy`
 case shows the static rejection a conforming implementation gives instead
 of the recorded runtime failure.
 
@@ -305,8 +309,8 @@ of the recorded runtime failure.
 
 Compare `kind`, `loc`, values, requests, outcomes, signatures, and
 diagnostic `code`/`severity`/`loc`. `message`, `display` and `types` are
-informative: the reference runner compares them to catch drift, but another
-implementation should ignore them. Legacy-tier expectations document the
+informative: the Rust runner compares them with `--informative` to catch
+drift, but an implementation may ignore them. Legacy-tier expectations document the
 prototype; a conforming implementation may differ as their `quirk` says.
 
 ## Known gaps
@@ -315,10 +319,9 @@ prototype; a conforming implementation may differ as their `quirk` says.
   aliases (`type` is rejected; recorded as legacy), `catch`, concurrency,
   durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
-  `extensions/` (see `extensions/README.md`); `run.ts` does not run them.
+  `extensions/` (see `extensions/README.md`).
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
 - The `variant` and `opaque` value forms are defined but no case returns
   one yet. `float` and `list` are used by extension cases only: the
-  reference interpreter has neither, and its runner rejects a core case
-  that uses them.
+  reference interpreter had neither, so no core case uses them.

@@ -1,4 +1,4 @@
-// Typed failures for the Effect API. The synchronous core throws `TelosError`;
+// Typed failures for the Effect API. The synchronous API throws `TelosError`;
 // at the Effect boundary each kind becomes its own tagged error, so a caller
 // sees in the type which failures an operation can produce and can recover
 // with `Effect.catchTag`.

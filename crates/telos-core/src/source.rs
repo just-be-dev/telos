@@ -4,7 +4,7 @@
 //! positions the frontend stores; [`Source::position`] derives the rest on demand:
 //!
 //! - `line`: 1-based. Only `\n` ends a line. `\r` is an ordinary column, as in the
-//!   TypeScript lexer (`src/lexer.ts`), so CRLF files report the same columns there and here.
+//!   TypeScript lexer did, so CRLF files report the same columns there and here.
 //! - `utf8_column`: 1-based byte column, for native tools that index UTF-8.
 //! - `utf16_column`: 1-based UTF-16 code-unit column. This is the column JavaScript
 //!   string indexing yields and the `col` of the TypeScript reference's `Loc`, so it is

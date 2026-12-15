@@ -1,7 +1,7 @@
 # telos-check: coverage
 
-`telos-check` checks a parsed program without running it. It ports `src/check/`
-(see `src/check/COVERAGE.md`) and follows the canonical spec where the prototype
+`telos-check` checks a parsed program without running it. It started as a port
+of the TypeScript checker (`src/check/`, removed after commit 899777c) and follows the canonical spec where the prototype
 differs. `check` returns a `CheckReport`; `load`/`admit` gate a program on it.
 
 ## Result
