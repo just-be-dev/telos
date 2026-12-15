@@ -1,20 +1,30 @@
 //! Implementation selection (spec §5.6.1–§5.6.3): canonical implementations, the
-//! order in which a requirement finds its evidence, and coherence.
+//! order in which a requirement finds its evidence, coherence, and the routing that
+//! makes each request reach the instance chosen for it.
 //!
-//! Requirement rows hold effect names; the type arguments of a requirement on an
-//! effect with canonical implementations are tracked per *site* (an operation request
-//! through the default route, or a call of a function whose signature requires the
-//! effect). Each site is decided at the end of its declaration group, when inference
-//! has settled its arguments, in the order of §5.6.1:
+//! Requirement rows hold effect names; the type arguments of a requirement on a
+//! generic effect, or on one with canonical implementations, are tracked per *site*
+//! (an operation request through the default route, or a call of a function whose
+//! signature requires the effect). Each site is decided at the end of its declaration
+//! group, when inference has settled its arguments, in the order of §5.6.1:
 //!
 //! 1. an explicit receiver is not a site;
 //! 2. a matching `with` around it in this body, or
-//! 3. a matching declared requirement of the enclosing declaration: the requirement
-//!    stays in the body's row and the runtime's dynamic lookup finds that evidence;
+//! 3. a matching declared requirement of the enclosing declaration (the incoming
+//!    evidence);
 //! 4. the unique canonical implementation whose head matches: the site is elaborated
 //!    as an installation of it (with its prerequisites, resolved the same way, around
 //!    it) and the requirement leaves the row;
-//! 5. otherwise the requirement stays in the row (a residual).
+//! 5. otherwise the requirement stays in the row (a residual), exported with its
+//!    arguments from an inferred function.
+//!
+//! The runtime finds evidence by effect name, nearest first. Where a nearer
+//! installation of the same effect (another instance: `Display<Int?>` around a request
+//! for `Display<Int>`) would answer instead of the chosen evidence, the site is
+//! wrapped in a rebinding of that evidence: the chosen `with`'s installation, or the
+//! evidence captured when the body was entered. A requirement whose instance cannot
+//! be followed (through a closure, a function value, a live reference or an
+//! installer's dependencies) is rejected rather than routed by name.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -23,12 +33,14 @@ use telos_syntax::ast::{Decl, ImplKind};
 
 use super::Checker;
 use crate::codes;
-use crate::report::CanonicalWrap;
+use crate::report::{CanonicalWrap, EvidenceLayer, EvidenceSource};
 use crate::requirements::ReqId;
 use crate::types::{Scheme, Ty, VarId};
 
-/// The deepest chain of prerequisites resolution follows before reporting a cycle.
-const MAX_DEPTH: usize = 32;
+/// A backstop on the depth of a prerequisite chain. Termination itself follows from
+/// the structural rule checked on the declarations ([`Checker::check_decrease`]); a
+/// chain this deep is reported rather than followed.
+const MAX_DEPTH: usize = 64;
 
 /// Requirements with their type arguments: `[("Display", [Int])]`.
 pub(super) type Tracked = Vec<(String, Vec<Ty>)>;
@@ -46,6 +58,53 @@ pub(super) struct Canonical {
     span: Span,
 }
 
+/// The kind of body a requirement is resolved in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum BodyKind {
+    /// A function declaration.
+    #[default]
+    Fn,
+    /// A clause of a canonical implementation: its prerequisites are installed around
+    /// it by the selection that chose it.
+    Canonical,
+    /// A named implementation, an implementation expression or a machine: what it
+    /// needs is supplied where it is installed.
+    Installer,
+    /// A closure: a nested function with its own requirements (§5.6.1).
+    Closure,
+}
+
+/// An installation around a site in its body.
+#[derive(Clone, Debug)]
+pub(super) struct WithFrame {
+    /// The `with`'s [`telos_syntax::ast::Expr::anchor`].
+    pub(super) anchor: Span,
+    pub(super) effect: String,
+    /// The implemented effect's arguments; `None` for a live reference, whose
+    /// arguments are not tracked.
+    pub(super) args: Option<Vec<Ty>>,
+    /// The requirement row outside it.
+    pub(super) outer: Option<ReqId>,
+}
+
+/// The environment a site is resolved in.
+#[derive(Clone, Debug, Default)]
+pub(super) struct SiteEnv {
+    /// The installations around the site in its body, innermost last.
+    pub(super) withs: Vec<WithFrame>,
+    /// The enclosing declaration's written requirements.
+    pub(super) declared: Vec<(String, Vec<Ty>)>,
+    /// The declaration, when its row is inferred: an unresolved requirement is
+    /// exported with its arguments (§5.6.3).
+    pub(super) inferred_owner: Option<String>,
+    /// Whether the body has a written `requires` clause.
+    pub(super) written: bool,
+    pub(super) kind: BodyKind,
+    /// Where the body starts: incoming evidence is captured there when a nearer
+    /// installation would hide it.
+    pub(super) entry: Option<Span>,
+}
+
 /// A requirement whose evidence is chosen at the end of the group.
 pub(super) struct Site {
     effect: String,
@@ -54,33 +113,39 @@ pub(super) struct Site {
     row: ReqId,
     /// The expression the runtime wraps: its [`telos_syntax::ast::Expr::anchor`].
     span: Span,
-    /// The installations around the site in its body, innermost last (`None`
-    /// arguments: a live reference, which matches any).
-    withs: Vec<(String, Option<Vec<Ty>>)>,
-    /// The enclosing declaration's written requirements.
-    declared: Vec<(String, Vec<Ty>)>,
-    /// The declaration, when its row is inferred: an unresolved requirement is
-    /// exported with its arguments (§5.6.3).
-    inferred_owner: Option<String>,
+    env: SiteEnv,
 }
 
-/// Where a requirement's evidence comes from.
-enum Evidence {
-    /// An installation or incoming slot, found at run time by the dynamic route.
-    Dynamic,
-    /// Canonical implementations to install around the site, innermost first, and the
-    /// requirements left over (dynamic or residual), which join the site's row.
-    Canonical(Vec<String>, Vec<String>),
-    /// Nothing matches here: the requirement joins the row.
-    Residual,
+/// Where one request of a routed site finds its evidence.
+#[derive(Clone, Copy, Debug)]
+enum Target {
+    /// A layer added around the site.
+    Layer(usize),
+    /// The `with` at this index of the site's environment.
+    With(usize),
+    /// The evidence supplied to the body.
+    Incoming,
 }
 
-/// The environment a site was resolved in, for the canonical selections inside.
-#[derive(Clone, Default)]
-pub(super) struct SiteEnv {
-    pub(super) withs: Vec<(String, Option<Vec<Ty>>)>,
-    pub(super) declared: Vec<(String, Vec<Ty>)>,
-    pub(super) inferred_owner: Option<String>,
+/// A request made from inside the layers around a site: the site's own (`start` 0)
+/// or a canonical implementation's prerequisite (`start` past it).
+#[derive(Debug)]
+struct Request {
+    start: usize,
+    effect: String,
+    target: Target,
+    /// The rebinding layer added for it, if a nearer installation would hide its target.
+    rebind: Option<usize>,
+}
+
+/// The layers decided for a site and the requests they serve.
+#[derive(Default)]
+struct Plan {
+    layers: Vec<EvidenceLayer>,
+    /// The effect each layer provides.
+    provides: Vec<String>,
+    requests: Vec<Request>,
+    failed: bool,
 }
 
 impl Checker<'_> {
@@ -139,6 +204,60 @@ impl Checker<'_> {
                 }
             }
         }
+        self.check_decrease();
+    }
+
+    /// Structural decrease along recursive prerequisite paths (§5.6.3). A
+    /// prerequisite whose effect can lead back to the implementation's own effect must
+    /// be smaller than the head: fewer type constructors and variables in total, and
+    /// no variable more often (the Paterson conditions). Every step of a cyclic path
+    /// then shrinks a finite measure and resolution terminates; a step leaving the
+    /// cycle cannot return to it.
+    fn check_decrease(&mut self) {
+        let mut graph: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+        for c in &self.canonicals {
+            graph
+                .entry(c.effect.as_str())
+                .or_default()
+                .extend(c.prereqs.iter().map(String::as_str));
+        }
+        let reaches = |from: &str, to: &str| {
+            let mut seen = HashSet::new();
+            let mut work = vec![from];
+            while let Some(e) = work.pop() {
+                if e == to {
+                    return true;
+                }
+                if seen.insert(e) {
+                    work.extend(graph.get(e).into_iter().flatten().copied());
+                }
+            }
+            false
+        };
+        let mut bad = Vec::new();
+        for c in &self.canonicals {
+            let mut trial = self.store.clone();
+            let parts = parts(trial.instantiate(&c.scheme));
+            let Some(head) = parts.first() else { continue };
+            let (head_size, head_occ) = measure(&trial, head);
+            for (prereq, args) in c.prereqs.iter().zip(parts.iter().skip(1)) {
+                if !reaches(prereq, &c.effect) {
+                    continue;
+                }
+                let (size, occ) = measure(&trial, args);
+                let smaller = size < head_size
+                    && occ.iter().all(|(v, n)| head_occ.get(v).is_some_and(|m| n <= m));
+                if !smaller {
+                    bad.push((c.effect.clone(), prereq.clone(), c.span));
+                }
+            }
+        }
+        for (effect, prereq, span) in bad {
+            let message = format!(
+                "Resolving {effect} through this canonical implementation does not terminate in general: its prerequisite {prereq} can lead back to {effect} but is not structurally smaller than the head (spec §5.6.3)"
+            );
+            self.error(codes::CANONICAL, message, span);
+        }
     }
 
     /// After a group: remember, generalized with the signature of `decl`, the
@@ -150,7 +269,7 @@ impl Checker<'_> {
         let mut tracked: Vec<(String, Vec<Ty>)> = Vec::new();
         if let Some(bound) = telos_syntax::ast::Requires::bound(decl.requires.as_ref()) {
             for e in bound {
-                if self.has_canonical(&e.name) && !tracked.iter().any(|(n, _)| *n == e.name) {
+                if self.tracked_effect(&e.name) && !tracked.iter().any(|(n, _)| *n == e.name) {
                     let args = written
                         .iter()
                         .find(|(n, _)| *n == e.name)
@@ -194,6 +313,8 @@ impl Checker<'_> {
         owner: &str,
         requires: Option<&telos_syntax::ast::Requires>,
         written: &[(String, Vec<Ty>)],
+        kind: BodyKind,
+        entry: Option<Span>,
     ) -> SiteEnv {
         let mut declared = Vec::new();
         let bound = telos_syntax::ast::Requires::bound(requires);
@@ -210,65 +331,96 @@ impl Checker<'_> {
         let env = SiteEnv {
             withs: Vec::new(),
             declared,
-            inferred_owner: bound.is_none().then(|| owner.to_owned()),
+            inferred_owner: (bound.is_none() && kind == BodyKind::Fn).then(|| owner.to_owned()),
+            written: bound.is_some(),
+            kind,
+            entry,
         };
         std::mem::replace(&mut self.site_env, env)
     }
 
-    /// Whether requirements of `effect` are tracked per site.
-    pub(super) fn has_canonical(&self, effect: &str) -> bool {
-        self.canonical_effects.contains(effect)
+    /// Whether requirements of `effect` are tracked per site: it has canonical
+    /// implementations, or type parameters (instances are told apart by their
+    /// arguments, §5.6.1).
+    pub(super) fn tracked_effect(&self, effect: &str) -> bool {
+        self.canonical_effects.contains(effect) || self.generic_effect(effect)
     }
 
-    /// The resolution environment here: the installations of this body and the
-    /// enclosing declaration's written requirements.
-    fn site_env(&self) -> SiteEnv {
-        self.site_env.clone()
+    /// Whether `effect` has type parameters.
+    pub(super) fn generic_effect(&self, effect: &str) -> bool {
+        self.effects.get(effect).is_some_and(|s| s.generic.is_some())
+    }
+
+    /// Reject a requirement of a generic effect that would reach a function value's
+    /// row by name only: which instance it needs would be lost (§5.6.1). `what`
+    /// describes the value.
+    pub(super) fn untracked_generic<'a>(
+        &mut self,
+        effects: impl IntoIterator<Item = &'a str>,
+        what: &str,
+        span: Span,
+    ) {
+        let generic: BTreeSet<String> =
+            effects.into_iter().filter(|e| self.generic_effect(e)).map(str::to_owned).collect();
+        if generic.is_empty() {
+            return;
+        }
+        let names = generic.into_iter().collect::<Vec<_>>().join(", ");
+        let message = format!(
+            "{what} requires the generic effect {names}; this prototype tracks which instance a requirement needs only for direct calls and requests, so it cannot route it through a function value (spec §5.6.1)"
+        );
+        self.error(codes::CANONICAL, message, span);
     }
 
     /// Record a requirement of `effect<args>` at `span`, joining the current row
     /// unless a canonical implementation is selected at the end of the group.
     pub(super) fn require_at(&mut self, effect: &str, args: Vec<Ty>, span: Span) {
         let Some(row) = self.current_req() else { return };
-        let env = self.site_env();
-        self.sites.push(Site {
-            effect: effect.to_owned(),
-            args,
-            row,
-            span,
-            withs: env.withs,
-            declared: env.declared,
-            inferred_owner: env.inferred_owner,
-        });
+        let env = self.site_env.clone();
+        self.sites.push(Site { effect: effect.to_owned(), args, row, span, env });
     }
 
     /// Decide every site of the group (before its violations are reported).
     pub(super) fn decide_sites(&mut self) {
-        let mut wraps: HashMap<Span, Vec<String>> = HashMap::new();
+        let mut groups: Vec<Vec<Site>> = Vec::new();
+        let mut index: HashMap<Span, usize> = HashMap::new();
         for site in std::mem::take(&mut self.sites) {
-            let args: Vec<Ty> = site.args.iter().map(|a| self.store.prune(a)).collect();
-            let mut leftover = Vec::new();
-            let mut installs = Vec::new();
-            match self.evidence_for(&site, &site.effect, &args, 0) {
-                Evidence::Dynamic => leftover.push(site.effect.clone()),
-                Evidence::Residual => {
-                    leftover.push(site.effect.clone());
-                    if let Some(owner) = &site.inferred_owner {
-                        self.export(owner, &site.effect, args, site.span);
-                    }
+            match index.get(&site.span) {
+                Some(&i) => groups[i].push(site),
+                None => {
+                    index.insert(site.span, groups.len());
+                    groups.push(vec![site]);
                 }
-                Evidence::Canonical(selected, rest) => {
-                    installs = selected;
-                    leftover = rest;
-                }
-            }
-            self.store.reqs.add(site.row, leftover);
-            if !installs.is_empty() {
-                wraps.entry(site.span).or_default().extend(installs);
             }
         }
-        for (span, implementations) in wraps {
-            self.canonical_wraps.push(CanonicalWrap { span, implementations });
+        for group in groups {
+            let span = group[0].span;
+            let env = group[0].env.clone();
+            let mut plan = Plan::default();
+            for site in &group {
+                let args: Vec<Ty> = site.args.iter().map(|a| self.store.prune(a)).collect();
+                let mut leftover = Vec::new();
+                self.resolve_site(
+                    &site.env,
+                    span,
+                    &site.effect,
+                    &args,
+                    0,
+                    0,
+                    &mut plan,
+                    &mut leftover,
+                );
+                for (effect, row) in leftover {
+                    self.store.reqs.add(row.unwrap_or(site.row), [effect]);
+                }
+            }
+            if plan.failed {
+                continue;
+            }
+            self.route(&env, span, &mut plan);
+            if !plan.failed && !plan.layers.is_empty() {
+                self.canonical_wraps.push(CanonicalWrap { span, layers: plan.layers });
+            }
         }
     }
 
@@ -278,9 +430,7 @@ impl Checker<'_> {
         let exports = self.inferred_exports.entry(owner.to_owned()).or_default();
         if let Some((_, existing)) = exports.iter().find(|(e, _)| e == effect) {
             let existing = existing.clone();
-            let same = existing.len() == args.len()
-                && existing.iter().zip(&args).all(|(a, b)| same(&self.store, a, b));
-            if !same {
+            if !self.unify_args(&existing, &args) {
                 self.incomplete(
                     format!(
                         "{owner} requires {effect} at more than one type; this prototype tracks one instance per effect"
@@ -293,25 +443,102 @@ impl Checker<'_> {
         exports.push((effect.to_owned(), args));
     }
 
-    fn evidence_for(&mut self, site: &Site, effect: &str, args: &[Ty], depth: usize) -> Evidence {
+    /// Whether two instances' arguments can be the same; if so, make them so.
+    fn unify_args(&mut self, a: &[Ty], b: &[Ty]) -> bool {
+        if a.len() != b.len() {
+            return false;
+        }
+        if a.iter().zip(b).all(|(x, y)| same(&self.store, x, y)) {
+            return true;
+        }
+        let mut trial = self.store.clone();
+        if !a.iter().zip(b).all(|(x, y)| trial.unify(x, y).is_ok()) {
+            return false;
+        }
+        for (x, y) in a.iter().zip(b) {
+            let _ = self.store.unify(x, y);
+        }
+        true
+    }
+
+    /// Whether an installation of `provider` answers requests of `effect`.
+    fn offers(&self, provider: &str, effect: &str) -> bool {
+        provider == effect || self.store.includes(provider, effect)
+    }
+
+    /// Choose the evidence of `effect<args>` requested from layer `start` of the
+    /// site at `span`, in the order of §5.6.1, adding layers to `plan`.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_site(
+        &mut self,
+        env: &SiteEnv,
+        span: Span,
+        effect: &str,
+        args: &[Ty],
+        depth: usize,
+        start: usize,
+        plan: &mut Plan,
+        leftover: &mut Vec<(String, Option<ReqId>)>,
+    ) {
+        let generic = self.generic_effect(effect);
+        // A requirement passed on from the body joins the row outside the installations
+        // of the body that offer its effect: they provide other instances, so they do
+        // not discharge it.
+        let passed_on = env.withs.iter().find(|w| self.offers(&w.effect, effect)).map(|w| w.outer);
+        let dynamic = |plan: &mut Plan, leftover: &mut Vec<(String, Option<ReqId>)>, target| {
+            plan.requests.push(Request { start, effect: effect.to_owned(), target, rebind: None });
+            let row = match target {
+                Target::Incoming => passed_on.flatten(),
+                _ => None,
+            };
+            leftover.push((effect.to_owned(), row));
+        };
         // 2. The innermost matching installation of this body.
-        for (e, written) in site.withs.iter().rev() {
-            if e == effect
-                && written.as_ref().is_none_or(|w| {
-                    w.len() == args.len()
-                        && w.iter().zip(args).all(|(a, b)| same(&self.store, a, b))
-                })
-            {
-                return Evidence::Dynamic;
+        for (i, w) in env.withs.iter().enumerate().rev() {
+            if !self.offers(&w.effect, effect) {
+                continue;
+            }
+            if generic && w.effect != effect {
+                let message = format!(
+                    "The installation of {} here offers {effect} as a projection; this prototype does not tell which instance of a generic effect a projection provides, so it cannot route this request (spec §5.6.5)",
+                    w.effect
+                );
+                self.unroutable(message, span, plan);
+                return;
+            }
+            let Some(written) = &w.args else {
+                if generic {
+                    let message = format!(
+                        "A live reference to {effect} is rebound around this request; this prototype does not track which instance of a generic effect a reference provides, so it cannot route the request (spec §5.6.1)"
+                    );
+                    self.unroutable(message, span, plan);
+                    return;
+                }
+                dynamic(plan, leftover, Target::With(i));
+                return;
+            };
+            // The innermost installation whose instance the request can be: arguments
+            // inference left open take it (`Source.Get with fixed_source(42)`).
+            if self.unify_args(written, args) {
+                dynamic(plan, leftover, Target::With(i));
+                return;
             }
         }
         // 3. A declared incoming requirement.
-        if site.declared.iter().any(|(e, w)| {
+        if env.declared.iter().any(|(e, w)| {
             e == effect
                 && w.len() == args.len()
                 && w.iter().zip(args).all(|(a, b)| same(&self.store, a, b))
         }) {
-            return Evidence::Dynamic;
+            if generic && env.kind == BodyKind::Installer {
+                let message = format!(
+                    "This implementation needs {effect} from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)"
+                );
+                self.unroutable(message, span, plan);
+                return;
+            }
+            dynamic(plan, leftover, Target::Incoming);
+            return;
         }
         // 4. The unique matching canonical implementation.
         let mut found = Vec::new();
@@ -340,14 +567,14 @@ impl Checker<'_> {
             }
         }
         match found.as_slice() {
-            [] => Evidence::Residual,
+            [] => {}
             [only] => {
                 if depth >= MAX_DEPTH {
                     let message = format!(
-                        "Resolving {effect} through canonical implementations does not terminate: its prerequisites cycle (spec §5.6.3)"
+                        "Resolving {effect} through canonical implementations does not terminate within {MAX_DEPTH} prerequisites (spec §5.6.3)"
                     );
-                    self.error(codes::CANONICAL, message, site.span);
-                    return Evidence::Residual;
+                    self.unroutable(message, span, plan);
+                    return;
                 }
                 let only = *only;
                 let parts = parts(self.store.instantiate(&self.canonicals[only].scheme));
@@ -357,20 +584,30 @@ impl Checker<'_> {
                 }
                 let name = self.canonicals[only].name.clone();
                 let prereqs = self.canonicals[only].prereqs.clone();
-                let mut selected = vec![name];
-                let mut rest = Vec::new();
-                for (effect, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
+                plan.layers.push(EvidenceLayer::Canonical(name));
+                plan.provides.push(effect.to_owned());
+                let layer = plan.layers.len() - 1;
+                plan.requests.push(Request {
+                    start,
+                    effect: effect.to_owned(),
+                    target: Target::Layer(layer),
+                    rebind: None,
+                });
+                for (prereq, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
                     let args: Vec<Ty> =
                         tuple_items(args).iter().map(|a| self.store.prune(a)).collect();
-                    match self.evidence_for(site, effect, &args, depth + 1) {
-                        Evidence::Dynamic | Evidence::Residual => rest.push(effect.clone()),
-                        Evidence::Canonical(more, more_rest) => {
-                            selected.extend(more);
-                            rest.extend(more_rest);
-                        }
-                    }
+                    self.resolve_site(
+                        env,
+                        span,
+                        prereq,
+                        &args,
+                        depth + 1,
+                        layer + 1,
+                        plan,
+                        leftover,
+                    );
                 }
-                Evidence::Canonical(selected, rest)
+                return;
             }
             _ => {
                 let names: BTreeSet<String> =
@@ -379,11 +616,164 @@ impl Checker<'_> {
                     "{} canonical implementations of {effect} match this requirement; it is ambiguous (spec §5.6.3)",
                     names.len()
                 );
-                self.error(codes::CANONICAL, message, site.span);
-                Evidence::Residual
+                self.error(codes::CANONICAL, message, span);
+                leftover.push((effect.to_owned(), None));
+                return;
+            }
+        }
+        // 5. Unresolved: it joins the row.
+        match env.kind {
+            BodyKind::Fn => {
+                if let Some(owner) = &env.inferred_owner {
+                    self.export(owner, effect, args.to_vec(), span);
+                }
+                dynamic(plan, leftover, Target::Incoming);
+            }
+            BodyKind::Closure if generic => {
+                let shown = self.fmt_instance(effect, args);
+                let message = format!(
+                    "This closure requests {shown}, which nothing inside it provides; this prototype does not pass the evidence of a generic effect to a closure, so install it inside the closure or move the request into a named function (spec §5.6.1)"
+                );
+                self.unroutable(message, span, plan);
+                leftover.push((effect.to_owned(), None));
+            }
+            BodyKind::Installer if generic => {
+                let shown = self.fmt_instance(effect, args);
+                let message = format!(
+                    "This implementation requests {shown} from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)"
+                );
+                self.unroutable(message, span, plan);
+                leftover.push((effect.to_owned(), None));
+            }
+            BodyKind::Canonical if generic && !env.written => {
+                let shown = self.fmt_instance(effect, args);
+                let message = format!(
+                    "This canonical implementation requests {shown} without declaring it as a prerequisite (spec §5.6.2)"
+                );
+                self.unroutable(message, span, plan);
+                leftover.push((effect.to_owned(), None));
+            }
+            _ => dynamic(plan, leftover, Target::Incoming),
+        }
+    }
+
+    fn unroutable(&mut self, message: String, span: Span, plan: &mut Plan) {
+        self.error(codes::CANONICAL, message, span);
+        plan.failed = true;
+    }
+
+    fn fmt_instance(&self, effect: &str, args: &[Ty]) -> String {
+        if args.is_empty() {
+            return effect.to_owned();
+        }
+        let args: Vec<String> = args.iter().map(|a| self.fmt(a)).collect();
+        format!("{effect}<{}>", args.join(", "))
+    }
+
+    /// Make each request reach its evidence: a request whose installation or incoming
+    /// evidence would be answered first by something nearer (an installation of the
+    /// body, or a layer added for another request) is rebound to it, for its effect
+    /// only, just outside the layer that makes it. Then check by walking the layers as
+    /// the runtime does; a plan whose layers capture each other's requests is
+    /// rejected, never run.
+    fn route(&mut self, env: &SiteEnv, span: Span, plan: &mut Plan) {
+        for r in 0..plan.requests.len() {
+            let (start, target) = (plan.requests[r].start, plan.requests[r].target);
+            let effect = plan.requests[r].effect.clone();
+            let layered = plan.provides[start..].iter().any(|p| self.offers(p, &effect));
+            let (hidden, source) = match target {
+                Target::Layer(_) => continue,
+                Target::With(i) => (
+                    layered || env.withs[i + 1..].iter().any(|w| self.offers(&w.effect, &effect)),
+                    Some(EvidenceSource::With(env.withs[i].anchor)),
+                ),
+                Target::Incoming => (
+                    layered || env.withs.iter().any(|w| self.offers(&w.effect, &effect)),
+                    env.entry.map(|entry| EvidenceSource::Incoming(entry, effect.clone())),
+                ),
+            };
+            if !hidden {
+                continue;
+            }
+            let Some(source) = source else {
+                let message = format!(
+                    "A nearer installation of {effect} would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)"
+                );
+                self.unroutable(message, span, plan);
+                return;
+            };
+            plan.layers.insert(start, EvidenceLayer::Rebind { source, effect: effect.clone() });
+            plan.provides.insert(start, effect);
+            for other in &mut plan.requests {
+                if other.start > start {
+                    other.start += 1;
+                }
+                if let Target::Layer(k) = &mut other.target
+                    && *k >= start
+                {
+                    *k += 1;
+                }
+                if let Some(k) = &mut other.rebind
+                    && *k >= start
+                {
+                    *k += 1;
+                }
+            }
+            plan.requests[r].rebind = Some(start);
+        }
+        for r in &plan.requests {
+            let first =
+                (r.start..plan.layers.len()).find(|&k| self.offers(&plan.provides[k], &r.effect));
+            let expected = match r.target {
+                Target::Layer(k) => Some(k),
+                Target::With(_) | Target::Incoming => r.rebind,
+            };
+            if first != expected {
+                let message = format!(
+                    "The installations selected for this requirement would answer each other's requests of {} with the wrong instance; this prototype rejects the program rather than misroute it (spec §5.6.1)",
+                    r.effect
+                );
+                self.error(codes::CANONICAL, message, span);
+                plan.failed = true;
+                return;
             }
         }
     }
+}
+
+/// The size of a type (constructors and variables) and how often each variable occurs.
+fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>) {
+    fn go(store: &crate::types::Store, t: &Ty, size: &mut usize, occ: &mut HashMap<VarId, usize>) {
+        *size += 1;
+        match store.prune(t) {
+            Ty::Var(v) => *occ.entry(v).or_default() += 1,
+            Ty::Tuple(items) | Ty::Union(_, items) => {
+                for i in &items {
+                    go(store, i, size, occ);
+                }
+            }
+            Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => go(store, &i, size, occ),
+            Ty::Fn(params, ret, _) => {
+                for p in &params {
+                    go(store, p, size, occ);
+                }
+                go(store, &ret, size, occ);
+            }
+            Ty::Record(fields, rest) => {
+                for f in fields.values() {
+                    go(store, f, size, occ);
+                }
+                if let Some(r) = rest {
+                    go(store, &r, size, occ);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut size = 0;
+    let mut occ = HashMap::new();
+    go(store, t, &mut size, &mut occ);
+    (size, occ)
 }
 
 fn parts(t: Ty) -> Vec<Ty> {

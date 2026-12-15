@@ -10,8 +10,10 @@
     "P2": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line).",
     "P3": "Provisional: audit decision P3 (type-directed completion of §8.3.2; replaces the prototype's value-based Ok wrapping).",
     "P4": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order.",
+    "P5": "Provisional: audit decision P5 (journal entries keyed by stable op_id; replay compares before dispatch).",
     "P6": "Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only).",
-    "P5": "Provisional: audit decision P5 (journal entries keyed by stable op_id; replay compares before dispatch)."
+    "P7": "Provisional: audit decision P7 (\"{name}\" or \"{a.b}\" only, \\{ escapes; Int, Float, String and Bool display).",
+    "P9": "Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect)."
   },
   "bullets": [
     {
@@ -115,21 +117,10 @@
     {
       "id": "interpolation",
       "readme": "String interpolation (`{` in a string is a syntax error).",
-      "spec": [],
-      "positive": [],
-      "negative": [],
-      "pending": [
-        {
-          "id": "interpolation/basic",
-          "needs": "spec-decision",
-          "gap": "Interpolation is used in examples but never specified (audit P7)."
-        },
-        {
-          "id": "interpolation/escape-and-rejection",
-          "needs": "spec-decision",
-          "gap": "Escape and allowed-expression rules (audit P7)."
-        }
-      ]
+      "spec": ["§5", "§6.1.2"],
+      "positive": ["interpolation/basic", "interpolation/display"],
+      "negative": ["interpolation/escape-and-rejection", "interpolation/not-displayable"],
+      "pending": []
     },
     {
       "id": "generics-rows-impls",
@@ -247,30 +238,15 @@
       "id": "numerics",
       "readme": "Float, `/`, `%`. Int is an unbounded BigInt in this interpreter.",
       "spec": ["§1.1", "§2.4", "§13.8"],
-      "positive": ["numerics/integer-division"],
+      "positive": [
+        "numerics/division-by-zero",
+        "numerics/float",
+        "numerics/int-width",
+        "numerics/integer-division",
+        "numerics/remainder-and-negatives"
+      ],
       "negative": ["numerics/division-operand-type"],
-      "pending": [
-        {
-          "id": "numerics/division-by-zero",
-          "needs": "spec-decision",
-          "gap": "Division by zero: typed failure or defect (audit P9)."
-        },
-        {
-          "id": "numerics/float",
-          "needs": "spec-decision",
-          "gap": "Float semantics and a float value form."
-        },
-        {
-          "id": "numerics/int-width",
-          "needs": "spec-decision",
-          "gap": "Int width and overflow (audit P9)."
-        },
-        {
-          "id": "numerics/remainder-and-negatives",
-          "needs": "spec-decision",
-          "gap": "% and negative rounding (audit P9)."
-        }
-      ]
+      "pending": []
     }
   ]
 }

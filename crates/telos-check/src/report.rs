@@ -80,6 +80,10 @@ pub enum Target {
     /// The reply of a machine transition: the expression yields `(next state, reply)`
     /// and the reply is wrapped before it answers the operation.
     Reply,
+    /// A partial `catch` (§8.4), at the span of the whole `catch` expression: its
+    /// success value and recovery values are wrapped in `Ok`, an uncovered occurrence
+    /// becomes `Err`. Always [`Wrap::Ok`].
+    Recovery,
 }
 
 /// One completion decided by the checker. The runtime must apply exactly these and no
@@ -128,18 +132,45 @@ pub struct Elaboration {
     pub evidence: Vec<RowEvidence>,
     /// Tails completed by adding back the layers of the function's evidence.
     pub row_tails: Vec<Span>,
-    /// Requirements resolved to canonical implementations (spec §5.6.1), sorted by span.
+    /// Requirements routed to canonical implementations or rebound evidence (spec
+    /// §5.6.1), sorted by span.
     pub canonical: Vec<CanonicalWrap>,
 }
 
-/// A call or operation request whose requirement a canonical implementation fills:
-/// the runtime installs `implementations` around it, the first innermost.
+/// A call or operation request whose evidence the checker routes (spec §5.6.1): the
+/// runtime evaluates its operands, then runs it inside `layers`, the first innermost.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalWrap {
     /// [`telos_syntax::ast::Expr::anchor`] of the call (or of a nullary request).
     pub span: Span,
-    /// The declaration names of the installed implementations, innermost first.
-    pub implementations: Vec<String>,
+    /// The installations around it, innermost first.
+    pub layers: Vec<EvidenceLayer>,
+}
+
+/// One installation the checker adds around a routed requirement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvidenceLayer {
+    /// A fresh installation of the canonical implementation with this declaration name.
+    Canonical(String),
+    /// Rebind `effect` (and only it) to an evidence the requirement would otherwise not
+    /// reach because a nearer installation of the same effect provides another
+    /// instance (`Display<Int?>` around a request for `Display<Int>`).
+    Rebind {
+        /// The evidence.
+        source: EvidenceSource,
+        /// The effect it is rebound for.
+        effect: String,
+    },
+}
+
+/// Where a rebound evidence comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EvidenceSource {
+    /// The installation of the `with` whose [`telos_syntax::ast::Expr::anchor`] is this.
+    With(Span),
+    /// The implementation of `effect` supplied when the body starting at this span was
+    /// entered: a function body block, or an implementation clause body.
+    Incoming(Span, String),
 }
 
 impl Elaboration {
@@ -203,6 +234,9 @@ pub struct CheckReport {
     pub signatures: BTreeMap<String, Signature>,
     /// The completions the runtime must apply.
     pub elaboration: Elaboration,
+    /// `mut` cells promoted to persistent cells (spec §5.2), by the span of the
+    /// binding's name: a hook for cleanup and concurrency checks.
+    pub promoted: BTreeMap<telos_core::Span, crate::capture::Promotion>,
 }
 
 impl CheckReport {

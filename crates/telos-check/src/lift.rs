@@ -17,8 +17,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use telos_core::{Code, Diagnostic, Phase, Span};
 use telos_syntax::ast::{
-    Arg, Clause, Decl, EffectDecl, Else, Expr, ExprKind, Ident, ImplDecl, ImplKind, LoopKind,
-    OpCase, Param, Pattern, PatternKind, Program, RecordEntry, Stmt, StmtKind, Type, TypeKind,
+    Arg, Block, Clause, Decl, EffectDecl, Else, Expr, ExprKind, Ident, ImplDecl, ImplKind,
+    LoopKind, OpCase, Param, Pattern, PatternKind, Program, RecordEntry, Stmt, StmtKind, Type,
+    TypeKind,
 };
 
 use crate::codes;
@@ -334,7 +335,7 @@ fn lift_expressions(out: &mut Lifted) {
                     w.scope.truncate(mark);
                 }
             }
-            Decl::Effect(_) | Decl::Error(_) | Decl::Type(_) => {}
+            Decl::Effect(_) | Decl::Error(_) | Decl::ErrorSet(_) | Decl::Type(_) => {}
         }
         result.push(decl);
         result.extend(w.lifted.into_iter().map(Decl::Impl));
@@ -493,7 +494,8 @@ impl Walker {
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
             | ExprKind::Unit
-            | ExprKind::Continue => {}
+            | ExprKind::Continue
+            | ExprKind::Evidence(_) => {}
             ExprKind::Var(name) => {
                 let name = name.clone();
                 self.mention(&name);
@@ -552,12 +554,15 @@ impl Walker {
             }
             ExprKind::Match(m) => {
                 self.expr(&mut m.scrutinee);
-                for arm in &mut m.arms {
-                    let mark = self.scope.len();
-                    self.pattern(&arm.pattern);
-                    self.expr(&mut arm.body);
-                    self.scope.truncate(mark);
-                }
+                self.arms(&mut m.arms);
+            }
+            ExprKind::Catch { operand, arms, .. } => {
+                self.expr(operand);
+                self.arms(arms);
+            }
+            ExprKind::CausedBy { error, cause, .. } => {
+                self.expr(error);
+                self.expr(cause);
             }
             ExprKind::Record(entries) => {
                 for entry in entries {
@@ -590,6 +595,18 @@ impl Walker {
                 let replacement = self.lift(e);
                 *e = replacement;
             }
+        }
+    }
+
+    fn arms(&mut self, arms: &mut [telos_syntax::ast::MatchArm]) {
+        for arm in arms {
+            let mark = self.scope.len();
+            self.pattern(&arm.pattern);
+            if let Some(g) = &mut arm.guard {
+                self.expr(g);
+            }
+            self.expr(&mut arm.body);
+            self.scope.truncate(mark);
         }
     }
 
@@ -695,41 +712,153 @@ impl Walker {
     }
 }
 
-// --- canonical installations --------------------------------------------------
+// --- routed requirements -----------------------------------------------------
 
-/// Elaborate each call or request whose requirement the checker resolved to canonical
-/// implementations (spec §5.6.1) as installations of them around it, the first
-/// innermost: `(call with impl Display#a) with impl Display#b`.
+/// Elaborate each call or request whose evidence the checker routed (spec §5.6.1):
+/// its operands are evaluated first, then it runs inside its layers, the first
+/// innermost. A canonical layer installs the implementation; a rebinding layer
+/// rebinds, for one effect only, evidence captured where a body started (the body of
+/// a `with`, a function or an implementation clause):
+///
+/// ```text
+/// fn f() requires Display<Int> {         fn f() { let #ev0 = <evidence Display>
+///     Display.Show(1) with optd     =>        { let #a0 = 1; Display.Show(#a0) with #ev0 only Display } with optd
+/// }                                       }
+/// ```
 pub(crate) fn install_canonical(
     mut program: Program,
     wraps: &[crate::report::CanonicalWrap],
 ) -> Program {
+    use crate::report::{EvidenceLayer, EvidenceSource};
     if wraps.is_empty() {
         return program;
     }
-    let by_span: HashMap<Span, &[String]> =
-        wraps.iter().map(|w| (w.span, w.implementations.as_slice())).collect();
+    // The evidence to capture at the start of each body, with the names bound to it.
+    let mut names: HashMap<EvidenceSource, String> = HashMap::new();
+    let mut captures: HashMap<Span, Vec<(String, String)>> = HashMap::new();
+    for w in wraps {
+        for layer in &w.layers {
+            let EvidenceLayer::Rebind { source, effect } = layer else { continue };
+            if names.contains_key(source) {
+                continue;
+            }
+            let name = format!("#ev{}", names.len());
+            let entry = match source {
+                EvidenceSource::With(anchor) | EvidenceSource::Incoming(anchor, _) => *anchor,
+            };
+            captures.entry(entry).or_default().push((name.clone(), effect.clone()));
+            names.insert(source.clone(), name);
+        }
+    }
+    let by_span: HashMap<Span, &[EvidenceLayer]> =
+        wraps.iter().map(|w| (w.span, w.layers.as_slice())).collect();
+    let capture_stmts = |at: Span, list: &[(String, String)]| -> Vec<Stmt> {
+        list.iter()
+            .map(|(name, effect)| Stmt {
+                kind: StmtKind::Let {
+                    name: Ident { name: name.clone(), span: at },
+                    mutable: false,
+                    ty: None,
+                    init: Expr { kind: ExprKind::Evidence(effect.clone()), span: at },
+                },
+                span: at,
+            })
+            .collect()
+    };
+    let mut temps = 0usize;
     let mut wrap = |e: &mut Expr| {
+        // A `with` whose installation is rebound: capture it where its body starts.
+        if let ExprKind::With(w) = &mut e.kind
+            && let Some(list) = captures.get(&w.with_span)
+        {
+            let at = w.body.span;
+            let body = std::mem::replace(&mut w.body, Expr { kind: ExprKind::Unit, span: at });
+            let mut stmts = capture_stmts(at, list);
+            stmts.push(Stmt { kind: StmtKind::Expr(body), span: at });
+            w.body = Expr { kind: ExprKind::Block(Block { stmts, span: at }), span: at };
+            return;
+        }
         if !matches!(e.kind, ExprKind::Call { .. } | ExprKind::Member { .. }) {
             return;
         }
-        let Some(names) = by_span.get(&e.anchor()) else { return };
+        let Some(layers) = by_span.get(&e.anchor()) else { return };
         let span = e.span;
         let at = Span { start: span.start, end: span.start };
-        for name in *names {
+        // Operands run outside the layers: only the call itself is routed.
+        let mut lets = Vec::new();
+        if let ExprKind::Call { args, .. } = &mut e.kind {
+            for arg in args {
+                let Arg::Expr(x) = arg else { continue };
+                if matches!(
+                    x.kind,
+                    ExprKind::Var(_)
+                        | ExprKind::Int(_)
+                        | ExprKind::Float(_)
+                        | ExprKind::Str(_)
+                        | ExprKind::Bool(_)
+                        | ExprKind::Unit
+                ) {
+                    continue;
+                }
+                let name = format!("#arg{temps}");
+                temps += 1;
+                let x_span = x.span;
+                let value =
+                    std::mem::replace(x, Expr { kind: ExprKind::Var(name.clone()), span: x_span });
+                lets.push(Stmt {
+                    kind: StmtKind::Let {
+                        name: Ident { name, span: x_span },
+                        mutable: false,
+                        ty: None,
+                        init: value,
+                    },
+                    span: x_span,
+                });
+            }
+        }
+        for layer in *layers {
+            let (implementation, only) = match layer {
+                EvidenceLayer::Canonical(name) => (name.clone(), None),
+                EvidenceLayer::Rebind { source, effect } => {
+                    let Some(name) = names.get(source) else { continue };
+                    (name.clone(), Some(effect.clone()))
+                }
+            };
             let body = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
-            let implementation = Expr { kind: ExprKind::Var(name.clone()), span: at };
-            let with = telos_syntax::ast::With { body, implementation, alias: None, with_span: at };
+            let implementation = Expr { kind: ExprKind::Var(implementation), span: at };
+            let with =
+                telos_syntax::ast::With { body, implementation, alias: None, with_span: at, only };
             *e = Expr { kind: ExprKind::With(Box::new(with)), span };
+        }
+        if !lets.is_empty() {
+            let routed = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
+            lets.push(Stmt { kind: StmtKind::Expr(routed), span });
+            *e = Expr { kind: ExprKind::Block(Block { stmts: lets, span }), span };
         }
     };
     for decl in &mut program.decls {
         match decl {
-            Decl::Fn(d) => visit_stmts(&mut d.body.stmts, &mut wrap),
+            Decl::Fn(d) => {
+                visit_stmts(&mut d.body.stmts, &mut wrap);
+                if let Some(list) = captures.get(&d.body.span) {
+                    let mut stmts = capture_stmts(d.body.span, list);
+                    stmts.append(&mut d.body.stmts);
+                    d.body.stmts = stmts;
+                }
+            }
             Decl::Impl(d) => {
                 visit_stmts(&mut d.init, &mut wrap);
                 for c in &mut d.clauses {
                     visit(&mut c.body, &mut wrap);
+                    if let Some(list) = captures.get(&c.body.span) {
+                        let at = c.body.span;
+                        let body =
+                            std::mem::replace(&mut c.body, Expr { kind: ExprKind::Unit, span: at });
+                        let mut stmts = capture_stmts(at, list);
+                        stmts.push(Stmt { kind: StmtKind::Expr(body), span: at });
+                        c.body =
+                            Expr { kind: ExprKind::Block(Block { stmts, span: at }), span: at };
+                    }
                 }
                 if let Some(c) = &mut d.completion {
                     visit(&mut c.body, &mut wrap);
@@ -742,7 +871,7 @@ pub(crate) fn install_canonical(
                     visit(&mut c.body, &mut wrap);
                 }
             }
-            Decl::Effect(_) | Decl::Error(_) | Decl::Type(_) => {}
+            Decl::Effect(_) | Decl::Error(_) | Decl::ErrorSet(_) | Decl::Type(_) => {}
         }
     }
     program
@@ -768,6 +897,15 @@ fn visit_if(i: &mut telos_syntax::ast::If, f: &mut impl FnMut(&mut Expr)) {
     }
 }
 
+fn visit_arms(arms: &mut [telos_syntax::ast::MatchArm], f: &mut impl FnMut(&mut Expr)) {
+    for arm in arms {
+        if let Some(g) = &mut arm.guard {
+            visit(g, f);
+        }
+        visit(&mut arm.body, f);
+    }
+}
+
 /// Every expression under `e`, children first, then `e`.
 fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
     match &mut e.kind {
@@ -778,7 +916,8 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Unit
         | ExprKind::Continue
         | ExprKind::Var(_)
-        | ExprKind::Impl(_) => {}
+        | ExprKind::Impl(_)
+        | ExprKind::Evidence(_) => {}
         ExprKind::Interp(parts) => {
             for p in parts {
                 if let telos_syntax::ast::InterpPart::Expr(x) = p {
@@ -823,9 +962,15 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         }
         ExprKind::Match(m) => {
             visit(&mut m.scrutinee, f);
-            for arm in &mut m.arms {
-                visit(&mut arm.body, f);
-            }
+            visit_arms(&mut m.arms, f);
+        }
+        ExprKind::Catch { operand, arms, .. } => {
+            visit(operand, f);
+            visit_arms(arms, f);
+        }
+        ExprKind::CausedBy { error, cause, .. } => {
+            visit(error, f);
+            visit(cause, f);
         }
         ExprKind::Record(entries) => {
             for entry in entries {

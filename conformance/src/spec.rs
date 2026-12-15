@@ -10,7 +10,10 @@
 //! - **completion** (§8.3.2): a tail completes a `Result` destination by inserting `Ok`;
 //!   the reference inserts it only in bodies that can fail;
 //! - **discarded result** (§8.2): an implicitly discarded `Result` is rejected; the
-//!   reference only warns.
+//!   reference only warns;
+//! - **static ownership** (§6.3, §6.4.2, §7): an instance that outlives its
+//!   installation and a one-shot continuation used twice are rejected statically; the
+//!   reference checker tracks neither, and its runtime fails when the code runs.
 //!
 //! `conformance/spec/overrides.json` lists, per case, a human-authored replacement for
 //! the case's `load` and/or `check` expectation, with spec citations and a reason. It
@@ -74,6 +77,12 @@ pub enum Basis {
     /// Completion is decided at the generic definition with rigid parameters (§8.3.3);
     /// the reference leaves a generic payload's completion to run time (`incomplete`).
     GenericCompletion,
+    /// A scoped instance outliving its installation (§6.3, §6.4.2) or a one-shot
+    /// continuation used twice (§7) is rejected statically; the reference checker does
+    /// not track either and its runtime fails when the offending code runs. Only for a
+    /// split fixture whose every run is such a reference runtime failure, rejected on
+    /// the line of one of them.
+    StaticOwnership,
 }
 
 impl Basis {
@@ -87,6 +96,7 @@ impl Basis {
             Self::Ambiguity => "ambiguity",
             Self::InstallationFailure => "installation-failure",
             Self::GenericCompletion => "generic-completion",
+            Self::StaticOwnership => "static-ownership",
         }
     }
 
@@ -99,10 +109,16 @@ impl Basis {
             Self::Ambiguity => Some("Cannot tell which effect's"),
             Self::InstallationFailure => Some("propagates to the function that installs it"),
             Self::GenericCompletion => Some("has a generic type here"),
-            Self::LoadTimeTyping | Self::Completion | Self::DiscardedResult => None,
+            Self::LoadTimeTyping
+            | Self::Completion
+            | Self::DiscardedResult
+            | Self::StaticOwnership => None,
         }
     }
 }
+
+/// The diagnostic codes of a static ownership rejection (§6.3, §6.4.2, §7).
+pub const OWNERSHIP_CODES: [&str; 2] = ["capture", "affine"];
 
 /// The diagnostic code of a static ambiguity (§5 "Inference and interfaces" 3).
 pub const AMBIGUOUS_CODE: &str = "ambiguous";
@@ -286,13 +302,33 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
                     bad("load-time typing leaves the check report alone".into());
                 }
                 let at = o.load.as_ref().and_then(load_loc);
+                // A split rejected for static ownership may come before the reference
+                // check's first error: the program is rejected at the earlier one.
+                let ownership_first = match &o.runs {
+                    Some(Disposition::Split(ids)) => ids
+                        .iter()
+                        .filter_map(|id| by_case.get(id.as_str()))
+                        .filter(|s| s.basis == Basis::StaticOwnership)
+                        .filter_map(|s| s.load.as_ref().and_then(load_loc))
+                        .min(),
+                    _ => None,
+                };
                 match (reference_error, &o.runs) {
                     (Some(d), _) => {
-                        if at != d.loc {
+                        let expected = match (d.loc, ownership_first) {
+                            (Some(r), Some(f)) => Some(r.min(f)),
+                            (r, f) => r.or(f),
+                        };
+                        if at != expected {
+                            let what = if expected == d.loc {
+                                "the reference check's first error"
+                            } else {
+                                "a static-ownership split's rejection, before the reference check's first error,"
+                            };
                             bad(format!(
-                                "rejects at {} but the reference check's first error is at {}",
+                                "rejects at {} but {what} is at {}",
                                 show_loc(at),
-                                show_loc(d.loc)
+                                show_loc(expected)
                             ));
                         }
                     }
@@ -314,6 +350,27 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
                         bad("no reference check (its own or a split's) supports the rejection"
                             .into())
                     }
+                }
+            }
+            Basis::StaticOwnership => {
+                let rule = if split_ids.contains_key(o.case.as_str()) {
+                    static_ownership_split(loaded, o)
+                } else {
+                    // A core case: its check gains the errors of its static-ownership
+                    // splits, at the places they are rejected.
+                    let at: BTreeSet<Loc> = match by_case.get(o.case.as_str()).map(|l| &l.runs) {
+                        Some(Some(Disposition::Split(ids))) => ids
+                            .iter()
+                            .filter_map(|id| by_case.get(id.as_str()))
+                            .filter(|s| s.basis == Basis::StaticOwnership)
+                            .filter_map(|s| s.load.as_ref().and_then(load_loc))
+                            .collect(),
+                        _ => BTreeSet::new(),
+                    };
+                    static_ownership_core(loaded, o, &at)
+                };
+                if let Some(rule) = rule {
+                    bad(rule);
                 }
             }
             Basis::Completion => {
@@ -394,6 +451,91 @@ pub fn validate(core: &[LoadedCase], splits: &[LoadedCase], overrides: &Override
         }
     }
     out
+}
+
+/// What a static-ownership override of a core case breaks, if anything: it leaves the
+/// load and runs to the case's load-time-typing override and replaces only the check:
+/// the reference's diagnostics, in order, plus at least one capture or affine error,
+/// each where one of the case's static-ownership splits is rejected (`at`).
+fn static_ownership_core(loaded: &LoadedCase, o: &Override, at: &BTreeSet<Loc>) -> Option<String> {
+    let shape = "static ownership of a core case replaces only its check: the reference's \
+                 diagnostics plus capture or affine errors where its static-ownership splits \
+                 are rejected, with the types unchanged";
+    let reference = loaded.case.check.as_ref()?;
+    let spec = o.check.as_ref()?;
+    let mut kept = reference.diagnostics.iter().peekable();
+    let mut extra = 0;
+    for d in &spec.diagnostics {
+        let same = kept.peek().is_some_and(|r| {
+            (r.code.as_str(), r.severity, r.loc) == (d.code.as_str(), d.severity, d.loc)
+        });
+        if same {
+            kept.next();
+        } else if OWNERSHIP_CODES.contains(&d.code.as_str())
+            && d.severity == Severity::Error
+            && d.loc.is_some_and(|l| at.contains(&l))
+        {
+            extra += 1;
+        } else {
+            return Some(shape.to_owned());
+        }
+    }
+    let ok = o.load.is_none()
+        && o.runs.is_none()
+        && kept.next().is_none()
+        && extra > 0
+        && spec.types == reference.types
+        && spec.status == status_of(&spec.diagnostics);
+    if ok { None } else { Some(shape.to_owned()) }
+}
+
+/// What a static-ownership override of a split breaks, if anything: it applies to a split whose
+/// reference load is ok and whose reference check finds no error (the reference does not
+/// track ownership); every run is a located reference runtime failure, so the
+/// reference catches the violation dynamically; the spec load fails on the line of one
+/// of those failures, and the spec check is the reference's (same types) with exactly
+/// one ownership error there.
+fn static_ownership_split(loaded: &LoadedCase, o: &Override) -> Option<String> {
+    let case = &loaded.case;
+    let shape = "static ownership applies to a split the reference loads and checks without error, \
+                 whose every run is a reference runtime failure; it rejects the load on the line of \
+                 one of them, with one capture or affine error there and the reference's check \
+                 otherwise unchanged";
+    let at = o.load.as_ref().and_then(load_loc)?;
+    let reference = case.check.as_ref()?;
+    let spec = o.check.as_ref()?;
+    let failure_lines: Vec<u32> = case
+        .runs
+        .iter()
+        .filter_map(|r| match &r.expect {
+            crate::format::Outcome::Failure(Failure {
+                kind: FailureKind::Runtime,
+                loc: Some(l),
+                ..
+            }) => Some(l.line),
+            _ => None,
+        })
+        .collect();
+    let ok = case.load == LoadOutcome::Ok
+        && first_error(reference).is_none()
+        && !case.runs.is_empty()
+        && failure_lines.len() == case.runs.len()
+        && failure_lines.contains(&at.line)
+        && o.runs == Some(Disposition::RejectedAtLoad)
+        && spec.status == CheckStatus::Rejected
+        && spec.types == reference.types
+        && spec.diagnostics.len() == reference.diagnostics.len() + 1
+        && spec.diagnostics.iter().any(|d| {
+            OWNERSHIP_CODES.contains(&d.code.as_str())
+                && d.severity == Severity::Error
+                && d.loc == Some(at)
+        })
+        && reference.diagnostics.iter().all(|r| {
+            spec.diagnostics.iter().any(|d| {
+                (d.code.as_str(), d.severity, d.loc) == (r.code.as_str(), r.severity, r.loc)
+            })
+        });
+    if ok { None } else { Some(shape.to_owned()) }
 }
 
 fn check_split(

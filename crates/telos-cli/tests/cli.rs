@@ -318,3 +318,78 @@ fn usage_and_help() {
     assert!(help.out.contains("exit status:"), "{}", help.out);
     expect(&telos(&["--version"]), 0, &format!("telos {}\n", env!("CARGO_PKG_VERSION")), "");
 }
+
+#[test]
+fn records_unions_and_options_are_literals_checked_by_their_declared_types() {
+    for (args, out) in [
+        (&["area", "Circle(2.0)"][..], "4.0"),
+        (&["area", "Rect(2.0, 1.5)"], "3.0"),
+        (&["shift", "{ y: 5, x: 1 }", "Some(9)"], "{ x: 10, y: 5 }"),
+        (&["shift", "{ x: 1, y: 5 }", "None"], "{ x: 2, y: 5 }"),
+        (&["door", "Door.Open"], "Door.Open"),
+        (&["door", "Closed"], "Closed"),
+        (&["leaves", "Node(Leaf(1), Node(Leaf(2), Leaf(3)))"], "3"),
+    ] {
+        let mut all = vec!["run", "--entry", args[0], "data.telos"];
+        all.extend(&args[1..]);
+        expect(&telos(&all), 0, &format!("{out}\n"), "");
+    }
+    for (args, err) in [
+        (&["area", "Circle(2)"][..], "Expected Float for argument s of area, got 2"),
+        (&["area", "Rect(2.0)"], "Rect takes 2 field(s), got 1"),
+        (&["area", "Leaf(1)"], "Expected Shape for argument s of area, got Leaf(1) of Tree"),
+        (&["shift", "{ x: 1 }", "None"], "Expected field y in argument p of shift, got { x: 1 }"),
+        (&["shift", "{ x: 1, y: 2 }", "3"], "Expected Option<Int> for argument by of shift, got 3"),
+        (&["door", "Valve.Open"], "Expected Door for argument d of door, got Open of Valve"),
+        (
+            &["leaves", "Node(Leaf(1), Leaf(\"x\"))"],
+            "Expected Int for argument t of leaves, got \"x\"",
+        ),
+    ] {
+        let mut all = vec!["run", "--entry", args[0], "data.telos"];
+        all.extend(&args[1..]);
+        expect(&telos(&all), 64, "", &format!("data.telos: error[host-call]: {err}\n"));
+    }
+    let ambiguous = telos(&["run", "--entry", "door", "data.telos", "Open"]);
+    assert_eq!(ambiguous.code, 64);
+    assert!(
+        ambiguous.err.starts_with(
+            "telos: argument 1 `Open`: Open is ambiguous: write Door.Open or Valve.Open\n"
+        ),
+        "{}",
+        ambiguous.err
+    );
+}
+
+#[test]
+fn printed_values_read_back_exactly() {
+    // Escapes (including `\{`, which would otherwise start an interpolation) and Floats
+    // without an exponent: what `run` prints is a literal of the same value.
+    let text = r#""say \"hi\"\n\t\\ \{ok}""#;
+    expect(&telos(&["run", "--entry", "echo", "data.telos", text]), 0, &format!("{text}\n"), "");
+    for x in ["100000000000000000000000.0", "0.30000000000000004", "-0.0", "0.000001"] {
+        expect(&telos(&["run", "--entry", "same", "data.telos", x]), 0, &format!("{x}\n"), "");
+    }
+}
+
+#[test]
+fn host_replies_are_typed_literals() {
+    let run = telos_with(
+        &["run", "--grant", "Ask", "--entry", "survey", "data.telos"],
+        "Dot(1)\nRect(2.0, 3.0)\n{ x: 3, y: 4 }\nSome({ x: 3, y: 4 })\nErr(Busy)\nErr(Down(\"x\"))\n\
+         Err(Down(7))\n",
+    );
+    expect(
+        &run,
+        0,
+        "? Ask.Shape(\"say \\\"hi\\\" \\{ok}\")\n? Ask.Shape(\"say \\\"hi\\\" \\{ok}\")\n\
+         ? Ask.Where({ x: 1, y: 2 })\n? Ask.Where({ x: 1, y: 2 })\n? Ask.Lookup(\"k\")\n\
+         ? Ask.Lookup(\"k\")\n? Ask.Lookup(\"k\")\n\
+         (Rect(2.0, 3.0), Some({ x: 3, y: 4 }), Err(Down(7)))\n",
+        "telos: answer refused: Dot takes 0 field(s), got 1\n\
+         telos: answer refused: Expected Option<Point> for answer to Ask.Where, \
+         got { x: 3, y: 4 }\n\
+         telos: answer refused: answer `Err(Busy)`: No constructor or error named Busy\n\
+         telos: answer refused: Expected Int for answer to Ask.Lookup, got \"x\"\n",
+    );
+}

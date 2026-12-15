@@ -74,3 +74,9 @@ pub const TYPE_DECLARATION: Code = Code::new("type-declaration");
 /// `expr?` on something other than an option, or where the enclosing function cannot
 /// return absence (spec §2.3.1).
 pub const ABSENCE: Code = Code::new("absence");
+/// A value retains a scoped instance, continuation or private cell beyond where it is
+/// valid (spec §5.2, §6.3, §6.4.2).
+pub const CAPTURE: Code = Code::new("capture");
+/// A one-shot continuation is used more than once on some path, or escapes its clause
+/// (spec §7, §6.4.2 "Multiplicity").
+pub const AFFINE: Code = Code::new("affine");

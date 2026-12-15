@@ -3,9 +3,10 @@
 
 use telos_core::{Severity, Span};
 use telos_syntax::ast::{
-    Completion, FnDecl, ImplDecl, MachineDecl, MachineState, Pattern, PatternKind, Stmt,
+    Completion, FnDecl, ImplDecl, ImplKind, MachineDecl, MachineState, Pattern, PatternKind, Stmt,
 };
 
+use super::canonical::BodyKind;
 use super::coverage::{self, CoverageResult, format_pattern};
 use super::{Boundary, Checker, CtorInfo, CtorKind, CtorSig, EffectSig, OpSig, Scope};
 use crate::codes;
@@ -67,7 +68,13 @@ impl Checker<'_> {
         self.effect_args_here =
             self.decl_effect_args.get(&decl.name.name).cloned().unwrap_or_default();
         let written = self.effect_args_here.clone();
-        let saved_env = self.enter_body(&decl.name.name, decl.requires.as_ref(), &written);
+        let saved_env = self.enter_body(
+            &decl.name.name,
+            decl.requires.as_ref(),
+            &written,
+            BodyKind::Fn,
+            Some(decl.body.span),
+        );
         let saved = std::mem::replace(&mut self.scope, Scope::root());
         self.push_req_frame(*req);
         for (p, ty) in decl.params.iter().zip(params) {
@@ -203,11 +210,16 @@ impl Checker<'_> {
         }
         // An implementation without `requires` infers its dependencies; its requests are
         // resolved where it is checked, like a function's body.
-        let saved_env = self.enter_body(&name, decl.requires.as_ref(), &prereqs);
-        self.site_env.inferred_owner = None;
+        let kind = if decl.kind == ImplKind::Canonical {
+            BodyKind::Canonical
+        } else {
+            BodyKind::Installer
+        };
+        let saved_env = self.enter_body(&name, decl.requires.as_ref(), &prereqs, kind, None);
         if let Some(effect) = effect {
             answers = self.impl_clauses(decl, sig, &effect);
         }
+        self.site_env.entry = None;
         if let Some(completion) = &decl.completion {
             answers.push(self.completion_clause(completion, sig, &name));
         }
@@ -265,6 +277,8 @@ impl Checker<'_> {
                 continue;
             };
             self.scope.push();
+            // Incoming evidence of a clause is captured where its body starts.
+            self.site_env.entry = Some(clause.body.span);
             let mut ok = true;
             for (p, ty) in clause.patterns.iter().zip(&op.params) {
                 ok &= self.pattern(p, ty);
@@ -334,14 +348,12 @@ impl Checker<'_> {
         answers
     }
 
-    /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
-    /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
     /// Report `pattern` unless it matches every value of `ty`.
     fn irrefutable(&mut self, pattern: &Pattern, ty: &Ty, place: &str) {
         let rows = vec![vec![pattern]];
         let known = self.known_rows(std::slice::from_ref(ty));
         let ctors = self.typed_ctors(std::slice::from_ref(ty), &[pattern], pattern.span, &known);
-        match coverage::analyze(&rows, &ctors, false) {
+        match coverage::analyze(&rows, &[], &ctors, false) {
             Ok(r) => {
                 if let Some(missing) = r.missing {
                     let message = format!(
@@ -356,6 +368,8 @@ impl Checker<'_> {
         }
     }
 
+    /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
+    /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
     fn impl_coverage(
         &mut self,
         rows: &[Vec<&Pattern>],
@@ -368,7 +382,7 @@ impl Checker<'_> {
         let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
         let known = self.known_rows(columns);
         let ctors = self.typed_ctors(columns, &all, span, &known);
-        let strict = match coverage::analyze(rows, &ctors, false) {
+        let strict = match coverage::analyze(rows, &[], &ctors, false) {
             Ok(r) => r,
             Err(reason) => return self.error(codes::PATTERN, reason, span),
         };
@@ -380,7 +394,7 @@ impl Checker<'_> {
         let Some(missing) = strict.missing else { return };
         let args =
             if missing.is_empty() { String::new() } else { format!("({})", missing.join(", ")) };
-        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &ctors, true);
+        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &[], &ctors, true);
         if lenient.is_ok_and(|r| r.missing.is_some()) {
             self.error(
                 codes::NON_EXHAUSTIVE,
@@ -401,8 +415,8 @@ impl Checker<'_> {
         let name = decl.name.name.clone();
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved_scope = std::mem::replace(&mut self.scope, fresh_scope);
-        let saved_env = self.enter_body(&name, decl.requires.as_ref(), &[]);
-        self.site_env.inferred_owner = None;
+        let saved_env =
+            self.enter_body(&name, decl.requires.as_ref(), &[], BodyKind::Installer, None);
         self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &name);
         let state = match &decl.state {
@@ -532,7 +546,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let ctors = self.ctor_infos(&self.ctors.clone());
-            let result = match coverage::analyze(&rows, &ctors, true) {
+            let result = match coverage::analyze(&rows, &[], &ctors, true) {
                 Ok(r) => r,
                 Err(reason) => {
                     self.error(codes::PATTERN, reason, decl.clauses[clauses[0]].span);

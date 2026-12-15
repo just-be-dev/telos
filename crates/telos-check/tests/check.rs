@@ -113,7 +113,7 @@ impl const(n: Int) for Ask {
     Try => Nope
 }
 impl twice() for Ask {
-    Get with resume => resume(1) + resume(2)
+    Get with resume => resume(1) + 2
     Put(_) with resume => resume(())
     Try with resume => resume(Ok(0))
 }

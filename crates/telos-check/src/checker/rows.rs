@@ -103,6 +103,27 @@ impl Checker<'_> {
         out
     }
 
+    /// Check `body` against a row bounded to nothing (`origin` names it in a violation);
+    /// what it requires still flows to the enclosing row.
+    pub(super) fn pure_req<T>(
+        &mut self,
+        origin: crate::requirements::Origin,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let Some(outer) = self.current_req() else { return body(self) };
+        let level = self.store.level;
+        let inner = self.store.reqs.bounded(BTreeSet::new(), origin, level);
+        if let Some(f) = self.req_frames.last_mut() {
+            f.body = inner;
+        }
+        let out = body(self);
+        if let Some(f) = self.req_frames.last_mut() {
+            f.body = outer;
+        }
+        self.store.reqs.edge(inner, outer, BTreeSet::new());
+        out
+    }
+
     /// A `mut` binding: a fresh cell owned by the innermost frame.
     pub(super) fn define_cell(&mut self, name: &str, ty: Ty) {
         self.cells += 1;

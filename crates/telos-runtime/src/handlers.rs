@@ -303,7 +303,11 @@ pub(crate) type Ctx = Option<Rc<CtxLink>>;
 /// One installation in a [`Ctx`].
 #[derive(Debug)]
 pub(crate) struct CtxLink {
-    inst: Rc<Installation>,
+    /// `None` only for an elaborated rebinding of evidence that was absent: requests
+    /// of its effect find nothing here.
+    inst: Option<Rc<Installation>>,
+    /// For an elaborated rebinding (spec §5.6.1): the one effect it answers.
+    only: Option<Name>,
     parent: Ctx,
 }
 
@@ -317,7 +321,7 @@ impl Drop for CtxLink {
 
 fn take_ctx_children(link: &mut CtxLink, work: &mut Vec<Rc<CtxLink>>) {
     work.extend(link.parent.take());
-    if let Some(inst) = Rc::get_mut(&mut link.inst) {
+    if let Some(inst) = link.inst.as_mut().and_then(Rc::get_mut) {
         work.extend(inst.outer.take());
     }
 }
@@ -338,8 +342,12 @@ fn drop_ctx(ctx: Ctx) {
 
 fn resolve_default(mut ctx: &Ctx, effect: &str) -> Option<Rc<Installation>> {
     while let Some(link) = ctx {
-        if link.inst.def.effect.provides(effect) {
-            return Some(Rc::clone(&link.inst));
+        let offered = match &link.only {
+            Some(only) => **only == *effect,
+            None => link.inst.as_ref().is_some_and(|i| i.def.effect.provides(effect)),
+        };
+        if offered {
+            return link.inst.clone();
         }
         ctx = &link.parent;
     }
@@ -483,8 +491,12 @@ fn handler_value(repr: Repr) -> Value {
 pub(crate) enum HandlerNode {
     /// `object.name`; under `describe` (`describe`) it builds a request description.
     Member { object: NodeId, name: Name, describe: bool },
-    /// `body with implementation as alias`.
-    With { body: NodeId, implementation: NodeId, alias: Option<Name> },
+    /// `body with implementation as alias`; `only` restricts an elaborated rebinding
+    /// of a live reference to one effect (spec §5.6.1).
+    With { body: NodeId, implementation: NodeId, alias: Option<Name>, only: Option<Name> },
+    /// The installation currently answering requests of `effect`, or unit: evidence
+    /// the checker captures to route a request past a nearer installation (§5.6.1).
+    Evidence { effect: Name },
     /// The tail of an impl's setup block: install with the setup scope.
     Installed,
 }
@@ -674,7 +686,7 @@ pub(crate) fn declare(
             let def = impl_def(lw, d, &effects.0)?;
             vec![(d.name.as_str().into(), Global::Value(handler_value(Repr::Handler(def))))]
         }
-        Decl::Fn(_) | Decl::Error(_) | Decl::Type(_) => Vec::new(),
+        Decl::Fn(_) | Decl::Error(_) | Decl::ErrorSet(_) | Decl::Type(_) => Vec::new(),
     })
 }
 
@@ -923,7 +935,7 @@ fn check_machine(
             .iter()
             .map(|c| std::iter::once(&c.state).chain(&c.patterns).collect())
             .collect();
-        let result = coverage::analyze(&rows, lw.constructors(), true)
+        let result = coverage::analyze(&rows, &[], lw.constructors(), true)
             .map_err(|message| load_error(codes::PATTERN, message, first.span))?;
         if let Some(&shadowed) = result.unreachable.first() {
             let clause = clauses[shadowed];
@@ -1058,7 +1070,12 @@ pub(crate) fn lower_with(lw: &mut Lowerer, with: &ast::With) -> Node {
         body,
         implementation,
         alias: with.alias.as_ref().map(|a| a.as_str().into()),
+        only: with.only.as_deref().map(Into::into),
     })
+}
+
+pub(crate) fn lower_evidence(effect: &str) -> Node {
+    Node::Handler(HandlerNode::Evidence { effect: effect.into() })
 }
 
 // --- evaluation ----------------------------------------------------------------------------
@@ -1082,6 +1099,13 @@ pub(crate) fn eval(
         HandlerNode::With { implementation, .. } => {
             m.push(Frame::Handler(HandlerFrame::Operand { node: id, env }));
             m.eval_next(*implementation, env, false);
+        }
+        HandlerNode::Evidence { effect } => {
+            let value = match resolve_default(&m.handlers.ctx, effect) {
+                Some(inst) => handler_value(Repr::Installation(inst)),
+                None => Value::Unit,
+            };
+            m.give(value);
         }
         HandlerNode::Installed => {
             let Some(Frame::Handler(HandlerFrame::Setup { node, env: caller, def })) =
@@ -1124,7 +1148,8 @@ fn activate(
     m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
     let ctx = m.handlers.ctx.take();
     push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
-    m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(&inst), parent: ctx }));
+    m.handlers.ctx =
+        Some(Rc::new(CtxLink { inst: Some(Rc::clone(&inst)), only: None, parent: ctx }));
     enter_body(m, node, caller, inst)
 }
 
@@ -1442,15 +1467,38 @@ fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<()
                 ));
             }
             // Rebinding changes the default, not the owner of the continuation.
+            let only = match m.code.node(node) {
+                Node::Handler(HandlerNode::With { only, .. }) => only.clone(),
+                _ => None,
+            };
             let ctx = m.handlers.ctx.take();
             m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
-            m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(inst), parent: ctx }));
+            m.handlers.ctx =
+                Some(Rc::new(CtxLink { inst: Some(Rc::clone(inst)), only, parent: ctx }));
             return enter_body(m, node, env, Rc::clone(inst));
         }
         Value::Handler(HandlerValue(Repr::Handler(def))) if def.params.is_empty() => {
             (Rc::clone(def), Vec::new())
         }
         Value::Handler(HandlerValue(Repr::Config(c))) => (Rc::clone(&c.def), c.args.to_vec()),
+        // An elaborated rebinding of evidence that was absent where it was captured:
+        // requests of its effect find nothing nearer than the host.
+        Value::Unit
+            if matches!(
+                m.code.node(node),
+                Node::Handler(HandlerNode::With { only: Some(_), .. })
+            ) =>
+        {
+            let code = Rc::clone(&m.code);
+            let Node::Handler(HandlerNode::With { body, only, .. }) = code.node(node) else {
+                unreachable!()
+            };
+            let ctx = m.handlers.ctx.take();
+            m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
+            m.handlers.ctx = Some(Rc::new(CtxLink { inst: None, only: only.clone(), parent: ctx }));
+            m.eval_next(*body, env, false);
+            return Ok(());
+        }
         _ => {
             return Err(defect(
                 codes::TYPE_MISMATCH,
@@ -2036,7 +2084,7 @@ fn trace_installations(mut insts: Vec<Rc<Installation>>, t: &mut Tracer) {
             if !t.first_visit(Rc::as_ptr(&link)) {
                 break;
             }
-            insts.push(Rc::clone(&link.inst));
+            insts.extend(link.inst.clone());
             ctx = link.parent.clone();
         }
     }
@@ -2050,7 +2098,7 @@ fn trace_ctx(ctx: &Ctx, t: &mut Tracer) {
             if !t.first_visit(Rc::as_ptr(&link)) {
                 break;
             }
-            insts.push(Rc::clone(&link.inst));
+            insts.extend(link.inst.clone());
             ctx = link.parent.clone();
         }
         trace_installations(insts, t);

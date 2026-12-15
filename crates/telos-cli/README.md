@@ -43,23 +43,31 @@ stderr as `telos: answer refused: ...` and the same request is asked again (its 
 token is still pending). The end of standard input cancels the execution (5), which
 unwinds every installation in it. With `--grant`, `FILE` cannot be `-`.
 
-Each `ARG` is one Telos literal, read with the Telos lexer and passed exactly
-(`Int` is unbounded):
+Each `ARG` and each answer is one Telos literal, read with the Telos lexer and passed
+exactly (`Int` is unbounded):
 
-| Literal         | Examples                                            |
-| --------------- | --------------------------------------------------- |
-| `Int`           | `42`, `-7`, `123456789012345678901234567890`        |
-| `Bool`          | `true`, `false`                                     |
-| `String`        | `"text"`, `"a\n\"b\""` (shell-quote it: `'"text"'`) |
-| `()`, tuples    | `()`, `(1, "a")`                                    |
-| `Float`         | `1.5`, `-0.25` (finite binary64; provisional, P9)   |
-| `List`          | `[]`, `[1, 2, 3]` (provisional, P6)                 |
-| `Option`        | `Some(1)`, `None`                                   |
-| `Result`        | `Ok(1)`, `Err(NotFound("x"))`                       |
-| `error` values  | `NotFound("x")`, `Empty`                            |
+| Literal          | Examples                                                       |
+| ---------------- | -------------------------------------------------------------- |
+| `Int`            | `42`, `-7`, `123456789012345678901234567890`                   |
+| `Bool`           | `true`, `false`                                                |
+| `String`         | `"text"`, `"a\n\"b\" \{x}"` (shell-quote it: `'"text"'`)       |
+| `()`, tuples     | `()`, `(1, "a")`                                               |
+| `Float`          | `1.5`, `-0.25`, `1e23`, `2.5e-3` (finite binary64; provisional, P9) |
+| `List`           | `[]`, `[1, 2, 3]` (provisional, P6)                            |
+| records          | `{ x: 1, y: 2 }`, `{}` (any field order, a trailing comma)      |
+| union values     | `Circle(1.5)`, `Dot`, `Door.Open` (qualified when two unions share the name) |
+| `Option`         | `Some(1)`, `None`                                              |
+| `Result`         | `Ok(1)`, `Err(NotFound("x"))`                                  |
+| `error` values   | `NotFound("x")`, `Empty`                                       |
 
-The façade checks each value against the entry's parameter annotations and `error`
-values against the program's declarations.
+A constructor resolves against the program's declarations: the value keeps the union
+that declares it (`More.Dot`, from `type More = | ..Shape | Star`, is Shape's `Dot`). The
+façade then checks each argument against its parameter's declared type and each answer
+against the operation's answer type, through aliases, type arguments, spreads, records
+(closed unless the type has `..R`), `Option`, and the error set of a `Result`; the CLI
+adds no checks of its own. A value prints as the literal that reads back to it: Floats
+are written without an exponent (`1e23` prints `100000000000000000000000.0`) and strings
+escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 
 ## Exit statuses
 

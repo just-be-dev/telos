@@ -19,14 +19,11 @@
       "explicit_resume": "fn() -> Int",
       "fixed": "fixed(Int) for Counter",
       "fixed_resumes_once_per_request": "fn() -> (Int, Int)",
-      "twice": "twice() for Counter",
-      "second_resume": "fn() -> Int",
       "stop": "stop() for Counter",
       "abort_discards_rest": "fn() -> Int requires Logger",
       "mock_directory": "mock_directory() for Directory",
       "clauses_in_source_order": "fn() -> (String, String)",
       "c": "fn() -> Int requires Logger | Counter",
-      "escaped_reference": "fn() -> Int",
       "rows_bound_recursion": "fn() -> Int"
     }
   },
@@ -125,22 +122,6 @@
       }
     },
     {
-      "name": "a script continuation rejects a second resume",
-      "mode": "call",
-      "entry": "second_resume",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 59,
-            "col": 23
-          },
-          "message": "Continuation already resumed; a continuation is one-shot"
-        }
-      }
-    },
-    {
       "name": "a clause that does not resume discards the rest of the body",
       "mode": "start",
       "entry": "abort_discards_rest",
@@ -184,22 +165,6 @@
           ]
         },
         "display": "(\"alice\", \"nobody\")"
-      }
-    },
-    {
-      "name": "an installation reference cannot be used after its scope ends",
-      "mode": "call",
-      "entry": "escaped_reference",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 102,
-            "col": 28
-          },
-          "message": "Installation is no longer active"
-        }
       }
     },
     {

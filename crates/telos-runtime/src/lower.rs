@@ -133,8 +133,8 @@ pub(crate) fn load(
                 tag: name.clone(),
                 arity: e.fields.len(),
             }))),
-            // Its constructors are globals already.
-            Decl::Type(_) => continue,
+            // Its constructors are globals already; a named error set is only a type.
+            Decl::Type(_) | Decl::ErrorSet(_) => continue,
             Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
                 globals.extend(handlers::declare(&mut lw, decl, &effects)?);
                 if let Some(error) = lw.error.take() {
@@ -443,6 +443,7 @@ impl Lowerer {
             }
             ExprKind::With(w) => handlers::lower_with(self, w),
             ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
+            ExprKind::Evidence(effect) => handlers::lower_evidence(effect),
             // The checker lifts implementation expressions to declarations before load.
             ExprKind::Impl(_) => {
                 self.reject(
@@ -456,6 +457,17 @@ impl Lowerer {
                 Node::Const(Value::Unit)
             }
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
+            ExprKind::Catch { operand, arms, .. } => {
+                patterns::lower_catch(self, operand, arms, e.span)
+            }
+            ExprKind::CausedBy { error, cause, .. } => {
+                // The cause is diagnostic only (§8.5): evaluated, then dropped.
+                let callee = self.code.add(Node::Const(Value::Builtin(Builtin::CausedBy)), span);
+                Node::Call {
+                    callee,
+                    args: Box::new([Some(self.expr(error)), Some(self.expr(cause))]),
+                }
+            }
             ExprKind::Float(text) => match text.replace('_', "").parse::<f64>() {
                 Ok(x) if x.is_finite() => Node::Const(Value::Float(x)),
                 _ => {

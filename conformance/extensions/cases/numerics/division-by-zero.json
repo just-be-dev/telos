@@ -1,0 +1,125 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A zero divisor is a defect at the operator",
+  "source": "division-by-zero.telos",
+  "tier": "normative",
+  "spec": ["§2.4", "§13.8"],
+  "note": "Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect). The location is the operator, as for operator defects in the core corpus (failures/runtime-defects).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "4 / 0",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 7,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "4 % 0",
+      "mode": "call",
+      "entry": "remainder",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 11,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "a zero divisor from the host fails at run time, not at load",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "7"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 15,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "a nonzero divisor from the host divides",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "7"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    },
+    {
+      "name": "Float division by 0.0 is a defect, not an infinity",
+      "mode": "call",
+      "entry": "float_divide",
+      "args": [
+        {
+          "float": "1.0"
+        },
+        {
+          "float": "0.0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 19,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Float division by -0.0 is a defect too",
+      "mode": "call",
+      "entry": "float_divide",
+      "args": [
+        {
+          "float": "1.0"
+        },
+        {
+          "float": "-0.0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 19,
+            "col": 7
+          }
+        }
+      }
+    }
+  ]
+}

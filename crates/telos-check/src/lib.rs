@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod capture;
 mod checker;
 pub mod codes;
 mod gate;
@@ -44,10 +45,11 @@ mod types;
 
 use telos_syntax::ast::Program;
 
+pub use capture::{Ownership, Promotion, analyze as analyze_ownership};
 pub use gate::{LoadError, LoadPolicy, Loaded, admit, load};
 pub use report::{
-    CanonicalWrap, CheckReport, DeclKind, Elaboration, Insertion, RowEvidence, RowShape, Signature,
-    Status, Target, Wrap,
+    CanonicalWrap, CheckReport, DeclKind, Elaboration, EvidenceLayer, EvidenceSource, Insertion,
+    RowEvidence, RowShape, Signature, Status, Target, Wrap,
 };
 
 /// Check a parsed program without running it.

@@ -745,15 +745,16 @@
       "cite": [
         "§2 (Core: the language is statically typed)",
         "§10 (Load: check module and entry-point signatures)",
-        "§6.1.2 (an omitted clause without a route is a compile-time error)"
+        "§6.1.2 (an omitted clause without a route is a compile-time error)",
+        "§7 (a one-shot continuation is resumed at most once on every path)"
       ],
-      "reason": "Mixes well-typed functions with 2 ill-typed one(s). The spec rejects the whole program at load, at the first ill-typed function (94:1). Its runs and signatures move unchanged to the split fixtures, each checked on its own.",
+      "reason": "Mixes well-typed functions with 2 ill-typed one(s) and 2 that violate static ownership. The spec rejects the whole program at load, at the first rejected function (59:23, a second resume of a one-shot continuation). Its runs and signatures move unchanged to the split fixtures, each checked on its own.",
       "load": {
         "failure": {
           "kind": "runtime",
           "loc": {
-            "line": 94,
-            "col": 1
+            "line": 59,
+            "col": 23
           }
         }
       },
@@ -761,8 +762,83 @@
         "split": [
           "effects/handlers/typed",
           "effects/handlers/missing-clause",
-          "effects/handlers/answers-not-callable"
+          "effects/handlers/answers-not-callable",
+          "effects/handlers/resume-twice",
+          "effects/handlers/escaped-reference"
         ]
+      }
+    },
+    {
+      "case": "effects/handlers",
+      "basis": "static-ownership",
+      "cite": [
+        "§6.3 (an instance reference is valid only inside its installation)",
+        "§7 (a continuation is one-shot)"
+      ],
+      "reason": "The reference checker tracks neither installation lifetimes nor continuation use, so its report lacks the errors of the resume-twice and escaped-reference splits. The spec check reports them too, where those splits are rejected; the reference's own diagnostics and types are unchanged.",
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "affine",
+            "severity": "error",
+            "loc": {
+              "line": 59,
+              "col": 23
+            },
+            "message": "This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)"
+          },
+          {
+            "code": "handler",
+            "severity": "error",
+            "loc": {
+              "line": 94,
+              "col": 1
+            },
+            "message": "impl only_a has no clause for Two.B; performing it under this implementation fails at run time"
+          },
+          {
+            "code": "not-callable",
+            "severity": "error",
+            "loc": {
+              "line": 99,
+              "col": 41
+            },
+            "message": "Int is not callable"
+          },
+          {
+            "code": "capture",
+            "severity": "error",
+            "loc": {
+              "line": 102,
+              "col": 35
+            },
+            "message": "The result of this `with` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `with ... as c` (§6.3)"
+          }
+        ],
+        "types": {
+          "counting_from": "counting_from(Int) for Counter",
+          "block_with_installation": "fn() -> Int",
+          "b": "fn(Int) -> Int requires Counter",
+          "a": "fn(Int) -> Int requires Counter",
+          "nested_and_scoped": "fn() -> (Int, (Int, Int, Int), Int)",
+          "add_one": "add_one() for Choose",
+          "explicit_resume": "fn() -> Int",
+          "fixed": "fixed(Int) for Counter",
+          "fixed_resumes_once_per_request": "fn() -> (Int, Int)",
+          "twice": "twice() for Counter",
+          "second_resume": "fn() -> Int",
+          "stop": "stop() for Counter",
+          "abort_discards_rest": "fn() -> Int requires Logger",
+          "mock_directory": "mock_directory() for Directory",
+          "clauses_in_source_order": "fn() -> (String, String)",
+          "only_a": "only_a() for Two",
+          "missing_clause": "fn() -> Int",
+          "answers_not_callable": "fn() -> 'a",
+          "c": "fn() -> Int requires Logger | Counter",
+          "escaped_reference": "fn() -> Int",
+          "rows_bound_recursion": "fn() -> Int"
+        }
       }
     },
     {
@@ -800,6 +876,109 @@
             "line": 94,
             "col": 1
           }
+        }
+      },
+      "runs": "rejected-at-load"
+    },
+    {
+      "case": "effects/handlers/escaped-reference",
+      "basis": "static-ownership",
+      "cite": [
+        "§6.3 (an instance reference is valid only inside its installation)",
+        "§6.4.2 (a value moved out of a scope must not retain what the scope owns)"
+      ],
+      "reason": "Split from cases/effects/handlers: a closure capturing the installation reference c is the result of c's own `with`, so it outlives the installation. The reference checker does not track lifetimes and its runtime fails when the closure runs (102:28, 'Installation is no longer active'); the spec rejects the escape at the `with` on the same line.",
+      "load": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 102,
+            "col": 35
+          }
+        }
+      },
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "capture",
+            "severity": "error",
+            "loc": {
+              "line": 102,
+              "col": 35
+            },
+            "message": "The result of this `with` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `with ... as c` (§6.3)"
+          }
+        ],
+        "types": {
+          "counting_from": "counting_from(Int) for Counter",
+          "block_with_installation": "fn() -> Int",
+          "b": "fn(Int) -> Int requires Counter",
+          "a": "fn(Int) -> Int requires Counter",
+          "nested_and_scoped": "fn() -> (Int, (Int, Int, Int), Int)",
+          "add_one": "add_one() for Choose",
+          "explicit_resume": "fn() -> Int",
+          "fixed": "fixed(Int) for Counter",
+          "fixed_resumes_once_per_request": "fn() -> (Int, Int)",
+          "stop": "stop() for Counter",
+          "abort_discards_rest": "fn() -> Int requires Logger",
+          "mock_directory": "mock_directory() for Directory",
+          "clauses_in_source_order": "fn() -> (String, String)",
+          "c": "fn() -> Int requires Logger | Counter",
+          "escaped_reference": "fn() -> Int",
+          "rows_bound_recursion": "fn() -> Int"
+        }
+      },
+      "runs": "rejected-at-load"
+    },
+    {
+      "case": "effects/handlers/resume-twice",
+      "basis": "static-ownership",
+      "cite": [
+        "§7 (a continuation is one-shot)",
+        "§12 acceptance examples (resume twice on one reachable path: reject the second use)"
+      ],
+      "reason": "Split from cases/effects/handlers: impl twice resumes its continuation twice on one path. The reference checker does not track continuation use and its runtime fails at the second resume (59:23, 'Continuation already resumed'); the spec rejects that second use statically.",
+      "load": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 59,
+            "col": 23
+          }
+        }
+      },
+      "check": {
+        "status": "rejected",
+        "diagnostics": [
+          {
+            "code": "affine",
+            "severity": "error",
+            "loc": {
+              "line": 59,
+              "col": 23
+            },
+            "message": "This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)"
+          }
+        ],
+        "types": {
+          "counting_from": "counting_from(Int) for Counter",
+          "block_with_installation": "fn() -> Int",
+          "b": "fn(Int) -> Int requires Counter",
+          "a": "fn(Int) -> Int requires Counter",
+          "nested_and_scoped": "fn() -> (Int, (Int, Int, Int), Int)",
+          "add_one": "add_one() for Choose",
+          "explicit_resume": "fn() -> Int",
+          "fixed": "fixed(Int) for Counter",
+          "fixed_resumes_once_per_request": "fn() -> (Int, Int)",
+          "twice": "twice() for Counter",
+          "second_resume": "fn() -> Int",
+          "stop": "stop() for Counter",
+          "abort_discards_rest": "fn() -> Int requires Logger",
+          "mock_directory": "mock_directory() for Directory",
+          "clauses_in_source_order": "fn() -> (String, String)",
+          "c": "fn() -> Int requires Logger | Counter",
+          "rows_bound_recursion": "fn() -> Int"
         }
       },
       "runs": "rejected-at-load"
