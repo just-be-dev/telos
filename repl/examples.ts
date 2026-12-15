@@ -60,6 +60,47 @@ fn both(pair) {
     ],
   },
   {
+    id: "data",
+    title: "Records and unions",
+    blurb: "Tagged unions, spreads, records, Option, and a union answered by you.",
+    steps: [
+      `type Shape =
+    | Circle(radius: Int)
+    | Rect(w: Int, h: Int)
+
+type Drawing =
+    | ..Shape
+    | Blank
+
+fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Rect(w, h) => w * h
+    }
+}
+
+fn describe(d: Drawing) -> String {
+    match d {
+        Circle(_) => "circle"
+        Rect(_, _) => "rect"
+        Blank => "blank"
+    }
+}`,
+      `(area(Circle(2)), describe(Rect(3, 4)), describe(Blank))`,
+      `let ada = { name: "Ada", langs: ["Telos", "Rust"] }
+{ ..ada, name: "Grace" }`,
+      `fn positive(n: Int) -> Int? {
+    if n > 0 { Some(n) } else { None }
+}`,
+      `(positive(3), positive(-1), positive(0) ?? 7)`,
+      `effect Canvas =
+    | Pick(prompt: String) -> Shape`,
+      `// Answer with a shape, e.g. Rect(3, 4)
+let s = Canvas.Pick("a shape?")
+{ shape: s, area: area(s) }`,
+    ],
+  },
+  {
     id: "effects",
     title: "Effects and handlers",
     blurb: "Declare an effect, implement it, and handle it with `with`.",
@@ -152,6 +193,42 @@ fn locked() {
     ATM.Withdraw(50)
 }`,
       `locked() with atm() with test_bank("1234")`,
+    ],
+  },
+  {
+    id: "recovery",
+    title: "Error sets and catch",
+    blurb: "Name a set of errors, propagate with !, recover with catch.",
+    steps: [
+      `error Io {
+    Missing(path: String)
+    Denied
+}
+error Gone
+error Lookup = ..Io | Gone`,
+      `fn open(n: Int) -> Result<Int, Lookup> {
+    match n {
+        0 => Missing("notes.txt")
+        1 => Denied
+        2 => Gone
+        _ => n
+    }
+}`,
+      `// A guarded arm never counts toward coverage; the unguarded one does.
+fn safe(n: Int) -> Result<Int, Gone> {
+    {
+        let v = open(n)!
+        v * 10
+    } catch {
+        Missing(p) if p == "notes.txt" => -1
+        Missing(_) => -2
+        Denied as e => Gone caused_by e
+    }
+}`,
+      "(safe(4), safe(0), safe(1), safe(2))",
+      `(open(3)) catch {
+    _ => 0
+}`,
     ],
   },
   {

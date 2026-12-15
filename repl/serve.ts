@@ -1,33 +1,49 @@
-// Serves the built REPL on loopback only. Run with: bun repl/serve.ts
-// It only serves static files from dist/repl; input is never sent to the server.
-import { build } from "./build.ts";
+// Serves the built site (landing page at /, REPL at /repl/) on loopback only.
+// Run with: bun repl/serve.ts. It only serves files under dist/; input never
+// reaches the server. Headers are repl/_headers applied the way Cloudflare does
+// (repl/headers.ts), except that nothing is cached.
+import { Effect } from "effect";
+import { readFileSync } from "node:fs";
+import { buildSite } from "../site/build.ts";
+import { headersFor, parseHeaders } from "./headers.ts";
 
-const dir = await build();
+const dir = await Effect.runPromise(buildSite());
+const rules = parseHeaders(readFileSync(`${dir}_headers`, "utf8"));
 const port = Number(process.env["PORT"] ?? 4173);
-const files = new Map<string, string>([
-  ["/", "index.html"],
-  ["/index.html", "index.html"],
-  ["/style.css", "style.css"],
-  ["/main.js", "main.js"],
-  ["/main.js.map", "main.js.map"],
-  ["/worker.js", "worker.js"],
-  ["/worker.js.map", "worker.js.map"],
-]);
+const types: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  css: "text/css",
+  js: "text/javascript",
+  map: "application/json",
+  woff2: "font/woff2",
+  wasm: "application/wasm",
+};
+
+const resolve = (pathname: string): string | undefined => {
+  if (pathname.includes("..") || pathname.includes("\\")) return undefined;
+  if (pathname === "/repl") return "/repl/";
+  const path = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
+  return path.endsWith("_headers") ? undefined : path;
+};
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port,
-  fetch(req) {
-    const name = files.get(new URL(req.url).pathname);
-    if (!name || req.method !== "GET") return new Response("Not found", { status: 404 });
-    return new Response(Bun.file(`${dir}${name}`), {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/repl") return Response.redirect(`${url.origin}/repl/`, 301);
+    const path = resolve(url.pathname);
+    if (path === undefined || req.method !== "GET")
+      return new Response("Not found", { status: 404 });
+    const file = Bun.file(`${dir}${path.slice(1)}`);
+    if (!(await file.exists())) return new Response("Not found", { status: 404 });
+    return new Response(file, {
       headers: {
+        ...headersFor(rules, url.pathname),
+        "content-type": types[path.split(".").pop() ?? ""] ?? "application/octet-stream",
         "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "content-security-policy":
-          "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'",
       },
     });
   },
 });
-console.log(`Telos REPL: http://${server.hostname}:${server.port}/`);
+console.log(`Telos: http://${server.hostname}:${server.port}/  (REPL at /repl/)`);
