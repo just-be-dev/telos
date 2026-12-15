@@ -91,7 +91,14 @@ impl Checker<'_> {
         if let Some(f) = self.req_frames.last_mut() {
             f.body = outer;
         }
-        let except = handled.map(|h| BTreeSet::from([h.to_owned()])).unwrap_or_default();
+        // An installation also discharges the interfaces its effect includes (§5.6.5).
+        let mut except: BTreeSet<String> = BTreeSet::new();
+        if let Some(h) = handled {
+            except.insert(h.to_owned());
+            if let Some(included) = self.store.includes.get(h) {
+                except.extend(included.iter().cloned());
+            }
+        }
         self.store.reqs.edge(inner, outer, except);
         out
     }

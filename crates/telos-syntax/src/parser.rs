@@ -95,6 +95,24 @@ struct Parser<'s> {
     grouped: HashSet<Span>,
 }
 
+/// The header of an `impl`, before its body.
+struct ImplHead {
+    kind: ImplKind,
+    start: Span,
+    name: Ident,
+    type_params: Vec<Ident>,
+    params: Vec<Param>,
+    effect: Ident,
+    effect_args: Vec<Type>,
+    requires: Option<Requires>,
+}
+
+/// The made-up name of an unnamed `impl`: `impl Effect#offset`, which no program
+/// can write, so distinct unnamed implementations never collide.
+fn made_up_name(effect: &Ident, keyword: Span) -> Ident {
+    Ident { name: format!("impl {}#{}", effect.name, keyword.start), span: keyword }
+}
+
 impl Parser<'_> {
     // --- token helpers -------------------------------------------------------
 
@@ -281,6 +299,8 @@ impl Parser<'_> {
                 Decl::Effect(self.effect_decl()?)
             } else if self.is_kw(Keyword::Impl) {
                 Decl::Impl(self.impl_decl()?)
+            } else if self.is_kw(Keyword::Let) && self.is_kw_at(Keyword::Impl, 3) {
+                Decl::Impl(self.let_decl()?)
             } else if self.is_kw(Keyword::Fn) {
                 Decl::Fn(self.fn_decl()?)
             // `error` and `machine` are contextual so that existing scripts may keep
@@ -307,24 +327,43 @@ impl Parser<'_> {
         let name = self.expect_upper()?;
         let type_params = self.type_params()?;
         self.expect_sym(Symbol::Eq)?;
-        let cases = self.op_cases(&name.name)?;
-        if cases.is_empty() {
+        let mut includes = Vec::new();
+        let cases = self.op_cases(&name.name, Some(&mut includes))?;
+        if cases.is_empty() && includes.is_empty() {
             return Err(syntax_error(
                 format!("Effect {} declares no operations", name.name),
                 start,
             ));
         }
-        Ok(EffectDecl { name, type_params, cases, span: self.span_from(start.start) })
+        Ok(EffectDecl { name, type_params, cases, includes, span: self.span_from(start.start) })
     }
 
-    fn op_cases(&mut self, effect: &str) -> PResult<Vec<OpCase>> {
+    /// The `| Op ...` cases; `| ..Name` inclusions go to `includes`, where allowed.
+    fn op_cases(
+        &mut self,
+        effect: &str,
+        mut includes: Option<&mut Vec<Include>>,
+    ) -> PResult<Vec<OpCase>> {
         let mut cases: Vec<OpCase> = Vec::new();
         while self.is_sym(Symbol::Bar) {
             self.next();
             if self.is_sym(Symbol::DotDot) {
-                return Err(self.error_here(
-                    "Interface inclusion (| ..Name) is not supported by this prototype",
-                ));
+                let Some(includes) = includes.as_deref_mut() else {
+                    return Err(
+                        self.error_here("An inline machine effect cannot include (| ..Name)")
+                    );
+                };
+                let start = self.next().span.start;
+                let name = self.expect_upper()?;
+                let args = self.type_args()?;
+                if includes.iter().any(|i: &Include| i.name.name == name.name) {
+                    return Err(syntax_error(
+                        format!("{effect} includes {} twice", name.name),
+                        name.span,
+                    ));
+                }
+                includes.push(Include { name, args, span: self.span_from(start) });
+                continue;
             }
             let name = self.expect_upper()?;
             let mut params = Vec::new();
@@ -466,7 +505,7 @@ impl Parser<'_> {
             }
             let inline_name = Ident { name: capitalize(&name.name), span: keyword };
             self.expect_sym(Symbol::Eq)?;
-            let cases = self.op_cases(&inline_name.name)?;
+            let cases = self.op_cases(&inline_name.name, None)?;
             if cases.is_empty() {
                 return Err(syntax_error(
                     format!("machine {} declares no operations", name.name),
@@ -478,6 +517,7 @@ impl Parser<'_> {
                 name: inline_name,
                 type_params: Vec::new(),
                 cases,
+                includes: Vec::new(),
                 span: self.span_from(keyword.start),
             });
         }
@@ -678,25 +718,132 @@ impl Parser<'_> {
         Ok((op, patterns, resume))
     }
 
+    /// A module-level `impl`: `impl name<T>(params) for Effect<Args> { ... }`, or the
+    /// canonical `impl<T> Effect<Args> requires R { ... }` (spec §5.6).
     fn impl_decl(&mut self) -> PResult<ImplDecl> {
         let start = self.expect_kw(Keyword::Impl)?;
+        let named = self.is_ident();
+        if !named {
+            let type_params = self.type_params()?;
+            let effect = self.expect_upper()?;
+            let effect_args = self.type_args()?;
+            let requires = self.requirements()?;
+            let name = made_up_name(&effect, start);
+            return self.impl_rest(ImplHead {
+                kind: ImplKind::Canonical,
+                start,
+                name,
+                type_params,
+                params: Vec::new(),
+                effect,
+                effect_args,
+                requires,
+            });
+        }
         let name = self.expect_ident()?;
         let type_params = self.type_params()?;
         let params = self.param_list()?;
         self.expect_kw(Keyword::For)?;
         let effect = self.expect_upper()?;
         let effect_args = self.type_args()?;
+        let requires = self.requirements()?;
+        self.impl_rest(ImplHead {
+            kind: ImplKind::Named,
+            start,
+            name,
+            type_params,
+            params,
+            effect,
+            effect_args,
+            requires,
+        })
+    }
+
+    /// A module-level `let name = impl ...`: an installer bound to an immutable name
+    /// (spec §6.1.6). Only an implementation expression is accepted as the
+    /// initializer of a module-level `let`.
+    fn let_decl(&mut self) -> PResult<ImplDecl> {
+        let start = self.expect_kw(Keyword::Let)?;
+        let name = self.expect_ident()?;
+        self.expect_sym(Symbol::Eq)?;
+        if !self.is_kw(Keyword::Impl) {
+            return Err(self.error_here(
+                "A module-level let accepts only an implementation expression (impl ... { ... }) in this prototype",
+            ));
+        }
+        let mut decl = self.impl_expr()?;
+        decl.kind = ImplKind::Named;
+        decl.name = name;
+        decl.span = self.span_from(start.start);
+        Ok(decl)
+    }
+
+    /// `impl Effect<Args> { ... }` or `impl<T>(params) for Effect<Args> { ... }` in
+    /// expression position (spec §6.1.5, §6.1.7).
+    fn impl_expr(&mut self) -> PResult<ImplDecl> {
+        let start = self.expect_kw(Keyword::Impl)?;
+        let type_params = self.type_params()?;
+        let (params, effect, effect_args) = if self.is_sym(Symbol::LParen) {
+            let params = self.param_list()?;
+            self.expect_kw(Keyword::For)?;
+            let effect = self.expect_upper()?;
+            (params, effect, self.type_args()?)
+        } else {
+            if !type_params.is_empty() {
+                return Err(self.error_here(
+                    "A generic implementation expression takes a parameter list: impl<T>(params) for Effect<T> { ... }",
+                ));
+            }
+            let effect = self.expect_upper()?;
+            (Vec::new(), effect, self.type_args()?)
+        };
+        let name = made_up_name(&effect, start);
+        self.impl_rest(ImplHead {
+            kind: ImplKind::Expression,
+            start,
+            name,
+            type_params,
+            params,
+            effect,
+            effect_args,
+            requires: None,
+        })
+    }
+
+    /// The `{ spreads setup clauses completion }` of an `impl`.
+    fn impl_rest(&mut self, head: ImplHead) -> PResult<ImplDecl> {
+        let display = match head.kind {
+            ImplKind::Named => head.name.name.clone(),
+            _ => format!("impl {}", head.effect.name),
+        };
         self.expect_sym(Symbol::LBrace)?;
+        let mut spreads: Vec<Ident> = Vec::new();
         let mut init = Vec::new();
         let mut clauses = Vec::new();
         let mut completion: Option<Completion> = None;
         while !self.is_sym(Symbol::RBrace) {
-            if self.at_completion_start() {
+            if self.is_sym(Symbol::DotDot) {
+                if !clauses.is_empty() || completion.is_some() {
+                    return Err(self.error_here(format!(
+                        "A spread (..name) in {display} must come before its first clause"
+                    )));
+                }
+                self.next();
+                // `..base` spreads a parameter; `..Effect` the outer default (§6.1.2).
+                let name =
+                    if self.is_upper_at(0) { self.expect_upper()? } else { self.expect_ident()? };
+                if spreads.iter().any(|s| s.name == name.name) {
+                    return Err(syntax_error(
+                        format!("{display} spreads {} twice", name.name),
+                        name.span,
+                    ));
+                }
+                spreads.push(name);
+            } else if self.at_completion_start() {
                 let clause_start = self.start();
                 if completion.is_some() {
                     return Err(self.error_here(format!(
-                        "impl {} has more than one completion clause return(...) =>",
-                        name.name
+                        "{display} has more than one completion clause return(...) =>"
                     )));
                 }
                 self.next();
@@ -729,12 +876,17 @@ impl Parser<'_> {
             }
         }
         self.expect_sym(Symbol::RBrace)?;
+        let ImplHead { kind, start, name, type_params, params, effect, effect_args, requires } =
+            head;
         Ok(ImplDecl {
+            kind,
             name,
             type_params,
             params,
             effect,
             effect_args,
+            requires,
+            spreads,
             init,
             clauses,
             completion,
@@ -1757,6 +1909,11 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::If) => self.if_expr_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),
             TokenKind::Keyword(Keyword::Fn) => self.lambda(),
+            TokenKind::Keyword(Keyword::Impl) => {
+                let decl = self.impl_expr()?;
+                let span = decl.span;
+                Ok(Expr { kind: ExprKind::Impl(Box::new(decl)), span })
+            }
             TokenKind::Keyword(
                 Keyword::Loop | Keyword::While | Keyword::For | Keyword::Break | Keyword::Return,
             ) => self.control(),

@@ -57,6 +57,12 @@ pub const CONTROL: Code = Code::new("control");
 /// decides, such as `.Op` on a receiver of unknown effect when several effects declare
 /// `Op`: rejected at its source until annotated (§5 "Inference and interfaces" 3).
 pub const AMBIGUOUS: Code = Code::new("ambiguous");
+/// Interface inclusion that is cyclic or gives one effect two operations with the
+/// same name from different interfaces (spec §5.6.5).
+pub const INCLUSION: Code = Code::new("inclusion");
+/// Canonical implementations whose heads overlap, or a canonical implementation
+/// outside the rules of spec §5.6.3.
+pub const CANONICAL: Code = Code::new("canonical");
 /// Something the checker did not establish; always [`Severity::Incomplete`](telos_core::Severity).
 pub const UNCHECKED: Code = Code::new("unchecked");
 /// A record names a field twice, lacks a field that is read, or a spread overlaps

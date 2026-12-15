@@ -443,6 +443,18 @@ impl Lowerer {
             }
             ExprKind::With(w) => handlers::lower_with(self, w),
             ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
+            // The checker lifts implementation expressions to declarations before load.
+            ExprKind::Impl(_) => {
+                self.reject(
+                    Diagnostic::error(
+                        Phase::Runtime,
+                        codes::UNSUPPORTED,
+                        "An implementation expression must be lifted by the checker before load",
+                    )
+                    .with_span(span),
+                );
+                Node::Const(Value::Unit)
+            }
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
             ExprKind::Float(text) => match text.replace('_', "").parse::<f64>() {
                 Ok(x) if x.is_finite() => Node::Const(Value::Float(x)),

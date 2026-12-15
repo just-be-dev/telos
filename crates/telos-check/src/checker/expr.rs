@@ -225,6 +225,15 @@ impl Checker<'_> {
             ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
             ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
+            // `lift` replaced every implementation expression before checking.
+            ExprKind::Impl(d) => {
+                self.error(
+                    codes::HANDLER,
+                    "This implementation expression could not be lifted to a declaration",
+                    d.span,
+                );
+                Ty::Unknown
+            }
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
             ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
@@ -959,6 +968,7 @@ impl Checker<'_> {
                 let ret = Ty::Config(Box::new(ConfigTy {
                     name: h.name.clone(),
                     effect: h.effect.clone(),
+                    args: h.args.clone(),
                     answer: h.answer.clone(),
                     input: h.input.clone(),
                     deps: h.deps,

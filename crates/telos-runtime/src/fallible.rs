@@ -193,6 +193,8 @@ impl Analysis {
     fn expr(&mut self, e: &ast::Expr) -> Fallible {
         match &e.kind {
             ExprKind::Propagate { .. } => Fallible::Yes,
+            // Constructing an implementation runs none of its code.
+            ExprKind::Impl(_) => Fallible::No,
             // Only a checked program has full-row evidence; its completion is elaborated.
             ExprKind::Forward { operand, .. } => self.expr(operand),
             ExprKind::Var(name) => match self.local(name) {

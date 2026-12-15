@@ -467,6 +467,10 @@ pub enum ExprKind {
     },
     /// `body with implementation as alias`: run `body` handled by `implementation`.
     With(Box<With>),
+    /// `impl Effect { ... }` or `impl<T>(params) for Effect<T> { ... }`: an
+    /// implementation expression (spec §6.1.5, §6.1.7), of kind
+    /// [`ImplKind::Expression`].
+    Impl(Box<ImplDecl>),
     /// `match scrutinee { arms }`.
     Match(Box<Match>),
     /// `{ name: e, ..r }` (spec §2.3.2): a record, entries evaluated in source order.
@@ -690,9 +694,22 @@ pub struct EffectDecl {
     pub name: Ident,
     /// `<T, ...>`: the effect's type parameters (spec §5.6).
     pub type_params: Vec<Ident>,
-    /// Its operations, at least one, names unique.
+    /// Its own operations, names unique. With no inclusion, at least one.
     pub cases: Vec<OpCase>,
+    /// `| ..Name`: the interfaces it includes (spec §5.6.5), in source order.
+    pub includes: Vec<Include>,
     /// From `effect` to the end of the last operation.
+    pub span: Span,
+}
+
+/// `| ..Name<Args>` in an effect declaration: an included interface (spec §5.6.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Include {
+    /// The included effect.
+    pub name: Ident,
+    /// Its type arguments, if written.
+    pub args: Vec<Type>,
+    /// From `..` to the end of the arguments.
     pub span: Span,
 }
 
@@ -722,10 +739,27 @@ pub struct Clause {
     pub span: Span,
 }
 
-/// `impl name(params) for Effect { setup clauses }`.
+/// Which form of `impl` this is (spec §5.6, §6.1.5–§6.1.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImplKind {
+    /// `impl name(params) for Effect { ... }`, or a module-level
+    /// `let name = impl(params) for Effect { ... }`: an installer bound to a name.
+    Named,
+    /// A module-level `impl Effect<Args> { ... }` without a name: a canonical
+    /// implementation (spec §5.6). Its name is made up and cannot be referenced.
+    Canonical,
+    /// `impl Effect { ... }` or `impl(params) for Effect { ... }` in expression
+    /// position (spec §6.1.5, §6.1.7). Its name is made up.
+    Expression,
+}
+
+/// `impl name(params) for Effect { setup clauses }`, and the unnamed forms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImplDecl {
-    /// The impl name.
+    /// The form.
+    pub kind: ImplKind,
+    /// The impl name; for an unnamed form, a made-up name no program can write
+    /// (`impl Effect#offset`), its span the `impl` keyword.
     pub name: Ident,
     /// The parameters.
     pub params: Vec<Param>,
@@ -735,6 +769,12 @@ pub struct ImplDecl {
     pub effect: Ident,
     /// The effect's type arguments, `for Display<Int>` (spec §5.6).
     pub effect_args: Vec<Type>,
+    /// `requires R` after the header: a canonical implementation's prerequisites
+    /// (spec §5.6.2).
+    pub requires: Option<Requires>,
+    /// `..base` and `..Effect` before the first clause: the evidence whose routes
+    /// supply the operations without a clause (spec §6.1.2), in source order.
+    pub spreads: Vec<Ident>,
     /// Setup statements before the first clause.
     pub init: Vec<Stmt>,
     /// The operation clauses.
@@ -745,6 +785,17 @@ pub struct ImplDecl {
     pub completion: Option<Completion>,
     /// From `impl` to `}`.
     pub span: Span,
+}
+
+impl ImplDecl {
+    /// How messages name it: its name, or `impl Effect` for an unnamed form.
+    #[must_use]
+    pub fn display_name(&self) -> String {
+        match self.kind {
+            ImplKind::Named => self.name.name.clone(),
+            ImplKind::Canonical | ImplKind::Expression => format!("impl {}", self.effect.name),
+        }
+    }
 }
 
 /// `return(pattern) => body` in an `impl`: the normal completion clause.

@@ -75,6 +75,8 @@ pub(crate) enum Ty {
 pub(crate) struct HandlerTy {
     pub(crate) name: String,
     pub(crate) effect: String,
+    /// The implemented effect's type arguments (spec §5.6): `Int` of `Display<Int>`.
+    pub(crate) args: Vec<Ty>,
     pub(crate) params: Vec<Ty>,
     /// The installation answer of `with resume` clauses and the completion clause.
     pub(crate) answer: Option<Ty>,
@@ -90,6 +92,8 @@ pub(crate) struct HandlerTy {
 pub(crate) struct ConfigTy {
     pub(crate) name: String,
     pub(crate) effect: String,
+    /// The implemented effect's type arguments.
+    pub(crate) args: Vec<Ty>,
     pub(crate) answer: Option<Ty>,
     pub(crate) input: Option<Ty>,
     pub(crate) deps: ReqId,
@@ -195,6 +199,14 @@ pub(crate) struct Store {
     /// Local type equations on rigid variables, innermost last: an arm matching a
     /// request refines the answer parameter of `Op<F, A>` (spec §5.9.1).
     equations: Vec<(VarId, Ty)>,
+    /// Interface inclusion (spec §5.6.5): each effect's transitively included effects.
+    pub(crate) includes: Rc<BTreeMap<String, Vec<String>>>,
+}
+
+/// An implementation without a name a program can write: an installer type
+/// `Impl<A, E>` (empty name) or an implementation expression (`impl E#offset`).
+fn anonymous(name: &str) -> bool {
+    name.is_empty() || name.starts_with("impl ")
 }
 
 fn row_text<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
@@ -204,6 +216,11 @@ fn row_text<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
 }
 
 impl Store {
+    /// Whether effect `outer` includes `inner`, directly or transitively (§5.6.5).
+    pub(crate) fn includes(&self, outer: &str, inner: &str) -> bool {
+        self.includes.get(outer).is_some_and(|all| all.iter().any(|e| e == inner))
+    }
+
     pub(crate) fn fresh(&mut self) -> Ty {
         self.vars.push(VarSlot { bound: None, level: self.level, rigid: None });
         Ty::Var(self.vars.len() - 1)
@@ -466,7 +483,7 @@ impl Store {
                 self.occurs_adjust(v, &ret)?;
             }
             Ty::Handler(h) => {
-                for p in &h.params {
+                for p in h.params.iter().chain(&h.args) {
                     self.occurs_adjust(v, p)?;
                 }
                 if let Some(answer) = &h.answer {
@@ -477,6 +494,9 @@ impl Store {
                 }
             }
             Ty::Config(c) => {
+                for a in &c.args {
+                    self.occurs_adjust(v, a)?;
+                }
                 if let Some(answer) = &c.answer {
                     self.occurs_adjust(v, answer)?;
                 }
@@ -615,6 +635,9 @@ impl Store {
             (Ty::Union(..), Ty::Union(..)) => self.relate_unions(&a, &e, mode),
             (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
             (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
+            // A projection (spec §5.6.5): a reference to an installation of an effect
+            // that includes `y` may be used as a `y`, never the other way.
+            (Ty::Live(x), Ty::Live(y)) if mode == Mode::Flow && self.includes(x, y) => Ok(()),
             (Ty::Op(x, p), Ty::Op(y, q)) if x == y => self.relate_in(p, q, Mode::Unify, &a, &e),
             (Ty::Shape(xf, xa), Ty::Shape(yf, ya)) if xa == ya => match (xf, yf) {
                 (None, None) => Ok(()),
@@ -626,11 +649,12 @@ impl Store {
             // with those parameters (spec §6.1.8).
             (Ty::Handler(x), Ty::Handler(y))
                 if x.name == y.name
-                    || ((x.name.is_empty() || y.name.is_empty())
+                    || ((anonymous(&x.name) || anonymous(&y.name))
                         && x.effect == y.effect
-                        && x.params.len() == y.params.len()) =>
+                        && x.params.len() == y.params.len()
+                        && x.args.len() == y.args.len()) =>
             {
-                for (p, q) in x.params.iter().zip(&y.params) {
+                for (p, q) in x.params.iter().zip(&y.params).chain(x.args.iter().zip(&y.args)) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
@@ -642,7 +666,15 @@ impl Store {
                 self.reqs.equate(x.deps, y.deps);
                 Ok(())
             }
-            (Ty::Config(x), Ty::Config(y)) if x.name == y.name => {
+            (Ty::Config(x), Ty::Config(y))
+                if x.name == y.name
+                    || ((anonymous(&x.name) || anonymous(&y.name))
+                        && x.effect == y.effect
+                        && x.args.len() == y.args.len()) =>
+            {
+                for (p, q) in x.args.iter().zip(&y.args) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
@@ -821,16 +853,18 @@ impl Store {
             }
             Ty::Handler(h) => {
                 let params = h.params.iter().map(|p| self.copy(p, level, m)).collect();
+                let args = h.args.iter().map(|p| self.copy(p, level, m)).collect();
                 let answer = h.answer.as_ref().map(|a| self.copy(a, level, m));
                 let input = h.input.as_ref().map(|a| self.copy(a, level, m));
                 let deps = self.reqs.copy(h.deps, level, self.level, m.qmap);
-                Ty::Handler(Box::new(HandlerTy { params, answer, input, deps, ..*h }))
+                Ty::Handler(Box::new(HandlerTy { params, args, answer, input, deps, ..*h }))
             }
             Ty::Config(c) => {
+                let args = c.args.iter().map(|p| self.copy(p, level, m)).collect();
                 let answer = c.answer.as_ref().map(|a| self.copy(a, level, m));
                 let input = c.input.as_ref().map(|a| self.copy(a, level, m));
                 let deps = self.reqs.copy(c.deps, level, self.level, m.qmap);
-                Ty::Config(Box::new(ConfigTy { answer, input, deps, ..*c }))
+                Ty::Config(Box::new(ConfigTy { args, answer, input, deps, ..*c }))
             }
             Ty::Op(effect, answer) => Ty::Op(effect, Box::new(self.copy(&answer, level, m))),
             Ty::Full(payload, row) => {

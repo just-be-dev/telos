@@ -117,7 +117,8 @@ impl std::error::Error for LoadError {}
 ///
 /// A [`LoadError`] when the report's status is not admitted by `policy`.
 pub fn admit(program: Program, policy: LoadPolicy) -> Result<Loaded, LoadError> {
-    let report = crate::check(&program);
+    // The runtime loads the desugared program the report describes.
+    let (program, report) = crate::check_lifted(crate::lift::lift(&program));
     if policy.admits(report.status) {
         Ok(Loaded { program, report })
     } else {

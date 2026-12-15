@@ -165,6 +165,10 @@ fn actual(case: &Case) -> Vec<String> {
 const SUPERSEDED: &[&str] = &[
     "\"Type declarations are not supported by this prototype\"",
     "\"The absence suffix ? is not supported by this prototype\"",
+    // Interface inclusion and implementation expressions (spec §5.6.5, §6.1.5–§6.1.7).
+    "\"Interface inclusion (| ..Name) is not supported by this prototype\"",
+    "\"Unexpected 'impl'\"",
+    "\"Expected a declaration (effect, error, impl, machine or fn) but found 'let'\"",
 ];
 
 /// Record literals (`{ count: 42 }`), which the reference reads as a block.

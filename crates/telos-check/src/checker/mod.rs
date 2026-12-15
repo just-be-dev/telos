@@ -457,6 +457,23 @@ impl<'p> Checker<'p> {
         }
     }
 
+    /// Start with the diagnostics and inclusion graph of [`crate::lift`].
+    pub(crate) fn with_lift(
+        mut self,
+        diagnostics: Vec<Diagnostic>,
+        includes: BTreeMap<String, Vec<String>>,
+    ) -> Self {
+        for d in diagnostics {
+            if let Some(span) = d.span {
+                self.error(d.code, d.message, span);
+            } else {
+                self.diags.push(d);
+            }
+        }
+        self.store.includes = std::rc::Rc::new(includes);
+        self
+    }
+
     pub(crate) fn run(mut self) -> CheckReport {
         self.declare();
         self.check_requires();
@@ -1006,12 +1023,13 @@ impl<'p> Checker<'p> {
             self.error(codes::UNKNOWN_TYPE, message, span);
             return Ty::Unknown;
         }
-        self.effect_args(&name.name, effect_args, span);
+        let args = self.effect_args(&name.name, effect_args, span);
         let params = params.iter().map(|p| self.resolve(p)).collect();
         let deps = self.store.req();
         Ty::Handler(Box::new(HandlerTy {
             name: String::new(),
             effect: name.name.clone(),
+            args,
             params,
             answer: None,
             input: None,
@@ -1320,9 +1338,16 @@ impl<'p> Checker<'p> {
                 let answer = (resumes || d.completion.is_some()).then(|| self.store.fresh());
                 let input = d.completion.as_ref().map(|_| self.store.fresh());
                 let deps = self.store.req();
+                let args = self
+                    .effect_args_here
+                    .iter()
+                    .find(|(e, _)| *e == d.effect.name)
+                    .map(|(_, a)| a.clone())
+                    .unwrap_or_default();
                 Ty::Handler(Box::new(HandlerTy {
                     name: d.name.name.clone(),
                     effect: d.effect.name.clone(),
+                    args,
                     params,
                     answer,
                     input,
@@ -1337,6 +1362,7 @@ impl<'p> Checker<'p> {
                 Ty::Handler(Box::new(HandlerTy {
                     name: d.name.name.clone(),
                     effect: d.effect.name.clone(),
+                    args: Vec::new(),
                     params,
                     answer: None,
                     input: None,
@@ -1553,6 +1579,8 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             mention_expr(right, out);
         }
         ExprKind::Member { object, .. } | ExprKind::Describe(object) => mention_expr(object, out),
+        // Lifted before checking (see `lift`).
+        ExprKind::Impl(_) => {}
         ExprKind::Call { callee, args, .. } => {
             mention_expr(callee, out);
             for a in args {

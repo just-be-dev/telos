@@ -87,7 +87,11 @@ use crate::value::{Constructor, Family, Name, Value, Variant, format_value as sh
 #[derive(Debug)]
 pub(crate) struct EffectDef {
     name: Name,
+    /// Its operations, those of included interfaces among them (spec §5.6.5).
     ops: Box<[OpDef]>,
+    /// The interfaces it includes, transitively: an installation of it answers their
+    /// requests too.
+    includes: Box<[Name]>,
 }
 
 /// One operation of an effect.
@@ -126,7 +130,7 @@ fn payload(answer: Option<&ast::Type>) -> Option<&ast::Type> {
 }
 
 impl EffectDef {
-    fn new(decl: &ast::EffectDecl) -> Self {
+    fn new(decl: &ast::EffectDecl, includes: Box<[Name]>) -> Self {
         let ops = decl
             .cases
             .iter()
@@ -149,7 +153,12 @@ impl EffectDef {
                 }
             })
             .collect();
-        Self { name: decl.name.as_str().into(), ops }
+        Self { name: decl.name.as_str().into(), ops, includes }
+    }
+
+    /// Whether an installation of this effect answers requests of `effect`.
+    fn provides(&self, effect: &str) -> bool {
+        &*self.name == effect || self.includes.iter().any(|e| &**e == effect)
     }
 
     fn op(&self, name: &str) -> Option<usize> {
@@ -329,7 +338,7 @@ fn drop_ctx(ctx: Ctx) {
 
 fn resolve_default(mut ctx: &Ctx, effect: &str) -> Option<Rc<Installation>> {
     while let Some(link) = ctx {
-        if &*link.inst.def.effect.name == effect {
+        if link.inst.def.effect.provides(effect) {
             return Some(Rc::clone(&link.inst));
         }
         ctx = &link.parent;
@@ -606,11 +615,32 @@ impl Effects {
 
 /// Collect the program's effects; declarations are mutually visible.
 pub(crate) fn effects(program: &ast::Program) -> Effects {
+    let direct: HashMap<&str, Vec<&str>> = program
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Effect(e) => {
+                Some((e.name.as_str(), e.includes.iter().map(|i| i.name.as_str()).collect()))
+            }
+            _ => None,
+        })
+        .collect();
     let mut effects = HashMap::new();
     for decl in &program.decls {
         match decl {
             Decl::Effect(e) | Decl::Machine(ast::MachineDecl { inline_effect: Some(e), .. }) => {
-                effects.insert(Name::from(e.name.as_str()), Rc::new(EffectDef::new(e)));
+                // The transitive inclusions (the checker rejects a cycle).
+                let mut includes: Vec<Name> = Vec::new();
+                let mut work: Vec<&str> = direct.get(e.name.as_str()).cloned().unwrap_or_default();
+                while let Some(next) = work.pop() {
+                    if next == e.name.as_str() || includes.iter().any(|n| &**n == next) {
+                        continue;
+                    }
+                    includes.push(next.into());
+                    work.extend(direct.get(next).into_iter().flatten());
+                }
+                let def = EffectDef::new(e, includes.into());
+                effects.insert(Name::from(e.name.as_str()), Rc::new(def));
             }
             _ => {}
         }
@@ -1476,6 +1506,15 @@ fn dispatch(
         m.handlers.pending = Some(Pending { effect, op, args, capture });
         return Ok(());
     };
+    // A request of an included interface, answered by the including effect's
+    // installation: the same operation, by name, in its signature (§5.6.5).
+    let mut req = req;
+    if inst.def.effect.name != req.effect.name
+        && let Some(op) = inst.def.effect.op(&req.effect.ops[req.op].name)
+    {
+        req.effect = Rc::clone(&inst.def.effect);
+        req.op = op;
+    }
     if !inst.active.get() {
         return Err(defect(
             codes::INACTIVE_INSTALLATION,

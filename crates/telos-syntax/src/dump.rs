@@ -106,41 +106,7 @@ impl Printer<'_> {
                 self.params(&d.fields);
                 self.w(")");
             }
-            Decl::Impl(d) => {
-                self.open("impl ");
-                self.w(&d.name.name);
-                self.at(d.span);
-                self.sp();
-                self.params(&d.params);
-                self.sp();
-                self.w(&d.effect.name);
-                self.sp();
-                self.list("init", &d.init, Self::stmt);
-                for c in &d.clauses {
-                    self.sp();
-                    self.open("clause ");
-                    self.w(&c.op.name);
-                    self.at(c.span);
-                    self.sp();
-                    self.list("pats", &c.patterns, Self::pattern);
-                    self.sp();
-                    self.opt(c.resume.as_ref(), |p, r| p.w(&r.name));
-                    self.sp();
-                    self.expr(&c.body);
-                    self.w(")");
-                }
-                if let Some(c) = &d.completion {
-                    self.sp();
-                    self.open("completion");
-                    self.at(c.span);
-                    self.sp();
-                    self.pattern(&c.pattern);
-                    self.sp();
-                    self.expr(&c.body);
-                    self.w(")");
-                }
-                self.w(")");
-            }
+            Decl::Impl(d) => self.impl_decl(d),
             Decl::Fn(d) => {
                 self.open("fn ");
                 self.w(&d.name.name);
@@ -158,6 +124,46 @@ impl Printer<'_> {
             Decl::Machine(d) => self.machine(d),
             Decl::Type(d) => self.type_decl(d),
         }
+    }
+
+    fn impl_decl(&mut self, d: &ImplDecl) {
+        self.open("impl ");
+        self.w(&d.display_name());
+        self.at(d.span);
+        self.sp();
+        self.params(&d.params);
+        self.sp();
+        self.w(&d.effect.name);
+        self.sp();
+        if !d.spreads.is_empty() {
+            self.list("spreads", &d.spreads, |p, s| p.w(&s.name));
+            self.sp();
+        }
+        self.list("init", &d.init, Self::stmt);
+        for c in &d.clauses {
+            self.sp();
+            self.open("clause ");
+            self.w(&c.op.name);
+            self.at(c.span);
+            self.sp();
+            self.list("pats", &c.patterns, Self::pattern);
+            self.sp();
+            self.opt(c.resume.as_ref(), |p, r| p.w(&r.name));
+            self.sp();
+            self.expr(&c.body);
+            self.w(")");
+        }
+        if let Some(c) = &d.completion {
+            self.sp();
+            self.open("completion");
+            self.at(c.span);
+            self.sp();
+            self.pattern(&c.pattern);
+            self.sp();
+            self.expr(&c.body);
+            self.w(")");
+        }
+        self.w(")");
     }
 
     fn type_decl(&mut self, d: &TypeDecl) {
@@ -627,6 +633,7 @@ impl Printer<'_> {
                 }
                 self.w(")");
             }
+            ExprKind::Impl(d) => self.impl_decl(d),
             ExprKind::With(with) => {
                 self.open("with");
                 self.at(at);

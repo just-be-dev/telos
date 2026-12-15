@@ -37,6 +37,7 @@
 mod checker;
 pub mod codes;
 mod gate;
+mod lift;
 mod report;
 mod requirements;
 mod types;
@@ -52,5 +53,12 @@ pub use report::{
 /// Check a parsed program without running it.
 #[must_use]
 pub fn check(program: &Program) -> CheckReport {
-    checker::Checker::new(program).run()
+    check_lifted(lift::lift(program)).1
+}
+
+/// Check a desugared program ([`lift`]); returns it with its report.
+pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
+    let lift::Lifted { program, diagnostics, includes } = lifted;
+    let report = checker::Checker::new(&program).with_lift(diagnostics, includes).run();
+    (program, report)
 }
