@@ -177,6 +177,55 @@ fn strict_extension_runs_fail_while_cases_or_programs_are_pending() {
 }
 
 #[test]
+fn pending_durability_programs_run_as_host_checks() {
+    // Every documented replay scenario passes, so a strict run of the program passes
+    // although it selects no case.
+    let o = run(&["--strict", "--feature", "concurrency-cleanup-durability", "durability/replay"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("host pass    durability/replay#D2"), "{out}");
+    assert!(out.contains("[host checks: pass]"), "{out}");
+
+    // One scenario by `program#scenario`.
+    let o = run(&["--strict", "--extensions", "durability/replay#D4"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("durability/replay#D4") && !out.contains("#D2"), "{out}");
+
+    // Forced collection is a hook JournalHost provides: the program passes strict.
+    let o = run(&["--strict", "--extensions", "durability/collection-independence"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    // A scenario waiting for a hook keeps --strict failing, and says so as JSON.
+    let o = run(&["--strict", "--json", "--extensions", "durability/worker-loss#recover-cancels"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(json["format"], "telos-conformance-extensions-report/1");
+    assert_eq!(json["verdict"], "fail");
+    let state = |key: &str| {
+        json["host_checks"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .find(|c| {
+                format!(
+                    "{}#{}",
+                    c["program"].as_str().unwrap_or(""),
+                    c["scenario"].as_str().unwrap_or("")
+                ) == key
+            })
+            .map(|c| c["state"].clone())
+    };
+    assert_eq!(state("durability/worker-loss#recover-cancels"), Some("pending".into()));
+    assert_eq!(json["host_checks"].as_array().map(Vec::len), Some(1));
+    assert_eq!(json["pending_programs"][0]["state"], "pending");
+    assert_eq!(json["pending_programs"][0]["host_checked"], true);
+
+    // --json is for the extension corpus.
+    assert_eq!(run(&["--json"]).status.code(), Some(2));
+}
+
+#[test]
 fn bad_extension_arguments_exit_2() {
     assert_eq!(run(&["--feature", "no-such-feature"]).status.code(), Some(2));
     assert_eq!(run(&["--feature"]).status.code(), Some(2));

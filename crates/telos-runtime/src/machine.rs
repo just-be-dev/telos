@@ -47,13 +47,31 @@ pub struct Limits {
     pub max_frames: usize,
     /// The most scopes the run's heap may hold after a collection.
     pub max_scopes: usize,
+    /// When the collector runs. Not observable by the program (spec 12.2): a host
+    /// test can run the same source under each policy and compare.
+    pub collection: Collection,
+}
+
+/// When a run's heap is collected. Every policy gives the same requests and result;
+/// only memory use and the heap's statistics differ.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Collection {
+    /// When enough was allocated since the last collection, or the heap is over
+    /// [`Limits::max_scopes`].
+    #[default]
+    Adaptive,
+    /// At every safe point: after each machine step and before each suspension. For
+    /// deterministic tests of collection independence; slow.
+    EverySafePoint,
+    /// Never. A heap over [`Limits::max_scopes`] still ends the run.
+    Never,
 }
 
 impl Default for Limits {
     /// 2^21 frames (about a million levels of simple recursion; frames are at most
     /// 72 bytes, so under 150 MiB) and 2^22 scopes.
     fn default() -> Self {
-        Self { max_frames: 1 << 21, max_scopes: 1 << 22 }
+        Self { max_frames: 1 << 21, max_scopes: 1 << 22, collection: Collection::Adaptive }
     }
 }
 
@@ -333,6 +351,9 @@ impl Machine {
                 Some(Control::Transfer(t)) => self.leave(t)?,
             }
             if self.control.is_none() && handlers::is_suspended(self) {
+                if self.limits.collection == Collection::EverySafePoint {
+                    self.collect();
+                }
                 return Ok(Outcome::Suspended);
             }
             if self.frames.len() > self.limits.max_frames {
@@ -345,18 +366,24 @@ impl Machine {
                     None,
                 ));
             }
-            if self.heap.wants_collection() || self.heap.live() > self.limits.max_scopes {
+            let over = self.heap.live() > self.limits.max_scopes;
+            let collect = match self.limits.collection {
+                Collection::Adaptive => over || self.heap.wants_collection(),
+                Collection::EverySafePoint => true,
+                Collection::Never => false,
+            };
+            if collect {
                 self.collect();
-                if self.heap.live() > self.limits.max_scopes {
-                    return Err(defect(
-                        codes::HEAP_LIMIT,
-                        format!(
-                            "Out of memory: the run exceeded its limit of {} scopes",
-                            self.limits.max_scopes
-                        ),
-                        None,
-                    ));
-                }
+            }
+            if self.heap.live() > self.limits.max_scopes {
+                return Err(defect(
+                    codes::HEAP_LIMIT,
+                    format!(
+                        "Out of memory: the run exceeded its limit of {} scopes",
+                        self.limits.max_scopes
+                    ),
+                    None,
+                ));
             }
         }
         Ok(Outcome::Paused)

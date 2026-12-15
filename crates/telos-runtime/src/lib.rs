@@ -67,7 +67,7 @@ pub use builtins::Builtin;
 pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;
-pub use machine::{Limits, Machine};
+pub use machine::{Collection, Limits, Machine};
 pub use telos_core::{Token, TokenError};
 pub use value::Value;
 

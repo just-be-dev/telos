@@ -386,8 +386,8 @@ fn an_uncertain_command_is_reported_for_reconciliation() {
 
 #[test]
 fn collection_example_traces_are_stable() {
-    // The pending `collection-independence` example (audit D8): this host has no
-    // collector control, so it checks that two runs and a verification agree.
+    // The pending `collection-independence` example (audit D8) under the default
+    // collection policy: two runs and a verification agree.
     let p = program(COLLECTION);
     let log = [Binding::new("Log", "v1", OperationClass::Command)];
     let mut traces = Vec::new();
@@ -407,6 +407,48 @@ fn collection_example_traces_are_stable() {
     }
     assert_eq!(traces[0], traces[1]);
     assert_eq!(traces[0].len(), 3);
+}
+
+#[test]
+fn the_collection_policy_is_not_pinned_and_does_not_change_the_journal() {
+    // Audit D8 with the collector forced: a journal written by a worker that never
+    // collects is recovered and finished by one that collects at every safe point.
+    let log = [Binding::new("Log", "v1", OperationClass::Command)];
+    let under = |collection| {
+        program(COLLECTION).with_limits(telos::Limits { collection, ..telos::Limits::default() })
+    };
+    let (never, forced) =
+        (under(telos::Collection::Never), under(telos::Collection::EverySafePoint));
+    let journal = |p: &DurableProgram| {
+        let store = MemoryStore::new();
+        let (mut live, mut status) =
+            DurableRun::start(p, store.clone(), run_id("c"), "main", &[], &log).unwrap();
+        while let Status::Waiting(op) = status {
+            status = live.answer(&op.correlation, &HostValue::Unit).unwrap();
+        }
+        assert_eq!(status, Status::Finished(Outcome::Done(HostValue::int(3))));
+        let mut store = store;
+        (store.records().unwrap(), live.collections())
+    };
+    let (plain, none) = journal(&never);
+    let (collected, some) = journal(&forced);
+    assert_eq!((none, plain), (0, collected));
+    assert!(some > 3, "{some} collections");
+
+    let store = MemoryStore::new();
+    let (mut live, status) =
+        DurableRun::start(&never, store.clone(), run_id("c"), "main", &[], &log).unwrap();
+    let first = waiting(status);
+    let _second = waiting(live.answer(&first.correlation, &HostValue::Unit).unwrap());
+    drop(live);
+    let (mut back, mut status) = DurableRun::recover(&forced, store.clone(), &log).unwrap();
+    while let Status::Waiting(op) = status {
+        status = back.answer(&op.correlation, &HostValue::Unit).unwrap();
+    }
+    assert_eq!(status, Status::Finished(Outcome::Done(HostValue::int(3))));
+    assert!(back.collections() > 0);
+    let (_, verified) = DurableRun::verify(&never, store, &log).unwrap();
+    assert_eq!(verified, status);
 }
 
 #[test]
