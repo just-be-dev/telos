@@ -258,7 +258,8 @@ impl Checker<'_> {
         span: Span,
     ) {
         let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
-        let ctors = self.typed_ctors(columns, &all, span);
+        let known = self.known_rows(columns);
+        let ctors = self.typed_ctors(columns, &all, span, &known);
         let strict = match coverage::analyze(rows, &ctors, false) {
             Ok(r) => r,
             Err(reason) => return self.error(codes::PATTERN, reason, span),
@@ -369,7 +370,11 @@ impl Checker<'_> {
             if !states.is_empty() {
                 for alt in coverage::top_alternatives(&clause.state) {
                     match &alt.kind {
-                        PatternKind::Ctor { name: ctor, .. } if !states.contains(&ctor.name) => {
+                        // An unknown constructor was reported by the pattern check.
+                        PatternKind::Ctor { name: ctor, .. }
+                            if !states.contains(&ctor.name)
+                                && super::find_ctor(&self.ctors, &ctor.name).is_some() =>
+                        {
                             let message = format!("{} is not a state of {where_}", ctor.name);
                             self.error(codes::MACHINE, message, clause.span);
                             ok = false;
@@ -387,7 +392,7 @@ impl Checker<'_> {
             let all: Vec<Pattern> = std::iter::once(clause.state.clone())
                 .chain(clause.patterns.iter().cloned())
                 .collect();
-            ok &= self.check_binders(&all, clause.span);
+            ok &= self.check_binders_as(codes::MACHINE, &all, clause.span);
             structural_ok &= ok;
             let opts = self.clause_boundary(&op, &where_);
             self.push_boundary(opts);

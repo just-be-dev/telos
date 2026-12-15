@@ -150,12 +150,22 @@ impl Checker<'_> {
     /// Each name is bound at most once per arm or clause, and the alternatives of an
     /// or-pattern bind the same names.
     pub(super) fn check_binders(&mut self, patterns: &[Pattern], span: Span) -> bool {
+        self.check_binders_as(codes::PATTERN, patterns, span)
+    }
+
+    /// [`Self::check_binders`], reported with `code` (machine clauses report `machine`).
+    pub(super) fn check_binders_as(
+        &mut self,
+        code: telos_core::Code,
+        patterns: &[Pattern],
+        span: Span,
+    ) -> bool {
         let mut names = Vec::new();
         for p in patterns {
             match binders(p) {
                 Ok(mut found) => names.append(&mut found),
                 Err(reason) => {
-                    self.error(codes::PATTERN, reason, span);
+                    self.error(code, reason, span);
                     return false;
                 }
             }
@@ -163,7 +173,7 @@ impl Checker<'_> {
         match reject_duplicates(&names) {
             Ok(()) => true,
             Err(reason) => {
-                self.error(codes::PATTERN, reason, span);
+                self.error(code, reason, span);
                 false
             }
         }
@@ -174,14 +184,29 @@ impl Checker<'_> {
         ctors.iter().map(|(n, s)| (n.clone(), s.info.clone())).collect()
     }
 
+    /// The error rows of `columns` before their patterns are typed, each with whether
+    /// its members are known then: declared, or produced by the matched expression.
+    /// A row whose errors only the patterns name is the open row of a generic value.
+    pub(super) fn known_rows(&self, columns: &[Ty]) -> Vec<(usize, bool)> {
+        let mut rows = Vec::new();
+        for c in columns {
+            self.collect_rows(c, &mut rows);
+        }
+        rows.into_iter()
+            .map(|r| (r, self.store.row_fixed(r) || !self.store.row_names(r).is_empty()))
+            .collect()
+    }
+
     /// Constructor families for coverage. Errors are an open family; when the matched
     /// types fix one error set, its members become a closed family so a missing error
-    /// case is reported.
+    /// case is reported. `known` comes from [`Self::known_rows`]: a row the patterns
+    /// alone filled stays open (a generic scrutinee may carry other errors).
     pub(super) fn typed_ctors(
         &mut self,
         columns: &[Ty],
         patterns: &[&Pattern],
         span: Span,
+        known: &[(usize, bool)],
     ) -> Constructors {
         let mut out = self.ctor_infos(&self.ctors.clone());
         let mut named = false;
@@ -204,6 +229,11 @@ impl Checker<'_> {
             );
             return out;
         };
+        let open = !self.store.row_fixed(*row)
+            && !known.iter().any(|(r, k)| *k && self.store.find_row(*r) == *row);
+        if open {
+            return out;
+        }
         let names: Vec<String> = self.store.row_names(*row).iter().cloned().collect();
         let family = format!("errors {}", names.join(" | "));
         for (name, info) in &mut out {
