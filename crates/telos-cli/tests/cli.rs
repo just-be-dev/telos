@@ -1,0 +1,241 @@
+//! Smoke tests of the `telos` binary over the scripts in `tests/fixtures`: output,
+//! streams and exit statuses, positive and negative.
+
+#![allow(clippy::unwrap_used)]
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+struct Output {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// Run `telos args...` in `tests/fixtures`, with `stdin` as standard input.
+fn telos_with(args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_telos"))
+        .args(args)
+        .current_dir(fixtures())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    Output {
+        code: output.status.code().unwrap(),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+fn telos(args: &[&str]) -> Output {
+    telos_with(args, "")
+}
+
+#[track_caller]
+fn expect(output: &Output, code: i32, out: &str, err: &str) {
+    assert_eq!(
+        (output.code, output.out.as_str(), output.err.as_str()),
+        (code, out, err),
+        "\nstdout:\n{}\nstderr:\n{}",
+        output.out,
+        output.err
+    );
+}
+
+// ---- check: the format and statuses of src/check/cli.ts ----
+
+#[test]
+fn check_verifies_and_prints_types() {
+    expect(&telos(&["check", "effects.telos"]), 0, "effects.telos: verified\n", "");
+    let typed = telos(&["check", "--types", "effects.telos"]);
+    expect(&typed, 0, "  ask: fn() -> Int\n  main: fn() -> Int\neffects.telos: verified\n", "");
+}
+
+#[test]
+fn check_reports_rejections_on_stdout() {
+    expect(
+        &telos(&["check", "rejected.telos"]),
+        1,
+        "rejected.telos:1:20: error[unknown-name]: Unknown name missing\nrejected.telos: rejected\n",
+        "",
+    );
+    expect(
+        &telos(&["check", "syntax.telos"]),
+        1,
+        "syntax.telos:2:1: error[syntax]: Unexpected end of input\nsyntax.telos: rejected\n",
+        "",
+    );
+    let missing = telos(&["check", "missing.telos"]);
+    assert_eq!(missing.code, 1);
+    assert!(missing.out.starts_with("missing.telos: error[read]: "), "{}", missing.out);
+}
+
+#[test]
+fn check_incomplete_needs_allow_incomplete() {
+    let out = "incomplete.telos:10:13: incomplete[unchecked]: Cannot tell which effect's Get \
+               this selects; annotate the receiver with its effect\nincomplete.telos: incomplete\n";
+    expect(&telos(&["check", "incomplete.telos"]), 2, out, "");
+    expect(&telos(&["check", "--allow-incomplete", "incomplete.telos"]), 0, out, "");
+}
+
+#[test]
+fn check_takes_the_worst_status_of_all_files() {
+    let both = telos(&["check", "--allow-incomplete", "incomplete.telos", "rejected.telos"]);
+    assert_eq!(both.code, 1);
+    assert!(
+        both.out.contains("incomplete.telos: incomplete\nrejected.telos:1:20: ")
+            && both.out.ends_with("rejected.telos: rejected\n"),
+        "{}",
+        both.out
+    );
+    assert_eq!(telos(&["check", "pure.telos", "incomplete.telos"]).code, 2);
+}
+
+#[test]
+fn check_reads_standard_input() {
+    expect(
+        &telos_with(&["check", "-"], "fn main() -> Int { nope }\n"),
+        1,
+        "<stdin>:1:20: error[unknown-name]: Unknown name nope\n<stdin>: rejected\n",
+        "",
+    );
+}
+
+// ---- run: pure entries ----
+
+#[test]
+fn run_calls_main_by_default() {
+    expect(&telos(&["run", "pure.telos"]), 0, "42\n", "");
+}
+
+#[test]
+fn run_passes_exact_arguments() {
+    let big = "123456789012345678901234567890";
+    expect(
+        &telos(&["run", "--entry", "add", "pure.telos", big, "-1"]),
+        0,
+        "123456789012345678901234567889\n",
+        "",
+    );
+    expect(&telos(&["run", "--entry=negate", "pure.telos", "true"]), 0, "false\n", "");
+    expect(
+        &telos(&["run", "--entry", "echo", "pure.telos", "\"a \\\"b\\\"\""]),
+        0,
+        "\"a \\\"b\\\"\"\n",
+        "",
+    );
+    expect(
+        &telos(&["run", "--entry", "swap", "pure.telos", "(1, \"a\")", "Some(None)"]),
+        0,
+        "(Some(None), (1, \"a\"))\n",
+        "",
+    );
+}
+
+#[test]
+fn run_reads_standard_input() {
+    expect(&telos_with(&["run", "-", "6"], "fn main(n: Int) -> Int { n * 7 }\n"), 0, "42\n", "");
+}
+
+#[test]
+fn an_err_result_prints_and_exits_3() {
+    expect(&telos(&["run", "--entry", "find", "pure.telos", "\"a\""]), 0, "Ok(1)\n", "");
+    expect(
+        &telos(&["run", "--entry", "find", "pure.telos", "\"b\""]),
+        3,
+        "Err(NotFound(\"b\"))\n",
+        "",
+    );
+}
+
+#[test]
+fn a_defect_exits_4() {
+    let deep = telos(&["run", "--entry", "deep", "pure.telos", "0"]);
+    assert_eq!(deep.code, 4, "{}", deep.err);
+    assert_eq!(deep.out, "");
+    assert!(deep.err.starts_with("pure.telos: error[frame-limit]: "), "{}", deep.err);
+}
+
+#[test]
+fn host_contract_errors_exit_64() {
+    for (args, err) in [
+        (&["run", "--entry", "nope", "pure.telos"][..], "No function named nope"),
+        (&["run", "--entry", "add", "pure.telos", "1"], "add expects 2 argument(s), got 1"),
+        (
+            &["run", "--entry", "add", "pure.telos", "1", "\"x\""],
+            "Expected Int for argument b of add, got \"x\"",
+        ),
+    ] {
+        expect(&telos(args), 64, "", &format!("pure.telos: error[host-call]: {err}\n"));
+    }
+    let literal = telos(&["run", "--entry", "echo", "pure.telos", "hello"]);
+    assert_eq!(literal.code, 64);
+    assert!(
+        literal.err.starts_with(
+            "telos: argument 1 `hello`: `hello` is not a literal; write a String in double \
+             quotes, e.g. '\"hello\"'\nusage: "
+        ),
+        "{}",
+        literal.err
+    );
+}
+
+#[test]
+fn effectful_entries_are_not_supported_yet() {
+    expect(&telos(&["run", "effects.telos"]), 0, "1\n", "");
+    let ask = telos(&["run", "--entry", "ask", "effects.telos"]);
+    assert_eq!((ask.code, ask.out.as_str()), (69, ""));
+    assert!(ask.err.starts_with("effects.telos: error[requirements-unknown]: "), "{}", ask.err);
+}
+
+#[test]
+fn only_verified_programs_run() {
+    expect(
+        &telos(&["run", "rejected.telos"]),
+        1,
+        "",
+        "rejected.telos:1:20: error[unknown-name]: Unknown name missing\nrejected.telos: rejected\n",
+    );
+    expect(
+        &telos(&["run", "syntax.telos"]),
+        1,
+        "",
+        "syntax.telos:2:1: error[syntax]: Unexpected end of input\nsyntax.telos: rejected\n",
+    );
+    let incomplete = telos(&["run", "incomplete.telos"]);
+    assert_eq!((incomplete.code, incomplete.out.as_str()), (2, ""));
+    assert!(incomplete.err.ends_with("incomplete.telos: incomplete\n"), "{}", incomplete.err);
+    let rows = telos(&["run", "requires.telos"]);
+    assert_eq!((rows.code, rows.out.as_str()), (2, ""));
+    assert!(
+        rows.err.starts_with("requires.telos:7:33: incomplete[requirement-rows-unchecked]: "),
+        "{}",
+        rows.err
+    );
+    let missing = telos(&["run", "missing.telos"]);
+    assert_eq!(missing.code, 1);
+    assert!(missing.err.starts_with("missing.telos: error[read]: "), "{}", missing.err);
+}
+
+// ---- the command line ----
+
+#[test]
+fn usage_and_help() {
+    let none = telos(&[]);
+    assert_eq!((none.code, none.out.as_str()), (64, ""));
+    assert!(none.err.starts_with("telos: no command\nusage: telos check"), "{}", none.err);
+    assert_eq!(telos(&["check", "--fast", "pure.telos"]).code, 64);
+    let help = telos(&["help"]);
+    assert_eq!((help.code, help.err.as_str()), (0, ""));
+    assert!(help.out.contains("exit status:"), "{}", help.out);
+    expect(&telos(&["--version"]), 0, &format!("telos {}\n", env!("CARGO_PKG_VERSION")), "");
+}
