@@ -66,6 +66,8 @@ impl Checker<'_> {
         self.type_params = self.fn_type_params.get(&decl.name.name).cloned().unwrap_or_default();
         self.effect_args_here =
             self.decl_effect_args.get(&decl.name.name).cloned().unwrap_or_default();
+        let written = self.effect_args_here.clone();
+        let saved_env = self.enter_body(&decl.name.name, decl.requires.as_ref(), &written);
         let saved = std::mem::replace(&mut self.scope, Scope::root());
         self.push_req_frame(*req);
         for (p, ty) in decl.params.iter().zip(params) {
@@ -103,6 +105,7 @@ impl Checker<'_> {
         }
         self.pop_req_frame(&[(**ret).clone()]);
         self.scope = saved;
+        self.site_env = saved_env;
         self.type_params.clear();
         self.effect_args_here.clear();
     }
@@ -188,12 +191,27 @@ impl Checker<'_> {
         self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &name);
         let mut answers = Vec::new();
-        if let Some(effect) = self.effect_of("impl", &name, &decl.effect.name, decl.span) {
+        let effect = self.effect_of("impl", &name, &decl.effect.name, decl.span);
+        // The header's own arguments are first; in the clauses a request of the same
+        // effect goes to the prerequisite (the clauses run outside the installation).
+        let mut prereqs = self.effect_args_here.clone();
+        if !prereqs.is_empty() {
+            prereqs.remove(0);
+        }
+        if prereqs.iter().any(|(e, _)| *e == decl.effect.name) {
+            self.effect_args_here.remove(0);
+        }
+        // An implementation without `requires` infers its dependencies; its requests are
+        // resolved where it is checked, like a function's body.
+        let saved_env = self.enter_body(&name, decl.requires.as_ref(), &prereqs);
+        self.site_env.inferred_owner = None;
+        if let Some(effect) = effect {
             answers = self.impl_clauses(decl, sig, &effect);
         }
         if let Some(completion) = &decl.completion {
             answers.push(self.completion_clause(completion, sig, &name));
         }
+        self.site_env = saved_env;
         self.pop_req_frame(&answers);
         self.scope = saved;
         self.type_params.clear();
@@ -383,6 +401,8 @@ impl Checker<'_> {
         let name = decl.name.name.clone();
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved_scope = std::mem::replace(&mut self.scope, fresh_scope);
+        let saved_env = self.enter_body(&name, decl.requires.as_ref(), &[]);
+        self.site_env.inferred_owner = None;
         self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &name);
         let state = match &decl.state {
@@ -428,6 +448,7 @@ impl Checker<'_> {
         self.pop_req_frame(&[]);
         self.ctors = saved_ctors;
         self.scope = saved_scope;
+        self.site_env = saved_env;
     }
 
     fn machine_clauses(

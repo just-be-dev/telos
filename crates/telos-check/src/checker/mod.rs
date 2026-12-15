@@ -13,6 +13,7 @@
 //! error rows for `Result` and failures (§8).
 
 mod body;
+mod canonical;
 mod complete;
 mod coverage;
 mod data;
@@ -333,6 +334,29 @@ pub(crate) struct Checker<'p> {
     /// Those of the declaration whose signature is being resolved or body checked:
     /// its requests of these effects instantiate them with these arguments.
     effect_args_here: Vec<(String, Vec<Ty>)>,
+    /// The canonical implementations (spec §5.6).
+    canonicals: Vec<canonical::Canonical>,
+    /// The effects that have one: their requirements are resolved per site.
+    canonical_effects: HashSet<String>,
+    /// The requirement sites of the group, decided at its end.
+    sites: Vec<canonical::Site>,
+    /// The resolution environment of the body being checked.
+    site_env: canonical::SiteEnv,
+    /// The canonical installations decided so far.
+    canonical_wraps: Vec<crate::report::CanonicalWrap>,
+    /// Requirements an inferred declaration leaves unresolved, with their arguments.
+    inferred_exports: HashMap<String, Vec<(String, Vec<Ty>)>>,
+    /// For a function whose row has requirements tracked per site: those effects, and
+    /// `Tuple([signature, Tuple(args of each)])` generalized together.
+    req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
+    /// The callee of the call being checked is an operation selection.
+    op_callee: bool,
+    /// The callee of the call being checked is a name.
+    want_callee_args: bool,
+    /// The ambient request an operation callee makes, for the call to record.
+    pending_ambient: Option<(String, Vec<Ty>)>,
+    /// The tracked requirements of a named callee, instantiated with it.
+    callee_req_args: Option<Vec<(String, Vec<Ty>)>>,
     diags: Vec<Diagnostic>,
     seen: HashSet<(Code, Severity, String, Option<Span>)>,
     decls: BTreeMap<String, Global<'p>>,
@@ -427,6 +451,17 @@ impl<'p> Checker<'p> {
             row_tails: Vec::new(),
             decl_effect_args: HashMap::new(),
             effect_args_here: Vec::new(),
+            canonicals: Vec::new(),
+            canonical_effects: HashSet::new(),
+            sites: Vec::new(),
+            site_env: canonical::SiteEnv::default(),
+            canonical_wraps: Vec::new(),
+            inferred_exports: HashMap::new(),
+            req_arg_schemes: HashMap::new(),
+            op_callee: false,
+            want_callee_args: false,
+            pending_ambient: None,
+            callee_req_args: None,
             store: Store::default(),
             diags: Vec::new(),
             seen: HashSet::new(),
@@ -477,6 +512,7 @@ impl<'p> Checker<'p> {
     pub(crate) fn run(mut self) -> CheckReport {
         self.declare();
         self.check_requires();
+        self.collect_canonicals();
         self.check_groups();
         let mut types = BTreeMap::new();
         let mut signatures = BTreeMap::new();
@@ -506,12 +542,14 @@ impl<'p> Checker<'p> {
         let mut row_tails = self.row_tails;
         row_tails.sort_by_key(|s| (s.start, s.end));
         row_tails.dedup();
+        let mut canonical = self.canonical_wraps;
+        canonical.sort_by_key(|w| (w.span.start, w.span.end));
         CheckReport {
             status: Status::of(&diagnostics),
             diagnostics,
             types,
             signatures,
-            elaboration: Elaboration { insertions, row_functions, evidence, row_tails },
+            elaboration: Elaboration { insertions, row_functions, evidence, row_tails, canonical },
         }
     }
 
@@ -715,6 +753,15 @@ impl<'p> Checker<'p> {
     /// checked: a generic effect is instantiated with the arguments the declaration
     /// wrote for it (spec §5.6), or fresh ones. `None` for an unknown effect.
     pub(super) fn effect_here(&mut self, effect: &str, at: Span) -> Option<EffectSig> {
+        self.effect_here_args(effect, at).map(|(sig, _)| sig)
+    }
+
+    /// [`Checker::effect_here`] with the effect's type arguments.
+    pub(super) fn effect_here_args(
+        &mut self,
+        effect: &str,
+        at: Span,
+    ) -> Option<(EffectSig, Vec<Ty>)> {
         let (sig, args) = self.effect_sig(effect)?;
         let written =
             self.effect_args_here.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
@@ -725,7 +772,7 @@ impl<'p> Checker<'p> {
                 self.unify(codes::TYPE_MISMATCH, at, "", a, w);
             }
         }
-        Some(sig)
+        Some((sig, args))
     }
 
     fn effect_sig(&mut self, effect: &str) -> Option<(EffectSig, Vec<Ty>)> {
@@ -1232,6 +1279,7 @@ impl<'p> Checker<'p> {
                 );
             }
         }
+        self.decide_sites();
         self.check_deferred();
         self.report_violations();
         // Type parameters are rigid only inside their declaration; generalized after.
@@ -1246,6 +1294,9 @@ impl<'p> Checker<'p> {
         }
         self.store.level = 0;
         for (decl, sig) in group.iter().zip(sigs) {
+            if let Checked::Fn(d) = decl {
+                self.export_requirements(d, &sig);
+            }
             self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
         }
     }
@@ -1337,7 +1388,8 @@ impl<'p> Checker<'p> {
                 // distinct from the handled expression's (spec §13.1 answer contracts).
                 let answer = (resumes || d.completion.is_some()).then(|| self.store.fresh());
                 let input = d.completion.as_ref().map(|_| self.store.fresh());
-                let deps = self.store.req();
+                let owner = format!("impl {}", d.name.name);
+                let deps = self.decl_row(d.requires.as_ref(), Vec::new(), owner, d.span);
                 let args = self
                     .effect_args_here
                     .iter()

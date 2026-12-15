@@ -193,3 +193,94 @@ fn star_needs_a_symbolic_full_row() {
         "cannot be used as a value",
     );
 }
+
+const CANONICAL: &str = r#"
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl Display<Int> {
+    Show(value) => "int"
+}
+
+impl<T> Display<T?> requires Display<T> {
+    Show(value) => match value {
+        Some(v) => Display.Show(v)
+        None => "none"
+    }
+}
+
+impl hexadecimal() for Display<Int> {
+    Show(value) => "hex"
+}
+"#;
+
+#[test]
+fn an_inferred_generic_requirement_is_resolved_at_each_call() {
+    // `show` declares nothing: its `Display<T>` is exported and each call resolves it.
+    let text = format!(
+        "{CANONICAL}
+fn show<T>(value: T) -> String {{
+    Display.Show(value)
+}}
+
+fn main() {{
+    (show(1), show(1) with hexadecimal, show(Some(1)), show(Some(1)) with hexadecimal)
+}}
+"
+    );
+    assert_eq!(run(&text), r#"("int", "hex", "int", "hex")"#);
+}
+
+#[test]
+fn a_canonical_choice_in_a_callee_stays_fixed() {
+    let text = format!(
+        "{CANONICAL}
+fn fixed() -> String {{
+    Display.Show(7)
+}}
+
+fn main() {{
+    fixed() with hexadecimal
+}}
+"
+    );
+    assert_eq!(run(&text), r#""int""#);
+}
+
+#[test]
+fn overlapping_and_ambiguous_canonical_heads_are_rejected() {
+    rejected(
+        r#"
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl<T> Display<T> {
+    Show(value) => "any"
+}
+
+impl Display<Int> {
+    Show(value) => "int"
+}
+"#,
+        "overlaps an earlier one",
+    );
+}
+
+#[test]
+fn a_cyclic_prerequisite_chain_is_rejected() {
+    rejected(
+        r#"
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl<T> Display<T?> requires Display<T??> {
+    Show(value) => "loop"
+}
+
+fn main() {
+    Display.Show(Some(1))
+}
+"#,
+        "does not terminate",
+    );
+}

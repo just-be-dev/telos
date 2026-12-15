@@ -401,6 +401,12 @@ impl Checker<'_> {
                 );
                 self.error(codes::TYPE_MISMATCH, message, span);
             }
+            if std::mem::take(&mut self.want_callee_args)
+                && let Some((sig, tracked)) = self.instantiate_tracked(name)
+            {
+                self.callee_req_args = Some(tracked);
+                return sig;
+            }
             return self.store.instantiate(&scheme);
         }
         match self.decls.get(name).copied() {
@@ -604,6 +610,7 @@ impl Checker<'_> {
     }
 
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
+        let op_callee = std::mem::take(&mut self.op_callee);
         if let Some(t) = self.qualified_ctor(object, name, at) {
             return t;
         }
@@ -664,23 +671,36 @@ impl Checker<'_> {
                 return Ty::Unknown;
             }
         };
-        let Some(op) = self.effect_here(&effect, at).and_then(|e| e.op(name).cloned()) else {
+        let found = self.effect_here_args(&effect, at);
+        let Some((op, args)) = found.and_then(|(e, args)| Some((e.op(name).cloned()?, args)))
+        else {
             self.error(codes::UNKNOWN_OPERATION, format!("{effect} has no operation {name}"), at);
             return Ty::Unknown;
         };
         // Through the default route the request needs an implementation of the effect;
         // through a live reference it goes to that installation (§5).
         let ambient = matches!(o, Ty::Effect(_)).then_some(effect);
+        // A request of an effect with canonical implementations finds its evidence by
+        // its type arguments (§5.6.1), decided at the end of the group.
+        let tracked = ambient.as_ref().is_some_and(|e| self.has_canonical(e));
         // An operation without parameters executes when selected.
         if op.params.is_empty() {
             if let Some(effect) = &ambient {
-                self.require(effect);
+                if tracked {
+                    self.require_at(effect, args, at);
+                } else {
+                    self.require(effect);
+                }
             }
             return op.answer;
         }
         let req = self.store.req();
         if let Some(effect) = ambient {
-            self.store.reqs.add(req, [effect]);
+            if tracked && op_callee {
+                self.pending_ambient = Some((effect, args));
+            } else {
+                self.store.reqs.add(req, [effect]);
+            }
         }
         Ty::func(op.params, op.answer, req)
     }
@@ -912,8 +932,15 @@ impl Checker<'_> {
         let direct = matches!(&callee.kind, ExprKind::Var(n)
             if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());
         self.direct_callee = direct;
+        self.op_callee = matches!(callee.kind, ExprKind::Member { .. });
+        self.want_callee_args =
+            matches!(&callee.kind, ExprKind::Var(n) if self.scope.lookup(n).is_none());
         let c = self.expr(callee);
         self.direct_callee = false;
+        self.op_callee = false;
+        self.want_callee_args = false;
+        let ambient = self.pending_ambient.take();
+        let tracked = self.callee_req_args.take();
         let c = self.store.prune(&c);
         if direct
             && let Ty::Fn(_, ret, _) = &c
@@ -1010,12 +1037,32 @@ impl Checker<'_> {
             self.flow(codes::TYPE_MISMATCH, *span, &context, ty, param);
         }
         if holes > 0 {
-            // A partial application runs nothing until it is called.
+            // A partial application runs nothing until it is called; its requirements
+            // stay in its row by name.
             let req = req.unwrap_or_else(|| self.store.req());
+            if let Some((effect, _)) = ambient {
+                self.store.reqs.add(req, [effect]);
+            }
             return Ty::func(rest, ret, req);
         }
         if let Some(req) = req {
-            self.require_row(req);
+            let tracked: Vec<(String, Vec<Ty>)> = tracked
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(e, _)| self.has_canonical(e))
+                .collect();
+            if tracked.is_empty() {
+                self.require_row(req);
+            } else if let Some(here) = self.current_req() {
+                let except = tracked.iter().map(|(e, _)| e.clone()).collect();
+                self.store.reqs.edge(req, here, except);
+                for (effect, args) in tracked {
+                    self.require_at(&effect, args, at);
+                }
+            }
+        }
+        if let Some((effect, args)) = ambient {
+            self.require_at(&effect, args, at);
         }
         if diverges {
             return Ty::Never;
@@ -1135,7 +1182,18 @@ impl Checker<'_> {
             let ty = effect.clone().map_or(Ty::Unknown, Ty::Live);
             self.scope.define(&alias.name, ty, false);
         }
+        let written = match &impl_ty {
+            Ty::Config(c) => Some(c.args.clone()),
+            Ty::Handler(h) => Some(h.args.clone()),
+            _ => None,
+        };
+        if let Some(e) = &effect {
+            self.site_env.withs.push((e.clone(), written));
+        }
         let body = self.scoped_req(effect.as_deref(), |this| this.expr(&w.body));
+        if effect.is_some() {
+            self.site_env.withs.pop();
+        }
         self.scope.pop();
         if let Some(input) = input {
             // The completion clause takes the body's value and produces the answer.

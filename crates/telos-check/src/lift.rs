@@ -33,11 +33,8 @@ pub(crate) struct Lifted {
 
 /// Desugar `program` (see the module documentation). Idempotent.
 pub(crate) fn lift(program: &Program) -> Lifted {
-    let mut out = Lifted {
-        program: program.clone(),
-        diagnostics: Vec::new(),
-        includes: BTreeMap::new(),
-    };
+    let mut out =
+        Lifted { program: program.clone(), diagnostics: Vec::new(), includes: BTreeMap::new() };
     expand_inclusions(&mut out);
     lift_expressions(&mut out);
     expand_spreads(&mut out);
@@ -134,18 +131,17 @@ fn expand_effect(
             failed = true;
             continue;
         };
-        let subst: HashMap<&str, &Type> = inner
-            .type_params
-            .iter()
-            .map(|p| p.name.as_str())
-            .zip(inc.args.iter())
-            .collect();
+        let subst: HashMap<&str, &Type> =
+            inner.type_params.iter().map(|p| p.name.as_str()).zip(inc.args.iter()).collect();
         for (case, origin) in inner_ops {
             let case = OpCase {
                 params: case
                     .params
                     .iter()
-                    .map(|p| telos_syntax::ast::OpParam { ty: substitute(&p.ty, &subst), ..p.clone() })
+                    .map(|p| telos_syntax::ast::OpParam {
+                        ty: substitute(&p.ty, &subst),
+                        ..p.clone()
+                    })
                     .collect(),
                 answer: case.answer.as_ref().map(|t| substitute(t, &subst)),
                 ..case
@@ -193,12 +189,19 @@ fn substitute(t: &Type, subst: &HashMap<&str, &Type>) -> Type {
             name: name.clone(),
             args: args.iter().map(|a| substitute(a, subst)).collect(),
         },
-        TypeKind::Tuple(items) => TypeKind::Tuple(items.iter().map(|a| substitute(a, subst)).collect()),
-        TypeKind::Union(items) => TypeKind::Union(items.iter().map(|a| substitute(a, subst)).collect()),
+        TypeKind::Tuple(items) => {
+            TypeKind::Tuple(items.iter().map(|a| substitute(a, subst)).collect())
+        }
+        TypeKind::Union(items) => {
+            TypeKind::Union(items.iter().map(|a| substitute(a, subst)).collect())
+        }
         TypeKind::Record { fields, rest } => TypeKind::Record {
             fields: fields
                 .iter()
-                .map(|f| telos_syntax::ast::FieldType { name: f.name.clone(), ty: substitute(&f.ty, subst) })
+                .map(|f| telos_syntax::ast::FieldType {
+                    name: f.name.clone(),
+                    ty: substitute(&f.ty, subst),
+                })
                 .collect(),
             rest: rest.clone(),
         },
@@ -242,7 +245,12 @@ fn expand_spreads(out: &mut Lifted) {
         {
             out.diagnostics.push(error(
                 codes::UNKNOWN_NAME,
-                format!("..{} spreads {}, which is not a parameter of {}", s.name, s.name, d.display_name()),
+                format!(
+                    "..{} spreads {}, which is not a parameter of {}",
+                    s.name,
+                    s.name,
+                    d.display_name()
+                ),
                 s.span,
             ));
             continue;
@@ -274,10 +282,7 @@ fn forwarding_clause(source: &Ident, op: &Ident, arity: usize) -> Clause {
     let names: Vec<String> = (0..arity).map(|i| format!("#spread{i}")).collect();
     let patterns = names
         .iter()
-        .map(|n| Pattern {
-            kind: PatternKind::Bind(Ident { name: n.clone(), span: at }),
-            span: at,
-        })
+        .map(|n| Pattern { kind: PatternKind::Bind(Ident { name: n.clone(), span: at }), span: at })
         .collect();
     let member = Expr {
         kind: ExprKind::Member {
@@ -295,13 +300,7 @@ fn forwarding_clause(source: &Ident, op: &Ident, arity: usize) -> Clause {
             .collect();
         Expr { kind: ExprKind::Call { callee: Box::new(member), args, open: at }, span: at }
     };
-    Clause {
-        op: Ident { name: op.name.clone(), span: at },
-        patterns,
-        resume: None,
-        body,
-        span: at,
-    }
+    Clause { op: Ident { name: op.name.clone(), span: at }, patterns, resume: None, body, span: at }
 }
 
 // --- implementation expressions ---------------------------------------------
@@ -668,14 +667,15 @@ impl Walker {
             // `impl E { ... }`: a configuration, made with the captured bindings.
             decl.params = captures
                 .iter()
-                .map(|(n, _)| Param { name: Ident { name: n.clone(), span: at }, ty: None, span: at })
+                .map(|(n, _)| Param {
+                    name: Ident { name: n.clone(), span: at },
+                    ty: None,
+                    span: at,
+                })
                 .collect();
             decl.type_params.clone_from(&self.type_params);
             let args = captures.iter().map(|(n, _)| Arg::Expr(var(n))).collect();
-            Expr {
-                kind: ExprKind::Call { callee: Box::new(var(&name)), args, open: at },
-                span: at,
-            }
+            Expr { kind: ExprKind::Call { callee: Box::new(var(&name)), args, open: at }, span: at }
         } else if captures.is_empty() {
             var(&name)
         } else {
@@ -693,4 +693,162 @@ impl Walker {
         self.lifted.push(*decl);
         replacement
     }
+}
+
+// --- canonical installations --------------------------------------------------
+
+/// Elaborate each call or request whose requirement the checker resolved to canonical
+/// implementations (spec §5.6.1) as installations of them around it, the first
+/// innermost: `(call with impl Display#a) with impl Display#b`.
+pub(crate) fn install_canonical(
+    mut program: Program,
+    wraps: &[crate::report::CanonicalWrap],
+) -> Program {
+    if wraps.is_empty() {
+        return program;
+    }
+    let by_span: HashMap<Span, &[String]> =
+        wraps.iter().map(|w| (w.span, w.implementations.as_slice())).collect();
+    let mut wrap = |e: &mut Expr| {
+        if !matches!(e.kind, ExprKind::Call { .. } | ExprKind::Member { .. }) {
+            return;
+        }
+        let Some(names) = by_span.get(&e.anchor()) else { return };
+        let span = e.span;
+        let at = Span { start: span.start, end: span.start };
+        for name in *names {
+            let body = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
+            let implementation = Expr { kind: ExprKind::Var(name.clone()), span: at };
+            let with = telos_syntax::ast::With { body, implementation, alias: None, with_span: at };
+            *e = Expr { kind: ExprKind::With(Box::new(with)), span };
+        }
+    };
+    for decl in &mut program.decls {
+        match decl {
+            Decl::Fn(d) => visit_stmts(&mut d.body.stmts, &mut wrap),
+            Decl::Impl(d) => {
+                visit_stmts(&mut d.init, &mut wrap);
+                for c in &mut d.clauses {
+                    visit(&mut c.body, &mut wrap);
+                }
+                if let Some(c) = &mut d.completion {
+                    visit(&mut c.body, &mut wrap);
+                }
+            }
+            Decl::Machine(d) => {
+                visit_stmts(&mut d.init, &mut wrap);
+                visit(&mut d.initial, &mut wrap);
+                for c in &mut d.clauses {
+                    visit(&mut c.body, &mut wrap);
+                }
+            }
+            Decl::Effect(_) | Decl::Error(_) | Decl::Type(_) => {}
+        }
+    }
+    program
+}
+
+fn visit_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
+    for s in stmts {
+        match &mut s.kind {
+            StmtKind::Let { init, .. } | StmtKind::LetPattern { init, .. } => visit(init, f),
+            StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => visit(value, f),
+            StmtKind::Expr(e) => visit(e, f),
+        }
+    }
+}
+
+fn visit_if(i: &mut telos_syntax::ast::If, f: &mut impl FnMut(&mut Expr)) {
+    visit(&mut i.cond, f);
+    visit_stmts(&mut i.then.stmts, f);
+    match &mut i.otherwise {
+        Some(Else::Block(b)) => visit_stmts(&mut b.stmts, f),
+        Some(Else::If(next)) => visit_if(next, f),
+        None => {}
+    }
+}
+
+/// Every expression under `e`, children first, then `e`.
+fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
+    match &mut e.kind {
+        ExprKind::Int(_)
+        | ExprKind::Float(_)
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Unit
+        | ExprKind::Continue
+        | ExprKind::Var(_)
+        | ExprKind::Impl(_) => {}
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let telos_syntax::ast::InterpPart::Expr(x) = p {
+                    visit(x, f);
+                }
+            }
+        }
+        ExprKind::List(items) | ExprKind::Tuple(items) => {
+            for i in items {
+                visit(i, f);
+            }
+        }
+        ExprKind::Block(b) => visit_stmts(&mut b.stmts, f),
+        ExprKind::Lambda(l) => visit_stmts(&mut l.body.stmts, f),
+        ExprKind::If(i) => visit_if(i, f),
+        ExprKind::Negate(x)
+        | ExprKind::Member { object: x, .. }
+        | ExprKind::Propagate { operand: x, .. }
+        | ExprKind::Forward { operand: x, .. }
+        | ExprKind::Absent { operand: x, .. }
+        | ExprKind::OptionalMember { object: x, .. }
+        | ExprKind::Describe(x) => visit(x, f),
+        ExprKind::Binary { left, right, .. } => {
+            visit(left, f);
+            visit(right, f);
+        }
+        ExprKind::Coalesce { value, fallback, .. } => {
+            visit(value, f);
+            visit(fallback, f);
+        }
+        ExprKind::Call { callee, args, .. } => {
+            visit(callee, f);
+            for a in args {
+                if let Arg::Expr(a) = a {
+                    visit(a, f);
+                }
+            }
+        }
+        ExprKind::With(w) => {
+            visit(&mut w.implementation, f);
+            visit(&mut w.body, f);
+        }
+        ExprKind::Match(m) => {
+            visit(&mut m.scrutinee, f);
+            for arm in &mut m.arms {
+                visit(&mut arm.body, f);
+            }
+        }
+        ExprKind::Record(entries) => {
+            for entry in entries {
+                match entry {
+                    RecordEntry::Field { value, .. } | RecordEntry::Spread(value) => {
+                        visit(value, f)
+                    }
+                }
+            }
+        }
+        ExprKind::Loop(l) => {
+            match &mut l.kind {
+                LoopKind::Loop => {}
+                LoopKind::While(c) => visit(c, f),
+                LoopKind::For { items, .. } => visit(items, f),
+            }
+            visit_stmts(&mut l.body.stmts, f);
+        }
+        ExprKind::Break(v) | ExprKind::Return(v) => {
+            if let Some(v) = v {
+                visit(v, f);
+            }
+        }
+    }
+    f(e);
 }

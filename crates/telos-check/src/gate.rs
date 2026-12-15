@@ -120,6 +120,7 @@ pub fn admit(program: Program, policy: LoadPolicy) -> Result<Loaded, LoadError> 
     // The runtime loads the desugared program the report describes.
     let (program, report) = crate::check_lifted(crate::lift::lift(&program));
     if policy.admits(report.status) {
+        let program = crate::lift::install_canonical(program, &report.elaboration.canonical);
         Ok(Loaded { program, report })
     } else {
         Err(LoadError { status: report.status, diagnostics: report.diagnostics })

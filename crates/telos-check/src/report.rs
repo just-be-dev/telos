@@ -128,6 +128,18 @@ pub struct Elaboration {
     pub evidence: Vec<RowEvidence>,
     /// Tails completed by adding back the layers of the function's evidence.
     pub row_tails: Vec<Span>,
+    /// Requirements resolved to canonical implementations (spec §5.6.1), sorted by span.
+    pub canonical: Vec<CanonicalWrap>,
+}
+
+/// A call or operation request whose requirement a canonical implementation fills:
+/// the runtime installs `implementations` around it, the first innermost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalWrap {
+    /// [`telos_syntax::ast::Expr::anchor`] of the call (or of a nullary request).
+    pub span: Span,
+    /// The declaration names of the installed implementations, innermost first.
+    pub implementations: Vec<String>,
 }
 
 impl Elaboration {
