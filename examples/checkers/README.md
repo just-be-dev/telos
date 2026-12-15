@@ -56,46 +56,87 @@ Players who want a draw can quit.
 
 | Telos (`checkers.telos`) | JavaScript host (`checkers.js`) |
 |---|---|
-| Opening position (`new_game`, `fill_rows`) | An 8x8 array behind `Board.At` / `Board.Put` |
+| Opening position (`new_board`, `fill_rows`) | An 8x8 array behind `Board.At` / `Board.Put` |
 | Move legality and the message for each refusal (`check_move`) | Drawing the board for `Screen.Show`, printing `Screen.Say` text |
 | Mandatory jumps, scanning the board (`any_jump`, `any_move`) | Reading a line, the prompt text, parsing `f6-e5` into numbers |
-| Applying a move, captures, crowning, multi-jump continuation (`make_move`) | Repeating `turn(state)` until the script says the game is over |
-| Whose turn is next, win/loss, quit, help, refusing unreadable input (`turn`) | |
+| Applying a move, captures, crowning (`apply_move`) | One call: `play()` (or `play_from(player)` on a prepared board) |
+| Whose turn it is, the forced piece, win/loss, resigning (the `game` machine) | |
+| Reading commands, help, refusing unreadable input, the end messages (`step`, `play`) | |
 
-The host does not know the rules. It hands back whatever state tuple `turn`
-returned, and parses only syntax: `a1-h8` parses fine, and the script refuses it.
+The host does not know the rules and keeps no game state. It parses only
+syntax: `a1-h8` parses fine, and the script refuses it.
+
+## The turn machine
+
+Turn control is a §6.5 machine, the spec's §6.5.1 example in the
+prototype's Int encoding:
+
+```telos
+machine game(first: Int) for Game {
+    state =
+        | Choosing(player: Int)
+        | Jumping(player: Int, row: Int, col: Int)
+        | Over(winner: Int)
+
+    initial if any_move(first) { Choosing(first) } else { Over(opponent(first)) }
+
+    Choosing(player), Move(from_row, from_col, to_row, to_col) => { ... }
+    Jumping(player, row, col), Move(from_row, from_col, to_row, to_col) => { ... }
+    Over(_), Move(_, _, _, _) => fail(GameOver)
+    ...
+}
+```
+
+- `Game.Move` answers `Result<Unit, IllegalMove | GameOver>`. A refused
+  move fails with `IllegalMove(reason)` before anything touches the board,
+  so the state and the board stay as they were.
+- A jump that can continue moves to `Jumping` with the piece's square; only
+  that piece may move until the jump ends. Otherwise the turn passes, or the
+  game is `Over` when the opponent has no legal move.
+- `Game.Resign` ends the game for whoever is to move (also mid-jump).
+  `Game.Winner` is `Err(InProgress)` until then.
+- `Game.Turn` answers `(player, forced_row, forced_col)`, which `step` hands
+  to `Input.Read` unopened so the host can word the prompt.
+
+`play` installs the machine once (`... with game(1) with report()`) and
+answers commands inside that one installation until the game is over.
 
 ## Why it is shaped this way
 
-The example uses the interpreter as it is, with no new syntax and no
-interpreter changes. Some prototype limits shaped the code:
+The example uses the interpreter as it is. Some prototype limits shaped the
+code:
 
-- **No loops.** Iteration is recursion. Every Telos call nests several JS
-  generator frames, and a function recursing a few hundred levels deep
-  overflows the JS stack. So the game is not one recursive Telos loop.
-  Each `turn` handles a single command and returns the next state
-  `(playing, player, forced_row, forced_col, redraw)`; the host repeats
-  `turn(...)` until `playing` is false. Inside one step, recursion is
-  bounded: board scans walk 8 rows of 4 dark squares. A test plays 400
-  moves in one game.
-- **No arrays, records or tuple access.** The script can build tuples but
-  cannot take them apart, and it has no collections. So the board lives in
-  the host behind the `Board` effect, and a typed move comes back one field
-  at a time (`Input.FromRow`, `FromCol`, `ToRow`, `ToCol`) after
-  `Input.Read` returns the command code.
+- **No loops.** Iteration is recursion, and every Telos call nests several
+  JS generator frames: recursing once per command overflows the JS stack
+  after a few hundred commands. The game is still one Telos run inside one
+  machine installation, but the loop is a doubling recursion:
+  `rounds(k)` answers up to 2^k commands with recursion only `k` deep, and
+  `keep_playing` calls it with `k = 0, 1, 2, ...`. A game of `n` commands
+  nests about `2 * log2(n)` calls. A test plays 2000 moves in one run; the
+  same game with one recursion per command overflows. Inside one command,
+  recursion is bounded: board scans walk 8 rows of 4 dark squares.
+- **No `match`, records or tuple access.** Functions can build tuples and
+  compare values with `==` (`Game.Winner == Err(InProgress)`), but only
+  impl and machine clause patterns take values apart. So the `report` impl
+  pulls the reason out of `Err(IllegalMove(reason))`, and the turn tuple
+  goes to the host unopened. The board lives in the host behind the `Board`
+  effect, and a typed move comes back one field at a time (`Input.FromRow`,
+  `FromCol`, `ToRow`, `ToCol`) after `Input.Read` returns the command code.
 - **No string operations.** Telos chooses which message to print but
   cannot build strings, so the prompt that names a square (`jump again from
-  e5`) is formatted by the host from the numbers the script passes to
-  `Input.Read`.
+  e5`) is formatted by the host from the turn tuple.
 - **No `/` or `%`.** Dark squares are walked by alternating the first column
   (`3 - first`), not by testing parity.
-- **Direct calls.** Both pure helpers like `owns` and board queries use
-  ordinary calls. A query's `requires Board` tells the host what to provide.
+- **Direct calls.** Pure helpers like `owns` and board queries use ordinary
+  calls. A query's `requires Board` tells the host what to provide.
 
 ## Tests
 
 `test/checkers.test.js` (part of `mise run test`) covers the opening position,
-each refusal message, kings, mandatory and multi-jumps, crowning ending a
-capture turn, losing with no moves, input parsing, scripted games through
-the real host loop (invalid input, multi-jump to a win, end of input, a
-400-move game), and a smoke test that pipes input into the CLI.
+each refusal message, kings, mandatory jumps, and the turn machine: passing
+the turn, multi-jumps in `Jumping`, refused moves leaving board and turn
+unchanged, moving out of turn, resigning (also mid-jump), `GameOver` after
+the end, crowning ending a capture turn, and losing with no moves (also from
+the start). Through the real host: input parsing, scripted games (invalid
+input, help, a multi-jump to a win, end of input), 400- and 2000-move games
+in one run, and a smoke test that pipes input into the CLI.

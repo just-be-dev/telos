@@ -1,9 +1,9 @@
 // Host for checkers.telos: a two-player terminal game, no dependencies.
 //   node examples/checkers/checkers.js
 //
-// The Telos script decides everything about the game. This host provides the
-// three effects the script leaves open (Board, Screen, Input) and repeats
-// `turn(state)` until the script reports that the game is over.
+// The Telos script decides everything about the game, including whose turn
+// it is. This host provides the three effects the script leaves open (Board,
+// Screen, Input) and runs `play` once; the whole game is that one run.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -68,7 +68,10 @@ export function parseCommand(line) {
   };
 }
 
-export function prompt(player, forcedRow, forcedCol) {
+// `turn` is the (player, forced_row, forced_col) tuple the game machine gives
+// Input.Read.
+export function prompt(turn) {
+  const [player, forcedRow, forcedCol] = turn.items;
   const name = player === 1n ? "Black" : "White";
   if (forcedRow > 0n) return `${name}, jump again from ${squareName(forcedRow, forcedCol)}: `;
   return `${name} to move (e.g. ${player === 1n ? "f6-e5" : "c3-d4"}; ? help, q quit): `;
@@ -78,11 +81,13 @@ export function prompt(player, forcedRow, forcedCol) {
 // at end of input (treated as quit).
 export function makeHandlers({ board, readLine, write }) {
   let last = null;
+  let reads = 0;
   const field = (name) => () => {
     if (!last) throw new Error(`Input.${name} asked before a move was read`);
     return last[name];
   };
   return {
+    reads: () => reads,
     Board: {
       At: (row, col) => board.at(row, col),
       Put: (row, col, piece) => (board.put(row, col, piece), UNIT),
@@ -92,8 +97,9 @@ export function makeHandlers({ board, readLine, write }) {
       Say: (text) => (write(`${text}\n`), UNIT),
     },
     Input: {
-      Read: async (player, forcedRow, forcedCol) => {
-        write(prompt(player, forcedRow, forcedCol));
+      Read: async (turn) => {
+        reads++;
+        write(prompt(turn));
         const line = await readLine();
         if (line === null) {
           write("\n");
@@ -111,21 +117,16 @@ export function makeHandlers({ board, readLine, write }) {
   };
 }
 
-// Play one game. The loop here is a trampoline: each `turn` run is short and
-// returns the next state, so a long game never deepens the JS stack.
-// `start` (a state tuple's items) skips the opening setup; tests use it with
-// a prepared board.
+// Play one game: a single run of `play` (or `play_from(start)` on a prepared
+// board, which tests use). The game machine stays installed for the whole
+// run, and the script's loop nests only logarithmically in the game length.
+// Returns the winner (1 Black, -1 White) and how many commands were read.
 export async function playCheckers({ readLine, write, program = load(source), board = createBoard(), start = null }) {
-  const handlers = makeHandlers({ board, readLine, write });
-  let state = start
-    ? { items: [true, ...start] }
-    : await program.run("new_game", [], { Board: handlers.Board, Screen: handlers.Screen });
-  let steps = 0;
-  while (state.items[0] === true) {
-    state = await program.run("turn", state.items.slice(1), handlers);
-    steps++;
-  }
-  return { board, steps, finalState: state };
+  const { reads, ...handlers } = makeHandlers({ board, readLine, write });
+  const winner = start === null
+    ? await program.run("play", [], handlers)
+    : await program.run("play_from", [start], handlers);
+  return { board, reads: reads(), winner };
 }
 
 // Lines from a stream, one at a time; null at end of input.

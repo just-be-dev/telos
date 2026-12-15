@@ -194,8 +194,8 @@ machine atm() for ATM {
 ```
 
 The whole example is `examples/atm.telos` (`node examples/run-atm.js`);
-`examples/checkers/turns.telos` runs the checkers turn flow (§6.5.1) as a
-machine over the rules in `checkers.telos`.
+`examples/checkers/checkers.telos` keeps the playable checkers game's turn
+flow (§6.5.1) in a machine, installed once for the whole game.
 
 - **Forms.** External (`machine m(params) for E`) or inline
   (`effect = | Op ...`, which declares the effect `M` named after `m`).
@@ -273,7 +273,7 @@ src/failures.ts     Effect tagged errors and TelosError -> failure mapping
 src/driver.ts       Effect driver behind Telos.run and Program#run
 src/effect.ts       Effect API ("telos-js/effect")
 examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
-                    checkers/ (game + host; turns.telos is the machine version)
+                    checkers/ (game with its turn machine + host)
 test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)
 tree-sitter-telos/  Tree-sitter grammar (editor support; own package.json)
 editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
