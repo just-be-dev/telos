@@ -934,6 +934,13 @@ impl Checker<'_> {
         }
     }
 
+    /// `List.each` or `List.map` of the prelude (not a user `List`).
+    fn is_list_function(&self, callee: &Expr) -> bool {
+        matches!(&callee.kind, ExprKind::Member { object, .. }
+            if matches!(&object.kind, ExprKind::Var(n) if n == "List"))
+            && self.is_prelude("List")
+    }
+
     fn is_op_invoke(&self, callee: &Expr) -> bool {
         matches!(&callee.kind, ExprKind::Member { object, name }
             if name.name == "invoke" && matches!(&object.kind, ExprKind::Var(n) if n == "Op"))
@@ -1277,8 +1284,9 @@ impl Checker<'_> {
             self.error(codes::ARITY, message, at);
             return Ty::Unknown;
         }
-        // An operation argument goes to a handler, which may keep it.
-        if matches!(callee.kind, ExprKind::Member { .. }) {
+        // An operation argument goes to a handler, which may keep it. `List.each` and
+        // `List.map` only call their callback during the call: it does not escape.
+        if matches!(callee.kind, ExprKind::Member { .. }) && !self.is_list_function(callee) {
             for (ty, _) in arg_tys.iter().flatten() {
                 self.escape(ty, None);
             }
