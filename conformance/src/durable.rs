@@ -57,6 +57,9 @@ impl HostAdapter for JournalHost {
             ("concurrency/scheduling-order", "fork-order") => fork_order(input.source),
             ("concurrency/scheduling-order", "any-answer-order") => any_answer_order(input.source),
             ("concurrency/fail-fast", "runtime-cancel") => runtime_cancel(input.source),
+            ("concurrency/selective-waiting", scenario @ ("receive-wins" | "timer-wins")) => {
+                selective_waiting(input.source, scenario == "receive-wins")
+            }
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
@@ -857,6 +860,39 @@ fn any_answer_order(text: &str) -> Check {
         ensure!(v == want, "reverse={reverse}: returned {v:?}");
     }
     Ok("answered in fork order and in reverse order: both ((), ())".to_owned())
+}
+
+fn selective_waiting(text: &str, receive_wins: bool) -> Check {
+    let p = load("concurrency/selective-waiting.telos", text)?;
+    let mut exec = p.program().start("main", &[], &["Wait"]).map_err(|e| format!("start: {e}"))?;
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    ensure!(matches!(state, telos::State::Suspended(_)), "ended {state:?}");
+    let o = exec.outstanding();
+    let seen: Vec<String> = o.iter().map(|o| format!("{} {}", o.task, ev(&o.suspension))).collect();
+    ensure!(
+        seen == ["0 Wait.Receive[String(\"inbox\")]", "0 Wait.Sleep[Int(Int(Small(5)))]"],
+        "outstanding {seen:?}"
+    );
+    let (win, lose) = if receive_wins { (&o[0], &o[1]) } else { (&o[1], &o[0]) };
+    let answer = if receive_wins { HostValue::String("hi".into()) } else { HostValue::Unit };
+    exec.complete(win.suspension.token, &answer).map_err(|e| format!("complete: {e}"))?;
+    let withdrawn: Vec<telos::Token> =
+        exec.take_withdrawn().iter().map(|w| w.suspension.token).collect();
+    ensure!(withdrawn == [lose.suspension.token], "withdrawn {withdrawn:?}");
+    let late = if receive_wins { HostValue::Unit } else { HostValue::String("kept".into()) };
+    ensure!(exec.complete(lose.suspension.token, &late).is_err(), "the loser's answer was taken");
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let telos::State::Done(v) = state else { return Err(format!("ended {state:?}")) };
+    let shown = format!("{v:?}");
+    let want = if receive_wins { "Received" } else { "TimedOut" };
+    ensure!(shown.contains(want), "returned {shown}");
+    Ok(if receive_wins {
+        "receive and timer outstanding from 0 in list order; the receive won with \"hi\"; the \
+         timer was withdrawn and its late answer refused"
+    } else {
+        "the timer won: TimedOut; the receive was withdrawn and refused, consuming nothing"
+    }
+    .to_owned())
 }
 
 fn runtime_cancel(text: &str) -> Check {

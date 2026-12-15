@@ -53,6 +53,9 @@ pub enum Builtin {
     TaskScopeValue(ScopeId),
     /// `actor(implementation, f)` (§9.4, provisional API).
     Actor,
+    /// `seconds(n)` (§9.5, provisional): a duration of `n` seconds of the host's time,
+    /// represented by `n` itself.
+    Seconds,
 }
 
 impl Builtin {
@@ -81,6 +84,7 @@ impl Builtin {
             Self::TaskHandle(_) => "task",
             Self::TaskScopeValue(_) => "task scope",
             Self::Actor => "actor",
+            Self::Seconds => "seconds",
         }
     }
 
@@ -88,7 +92,7 @@ impl Builtin {
     pub(crate) fn arity(&self) -> usize {
         match self {
             Self::ListEach | Self::ListMap => 2,
-            Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
+            Self::Boundary | Self::Exit(_) | Self::OpInvoke | Self::Seconds => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
             Self::CausedBy | Self::Actor => 2,
@@ -133,6 +137,11 @@ pub(crate) enum BuiltinFrame {
     ActorReply { to: Option<crate::scheduler::WaitKey>, service: crate::actors::Service },
     /// A caller waits for an actor's reply.
     ActorCall { capture: bool },
+    /// A task waits on a `Wait` decision (§9.5): per alternative its primitive
+    /// request and its transforms, innermost first ([`crate::wait`]).
+    Wait { leaves: Vec<Value>, transforms: Vec<Vec<Value>> },
+    /// A won alternative's transform `f` applies to the value it receives.
+    WaitMap { f: Value },
 }
 
 /// How a run continues once a release or a discard has finished.
@@ -259,6 +268,17 @@ pub(crate) fn apply(
             crate::actors::start(m, config, f, site)
         }
         Builtin::TaskFork(scope) => crate::tasks::fork(m, *scope, arg(), site),
+        Builtin::Seconds => match arg() {
+            v @ Value::Int(_) => {
+                m.give(v);
+                Ok(())
+            }
+            other => Err(defect(
+                codes::TYPE_MISMATCH,
+                format!("seconds expects an Int, got {}", format_value(&other)),
+                site,
+            )),
+        },
         Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => {
             Err(defect(codes::NOT_CALLABLE, format!("{} is not callable", b.name()), site))
         }
@@ -368,6 +388,10 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
             m.give_checked(value, capture);
             Ok(())
         }
+        BuiltinFrame::Wait { .. } => {
+            Err(defect(codes::INTERNAL, "Internal error: a Wait decision received a value", None))
+        }
+        BuiltinFrame::WaitMap { f } => m.apply(f, vec![value], None, true),
     }
 }
 
@@ -397,5 +421,9 @@ pub(crate) fn trace_frame(frame: &BuiltinFrame, t: &mut Tracer) {
         BuiltinFrame::ActorServe { .. }
         | BuiltinFrame::ActorReply { .. }
         | BuiltinFrame::ActorCall { .. } => {}
+        BuiltinFrame::Wait { leaves, transforms } => {
+            leaves.iter().chain(transforms.iter().flatten()).for_each(|v| t.value(v));
+        }
+        BuiltinFrame::WaitMap { f } => t.value(f),
     }
 }

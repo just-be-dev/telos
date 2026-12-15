@@ -449,6 +449,8 @@ impl Checker<'_> {
                 self.store.pure_fn(vec![item.clone()], Ty::option(item))
             }
             "None" => Ty::option(self.store.fresh()),
+            // Provisional (§9.5): a duration in whole seconds of the host's time.
+            "seconds" => self.store.pure_fn(vec![Ty::Int], Ty::Int),
             "actor" => {
                 let message = "actor must be called directly: actor(implementation, fn() { ... })";
                 self.error(codes::NOT_CALLABLE, message, span);
@@ -836,6 +838,11 @@ impl Checker<'_> {
             },
             _ => return self.not_describable(at),
         };
+        if self.is_prelude_wait(&effect)
+            && telos_syntax::prelude::WAIT_COMBINATORS.contains(&name.name.as_str())
+        {
+            return self.wait_combinator(&name.name, args.map_or(&[][..], |a| a.as_slice()), at);
+        }
         let Some(op) = self.effect_here(&effect, at).and_then(|e| e.op(&name.name).cloned()) else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);

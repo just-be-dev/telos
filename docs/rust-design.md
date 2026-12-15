@@ -132,6 +132,46 @@ wiring, so that there is one interpreter, not a second one for tasks:
   Rough edges: a capability leaked past the wrapper (a closure returned from `f`)
   falls through to the host instead of being a defect, and `actor` is a reserved
   prelude name, not yet a value.
+- **Selective waiting (implemented, provisional host provider, §9.5).** A prelude
+  effect is in scope unless the program declares its own `Wait`
+  (`telos_syntax::prelude`):
+
+  ```telos
+  effect Wait =
+      | Sleep(seconds: Int) -> Unit        // seconds(n) is n, for now
+      | Receive(source: String) -> String  // a host-named message source
+  ```
+
+  `Wait.Choose(list)` and `Wait.Map(request, f)` are built-in combinators, valid
+  only under `describe`; the checker types them as §9.5.1's schematic signatures.
+  `Op.invoke` of a choice (`wait.rs`) flattens the tree depth-first in list order,
+  parks the task on one fresh decision and issues one host request per leaf, all
+  with the task's path. The host owns the clock and the message sources (decisions
+  1a and 3b): it answers a `Sleep` when the timer fires and a `Receive` with the next
+  message. The first answer settles the decision; its siblings are withdrawn at once
+  (`take_withdrawn`) and a late answer to one is refused, so a losing `Receive`
+  consumes nothing. The winner's `Map` transforms then run in the task, innermost
+  first; losers' never run. Cancelling the task withdraws every leaf. Among leaves
+  enabled in one check, the first in depth-first order wins (2a); with only host
+  deliveries, which §9.3 orders one at a time, that tie never arises here. Example
+  (`pending/concurrency/selective-waiting`, host checks `receive-wins`,
+  `timer-wins`):
+
+  ```telos
+  fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+      let message = describe Wait.Map(incoming, Received)
+      let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })
+      describe Wait.Choose([message, timeout])
+  }
+  ```
+
+  Provisional, open: `Receive(String)` stands in for §9.5.1's `Offer<A>(Source<A>)`
+  (no typed sources, channels or task-completion offers yet); `Duration` is an `Int`
+  of seconds and there is no logical clock, so "all alternatives share a start time"
+  is the host's business; the CLI answers only the first outstanding leaf; an
+  installed `Wait` implementation cannot serve a choice (a runtime defect, not yet a
+  checker error, §9.5.2); journaled runs record leaves like other requests, with no
+  record of which branch won beyond the answer.
 
 Not modelled yet: the owner-to-owner wait-cycle check (§9.4.2 liveness), fairness and
 preemption points for CPU-bound loops (open in §9.3), and resource limits on queues.

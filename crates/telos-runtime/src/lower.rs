@@ -81,6 +81,7 @@ pub(crate) fn load(
     globals.insert("boundary".into(), Global::Value(Value::Builtin(Builtin::Boundary)));
     globals.insert("bracket".into(), Global::Value(Value::Builtin(Builtin::Bracket)));
     globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
+    globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {
@@ -98,6 +99,7 @@ pub(crate) fn load(
         }
     }
     let effects = handlers::effects(program);
+    globals.extend(handlers::prelude_globals(&effects));
     ctors.extend(effects.request_constructors(program));
     let mut lw = Lowerer {
         code: Code::default(),

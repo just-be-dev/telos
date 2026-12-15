@@ -316,6 +316,8 @@ impl Execution {
         }
         self.run.complete(inner, value).map_err(classify)?;
         self.pending.retain(|(t, _)| *t != token);
+        // An answer that settles a choice (§9.5) withdraws its other alternatives.
+        self.sync_withdrawn();
         Ok(())
     }
 

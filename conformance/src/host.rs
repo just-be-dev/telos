@@ -244,6 +244,26 @@ pub const fn catalogue() -> &'static [HostCheck] {
             }],
         },
         HostCheck {
+            program: "concurrency/selective-waiting",
+            scenarios: &[
+                Scenario {
+                    id: "receive-wins",
+                    spec: "§9.5, 12.24 (provisional host provider)",
+                    expect: "Wait.Receive(\"inbox\") then Wait.Sleep(5) are outstanding from task 0 \
+                             in list order; answering the receive returns Received(..), withdraws \
+                             the timer, and the timer's token is refused afterwards",
+                    needs: &[Hook::TaskIdentity],
+                },
+                Scenario {
+                    id: "timer-wins",
+                    spec: "§9.5, 12.24 (provisional host provider)",
+                    expect: "answering the timer returns TimedOut and withdraws the receive, so \
+                             no message is consumed: the receive's token is refused afterwards",
+                    needs: &[Hook::TaskIdentity],
+                },
+            ],
+        },
+        HostCheck {
             program: "durability/collection-independence",
             scenarios: &[
                 Scenario {

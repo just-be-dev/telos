@@ -63,6 +63,7 @@ pub mod scheduler;
 mod stack;
 mod tasks;
 pub mod value;
+mod wait;
 
 use std::rc::Rc;
 
@@ -433,7 +434,10 @@ impl Run {
             tasks::check_answer(&self.machine, id, &answer)?;
             self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
             self.forget(token);
-            return tasks::answer(&mut self.machine, id, answer);
+            tasks::answer(&mut self.machine, id, answer)?;
+            // The decision's other alternatives lose now: retire their tokens.
+            self.sync_tasks();
+            return Ok(());
         }
         handlers::check_answer(&self.machine, &answer)?;
         self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;

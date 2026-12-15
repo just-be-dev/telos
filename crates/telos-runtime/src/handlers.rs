@@ -90,6 +90,8 @@ use crate::value::{Constructor, Family, Name, Value, Variant, format_value as sh
 pub(crate) struct EffectDef {
     name: Name,
     ops: Box<[OpDef]>,
+    /// The prelude `Wait` (§9.5, provisional): its `Choose` and `Map` are built in.
+    prelude_wait: bool,
 }
 
 /// One operation of an effect.
@@ -151,7 +153,7 @@ impl EffectDef {
                 }
             })
             .collect();
-        Self { name: decl.name.as_str().into(), ops }
+        Self { name: decl.name.as_str().into(), ops, prelude_wait: false }
     }
 
     fn op(&self, name: &str) -> Option<usize> {
@@ -695,7 +697,81 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
             _ => {}
         }
     }
+    // The provisional prelude `Wait` (§9.5), unless the program declares the name.
+    if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
+        let mut def = EffectDef::new(telos_syntax::prelude::wait());
+        let mut ops = def.ops.into_vec();
+        for (name, arity) in [("Choose", 1), ("Map", 2)] {
+            ops.push(OpDef {
+                name: name.into(),
+                arity,
+                answer: None,
+                fallible: false,
+                unit_payload: false,
+                wrapper_payload: false,
+            });
+        }
+        def.ops = ops.into_boxed_slice();
+        def.prelude_wait = true;
+        effects.insert(Name::from("Wait"), Rc::new(def));
+    }
     Effects(effects)
+}
+
+/// The prelude globals the program's effects add: `Wait` unless declared.
+pub(crate) fn prelude_globals(effects: &Effects) -> Vec<(Name, Global)> {
+    effects
+        .0
+        .values()
+        .filter(|d| d.prelude_wait)
+        .map(|d| (d.name.clone(), Global::Value(handler_value(Repr::Effect(Rc::clone(d))))))
+        .collect()
+}
+
+/// A node of a `Wait` request tree (§9.5.1).
+pub(crate) enum WaitNode {
+    /// `Wait.Choose(requests)`.
+    Choose(Value),
+    /// `Wait.Map(request, transform)`.
+    Map(Value, Value),
+    /// A primitive request the host answers.
+    Leaf(HostRequest),
+}
+
+/// The `Wait` node `request` describes, if it is a description of the prelude `Wait`.
+pub(crate) fn wait_node(request: &Value) -> Option<WaitNode> {
+    let Value::Handler(HandlerValue(Repr::Described(d))) = request else { return None };
+    if !d.effect.prelude_wait {
+        return None;
+    }
+    let op = &d.effect.ops[d.op];
+    Some(match (&*op.name, &d.args[..]) {
+        ("Choose", [list]) => WaitNode::Choose(list.clone()),
+        ("Map", [r, f]) => WaitNode::Map(r.clone(), f.clone()),
+        _ => WaitNode::Leaf(HostRequest {
+            effect: d.effect.name.clone(),
+            op: op.name.clone(),
+            args: d.args.to_vec(),
+        }),
+    })
+}
+
+/// Whether the handler context installs an implementation of the prelude `Wait`.
+pub(crate) fn wait_installed(m: &Machine) -> bool {
+    resolve_default(&m.handlers.ctx, "Wait").is_some()
+}
+
+/// Check a host answer to the described primitive `request`.
+pub(crate) fn check_described_answer(request: &Value, value: &Value) -> Result<(), Diagnostic> {
+    let Value::Handler(HandlerValue(Repr::Described(d))) = request else {
+        return Err(host_error("Internal error: not a request description"));
+    };
+    let decl = &d.effect.ops[d.op];
+    let what = format!("answer to {}.{}", d.effect.name, decl.name);
+    if value.may_hold_env() {
+        return Err(host_error(format!("Expected a data value for {what}, got {}", show(value))));
+    }
+    check_type(decl.answer.as_ref(), value, &what)
 }
 
 /// The globals of an `effect`, `impl` or `machine` declaration, checked when the
@@ -1961,6 +2037,9 @@ pub(crate) fn invoke(
             site,
         ));
     };
+    if d.effect.prelude_wait && matches!(&*d.effect.ops[d.op].name, "Choose" | "Map") {
+        return crate::wait::invoke(m, request, site, capture);
+    }
     let req =
         Request { effect: Rc::clone(&d.effect), op: d.op, args: d.args.to_vec(), target: None };
     dispatch(m, req, site, capture)

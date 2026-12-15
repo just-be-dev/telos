@@ -54,12 +54,16 @@ pub(crate) struct Fiber {
 }
 
 /// A host request a parked task waits on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct HostWait {
     /// Unique within the run, in issue order.
     pub(crate) id: u64,
     pub(crate) key: WaitKey,
     pub(crate) task: TaskId,
+    /// The alternative of the task's decision this request settles (§9.5).
+    pub(crate) branch: u32,
+    /// A `Wait` leaf's description; `None`: the task's suspended operation.
+    pub(crate) leaf: Option<Value>,
 }
 
 /// The tasks of a run, once it forked.
@@ -73,7 +77,7 @@ pub(crate) struct Tasks {
     scopes: Vec<ScopeId>,
     /// Outstanding host requests, in issue order.
     pub(crate) host: Vec<HostWait>,
-    next_request: u64,
+    pub(crate) next_request: u64,
     /// Requests withdrawn by the runtime (a cancelled task), not yet reported.
     pub(crate) withdrawn: Vec<u64>,
     /// Requests issued since the host last looked, withdrawn ones included: a
@@ -170,10 +174,12 @@ pub(crate) fn switch(m: &mut Machine) -> Result<bool, Diagnostic> {
         {
             crate::actors::wake(m, r)?;
         }
-        Some(Resume::Value { value, .. }) => {
+        Some(Resume::Value { value, branch }) => {
             let t = tasks(m)?;
             t.host.retain(|w| w.task != id);
-            if handlers::is_suspended(m) {
+            if crate::wait::waiting(m) {
+                crate::wait::wake(m, branch, value)?;
+            } else if handlers::is_suspended(m) {
                 handlers::answer(m, value)?;
             } else {
                 // An actor's reply (§9.4.1).
@@ -215,7 +221,7 @@ fn withdraw(m: &mut Machine, id: TaskId) -> Result<(), Diagnostic> {
 }
 
 /// Unwind the current task for cancellation, unless a release is running (masking).
-fn start_cancel(m: &mut Machine) {
+pub(crate) fn start_cancel(m: &mut Machine) {
     if handlers::releasing(m) {
         m.cancel_requested = true;
     } else {
@@ -232,7 +238,7 @@ pub(crate) fn suspend(m: &mut Machine) -> Result<(), Diagnostic> {
         Coordinated::Parked(key) => {
             let id = t.next_request;
             t.next_request += 1;
-            t.host.push(HostWait { id, key, task });
+            t.host.push(HostWait { id, key, task, branch: 0, leaf: None });
             let path =
                 t.sched.path(task).cloned().ok_or_else(|| internal("task without a path"))?;
             let request =
@@ -437,34 +443,44 @@ pub(crate) fn requests(m: &Machine) -> Vec<TaskRequest> {
     t.host
         .iter()
         .filter_map(|w| {
-            let fiber = t.sched.fiber(w.task)?;
-            Some(TaskRequest {
-                id: w.id,
-                path: t.sched.path(w.task)?.clone(),
-                request: fiber.handlers.request()?,
-            })
+            let request = match &w.leaf {
+                Some(leaf) => match handlers::wait_node(leaf)? {
+                    handlers::WaitNode::Leaf(r) => r,
+                    _ => return None,
+                },
+                None => t.sched.fiber(w.task)?.handlers.request()?,
+            };
+            Some(TaskRequest { id: w.id, path: t.sched.path(w.task)?.clone(), request })
         })
         .collect()
 }
 
 fn wait(m: &Machine, id: u64) -> Option<HostWait> {
-    m.tasks.as_deref()?.host.iter().find(|w| w.id == id).copied()
+    m.tasks.as_deref()?.host.iter().find(|w| w.id == id).cloned()
 }
 
 /// Check an answer to request `id`.
 pub(crate) fn check_answer(m: &Machine, id: u64, value: &Value) -> Result<(), Diagnostic> {
     let t = m.tasks.as_deref().ok_or_else(|| internal("no tasks"))?;
     let w = wait(m, id).ok_or_else(|| internal("not an outstanding request"))?;
+    if let Some(leaf) = &w.leaf {
+        return handlers::check_described_answer(leaf, value);
+    }
     let fiber = t.sched.fiber(w.task).ok_or_else(|| internal("request without a task"))?;
     handlers::check_answer_in(&fiber.handlers, value)
 }
 
-/// Answer request `id`: its task resumes at the next turn.
+/// Answer request `id`: its task resumes at the next turn. The other alternatives of
+/// the same decision (§9.5) lose: they are withdrawn now, so a later answer to one
+/// of them is refused.
 pub(crate) fn answer(m: &mut Machine, id: u64, value: Value) -> Result<(), Diagnostic> {
     let w = wait(m, id).ok_or_else(|| internal("not an outstanding request"))?;
     let t = tasks(m)?;
     t.host.retain(|x| x.id != id);
-    t.sched.post(HostEvent::Complete { key: w.key, branch: 0, value });
+    let losers: Vec<u64> = t.host.iter().filter(|x| x.key == w.key).map(|x| x.id).collect();
+    t.host.retain(|x| x.key != w.key);
+    t.withdrawn.extend(losers);
+    t.sched.post(HostEvent::Complete { key: w.key, branch: w.branch, value });
     Ok(())
 }
 
