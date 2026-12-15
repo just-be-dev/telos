@@ -9,7 +9,9 @@
 //! also provides [`Hook::CleanupRequests`] (requests issued by releases after a cancel,
 //! journaled like any other), [`Hook::MaskedCancel`] ([`telos::Execution::cancel`]
 //! leaves a request of a running release pending) and [`Hook::ExitReport`]
-//! ([`telos::Execution::secondary_causes`]).
+//! ([`telos::Execution::secondary_causes`]). A frame or heap limit ends a run as a
+//! defect with code `frame-limit` or `heap-limit` after its cleanup ran
+//! ([`Hook::LimitOutcome`]; the limits are [`Limits`]).
 
 use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
@@ -33,6 +35,7 @@ impl HostAdapter for JournalHost {
                 | Hook::CleanupRequests
                 | Hook::MaskedCancel
                 | Hook::ExitReport
+                | Hook::LimitOutcome
         )
     }
 
@@ -53,6 +56,8 @@ impl HostAdapter for JournalHost {
             ("cleanup/cancel-while-suspended", "journaled") => cancel_journaled(input.source),
             ("cleanup/masked-release", "masked") => masked_release(input.source),
             ("cleanup/release-failure", "secondary-cause") => secondary_cause(input.source),
+            ("control/recursion-limit", "limit-outcome") => limit_outcome(input.source),
+            ("control/recursion-limit", "limit-releases") => limit_releases(input.source),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
@@ -810,5 +815,93 @@ fn recover_cancels(text: &str) -> Check {
         "recovered at Log.Ev(\"use\"), cancelled; Log.Ev(\"rel\") {} once after the cancel; \
          ended cancelled and verified",
         rel.correlation.op
+    ))
+}
+
+// ------------------------------------------------------------ control/recursion-limit
+
+/// A lowered frame limit, so the limit is reached quickly.
+fn low_frames() -> Limits {
+    Limits { max_frames: 10_000, ..Limits::default() }
+}
+
+/// The code of the defect `main` of `p` ends with under `limits`.
+fn limit_of(p: &DurableProgram, limits: Limits) -> Check {
+    let program = p.program();
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut exec = program.start_with("main", &[], &[], limits)?;
+        exec.run()
+    }));
+    match run {
+        Err(_) => Err("main panicked".to_owned()),
+        Ok(Ok(state)) => Err(format!("main ended {state:?}, not with a limit")),
+        Ok(Err(telos::CallError::Failed(d))) => Ok(d.code.to_string()),
+        Ok(Err(e)) => Err(format!("main ended with a non-defect error: {e}")),
+    }
+}
+
+fn limit_outcome(text: &str) -> Check {
+    let p = load("control/recursion-limit.telos", text)?;
+    let lowered = limit_of(&p, low_frames())?;
+    ensure!(lowered == "frame-limit", "lowered limit ended with {lowered}");
+    let default = limit_of(&p, Limits::default())?;
+    ensure!(
+        default == "frame-limit" || default == "heap-limit",
+        "default limits ended with {default}"
+    );
+    Ok(format!("lowered frame limit: {lowered}; default limits: {default}"))
+}
+
+fn limit_releases(text: &str) -> Check {
+    let p = load("control/recursion-limit.telos", text)?;
+    // In memory.
+    let mut exec = p
+        .program()
+        .start_with("guarded", &[], &["Log"], low_frames())
+        .map_err(|e| format!("start: {e}"))?;
+    let mut seen = Vec::new();
+    let mut state = exec.run();
+    let ended = loop {
+        match state {
+            Ok(telos::State::Suspended(s)) => {
+                seen.push(ev(&s));
+                ensure!(seen.len() < 4, "requests {seen:?}");
+                state = exec.resume(s.token, &HostValue::Unit);
+            }
+            Ok(other) => return Err(format!("guarded ended {other:?} after {seen:?}")),
+            Err(telos::CallError::Failed(d)) => break d.code.to_string(),
+            Err(e) => return Err(format!("guarded ended with {e} after {seen:?}")),
+        }
+    };
+    ensure!(seen == ["acq", "rel"], "in-memory requests {seen:?}");
+    ensure!(ended == "frame-limit", "in memory ended with {ended}");
+    // Journaled, then verified.
+    let p = p.with_limits(low_frames());
+    let store = MemoryStore::new();
+    let (mut live, status) = j(
+        "start",
+        DurableRun::start(&p, store.clone(), run_id("rl")?, "guarded", &[], &log_bindings()),
+    )?;
+    let mut status = status;
+    let mut journaled = Vec::new();
+    let out = loop {
+        match status {
+            Status::Waiting(op) => {
+                journaled.push(label(&op));
+                ensure!(journaled.len() < 4, "journaled requests {journaled:?}");
+                status = j("answer", live.answer(&op.correlation, &HostValue::Unit))?;
+            }
+            Status::Finished(o) => break o,
+        }
+    };
+    ensure!(journaled == ["acq", "rel"], "journaled requests {journaled:?}");
+    ensure!(
+        matches!(&out, Outcome::Failed { code, .. } if code == "frame-limit"),
+        "journaled run ended {out:?}"
+    );
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &log_bindings()))?;
+    ensure!(verified == Status::Finished(out.clone()), "verification gave {verified:?}");
+    Ok(format!(
+        "in memory and journaled: Log.Ev(\"acq\"), Log.Ev(\"rel\") once, then {out:?} (verified)"
     ))
 }

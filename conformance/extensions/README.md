@@ -101,6 +101,10 @@ work (`Execution::cancel` returns the next state: a request issued by a
 release, or `State::Cancelled`), which provides the hooks `cleanup-requests`,
 `masked-cancel` (a cancel while a release waits leaves that request pending
 under the same token) and `exit-report` (`Execution::secondary_causes`).
+A frame or heap limit (`telos::Limits { max_frames, max_scopes, .. }`) ends a
+run as a defect (`CallError::Failed`, journaled `Outcome::Failed { code:
+"frame-limit" | "heap-limit" }`) after its open scopes released, like any
+other defect (hook `limit-outcome`).
 
 | program | scenarios |
 |---|---|
@@ -109,6 +113,7 @@ under the same token) and `exit-report` (`Execution::secondary_causes`).
 | `cleanup/cancel-while-suspended` | `release-after-cancel` (in memory: the release is a new request after the cancel; old token dead); `journaled` (cancel committed before the release request; lost during the release, recovered maybe-delivered; verifies) |
 | `cleanup/masked-release` | `masked` (hooks `cleanup-requests`, `masked-cancel`; in memory and journaled) |
 | `cleanup/release-failure` | `secondary-cause` (hook `exit-report`: primary `Err(First)`, secondary `Second`) |
+| `control/recursion-limit` | `limit-outcome` (hook `limit-outcome`: `main` ends with the `frame-limit` defect under the default and a lowered limit, not a value, `Err` or crash); `limit-releases` (`guarded`: the open scope releases once before the limit outcome, in memory and journaled with verification) |
 | `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
 
 Each scenario is `pass`, `fail` (an expectation broke, or the source does

@@ -48,6 +48,10 @@ pub enum Hook {
     ExitReport,
     /// Several outstanding requests with task identity (§9; `pending/concurrency/*`).
     TaskIdentity,
+    /// A host execution-limit outcome (frame or heap limit), distinct from a value, an
+    /// expected failure and a crash, with configurable limits (§2.5 Budgets, §10,
+    /// audit C16; `pending/control/recursion-limit`).
+    LimitOutcome,
 }
 
 impl Hook {
@@ -61,6 +65,7 @@ impl Hook {
             Self::MaskedCancel => "masked-cancel",
             Self::ExitReport => "exit-report",
             Self::TaskIdentity => "task-identity",
+            Self::LimitOutcome => "limit-outcome",
         }
     }
 }
@@ -214,6 +219,26 @@ pub const fn catalogue() -> &'static [HostCheck] {
                          the exit report",
                 needs: &[Hook::ExitReport],
             }],
+        },
+        HostCheck {
+            program: "control/recursion-limit",
+            scenarios: &[
+                Scenario {
+                    id: "limit-outcome",
+                    spec: "§2.5 Budgets, §10, audit C16",
+                    expect: "main ends with a host execution-limit outcome (not a value, a \
+                             catchable Err or a crash), under the default limits and a lowered \
+                             frame limit",
+                    needs: &[Hook::LimitOutcome],
+                },
+                Scenario {
+                    id: "limit-releases",
+                    spec: "§2.5 Budgets, audit C16, P4",
+                    expect: "guarded asks Log.Ev(\"acq\"), then Log.Ev(\"rel\") once, then ends \
+                             with the limit outcome, in memory and journaled (with verification)",
+                    needs: &[Hook::LimitOutcome, Hook::CleanupRequests, Hook::Journal],
+                },
+            ],
         },
         HostCheck {
             program: "durability/collection-independence",

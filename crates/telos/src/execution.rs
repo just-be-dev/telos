@@ -111,54 +111,61 @@ impl Execution {
     ///
     /// [`CallError::Failed`] for a defect; [`CallError::Unsupported`] when the run
     /// reaches a construct this runtime does not implement; [`CallError::Host`] for an
-    /// operation of an effect the host did not grant (the execution ends, unwinding
-    /// its installations) or a step after the execution ended.
+    /// operation of an effect the host did not grant (the execution ends: it unwinds
+    /// as for a defect, and the requests its releases make are returned first) or a
+    /// step after the execution ended.
     pub fn step(&mut self, budget: u64) -> Result<Progress, CallError> {
         if self.ended {
             return Err(host("This execution has already finished".to_owned()));
         }
-        match self.run.step(budget) {
-            telos_runtime::Step::Done(v) => {
-                self.ended = true;
-                Ok(Progress::Done(HostValue::from_runtime(&v)))
-            }
-            telos_runtime::Step::Paused => Ok(Progress::Paused),
-            telos_runtime::Step::Cancelled => {
-                self.ended = true;
-                Ok(Progress::Cancelled)
-            }
-            telos_runtime::Step::Failed(d) => {
-                self.ended = true;
-                Err(classify(d))
-            }
-            telos_runtime::Step::Suspended { token: inner, request } => {
-                let request = Request {
-                    effect: request.effect.to_string(),
-                    op: request.op.to_string(),
-                    args: request.args.iter().map(HostValue::from_runtime).collect(),
-                };
-                if !self.granted.contains(&request.effect) {
-                    // As the reference's `Execution`: an ungranted operation ends the run.
-                    // Its cleanup does not run either: the run is abandoned.
-                    let _ = inner;
+        loop {
+            return match self.run.step(budget) {
+                telos_runtime::Step::Done(v) => {
                     self.ended = true;
-                    self.run.abandon();
-                    return Err(host(format!(
-                        "Unhandled operation {}.{}: the host does not provide {}",
-                        request.effect, request.op, request.effect
-                    )));
+                    Ok(Progress::Done(HostValue::from_runtime(&v)))
                 }
-                let token = match self.pending {
-                    Some((token, _)) => token,
-                    None => {
-                        let token = Token { execution: self.id, seq: self.issued };
-                        self.issued += 1;
-                        self.pending = Some((token, inner));
-                        token
+                telos_runtime::Step::Paused => Ok(Progress::Paused),
+                telos_runtime::Step::Cancelled => {
+                    self.ended = true;
+                    Ok(Progress::Cancelled)
+                }
+                telos_runtime::Step::Failed(d) => {
+                    self.ended = true;
+                    Err(classify(d))
+                }
+                telos_runtime::Step::Suspended { token: inner, request } => {
+                    let request = Request {
+                        effect: request.effect.to_string(),
+                        op: request.op.to_string(),
+                        args: request.args.iter().map(HostValue::from_runtime).collect(),
+                    };
+                    if !self.granted.contains(&request.effect) {
+                        // As the reference's `Execution`: an ungranted operation ends the run,
+                        // as a defect, so its open scopes release first (their requests are
+                        // returned like any other) and the run then fails with this.
+                        let d = Diagnostic::error(
+                            Phase::Host,
+                            codes::HOST_CALL,
+                            format!(
+                                "Unhandled operation {}.{}: the host does not provide {}",
+                                request.effect, request.op, request.effect
+                            ),
+                        );
+                        self.run.fail(inner, d).map_err(classify)?;
+                        continue;
                     }
-                };
-                Ok(Progress::Suspended(Suspension { token, request }))
-            }
+                    let token = match self.pending {
+                        Some((token, _)) => token,
+                        None => {
+                            let token = Token { execution: self.id, seq: self.issued };
+                            self.issued += 1;
+                            self.pending = Some((token, inner));
+                            token
+                        }
+                    };
+                    Ok(Progress::Suspended(Suspension { token, request }))
+                }
+            };
         }
     }
 
