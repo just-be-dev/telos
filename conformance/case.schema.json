@@ -17,10 +17,7 @@
           "maximum": 9007199254740991
         }
       },
-      "required": [
-        "line",
-        "col"
-      ],
+      "required": ["line", "col"],
       "additionalProperties": true
     },
     "Failure": {
@@ -28,11 +25,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": [
-            "syntax",
-            "runtime",
-            "host"
-          ]
+          "enum": ["syntax", "runtime", "host"]
         },
         "loc": {
           "anyOf": [
@@ -48,19 +41,14 @@
           "type": "string"
         }
       },
-      "required": [
-        "kind",
-        "loc"
-      ],
+      "required": ["kind", "loc"],
       "additionalProperties": true
     },
     "LoadOutcome": {
       "anyOf": [
         {
           "type": "string",
-          "enum": [
-            "ok"
-          ]
+          "enum": ["ok"]
         },
         {
           "type": "object",
@@ -69,9 +57,7 @@
               "$ref": "#/$defs/Failure"
             }
           },
-          "required": [
-            "failure"
-          ],
+          "required": ["failure"],
           "additionalProperties": true
         }
       ]
@@ -84,11 +70,7 @@
         },
         "severity": {
           "type": "string",
-          "enum": [
-            "error",
-            "warning",
-            "incomplete"
-          ]
+          "enum": ["error", "warning", "incomplete"]
         },
         "loc": {
           "anyOf": [
@@ -104,11 +86,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "code",
-        "severity",
-        "loc"
-      ],
+      "required": ["code", "severity", "loc"],
       "additionalProperties": true
     },
     "CheckExpect": {
@@ -116,11 +94,7 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": [
-            "verified",
-            "incomplete",
-            "rejected"
-          ]
+          "enum": ["verified", "incomplete", "rejected"]
         },
         "diagnostics": {
           "type": "array",
@@ -135,10 +109,7 @@
           }
         }
       },
-      "required": [
-        "status",
-        "diagnostics"
-      ],
+      "required": ["status", "diagnostics"],
       "additionalProperties": true
     },
     "Signature": {
@@ -157,10 +128,7 @@
           }
         }
       },
-      "required": [
-        "params",
-        "requirements"
-      ],
+      "required": ["params", "requirements"],
       "additionalProperties": true
     },
     "Value": {
@@ -172,9 +140,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "int"
-          ],
+          "required": ["int"],
           "additionalProperties": true
         },
         {
@@ -184,9 +150,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "bool"
-          ],
+          "required": ["bool"],
           "additionalProperties": true
         },
         {
@@ -196,16 +160,12 @@
               "type": "string"
             }
           },
-          "required": [
-            "string"
-          ],
+          "required": ["string"],
           "additionalProperties": true
         },
         {
           "type": "string",
-          "enum": [
-            "unit"
-          ]
+          "enum": ["unit"]
         },
         {
           "type": "object",
@@ -217,9 +177,7 @@
               }
             }
           },
-          "required": [
-            "tuple"
-          ],
+          "required": ["tuple"],
           "additionalProperties": true
         },
         {
@@ -229,9 +187,7 @@
               "$ref": "#/$defs/Value"
             }
           },
-          "required": [
-            "ok"
-          ],
+          "required": ["ok"],
           "additionalProperties": true
         },
         {
@@ -241,9 +197,7 @@
               "$ref": "#/$defs/Value"
             }
           },
-          "required": [
-            "err"
-          ],
+          "required": ["err"],
           "additionalProperties": true
         },
         {
@@ -262,16 +216,11 @@
                   }
                 }
               },
-              "required": [
-                "name",
-                "fields"
-              ],
+              "required": ["name", "fields"],
               "additionalProperties": true
             }
           },
-          "required": [
-            "error"
-          ],
+          "required": ["error"],
           "additionalProperties": true
         },
         {
@@ -293,17 +242,11 @@
                   }
                 }
               },
-              "required": [
-                "family",
-                "tag",
-                "fields"
-              ],
+              "required": ["family", "tag", "fields"],
               "additionalProperties": true
             }
           },
-          "required": [
-            "variant"
-          ],
+          "required": ["variant"],
           "additionalProperties": true
         },
         {
@@ -313,9 +256,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "opaque"
-          ],
+          "required": ["opaque"],
           "additionalProperties": true
         }
       ]
@@ -336,11 +277,7 @@
           }
         }
       },
-      "required": [
-        "effect",
-        "op",
-        "args"
-      ],
+      "required": ["effect", "op", "args"],
       "additionalProperties": true
     },
     "Exchange": {
@@ -355,10 +292,7 @@
               "$ref": "#/$defs/Value"
             }
           },
-          "required": [
-            "request",
-            "resume"
-          ],
+          "required": ["request", "resume"],
           "additionalProperties": true
         },
         {
@@ -369,15 +303,10 @@
             },
             "cancel": {
               "type": "boolean",
-              "enum": [
-                true
-              ]
+              "enum": [true]
             }
           },
-          "required": [
-            "request",
-            "cancel"
-          ],
+          "required": ["request", "cancel"],
           "additionalProperties": true
         },
         {
@@ -385,10 +314,7 @@
           "properties": {
             "reuse": {
               "type": "string",
-              "enum": [
-                "resume",
-                "cancel"
-              ]
+              "enum": ["resume", "cancel"]
             },
             "answer": {
               "$ref": "#/$defs/Value"
@@ -397,10 +323,7 @@
               "$ref": "#/$defs/Failure"
             }
           },
-          "required": [
-            "reuse",
-            "expect"
-          ],
+          "required": ["reuse", "expect"],
           "additionalProperties": true
         }
       ]
@@ -417,9 +340,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "value"
-          ],
+          "required": ["value"],
           "additionalProperties": true
         },
         {
@@ -429,9 +350,7 @@
               "$ref": "#/$defs/Failure"
             }
           },
-          "required": [
-            "failure"
-          ],
+          "required": ["failure"],
           "additionalProperties": true
         },
         {
@@ -439,14 +358,10 @@
           "properties": {
             "cancelled": {
               "type": "boolean",
-              "enum": [
-                true
-              ]
+              "enum": [true]
             }
           },
-          "required": [
-            "cancelled"
-          ],
+          "required": ["cancelled"],
           "additionalProperties": true
         },
         {
@@ -456,9 +371,7 @@
               "$ref": "#/$defs/Request"
             }
           },
-          "required": [
-            "pending"
-          ],
+          "required": ["pending"],
           "additionalProperties": true
         }
       ]
@@ -471,10 +384,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": [
-            "call",
-            "start"
-          ]
+          "enum": ["call", "start"]
         },
         "entry": {
           "type": "string"
@@ -502,10 +412,7 @@
         },
         "tier": {
           "type": "string",
-          "enum": [
-            "normative",
-            "legacy"
-          ]
+          "enum": ["normative", "legacy"]
         },
         "spec": {
           "type": "array",
@@ -520,13 +427,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "name",
-        "mode",
-        "entry",
-        "args",
-        "expect"
-      ],
+      "required": ["name", "mode", "entry", "args", "expect"],
       "additionalProperties": true
     },
     "Case": {
@@ -534,9 +435,7 @@
       "properties": {
         "format": {
           "type": "string",
-          "enum": [
-            "telos-conformance/1"
-          ]
+          "enum": ["telos-conformance/1"]
         },
         "title": {
           "type": "string"
@@ -546,10 +445,7 @@
         },
         "tier": {
           "type": "string",
-          "enum": [
-            "normative",
-            "legacy"
-          ]
+          "enum": ["normative", "legacy"]
         },
         "spec": {
           "type": "array",
@@ -582,14 +478,7 @@
           }
         }
       },
-      "required": [
-        "format",
-        "title",
-        "source",
-        "tier",
-        "load",
-        "runs"
-      ],
+      "required": ["format", "title", "source", "tier", "load", "runs"],
       "additionalProperties": true
     }
   }
