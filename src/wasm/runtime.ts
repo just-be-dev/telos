@@ -1,0 +1,890 @@
+// The Rust runtime (crates/telos-wasm) as a WebAssembly module, behind the same
+// embedding shape as the TypeScript reference in src/program.ts:
+//
+//   const telos = await TelosWasm.instantiate(bytes);   // target/wasm/telos.wasm
+//   const program = telos.load(source);                 // every load gate runs in Rust
+//   program.call("main");
+//   let s = program.start("flow", [], { capabilities: ["Approval"] });
+//   while (s.status === "suspended") s = s.resume(answerFor(s.request));
+//   await program.run("flow", [], { Approval: { Wait: async (text) => true } });
+//   program.dispose();
+//
+// Portable: no Node APIs, so it runs in browsers and workers too. The module imports
+// nothing; this file owns its memory views and speaks the JSON protocol documented
+// in crates/telos-wasm/README.md. Values are the reference's: Int is a BigInt
+// (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms the
+// reference lacks: Float is a JS number and List a frozen JS array (provisional,
+// audit P6/P9), and a record is a `RecordValue` (its fields by name). A union
+// value is a `Variant` whose `family` is the union that declares its constructor
+// (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
+// Functions and other values that cannot leave the runtime arrive as `Opaque`.
+//
+// There is no fallback to the TypeScript interpreter: a failure here is the Rust
+// runtime's answer.
+
+import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
+import { Tuple, UNIT, Variant, formatValue as formatReference, type Value } from "../values.ts";
+
+// --- values ----------------------------------------------------------------------
+
+/** A value the runtime cannot hand to the host (a function, a handler...). */
+export class Opaque {
+  readonly text: string;
+  constructor(text: string) {
+    this.text = text;
+    Object.freeze(this);
+  }
+  toString(): string {
+    return this.text;
+  }
+}
+
+const isIterable = <A>(x: object): x is Iterable<A> => Symbol.iterator in x;
+
+/**
+ * A record (spec §2.3.2): its fields by name, frozen. Fields are kept in name order,
+ * the order the runtime prints them in (`{ age: 36, name: "Ada" }`).
+ */
+export class RecordValue {
+  readonly fields: Readonly<Record<string, Value>>;
+  constructor(fields: Readonly<Record<string, Value>> | Iterable<readonly [string, Value]>) {
+    const entries: Array<readonly [string, Value]> = isIterable(fields)
+      ? Array.from(fields)
+      : Object.entries(fields);
+    const names = new Set<string>();
+    for (const [name] of entries) {
+      if (names.has(name)) throw new TelosError("host", `A record cannot repeat field ${name}`);
+      names.add(name);
+    }
+    entries.sort(([a], [b]) => compareNames(a, b));
+    // No prototype: a field may be called `toString` or `__proto__`.
+    const out: Record<string, Value> = Object.create(null);
+    for (const [name, value] of entries) {
+      Object.defineProperty(out, name, { value, enumerable: true });
+    }
+    this.fields = Object.freeze(out);
+    Object.freeze(this);
+  }
+  toString(): string {
+    return formatValue(this);
+  }
+}
+
+/** Code-point order, as the runtime orders field names (UTF-8 byte order). */
+function compareNames(a: string, b: string): number {
+  const x = Array.from(a, (c) => c.codePointAt(0) ?? 0);
+  const y = Array.from(b, (c) => c.codePointAt(0) ?? 0);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
+export const OPTION_FAMILY = "Option";
+/** `Some(value)`. */
+export const some = (value: Value): Variant => new Variant(OPTION_FAMILY, "Some", [value]);
+/** `None`. */
+export const none: Variant = new Variant(OPTION_FAMILY, "None", []);
+
+type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [k: string]: Json };
+
+/** The value families the protocol names; any other `Variant.family` is a declared type. */
+const FAMILIES = new Set(["Result", "Option", "error"]);
+
+/** Encode a host value; throws a host `TelosError` for a JS value Telos has no type for. */
+export function encodeValue(value: unknown): Json {
+  // An explicit stack: a deep host value does not overflow the JS stack.
+  const root: { v?: Json } = {};
+  const work: Array<[unknown, (j: Json) => void]> = [[value, (j) => (root.v = j)]];
+  for (let next = work.pop(); next !== undefined; next = work.pop()) {
+    const [v, put] = next;
+    if (typeof v === "bigint") put({ t: "int", v: v.toString() });
+    else if (typeof v === "number") put({ t: "float", v: floatText(v) });
+    else if (typeof v === "boolean") put({ t: "bool", v });
+    else if (typeof v === "string") put({ t: "string", v });
+    else if (v === UNIT) put({ t: "unit" });
+    else if (v instanceof RecordValue) {
+      const out: Record<string, Json> = {};
+      for (const [name, item] of Object.entries(v.fields)) {
+        // defineProperty: `__proto__` is a field name like any other.
+        Object.defineProperty(out, name, { value: null, enumerable: true, writable: true });
+        work.push([item, (j) => (out[name] = j)]);
+      }
+      put({ t: "record", fields: out });
+    } else if (Array.isArray(v) || v instanceof Tuple || v instanceof Variant) {
+      const items: ReadonlyArray<unknown> = Array.isArray(v)
+        ? v
+        : v instanceof Tuple
+          ? v.items
+          : v.fields;
+      const out: Array<Json> = Array.from({ length: items.length }, () => null);
+      items.forEach((item, i) => work.push([item, (j) => (out[i] = j)]));
+      if (Array.isArray(v)) put({ t: "list", items: out });
+      else if (v instanceof Tuple) put({ t: "tuple", items: out });
+      else {
+        const family = FAMILIES.has(v.family) ? { family: v.family } : { named: v.family };
+        put({ t: "variant", ...family, tag: v.tag, fields: out });
+      }
+    } else if (v instanceof Opaque) put({ t: "opaque", text: v.text });
+    else throw new TelosError("host", `Telos has no type for ${describeJs(v)}`);
+  }
+  return root.v ?? null;
+}
+
+function describeJs(v: unknown): string {
+  if (v === undefined) return "undefined";
+  if (v === null) return "null";
+  if (typeof v === "function") return "a JS function";
+  return `a JS ${typeof v}`;
+}
+
+/**
+ * A JS number as the protocol writes a Float: its shortest round-trip decimal
+ * (`-0` keeps its sign; `NaN` and `Infinity` reach the runtime, which refuses them).
+ */
+function floatText(x: number): string {
+  return Object.is(x, -0) ? "-0" : String(x);
+}
+
+/** A value as the protocol encodes it (crates/telos-wasm/src/encode.rs). */
+type JsonValue =
+  | { readonly t: "unit" }
+  | { readonly t: "bool"; readonly v: boolean }
+  | { readonly t: "int"; readonly v: string }
+  | { readonly t: "float"; readonly v: string }
+  | { readonly t: "string"; readonly v: string }
+  | { readonly t: "list"; readonly items: ReadonlyArray<JsonValue> }
+  | { readonly t: "tuple"; readonly items: ReadonlyArray<JsonValue> }
+  | {
+      readonly t: "variant";
+      readonly family?: string;
+      readonly named?: string;
+      readonly tag: string;
+      readonly fields: ReadonlyArray<JsonValue>;
+    }
+  | { readonly t: "record"; readonly fields: Readonly<Record<string, JsonValue>> }
+  | { readonly t: "opaque"; readonly text: string };
+
+/** Decode a value the runtime sent (its encoding is trusted; nesting is bounded by it). */
+export function decodeValue(j: JsonValue): Value {
+  switch (j.t) {
+    case "unit":
+      return UNIT;
+    case "bool":
+      return j.v;
+    case "int":
+      return BigInt(j.v);
+    case "float":
+      return Number(j.v);
+    case "string":
+      return j.v;
+    case "list":
+      return Object.freeze(j.items.map(decodeValue));
+    case "tuple":
+      return new Tuple(j.items.map(decodeValue));
+    case "variant":
+      return new Variant(j.family ?? j.named ?? "", j.tag, j.fields.map(decodeValue));
+    case "record":
+      return new RecordValue(
+        Object.entries(j.fields).map(([name, item]) => [name, decodeValue(item)] as const),
+      );
+    case "opaque":
+      return new Opaque(j.text);
+    default:
+      throw new Error(`telos-wasm sent an unknown value ${JSON.stringify(j)}`);
+  }
+}
+
+/**
+ * How Telos writes a Float (the runtime's `format_float`, Rust's shortest
+ * round-trip form): always with a fraction or an exponent, `3.0`, `-0.0`, `0.1`,
+ * `1e16`, `1.25e-7`; plain decimals for magnitudes in [1e-4, 1e16).
+ */
+export function formatFloat(x: number): string {
+  if (Number.isNaN(x)) return "NaN";
+  if (!Number.isFinite(x)) return x > 0 ? "inf" : "-inf";
+  if (x === 0) return Object.is(x, -0) ? "-0.0" : "0.0";
+  const abs = Math.abs(x);
+  if (abs >= 1e-4 && abs < 1e16) {
+    // JS writes plain decimals for magnitudes in [1e-6, 1e21), with the same digits.
+    const text = String(x);
+    return text.includes(".") ? text : `${text}.0`;
+  }
+  return x.toExponential().replace("e+", "e");
+}
+
+/**
+ * A value as Telos writes it (the runtime's `format_value`): the reference's
+ * `formatValue`, plus the value forms only the Rust runtime has: a Float (a JS
+ * number) and a List (a JS array), `[1, 2]`.
+ */
+export function formatValue(v: Value): string {
+  if (typeof v === "number") return formatFloat(v);
+  if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
+  if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
+  if (v instanceof Variant) {
+    return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;
+  }
+  if (v instanceof RecordValue) {
+    const fields = Object.entries(v.fields).map(([name, x]) => `${name}: ${formatValue(x)}`);
+    return fields.length ? `{ ${fields.join(", ")} }` : "{}";
+  }
+  return formatReference(v);
+}
+
+// --- diagnostics and errors -------------------------------------------------------
+
+/** One diagnostic as the Rust runtime reports it. */
+export interface Diagnostic {
+  /** "syntax", "check", "runtime" or "host". */
+  readonly phase: string;
+  /** "error", "warning" or "note". */
+  readonly severity: string;
+  /** A stable code such as "type-mismatch". */
+  readonly code: string;
+  readonly message: string;
+  /** Byte offsets into the UTF-8 source. */
+  readonly span?: { readonly start: number; readonly end: number };
+  /** 1-based line and UTF-16 column, as `TelosError#loc`. */
+  readonly line?: number;
+  readonly col?: number;
+  /** UTF-16 offsets, as an editor (or a JS string) indexes the source. */
+  readonly range?: { readonly from: number; readonly to: number };
+  /** The diagnostic rendered with its source line. */
+  readonly rendered?: string;
+}
+
+type Response<A> =
+  | { readonly ok: A; readonly error?: undefined }
+  | { readonly ok?: undefined; readonly error: JsonFailure };
+
+interface JsonFailure {
+  readonly kind: string;
+  readonly reason: string;
+  readonly limitation: boolean;
+  readonly code?: string;
+  readonly message?: string;
+  readonly loc?: Loc;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+}
+
+/**
+ * A failure the Rust runtime reported. A `TelosError` like the reference's, so
+ * callers and the Effect API treat both alike; `kind` folds the checker into
+ * "syntax" (a load-time rejection), and `phase` keeps it apart.
+ */
+export class TelosWasmError extends TelosError {
+  /** The deciding diagnostic's phase: "syntax", "check", "runtime" or "host". */
+  readonly phase: string;
+  /** The deciding diagnostic's code, e.g. "type-mismatch" or "malformed-request". */
+  readonly code: string;
+  /** Why the façade refused: "syntax", "rejected", "incomplete", "failed", "host"... */
+  readonly failure: string;
+  /** True when the program is valid Telos the Rust runtime does not run yet. */
+  readonly limitation: boolean;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+
+  constructor(f: JsonFailure) {
+    const kind: TelosErrorKind =
+      f.kind === "runtime" ? "runtime" : f.kind === "host" ? "host" : "syntax";
+    super(kind, f.message ?? f.reason, f.loc);
+    this.name = "TelosWasmError";
+    this.phase = f.kind;
+    this.code = f.code ?? "";
+    this.failure = f.reason;
+    this.limitation = f.limitation;
+    this.diagnostics = Object.freeze([...f.diagnostics]);
+  }
+}
+
+/** The instance trapped (a runtime bug or out of memory) and cannot be used again. */
+export class TelosWasmTrap extends Error {
+  constructor(cause: unknown) {
+    super(`The Telos Wasm instance trapped and was discarded: ${String(cause)}`, { cause });
+    this.name = "TelosWasmTrap";
+  }
+}
+
+// --- the module ---------------------------------------------------------------------
+
+/** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
+export const ABI_VERSION = 1;
+
+const OPERATIONS = [
+  "load",
+  "check",
+  "outline",
+  "signature",
+  "call",
+  "start",
+  "step",
+  "pending",
+  "complete",
+  "cancel",
+  "drop_program",
+  "drop_execution",
+  "stats",
+] as const;
+type Operation = (typeof OPERATIONS)[number];
+
+interface Exports {
+  readonly memory: WebAssembly.Memory;
+  /** `telos_input(len)`: the address of a `len`-byte input buffer. */
+  readonly input: (len: number) => number;
+  /** `telos_output()`: the address of the last response. */
+  readonly output: () => number;
+  /** `telos_<op>(len)`: handle the request in the input buffer; the response length. */
+  readonly ops: Readonly<Record<Operation, (len: number) => number>>;
+}
+
+const isOperation = (op: string): op is Operation => OPERATIONS.some((o) => o === op);
+
+/** Check an instance's exports and wrap them: every function returns one i32. */
+function exportsOf(instance: WebAssembly.Instance): Exports {
+  const fn = (name: string): ((...args: Array<number>) => number) => {
+    const f = instance.exports[name];
+    if (typeof f !== "function") throw new Error(`Not a telos-wasm module: no export ${name}`);
+    return (...args) => Number(f(...args));
+  };
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory)) {
+    throw new Error("Not a telos-wasm module: no exported memory");
+  }
+  const version = fn("telos_abi_version")();
+  if (version !== ABI_VERSION) {
+    throw new Error(`telos-wasm speaks protocol ${version}; this adapter speaks ${ABI_VERSION}`);
+  }
+  const op = (name: Operation): ((len: number) => number) => fn(`telos_${name}`);
+  return {
+    memory,
+    input: fn("telos_input"),
+    output: fn("telos_output"),
+    ops: {
+      load: op("load"),
+      check: op("check"),
+      outline: op("outline"),
+      signature: op("signature"),
+      call: op("call"),
+      start: op("start"),
+      step: op("step"),
+      pending: op("pending"),
+      complete: op("complete"),
+      cancel: op("cancel"),
+      drop_program: op("drop_program"),
+      drop_execution: op("drop_execution"),
+      stats: op("stats"),
+    },
+  };
+}
+
+/** What `check` reports without loading: the checker's status and diagnostics. */
+export interface CheckReport {
+  /** "verified", "incomplete" or "rejected". */
+  readonly status: string;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+  /** Checked declaration types, by name. */
+  readonly types: Readonly<Record<string, string>>;
+}
+
+/** One declaration as `outline` reports it. */
+export interface OutlineDecl {
+  readonly kind: "effect" | "error" | "impl" | "fn" | "machine" | "type";
+  readonly name: string;
+  /** For a tagged union: the constructors it declares itself (not spread-in ones). */
+  readonly ctors?: ReadonlyArray<{ readonly name: string; readonly arity: number }>;
+  /** Byte offsets into the UTF-8 source. */
+  readonly span: { readonly start: number; readonly end: number };
+  /** 1-based first and last line, and the UTF-16 column where it starts. */
+  readonly line: number;
+  readonly col: number;
+  readonly endLine: number;
+  /** UTF-16 offsets, as a JS string indexes the source. */
+  readonly range: { readonly from: number; readonly to: number };
+}
+
+export interface Signature {
+  readonly name: string;
+  readonly params: ReadonlyArray<string>;
+  /** Compatibility flag: the entry needs at least one host capability. */
+  readonly workflow: boolean;
+  readonly requirements: ReadonlyArray<string>;
+}
+
+export interface HostRequest {
+  readonly effect: string;
+  readonly op: string;
+  readonly args: ReadonlyArray<Value>;
+}
+
+/** Runtime bounds of one execution (crates/telos-runtime `Limits`). */
+export interface Limits {
+  readonly maxFrames?: number;
+  readonly maxScopes?: number;
+}
+
+export interface StartOptions {
+  readonly capabilities?: ReadonlyArray<string>;
+  readonly limits?: Limits;
+}
+
+/**
+ * One instance of the module: its own memory, programs and executions. Not
+ * shareable across threads; instantiate one per worker.
+ */
+export class TelosWasm {
+  readonly #exports: Exports;
+  readonly #encoder = new TextEncoder();
+  readonly #decoder = new TextDecoder("utf-8", { fatal: true });
+  #trapped: TelosWasmTrap | null = null;
+  readonly #finalizer = new FinalizationRegistry<[Operation, string, number]>(([op, key, id]) => {
+    if (this.#trapped === null) this.#send(op, { [key]: id });
+  });
+
+  private constructor(instance: WebAssembly.Instance) {
+    this.#exports = exportsOf(instance);
+  }
+
+  /** Compile (if bytes) and instantiate the module. */
+  static async instantiate(module: BufferSource | WebAssembly.Module): Promise<TelosWasm> {
+    const compiled =
+      module instanceof WebAssembly.Module ? module : await WebAssembly.compile(module);
+    return new TelosWasm(await WebAssembly.instantiate(compiled, {}));
+  }
+
+  /** Instantiate synchronously (small modules, or a precompiled one). */
+  static instantiateSync(module: BufferSource | WebAssembly.Module): TelosWasm {
+    const compiled = module instanceof WebAssembly.Module ? module : new WebAssembly.Module(module);
+    return new TelosWasm(new WebAssembly.Instance(compiled, {}));
+  }
+
+  /** Send one request; the raw JSON response. Throws `TelosWasmTrap` if the module traps. */
+  #send(op: Operation, request: unknown): string {
+    if (this.#trapped !== null) throw this.#trapped;
+    const text = JSON.stringify(request);
+    return this.raw(op, text);
+  }
+
+  /**
+   * The protocol itself: send `request` (JSON text) to `op` and return the response
+   * text. For tests and hosts that keep their own encoding. Throws for an `op` the
+   * module does not export.
+   */
+  raw(op: string, request: string | Uint8Array): string {
+    if (!isOperation(op)) throw new Error(`telos-wasm has no operation ${op}`);
+    if (this.#trapped !== null) throw this.#trapped;
+    const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
+    const e = this.#exports;
+    try {
+      // usize is an i32 across the boundary: `>>> 0` reads addresses above 2 GiB.
+      const input = e.input(bytes.length) >>> 0;
+      new Uint8Array(e.memory.buffer, input, bytes.length).set(bytes);
+      const length = e.ops[op](bytes.length) >>> 0;
+      // Memory may have grown during the call: take a fresh view.
+      const output = e.output() >>> 0;
+      return this.#decoder.decode(new Uint8Array(e.memory.buffer, output, length));
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError || error instanceof RangeError) {
+        this.#trapped = new TelosWasmTrap(error);
+        throw this.#trapped;
+      }
+      throw error;
+    }
+  }
+
+  /** @internal Send a request and unwrap `{ok}`, throwing `TelosWasmError` for `{error}`. */
+  request<A>(op: Operation, request: unknown): A {
+    // The module is trusted to send the documented shapes (crates/telos-wasm/README.md).
+    const response: Response<A> = JSON.parse(this.#send(op, request));
+    if (response.error !== undefined) throw new TelosWasmError(response.error);
+    return response.ok;
+  }
+
+  /** @internal Drop `id` when `owner` is garbage-collected without being disposed. */
+  track(owner: object, op: Operation, key: string, id: number): void {
+    this.#finalizer.register(owner, [op, key, id], owner);
+  }
+
+  /** @internal */
+  untrack(owner: object): void {
+    this.#finalizer.unregister(owner);
+  }
+
+  /** True once the instance trapped; every later call throws `TelosWasmTrap`. */
+  get trapped(): boolean {
+    return this.#trapped !== null;
+  }
+
+  /**
+   * Parse, check and build `source`. Throws `TelosWasmError` (kind "syntax" for a
+   * syntax error or a checker rejection) when a load gate refuses it.
+   */
+  load(source: string, options: { readonly name?: string } = {}): Program {
+    const loaded = this.request<{
+      program: number;
+      effects: ReadonlyArray<string>;
+      functions: ReadonlyArray<string>;
+      diagnostics: ReadonlyArray<Diagnostic>;
+    }>("load", { source, ...(options.name === undefined ? {} : { name: options.name }) });
+    return new Program(this, loaded.program, loaded);
+  }
+
+  /** Check `source` without loading it. Throws only for a malformed request. */
+  check(source: string, options: { readonly name?: string } = {}): CheckReport {
+    return this.request("check", {
+      source,
+      ...(options.name === undefined ? {} : { name: options.name }),
+    });
+  }
+
+  /**
+   * The declarations of `source` as written, parsed but neither checked nor loaded.
+   * Throws `TelosWasmError` (kind "syntax") for a syntax error.
+   */
+  outline(source: string, options: { readonly name?: string } = {}): ReadonlyArray<OutlineDecl> {
+    const { decls } = this.request<{ decls: ReadonlyArray<OutlineDecl> }>("outline", {
+      source,
+      ...(options.name === undefined ? {} : { name: options.name }),
+    });
+    return decls;
+  }
+
+  /** Live programs and executions in this instance (for leak checks). */
+  stats(): { readonly programs: number; readonly executions: number } {
+    return this.request("stats", {});
+  }
+}
+
+// --- programs --------------------------------------------------------------------------
+
+/** A host function table for `run`: `handlers[Effect][Op](...args)`, sync or async. */
+export type HostFunctions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+export interface Done {
+  readonly status: "done";
+  readonly value: Value;
+}
+
+export interface Cancelled {
+  readonly status: "cancelled";
+}
+
+/** A one-shot token for a suspended execution: resume or cancel it once. */
+export interface Suspended {
+  readonly status: "suspended";
+  readonly request: HostRequest;
+  resume(answer: unknown): State;
+  cancel(): Cancelled;
+}
+
+export type State = Done | Suspended;
+
+/** A loaded program. Dispose it (or let it be collected) to free its memory. */
+export class Program {
+  readonly #telos: TelosWasm;
+  #id: number | null;
+  /** Effects the program declares (the capabilities a host may grant). */
+  readonly effects: ReadonlyArray<string>;
+  /** Top-level functions. */
+  readonly functions: ReadonlyArray<string>;
+  /** Warnings and notes from the checker; errors would have refused the load. */
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+
+  /** @internal */
+  constructor(
+    telos: TelosWasm,
+    id: number,
+    info: {
+      effects: ReadonlyArray<string>;
+      functions: ReadonlyArray<string>;
+      diagnostics: ReadonlyArray<Diagnostic>;
+    },
+  ) {
+    this.#telos = telos;
+    this.#id = id;
+    this.effects = Object.freeze([...info.effects]);
+    this.functions = Object.freeze([...info.functions]);
+    this.diagnostics = Object.freeze([...info.diagnostics]);
+    telos.track(this, "drop_program", "program", id);
+  }
+
+  get #handle(): number {
+    if (this.#id === null) throw new TelosError("host", "This program was disposed");
+    return this.#id;
+  }
+
+  /** Describe an entry's contract from its checked signature. */
+  signature(name: string): Signature {
+    const s = this.#telos.request<{ params: Array<string>; requirements: Array<string> }>(
+      "signature",
+      { program: this.#handle, entry: name },
+    );
+    return Object.freeze({
+      name,
+      params: Object.freeze(s.params),
+      workflow: s.requirements.length > 0,
+      requirements: Object.freeze(s.requirements),
+    });
+  }
+
+  /** Call an entry with no host requirements; its answer. */
+  call(name: string, ...args: Array<unknown>): Value {
+    const { value } = this.#telos.request<{ value: JsonValue }>("call", {
+      program: this.#handle,
+      entry: name,
+      args: args.map(encodeValue),
+    });
+    return decodeValue(value);
+  }
+
+  /**
+   * Validate the entry, arguments and capabilities, then create (but do not step)
+   * an execution of `name(...args)`.
+   */
+  open(name: string, args: ReadonlyArray<unknown>, options: StartOptions = {}): Execution {
+    const { execution } = this.#telos.request<{ execution: number }>("start", {
+      program: this.#handle,
+      entry: name,
+      args: args.map(encodeValue),
+      capabilities: [...(options.capabilities ?? [])],
+      ...(options.limits === undefined ? {} : { limits: options.limits }),
+    });
+    return new Execution(this.#telos, execution);
+  }
+
+  /** Execute `name(...args)` until it finishes or the host must answer an operation. */
+  start(name: string, args: ReadonlyArray<unknown> = [], options: StartOptions = {}): State {
+    const execution = this.open(name, args, options);
+    return execution.toState(execution.run());
+  }
+
+  /**
+   * Answer each host request with `handlers[Effect][Op](...args)` (sync or async);
+   * the effects in the table are the capabilities granted. A throw or rejection from
+   * a handler cancels the run (its cleanup runs) and is rethrown unchanged.
+   */
+  async run(
+    name: string,
+    args: ReadonlyArray<unknown> = [],
+    handlers: HostFunctions = {},
+  ): Promise<Value> {
+    const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
+    try {
+      let step = execution.run();
+      while (step.status === "suspended") {
+        const { effect, op, args: opArgs } = step.request;
+        const fn = handlers[effect]?.[op];
+        if (typeof fn !== "function") {
+          throw new TelosError(
+            "host",
+            `Host provides ${effect} but has no function for ${effect}.${op}`,
+          );
+        }
+        const answer: unknown = await fn(...opArgs);
+        execution.complete(step.token, answer);
+        step = execution.run();
+      }
+      return step.value;
+    } finally {
+      execution.dispose();
+    }
+  }
+
+  /** Free the program in the module. Executions already started keep running. */
+  dispose(): void {
+    if (this.#id === null) return;
+    this.#telos.untrack(this);
+    const id = this.#id;
+    this.#id = null;
+    if (!this.#telos.trapped) this.#telos.request("drop_program", { program: id });
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+}
+
+// --- executions ------------------------------------------------------------------------
+
+/** What one `step` reached. */
+export type Step =
+  | { readonly status: "done"; readonly value: Value }
+  | { readonly status: "paused" }
+  | { readonly status: "suspended"; readonly token: string; readonly request: HostRequest };
+
+interface JsonSuspended {
+  readonly status: "suspended";
+  readonly token: string;
+  readonly request: {
+    readonly effect: string;
+    readonly op: string;
+    readonly args: ReadonlyArray<JsonValue>;
+  };
+}
+
+type JsonStep =
+  | { readonly status: "done"; readonly value: JsonValue }
+  | { readonly status: "paused" }
+  | JsonSuspended;
+
+type Suspension = Extract<Step, { status: "suspended" }>;
+
+function decodeSuspended({ token, request: r }: JsonSuspended): Suspension {
+  const request = Object.freeze({
+    effect: r.effect,
+    op: r.op,
+    args: Object.freeze(r.args.map(decodeValue)),
+  });
+  return Object.freeze({ status: "suspended", token, request });
+}
+
+function decodeStep(s: JsonStep): Step {
+  switch (s.status) {
+    case "done":
+      return Object.freeze({ status: "done", value: decodeValue(s.value) });
+    case "paused":
+      return Object.freeze({ status: "paused" });
+    case "suspended":
+      return decodeSuspended(s);
+  }
+}
+
+/**
+ * One execution of an entry, stepped by the host: the protocol's `step`,
+ * `complete` and `cancel` with string tokens. A token is one-shot; the runtime
+ * checks an answer against the operation's declared answer type before resuming,
+ * and a refused answer leaves the execution suspended on the same token.
+ */
+export class Execution {
+  readonly #telos: TelosWasm;
+  #id: number | null;
+  #finished = false;
+
+  /** @internal */
+  constructor(telos: TelosWasm, id: number) {
+    this.#telos = telos;
+    this.#id = id;
+    telos.track(this, "drop_execution", "execution", id);
+  }
+
+  get #handle(): number {
+    if (this.#id === null) throw new TelosError("host", "This execution was disposed");
+    return this.#id;
+  }
+
+  /** Run at most `budget` steps (default: unbounded). A finished execution frees itself. */
+  step(budget?: bigint | number): Step {
+    const request =
+      budget === undefined
+        ? { execution: this.#handle }
+        : { execution: this.#handle, budget: String(budget) };
+    let step: Step;
+    try {
+      step = decodeStep(this.#telos.request<JsonStep>("step", request));
+    } catch (error) {
+      // A run that failed is over: free it.
+      if (error instanceof TelosWasmError && error.code !== "unknown-handle") this.#finish();
+      throw error;
+    }
+    if (step.status === "done") this.#finish();
+    return step;
+  }
+
+  /** Step until done or suspended. */
+  run(): Exclude<Step, { status: "paused" }> {
+    for (;;) {
+      const s = this.step();
+      if (s.status !== "paused") return s;
+    }
+  }
+
+  /** The suspension the execution waits on, if any. */
+  pending(): Suspension | null {
+    if (this.#id === null) return null;
+    const { suspension } = this.#telos.request<{ suspension: JsonSuspended | null }>("pending", {
+      execution: this.#id,
+    });
+    return suspension === null ? null : decodeSuspended(suspension);
+  }
+
+  /** Answer the suspension `token`; then `step` again. */
+  complete(token: string, answer: unknown): void {
+    this.#telos.request("complete", {
+      execution: this.#handle,
+      token,
+      answer: encodeValue(answer),
+    });
+  }
+
+  /** Cancel the suspension `token`: the run unwinds and its cleanup runs once. */
+  cancel(token: string): void {
+    this.#telos.request("cancel", { execution: this.#handle, token });
+    this.#finish();
+  }
+
+  /** @internal The reference's one-shot `State` over this execution. */
+  toState(step: Exclude<Step, { status: "paused" }>): State {
+    if (step.status === "done") return Object.freeze({ status: "done", value: step.value });
+    const { token, request } = step;
+    // The runtime enforces one-shot tokens too; this check words a reuse after the
+    // execution was freed (it finished) as the runtime and the reference do.
+    let consumed: "resumed" | "cancelled" | null = null;
+    const take = (): void => {
+      if (consumed !== null) {
+        throw new TelosError(
+          "host",
+          `This suspension token was already ${consumed}; a token is one-shot`,
+        );
+      }
+    };
+    return Object.freeze({
+      status: "suspended",
+      request,
+      resume: (answer: unknown): State => {
+        take();
+        this.complete(token, answer);
+        consumed = "resumed";
+        return this.toState(this.run());
+      },
+      cancel: (): Cancelled => {
+        take();
+        this.cancel(token);
+        consumed = "cancelled";
+        return Object.freeze({ status: "cancelled" });
+      },
+    });
+  }
+
+  #finish(): void {
+    this.#finished = true;
+    this.dispose();
+  }
+
+  /**
+   * Free the execution. A suspended one is cancelled first, so its cleanup runs
+   * exactly once; a finished one is only freed.
+   */
+  dispose(): void {
+    if (this.#id === null) return;
+    const id = this.#id;
+    if (!this.#finished && !this.#telos.trapped) {
+      const pending = this.pending();
+      if (pending !== null) {
+        try {
+          this.#telos.request("cancel", { execution: id, token: pending.token });
+        } catch {
+          // Already over: nothing to unwind.
+        }
+      }
+    }
+    this.#telos.untrack(this);
+    this.#id = null;
+    if (!this.#telos.trapped) this.#telos.request("drop_execution", { execution: id });
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+}
+
+export { Tuple, UNIT, Variant, type Value };

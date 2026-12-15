@@ -1,0 +1,178 @@
+# telos-wasm
+
+The Telos host API (`crates/telos`: load, check, call, start, step, complete,
+cancel) as a WebAssembly module for JS hosts: Node, browsers and workers. The Rust
+runtime does all the work; there is no fallback to the TypeScript reference.
+
+- Target `wasm32-unknown-unknown`. The module **imports nothing**: no WASI, no
+  wasm-bindgen, no generated glue. It exports one linear memory and plain
+  `i32 -> i32` functions.
+- Requests and responses are UTF-8 JSON in linear memory, encoded and parsed by
+  hand in `src/json.rs` (no serde).
+- `src/wasm/` in the repository root is the JS adapter over it, in the shape of
+  the reference's embedding API, plus an Effect API (`telos-js/wasm/effect`).
+
+## Building
+
+```sh
+mise run build:wasm          # or scripts/build-wasm.sh
+```
+
+Writes `target/wasm/telos.wasm` and prints its size and SHA-256. The script uses the
+toolchain pinned in `rust-toolchain.toml` (installs the `wasm32-unknown-unknown`
+target if missing), `--locked`, and the `wasm-release` profile from the workspace
+`Cargo.toml` (`opt-level = "s"`, fat LTO, one codegen unit, debug info stripped;
+a panic traps, as `wasm32-unknown-unknown` does not unwind). No `wasm-opt` or other
+post-processing.
+
+**Reproducible.** The script remaps the checkout, `$CARGO_HOME` and the toolchain's
+paths out of panic messages, so the bytes do not depend on where the checkout lives.
+Two checkouts at different paths (one under `$HOME`, one under `/tmp`) built
+byte-identical modules with rustc 1.90.0 on macOS arm64:
+
+| Built from | Size | SHA-256 |
+| --- | --- | --- |
+| this branch's tip, rustc 1.90.0 | 994,216 bytes | `d78797eb66256e62b4e9799b311f1938e8bada9cb12128f679e3ca6d853f9143` |
+
+Any change to the crates, `Cargo.lock` or the toolchain changes the hash; record a
+new one with the commit when it matters. Not yet checked: a Linux host building
+the same bytes (expected, as nothing host-specific is linked, but unverified).
+
+`vitest` builds the module before the suites run (`test/support/build-wasm.ts`; a
+no-op when it is current). Set `TELOS_WASM=/path/to/telos.wasm` to test a prebuilt
+module instead.
+
+## Calling convention
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `memory` | memory | The module's linear memory. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `1`. The adapter refuses any other. |
+| `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
+| `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
+| `telos_output` | `() -> ptr` | The address of the last response. |
+
+One request:
+
+1. `ptr = telos_input(len)`; write the `len`-byte UTF-8 request at `ptr`.
+2. `out_len = telos_<op>(len)`.
+3. `out = telos_output()`; read `out_len` bytes at `out`.
+
+Addresses and lengths are `usize`, which is an `i32` across the boundary: read them
+unsigned (`>>> 0`). Memory may grow during any call, so take a fresh view of
+`memory.buffer` after each call; the response stays valid until the next call. One
+instance serves one thread: requests must not interleave.
+
+Every response is `{"ok": ...}` or `{"error": ...}`. Malformed input (not UTF-8,
+not JSON, a missing or ill-typed field, nesting past 1000 levels) is an `error`,
+never a trap. A **trap** means a runtime bug or exhausted memory: the instance is
+unusable afterwards, and the adapter discards it (`TelosWasmTrap`).
+
+## Operations
+
+Handles are positive integers, counted up per instance and never reused, so a
+dropped handle stays unknown. `name` is the source's name in rendered diagnostics
+(default `<input>`).
+
+| Op | Request | `ok` |
+| --- | --- | --- |
+| `load` | `{source, name?}` | `{program, effects: [..], functions: [..], diagnostics: [..]}`: every load gate passed (syntax, checker, build). Warnings are in `diagnostics`. |
+| `check` | `{source, name?}` | `{status: "verified" \| "incomplete" \| "rejected", diagnostics, types: {name: type}}`: the checker without loading. |
+| `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written (`kind` is `effect`, `error`, `impl`, `fn` or `machine`), parsed but not checked or loaded; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |
+| `signature` | `{program, entry}` | `{params: [..], requirements: [..]}` |
+| `call` | `{program, entry, args?: [value]}` | `{value}`: an entry with no host requirements, run to completion. |
+| `start` | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. |
+| `step` | `{execution, budget?}` | `{status: "done", value}`, `{status: "paused"}` (budget spent) or `{status: "suspended", token, request: {effect, op, args}}`. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. |
+| `pending` | `{execution}` | `{suspension: null \| {status: "suspended", token, request}}` |
+| `complete` | `{execution, token, answer: value}` | `{}`: the answer is checked against the operation's declared answer type first; a refused answer leaves the run suspended on the same token. Then `step` again. |
+| `cancel` | `{execution, token}` | `{}`: the run unwinds (handler cleanup runs once) and is finished. |
+| `drop_program` | `{program}` | `{dropped: bool}`. Executions already started keep running. |
+| `drop_execution` | `{execution}` | `{dropped: bool}`. Dropping a suspended execution discards its frames; the adapter cancels first. |
+| `stats` | `{}` | `{programs, executions}`: live handles, for leak checks. |
+
+**Tokens** are strings `"<execution>:<n>"`. They are one-shot: a token that was
+resumed or cancelled is refused (`This suspension token was already resumed; a token
+is one-shot`), as is a token of another execution or one never issued. Treat them as
+opaque. A session keeps only the latest token per execution, so a run through
+millions of suspensions uses constant memory for them.
+
+### Values
+
+| Telos | JSON |
+| --- | --- |
+| `()` | `{"t":"unit"}` |
+| `Bool` | `{"t":"bool","v":true}` |
+| `Int` (exact, any size) | `{"t":"int","v":"-12345678901234567890"}` |
+| `Float` (finite binary64; provisional, audit P9) | `{"t":"float","v":"1.5"}`: shortest round-trip decimal, `-0.0` keeps its sign; going in, any JS number spelling (`1e+21`, `-0`), and `NaN`/`Infinity` are refused as not finite |
+| `String` | `{"t":"string","v":"text"}` |
+| `List<T>` (provisional, audit P6) | `{"t":"list","items":[...]}` |
+| tuple | `{"t":"tuple","items":[...]}` |
+| `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
+| a sum type's or machine's constructor | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}` |
+| a function, handler or other runtime-only value | `{"t":"opaque","text":"<closure>"}`: out only, refused going in |
+
+The JS adapter maps these to the reference's values: `bigint`, `string`, `boolean`,
+`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row; the reference has no
+Float or List, so a `Float` is a JS `number` and a `List` a (frozen) JS array. An
+`Int` is always a `bigint` and never rounded: a JS `number` is a `Float`, so `5`
+where an `Int` is declared is refused (`Expected Int ..., got 5.0`; write `5n`).
+The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
+
+### Errors
+
+```json
+{"error": {
+  "kind": "syntax" | "check" | "runtime" | "host",
+  "reason": "syntax" | "rejected" | "incomplete" | "runtime" | "failed" | "unsupported" | "host",
+  "limitation": false,
+  "code": "type-mismatch",
+  "message": "...",
+  "loc": {"line": 1, "col": 5},
+  "diagnostics": [{"phase", "severity", "code", "message", "span"?, "line"?, "col"?, "range"?, "rendered"?}]
+}}
+```
+
+- `kind` is the phase of the deciding diagnostic; `code` and `message` are its.
+- `limitation: true` marks valid Telos the Rust runtime does not run yet (`reason`
+  `unsupported`, or `incomplete` when the checker cannot verify it).
+- `loc` and `line`/`col` are 1-based, columns in UTF-16 units as in `TelosError#loc`;
+  `span` is UTF-8 byte offsets and `range` UTF-16 offsets into the source.
+- Codes of the protocol itself: `malformed-request` and `unknown-handle`. Host
+  contract refusals (missing capability, wrong argument type, refused answer, spent
+  token) are `host-call`.
+
+## How it is tested
+
+- `cargo test -p telos-wasm`: the session natively (`tests/session.rs`), and the
+  **protocol transcript** (`tests/protocol.rs`): 2,400+ requests with the native
+  build's responses in `tests/fixtures/protocol.jsonl`. It covers the whole eval
+  corpus (`crates/telos-runtime/tests/fixtures/eval.txt`: load, `main`, check),
+  `examples/approval.telos`, `examples/atm.telos`, a checkers game played by a host
+  that keeps the board (`examples/checkers`), the load gates, budgets, tokens,
+  cancellation, limits, exact integers, Unicode strings and malformed input. After
+  a deliberate change: `TELOS_BLESS=1 cargo test -p telos-wasm --test protocol`.
+- `test/wasm.test.ts` (vitest): instantiates the real module, checks it imports
+  nothing, **replays the transcript and requires every response byte for byte**,
+  then exercises the JS adapter and the Effect API (load, call, start, step,
+  suspend, complete, cancel, dispose, handler failures, interruption) and compares
+  answers with the TypeScript reference where both run.
+
+## Limitations
+
+- **Answer checks are shallow** for composite declared types: an operation declared
+  `-> Result<Int, BankError>` accepts any value, an `Option` included. Primitives,
+  tuple arity and opaque values are checked. This is the runtime's behaviour
+  (`handlers::check_answer`); the TypeScript reference accepts such an answer too
+  and fails later where the program uses it. The transcript records it, so a fix
+  shows up there.
+- **Nesting**: a request nested deeper than 1000 JSON levels (about 490 nested
+  Telos values) is refused as malformed. Responses are not bounded, but the JS
+  adapter decodes values recursively, so an extremely deep result value can overflow
+  the JS stack.
+- **One thread per instance.** Instantiate one module per worker; programs and
+  executions do not move between instances.
+- **A trap loses the instance** with every program and execution in it.
+- **Memory is freed by `dispose()`** (or `using`). The adapter also registers
+  programs and executions with a `FinalizationRegistry`, which is best-effort.
+- **Size**: about 1 MB uncompressed, no `wasm-opt`.
+- Handles are `u32`; an instance that loads more than 2^32 programs overflows.

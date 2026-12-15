@@ -1,7 +1,9 @@
-// Runs examples/atm.telos (spec §6.5 machines) through the embedding API.
+// Runs examples/atm.telos (spec §6.5 machines) through the embedding API, on the
+// Rust runtime compiled to Wasm (telos-js/wasm).
 //   node examples/run-atm.js
 import { readFileSync } from "node:fs";
-import { load, formatValue, ok, err, errorValue, Tuple } from "telos-js";
+import { formatValue, ok, err, errorValue, Tuple } from "telos-js/wasm";
+import { load } from "telos-js/wasm/node";
 
 const source = readFileSync(new URL("./atm.telos", import.meta.url), "utf8");
 const program = load(source);

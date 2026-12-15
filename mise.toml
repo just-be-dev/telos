@@ -43,6 +43,10 @@ run = "bun run example"
 description = "Run examples/approval.telos through the Effect API"
 run = "bun run example:effect"
 
+[tasks.build]
+description = "Build the static REPL site into dist/repl (what Projects deploys)"
+run = "bun run build"
+
 [tasks.repl]
 description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
 run = "bun run repl"
@@ -69,6 +73,18 @@ run = "cargo run -q -p telos-conformance --"
 [tasks."conformance:extensions"]
 description = "Run conformance/extensions against the Rust crates, e.g. `-- --feature control-transfers --negative` or `-- --list-features`"
 run = "cargo run -q -p telos-conformance -- --extensions"
+
+[tasks."build:wasm"]
+description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
+run = "scripts/build-wasm.sh"
+
+[tasks."wasm:artifact"]
+description = "Rebuild the committed module artifacts/telos.wasm and its manifest (commit both after a change under crates/)"
+run = "node scripts/wasm-artifact.ts update"
+
+[tasks."wasm:check"]
+description = "Check artifacts/telos.wasm against its manifest and the Rust sources (add --rebuild to compare a fresh build)"
+run = "node scripts/wasm-artifact.ts check"
 
 [tasks."check:rust"]
 description = "Rust workspace (crates/): fmt, clippy, tests, docs and a wasm32 build"

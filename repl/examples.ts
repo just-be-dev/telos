@@ -60,6 +60,47 @@ fn both(pair) {
     ],
   },
   {
+    id: "data",
+    title: "Records and unions",
+    blurb: "Tagged unions, spreads, records, Option, and a union answered by you.",
+    steps: [
+      `type Shape =
+    | Circle(radius: Int)
+    | Rect(w: Int, h: Int)
+
+type Drawing =
+    | ..Shape
+    | Blank
+
+fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Rect(w, h) => w * h
+    }
+}
+
+fn describe(d: Drawing) -> String {
+    match d {
+        Circle(_) => "circle"
+        Rect(_, _) => "rect"
+        Blank => "blank"
+    }
+}`,
+      `(area(Circle(2)), describe(Rect(3, 4)), describe(Blank))`,
+      `let ada = { name: "Ada", langs: ["Telos", "Rust"] }
+{ ..ada, name: "Grace" }`,
+      `fn positive(n: Int) -> Int? {
+    if n > 0 { Some(n) } else { None }
+}`,
+      `(positive(3), positive(-1), positive(0) ?? 7)`,
+      `effect Canvas =
+    | Pick(prompt: String) -> Shape`,
+      `// Answer with a shape, e.g. Rect(3, 4)
+let s = Canvas.Pick("a shape?")
+{ shape: s, area: area(s) }`,
+    ],
+  },
+  {
     id: "effects",
     title: "Effects and handlers",
     blurb: "Declare an effect, implement it, and handle it with `with`.",

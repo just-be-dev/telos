@@ -1611,8 +1611,8 @@ pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
 }
 
 /// Check a host answer against the pending operation's declared answer (`checkValue`):
-/// `Int`, `Float`, `Bool`, `String`, `Unit`, and tuples and `List<T>`s of them; other
-/// types are accepted.
+/// `Int`, `Float`, `Bool`, `String`, `Unit`, and tuples, `List<T>`s and records of
+/// them; other types are accepted.
 /// Values that may refer to a run's scopes (functions, handler values) are rejected:
 /// they belong to the run that made them.
 pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
@@ -1660,6 +1660,38 @@ fn check_type(ty: Option<&ast::Type>, value: &Value, what: &str) -> Result<(), D
                     )));
                 };
                 work.extend(items.items().iter().map(|v| (args.first(), v)));
+                continue;
+            }
+            // As entry arguments are checked: the written fields, and no others
+            // without `..R` (§2.3.2).
+            Some(TypeKind::Record { fields, rest }) => {
+                let Value::Record(r) = value else {
+                    return Err(host_error(format!(
+                        "Expected a record for {what}, got {}",
+                        show(value)
+                    )));
+                };
+                for field in fields {
+                    let Some(v) = r.get(field.name.as_str()) else {
+                        return Err(host_error(format!(
+                            "Expected field {} in {what}, got {}",
+                            field.name.as_str(),
+                            show(value)
+                        )));
+                    };
+                    work.push((Some(&field.ty), v));
+                }
+                if rest.is_none()
+                    && let Some((extra, _)) = r
+                        .fields()
+                        .iter()
+                        .find(|(n, _)| !fields.iter().any(|f| f.name.as_str() == n.as_ref()))
+                {
+                    return Err(host_error(format!(
+                        "Unexpected field {extra} in {what}, got {}",
+                        show(value)
+                    )));
+                }
                 continue;
             }
             Some(TypeKind::Name { name, .. }) => name.as_str(),

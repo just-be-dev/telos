@@ -9,8 +9,10 @@ declare const Bun: {
     minify: boolean;
     sourcemap: "linked";
     naming: string;
+    define?: Record<string, string>;
   }): Promise<{ success: boolean; logs: Array<unknown> }>;
-  file(path: string): Blob;
+  file(path: string): Blob & { exists(): Promise<boolean> };
+  write(path: string, data: string): Promise<number>;
   serve(options: {
     hostname: string;
     port: number;
