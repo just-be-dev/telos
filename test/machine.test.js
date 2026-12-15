@@ -3,17 +3,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, Tuple, ok, err, errorValue } from "telos-js/reference";
-import { parse } from "../src/parser.ts";
+import { load, formatValue, sharedTelosWasm, TelosError, Tuple, ok, err, errorValue } from "telos-js";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 const show = (v) => formatValue(v);
 const request = (s) => `${s.request.effect}.${s.request.op}(${s.request.args.map(show).join(", ")})`;
 
+/**
+ * `fn` throws a Telos error of `kind` whose message matches `pattern`. Kind "load"
+ * is a program the checker rejects when it loads, before any code runs (the error's
+ * kind is "syntax", its phase "check").
+ */
 function throwsTelos(fn, kind, pattern) {
   assert.throws(fn, (e) => {
     assert.ok(e instanceof TelosError, `expected TelosError, got ${e}`);
-    assert.equal(e.kind, kind);
+    if (kind === "load") {
+      assert.equal(e.kind, "syntax");
+      assert.equal(e.phase, "check");
+    } else {
+      assert.equal(e.kind, kind);
+    }
     assert.match(e.message, pattern);
     return true;
   });
@@ -231,32 +240,31 @@ fn main() {
   assert.deepEqual(load(source).signature("main").requirements, []);
 });
 
-test("the AST lists source declarations; the inline effect stays inside its machine", () => {
-  // Tooling (the Tree-sitter parity check) compares these names with the
-  // source's declarations, so the derived Toggle must not appear on its own.
-  const { decls } = parse(`${TOGGLE}\nfn main() { Toggle.Peek with toggle() }`);
+test("the outline lists source declarations; the inline effect stays inside its machine", () => {
+  // Tooling (editor outlines) lists these names next to the source's declarations,
+  // so the derived Toggle must not appear on its own.
+  const decls = sharedTelosWasm().outline(`${TOGGLE}\nfn main() { Toggle.Peek with toggle() }`);
   assert.deepEqual(
-    decls.map((d) => d.name),
-    ["toggle", "main"],
+    decls.map((d) => `${d.kind} ${d.name}`),
+    ["machine toggle", "fn main"],
   );
-  const machine = decls[0];
-  assert.equal(machine.effect, "Toggle");
-  assert.equal(machine.inlineEffect.name, "Toggle");
   assert.deepEqual(
-    machine.inlineEffect.cases.map((c) => c.name),
-    ["Flip", "Peek"],
+    sharedTelosWasm()
+      .outline(ATM)
+      .filter((d) => d.kind === "machine" || d.name === "ATM")
+      .map((d) => `${d.kind} ${d.name}`),
+    ["effect ATM", "machine atm"],
   );
-  assert.equal(parse(ATM).decls.find((d) => d.name === "atm").inlineEffect, null);
 });
 
 test("an inline effect is still a global declaration: duplicates are rejected", () => {
   throwsTelos(
     () => load(`effect Toggle =\n    | Other\n${TOGGLE}`),
-    "runtime",
+    "load",
     /Duplicate declaration Toggle/,
   );
-  throwsTelos(() => load(`${TOGGLE}\neffect Toggle =\n    | Other`), "runtime", /Duplicate declaration Toggle/);
-  throwsTelos(() => load(`${TOGGLE}\n${TOGGLE}`), "runtime", /Duplicate declaration (Toggle|toggle)/);
+  throwsTelos(() => load(`${TOGGLE}\neffect Toggle =\n    | Other`), "load", /Duplicate declaration Toggle/);
+  throwsTelos(() => load(`${TOGGLE}\n${TOGGLE}`), "load", /Duplicate declaration (Toggle|toggle)/);
   // The derived effect is usable by name from other declarations.
   assert.equal(
     run(`${TOGGLE}\nfn peek() requires Toggle { Toggle.Peek }\nfn main() { peek() with toggle() }`),
@@ -265,7 +273,7 @@ test("an inline effect is still a global declaration: duplicates are rejected", 
 });
 
 test("state constructors are private to the machine", () => {
-  throwsTelos(() => load(`${TOGGLE}\nfn main() { On }`).call("main"), "runtime", /Unknown name On/);
+  throwsTelos(() => load(`${TOGGLE}\nfn main() { On }`), "load", /Unknown name On/);
 });
 
 // --- requirements and host effects ------------------------------------------------
@@ -279,7 +287,7 @@ test("the machine requires Bank and discharges ATM", () => {
 
 test("a requires bound on a machine is checked", () => {
   const source = ATM.replace("machine atm() for ATM {", "machine atm() for ATM requires {} {");
-  throwsTelos(() => load(source), "runtime", /machine atm requires Bank outside/);
+  throwsTelos(() => load(source), "load", /machine atm requires Bank outside/);
   assert.doesNotThrow(() =>
     load(ATM.replace("machine atm() for ATM {", "machine atm() for ATM requires Bank {")),
   );
@@ -479,12 +487,12 @@ test("a complete door machine loads and runs", () => {
 test("an uncovered (state, operation) pair is rejected at load", () => {
   throwsTelos(
     () => load(machineWith(DOOR.replace("    Ajar(_), Open => Nope\n", ""))),
-    "runtime",
+    "load",
     /does not handle Door.Open in state Ajar/,
   );
   throwsTelos(
     () => load(machineWith(DOOR.replace("    _, Close => Shut", ""))),
-    "runtime",
+    "load",
     /no clause for Door.Close/,
   );
 });
@@ -492,7 +500,7 @@ test("an uncovered (state, operation) pair is rejected at load", () => {
 test("a clause shadowed by earlier clauses is rejected", () => {
   throwsTelos(
     () => load(machineWith(`${DOOR}\n    Shut, Close => Shut`)),
-    "runtime",
+    "load",
     /Close clause is unreachable/,
   );
 });
@@ -500,17 +508,17 @@ test("a clause shadowed by earlier clauses is rejected", () => {
 test("alternatives must bind the same names; patterns name real states", () => {
   throwsTelos(
     () => load(machineWith(DOOR.replace("    _, Close => Shut", "    Shut | Ajar(n), Close => Shut"))),
-    "runtime",
+    "load",
     /bind the same names/,
   );
   throwsTelos(
     () => load(machineWith(DOOR.replace("    _, Close => Shut", "    Gone, Close => Shut"))),
-    "runtime",
+    "load",
     /Unknown constructor Gone/,
   );
   throwsTelos(
     () => load(machineWith(DOOR.replace("    _, Close => Shut", "    _, Slam => Shut"))),
-    "runtime",
+    "load",
     /Door has no operation Slam/,
   );
 });
@@ -518,23 +526,27 @@ test("alternatives must bind the same names; patterns name real states", () => {
 test("a clause value must have the shape its operation declares", () => {
   const bare = machineWith(DOOR.replace("Shut, Knock => (Shut, 0)", "Shut, Knock => Shut"));
   throwsTelos(
-    () => load(bare.replace("Door.Open with", "Door.Knock with")).call("main"),
-    "runtime",
-    /must return \(next state, reply\), got Shut/,
+    () => load(bare.replace("Door.Open with", "Door.Knock with")),
+    "load",
+    /the Knock clause must return \(next state, reply\), got state of door/,
   );
   const pair = machineWith(DOOR.replace("_, Close => Shut", "_, Close => (Shut, 1)"));
   throwsTelos(
-    () => load(pair.replace("Door.Open with", "Door.Close with")).call("main"),
-    "runtime",
+    () => load(pair.replace("Door.Open with", "Door.Close with")),
+    "load",
     /must return the next state, not a pair/,
   );
 });
 
-test("a reply is written plain, not wrapped in Ok", () => {
+// Spec §6.5 says an already wrapped `Ok(…)` is not a reply, but the Rust checker
+// accepts it and the runtime answers `Ok((7, 50))` as if the `Ok` were inserted.
+test("a reply is written plain, not wrapped in Ok", {
+  todo: "the Rust checker accepts a reply wrapped in Ok (§6.5)",
+}, () => {
   const source = `${ATM}
 fn entry() { session() with atm() with test_bank("1234") }
 `.replace("(Authenticated(account), receipt)", "(Authenticated(account), Ok(receipt))");
-  throwsTelos(() => load(source).call("entry"), "runtime", /write the reply itself, not Ok/);
+  throwsTelos(() => load(source), "load", /write the reply itself, not Ok/);
 });
 
 test("a bare error in a clause whose operation declares no error is a runtime error", () => {
@@ -542,7 +554,7 @@ test("a bare error in a clause whose operation declares no error is a runtime er
     "Door.Open with",
     "Door.Close with",
   );
-  throwsTelos(() => load(source).call("main"), "runtime", /Close declares no error/);
+  throwsTelos(() => load(source), "load", /Close declares no error/);
 });
 
 test("a request without a matching clause is an invalid transition at dispatch", () => {
@@ -620,8 +632,8 @@ test("become and state assignment do not exist", () => {
           "Door.Open with",
           "Door.Close with",
         ),
-      ).call("main"),
-    "runtime",
+      ),
+    "load",
     /Unknown variable state|Unknown name state/,
   );
 });

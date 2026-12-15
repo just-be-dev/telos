@@ -4,15 +4,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, Tuple, ok } from "telos-js/reference";
+import { load, formatValue, TelosError, Tuple, ok } from "telos-js";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 const show = (v) => formatValue(v);
 
+/**
+ * `fn` throws a Telos error of `kind` whose message matches `pattern`. Kind "load"
+ * is a program the checker rejects when it loads, before any code runs (the error's
+ * kind is "syntax", its phase "check").
+ */
 function throwsTelos(fn, kind, pattern) {
   assert.throws(fn, (e) => {
     assert.ok(e instanceof TelosError, `expected TelosError, got ${e}`);
-    assert.equal(e.kind, kind);
+    if (kind === "load") {
+      assert.equal(e.kind, "syntax");
+      assert.equal(e.phase, "check");
+    } else {
+      assert.equal(e.kind, kind);
+    }
     assert.match(e.message, pattern);
     return true;
   });
@@ -136,17 +146,17 @@ test("groups and paired clauses mix freely; clause order is the expanded source 
   // An earlier paired clause shadows a later group clause, and the message names the group.
   throwsTelos(
     () => load(atmWith(`    _, Logout => Locked\n${GROUPED.replace("Authenticate(_) => s", "Authenticate(_) => s\n        Logout => Locked")}`)),
-    "runtime",
+    "load",
     /Logout clause in the group Authenticated\(account\) as s \{…\} is unreachable/,
   );
   throwsTelos(
     () => load(atmWith(GROUPED.replace("Withdraw(_) => NotAuthenticated", "Withdraw(_) => NotAuthenticated\n        Withdraw(_) => Locked"))),
-    "runtime",
+    "load",
     /Withdraw clause in the group Locked \{…\} is unreachable/,
   );
   throwsTelos(
     () => load(atmWith(`    _, Withdraw(_) => NotAuthenticated\n${GROUPED}`)),
-    "runtime",
+    "load",
     /Withdraw clause in the group Locked \{…\} is unreachable/,
   );
 });
@@ -155,12 +165,12 @@ test("coverage with groups only is the coverage of the expansion", () => {
   const noLockedWithdraw = GROUPED.replace("        Withdraw(_) => NotAuthenticated\n", "");
   throwsTelos(
     () => load(atmWith(noLockedWithdraw)),
-    "runtime",
+    "load",
     /does not handle ATM.Withdraw\(_\) in state Locked/,
   );
   throwsTelos(
     () => load(atmWith(EXPANDED.replace("    Locked, Withdraw(_) => NotAuthenticated\n", ""))),
-    "runtime",
+    "load",
     /does not handle ATM.Withdraw\(_\) in state Locked/,
   );
 });
@@ -234,18 +244,18 @@ fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) wit
 `;
   assert.equal(show(load(machine("Dim(_) as s | On(_) as s")).call("main")), "(0, 9, 9, 0, 0)");
   assert.equal(show(load(machine("(Dim(_) | On(_)) as s")).call("main")), "(0, 9, 9, 0, 0)");
-  throwsTelos(() => load(machine("Dim(_) | On(_) as s")), "runtime", /bind the same names/);
+  throwsTelos(() => load(machine("Dim(_) | On(_) as s")), "load", /bind the same names/);
 });
 
 test("the head and an operation pattern binding one name is a duplicate", () => {
   throwsTelos(
     () => load(atmWith(GROUPED.replace("Withdraw(amount) =>", "Withdraw(account) =>"))),
-    "runtime",
+    "load",
     /account is bound twice/,
   );
   throwsTelos(
     () => load(atmWith(EXPANDED.replace("as s, Withdraw(amount)", "as account, Withdraw(amount)"))),
-    "runtime",
+    "load",
     /account is bound twice/,
   );
 });
@@ -379,17 +389,17 @@ fn main() { (Door.Flip, Door.Flip) with door() }
   assert.equal(show(load(source).call("main")), "(1, 1)");
   throwsTelos(
     () => load(source.replace("Open(n) => (Shut, n)", "Open(n) => (Shut, n)\n        Gone => (Shut, 0)")),
-    "runtime",
+    "load",
     /Unknown constructor Gone/,
   );
   throwsTelos(
     () => load(`${source}\nfn peek(x) {\n    match x {\n        Shut => 1\n        _ => 0\n    }\n}`),
-    "runtime",
+    "load",
     /Unknown constructor Shut/,
   );
   throwsTelos(
     () => load(source.replace("        Open(n) => (Shut, n)\n", "")),
-    "runtime",
+    "load",
     /does not cover Open\(_\)/,
   );
 });

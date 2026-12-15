@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { load, formatValue, UNIT } from "telos-js/reference";
+import { load, formatValue, UNIT } from "telos-js";
 
 const counter = `
 effect Counter = | Next -> Int
@@ -76,7 +76,8 @@ impl logged(n) for Counter {
 }
 fn flow() { next() with logged(next()) }
 `);
-  assert.deepEqual(p.signature("flow").requirements, ["Counter", "Seed", "Log"]);
+  // A requirement row is a set: compare its members, not the order they are listed in.
+  assert.deepEqual([...p.signature("flow").requirements].sort(), ["Counter", "Log", "Seed"]);
   assert.throws(() => p.start("flow", [], { capabilities: ["Counter", "Seed"] }), /requires Log/);
   let s = p.start("flow", [], { capabilities: ["Counter", "Seed", "Log"] });
   assert.equal(s.request.effect, "Counter");
@@ -130,12 +131,15 @@ fn main() {
       <| sub(10)
     (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
 }
-fn wrong() { 3 |> make() }
 `);
   assert.equal(formatValue(p.call("main")), "(8, 7, -1, 8, 8)");
   const s = p.start("flow", [], { capabilities: ["Counter"] });
   assert.equal(s.resume(2n).resume(6n).resume(10n).value, 8n);
-  assert.throws(() => p.start("wrong", [], { capabilities: ["Counter"] }), /expects 0/);
+  // Piping into a call of the wrong arity is rejected when the program loads.
+  assert.throws(
+    () => load(`${counter}\nfn make() {\n    Counter.Next\n    fn(a, b) { a - b }\n}\nfn wrong() { 3 |> make() }`),
+    /make expects 0 argument\(s\), got 1/,
+  );
 });
 
 test("closure pipes wrap the accumulated input only, with inside or outside the retry", () => {

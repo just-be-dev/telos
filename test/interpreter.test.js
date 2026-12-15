@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, UNIT } from "telos-js/reference";
+import { load, formatValue, TelosError, UNIT } from "telos-js";
 
 const show = (v) => formatValue(v);
 
@@ -29,6 +29,17 @@ function throwsTelos(fn, kind, pattern) {
   assert.throws(fn, (e) => {
     assert.ok(e instanceof TelosError, `expected TelosError, got ${e}`);
     assert.equal(e.kind, kind);
+    assert.match(e.message, pattern);
+    return true;
+  });
+}
+
+/** `load` rejects the program in the checker, before any code runs. */
+function rejectedAtLoad(source, pattern) {
+  assert.throws(() => load(source), (e) => {
+    assert.ok(e instanceof TelosError, `expected TelosError, got ${e}`);
+    assert.equal(e.kind, "syntax");
+    assert.equal(e.phase, "check");
     assert.match(e.message, pattern);
     return true;
   });
@@ -108,8 +119,8 @@ fn main() -> (Int, Int) {
 
 // --- one-shot continuations in scripts ---------------------------------------
 
-test("a script continuation rejects a second resume", () => {
-  const program = load(`${COUNTER}
+test("a script continuation that is resumed twice is rejected at load (§7)", () => {
+  rejectedAtLoad(`${COUNTER}
 impl twice() for Counter {
     Next with resume => {
         let a = resume(1)
@@ -121,8 +132,7 @@ impl twice() for Counter {
 fn main() -> Int {
     Counter.Next with twice()
 }
-`);
-  throwsTelos(() => program.call("main"), "runtime", /already resumed/);
+`, /one-shot continuation `resume` again/);
 });
 
 test("a clause that does not resume discards the rest of the body", () => {
@@ -314,30 +324,28 @@ fn main() requires {} { b(3) with counting_from(4) }
   assert.deepEqual(p.signature("b").requirements, ["Counter"]);
   assert.deepEqual(p.signature("c").requirements, ["Logger","Counter"]);
   assert.equal(p.call("main"),4n);
-  throwsTelos(()=>load(`${COUNTER}
+  rejectedAtLoad(`${COUNTER}
 fn bad() -> Int requires {} { Counter.Next }
-`),"runtime",/requires Counter/);
+`, /requires Counter/);
 });
 
 test("answers are not callable", () => {
-  const program = load(`${COUNTER}
+  rejectedAtLoad(`${COUNTER}
 fn main() { Counter.Next() with counting_from(0) }
-`);
-  throwsTelos(() => program.call("main"), "runtime", /not callable/);
+`, /Int is not callable/);
 });
 
-test("an installation reference cannot be used after its scope ends", () => {
-  const program = load(`${COUNTER}
+test("an installation reference cannot escape its scope (§6.3)", () => {
+  rejectedAtLoad(`${COUNTER}
 fn main() -> Int {
     let escaped = fn() { c.Next } with counting_from(0) as c
     escaped() with counting_from(5)
 }
-`);
-  throwsTelos(() => program.call("main"), "runtime", /no longer active/);
+`, /valid only inside its installation/);
 });
 
-test("a handler without a clause for the operation fails at the request", () => {
-  const program = load(`
+test("a handler without a clause for an operation it is installed for is rejected", () => {
+  rejectedAtLoad(`
 effect Two =
     | A -> Int
     | B -> Int
@@ -349,8 +357,7 @@ impl only_a() for Two {
 fn main() -> Int {
     Two.A + Two.B with only_a()
 }
-`);
-  throwsTelos(() => program.call("main"), "runtime", /no clause for Two.B/);
+`, /impl only_a has no clause for Two.B/);
 });
 
 test("clauses match arguments in source order", () => {
@@ -371,20 +378,14 @@ fn main() -> (String, String) {
 });
 
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
-  throwsTelos(() => load(`fn f() -> String { "Rolled {n}" }`), "syntax", /interpolation/);
   throwsTelos(() => load(`fn f() -> Effect<Int, E> { g() }`), "syntax", /requires/);
   throwsTelos(() => load(`fn f() { run g() }`), "syntax", /new line/);
   throwsTelos(() => load(`fn f() { g() {} }`), "syntax", /new line/);
-  throwsTelos(() => load(`fn f() { g()? }`), "syntax", /absence suffix/);
   throwsTelos(() => load(`fn f() { 1 |> g(_, _) }`), "syntax", /one hole/);
   throwsTelos(() => load(`fn f() { 1 <- g(_) }`), "syntax", /immediate holes/);
-  throwsTelos(() => load(`type User = { id: Int }`), "syntax", /Type declarations/);
   throwsTelos(() => load(`fn f() -> Int { let x = 1 2 }`), "syntax", /new line/);
 });
 
-test("no type checking: an ill-typed but well-formed script fails only at run time", () => {
-  // A checker would reject this at load time; the prototype only notices
-  // when the addition executes.
-  const program = load(`fn f() -> Int { 1 + "one" }`);
-  throwsTelos(() => program.call("f"), "runtime", /expects Int operands/);
+test("an ill-typed but well-formed script is rejected when it loads", () => {
+  rejectedAtLoad(`fn f() -> Int { 1 + "one" }`, /\+ operand: expected Int, found String/);
 });

@@ -3,8 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import * as Telos from "telos-js/reference/effect";
-import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js/reference";
+import * as Telos from "telos-js/effect";
+import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js";
 
 const APPROVAL = readFileSync(new URL("../examples/approval.telos", import.meta.url), "utf8");
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
@@ -19,7 +19,7 @@ describe("Effect API", () => {
       const program = yield* Telos.load(APPROVAL);
       const answer = yield* Telos.call(program, "main");
       assert.strictEqual(formatValue(answer), "((10, 11), (12, 13))");
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("run answers host operations with Effects", () =>
@@ -37,7 +37,7 @@ describe("Effect API", () => {
       });
       assert.strictEqual(formatValue(answer), "((100, 101), true)");
       assert.deepStrictEqual(seen, ['"ship it"']);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a syntax error is a typed TelosSyntaxError with a location", () =>
@@ -49,7 +49,7 @@ describe("Effect API", () => {
       const thrown = yield* Effect.flip(Effect.try(() => load("fn main() -> Int { 1 +")));
       assert.instanceOf(thrown.cause, TelosError);
       assert.strictEqual(thrown.cause.message, error.message);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("failures can be recovered by tag", () =>
@@ -59,7 +59,7 @@ describe("Effect API", () => {
         Effect.catchTag("TelosHostError", (e) => Effect.succeed(`host: ${e.reason}`)),
       );
       assert.strictEqual(recovered, "host: No function named nope");
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a missing capability fails before any script code runs", () =>
@@ -68,7 +68,7 @@ describe("Effect API", () => {
       const error = yield* Effect.flip(Telos.run(program, "ticket_review", ["x"], {}));
       assert.strictEqual(error._tag, "TelosHostError");
       assert.match(error.message, /requires Approval/);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("an answer of the wrong type is a TelosHostError", () =>
@@ -81,7 +81,7 @@ describe("Effect API", () => {
       );
       assert.strictEqual(error._tag, "TelosHostError");
       assert.match(error.message, /Expected Bool for answer to Approval\.Wait/);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a handler's own typed failure fails the run unchanged", () =>
@@ -95,7 +95,7 @@ describe("Effect API", () => {
       assert.isTrue(Exit.isFailure(exit));
       const error = yield* Effect.flip(exit);
       assert.instanceOf(error, Denied);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a runtime error in script code is a TelosRuntimeError", () =>
@@ -106,16 +106,16 @@ effect Ask =
 
 fn flow() -> Int requires Ask {
     let n = Ask.Get
-    if n { 1 } else { 2 }
+    10 / (n - 3)
 }
 `);
       const error = yield* Effect.flip(
         Telos.run(program, "flow", [], { Ask: { Get: () => Effect.succeed(3n) } }),
       );
       assert.strictEqual(error._tag, "TelosRuntimeError");
-      assert.match(error.reason, /if condition must be a Bool, got 3/);
+      assert.match(error.reason, /Division by zero/);
       assert.isDefined(error.loc);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("runWith dispatches every request through one function", () =>
@@ -130,7 +130,7 @@ fn flow() -> Int requires Ask {
       );
       assert.strictEqual(formatValue(answer), "((100, 101), false)");
       assert.deepStrictEqual(requests, ['Approval.Wait("go")']);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.live("interrupting a run while the host is answering ends it", () =>
@@ -142,7 +142,7 @@ fn flow() -> Int requires Ask {
         ),
       );
       assert.isTrue(Exit.isFailure(exit));
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a machine clause suspends on a host effect answered by an Effect", () =>
@@ -155,7 +155,7 @@ fn flow() -> Int requires Ask {
         },
       });
       assert.strictEqual(formatValue(answer), "Ok((9, 50))");
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
   it.effect("a Telos Err answer keeps the machine's state; an Effect failure ends the run", () =>
@@ -177,7 +177,7 @@ fn flow() -> Int requires Ask {
         }),
       );
       assert.instanceOf(failure, Denied);
-    }),
+    }).pipe(Effect.provide(Telos.layerDefault)),
   );
 });
 
