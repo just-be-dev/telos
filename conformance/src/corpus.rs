@@ -63,6 +63,11 @@ pub enum CorpusError {
         /// Every problem found.
         problems: Vec<String>,
     },
+    /// The spec overrides are malformed or break a rule of [`crate::spec::validate`].
+    Spec {
+        /// Every problem found.
+        problems: Vec<String>,
+    },
 }
 
 impl fmt::Display for CorpusError {
@@ -71,7 +76,9 @@ impl fmt::Display for CorpusError {
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Case { id, error } => write!(f, "{id}: {error}"),
             Self::TooLarge { id } => write!(f, "{id}: source too large"),
-            Self::Extensions { problems } => f.write_str(&problems.join("\n")),
+            Self::Extensions { problems } | Self::Spec { problems } => {
+                f.write_str(&problems.join("\n"))
+            }
         }
     }
 }

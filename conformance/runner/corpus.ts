@@ -11,6 +11,8 @@ import { HarnessError, observe } from "./reference.ts";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CASES = join(ROOT, "cases");
+/** Spec-mode split fixtures (see spec/README.md): reference observations too. */
+export const SPEC_CASES = join(ROOT, "spec", "cases");
 export const SCHEMA_FILE = join(ROOT, "case.schema.json");
 
 export interface CaseFile {

@@ -136,3 +136,59 @@ fn bad_extension_arguments_exit_2() {
         Some(2)
     );
 }
+
+#[test]
+fn spec_mode_applies_the_reviewed_overrides() {
+    let o = run(&["--spec", "--quiet"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let out = stdout(&o);
+    assert!(out.contains("96 cases"), "{out}");
+    assert!(
+        out.contains(
+            "runs:      normative 0 pass, 6 fail, 65 pending | legacy 0 pass, 0 fail, 2 pending"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "all items: normative 145 pass, 22 fail, 93 pending | legacy 8 pass, 0 fail, 2 pending"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("runs moved unchanged to split fixtures: normative 39, legacy 7"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "runs superseded by a static rejection (not executed): normative 2, legacy 20"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("FAIL (normative mismatches)"), "{out}");
+
+    // An overridden case passes where reference mode fails it.
+    let o = run(&["--spec", "checker/missing-ok", "checker/unused-result-warning"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    assert_eq!(run(&["checker/missing-ok"]).status.code(), Some(1));
+
+    // --both runs both and reports both.
+    let o = run(&["--both", "--quiet", "checker/missing-ok"]);
+    assert_eq!(o.status.code(), Some(1));
+    let out = stdout(&o);
+    assert!(out.contains("== reference mode") && out.contains("== spec mode"), "{out}");
+
+    // A broken overrides file is malformed input (exit 2), not a quiet pass.
+    let dir = std::env::temp_dir().join(format!("telos-spec-{}", std::process::id()));
+    fs::create_dir_all(dir.join("cases")).expect("test input");
+    fs::write(
+        dir.join("overrides.json"),
+        r#"{"format":"telos-spec-overrides/1","overrides":[{"case":"checker/arity",
+            "basis":"load-time-typing","cite":[],"reason":"","load":"ok"}]}"#,
+    )
+    .expect("test input");
+    let o = run(&["--spec", "--spec-dir", dir.to_str().expect("test input")]);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(o.status.code(), Some(2), "{}", stdout(&o));
+    assert!(run(&["--spec", "--extensions"]).status.code() == Some(2));
+}

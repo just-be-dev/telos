@@ -30,6 +30,7 @@ node conformance/run.ts                    # verify every case against the refer
 node conformance/run.ts machines/ calls/   # only ids starting with these prefixes
 node conformance/run.ts --capture aliases/ # fill or rewrite expectations from the reference
 node conformance/run.ts --schema           # regenerate case.schema.json
+node conformance/run.ts --spec             # the spec-mode split fixtures (spec/cases), also with --capture
 ```
 
 Node 24 runs the TypeScript directly (type stripping). Install the
@@ -50,6 +51,8 @@ cargo run -q -p telos-conformance -- --strict        # also fails while normativ
 cargo run -q -p telos-conformance -- --quiet calls/  # id prefixes, failures and summary only
 cargo run -q -p telos-conformance -- --informative   # also compare message/display/types
 cargo run -q -p telos-conformance -- --cases DIR     # another corpus directory
+cargo run -q -p telos-conformance -- --spec          # spec mode: reviewed overrides + split fixtures
+cargo run -q -p telos-conformance -- --both          # reference mode, then spec mode
 mise run conformance:rust -- --strict
 ```
 
@@ -163,6 +166,16 @@ TypeScript lexer's `col`) and `utf8_column` differ from the fixture column as
 soon as a non-ASCII character precedes the location on its line. Today no
 corpus location has one, so the corpus alone cannot catch a wrong unit; the
 Rust tests pin the conversion with synthetic sources.
+
+#### Spec mode (`--spec`, `--both`)
+
+The differences above that are the spec's, not `telos-check`'s (load-time
+typing, §8.3.2 completion, §8.2 discarded results), are recorded as reviewed,
+cited overrides in `spec/overrides.json`, and the five mixed cases are split
+into well-typed and ill-typed fixtures under `spec/cases`. `--spec` judges the
+Rust runner against those; the case files stay as captured, and reference mode
+ignores them. Spec mode leaves 22 normative failures, all `telos-check`
+discrepancies. See [`spec/README.md`](spec/README.md).
 
 ### Authoring a case
 

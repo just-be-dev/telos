@@ -1,9 +1,14 @@
 //! The command line: `telos-conformance [--strict] [--informative] [--quiet]
-//! [--cases DIR] [--extensions] [--feature ID ...] [--positive | --negative]
-//! [--list-features] [ID-PREFIX ...]`.
+//! [--cases DIR] [--spec | --both] [--spec-dir DIR] [--extensions] [--feature ID ...]
+//! [--positive | --negative] [--list-features] [ID-PREFIX ...]`.
 //!
 //! Without `--extensions` it runs the core corpus (`conformance/cases`) exactly as
-//! before. `--extensions` (implied by `--feature`, `--positive`, `--negative` and
+//! before: **reference mode**, the TypeScript snapshot's expectations. `--spec` runs
+//! **spec mode** instead (see [`spec`](crate::spec)): the same cases with the reviewed
+//! overrides of `conformance/spec/overrides.json` applied, plus the split fixtures of
+//! `conformance/spec/cases`; the report ends with the overrides applied and the runs
+//! moved or superseded. `--both` runs reference mode, then spec mode, and fails if
+//! either fails. `--spec-dir` names another spec directory. `--extensions` (implied by `--feature`, `--positive`, `--negative` and
 //! `--list-features`) runs the extension corpus (`conformance/extensions`, see
 //! [`extensions`](crate::extensions)): `--cases` then names the extension root, the index
 //! is validated against every case before anything runs, `--feature` selects README
@@ -36,6 +41,7 @@ use crate::format::Tier;
 use crate::runner::{
     CaseReport, LoadLocations, Policy, Settings, Summary, Tally, Verdict, run_all_with,
 };
+use crate::spec;
 
 /// Parsed command-line options.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,9 +64,26 @@ pub struct Options {
     pub polarity: Polarity,
     /// `--list-features`: print the extension features and exit.
     pub list_features: bool,
+    /// `--spec` / `--both`: which expectations the core corpus is judged by.
+    pub mode: Mode,
+    /// `--spec-dir DIR`: the spec directory (default: [`spec::default_dir`]).
+    pub spec_dir: Option<PathBuf>,
+}
+
+/// Which expectations the core corpus is judged by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The TypeScript snapshot's expectations, as recorded.
+    #[default]
+    Reference,
+    /// The spec's: reference expectations with the reviewed overrides applied.
+    Spec,
+    /// Reference mode, then spec mode.
+    Both,
 }
 
 const USAGE: &str = "usage: telos-conformance [--strict] [--informative] [--quiet] [--cases DIR]
+                         [--spec | --both] [--spec-dir DIR]
                          [--extensions] [--feature ID ...] [--positive | --negative]
                          [--list-features] [ID-PREFIX ...]";
 
@@ -102,12 +125,25 @@ impl Options {
                 "--cases" => {
                     o.cases = Some(args.next().ok_or("--cases needs a directory")?.into());
                 }
+                "--spec" | "--both" => {
+                    let m = if arg == "--spec" { Mode::Spec } else { Mode::Both };
+                    if o.mode != Mode::Reference && o.mode != m {
+                        return Err(format!("--spec and --both exclude each other\n{USAGE}"));
+                    }
+                    o.mode = m;
+                }
+                "--spec-dir" => {
+                    o.spec_dir = Some(args.next().ok_or("--spec-dir needs a directory")?.into());
+                }
                 "-h" | "--help" => return Err(USAGE.to_owned()),
                 flag if flag.starts_with('-') => {
                     return Err(format!("unknown flag {flag}\n{USAGE}"));
                 }
                 _ => o.filters.push(arg),
             }
+        }
+        if o.extensions && o.mode != Mode::Reference {
+            return Err(format!("--spec and --both apply to the core corpus only\n{USAGE}"));
         }
         Ok(o)
     }
@@ -133,13 +169,58 @@ where
     if options.extensions {
         return extensions_main(imp, &options);
     }
+    match options.mode {
+        Mode::Reference => reference_main(&mut imp, &options),
+        Mode::Spec => spec_main(&mut imp, &options),
+        Mode::Both => {
+            println!("== reference mode (TypeScript snapshot expectations)");
+            let reference = reference_main(&mut imp, &options);
+            println!("\n== spec mode (reviewed overrides and split fixtures)");
+            let spec = spec_main(&mut imp, &options);
+            if reference == ExitCode::SUCCESS && spec == ExitCode::SUCCESS {
+                ExitCode::SUCCESS
+            } else if reference == ExitCode::from(2) || spec == ExitCode::from(2) {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+fn reference_main<P, C, R>(imp: &mut Implementation<P, C, R>, options: &Options) -> ExitCode
+where
+    P: Parser,
+    C: Checker,
+    R: Runtime<P::Program>,
+{
     let dir = options.cases.clone().unwrap_or_else(corpus::default_dir);
     let (cases, errors) = read_cases(&dir, |id| matches_prefix(&options.filters, id));
     if !errors.is_empty() {
         return malformed(&errors);
     }
-    let (reports, summary) = run_all_with(&mut imp, &cases, Settings::from(options.strictness));
-    print!("{}", render(&reports, &summary, &options));
+    let (reports, summary) = run_all_with(imp, &cases, Settings::from(options.strictness));
+    print!("{}", render(&reports, &summary, options));
+    if summary.passes(options.policy) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn spec_main<P, C, R>(imp: &mut Implementation<P, C, R>, options: &Options) -> ExitCode
+where
+    P: Parser,
+    C: Checker,
+    R: Runtime<P::Program>,
+{
+    let dir = options.cases.clone().unwrap_or_else(corpus::default_dir);
+    let spec_dir = options.spec_dir.clone().unwrap_or_else(spec::default_dir);
+    let corpus = match spec::open(&dir, &spec_dir) {
+        Ok(c) => c.select(&options.filters),
+        Err(e) => return malformed(&[e]),
+    };
+    let (reports, summary) = corpus.run(imp, Settings::from(options.strictness));
+    let mut out = render_body(&reports, &summary, options);
+    out.push_str(&corpus.render_ledger(!options.quiet));
+    let _ = writeln!(out, "{}", verdict(&summary, options.policy));
+    print!("{out}");
     if summary.passes(options.policy) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
@@ -306,15 +387,18 @@ pub fn render_extensions(
 #[must_use]
 pub fn render(reports: &[CaseReport], summary: &Summary, options: &Options) -> String {
     let mut out = render_body(reports, summary, options);
-    let verdict = match (summary.passes(options.policy), options.policy) {
+    let _ = writeln!(out, "{}", verdict(summary, options.policy));
+    out
+}
+
+const fn verdict(summary: &Summary, policy: Policy) -> &'static str {
+    match (summary.passes(policy), policy) {
         (true, _) => "PASS",
         (false, Policy::Strict) if summary.normative.fail == 0 => {
             "FAIL (strict: normative items are pending or no case was selected)"
         }
         (false, _) => "FAIL (normative mismatches)",
-    };
-    let _ = writeln!(out, "{verdict}");
-    out
+    }
 }
 
 fn render_body(reports: &[CaseReport], summary: &Summary, options: &Options) -> String {

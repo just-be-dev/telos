@@ -4,12 +4,22 @@
 //   node conformance/run.ts calls/ machines verify cases whose id starts with a filter
 //   node conformance/run.ts --capture ids   (re)write expectations of the named cases
 //   node conformance/run.ts --schema        regenerate conformance/case.schema.json
+//   node conformance/run.ts --spec [ids]    the same for the spec-mode split fixtures
+//                                           (conformance/spec/cases), with or without --capture
 //
 // Exit status 1 when a case does not match or cannot run.
 
 import { writeFileSync } from "node:fs";
 import * as Effect from "effect/Effect";
-import { SCHEMA_FILE, capture, jsonSchema, listCases, verify } from "./runner/corpus.ts";
+import {
+  CASES,
+  SCHEMA_FILE,
+  SPEC_CASES,
+  capture,
+  jsonSchema,
+  listCases,
+  verify,
+} from "./runner/corpus.ts";
 
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
@@ -21,7 +31,7 @@ const program = Effect.gen(function* () {
     yield* Effect.log(`wrote ${SCHEMA_FILE}`);
     return 0;
   }
-  const files = listCases().filter(
+  const files = listCases(flags.has("--spec") ? SPEC_CASES : CASES).filter(
     (f) => filters.length === 0 || filters.some((p) => f.id.startsWith(p)),
   );
   if (flags.has("--capture")) {

@@ -1,0 +1,75 @@
+// Direct calls, partial application and closures (spec §3, acceptance 12.26).
+
+effect Counter =
+    | Next -> Int
+
+impl count(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Logger =
+    | Info(message: String) -> Unit
+
+fn next() -> Int { Counter.Next }
+fn pair() { (next(), next()) }
+
+// A call runs now; a callback can repeat it.
+fn step(label: String) { Logger.Info(label) }
+fn callbacks() -> Int {
+    step("now")
+    let work = fn() { step("work") }
+    Logger.Info("constructed")
+    work()
+    work()
+    1
+}
+
+// Partial application evaluates the supplied arguments once, at construction.
+fn tag(n, offset) { (n, Counter.Next + offset) }
+fn partial() {
+    {
+        let work = tag(Counter.Next, _)
+        (work(0), work(0))
+    } with count(0)
+}
+
+// A returned closure uses the default at its invocation site.
+fn draw() -> Int requires Counter { Counter.Next }
+fn later() requires {} { fn() { draw() } }
+fn returned_closure() {
+    let work = later() with count(1)
+    (work() with count(10), work() with count(20), draw() with count(1))
+}
+
+// A stored answer never repeats the operation.
+fn stored() {
+    {
+        let once = Counter.Next
+        (once, once, Counter.Next)
+    } with count(5)
+}
+
+// Closures share a mutable location.
+fn shared_location() -> Int {
+    mut total = 1
+    let bump = fn() { total = total * 3 }
+    bump()
+    bump()
+    total
+}
+
+// The row follows invoked functions, not saved ones.
+fn save() -> _ requires _ { pair }
+fn saved() {
+    let f = save()
+    (next(), f() with count(8), next()) with count(1)
+}
+
+fn twice(n) { n * 2 }
+fn add(a: Int, b: Int) -> Int { a + b }
+fn wrong_arity() { add(1) }

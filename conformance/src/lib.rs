@@ -29,6 +29,7 @@ pub mod extensions;
 pub mod format;
 pub mod loc;
 pub mod runner;
+pub mod spec;
 pub mod syntax;
 
 pub use adapter::{

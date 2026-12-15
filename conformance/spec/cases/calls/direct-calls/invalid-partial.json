@@ -1,0 +1,61 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Direct calls, partial application and closures: a partial application that leaves a parameter unaccounted for (ill-typed part)",
+  "source": "invalid-partial.telos",
+  "tier": "normative",
+  "spec": ["§3", "12.26"],
+  "quirk": "The spec rejects this program when it loads (see conformance/spec/overrides.json); the reference loads it and fails only when the ill-typed function runs.",
+  "note": "Spec-mode split of cases/calls/direct-calls: the well-typed part plus one ill-typed function, line for line. Its runs are copied from it.",
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "arity",
+        "severity": "error",
+        "loc": {
+          "line": 78,
+          "col": 27
+        },
+        "message": "Invalid partial application: account for every parameter"
+      }
+    ],
+    "types": {
+      "count": "count(Int) for Counter",
+      "next": "fn() -> Int requires Counter",
+      "pair": "fn() -> (Int, Int) requires Counter",
+      "step": "fn(String) -> () requires Logger",
+      "callbacks": "fn() -> Int requires Logger",
+      "tag": "fn('a, Int) -> ('a, Int) requires Counter",
+      "partial": "fn() -> ((Int, Int), (Int, Int))",
+      "draw": "fn() -> Int requires Counter",
+      "later": "fn() -> fn() -> Int",
+      "returned_closure": "fn() -> (Int, Int, Int)",
+      "stored": "fn() -> (Int, Int, Int)",
+      "shared_location": "fn() -> Int",
+      "save": "fn() -> fn() -> (Int, Int)",
+      "saved": "fn() -> (Int, (Int, Int), Int)",
+      "twice": "fn(Int) -> Int",
+      "add": "fn(Int, Int) -> Int",
+      "invalid_partial": "fn() -> 'a"
+    }
+  },
+  "runs": [
+    {
+      "name": "a partial application must account for every parameter",
+      "mode": "call",
+      "entry": "invalid_partial",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 78,
+            "col": 27
+          },
+          "message": "Invalid partial application: account for every parameter"
+        }
+      }
+    }
+  ]
+}
