@@ -10,7 +10,7 @@ _.path = "node_modules/.bin"
 
 [tasks.check]
 description = "Typecheck, lint, test, and check formatting"
-run = "bun run typecheck && bun run lint && bun run test && bun run format:check && bun run check:spec"
+run = "bun run typecheck && bun run lint && bun run test && bun run format:check && bun run check:spec && bun run repl:build"
 
 [tasks."check:spec"]
 description = "Check spec/ navigation, links, fences and section order"
@@ -42,6 +42,14 @@ run = "bun run example"
 [tasks."example:effect"]
 description = "Run examples/approval.telos through the Effect API"
 run = "bun run example:effect"
+
+[tasks.repl]
+description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
+run = "bun run repl"
+
+[tasks."repl:build"]
+description = "Bundle the browser REPL into dist/repl"
+run = "bun run repl:build"
 
 [tasks.checkers]
 description = "Play two-player checkers (examples/checkers) in the terminal"

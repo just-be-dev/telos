@@ -1,0 +1,176 @@
+// Starter examples. Each is a sequence of inputs: choosing one loads the first
+// into the editor, and each successful run loads the next. All are editable.
+
+export interface Example {
+  readonly id: string;
+  readonly title: string;
+  readonly blurb: string;
+  readonly steps: ReadonlyArray<string>;
+  /** Every step is meant to fail, so the next one loads even after an error. */
+  readonly expectsErrors?: boolean;
+}
+
+export const EXAMPLES: ReadonlyArray<Example> = [
+  {
+    id: "basics",
+    title: "Expressions",
+    blurb: "Bare expressions, let, tuples, if.",
+    steps: [
+      "1 + 2 * 3",
+      `let width = 6
+let height = 7
+(width * height, width == height)`,
+      `let n = 15
+if n > 10 { "big" } else { "small" }`,
+    ],
+  },
+  {
+    id: "functions",
+    title: "Functions",
+    blurb: "Define once, call in later inputs.",
+    steps: [
+      `fn square(n) {
+    n * n
+}`,
+      "square(12)",
+      `fn sum_squares(a, b) { square(a) + square(b) }`,
+      "sum_squares(3, 4)",
+    ],
+  },
+  {
+    id: "match",
+    title: "match",
+    blurb: "Literals, tuples, or-patterns, and a fallback.",
+    steps: [
+      `fn sign(n) {
+    match n {
+        0 => "zero"
+        n => if n > 0 { "positive" } else { "negative" }
+    }
+}
+
+fn both(pair) {
+    match pair {
+        (true, true) => 2
+        (true, false) | (false, true) => 1
+        (false, false) => 0
+    }
+}`,
+      `(sign(0), sign(5), sign(-2), both((true, false)), both((false, false)))`,
+    ],
+  },
+  {
+    id: "effects",
+    title: "Effects and handlers",
+    blurb: "Declare an effect, implement it, and handle it with `with`.",
+    steps: [
+      `effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn pair() -> (Int, Int) {
+    (Counter.Next, Counter.Next)
+}`,
+      "pair() with counting_from(10)",
+      `(pair(), pair()) with counting_from(100)`,
+    ],
+  },
+  {
+    id: "host",
+    title: "Ask the host",
+    blurb: "An unhandled effect pauses and asks you for the answer.",
+    steps: [
+      `effect Approval =
+    | Wait(text: String) -> Bool
+
+fn review(text: String) {
+    let approved = Approval.Wait(text)
+    if approved { (text, "shipped") } else { (text, "held") }
+}`,
+      `review("v1.2")`,
+    ],
+  },
+  {
+    id: "machine",
+    title: "A machine",
+    blurb: "The ATM of spec §6.5: states, failures and `!`.",
+    steps: [
+      `error BankError
+error NotAuthenticated
+
+effect Bank =
+    | Authenticate(pin: String) -> Result<Int, BankError>
+    | Withdraw(account: Int, amount: Int) -> Result<(Int, Int), BankError>
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Int)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+impl test_bank(pin: String) for Bank {
+    Authenticate(given) => if given == pin { Ok(7) } else { Err(BankError) }
+    Withdraw(account, amount) => Ok((account, amount))
+}`,
+      `fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}`,
+      'session() with atm() with test_bank("1234")',
+      `// Withdrawing while Locked fails; the machine stays Locked.
+fn locked() {
+    ATM.Withdraw(50)
+}`,
+      `locked() with atm() with test_bank("1234")`,
+    ],
+  },
+  {
+    id: "errors",
+    title: "Errors",
+    blurb: "See syntax and runtime errors with positions.",
+    expectsErrors: true,
+    steps: ["1 +", "undefined_name + 1", `"a" + "b"`],
+  },
+  {
+    id: "slow",
+    title: "Slow program (try Stop)",
+    blurb: "Exponential fib: press Stop, or wait for the timeout.",
+    steps: [
+      `fn fib(n) {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}`,
+      "fib(10)",
+      "fib(45)",
+    ],
+  },
+];

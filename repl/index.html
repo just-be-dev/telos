@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Telos REPL</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Telos <span>REPL</span></h1>
+      <p class="tag">Runs the TypeScript interpreter in a web worker, entirely in this tab.</p>
+      <div class="toolbar">
+        <label
+          >Timeout
+          <select id="timeout">
+            <option value="2000">2 s</option>
+            <option value="5000" selected>5 s</option>
+            <option value="15000">15 s</option>
+            <option value="60000">60 s</option>
+          </select>
+        </label>
+        <button id="stop" type="button" disabled title="Stop the running program (Esc)">
+          Stop
+        </button>
+        <button id="reset" type="button" title="Forget all definitions and restart the interpreter">
+          Reset session
+        </button>
+        <button id="clear" type="button" title="Clear the transcript (keeps definitions)">
+          Clear transcript
+        </button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <section>
+          <h2>Examples</h2>
+          <ul id="examples" class="list"></ul>
+        </section>
+        <section>
+          <h2>Session definitions</h2>
+          <ul id="defs" class="list"></ul>
+          <p id="defs-empty" class="muted">
+            None yet. Define a <code>fn</code>, <code>effect</code>, <code>impl</code>,
+            <code>error</code> or <code>machine</code>.
+          </p>
+        </section>
+        <section class="muted small">
+          <h2>How it works</h2>
+          <p>
+            Each input is either a definition or an expression. Definitions are kept and re-loaded
+            with every input; <code>let</code> bindings and handler state are not. See
+            <code>repl/README.md</code>.
+          </p>
+        </section>
+      </aside>
+      <section class="console">
+        <div id="transcript" aria-live="polite"></div>
+        <form id="editor-form">
+          <div class="editor-row">
+            <span class="prompt" aria-hidden="true">›</span>
+            <textarea
+              id="editor"
+              rows="3"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              aria-label="Telos input"
+              autofocus
+            ></textarea>
+          </div>
+          <div class="editor-bar">
+            <span id="status" class="muted"></span>
+            <span class="muted keys"
+              ><kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> run · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>
+              history · <kbd>Tab</kbd> indent</span
+            >
+            <button id="run" type="submit" class="primary">Run</button>
+          </div>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

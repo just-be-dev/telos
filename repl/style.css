@@ -1,0 +1,370 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f7f6f2;
+  --panel: #ffffff;
+  --fg: #1d1f23;
+  --muted: #6b7078;
+  --line: #dcdad2;
+  --accent: #3b5bdb;
+  --ok: #1b7f4b;
+  --err: #c0262d;
+  --code-bg: #f0eee8;
+  --font: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b;
+    --panel: #1d2026;
+    --fg: #e6e7ea;
+    --muted: #8b919b;
+    --line: #2c3038;
+    --accent: #8ca2ff;
+    --ok: #5fd08e;
+    --err: #ff7b81;
+    --code-bg: #14161a;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+code,
+pre,
+textarea,
+kbd {
+  font-family: var(--font);
+}
+code {
+  background: var(--code-bg);
+  padding: 0 0.25em;
+  border-radius: 3px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1.25rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+}
+h1 span {
+  color: var(--accent);
+}
+h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.tag {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  flex: 1;
+}
+.toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+button,
+select {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+@media (prefers-color-scheme: dark) {
+  button.primary {
+    color: #10131a;
+  }
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 17rem 1fr;
+}
+aside {
+  overflow: auto;
+  padding: 1rem;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.list button {
+  width: 100%;
+  text-align: left;
+  display: block;
+}
+.list .t {
+  font-weight: 600;
+}
+.list .b {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.list .kind {
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin-right: 0.4rem;
+}
+.list button.active {
+  border-color: var(--accent);
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.8rem;
+}
+.small p {
+  margin: 0;
+}
+.console {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+#transcript {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.welcome {
+  color: var(--muted);
+  max-width: 42rem;
+}
+.welcome h3 {
+  color: var(--fg);
+  margin: 0 0 0.4rem;
+}
+.entry {
+  flex: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.entry .in {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.entry .in .prompt {
+  color: var(--accent);
+  user-select: none;
+}
+.entry pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+  font-size: 0.88rem;
+}
+.entry .reuse {
+  align-self: flex-start;
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  color: var(--muted);
+}
+.entry .out {
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.out.value pre {
+  color: var(--ok);
+  font-weight: 600;
+}
+.out.defined {
+  color: var(--muted);
+}
+.out.defined b {
+  color: var(--fg);
+}
+.out.error .msg {
+  color: var(--err);
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.out.error .where {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.out.error pre.excerpt {
+  color: var(--muted);
+  background: var(--code-bg);
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
+  flex: none;
+}
+.out.error pre.excerpt b {
+  color: var(--err);
+}
+.out .hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.running {
+  color: var(--muted);
+  font-style: italic;
+}
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.ask form {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.ask input {
+  flex: 1;
+  min-width: 10rem;
+  font: inherit;
+  font-family: var(--font);
+  padding: 0.3rem 0.5rem;
+  background: var(--code-bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.ask .request {
+  font-family: var(--font);
+  font-weight: 600;
+}
+.ask .err {
+  color: var(--err);
+  font-size: 0.85rem;
+}
+.divider {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.75rem;
+  border-top: 1px dashed var(--line);
+  padding-top: 0.3rem;
+}
+#editor-form {
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding: 0.6rem 1.25rem 0.75rem;
+}
+.editor-row {
+  display: flex;
+  gap: 0.6rem;
+}
+.editor-row .prompt {
+  color: var(--accent);
+  font-family: var(--font);
+  padding-top: 0.4rem;
+  user-select: none;
+}
+textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 3.2rem;
+  max-height: 40vh;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  background: var(--code-bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  tab-size: 4;
+}
+.editor-bar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+}
+.editor-bar #status {
+  flex: 1;
+  min-width: 0;
+}
+kbd {
+  font-size: 0.72rem;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.3rem;
+}
+@media (max-width: 760px) {
+  main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  aside {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 30vh;
+  }
+  .keys {
+    display: none;
+  }
+}

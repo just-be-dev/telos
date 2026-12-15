@@ -20,6 +20,7 @@ mise install                  # bun 1.4.3 + node 24.18.1, then bun install
 mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check
 mise run example              # examples/run.js, plain JS API
 mise run example:effect       # examples/run-effect.ts, Effect API
+mise run repl                 # browser REPL at http://127.0.0.1:4173/ (see repl/README.md)
 ```
 
 Without mise: `bun install`, then `bun run typecheck`, `bun run lint`,
@@ -320,6 +321,7 @@ src/effect.ts       Effect API ("telos-js/effect")
 examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
                     checkers/ (game with its turn machine + host)
 test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)
+repl/               browser REPL: engine, worker, page, build and loopback server
 tree-sitter-telos/  Tree-sitter grammar (editor support; own package.json)
 editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
 ```
