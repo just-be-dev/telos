@@ -1,0 +1,197 @@
+//! Behaviour the reference corpus cannot show: depth far beyond any native stack,
+//! resource limits, step budgets, the collector and the host entry contract.
+
+use telos_core::{Phase, Source};
+use telos_runtime::{Limits, Program, Run, Step, Value, codes, value::format_value};
+
+fn program(text: &str) -> Program {
+    let source = Source::new("test", text).expect("small");
+    let ast = telos_syntax::parse(&source).expect("parses");
+    Program::load(&ast).expect("loads")
+}
+
+fn call(p: &Program, name: &str, args: Vec<Value>) -> String {
+    match p.call(name, args) {
+        Ok(v) => format_value(&v),
+        Err(d) => format!("{}: {}", d.code, d.message),
+    }
+}
+
+fn finish(run: &mut Run, budget: u64) -> (Step, u32) {
+    let mut pauses = 0;
+    loop {
+        match run.step(budget) {
+            Step::Paused => pauses += 1,
+            other => return (other, pauses),
+        }
+    }
+}
+
+#[test]
+fn a_million_levels_of_non_tail_recursion() {
+    let p = program("fn count(n) { if n == 0 { 0 } else { 1 + count(n - 1) } }");
+    assert_eq!(call(&p, "count", vec![Value::int(1_000_000)]), "1000000");
+}
+
+#[test]
+fn deep_mutual_recursion_and_tail_calls() {
+    let p = program(
+        "fn even(n) { if n == 0 { true } else { odd(n - 1) } }\n\
+         fn odd(n) { if n == 0 { false } else { even(n - 1) } }\n\
+         fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }",
+    );
+    assert_eq!(call(&p, "even", vec![Value::int(500_001)]), "false");
+    assert_eq!(call(&p, "sum", vec![Value::int(1_000_000), Value::int(0)]), "500000500000");
+}
+
+#[test]
+fn deep_values_are_built_compared_printed_and_dropped() {
+    let p = program(
+        "fn build(n, acc) { if n == 0 { acc } else { build(n - 1, (n, acc)) } }\n\
+         fn main() { build(300000, ()) == build(300000, ()) }\n\
+         fn one() { build(300000, ()) }",
+    );
+    assert_eq!(call(&p, "main", vec![]), "true");
+    let printed = call(&p, "one", vec![]);
+    assert!(printed.starts_with("(1, (2, (3, "));
+    assert!(printed.contains("(300000, ()))))"));
+}
+
+#[test]
+fn deep_closure_chains_run_without_native_recursion() {
+    // Each closure calls the previous one: a chain 200k closures long.
+    let p = program(
+        "fn wrap(f, n) { if n == 0 { f } else { wrap(fn() { f() + 1 }, n - 1) } }\n\
+         fn main() { wrap(fn() { 0 }, 200000)() }",
+    );
+    assert_eq!(call(&p, "main", vec![]), "200000");
+}
+
+#[test]
+fn the_frame_limit_is_a_diagnostic_not_a_crash() {
+    let p = program("fn down(n) { 1 + down(n + 1) }");
+    let limits = Limits { max_frames: 10_000, ..Limits::default() };
+    let mut run = p.start_with("down", vec![Value::int(0)], limits).expect("starts");
+    let (step, _) = finish(&mut run, u64::MAX);
+    let Step::Failed(d) = step else { panic!("expected a failure, got {step:?}") };
+    assert_eq!(d.code, codes::FRAME_LIMIT);
+    assert_eq!(d.phase, Phase::Runtime);
+    assert!(matches!(run.step(1), Step::Failed(_)), "a finished run stays finished");
+}
+
+#[test]
+fn the_heap_limit_is_a_diagnostic() {
+    // Every level keeps its scope alive through the closure it passes down.
+    let p = program("fn keep(n, f) { if n == 0 { f() } else { keep(n - 1, fn() { f() + n }) } }");
+    let limits = Limits { max_scopes: 5_000, ..Limits::default() };
+    let args = vec![Value::int(100_000), Value::Unit];
+    let mut run = p.start_with("keep", args, limits).expect("starts");
+    let (step, _) = finish(&mut run, u64::MAX);
+    let Step::Failed(d) = step else { panic!("expected a failure, got {step:?}") };
+    assert_eq!(d.code, codes::HEAP_LIMIT);
+}
+
+#[test]
+fn a_step_budget_pauses_and_resumes_with_the_same_result() {
+    let p = program("fn fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }");
+    let mut run = p.start("fib", vec![Value::int(20)]).expect("starts");
+    let (step, pauses) = finish(&mut run, 1_000);
+    let Step::Done(v) = step else { panic!("{step:?}") };
+    assert_eq!(format_value(&v), "6765");
+    assert!(pauses > 100, "{pauses} pauses");
+}
+
+#[test]
+fn self_referential_closures_are_collected() {
+    // Each level makes a closure that captures the scope holding it (a cycle), then
+    // recurses in tail position, so earlier levels become garbage.
+    let p = program(
+        "fn spin(n) {\n\
+           if n == 0 { 0 } else {\n\
+             mut g = fn() { 1 }\n\
+             g = fn() { g() }\n\
+             spin(n - 1)\n\
+           }\n\
+         }",
+    );
+    let mut run = p.start("spin", vec![Value::int(200_000)]).expect("starts");
+    let mut peak = 0;
+    loop {
+        match run.step(10_000) {
+            Step::Paused => peak = peak.max(run.machine().heap().live()),
+            Step::Done(v) => {
+                assert_eq!(format_value(&v), "0");
+                break;
+            }
+            Step::Failed(d) => panic!("{d:?}"),
+        }
+    }
+    let heap = run.machine().heap();
+    assert!(heap.collections() > 10, "{} collections", heap.collections());
+    assert!(peak < 50_000, "peak {peak} live scopes");
+}
+
+#[test]
+fn captured_cells_survive_their_block_and_collections() {
+    // `cell` returns a closure over a `mut` binding of a finished call; `churn`
+    // allocates enough garbage scopes to force several collections in between.
+    let p = program(
+        "fn cell(start) {\n\
+           mut n = start\n\
+           fn(write, v) {\n\
+             if write { n = v }\n\
+             n\n\
+           }\n\
+         }\n\
+         fn churn(k) { if k == 0 { 0 } else { let x = k\n churn(x - 1) } }\n\
+         fn main() {\n\
+           let a = cell(1)\n\
+           let b = cell(2)\n\
+           a(true, 10)\n\
+           churn(50000)\n\
+           b(true, b(false, 0) + 5)\n\
+           churn(50000)\n\
+           (a(false, 0), b(false, 0))\n\
+         }",
+    );
+    let mut run = p.start("main", vec![]).expect("starts");
+    let (Step::Done(v), _) = finish(&mut run, u64::MAX) else { panic!() };
+    assert_eq!(format_value(&v), "(10, 7)");
+    assert!(run.machine().heap().collections() >= 2);
+}
+
+#[test]
+fn host_entry_contract() {
+    let p = program("fn id(x) { x }\nerror E\nfn bad() { E }");
+    let d = p.start("missing", vec![]).expect_err("no such function");
+    assert_eq!((d.phase, d.message.as_str()), (Phase::Host, "No function named missing"));
+    let d = p.start("id", vec![]).expect_err("arity");
+    assert_eq!(d.message, "id expects 1 argument(s), got 0");
+    assert!(p.start("E", vec![]).is_err(), "a constructor is not an entry");
+    assert_eq!(call(&p, "id", vec![Value::str("hi")]), "\"hi\"");
+    assert_eq!(call(&p, "bad", vec![]), "Err(E)");
+    let big =
+        Value::Int(telos_runtime::Int::parse("-123456789012345678901234567890").expect("int"));
+    assert_eq!(call(&p, "id", vec![big]), "-123456789012345678901234567890");
+    assert_eq!(p.function("id").map(|f| f.arity()), Some(1));
+}
+
+#[test]
+fn programs_are_shared_by_independent_runs() {
+    let p = program("fn sq(x) { x * x }");
+    let mut a = p.start("sq", vec![Value::int(3)]).expect("starts");
+    let mut b = p.clone().start("sq", vec![Value::int(4)]).expect("starts");
+    let (Step::Done(x), _) = finish(&mut b, 2) else { panic!() };
+    let (Step::Done(y), _) = finish(&mut a, 2) else { panic!() };
+    assert_eq!((format_value(&x), format_value(&y)), ("16".into(), "9".into()));
+}
+
+#[test]
+fn unsupported_constructs_fail_with_a_code_at_their_position() {
+    let p = program("effect Log = | Say(String)\nfn main() {\n  Log.Say(\"x\")\n}");
+    let d = p.call("main", vec![]).expect_err("unsupported");
+    assert_eq!(d.code, codes::UNSUPPORTED);
+    assert!(d.span.is_some());
+    let p = program("fn main() {\n  1 with h\n}");
+    assert_eq!(p.call("main", vec![]).expect_err("unsupported").code, codes::UNSUPPORTED);
+}
