@@ -1,0 +1,502 @@
+//! The host API as JSON messages: one [`Session`] per module instance holds the
+//! loaded programs and live executions by handle and answers each operation of the
+//! ABI (see the crate docs for the table).
+//!
+//! The session runs natively too: tests drive it directly and compare the answers
+//! with the Wasm build's byte for byte.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+
+use telos::{CallError, Execution, HostValue, LoadError, Progress, Suspension, Token};
+use telos_check::{DeclKind, Status};
+use telos_core::{Code, Diagnostic, Phase, Source};
+use telos_runtime::Limits;
+
+use crate::encode::{diagnostic_json, read_value, read_values, value_json};
+use crate::json::{self, Json};
+
+/// A request that is not well-formed: not UTF-8, not JSON, a missing or ill-typed
+/// field, an unknown operation, a malformed token.
+pub const MALFORMED_REQUEST: Code = Code::new("malformed-request");
+/// A program or execution handle that this session never issued or already dropped.
+pub const UNKNOWN_HANDLE: Code = Code::new("unknown-handle");
+
+/// The default name of a loaded source, in rendered diagnostics.
+const DEFAULT_NAME: &str = "<input>";
+
+struct Loaded {
+    program: telos::Program,
+    source: Source,
+}
+
+struct Live {
+    execution: Execution,
+    /// The program's source, to locate runtime diagnostics.
+    source: Source,
+    /// The latest token issued and its index: the token named `"<execution>:<i>"`.
+    /// Only the latest can be pending; earlier ones were resumed (a cancel ends the
+    /// run), so they need not be kept and memory stays flat over a long run.
+    latest: Option<(usize, Token)>,
+}
+
+/// Loaded programs and live executions, by handle. Handles count up from 1 and are
+/// never reused, so a dropped handle stays unknown.
+#[derive(Default)]
+pub struct Session {
+    programs: BTreeMap<u32, Loaded>,
+    executions: BTreeMap<u32, Live>,
+    next_program: u32,
+    next_execution: u32,
+}
+
+/// A failed operation: its kind (`syntax`, `check`, `runtime` or `host`, the phase of
+/// the deciding diagnostic), the façade's reason and every diagnostic.
+struct Failure {
+    reason: &'static str,
+    limitation: bool,
+    diagnostics: Vec<Diagnostic>,
+    /// The diagnostic that decided the failure, if not the first.
+    deciding: Option<Diagnostic>,
+    /// The source the diagnostics are about, to locate them.
+    source: Option<Source>,
+}
+
+impl Failure {
+    fn host(code: Code, message: impl Into<String>) -> Self {
+        Self {
+            reason: "host",
+            limitation: false,
+            diagnostics: vec![Diagnostic::error(Phase::Host, code, message)],
+            deciding: None,
+            source: None,
+        }
+    }
+
+    fn malformed(message: impl Into<String>) -> Self {
+        Self::host(MALFORMED_REQUEST, message)
+    }
+
+    fn call(e: CallError) -> Self {
+        let reason = match &e {
+            CallError::Host(_) => "host",
+            CallError::Failed(_) => "failed",
+            CallError::Unsupported(_) => "unsupported",
+        };
+        let limitation = matches!(e, CallError::Unsupported(_));
+        Self {
+            reason,
+            limitation,
+            diagnostics: vec![e.diagnostic().clone()],
+            deciding: None,
+            source: None,
+        }
+    }
+
+    fn load(e: LoadError, source: Source) -> Self {
+        let limitation = e.is_limitation();
+        let deciding = e.diagnostic().cloned();
+        let (reason, diagnostics) = match e {
+            LoadError::Syntax(d) => ("syntax", vec![d]),
+            LoadError::Rejected(r) => ("rejected", r.diagnostics),
+            LoadError::Incomplete { report, .. } => ("incomplete", report.diagnostics),
+            LoadError::Runtime(d) => ("runtime", vec![d]),
+            LoadError::Unsupported(d) => ("unsupported", vec![d]),
+        };
+        Self { reason, limitation, diagnostics, deciding, source: Some(source) }
+    }
+
+    /// The same failure about `source`.
+    fn at(mut self, source: &Source) -> Box<Self> {
+        self.source = Some(source.clone());
+        Box::new(self)
+    }
+
+    fn json(&self) -> Json {
+        let source = self.source.as_ref();
+        let first = self.deciding.as_ref().or_else(|| self.diagnostics.first());
+        let mut fields = vec![
+            ("kind".to_owned(), Json::str(first.map_or("host", |d| d.phase.as_str()))),
+            ("reason".to_owned(), Json::str(self.reason)),
+            ("limitation".to_owned(), Json::Bool(self.limitation)),
+        ];
+        if let Some(d) = first {
+            fields.push(("code".to_owned(), Json::str(d.code.as_str())));
+            fields.push(("message".to_owned(), Json::str(d.message.clone())));
+            if let Some((line, col)) = source.and_then(|s| d.js_location(s)) {
+                fields.push((
+                    "loc".to_owned(),
+                    Json::object([
+                        ("line", Json::uint(u64::from(line))),
+                        ("col", Json::uint(u64::from(col))),
+                    ]),
+                ));
+            }
+        }
+        fields.push((
+            "diagnostics".to_owned(),
+            Json::Array(self.diagnostics.iter().map(|d| diagnostic_json(d, source)).collect()),
+        ));
+        Json::Object(fields)
+    }
+}
+
+type Fail = Box<Failure>;
+type Answer = Result<Json, Fail>;
+
+fn fail<T>(f: Failure) -> Result<T, Fail> {
+    Err(Box::new(f))
+}
+
+impl Session {
+    /// An empty session.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Answer the operation `op` with the JSON request `input`: `{"ok": ...}` or
+    /// `{"error": ...}` (see the crate docs). Never panics on any input.
+    pub fn handle(&mut self, op: &str, input: &[u8]) -> String {
+        let answer = match std::str::from_utf8(input) {
+            Err(e) => fail(Failure::malformed(format!(
+                "The request is not UTF-8 (byte {})",
+                e.valid_up_to()
+            ))),
+            Ok(text) => match json::parse(text) {
+                Err(e) => fail(Failure::malformed(format!(
+                    "The request is not JSON: {} at byte {}",
+                    e.message, e.offset
+                ))),
+                Ok(request @ Json::Object(_)) => self.dispatch(op, &request),
+                Ok(_) => fail(Failure::malformed("The request must be a JSON object")),
+            },
+        };
+        match answer {
+            Ok(ok) => Json::object([("ok", ok)]).encode(),
+            Err(failure) => Json::object([("error", failure.json())]).encode(),
+        }
+    }
+
+    /// The number of live programs and executions (for leak checks).
+    #[must_use]
+    pub fn counts(&self) -> (usize, usize) {
+        (self.programs.len(), self.executions.len())
+    }
+
+    fn dispatch(&mut self, op: &str, request: &Json) -> Answer {
+        match op {
+            "load" => self.load(request),
+            "check" => check(request),
+            "signature" => self.signature(request),
+            "call" => self.call(request),
+            "start" => self.start(request),
+            "step" => self.step(request),
+            "pending" => self.pending(request),
+            "complete" => self.complete(request),
+            "cancel" => self.cancel(request),
+            "drop_program" => {
+                let id = handle(request, "program")?;
+                Ok(Json::object([("dropped", Json::Bool(self.programs.remove(&id).is_some()))]))
+            }
+            "drop_execution" => {
+                let id = handle(request, "execution")?;
+                Ok(Json::object([("dropped", Json::Bool(self.executions.remove(&id).is_some()))]))
+            }
+            "stats" => Ok(Json::object([
+                ("programs", Json::uint(self.programs.len() as u64)),
+                ("executions", Json::uint(self.executions.len() as u64)),
+            ])),
+            _ => fail(Failure::malformed(format!("Unknown operation {op:?}"))),
+        }
+    }
+
+    fn load(&mut self, request: &Json) -> Answer {
+        let source = source_of(request)?;
+        let program = match telos::load(&source) {
+            Ok(p) => p,
+            Err(e) => return Err(Box::new(Failure::load(e, source))),
+        };
+        let report = program.report();
+        let warnings: Vec<Json> =
+            report.diagnostics.iter().map(|d| diagnostic_json(d, Some(&source))).collect();
+        let functions = report
+            .signatures
+            .iter()
+            .filter(|(_, s)| s.kind == DeclKind::Function)
+            .map(|(name, _)| name.as_str());
+        self.next_program += 1;
+        let id = self.next_program;
+        let answer = Json::object([
+            ("program", Json::uint(u64::from(id))),
+            ("effects", Json::strings(program.effects())),
+            ("functions", Json::strings(functions)),
+            ("diagnostics", Json::Array(warnings)),
+        ]);
+        self.programs.insert(id, Loaded { program, source });
+        Ok(answer)
+    }
+
+    fn program(&self, request: &Json) -> Result<&Loaded, Fail> {
+        let id = handle(request, "program")?;
+        self.programs.get(&id).map_or_else(
+            || {
+                fail(Failure::host(
+                    UNKNOWN_HANDLE,
+                    format!("No program {id}; it was disposed or never loaded"),
+                ))
+            },
+            Ok,
+        )
+    }
+
+    fn signature(&self, request: &Json) -> Answer {
+        let loaded = self.program(request)?;
+        let entry = string_field(request, "entry")?;
+        let sig =
+            loaded.program.signature(entry).map_err(|e| Failure::call(e).at(&loaded.source))?;
+        Ok(Json::object([
+            ("params", Json::strings(sig.params.iter().map(String::as_str))),
+            ("requirements", Json::strings(sig.requirements.iter().map(String::as_str))),
+        ]))
+    }
+
+    fn call(&self, request: &Json) -> Answer {
+        let loaded = self.program(request)?;
+        let entry = string_field(request, "entry")?;
+        let args = args_of(request)?;
+        let value =
+            loaded.program.call(entry, &args).map_err(|e| Failure::call(e).at(&loaded.source))?;
+        Ok(Json::object([("value", value_json(&value))]))
+    }
+
+    fn start(&mut self, request: &Json) -> Answer {
+        let loaded = self.program(request)?;
+        let entry = string_field(request, "entry")?;
+        let args = args_of(request)?;
+        let capabilities = match request.get("capabilities") {
+            None => Vec::new(),
+            Some(Json::Array(items)) => items
+                .iter()
+                .map(|c| match c {
+                    Json::String(s) => Ok(s.as_str()),
+                    _ => fail(Failure::malformed("capabilities must be an array of strings")),
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return fail(Failure::malformed("capabilities must be an array of strings")),
+        };
+        let limits = limits_of(request)?;
+        let execution = loaded
+            .program
+            .start_with(entry, &args, &capabilities, limits)
+            .map_err(|e| Failure::call(e).at(&loaded.source))?;
+        let source = loaded.source.clone();
+        self.next_execution += 1;
+        let id = self.next_execution;
+        self.executions.insert(id, Live { execution, source, latest: None });
+        Ok(Json::object([("execution", Json::uint(u64::from(id)))]))
+    }
+
+    fn live(&mut self, request: &Json) -> Result<(u32, &mut Live), Fail> {
+        let id = handle(request, "execution")?;
+        match self.executions.get_mut(&id) {
+            Some(live) => Ok((id, live)),
+            None => fail(unknown_execution(id)),
+        }
+    }
+
+    fn step(&mut self, request: &Json) -> Answer {
+        let budget = match request.get("budget") {
+            None => u64::MAX,
+            Some(Json::Number(n) | Json::String(n)) => n.parse::<u64>().or_else(|_| {
+                fail(Failure::malformed("budget must be an integer from 0 to 2^64-1"))
+            })?,
+            Some(_) => {
+                return fail(Failure::malformed("budget must be a number or a decimal string"));
+            }
+        };
+        let (id, live) = self.live(request)?;
+        match live.execution.step(budget) {
+            Ok(Progress::Done(v)) => {
+                Ok(Json::object([("status", Json::str("done")), ("value", value_json(&v))]))
+            }
+            Ok(Progress::Paused) => Ok(Json::object([("status", Json::str("paused"))])),
+            Ok(Progress::Suspended(s)) => Ok(suspension_json(id, live, &s)),
+            Err(e) => Err(Failure::call(e).at(&live.source)),
+        }
+    }
+
+    fn pending(&mut self, request: &Json) -> Answer {
+        let (id, live) = self.live(request)?;
+        let suspension = match live.execution.pending() {
+            Some(s) => suspension_json(id, live, &s),
+            None => Json::Null,
+        };
+        Ok(Json::object([("suspension", suspension)]))
+    }
+
+    /// The execution `request.execution` and the façade token `request.token` names.
+    /// A token this session issued goes to the façade, which refuses a consumed one or
+    /// one of another execution; a token never issued is refused here in its words.
+    fn resolve(&self, request: &Json) -> Result<(u32, Token), Fail> {
+        let id = handle(request, "execution")?;
+        let Some(live) = self.executions.get(&id) else {
+            return fail(unknown_execution(id));
+        };
+        let text = string_field(request, "token")?;
+        let parsed = text
+            .split_once(':')
+            .and_then(|(e, i)| Some((e.parse::<u32>().ok()?, i.parse::<usize>().ok()?)));
+        let Some((execution, index)) = parsed else {
+            return fail(Failure::malformed(format!("Malformed token {text:?}")));
+        };
+        // Worded and located as the façade's own refusals.
+        let host =
+            |message| Err(Failure::host(telos_runtime::codes::HOST_CALL, message).at(&live.source));
+        if execution != id {
+            return host("This token belongs to another execution");
+        }
+        match live.latest {
+            Some((latest, token)) if latest == index => Ok((id, token)),
+            Some((latest, _)) if index < latest => {
+                host("This suspension token was already resumed; a token is one-shot")
+            }
+            _ => host("This token was not issued by this execution"),
+        }
+    }
+
+    fn complete(&mut self, request: &Json) -> Answer {
+        let answer = match request.get("answer") {
+            Some(v) => read_value(v).or_else(|m| fail(Failure::malformed(m)))?,
+            None => return fail(Failure::malformed("complete needs an answer")),
+        };
+        let (id, token) = self.resolve(request)?;
+        let Some(live) = self.executions.get_mut(&id) else {
+            return fail(unknown_execution(id));
+        };
+        live.execution.complete(token, &answer).map_err(|e| Failure::call(e).at(&live.source))?;
+        Ok(Json::Object(Vec::new()))
+    }
+
+    fn cancel(&mut self, request: &Json) -> Answer {
+        let (id, token) = self.resolve(request)?;
+        let Some(live) = self.executions.get_mut(&id) else {
+            return fail(unknown_execution(id));
+        };
+        live.execution.cancel(token).map_err(|e| Failure::call(e).at(&live.source))?;
+        Ok(Json::Object(Vec::new()))
+    }
+}
+
+fn unknown_execution(id: u32) -> Failure {
+    Failure::host(UNKNOWN_HANDLE, format!("No execution {id}; it was disposed or never started"))
+}
+
+fn suspension_json(id: u32, live: &mut Live, s: &Suspension) -> Json {
+    let index = match live.latest {
+        Some((i, token)) if token == s.token => i,
+        Some((i, _)) => {
+            live.latest = Some((i + 1, s.token));
+            i + 1
+        }
+        None => {
+            live.latest = Some((0, s.token));
+            0
+        }
+    };
+    Json::object([
+        ("status", Json::str("suspended")),
+        ("token", Json::str(format!("{id}:{index}"))),
+        (
+            "request",
+            Json::object([
+                ("effect", Json::str(s.request.effect.clone())),
+                ("op", Json::str(s.request.op.clone())),
+                ("args", Json::Array(s.request.args.iter().map(value_json).collect())),
+            ]),
+        ),
+    ])
+}
+
+fn check(request: &Json) -> Answer {
+    let source = source_of(request)?;
+    let (status, diagnostics, types) = match telos_syntax::parse(&source) {
+        Err(d) => (Status::Rejected, vec![d], Json::Object(Vec::new())),
+        Ok(program) => {
+            let report = telos_check::check(&program);
+            let types = Json::Object(
+                report.types.iter().map(|(k, v)| (k.clone(), Json::str(v.clone()))).collect(),
+            );
+            (report.status, report.diagnostics, types)
+        }
+    };
+    Ok(Json::object([
+        ("status", Json::str(status.as_str())),
+        (
+            "diagnostics",
+            Json::Array(diagnostics.iter().map(|d| diagnostic_json(d, Some(&source))).collect()),
+        ),
+        ("types", types),
+    ]))
+}
+
+fn string_field<'a>(request: &'a Json, key: &str) -> Result<&'a str, Fail> {
+    match request.get(key) {
+        Some(Json::String(s)) => Ok(s),
+        _ => fail(Failure::malformed(format!("{key} must be a string"))),
+    }
+}
+
+fn handle(request: &Json, key: &str) -> Result<u32, Fail> {
+    match request.get(key) {
+        Some(Json::Number(n)) => n.parse::<u32>().or_else(|_| {
+            fail(Failure::malformed(format!("{key} must be a handle (a positive integer)")))
+        }),
+        _ => fail(Failure::malformed(format!("{key} must be a handle (a positive integer)"))),
+    }
+}
+
+fn source_of(request: &Json) -> Result<Source, Fail> {
+    let text = string_field(request, "source")?;
+    let name = match request.get("name") {
+        None => DEFAULT_NAME,
+        Some(Json::String(n)) => n,
+        Some(_) => return fail(Failure::malformed("name must be a string")),
+    };
+    Source::new(name, text).or_else(|e| fail(Failure::malformed(e.to_string())))
+}
+
+fn args_of(request: &Json) -> Result<Vec<HostValue>, Fail> {
+    match request.get("args") {
+        None => Ok(Vec::new()),
+        Some(args) => read_values(args, "args").or_else(|m| fail(Failure::malformed(m))),
+    }
+}
+
+fn limits_of(request: &Json) -> Result<Limits, Fail> {
+    let mut limits = Limits::default();
+    match request.get("limits") {
+        None => {}
+        Some(Json::Object(fields)) => {
+            for (key, value) in fields {
+                let n = match value {
+                    Json::Number(n) => n.parse::<usize>().ok(),
+                    _ => None,
+                };
+                let Some(n) = n else {
+                    return fail(Failure::malformed(format!(
+                        "limits.{key} must be a non-negative integer"
+                    )));
+                };
+                match key.as_str() {
+                    "maxFrames" => limits.max_frames = n,
+                    "maxScopes" => limits.max_scopes = n,
+                    _ => return fail(Failure::malformed(format!("Unknown limit {key:?}"))),
+                }
+            }
+        }
+        Some(_) => return fail(Failure::malformed("limits must be an object")),
+    }
+    Ok(limits)
+}

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds the Telos runtime as a Wasm module for JS hosts: crates/telos-wasm for
+# wasm32-unknown-unknown (profile wasm-release in Cargo.toml), with the pinned toolchain and the locked
+# Cargo.lock. Writes dist/wasm/telos.wasm and prints its size and SHA-256.
+#   mise run build:wasm          (or: scripts/build-wasm.sh)
+# No wasm-bindgen, wasm-opt or WASI: the module imports nothing.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+toolchain="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+export RUSTUP_TOOLCHAIN="$toolchain"
+if ! rustup target list --toolchain "$toolchain" --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+  rustup toolchain install "$toolchain" --profile minimal --target wasm32-unknown-unknown
+fi
+
+# Paths in panic messages would make the bytes depend on where the checkout and the
+# Cargo registry live; remap them so every checkout builds the same module. rustc
+# applies the last matching remap, so the checkout (which may sit under $HOME) comes
+# last, by its physical path (macOS /tmp is /private/tmp).
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$PWD=/telos --remap-path-prefix=$(pwd -P)=/telos"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+
+cargo build -p telos-wasm --profile wasm-release --locked --target wasm32-unknown-unknown
+
+mkdir -p dist/wasm
+cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/wasm-release/telos_wasm.wasm" dist/wasm/telos.wasm
+bytes="$(wc -c <dist/wasm/telos.wasm | tr -d ' ')"
+sha="$(shasum -a 256 dist/wasm/telos.wasm | cut -d' ' -f1)"
+printf 'dist/wasm/telos.wasm  %s bytes  sha256 %s  (rustc %s)\n' "$bytes" "$sha" "$toolchain"

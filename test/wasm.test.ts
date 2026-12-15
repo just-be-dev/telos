@@ -1,0 +1,566 @@
+// The Rust runtime through WebAssembly: the module built by scripts/build-wasm.sh
+// (the global setup builds it), instantiated for real, with no TypeScript fallback.
+//
+// 1. The protocol transcript recorded from the native build
+//    (crates/telos-wasm/tests/fixtures/protocol.jsonl: the eval corpus, approval,
+//    ATM, a checkers game, the load gates, budgets, tokens, cancellation, limits and
+//    malformed input) is replayed against the module, byte for byte.
+// 2. The JS adapter (src/wasm/runtime.ts) and the Effect API (src/wasm/effect.ts).
+
+import { readFileSync } from "node:fs";
+import { assert, describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as TelosWasmEffect from "telos-js/wasm/effect";
+import { loadTelosWasm, readWasm } from "telos-js/wasm/node";
+import {
+  ABI_VERSION,
+  Opaque,
+  TelosError,
+  TelosWasm,
+  TelosWasmError,
+  Tuple,
+  UNIT,
+  Variant,
+  err,
+  errorValue,
+  formatValue,
+  ok,
+  type State,
+  type Value,
+} from "telos-js/wasm";
+import { load as loadReference } from "telos-js";
+
+const example = (path: string): string =>
+  readFileSync(new URL(`../examples/${path}`, import.meta.url), "utf8");
+const APPROVAL = example("approval.telos");
+const ATM = example("atm.telos");
+
+const wasmPath = process.env["TELOS_WASM"];
+const bytes = readWasm(wasmPath);
+const fresh = (): Promise<TelosWasm> => TelosWasm.instantiate(bytes);
+
+interface Exchange {
+  readonly op: string;
+  readonly request: string;
+  readonly response: string;
+}
+
+const transcript: ReadonlyArray<Exchange> = readFileSync(
+  new URL("../crates/telos-wasm/tests/fixtures/protocol.jsonl", import.meta.url),
+  "utf8",
+)
+  .split("\n")
+  .filter((line) => line.length > 0)
+  .map((line): Exchange => JSON.parse(line));
+
+const exported = (module: WebAssembly.Module): Set<string> =>
+  new Set(WebAssembly.Module.exports(module).map((e) => e.name));
+
+describe("the module", () => {
+  it("imports nothing and exports the documented operations", () => {
+    const module = new WebAssembly.Module(bytes);
+    assert.deepStrictEqual(WebAssembly.Module.imports(module), []);
+    const names = exported(module);
+    for (const op of [
+      "abi_version",
+      "input",
+      "output",
+      "load",
+      "check",
+      "signature",
+      "call",
+      "start",
+      "step",
+      "pending",
+      "complete",
+      "cancel",
+      "drop_program",
+      "drop_execution",
+      "stats",
+    ]) {
+      assert.isTrue(names.has(`telos_${op}`), op);
+    }
+    assert.isTrue(names.has("memory"));
+  });
+
+  it("replays the native protocol transcript byte for byte", async () => {
+    const telos = await fresh();
+    const names = exported(new WebAssembly.Module(bytes));
+    let replayed = 0;
+    const mismatches: Array<string> = [];
+    for (const [i, { op, request, response }] of transcript.entries()) {
+      // An unknown operation is a native-only case: the module has no such export.
+      if (!names.has(`telos_${op}`)) continue;
+      const actual = telos.raw(op, request);
+      if (actual !== response && mismatches.length < 5) {
+        mismatches.push(
+          `line ${i + 1} ${op} ${request.slice(0, 120)}\n  native ${response.slice(0, 300)}\n  wasm   ${actual.slice(0, 300)}`,
+        );
+      }
+      replayed += 1;
+    }
+    assert.deepStrictEqual(mismatches, []);
+    assert.isAbove(replayed, 2000);
+    // The transcript frees everything it made.
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+  });
+
+  it("the transcript covers the eval corpus and the examples", () => {
+    const loads = transcript.filter((e) => e.op === "load");
+    assert.isAbove(loads.length, 150);
+    const sources = loads.map((e) => e.request);
+    for (const name of ["approval.telos", "atm.telos", "checkers.telos"]) {
+      assert.isTrue(
+        sources.some((s) => s.includes(`"name":"${name}"`)),
+        name,
+      );
+    }
+    const ops = new Set(transcript.map((e) => e.op));
+    for (const op of [
+      "call",
+      "start",
+      "step",
+      "pending",
+      "complete",
+      "cancel",
+      "signature",
+      "check",
+    ]) {
+      assert.isTrue(ops.has(op), op);
+    }
+  });
+
+  it("refuses a request that is not UTF-8 and keeps working", async () => {
+    const telos = await fresh();
+    const response: { error?: { code: string } } = JSON.parse(
+      telos.raw("load", new Uint8Array([0x7b, 0xff, 0x7d])),
+    );
+    assert.strictEqual(response.error?.code, "malformed-request");
+    assert.strictEqual(formatValue(telos.load(APPROVAL).call("main")), "((10, 11), (12, 13))");
+  });
+
+  it("instances are independent and check the protocol version", async () => {
+    const a = await fresh();
+    const b = TelosWasm.instantiateSync(bytes);
+    a.load(APPROVAL);
+    assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0 });
+    assert.strictEqual(ABI_VERSION, 1);
+    await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
+      /build-wasm/,
+    );
+  });
+});
+
+describe("the JS adapter", () => {
+  it("loads and calls; the answer matches the TypeScript reference", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL, { name: "approval.telos" });
+    assert.includeMembers([...program.functions], ["main", "ticket_review"]);
+    assert.includeMembers([...program.effects], ["Approval", "Counter"]);
+    const answer = program.call("main");
+    assert.strictEqual(formatValue(answer), formatValue(loadReference(APPROVAL).call("main")));
+    assert.deepStrictEqual(program.signature("ticket_review"), {
+      name: "ticket_review",
+      params: ["text"],
+      workflow: true,
+      requirements: ["Approval"],
+    });
+    program.dispose();
+    assert.throws(() => program.call("main"), /disposed/);
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+  });
+
+  it("passes values exactly: BigInt, strings, tuples, variants", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      [
+        "error Oops",
+        "fn double(n: Int) -> Int { n * 2 }",
+        "fn echo(s: String) -> String { s }",
+        "fn swap(p: (Int, Bool)) -> (Bool, Int) {",
+        "    match p {",
+        "        (n, b) => (b, n)",
+        "    }",
+        "}",
+        "fn pick(r: Result<Int, Oops>) -> Int {",
+        "    match r {",
+        "        Ok(n) => n",
+        "        Err(_) => 0",
+        "    }",
+        "}",
+        "fn fails() -> Result<Int, Oops> { Err(Oops) }",
+        "fn closure() { fn(x: Int) { x } }",
+        "fn nothing() { () }",
+        "fn id(x) { x }",
+      ].join("\n"),
+    );
+    const big = -(2n ** 200n) + 1n;
+    assert.strictEqual(program.call("double", big), big * 2n);
+    const text = 'héllo \u{1F600} \u2028 "q" \\ \u0000';
+    assert.strictEqual(program.call("echo", text), text);
+    const swapped = program.call("swap", new Tuple([7n, true]));
+    assert.instanceOf(swapped, Tuple);
+    assert.strictEqual(formatValue(swapped), "(true, 7)");
+    assert.strictEqual(program.call("pick", ok(5n)), 5n);
+    assert.strictEqual(program.call("pick", err(errorValue("Oops"))), 0n);
+    const failed = program.call("fails");
+    assert.instanceOf(failed, Variant);
+    assert.strictEqual(formatValue(failed), "Err(Oops)");
+    assert.instanceOf(program.call("closure"), Opaque);
+    assert.strictEqual(program.call("nothing"), UNIT);
+    // A JS number is not an Int: refused before it reaches the module.
+    assert.throws(() => program.call("double", 2), /BigInt/);
+    // An opaque value cannot go back in.
+    assert.throws(() => program.call("id", program.call("closure")), /opaque/);
+  });
+
+  it("load gates reject with diagnostics and locations", async () => {
+    const telos = await fresh();
+    const syntax = (() => {
+      try {
+        telos.load("fn main() -> Int { 1 +", { name: "bad.telos" });
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    assert.instanceOf(syntax, TelosWasmError);
+    assert.instanceOf(syntax, TelosError);
+    assert.strictEqual(syntax.kind, "syntax");
+    assert.strictEqual(syntax.phase, "syntax");
+    assert.isDefined(syntax.loc);
+    assert.match(syntax.diagnostics[0]?.rendered ?? "", /^bad\.telos:1:/);
+
+    const rejected = (() => {
+      try {
+        telos.load("fn main() -> Int { true }");
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    assert.instanceOf(rejected, TelosWasmError);
+    assert.strictEqual(rejected.phase, "check");
+    assert.strictEqual(rejected.failure, "rejected");
+    assert.isFalse(rejected.limitation);
+
+    const report = telos.check("fn main() -> Int { true }");
+    assert.strictEqual(report.status, "rejected");
+    assert.isAbove(report.diagnostics.length, 0);
+    assert.strictEqual(telos.check("fn main() -> Int { 1 }").status, "verified");
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+  });
+
+  it("start, suspend and resume with one-shot tokens", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL);
+    const s = program.start("ticket_review", ["ship it"], { capabilities: ["Approval"] });
+    assert.strictEqual(s.status, "suspended");
+    if (s.status !== "suspended") return;
+    assert.strictEqual(s.request.effect, "Approval");
+    assert.strictEqual(s.request.op, "Wait");
+    assert.deepStrictEqual(s.request.args, ["ship it"]);
+    // A wrongly typed answer is refused and the run stays suspended.
+    assert.throws(() => s.resume(1n), /Expected Bool/);
+    const done = s.resume(true);
+    assert.strictEqual(done.status, "done");
+    if (done.status === "done") assert.strictEqual(formatValue(done.value), "((100, 101), true)");
+    assert.throws(() => s.resume(true), /one-shot/);
+    assert.throws(() => s.cancel(), /one-shot/);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("cancel ends the run and spends the token", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL);
+    const s = program.start("ticket_review", ["no"], { capabilities: ["Approval"] });
+    if (s.status !== "suspended") throw new Error("expected a suspension");
+    assert.deepStrictEqual(s.cancel(), { status: "cancelled" });
+    assert.throws(() => s.resume(true), /already cancelled; a token is one-shot/);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("start refuses missing capabilities, bad arguments and eager calls of workflows", async () => {
+    const program = (await fresh()).load(APPROVAL);
+    assert.throws(() => program.call("ticket_review", "x"), /requires host capabilities/);
+    assert.throws(() => program.start("ticket_review", ["x"]), /does not provide/);
+    assert.throws(
+      () => program.start("ticket_review", [1n], { capabilities: ["Approval"] }),
+      /Expected String/,
+    );
+    assert.throws(() => program.start("nope"), /No function named nope/);
+  });
+
+  it("steps within a budget and resumes on the same token after a pause", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL);
+    const execution = program.open("ticket_review", ["x"], { capabilities: ["Approval"] });
+    assert.deepStrictEqual(execution.step(1), { status: "paused" });
+    assert.deepStrictEqual(execution.step(0n), { status: "paused" });
+    assert.isNull(execution.pending());
+    const s = execution.run();
+    assert.strictEqual(s.status, "suspended");
+    if (s.status !== "suspended") return;
+    assert.deepStrictEqual(execution.pending(), s);
+    assert.deepStrictEqual(execution.run(), s, "stepping a suspended run repeats the suspension");
+    assert.throws(() => execution.complete(`${s.token}x`, true), TelosWasmError);
+    execution.complete(s.token, false);
+    const done = execution.run();
+    assert.strictEqual(done.status, "done");
+    assert.throws(() => execution.step(), /disposed/);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("a runtime error ends the run with a runtime TelosWasmError", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      "fn deep(n: Int) -> Int { if n == 0 { 0 } else { 1 + deep(n - 1) } }",
+    );
+    assert.strictEqual(program.call("deep", 2000n), 2000n);
+    const execution = program.open("deep", [500n], { limits: { maxFrames: 50 } });
+    const error = (() => {
+      try {
+        execution.run();
+      } catch (e) {
+        return e;
+      }
+      return null;
+    })();
+    assert.instanceOf(error, TelosWasmError);
+    assert.strictEqual(error.kind, "runtime");
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("run answers host operations with async JS functions", async () => {
+    const telos = await fresh();
+    const program = telos.load(ATM);
+    const calls: Array<string> = [];
+    const answer = await program.run("main", [], {
+      Bank: {
+        Authenticate: async (pin: unknown) => {
+          calls.push(`auth ${String(pin)}`);
+          return ok(7n);
+        },
+        Withdraw: (account: Value, amount: Value) => {
+          calls.push(`withdraw ${String(account)} ${String(amount)}`);
+          return ok(new Tuple([account, 50n]));
+        },
+      },
+    });
+    const reference = await loadReference(ATM).run("main", [], {
+      Bank: {
+        Authenticate: () => ok(7n),
+        Withdraw: (account: Value) => ok(new Tuple([account, 50n])),
+      },
+    });
+    assert.strictEqual(formatValue(answer), formatValue(reference));
+    assert.strictEqual(calls.length, 2);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("a throwing host function cancels the run and is rethrown unchanged", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL);
+    const boom = new Error("boom");
+    await expect(
+      program.run("ticket_review", ["x"], {
+        Approval: {
+          Wait: () => {
+            throw boom;
+          },
+        },
+      }),
+    ).rejects.toBe(boom);
+    await expect(program.run("ticket_review", ["x"], { Approval: {} })).rejects.toThrow(
+      /no function for Approval.Wait/,
+    );
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("a checkers game against the host, as examples/checkers/checkers.js plays it", async () => {
+    const telos = await fresh();
+    const program = telos.load(example("checkers/checkers.telos"), { name: "checkers.telos" });
+    const board = new Map<string, Value>();
+    const at = (r: unknown, c: unknown): Value => board.get(`${String(r)},${String(c)}`) ?? 0n;
+    const lines = ["f6-e5", "c3-d4", "e5-c3", "q"];
+    let move: [bigint, bigint, bigint, bigint] = [0n, 0n, 0n, 0n];
+    const said: Array<string> = [];
+    await program.run("play", [], {
+      Board: {
+        At: at,
+        Put: (r: Value, c: Value, v: Value) => {
+          board.set(`${String(r)},${String(c)}`, v);
+          return UNIT;
+        },
+      },
+      Screen: { Show: () => UNIT, Say: (text: unknown) => (said.push(String(text)), UNIT) },
+      Input: {
+        Read: () => {
+          const line = lines.shift() ?? "q";
+          if (line === "q") return 1n;
+          const sq = (s: string): [bigint, bigint] => [
+            BigInt(s.charCodeAt(1) - 48),
+            BigInt(s.charCodeAt(0) - 96),
+          ];
+          move = [...sq(line.slice(0, 2)), ...sq(line.slice(3, 5))];
+          return 0n;
+        },
+        FromRow: () => move[0],
+        FromCol: () => move[1],
+        ToRow: () => move[2],
+        ToCol: () => move[3],
+      },
+    });
+    // Black jumped from e5 to c3 over d4.
+    assert.deepStrictEqual([at(3n, 3n), at(4n, 4n), at(5n, 5n)], [1n, 0n, 0n]);
+    assert.isAbove(said.length, 0);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("dispose of a suspended execution cancels it once and frees it", async () => {
+    const telos = await fresh();
+    const program = telos.load(APPROVAL);
+    {
+      using execution = program.open("ticket_review", ["x"], { capabilities: ["Approval"] });
+      assert.strictEqual(execution.run().status, "suspended");
+      assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1 });
+    }
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    program.dispose();
+    program.dispose();
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+  });
+
+  it("one run through twenty thousand suspensions", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      [
+        "effect Ask =",
+        "    | Get -> Int",
+        "fn sum(n: Int) -> Int requires Ask {",
+        "    if n == 0 { 0 } else { Ask.Get + sum(n - 1) }",
+        "}",
+      ].join("\n"),
+    );
+    let s: State = program.start("sum", [20000n], { capabilities: ["Ask"] });
+    let n = 0;
+    while (s.status === "suspended") {
+      s = s.resume(1n);
+      n += 1;
+    }
+    assert.strictEqual(n, 20000);
+    assert.strictEqual(s.status === "done" ? s.value : null, 20000n);
+  });
+});
+
+describe("the Effect API", () => {
+  const provide = Effect.provide(TelosWasmEffect.layer(bytes));
+
+  it.effect("load is scoped; call and run with Effect handlers", () =>
+    Effect.gen(function* () {
+      const telos = yield* TelosWasmEffect.TelosWasm;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(APPROVAL);
+          const main = yield* TelosWasmEffect.call(program, "main");
+          assert.strictEqual(formatValue(main), "((10, 11), (12, 13))");
+          const seen: Array<string> = [];
+          const answer = yield* TelosWasmEffect.run(program, "ticket_review", ["ship it"], {
+            Approval: {
+              Wait: (text) =>
+                Effect.sync(() => {
+                  seen.push(formatValue(text));
+                  return true;
+                }),
+            },
+          });
+          assert.strictEqual(formatValue(answer), "((100, 101), true)");
+          assert.deepStrictEqual(seen, ['"ship it"']);
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+        }),
+      );
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    }).pipe(provide),
+  );
+
+  it.effect("load failures are typed", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Effect.scoped(TelosWasmEffect.load("fn main() -> Int { 1 +")),
+      );
+      assert.strictEqual(error._tag, "TelosSyntaxError");
+      const rejected = yield* Effect.flip(
+        Effect.scoped(TelosWasmEffect.load("fn main() -> Int { true }")),
+      );
+      assert.strictEqual(rejected._tag, "TelosSyntaxError");
+      const host = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(APPROVAL);
+          return yield* Effect.flip(TelosWasmEffect.signature(program, "nope"));
+        }),
+      );
+      assert.strictEqual(host._tag, "TelosHostError");
+    }).pipe(provide),
+  );
+
+  it.effect("a failing handler fails the run and frees the execution", () =>
+    Effect.gen(function* () {
+      const telos = yield* TelosWasmEffect.TelosWasm;
+      class Denied {
+        readonly _tag = "Denied";
+      }
+      const exit = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(APPROVAL);
+          return yield* Effect.exit(
+            TelosWasmEffect.run(program, "ticket_review", ["x"], {
+              Approval: { Wait: () => Effect.fail(new Denied()) },
+            }),
+          );
+        }),
+      );
+      assert.isTrue(Exit.isFailure(exit));
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    }).pipe(provide),
+  );
+
+  it.effect("interrupting a run cancels and frees the execution", () =>
+    Effect.gen(function* () {
+      const telos = yield* TelosWasmEffect.TelosWasm;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(APPROVAL);
+          const fiber = yield* Effect.forkChild(
+            TelosWasmEffect.run(program, "ticket_review", ["x"], {
+              Approval: { Wait: () => Effect.never },
+            }),
+          );
+          yield* Effect.yieldNow;
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1 });
+          yield* Fiber.interrupt(fiber);
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+        }),
+      );
+    }).pipe(provide),
+  );
+
+  it.effect("runWith and answerWithFunctions drive plain JS handlers", () =>
+    Effect.gen(function* () {
+      const answer = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const program = yield* TelosWasmEffect.load(APPROVAL);
+          return yield* TelosWasmEffect.runWith(
+            program,
+            "ticket_review",
+            ["y"],
+            { capabilities: ["Approval"] },
+            TelosWasmEffect.answerWithFunctions({ Approval: { Wait: async () => false } }),
+          );
+        }),
+      );
+      assert.strictEqual(formatValue(answer), "((100, 101), false)");
+    }).pipe(provide),
+  );
+});
