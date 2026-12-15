@@ -5,8 +5,11 @@
 //! from its store; the in-memory baseline is a plain [`telos::Execution`]. The adapter
 //! provides [`Hook::Journal`] and [`Hook::ForcedCollection`] (the runtime's
 //! [`Collection`] policy, through [`DurableProgram::with_limits`] and
-//! [`telos::Program::start_with`]). The façade has no protocol for requests issued by
-//! cleanup after a cancel, so scenarios needing [`Hook::CleanupRequests`] stay pending.
+//! [`telos::Program::start_with`]). Cancellation runs cleanup as ordinary work, so it
+//! also provides [`Hook::CleanupRequests`] (requests issued by releases after a cancel,
+//! journaled like any other), [`Hook::MaskedCancel`] ([`telos::Execution::cancel`]
+//! leaves a request of a running release pending) and [`Hook::ExitReport`]
+//! ([`telos::Execution::secondary_causes`]).
 
 use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
@@ -23,7 +26,14 @@ pub struct JournalHost;
 
 impl HostAdapter for JournalHost {
     fn supports(&self, hook: Hook) -> bool {
-        matches!(hook, Hook::Journal | Hook::ForcedCollection)
+        matches!(
+            hook,
+            Hook::Journal
+                | Hook::ForcedCollection
+                | Hook::CleanupRequests
+                | Hook::MaskedCancel
+                | Hook::ExitReport
+        )
     }
 
     fn run(&mut self, input: &ScenarioInput<'_>) -> Observed {
@@ -36,6 +46,13 @@ impl HostAdapter for JournalHost {
             ("durability/replay", "command-in-doubt") => command_in_doubt(input.source),
             ("durability/worker-loss", "no-cleanup-on-loss") => worker_loss(input.source, false),
             ("durability/worker-loss", "recover-completes") => worker_loss(input.source, true),
+            ("durability/worker-loss", "recover-cancels") => recover_cancels(input.source),
+            ("cleanup/cancel-while-suspended", "release-after-cancel") => {
+                release_after_cancel(input.source)
+            }
+            ("cleanup/cancel-while-suspended", "journaled") => cancel_journaled(input.source),
+            ("cleanup/masked-release", "masked") => masked_release(input.source),
+            ("cleanup/release-failure", "secondary-cause") => secondary_cause(input.source),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
@@ -601,5 +618,197 @@ fn forced_collection(text: &str) -> Check {
         "a, b, c then 3 with 0 and {forced_gcs} collections in memory, 0 and {forced_jgcs} \
          journaled (identical journals), and across a lost never-collecting worker recovered \
          by a forced-collecting one"
+    ))
+}
+
+// ------------------------------------------------------------------------ cleanup
+
+/// A `Log.Ev` label of an in-memory request.
+fn ev(s: &telos::Suspension) -> String {
+    match s.request.args.as_slice() {
+        [HostValue::String(l)] if s.request.effect == "Log" && s.request.op == "Ev" => l.clone(),
+        other => format!("{}.{}{other:?}", s.request.effect, s.request.op),
+    }
+}
+
+/// Start `main` of a cleanup program in memory with `Log` granted.
+fn start_log(p: &DurableProgram) -> Result<(telos::Execution, telos::State), String> {
+    let mut exec = p.program().start("main", &[], &["Log"]).map_err(|e| format!("start: {e}"))?;
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    Ok((exec, state))
+}
+
+/// Answer `Log.Ev` with unit until the request labelled `until`; the labels before it.
+fn log_until(
+    exec: &mut telos::Execution,
+    mut state: telos::State,
+    until: &str,
+) -> Result<(Vec<String>, telos::Suspension), String> {
+    let mut seen = Vec::new();
+    loop {
+        let telos::State::Suspended(s) = state else {
+            return Err(format!("no Log.Ev({until:?}) after {seen:?}; ended {state:?}"));
+        };
+        if ev(&s) == until {
+            return Ok((seen, s));
+        }
+        seen.push(ev(&s));
+        state = exec.resume(s.token, &HostValue::Unit).map_err(|e| format!("resume: {e}"))?;
+    }
+}
+
+fn release_after_cancel(text: &str) -> Check {
+    let p = load("cleanup/cancel-while-suspended.telos", text)?;
+    let (mut exec, state) = start_log(&p)?;
+    let (before, use_req) = log_until(&mut exec, state, "use")?;
+    ensure!(before == ["acq"], "requests before use {before:?}");
+    let state = exec.cancel(use_req.token).map_err(|e| format!("cancel: {e}"))?;
+    let telos::State::Suspended(rel) = state else {
+        return Err(format!("no request after the cancel; ended {state:?}"));
+    };
+    ensure!(ev(&rel) == "rel", "cleanup asked {}", ev(&rel));
+    ensure!(rel.token != use_req.token, "the release reused the cancelled token");
+    let reuse = exec.resume(use_req.token, &HostValue::Unit);
+    ensure!(reuse.is_err(), "resuming the cancelled token succeeded");
+    let state = exec.resume(rel.token, &HostValue::Unit).map_err(|e| format!("release: {e}"))?;
+    ensure!(matches!(state, telos::State::Cancelled), "after the release the run is {state:?}");
+    let reuse = exec.cancel(use_req.token);
+    ensure!(reuse.is_err(), "cancelling the cancelled token again succeeded");
+    Ok("acq, use, cancel, then Log.Ev(\"rel\") once under a new token; ended cancelled; \
+        resuming or re-cancelling the old token fails"
+        .to_owned())
+}
+
+/// Drive a journaled `main` of a cleanup program to the request labelled `until`.
+fn journaled_until(
+    p: &DurableProgram,
+    store: &MemoryStore,
+    run: &str,
+    until: &str,
+) -> Result<(DurableRun<MemoryStore>, PendingOperation, Vec<String>), String> {
+    let (mut live, status) = j(
+        "start",
+        DurableRun::start(p, store.clone(), run_id(run)?, "main", &[], &log_bindings()),
+    )?;
+    let mut op = waiting("start", status)?;
+    let mut seen = Vec::new();
+    while label(&op) != until {
+        seen.push(label(&op));
+        ensure!(seen.len() < 8, "no Log.Ev({until:?}) after {seen:?}");
+        op = waiting("answer", j("answer", live.answer(&op.correlation, &HostValue::Unit))?)?;
+    }
+    Ok((live, op, seen))
+}
+
+fn cancel_journaled(text: &str) -> Check {
+    let p = load("cleanup/cancel-while-suspended.telos", text)?;
+    let store = MemoryStore::new();
+    let (mut live, use_op, before) = journaled_until(&p, &store, "cs", "use")?;
+    ensure!(before == ["acq"], "requests before use {before:?}");
+    let committed = len(&store);
+    let rel = waiting("cancel", j("cancel", live.cancel(&use_op.correlation))?)?;
+    ensure!(label(&rel) == "rel", "cleanup asked {}", label(&rel));
+    // The cancellation record, then the release's request.
+    ensure!(
+        len(&store) == committed + 2,
+        "{} records for cancel + release",
+        len(&store) - committed
+    );
+    j("dispatch", live.begin_dispatch(&rel.correlation))?;
+    drop(live); // lost while the release waits
+    let (mut again, status) =
+        j("recover", DurableRun::recover(&p, store.clone(), &log_bindings()))?;
+    let pending = waiting("recover", status)?;
+    ensure!(
+        pending.recovered && pending.correlation == rel.correlation,
+        "recovered {} {}, lost at {}",
+        label(&pending),
+        pending.correlation,
+        rel.correlation
+    );
+    ensure!(
+        matches!(pending.delivery, Delivery::MaybeDelivered(_)),
+        "the release recovered as {:?}",
+        pending.delivery
+    );
+    let out = j("answer", again.answer(&pending.correlation, &HostValue::Unit))?;
+    ensure!(out == Status::Finished(Outcome::Cancelled), "the run ended {out:?}");
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &log_bindings()))?;
+    ensure!(verified == out, "verification gave {verified:?}");
+    Ok(format!(
+        "cancel committed, then Log.Ev(\"rel\") {}; recovered after loss as maybe-delivered; \
+         ended cancelled and verified",
+        rel.correlation.op
+    ))
+}
+
+fn masked_release(text: &str) -> Check {
+    let p = load("cleanup/masked-release.telos", text)?;
+    // In memory.
+    let (mut exec, state) = start_log(&p)?;
+    let (before, rel) = log_until(&mut exec, state, "rel")?;
+    ensure!(before == ["acq", "use"], "requests before the release {before:?}");
+    let state = exec.cancel(rel.token).map_err(|e| format!("cancel: {e}"))?;
+    let telos::State::Suspended(still) = state else {
+        return Err(format!("the cancel did not wait for the release: {state:?}"));
+    };
+    ensure!(still.token == rel.token, "the masked release request changed token");
+    let state = exec.resume(rel.token, &HostValue::Unit).map_err(|e| format!("release: {e}"))?;
+    ensure!(matches!(state, telos::State::Cancelled), "after the release the run is {state:?}");
+    // Journaled, then verified.
+    let store = MemoryStore::new();
+    let (mut live, rel_op, before) = journaled_until(&p, &store, "mr", "rel")?;
+    ensure!(before == ["acq", "use"], "journaled requests before the release {before:?}");
+    let status = j("cancel", live.cancel(&rel_op.correlation))?;
+    let still = waiting("cancel", status)?;
+    ensure!(still.correlation == rel_op.correlation, "the cancel moved on to {}", label(&still));
+    let out = j("answer", live.answer(&rel_op.correlation, &HostValue::Unit))?;
+    ensure!(out == Status::Finished(Outcome::Cancelled), "journaled run ended {out:?}");
+    let (_, verified) = j("verify", DurableRun::verify(&p, store.clone(), &log_bindings()))?;
+    ensure!(verified == out, "verification gave {verified:?}");
+    Ok("in memory and journaled: the cancel left Log.Ev(\"rel\") pending, the release ran \
+        once, then the run ended cancelled (verified)"
+        .to_owned())
+}
+
+fn secondary_cause(text: &str) -> Check {
+    let p = load("cleanup/release-failure.telos", text)?;
+    let (mut exec, state) = start_log(&p)?;
+    let telos::State::Suspended(acq) = state else {
+        return Err(format!("expected Log.Ev(\"acq\"), got {state:?}"));
+    };
+    ensure!(ev(&acq) == "acq", "first request {}", ev(&acq));
+    let primary = match exec.resume(acq.token, &HostValue::Unit) {
+        Ok(telos::State::Done(v)) => format!("{v:?}"),
+        Ok(other) => return Err(format!("main ended {other:?}")),
+        Err(e) => return Err(format!("main failed outside its result: {e}")),
+    };
+    ensure!(primary.contains("First"), "primary outcome {primary}");
+    ensure!(!primary.contains("Second"), "the release failure leaked into the primary: {primary}");
+    let causes: Vec<String> = exec.secondary_causes().iter().map(|v| format!("{v:?}")).collect();
+    ensure!(causes.len() == 1 && causes[0].contains("Second"), "secondary causes {causes:?}");
+    Ok(format!("primary {primary}; secondary causes {causes:?}"))
+}
+
+fn recover_cancels(text: &str) -> Check {
+    let p = load("durability/worker-loss.telos", text)?;
+    let store = MemoryStore::new();
+    let (live, use_op, before) = journaled_until(&p, &store, "wl", "use")?;
+    ensure!(before == ["acq"], "requests before the loss {before:?}");
+    drop(live); // lost while the body is suspended in the resource scope
+    let (mut again, status) =
+        j("recover", DurableRun::recover(&p, store.clone(), &log_bindings()))?;
+    let pending = waiting("recover", status)?;
+    ensure!(pending.correlation == use_op.correlation, "recovered at {}", label(&pending));
+    let rel = waiting("cancel", j("cancel", again.cancel(&pending.correlation))?)?;
+    ensure!(label(&rel) == "rel", "cleanup after the cancel asked {}", label(&rel));
+    let out = j("answer", again.answer(&rel.correlation, &HostValue::Unit))?;
+    ensure!(out == Status::Finished(Outcome::Cancelled), "the run ended {out:?}");
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &log_bindings()))?;
+    ensure!(verified == out, "verification gave {verified:?}");
+    Ok(format!(
+        "recovered at Log.Ev(\"use\"), cancelled; Log.Ev(\"rel\") {} once after the cancel; \
+         ended cancelled and verified",
+        rel.correlation.op
     ))
 }

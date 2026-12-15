@@ -196,30 +196,19 @@ fn pending_durability_programs_run_as_host_checks() {
     let o = run(&["--strict", "--extensions", "durability/collection-independence"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
 
-    // A scenario waiting for a hook keeps --strict failing, and says so as JSON.
-    let o = run(&["--strict", "--json", "--extensions", "durability/worker-loss#recover-cancels"]);
+    // Cleanup after a cancel is a hook JournalHost provides: worker loss passes strict.
+    let o = run(&["--strict", "--extensions", "durability/worker-loss"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    // A pending program without host checks keeps --strict failing, and says so as JSON.
+    let o = run(&["--strict", "--json", "--extensions", "cleanup/file-open"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(json["format"], "telos-conformance-extensions-report/1");
     assert_eq!(json["verdict"], "fail");
-    let state = |key: &str| {
-        json["host_checks"]
-            .as_array()
-            .expect("array")
-            .iter()
-            .find(|c| {
-                format!(
-                    "{}#{}",
-                    c["program"].as_str().unwrap_or(""),
-                    c["scenario"].as_str().unwrap_or("")
-                ) == key
-            })
-            .map(|c| c["state"].clone())
-    };
-    assert_eq!(state("durability/worker-loss#recover-cancels"), Some("pending".into()));
-    assert_eq!(json["host_checks"].as_array().map(Vec::len), Some(1));
+    assert_eq!(json["host_checks"].as_array().map(Vec::len), Some(0));
     assert_eq!(json["pending_programs"][0]["state"], "pending");
-    assert_eq!(json["pending_programs"][0]["host_checked"], true);
+    assert_eq!(json["pending_programs"][0]["host_checked"], false);
 
     // --json is for the extension corpus.
     assert_eq!(run(&["--json"]).status.code(), Some(2));

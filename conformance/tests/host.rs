@@ -71,19 +71,30 @@ fn commands_in_doubt_are_reconciled_not_retried() {
 }
 
 #[test]
-fn worker_loss_runs_its_source_and_waits_for_the_cleanup_hook() {
+fn worker_loss_runs_its_source_and_cleans_up_after_recovery() {
     let states = run(&mut JournalHost, &["durability/worker-loss"], &[]);
-    for key in ["no-cleanup-on-loss", "recover-completes"] {
+    for key in ["no-cleanup-on-loss", "recover-completes", "recover-cancels"] {
         let (state, detail) = &states[&format!("durability/worker-loss#{key}")];
-        // `bracket(.., fn(_) ..)` does not parse yet; once it does, the scenario must pass.
-        assert!(
-            *state == HostState::Pass || (*state == HostState::Fail && detail.starts_with("load:")),
-            "{key}: {state:?} {detail}"
-        );
+        assert_eq!(*state, HostState::Pass, "{key}: {detail}");
     }
-    let (state, detail) = &states["durability/worker-loss#recover-cancels"];
-    assert_eq!(*state, HostState::Pending);
-    assert!(detail.contains("cleanup-requests"), "{detail}");
+    let (_, detail) = &states["durability/worker-loss#recover-cancels"];
+    assert!(detail.contains("wl/0/2"), "{detail}");
+}
+
+#[test]
+fn cleanup_programs_run_as_host_checks() {
+    let programs =
+        ["cleanup/cancel-while-suspended", "cleanup/masked-release", "cleanup/release-failure"];
+    let states = run(&mut JournalHost, &programs, &[]);
+    assert_eq!(states.len(), 4, "{states:?}");
+    for (key, (state, detail)) in &states {
+        assert_eq!(*state, HostState::Pass, "{key}: {detail}");
+    }
+    let (_, detail) = &states["cleanup/release-failure#secondary-cause"];
+    assert!(detail.contains("Second"), "{detail}");
+    // Without the hooks they stay pending.
+    let states = run(&mut NoHost, &programs, &[]);
+    assert!(states.values().all(|(s, _)| *s == HostState::Pending), "{states:?}");
 }
 
 /// The worker-loss program with `bracket` written in Telos, which loads today. It

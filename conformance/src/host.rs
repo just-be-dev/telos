@@ -40,6 +40,12 @@ pub enum Hook {
     /// Requests issued by cleanup code after the host cancels a pending operation
     /// (§10.4, §13; `pending/cleanup/cancel-while-suspended`).
     CleanupRequests,
+    /// Cancelling while a release waits on the host: the cancellation is masked until
+    /// the release completes (§9.1, audit R9; `pending/cleanup/masked-release`).
+    MaskedCancel,
+    /// An exit report with secondary causes besides the primary outcome (§9.1, §13.4,
+    /// audit R8; `pending/cleanup/release-failure`).
+    ExitReport,
     /// Several outstanding requests with task identity (§9; `pending/concurrency/*`).
     TaskIdentity,
 }
@@ -52,6 +58,8 @@ impl Hook {
             Self::Journal => "journal",
             Self::ForcedCollection => "forced-collection",
             Self::CleanupRequests => "cleanup-requests",
+            Self::MaskedCancel => "masked-cancel",
+            Self::ExitReport => "exit-report",
             Self::TaskIdentity => "task-identity",
         }
     }
@@ -163,6 +171,49 @@ pub const fn catalogue() -> &'static [HostCheck] {
                     needs: &[Hook::Journal, Hook::CleanupRequests],
                 },
             ],
+        },
+        HostCheck {
+            program: "cleanup/cancel-while-suspended",
+            scenarios: &[
+                Scenario {
+                    id: "release-after-cancel",
+                    spec: "§7.1, §10 \"Cancel\", audit R5, 12a, 12.3",
+                    expect: "cancelling while the body waits on Log.Ev(\"use\") issues Log.Ev(\"rel\") \
+                             once as a request after the cancel; answering it ends the run \
+                             cancelled; reusing the cancelled token fails",
+                    needs: &[Hook::CleanupRequests],
+                },
+                Scenario {
+                    id: "journaled",
+                    spec: "§10.3, §10.4, audit R5",
+                    expect: "journaled, the cancel commits before the release request; a worker lost \
+                             while the release waits recovers at the same Log.Ev(\"rel\") without \
+                             re-running the body; the run ends cancelled with one release and \
+                             verifies",
+                    needs: &[Hook::Journal, Hook::CleanupRequests],
+                },
+            ],
+        },
+        HostCheck {
+            program: "cleanup/masked-release",
+            scenarios: &[Scenario {
+                id: "masked",
+                spec: "§9.1, audit R9",
+                expect: "a cancel while the release waits on Log.Ev(\"rel\") leaves that request \
+                             pending; once answered the release has run once and the run ends \
+                             cancelled, in memory and journaled (with verification)",
+                needs: &[Hook::Journal, Hook::CleanupRequests, Hook::MaskedCancel],
+            }],
+        },
+        HostCheck {
+            program: "cleanup/release-failure",
+            scenarios: &[Scenario {
+                id: "secondary-cause",
+                spec: "§9.1, §13.4, audit R8",
+                expect: "main's primary failure is First; Second is kept as a secondary cause of \
+                         the exit report",
+                needs: &[Hook::ExitReport],
+            }],
         },
         HostCheck {
             program: "durability/collection-independence",
