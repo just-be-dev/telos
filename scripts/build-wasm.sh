@@ -18,8 +18,13 @@ fi
 # Cargo registry live; remap them so every checkout builds the same module. rustc
 # applies the last matching remap, so the checkout (which may sit under $HOME) comes
 # last, by its physical path (macOS /tmp is /private/tmp).
+# With the rust-src component installed, rustc names standard-library sources by
+# their path in the toolchain instead of /rustc/<commit>; map them back so the
+# module is the same with or without rust-src and wherever rustup lives.
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$PWD=/telos --remap-path-prefix=$(pwd -P)=/telos"
+rust_src="$(rustc --print sysroot)/lib/rustlib/src/rust"
+rustc_commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$rust_src=/rustc/$rustc_commit --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$PWD=/telos --remap-path-prefix=$(pwd -P)=/telos"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 
 cargo build -p telos-wasm --profile wasm-release --locked --target wasm32-unknown-unknown

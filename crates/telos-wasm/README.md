@@ -27,11 +27,12 @@ a panic traps, as `wasm32-unknown-unknown` does not unwind). No `wasm-opt` or ot
 post-processing.
 
 **Reproducible.** The script remaps the checkout, `$CARGO_HOME` and the toolchain's
-paths out of panic messages, so the bytes do not depend on where the checkout lives.
-With rustc 1.90.0 on macOS arm64, a checkout under `$HOME` and a
-`git archive` export under `/private/tmp` produced byte-identical modules
-for source digest `52ad5f73286d…` (2,261,282 bytes, SHA-256
-`5d0381f300627b40a3d88ea6752472dc43303874b13c96f5d8e324212684b7ff`).
+standard-library sources (present when rustup's `rust-src` is installed) out of panic
+messages, so the bytes do not depend on where the checkout or the toolchain lives.
+With rustc 1.90.0 on macOS arm64, the developer's checkout (with `rust-src`) and a
+fresh clone whose toolchain mise installed into an empty `$HOME` produced
+byte-identical modules for source digest `a87d18fc97ce…` (2,261,007 bytes, SHA-256
+`5fccce95f10162b81d0bd3ca2fd5d301f0481898340d5bab161a7b7c33ef4115`).
 
 The [manifest](../../artifacts/telos.wasm.json) gives the size, hash and source
 digest for the committed module. Reproducibility across macOS and Linux hosts
