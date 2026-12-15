@@ -56,6 +56,13 @@ pub(crate) enum Ty {
     /// `Op<Effect, A>`: a request description of an operation of `Effect` answering
     /// `A` (spec §5.9).
     Op(String, Box<Ty>),
+    /// `B ..R` (spec §5.8.1): the payload `B` around which the full computation row
+    /// `R` (a variable, or a [`Ty::Shape`] once bound) adds its completion layers.
+    /// Pruning a `Full` whose row is bound gives the concrete type.
+    Full(Box<Ty>, Box<Ty>),
+    /// The completion projection a full row variable is bound to: an outer result
+    /// layer with its error set, and an absence layer (§8.3.1).
+    Shape(Option<RowId>, bool),
     /// A type variable; a rigid one (a written type parameter) is a variable whose
     /// slot says so ([`Store::rigid`]).
     Var(VarId),
@@ -292,6 +299,18 @@ impl Store {
                 None => break,
             }
         }
+        if let Ty::Full(payload, row) = t
+            && let Ty::Shape(fail, absent) = self.prune(row)
+        {
+            let mut out = (**payload).clone();
+            if absent {
+                out = Ty::option(out);
+            }
+            if let Some(fail) = fail {
+                out = Ty::result(out, fail);
+            }
+            return self.prune(&out);
+        }
         t.clone()
     }
 
@@ -466,6 +485,11 @@ impl Store {
                 }
             }
             Ty::Op(_, answer) => self.occurs_adjust(v, &answer)?,
+            Ty::Full(payload, row) => {
+                self.occurs_adjust(v, &payload)?;
+                self.occurs_adjust(v, &row)?;
+            }
+            Ty::Shape(Some(row), _) => self.lower_row_level(row, level),
             _ => {}
         }
         Ok(())
@@ -516,6 +540,19 @@ impl Store {
             return self.relate(&a, &t, mode);
         }
         let fail = |s: &Self| Err(s.mismatch(&a, &e));
+        match (&a, &e) {
+            (Ty::Full(p, r), Ty::Full(q, s)) => {
+                self.relate_in(r, s, Mode::Unify, &a, &e)?;
+                return self.relate_in(p, q, mode, &a, &e);
+            }
+            (Ty::Full(p, r), _) if self.is_open_row(r) => {
+                return self.decompose(&e, p, r, mode, true);
+            }
+            (_, Ty::Full(q, s)) if self.is_open_row(s) => {
+                return self.decompose(&a, q, s, mode, false);
+            }
+            _ => {}
+        }
         match (&a, &e) {
             (Ty::Int, Ty::Int)
             | (Ty::Float, Ty::Float)
@@ -579,7 +616,20 @@ impl Store {
             (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
             (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
             (Ty::Op(x, p), Ty::Op(y, q)) if x == y => self.relate_in(p, q, Mode::Unify, &a, &e),
-            (Ty::Handler(x), Ty::Handler(y)) if x.name == y.name => {
+            (Ty::Shape(xf, xa), Ty::Shape(yf, ya)) if xa == ya => match (xf, yf) {
+                (None, None) => Ok(()),
+                (Some(x), Some(y)) if mode == Mode::Flow => self.flow_row(*x, *y),
+                (Some(x), Some(y)) => self.unify_rows(*x, *y),
+                _ => fail(self),
+            },
+            // An installer type `Impl<A, E>` (empty name) admits any installer of `E`
+            // with those parameters (spec §6.1.8).
+            (Ty::Handler(x), Ty::Handler(y))
+                if x.name == y.name
+                    || ((x.name.is_empty() || y.name.is_empty())
+                        && x.effect == y.effect
+                        && x.params.len() == y.params.len()) =>
+            {
                 for (p, q) in x.params.iter().zip(&y.params) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
@@ -603,6 +653,41 @@ impl Store {
                 Ok(())
             }
             _ => fail(self),
+        }
+    }
+
+    /// Whether `row` is a full row variable that a concrete type may still bind.
+    fn is_open_row(&self, row: &Ty) -> bool {
+        matches!(self.prune(row), Ty::Var(_)) && self.is_rigid(&self.prune(row)).is_none()
+    }
+
+    /// Match a concrete type against `payload ..row` with `row` unbound: the maximal
+    /// outer decomposition of §8.3.1 (at most one outer `Result`, then at most one
+    /// `Option`) binds the row and leaves the payload. `full_is_actual` says which side
+    /// of the relation the full type was on.
+    fn decompose(
+        &mut self,
+        t: &Ty,
+        payload: &Ty,
+        row: &Ty,
+        mode: Mode,
+        full_is_actual: bool,
+    ) -> Unify {
+        let mut rest = self.prune(t);
+        let mut fail = None;
+        if let Ty::Result(ok, r) = &rest {
+            fail = Some(*r);
+            rest = self.prune(ok);
+        }
+        let absent = matches!(rest, Ty::Option(_));
+        if let Ty::Option(item) = &rest {
+            rest = self.prune(item);
+        }
+        self.relate(row, &Ty::Shape(fail, absent), Mode::Unify)?;
+        if full_is_actual {
+            self.relate(payload, &rest, mode)
+        } else {
+            self.relate(&rest, payload, mode)
         }
     }
 
@@ -748,6 +833,13 @@ impl Store {
                 Ty::Config(Box::new(ConfigTy { answer, input, deps, ..*c }))
             }
             Ty::Op(effect, answer) => Ty::Op(effect, Box::new(self.copy(&answer, level, m))),
+            Ty::Full(payload, row) => {
+                let payload = self.copy(&payload, level, m);
+                Ty::Full(Box::new(payload), Box::new(self.copy(&row, level, m)))
+            }
+            Ty::Shape(Some(row), absent) => {
+                Ty::Shape(Some(self.copy_row(row, level, m.rmap)), absent)
+            }
             other => other,
         }
     }
@@ -787,6 +879,7 @@ impl Store {
             Ty::Tuple(items) => items.iter().for_each(|i| self.req_rows(i, out)),
             Ty::Result(ok, _) => self.req_rows(&ok, out),
             Ty::Option(item) | Ty::List(item) => self.req_rows(&item, out),
+            Ty::Full(payload, _) => self.req_rows(&payload, out),
             Ty::Record(fields, rest) => {
                 fields.values().for_each(|f| self.req_rows(f, out));
                 if let Some(rest) = rest {
@@ -874,6 +967,15 @@ impl Store {
                 self.write(&answer, names, out);
                 out.push('>');
             }
+            Ty::Handler(h) if h.name.is_empty() => {
+                out.push_str("Impl<");
+                for p in &h.params {
+                    self.write(p, names, out);
+                    out.push_str(", ");
+                }
+                out.push_str(&h.effect);
+                out.push('>');
+            }
             Ty::Handler(h) => {
                 out.push_str(&h.name);
                 out.push('(');
@@ -885,6 +987,23 @@ impl Store {
                 out.push_str(&c.name);
                 out.push_str("(…) for ");
                 out.push_str(&c.effect);
+            }
+            Ty::Full(payload, row) => {
+                self.write(&payload, names, out);
+                out.push_str(" ..");
+                self.write(&row, names, out);
+            }
+            Ty::Shape(fail, absent) => {
+                out.push('{');
+                let mut labels = Vec::new();
+                if absent {
+                    labels.push("Absent".to_owned());
+                }
+                if let Some(fail) = fail {
+                    labels.push(format!("Fail<{}>", self.format_row(fail)));
+                }
+                out.push_str(&labels.join(", "));
+                out.push('}');
             }
             Ty::Var(v) if self.vars[v].rigid.is_some() => {
                 out.push_str(self.vars[v].rigid.as_deref().unwrap_or("?"));
@@ -924,6 +1043,7 @@ impl Store {
             }
             Ty::Config(c) => c.answer.as_ref().is_some_and(|a| self.has_unknown(a)),
             Ty::Op(_, answer) => self.has_unknown(&answer),
+            Ty::Full(payload, _) => self.has_unknown(&payload),
             _ => false,
         }
     }
@@ -949,7 +1069,8 @@ impl Store {
             | Ty::Config(_)
             | Ty::Effect(_)
             | Ty::Live(_)
-            | Ty::Op(..)) => Some(p),
+            | Ty::Op(..)
+            | Ty::Full(..)) => Some(p),
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
             Ty::Result(ok, _) => self.incomparable(&ok),
             Ty::Option(item) | Ty::List(item) => self.incomparable(&item),

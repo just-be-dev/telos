@@ -84,6 +84,11 @@ pub(crate) enum Node {
     Binary { op: BinaryOp, left: NodeId, right: NodeId },
     /// `operand!`.
     Propagate(NodeId),
+    /// `operand*` (§5.8.2): consume the layers of the enclosing function's row
+    /// evidence, returning a failure or absence from that function unchanged.
+    Forward(NodeId),
+    /// A tail of a full-row function: add the layers of its row evidence.
+    RowComplete(NodeId),
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).

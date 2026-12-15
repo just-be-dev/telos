@@ -57,6 +57,17 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ),
     ("spec/08-errors.md:144", "Generic functions are not supported by this prototype"),
     ("hand-written:19", "Generic functions are not supported by this prototype"),
+    // Callable type annotations and generic effects parse (§2.3.3, §5.6, §5.8).
+    ("spec/05a-effect-declarations.md:104", "Expected upper but found 'fn'"),
+    (
+        "spec/05b-generic-effects-and-rows.md:9",
+        "Generic effects are not supported by this prototype",
+    ),
+    (
+        "spec/06a-parameterized-handlers.md:283",
+        "Generic effects are not supported by this prototype",
+    ),
+    ("hand-written:13", "Generic effects are not supported by this prototype"),
 ];
 
 struct Case {

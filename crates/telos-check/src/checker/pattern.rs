@@ -42,7 +42,7 @@ impl Checker<'_> {
         ty: &Ty,
         bound: &mut Vec<(String, Ty)>,
     ) -> bool {
-        let Some(sig) = self.effects.get(effect).map(|e| e.op(op).cloned()) else {
+        let Some(sig) = self.effect_here(effect, p.span).map(|e| e.op(op).cloned()) else {
             let message = format!("Unknown effect {effect} in a request pattern");
             self.error(codes::PATTERN, message, p.span);
             return false;

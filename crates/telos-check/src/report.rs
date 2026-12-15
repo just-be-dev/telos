@@ -95,6 +95,26 @@ pub struct Insertion {
     pub target: Target,
 }
 
+/// The completion projection a call passes for the full row of its callee (spec
+/// §5.8.1, `-> B ..R`): the layers the callee's `*` consumes and its normally
+/// completing tails add back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RowShape {
+    /// A concrete projection: the constructors around the payload (`None`: none).
+    Known(Option<Wrap>),
+    /// The row of the calling function itself, forwarded.
+    Inherited,
+}
+
+/// The evidence a call of a full-row function passes (see [`RowShape`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RowEvidence {
+    /// The call's `(`: [`telos_syntax::ast::Expr::anchor`] of the call.
+    pub span: Span,
+    /// The projection.
+    pub shape: RowShape,
+}
+
 /// What checking decided about the program beyond accepting it: the data a runtime
 /// needs to run it as the spec says (§8.3.3: "Record that decision in the elaborated
 /// body").
@@ -102,6 +122,12 @@ pub struct Insertion {
 pub struct Elaboration {
     /// Completions, sorted by span.
     pub insertions: Vec<Insertion>,
+    /// Functions declared `-> B ..R`: they take the row's projection as evidence.
+    pub row_functions: Vec<String>,
+    /// The evidence each call of one passes, sorted by span.
+    pub evidence: Vec<RowEvidence>,
+    /// Tails completed by adding back the layers of the function's evidence.
+    pub row_tails: Vec<Span>,
 }
 
 impl Elaboration {

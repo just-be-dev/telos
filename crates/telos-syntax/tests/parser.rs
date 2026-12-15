@@ -283,7 +283,6 @@ fn control_flow_lists_floats_and_interpolation() {
 #[test]
 fn rejected_syntax_reports_a_syntax_diagnostic() {
     let cases = [
-        ("effect E<T> = | A", "Generic effects are not supported by this prototype", (1, 9)),
         (
             "type t = Int",
             "Expected a declaration (effect, error, impl, machine or fn) but found 'type'",
@@ -461,10 +460,27 @@ fn answer_contracts_and_request_descriptions() {
     let (_, program) = ok(text);
     let Decl::Fn(f) = &program.decls[2] else { panic!("fn") };
     assert_eq!(f.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["A"]);
-    for (text, message) in [
-        ("effect E<T> = | A", "Generic effects are not supported by this prototype"),
-        ("fn f<a>() { 1 }", "Expected upper"),
-    ] {
-        assert!(rendered(text).contains(message), "{text}: {}", rendered(text));
-    }
+    let text = "fn f<a>() { 1 }";
+    assert!(rendered(text).contains("Expected upper"), "{text}: {}", rendered(text));
+}
+
+#[test]
+fn generic_effects_callable_types_and_row_spreads() {
+    let (_, program) = ok("effect E<T> = | A(value: T) -> T\n\
+         impl shown<T>() for E<T?> { A(value) => value }\n\
+         fn twice<R>(f: fn() -> Int requires Logger | ..R) -> Int requires R { f() + f() }\n\
+         fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }");
+    let Decl::Effect(e) = &program.decls[0] else { panic!("effect") };
+    assert_eq!(e.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["T"]);
+    let Decl::Impl(i) = &program.decls[1] else { panic!("impl") };
+    assert_eq!(i.type_params.len(), 1);
+    assert_eq!(i.effect_args.len(), 1);
+    let Decl::Fn(twice) = &program.decls[2] else { panic!("fn") };
+    let Some(TypeKind::Fn { requires: Some(r), .. }) = twice.params[0].ty.as_ref().map(|t| &t.kind)
+    else {
+        panic!("callable parameter type");
+    };
+    assert_eq!(r.spreads.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["R"]);
+    let Decl::Fn(through) = &program.decls[3] else { panic!("fn") };
+    assert!(matches!(through.ret.as_ref().map(|t| &t.kind), Some(TypeKind::Full { .. })));
 }

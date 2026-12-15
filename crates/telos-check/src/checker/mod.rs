@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use telos_core::{Code, Diagnostic, Phase, Severity, Span};
 use telos_syntax::ast::{
-    Decl, EffectDecl, ErrorDecl, Expr, ExprKind, FnDecl, ImplDecl, MachineDecl, OpCase, Param,
-    Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
+    Decl, EffectDecl, ErrorDecl, Expr, ExprKind, FnDecl, Ident, ImplDecl, MachineDecl, OpCase,
+    Param, Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
 };
 
 use crate::codes;
@@ -206,9 +206,22 @@ struct OpSig {
 }
 
 #[derive(Clone, Debug)]
-struct EffectSig {
+pub(super) struct EffectSig {
     name: String,
     ops: Vec<OpSig>,
+    /// The number of type parameters (`effect Display<T>`, spec §5.6).
+    arity: usize,
+    /// For a generic effect: its parameters and operation signatures, generalized
+    /// together, to instantiate per use (see [`Checker::effect_sig`]).
+    generic: Option<Scheme>,
+}
+
+/// The full row variables a return annotation spreads (`-> B ..R`).
+fn full_rows_of(t: &Type) -> Vec<Ident> {
+    match &t.kind {
+        TypeKind::Full { rows, .. } => rows.clone(),
+        _ => Vec::new(),
+    }
 }
 
 impl EffectSig {
@@ -295,6 +308,31 @@ pub(crate) struct Checker<'p> {
     type_params: Vec<(String, Ty)>,
     /// The type parameters of each function of the group being checked.
     fn_type_params: HashMap<String, Vec<(String, Ty)>>,
+    /// The requirement row variables of the declaration whose signature is being
+    /// resolved (`requires R`, `..R`, spec §5.8): rigid rows created on first use.
+    row_params: Vec<(String, ReqId)>,
+    /// Rows rigid only while their declaration group is checked: requirement row
+    /// variables and the declared rows they spread into. Released with the group.
+    rigid_rows: Vec<ReqId>,
+    /// The full row variable of each function declared `-> B ..R` (spec §5.8.1). Its
+    /// calls pass the row's completion projection to the runtime as evidence.
+    full_rows: HashMap<String, Ty>,
+    /// The full row variable of the function whose body is being checked, if any.
+    current_full: Option<Ty>,
+    /// The function named by the callee of the call being checked: it may be a
+    /// full-row function, which only a direct call can pass evidence to.
+    direct_callee: bool,
+    /// Calls of full-row functions, with the instantiated row, decided at the end of
+    /// the group.
+    deferred_evidence: Vec<(Span, Ty, Option<Ty>)>,
+    evidence: Vec<crate::report::RowEvidence>,
+    row_tails: Vec<Span>,
+    /// The type arguments each declaration writes for generic effects, in its
+    /// requirement row or `impl ... for` header (spec §5.6).
+    decl_effect_args: HashMap<String, Vec<(String, Vec<Ty>)>>,
+    /// Those of the declaration whose signature is being resolved or body checked:
+    /// its requests of these effects instantiate them with these arguments.
+    effect_args_here: Vec<(String, Vec<Ty>)>,
     diags: Vec<Diagnostic>,
     seen: HashSet<(Code, Severity, String, Option<Span>)>,
     decls: BTreeMap<String, Global<'p>>,
@@ -379,6 +417,16 @@ impl<'p> Checker<'p> {
             in_alternatives: 0,
             type_params: Vec::new(),
             fn_type_params: HashMap::new(),
+            row_params: Vec::new(),
+            rigid_rows: Vec::new(),
+            full_rows: HashMap::new(),
+            current_full: None,
+            direct_callee: false,
+            deferred_evidence: Vec::new(),
+            evidence: Vec::new(),
+            row_tails: Vec::new(),
+            decl_effect_args: HashMap::new(),
+            effect_args_here: Vec::new(),
             store: Store::default(),
             diags: Vec::new(),
             seen: HashSet::new(),
@@ -433,12 +481,20 @@ impl<'p> Checker<'p> {
         let mut insertions = self.insertions;
         insertions.sort_by_key(|i| (i.span.start, i.span.end));
         insertions.dedup();
+        let mut evidence = self.evidence;
+        evidence.sort_by_key(|e| (e.span.start, e.span.end));
+        evidence.dedup();
+        let mut row_functions: Vec<String> = self.full_rows.into_keys().collect();
+        row_functions.sort();
+        let mut row_tails = self.row_tails;
+        row_tails.sort_by_key(|s| (s.start, s.end));
+        row_tails.dedup();
         CheckReport {
             status: Status::of(&diagnostics),
             diagnostics,
             types,
             signatures,
-            elaboration: Elaboration { insertions },
+            elaboration: Elaboration { insertions, row_functions, evidence, row_tails },
         }
     }
 
@@ -555,6 +611,24 @@ impl<'p> Checker<'p> {
             })
             .collect();
         for decl in effect_decls {
+            // A generic effect's operations are resolved with its parameters as
+            // variables of level 1, then generalized together.
+            let generic = !decl.type_params.is_empty();
+            let mut params = Vec::new();
+            if generic {
+                self.store.level = 1;
+                for p in &decl.type_params {
+                    if self.decl_params.contains_key(&p.name) {
+                        let message =
+                            format!("{} declares type parameter {} twice", decl.name.name, p.name);
+                        self.error(codes::DUPLICATE_DECLARATION, message, p.span);
+                        continue;
+                    }
+                    let t = self.store.fresh();
+                    self.decl_params.insert(p.name.clone(), t.clone());
+                    params.push(t);
+                }
+            }
             let mut ops: Vec<OpSig> = Vec::new();
             for c in &decl.cases {
                 if ops.iter().any(|o| o.name == c.name.name) {
@@ -564,8 +638,23 @@ impl<'p> Checker<'p> {
                 }
                 ops.push(self.op_sig(c));
             }
-            self.effects
-                .insert(decl.name.name.clone(), EffectSig { name: decl.name.name.clone(), ops });
+            let generic = generic.then(|| {
+                self.decl_params.clear();
+                self.store.level = 0;
+                let mut all = vec![Ty::Tuple(params)];
+                for op in &ops {
+                    all.push(Ty::Tuple(op.params.clone()));
+                    all.push(op.answer.clone());
+                }
+                Scheme { level: 0, ty: Ty::Tuple(all) }
+            });
+            let sig = EffectSig {
+                name: decl.name.name.clone(),
+                ops,
+                arity: decl.type_params.len(),
+                generic,
+            };
+            self.effects.insert(decl.name.name.clone(), sig);
         }
         // Pattern constructors every scope sees: Ok, Err, Some, None and declared errors.
         let prelude = [
@@ -603,6 +692,48 @@ impl<'p> Checker<'p> {
         self.ctors = self.base.clone();
     }
 
+    /// The signature of `effect` for one use: a generic effect's parameters are
+    /// instantiated fresh, and returned with it.
+    /// The signature of `effect` for a request or clause of the declaration being
+    /// checked: a generic effect is instantiated with the arguments the declaration
+    /// wrote for it (spec §5.6), or fresh ones. `None` for an unknown effect.
+    pub(super) fn effect_here(&mut self, effect: &str, at: Span) -> Option<EffectSig> {
+        let (sig, args) = self.effect_sig(effect)?;
+        let written =
+            self.effect_args_here.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
+        if let Some(written) = written
+            && written.len() == args.len()
+        {
+            for (w, a) in written.iter().zip(&args) {
+                self.unify(codes::TYPE_MISMATCH, at, "", a, w);
+            }
+        }
+        Some(sig)
+    }
+
+    fn effect_sig(&mut self, effect: &str) -> Option<(EffectSig, Vec<Ty>)> {
+        let mut sig = self.effects.get(effect)?.clone();
+        let Some(scheme) = sig.generic.take() else { return Some((sig, Vec::new())) };
+        let Ty::Tuple(mut parts) = self.store.instantiate(&scheme) else {
+            return Some((sig, Vec::new()));
+        };
+        let mut rest = parts.split_off(1);
+        let args = match parts.pop() {
+            Some(Ty::Tuple(args)) => args,
+            _ => Vec::new(),
+        };
+        for op in sig.ops.iter_mut().rev() {
+            let answer = rest.pop().unwrap_or(Ty::Unknown);
+            let params = match rest.pop() {
+                Some(Ty::Tuple(params)) => params,
+                _ => Vec::new(),
+            };
+            op.params = params;
+            op.answer = answer;
+        }
+        Some((sig, args))
+    }
+
     fn op_sig(&mut self, c: &OpCase) -> OpSig {
         let (params, answer) = self.at_site(c.span, |this| {
             let params = c.params.iter().map(|p| this.resolve(&p.ty)).collect();
@@ -619,14 +750,16 @@ impl<'p> Checker<'p> {
         let mut lists = Vec::new();
         for decl in &program.decls {
             match decl {
-                Decl::Fn(d) => lists.push(d.requires.as_ref()),
-                Decl::Machine(d) => lists.push(d.requires.as_ref()),
+                Decl::Fn(d) => lists.push((d.requires.as_ref(), d.type_params.as_slice())),
+                Decl::Machine(d) => lists.push((d.requires.as_ref(), &[][..])),
                 _ => {}
             }
         }
-        for requires in lists.into_iter().flatten() {
+        for (requires, params) in lists {
+            let Some(requires) = requires else { continue };
             for name in requires.effects.iter().flatten() {
                 if name.name != HEAP
+                    && !params.iter().any(|p| p.name == name.name)
                     && !matches!(self.decls.get(&name.name), Some(Global::Effect(_)))
                 {
                     let message = format!("requires names {}, which is not an effect", name.name);
@@ -673,7 +806,217 @@ impl<'p> Checker<'p> {
             TypeKind::Record { fields, rest } => {
                 self.resolve_record(fields, rest.as_ref(), node.span)
             }
+            TypeKind::Fn { params, ret, requires } => {
+                let params = params.iter().map(|p| self.resolve(p)).collect();
+                let ret_ty = ret.as_ref().map_or(Ty::Unit, |r| self.resolve(r));
+                let full = ret.as_deref().map(full_rows_of).unwrap_or_default();
+                let req = self.callable_row(requires.as_ref(), full, node.span);
+                Ty::func(params, ret_ty, req)
+            }
+            TypeKind::Full { payload, rows } => {
+                let payload = self.resolve(payload);
+                let [row] = rows.as_slice() else {
+                    let at = self.type_at(node.span);
+                    self.error(
+                        codes::UNKNOWN_TYPE,
+                        "More than one full row spread around one payload is not supported by this prototype",
+                        at,
+                    );
+                    return Ty::Unknown;
+                };
+                let Some(var) = self.row_type_var(row) else { return Ty::Unknown };
+                Ty::Full(Box::new(payload), Box::new(var))
+            }
+            TypeKind::Spread(name) => {
+                let at = self.type_at(node.span);
+                let message = format!(
+                    "Error-set spreads such as ..{} are not supported by this prototype; spread rows in requires or after a return payload (-> B ..R)",
+                    name.name
+                );
+                self.error(codes::UNKNOWN_TYPE, message, at);
+                Ty::Unknown
+            }
         }
+    }
+
+    /// The rigid variable of the written type parameter `name` used as a full row, or
+    /// an error when it is not one.
+    fn row_type_var(&mut self, name: &Ident) -> Option<Ty> {
+        if let Some((_, t)) = self.type_params.iter().rev().find(|(n, _)| *n == name.name) {
+            return Some(t.clone());
+        }
+        let at = self.type_at(name.span);
+        let message = format!(
+            "..{} spreads a row variable; declare it as a type parameter (spec §5.8)",
+            name.name
+        );
+        self.error(codes::UNKNOWN_TYPE, message, at);
+        None
+    }
+
+    /// The requirement row of the written type parameter `name`, created rigid on
+    /// first use (spec §5.8: `requires R`, `..R`). `None` when `name` is no parameter.
+    fn row_param(&mut self, name: &str) -> Option<ReqId> {
+        if !self.type_params.iter().any(|(n, _)| n == name) {
+            return None;
+        }
+        if let Some((_, r)) = self.row_params.iter().find(|(n, _)| n == name) {
+            return Some(*r);
+        }
+        let level = self.store.level;
+        let origin =
+            Origin { span: self.type_site.unwrap_or_default(), owner: format!("row {name}") };
+        let r = self.store.reqs.bounded(BTreeSet::new(), origin, level);
+        self.row_params.push((name.to_owned(), r));
+        self.rigid_rows.push(r);
+        Some(r)
+    }
+
+    /// The effect names and row variables a `requires` clause writes, plus the
+    /// requirement projections of `full` rows. Type arguments of generic effects are
+    /// resolved and checked; rows hold effect names only.
+    fn row_parts(
+        &mut self,
+        requires: Option<&telos_syntax::ast::Requires>,
+        full: Vec<Ident>,
+    ) -> (Option<BTreeSet<String>>, Vec<ReqId>) {
+        let mut spreads = Vec::new();
+        let mut names = None;
+        if let Some(r) = requires {
+            for spread in &r.spreads {
+                match self.row_param(&spread.name) {
+                    Some(q) => spreads.push(q),
+                    None => {
+                        let at = self.type_at(spread.span);
+                        let message = format!(
+                            "..{} spreads a requirement row; declare it as a type parameter (spec §5.8)",
+                            spread.name
+                        );
+                        self.error(codes::REQUIREMENTS, message, at);
+                    }
+                }
+            }
+            if let Some(effects) = &r.effects {
+                let mut set = BTreeSet::new();
+                for (i, e) in effects.iter().enumerate() {
+                    if let Some(q) = self.row_param(&e.name) {
+                        spreads.push(q);
+                        continue;
+                    }
+                    let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
+                    let args = self.effect_args(&e.name, args, e.span);
+                    if !args.is_empty() {
+                        self.effect_args_here.push((e.name.clone(), args));
+                    }
+                    set.insert(e.name.clone());
+                }
+                names = Some(set);
+            }
+        }
+        for row in &full {
+            if let Some(q) = self.row_param(&row.name) {
+                spreads.push(q);
+            }
+        }
+        spreads.sort_unstable();
+        spreads.dedup();
+        (names, spreads)
+    }
+
+    /// Resolve the type arguments written after an effect name in a row or an
+    /// `impl ... for` header, checking their number against its declaration.
+    fn effect_args(&mut self, effect: &str, args: &[Type], span: Span) -> Vec<Ty> {
+        let resolved: Vec<Ty> = args.iter().map(|a| self.resolve(a)).collect();
+        if let Some(sig) = self.effects.get(effect)
+            && sig.arity != args.len()
+        {
+            let at = self.type_at(span);
+            let message =
+                format!("{effect} takes {} type argument(s), got {}", sig.arity, args.len());
+            self.error(codes::UNKNOWN_TYPE, message, at);
+        }
+        resolved
+    }
+
+    /// The row of a callable type `fn(..) -> B requires ...`. Without a clause it is
+    /// inferred (or the full row's projection); a written clause of effect names only
+    /// is fixed; spreads join the row variables (spec §5.8).
+    fn callable_row(
+        &mut self,
+        requires: Option<&telos_syntax::ast::Requires>,
+        full: Vec<Ident>,
+        span: Span,
+    ) -> ReqId {
+        let (names, spreads) = self.row_parts(requires, full);
+        let level = self.store.level;
+        match (names, spreads.as_slice()) {
+            (None, [one]) if requires.is_none_or(|r| r.effects.is_some()) => *one,
+            (None, spreads) => {
+                let r = self.store.req();
+                for q in spreads {
+                    self.store.reqs.flow(*q, r);
+                }
+                r
+            }
+            (Some(names), []) => {
+                let origin = Origin { span: self.type_at(span), owner: "callable type".into() };
+                self.store.reqs.bounded(names, origin, level)
+            }
+            (Some(names), [one]) if names.is_empty() => *one,
+            (Some(names), spreads) => {
+                // `requires Logger | ..R`: what a callback needs beyond the listed
+                // effects goes to `R`.
+                let r = self.store.req();
+                self.store.reqs.add(r, names.iter().cloned());
+                for q in spreads {
+                    self.store.reqs.flow(*q, r);
+                }
+                if let [one] = spreads {
+                    self.store.reqs.edge(r, *one, names);
+                }
+                r
+            }
+        }
+    }
+
+    /// `Impl<A, B, E>` (spec §6.1.8): an installer of effect `E` configured with
+    /// arguments of types `A` and `B`.
+    fn resolve_installer(&mut self, args: &[Type], span: Span) -> Ty {
+        let Some((last, params)) = args.split_last() else {
+            self.error(
+                codes::UNKNOWN_TYPE,
+                "Impl<...> names at least the implemented effect",
+                span,
+            );
+            return Ty::Unknown;
+        };
+        let TypeKind::Name { name, args: effect_args } = &last.kind else {
+            self.error(
+                codes::UNKNOWN_TYPE,
+                "Installation contracts with failures or requirements inside Impl<...> are not supported by this prototype",
+                span,
+            );
+            return Ty::Unknown;
+        };
+        if !matches!(self.decls.get(&name.name), Some(Global::Effect(_))) {
+            let message = format!(
+                "The last argument of Impl<...> must name an effect; {} is not one",
+                name.name
+            );
+            self.error(codes::UNKNOWN_TYPE, message, span);
+            return Ty::Unknown;
+        }
+        self.effect_args(&name.name, effect_args, span);
+        let params = params.iter().map(|p| self.resolve(p)).collect();
+        let deps = self.store.req();
+        Ty::Handler(Box::new(HandlerTy {
+            name: String::new(),
+            effect: name.name.clone(),
+            params,
+            answer: None,
+            input: None,
+            deps,
+        }))
     }
 
     fn resolve_name(&mut self, name: &str, args: &[Type], span: Span) -> Ty {
@@ -702,6 +1045,7 @@ impl<'p> Checker<'p> {
             return if arity(self, 0) { t } else { Ty::Unknown };
         }
         match name {
+            "Impl" => return self.resolve_installer(args, span),
             // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
             "Op" => {
                 if !arity(self, 2) {
@@ -873,10 +1217,14 @@ impl<'p> Checker<'p> {
         self.check_deferred();
         self.report_violations();
         // Type parameters are rigid only inside their declaration; generalized after.
+        self.decide_evidence();
         for (_, written) in std::mem::take(&mut self.fn_type_params) {
             for (_, t) in written {
                 self.store.release(&t);
             }
+        }
+        for r in std::mem::take(&mut self.rigid_rows) {
+            self.store.reqs.release(r);
         }
         self.store.level = 0;
         for (decl, sig) in group.iter().zip(sigs) {
@@ -929,27 +1277,38 @@ impl<'p> Checker<'p> {
     }
 
     fn signature_at(&mut self, decl: Checked<'p>) -> Ty {
-        if let Checked::Fn(d) = decl {
-            let mut written: Vec<(String, Ty)> = Vec::new();
-            for p in &d.type_params {
-                if written.iter().any(|(n, _)| *n == p.name) {
-                    let message =
-                        format!("{} declares type parameter {} twice", d.name.name, p.name);
-                    self.error(codes::DUPLICATE_DECLARATION, message, p.span);
-                    continue;
-                }
-                written.push((p.name.clone(), self.store.rigid(&p.name)));
+        let type_params = match decl {
+            Checked::Fn(d) => d.type_params.as_slice(),
+            Checked::Impl(d) => d.type_params.as_slice(),
+            Checked::Machine(_) => &[],
+        };
+        let mut written: Vec<(String, Ty)> = Vec::new();
+        for p in type_params {
+            if written.iter().any(|(n, _)| *n == p.name) {
+                let message = format!("{} declares type parameter {} twice", decl.name(), p.name);
+                self.error(codes::DUPLICATE_DECLARATION, message, p.span);
+                continue;
             }
-            self.fn_type_params.insert(d.name.name.clone(), written.clone());
-            self.type_params = written;
+            written.push((p.name.clone(), self.store.rigid(&p.name)));
+        }
+        self.fn_type_params.insert(decl.name().to_owned(), written.clone());
+        self.type_params = written;
+        self.row_params.clear();
+        self.effect_args_here.clear();
+        if let Checked::Impl(d) = decl {
+            let args = self.effect_args(&d.effect.name, &d.effect_args, d.effect.span);
+            self.effect_args_here.push((d.effect.name.clone(), args));
         }
         let params = self.param_types(decl.params());
-        match decl {
+        let sig = match decl {
             Checked::Fn(d) => {
                 let ret = self.resolve_or_fresh(d.ret.as_ref());
+                if let Ty::Full(_, row) = &ret {
+                    self.full_rows.insert(d.name.name.clone(), (**row).clone());
+                }
                 let owner = d.name.name.clone();
-                let req = self.declared_row(d.requires.as_ref(), owner, d.span);
-                self.type_params.clear();
+                let full = d.ret.as_ref().map(full_rows_of).unwrap_or_default();
+                let req = self.decl_row(d.requires.as_ref(), full, owner, d.span);
                 Ty::func(params, ret, req)
             }
             Checked::Impl(d) => {
@@ -984,7 +1343,75 @@ impl<'p> Checker<'p> {
                     deps,
                 }))
             }
+        };
+        self.type_params.clear();
+        self.row_params.clear();
+        let args = std::mem::take(&mut self.effect_args_here);
+        self.decl_effect_args.insert(decl.name().to_owned(), args);
+        sig
+    }
+
+    /// Decide the evidence each call of a full-row function passes (spec §5.8.1): the
+    /// completion projection its row was bound to, or the caller's own row.
+    fn decide_evidence(&mut self) {
+        use crate::report::{RowEvidence, RowShape, Wrap};
+        for (span, row, enclosing) in std::mem::take(&mut self.deferred_evidence) {
+            let shape = match self.store.prune(&row) {
+                Ty::Shape(fail, absent) => RowShape::Known(match (fail.is_some(), absent) {
+                    (false, false) => None,
+                    (false, true) => Some(Wrap::Some),
+                    (true, false) => Some(Wrap::Ok),
+                    (true, true) => Some(Wrap::OkSome),
+                }),
+                Ty::Var(_) if self.store.rigid_of(&row).is_none() => RowShape::Known(None),
+                r if enclosing.as_ref().is_some_and(|e| {
+                    self.store.rigid_of(e).is_some()
+                        && self.store.rigid_of(e) == self.store.rigid_of(&r)
+                }) =>
+                {
+                    RowShape::Inherited
+                }
+                r => {
+                    let message = format!(
+                        "This call's full row {} is neither a concrete completion projection nor the caller's own row; not supported by this prototype",
+                        self.fmt(&r)
+                    );
+                    self.error(codes::TYPE_MISMATCH, message, span);
+                    continue;
+                }
+            };
+            self.evidence.push(RowEvidence { span, shape });
         }
+    }
+
+    /// The requirement row of a function or closure with its written row variables
+    /// (spec §5.8): a written clause bounds the body as [`Checker::declared_row`] does,
+    /// and each spread row (and the requirement projection of a full return row)
+    /// flows into it. A row with spreads stays bounded only while the group is
+    /// checked; released, its copies follow each call's row arguments.
+    pub(super) fn decl_row(
+        &mut self,
+        requires: Option<&telos_syntax::ast::Requires>,
+        full: Vec<Ident>,
+        owner: String,
+        span: Span,
+    ) -> ReqId {
+        let (names, spreads) = self.row_parts(requires, full);
+        let row = match names {
+            Some(names) => {
+                let level = self.store.level;
+                let r = self.store.reqs.bounded(names, Origin { span, owner }, level);
+                if !spreads.is_empty() {
+                    self.rigid_rows.push(r);
+                }
+                r
+            }
+            None => self.store.req(),
+        };
+        for q in spreads {
+            self.store.reqs.flow(q, row);
+        }
+        row
     }
 
     /// The requirement row of a declaration or closure: bounded by its `requires`
@@ -1118,7 +1545,9 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             }
         }
         ExprKind::Negate(x) => mention_expr(x, out),
-        ExprKind::Propagate { operand, .. } => mention_expr(operand, out),
+        ExprKind::Propagate { operand, .. } | ExprKind::Forward { operand, .. } => {
+            mention_expr(operand, out);
+        }
         ExprKind::Binary { left, right, .. } => {
             mention_expr(left, out);
             mention_expr(right, out);

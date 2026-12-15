@@ -101,6 +101,27 @@ pub enum TypeKind {
         /// `..R`, if written.
         rest: Option<Ident>,
     },
+    /// `fn(A, B) -> C requires R` (spec §2.3.3): a callable. Without `->` the
+    /// result is `Unit`; without `requires` the requirement row is inferred.
+    Fn {
+        /// The parameter types.
+        params: Vec<Type>,
+        /// The result, if written; a full row (`-> B ..R`) is [`TypeKind::Full`].
+        ret: Option<Box<Type>>,
+        /// The `requires` clause, if written.
+        requires: Option<Requires>,
+    },
+    /// `..R` inside a row: an error-set or requirement-row variable spread into it
+    /// (spec §5.8).
+    Spread(Ident),
+    /// `B ..R` in a result position (spec §5.8.1): the payload `B` and the full
+    /// computation rows spread around it, in source order.
+    Full {
+        /// The successful payload.
+        payload: Box<Type>,
+        /// The full-row variables.
+        rows: Vec<Ident>,
+    },
 }
 
 /// `name: T` in a record type.
@@ -222,8 +243,14 @@ pub struct Param {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Requires {
     /// `None` for `requires _` (inferred); otherwise the effects of the row, in
-    /// source order without duplicates (`requires {}` is the empty row).
+    /// source order without duplicates (`requires {}` is the empty row). A written
+    /// type parameter here (`requires R`) names a requirement row variable.
     pub effects: Option<Vec<Ident>>,
+    /// The type arguments of each entry of `effects`, in the same order: `Display<T>`
+    /// (spec §5.6); empty for a non-generic effect.
+    pub args: Vec<Vec<Type>>,
+    /// `..R` entries: requirement row variables spread into the row (spec §5.8).
+    pub spreads: Vec<Ident>,
     /// From `requires` to the end of the row.
     pub span: Span,
 }
@@ -421,6 +448,14 @@ pub enum ExprKind {
         /// The `!` (the reference's `loc`).
         bang: Span,
     },
+    /// `operand*` (spec §5.8.2): generic propagation of an execution checked
+    /// against a full-row variable.
+    Forward {
+        /// The execution.
+        operand: Box<Expr>,
+        /// The `*`.
+        star: Span,
+    },
     /// `callee(args)`.
     Call {
         /// The callee.
@@ -558,6 +593,7 @@ impl Expr {
             ExprKind::Binary { op_span, .. } => *op_span,
             ExprKind::Member { name, .. } => name.span,
             ExprKind::Propagate { bang, .. } => *bang,
+            ExprKind::Forward { star, .. } => *star,
             ExprKind::Absent { question, .. } => *question,
             ExprKind::OptionalMember { name, .. } => name.span,
             ExprKind::Coalesce { op_span, .. } => *op_span,
@@ -652,6 +688,8 @@ pub struct OpCase {
 pub struct EffectDecl {
     /// The effect name.
     pub name: Ident,
+    /// `<T, ...>`: the effect's type parameters (spec §5.6).
+    pub type_params: Vec<Ident>,
     /// Its operations, at least one, names unique.
     pub cases: Vec<OpCase>,
     /// From `effect` to the end of the last operation.
@@ -691,8 +729,12 @@ pub struct ImplDecl {
     pub name: Ident,
     /// The parameters.
     pub params: Vec<Param>,
+    /// `<T>` after the name: type parameters of a generic installer (spec §5.6).
+    pub type_params: Vec<Ident>,
     /// The implemented effect.
     pub effect: Ident,
+    /// The effect's type arguments, `for Display<Int>` (spec §5.6).
+    pub effect_args: Vec<Type>,
     /// Setup statements before the first clause.
     pub init: Vec<Stmt>,
     /// The operation clauses.

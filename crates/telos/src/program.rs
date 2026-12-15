@@ -67,8 +67,9 @@ impl Program {
         let entries = Entries::of(&program, &report);
         let insertions: Vec<Insertion> =
             report.elaboration.insertions.iter().map(insertion).collect();
-        let runtime =
-            telos_runtime::Program::load_elaborated(&program, insertions).map_err(|d| {
+        let rows = rows(&report.elaboration);
+        let runtime = telos_runtime::Program::load_elaborated_rows(&program, insertions, rows)
+            .map_err(|d| {
                 if d.code == codes::UNSUPPORTED {
                     LoadError::Unsupported(d)
                 } else {
@@ -303,10 +304,38 @@ fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), Call
                     return Err(host(format!("Unexpected field {extra} in {what}, got {value}")));
                 }
             }
-            TypeKind::Hole | TypeKind::Union(_) => {}
+            TypeKind::Hole
+            | TypeKind::Union(_)
+            | TypeKind::Fn { .. }
+            | TypeKind::Full { .. }
+            | TypeKind::Spread(_) => {}
         }
     }
     Ok(())
+}
+
+/// The checker's full-row decisions in the runtime's terms (§5.8.1).
+fn rows(e: &telos_check::Elaboration) -> telos_runtime::Rows {
+    let wrap = |w: telos_check::Wrap| match w {
+        telos_check::Wrap::Ok => Wrap::Ok,
+        telos_check::Wrap::Some => Wrap::Some,
+        telos_check::Wrap::OkSome => Wrap::OkSome,
+    };
+    telos_runtime::Rows {
+        functions: e.row_functions.iter().cloned().collect(),
+        evidence: e
+            .evidence
+            .iter()
+            .map(|ev| {
+                let arg = match ev.shape {
+                    telos_check::RowShape::Known(w) => telos_runtime::RowArg::Known(w.map(wrap)),
+                    telos_check::RowShape::Inherited => telos_runtime::RowArg::Inherited,
+                };
+                (ev.span, arg)
+            })
+            .collect(),
+        tails: e.row_tails.iter().copied().collect(),
+    }
 }
 
 fn insertion(i: &telos_check::Insertion) -> Insertion {

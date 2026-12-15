@@ -64,25 +64,47 @@ impl Checker<'_> {
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
         let Ty::Fn(params, ret, req) = sig else { return };
         self.type_params = self.fn_type_params.get(&decl.name.name).cloned().unwrap_or_default();
+        self.effect_args_here =
+            self.decl_effect_args.get(&decl.name.name).cloned().unwrap_or_default();
         let saved = std::mem::replace(&mut self.scope, Scope::root());
         self.push_req_frame(*req);
         for (p, ty) in decl.params.iter().zip(params) {
             self.scope.define(&p.name.name, ty.clone(), false);
         }
         let declared = decl.ret.as_ref().map(|_| (**ret).clone());
+        let full = match declared.as_ref().map(|d| self.store.prune(d)) {
+            Some(Ty::Full(payload, row)) => Some((*payload, *row)),
+            _ => None,
+        };
         let opts = self.fn_boundary_opts(&decl.name.name, declared.as_ref());
         self.push_boundary(BoundaryOpts { returns: true, ..opts });
+        self.current_full = full.as_ref().map(|(_, row)| row.clone());
         self.block(&decl.body, true);
+        self.current_full = None;
         let boundary = self.pop_boundary();
         let name = decl.name.name.clone();
-        let completed =
-            self.complete(boundary, declared.as_ref(), &name, Target::Value, Some(decl.body.span));
+        let completed = if let Some((payload, _)) = &full {
+            // `-> B ..R` (spec §5.8.1): each tail is a payload; the runtime adds the
+            // layers of the call's evidence around it.
+            for tail in &boundary.tails {
+                let at = if tail.sites.is_empty() { decl.body.span } else { tail.span };
+                if !matches!(self.store.prune(&tail.ty), Ty::Never | Ty::Unknown) {
+                    let context = format!("{name} returns");
+                    self.flow(codes::TYPE_MISMATCH, at, &context, &tail.ty, payload);
+                    self.row_tails.push(tail.span);
+                }
+            }
+            (**ret).clone()
+        } else {
+            self.complete(boundary, declared.as_ref(), &name, Target::Value, Some(decl.body.span))
+        };
         if declared.is_none() {
             self.unify(codes::TYPE_MISMATCH, decl.span, "", &completed, ret);
         }
         self.pop_req_frame(&[(**ret).clone()]);
         self.scope = saved;
         self.type_params.clear();
+        self.effect_args_here.clear();
     }
 
     // --- implementations -----------------------------------------------------------------------
@@ -111,7 +133,7 @@ impl Checker<'_> {
     }
 
     fn effect_of(&mut self, kind: &str, name: &str, effect: &str, span: Span) -> Option<EffectSig> {
-        let found = self.effects.get(effect).cloned();
+        let found = self.effect_here(effect, span);
         if found.is_none() {
             let message = format!("{kind} {name} is for unknown effect {effect}");
             self.error(codes::UNKNOWN_EFFECT, message, span);
@@ -159,6 +181,8 @@ impl Checker<'_> {
 
     pub(super) fn check_impl(&mut self, decl: &ImplDecl, sig: &Ty) {
         let name = decl.name.name.clone();
+        self.type_params = self.fn_type_params.get(&name).cloned().unwrap_or_default();
+        self.effect_args_here = self.decl_effect_args.get(&name).cloned().unwrap_or_default();
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved = std::mem::replace(&mut self.scope, fresh_scope);
         self.push_req_frame(handler_deps(sig));
@@ -172,6 +196,8 @@ impl Checker<'_> {
         }
         self.pop_req_frame(&answers);
         self.scope = saved;
+        self.type_params.clear();
+        self.effect_args_here.clear();
     }
 
     /// `return(pattern) => body`: the pattern takes the handled expression's value

@@ -72,6 +72,7 @@ pub use telos_core::{Token, TokenError};
 pub use value::Value;
 
 use completion::{Completions, Insertion};
+pub use completion::{RowArg, Rows};
 use ir::Code;
 use lower::{Global, Globals};
 use machine::Outcome;
@@ -122,7 +123,7 @@ impl Program {
     ///
     /// A runtime [`Diagnostic`] for a duplicate declaration.
     pub fn load(program: &ast::Program) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program, Completions::Inferred)?;
+        let (code, globals) = lower::load(program, Completions::Inferred, Rows::default())?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 
@@ -137,7 +138,21 @@ impl Program {
         program: &ast::Program,
         insertions: impl IntoIterator<Item = Insertion>,
     ) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program, Completions::elaborated(insertions))?;
+        Self::load_elaborated_rows(program, insertions, Rows::default())
+    }
+
+    /// As [`Program::load_elaborated`], also passing the checker's decisions about
+    /// full computation rows (§5.8.1; see [`Rows`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Program::load`].
+    pub fn load_elaborated_rows(
+        program: &ast::Program,
+        insertions: impl IntoIterator<Item = Insertion>,
+        rows: Rows,
+    ) -> Result<Self, Diagnostic> {
+        let (code, globals) = lower::load(program, Completions::elaborated(insertions), rows)?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 

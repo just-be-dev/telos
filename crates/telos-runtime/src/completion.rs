@@ -96,6 +96,57 @@ pub struct Insertion {
     pub target: Target,
 }
 
+/// What a call of a full-row function passes for the row (spec §5.8.1, `-> B ..R`);
+/// mirrors `telos_check::RowShape`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RowArg {
+    /// A concrete completion projection: the constructors around the payload.
+    Known(Option<Wrap>),
+    /// The calling function's own row, forwarded.
+    Inherited,
+}
+
+/// The checker's decisions about full computation rows (spec §5.8.1–5.8.2). A
+/// function declared `-> B ..R` takes the row's projection as a hidden last argument
+/// (a parameter no program can name); `*` and its completing tails read it.
+#[derive(Clone, Debug, Default)]
+pub struct Rows {
+    /// The full-row functions, by name.
+    pub functions: std::collections::HashSet<String>,
+    /// The evidence each call of one passes, by the call's anchor.
+    pub evidence: HashMap<Span, RowArg>,
+    /// The tails completed by adding the layers of the function's evidence.
+    pub tails: std::collections::HashSet<Span>,
+}
+
+/// The name of the hidden parameter holding a full-row function's evidence. Not a
+/// valid identifier, so no program can name it.
+pub(crate) const ROW_PARAM: &str = "%row";
+
+impl RowArg {
+    /// The evidence as a runtime value.
+    pub(crate) fn encode(wrap: Option<Wrap>) -> Value {
+        Value::str(match wrap {
+            None => "",
+            Some(Wrap::Ok) => "Ok",
+            Some(Wrap::Some) => "Some",
+            Some(Wrap::OkSome) => "OkSome",
+        })
+    }
+
+    /// The projection an evidence value encodes; `None` for any other value.
+    pub(crate) fn decode(value: &Value) -> Option<Option<Wrap>> {
+        let Value::Str(s) = value else { return None };
+        match &**s {
+            "" => Some(None),
+            "Ok" => Some(Some(Wrap::Ok)),
+            "Some" => Some(Some(Wrap::Some)),
+            "OkSome" => Some(Some(Wrap::OkSome)),
+            _ => None,
+        }
+    }
+}
+
 /// How a loaded program completes function bodies.
 #[derive(Debug, Default)]
 pub(crate) enum Completions {

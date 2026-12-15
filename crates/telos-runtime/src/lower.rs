@@ -8,7 +8,7 @@ use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
 use crate::builtins::Builtin;
 use crate::codes;
-use crate::completion::{Completions, Target, Wrap};
+use crate::completion::{Completions, ROW_PARAM, RowArg, Rows, Target, Wrap};
 use crate::data;
 use crate::fallible::{self, Fallible};
 use crate::handlers;
@@ -38,6 +38,8 @@ pub(crate) struct Lowerer {
     pub(crate) code: Code,
     /// How tails are completed (§8.3.2).
     completions: Completions,
+    /// Full computation rows (§5.8.1).
+    rows: Rows,
     /// The constructors patterns can name, innermost last: the prelude's, the
     /// program's errors, then any pushed by [`Lowerer::with_constructors`].
     ctors: Vec<(Name, CtorInfo)>,
@@ -54,6 +56,7 @@ pub(crate) struct Lowerer {
 pub(crate) fn load(
     program: &ast::Program,
     completions: Completions,
+    rows: Rows,
 ) -> Result<(Code, Globals), Diagnostic> {
     let mut names: HashMap<&str, ()> = HashMap::new();
     for decl in declarations_in_scope(program) {
@@ -97,6 +100,7 @@ pub(crate) fn load(
     let mut lw = Lowerer {
         code: Code::default(),
         completions,
+        rows,
         ctors,
         error: None,
         unions: data::unions(program),
@@ -107,10 +111,19 @@ pub(crate) fn load(
         let global = match decl {
             Decl::Fn(f) => {
                 let fun = lw.function(&f.params, &f.body);
+                let full = lw.rows.functions.contains(f.name.as_str());
+                if full {
+                    lw.code.fns[fun as usize].params = lw.code.fns[fun as usize]
+                        .params
+                        .iter()
+                        .cloned()
+                        .chain([ROW_PARAM.into()])
+                        .collect();
+                }
                 Global::Value(Value::Closure(Rc::new(Closure {
                     fun,
                     name: Some(name.clone()),
-                    arity: f.params.len(),
+                    arity: f.params.len() + usize::from(full),
                     env: None,
                     fallible: std::cell::Cell::new(None),
                 })))
@@ -271,6 +284,10 @@ impl Lowerer {
 
     /// Wrap node `inner` if the checker recorded an insertion at the tail `span`.
     fn complete(&mut self, inner: NodeId, span: Span, target: Target) -> NodeId {
+        if target == Target::Value && self.rows.tails.contains(&span) {
+            let at = self.code.span(inner);
+            return self.code.add(Node::RowComplete(inner), at);
+        }
         match self.completions.at(span, target) {
             Some(wrap) => {
                 let at = self.code.span(inner);
@@ -383,16 +400,25 @@ impl Lowerer {
                 Node::Binary { op: *op, left, right }
             }
             ExprKind::Propagate { operand, .. } => Node::Propagate(self.expr(operand)),
+            ExprKind::Forward { operand, .. } => Node::Forward(self.expr(operand)),
             ExprKind::Call { callee, args, .. } => {
                 let callee = self.expr(callee);
-                let args = args
+                let mut args: Vec<Option<NodeId>> = args
                     .iter()
                     .map(|a| match a {
                         Arg::Expr(e) => Some(self.expr(e)),
                         Arg::Hole(_) => None,
                     })
                     .collect();
-                Node::Call { callee, args }
+                // A full-row callee takes the row's evidence last (§5.8.1).
+                if let Some(arg) = self.rows.evidence.get(&span).copied() {
+                    let node = match arg {
+                        RowArg::Known(wrap) => Node::Const(RowArg::encode(wrap)),
+                        RowArg::Inherited => Node::Var(ROW_PARAM.into()),
+                    };
+                    args.push(Some(self.code.add(node, span)));
+                }
+                Node::Call { callee, args: args.into() }
             }
             ExprKind::Member { object, name } => {
                 match (&object.kind, Builtin::list_function(&name.name)) {

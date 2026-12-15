@@ -20,7 +20,7 @@ use telos_syntax::ast::BinaryOp;
 
 use crate::builtins::{self, BuiltinFrame};
 use crate::codes;
-use crate::completion::Insertion;
+use crate::completion::{Insertion, ROW_PARAM, RowArg, Wrap};
 use crate::data::{self, DataFrame};
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
@@ -125,6 +125,10 @@ pub(crate) enum Frame {
     BinaryRight { node: NodeId, left: Value },
     /// Operand of `!`.
     Propagate { node: NodeId },
+    /// Operand of `*`, with the enclosing function's row evidence (§5.8.2).
+    Forward { node: NodeId, wrap: Option<Wrap> },
+    /// A tail of a full-row function, with its row evidence (§5.8.1).
+    RowComplete { wrap: Option<Wrap> },
     /// The callee of call `node`.
     Callee { node: NodeId, env: Env, capture: bool },
     /// The arguments of call `node`; `args` are those evaluated, `None` for holes.
@@ -228,6 +232,14 @@ impl Machine {
     }
 
     // --- primitives for this module, handlers and patterns -------------------------
+
+    /// The row evidence of the full-row function running in `env` (§5.8.1).
+    fn row_evidence(&self, env: Env, node: NodeId) -> Result<Option<Wrap>, Diagnostic> {
+        self.lookup(env, ROW_PARAM)?
+            .as_ref()
+            .and_then(RowArg::decode)
+            .ok_or_else(|| internal(&format!("no row evidence at node {node}")))
+    }
 
     /// Continue by evaluating `node` in `env`.
     pub(crate) fn eval_next(&mut self, node: NodeId, env: Env, capture: bool) {
@@ -432,6 +444,16 @@ impl Machine {
             Node::Propagate(operand) => {
                 self.push(Frame::Propagate { node: id });
                 self.eval_next(*operand, env, false);
+            }
+            Node::Forward(operand) => {
+                let wrap = self.row_evidence(env, id)?;
+                self.push(Frame::Forward { node: id, wrap });
+                self.eval_next(*operand, env, false);
+            }
+            Node::RowComplete(inner) => {
+                let wrap = self.row_evidence(env, id)?;
+                self.push(Frame::RowComplete { wrap });
+                self.eval_next(*inner, env, false);
             }
             Node::Call { callee, .. } => {
                 self.push(Frame::Callee { node: id, env, capture });
@@ -797,6 +819,23 @@ impl Machine {
                     ));
                 }
             },
+            Frame::Forward { node, wrap } => match forward(wrap, value) {
+                Ok(Ok(payload)) => self.give(payload),
+                Ok(Err(early)) => self.transfer(Transfer::Return(early)),
+                Err(other) => {
+                    return Err(defect(
+                        codes::PROPAGATE_NON_RESULT,
+                        format!("* expects the shape of its row, got {}", format_value(&other)),
+                        Some(code.span(node)),
+                    ));
+                }
+            },
+            Frame::RowComplete { wrap } => {
+                self.give(match wrap {
+                    Some(wrap) => wrap.apply(value),
+                    None => value,
+                });
+            }
             Frame::Callee { node, env, capture } => {
                 let args = Vec::new();
                 self.call_args(node, env, capture, value, args)?;
@@ -1237,6 +1276,8 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Return { closure, .. } => t.env(closure.env),
         Frame::Negate { .. }
         | Frame::Propagate { .. }
+        | Frame::Forward { .. }
+        | Frame::RowComplete { .. }
         | Frame::Complete { .. }
         | Frame::Leave { .. } => {}
         Frame::Interp { env, .. } => t.env(*env),
@@ -1250,6 +1291,36 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Handler(f) => handlers::trace_frame(f, t),
         Frame::Pattern(f) => patterns::trace_frame(f, t),
         Frame::Data(f) => data::trace_frame(f, t),
+    }
+}
+
+/// `*` on `value` under the row projection `wrap` (§5.8.2): `Ok(Ok(payload))` to
+/// continue, `Ok(Err(value))` to return a failure or absence unchanged, `Err(value)`
+/// when the value does not have the shape.
+fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Value> {
+    fn layer(value: Value, family: &Family, good: &str) -> Result<Result<Value, Value>, Value> {
+        match &value {
+            Value::Variant(v) if v.family() == family => {
+                if v.tag() == good {
+                    Ok(Ok(v.fields().first().cloned().unwrap_or(Value::Unit)))
+                } else {
+                    Ok(Err(value))
+                }
+            }
+            _ => Err(value),
+        }
+    }
+    match wrap {
+        None => Ok(Ok(value)),
+        Some(Wrap::Ok) => layer(value, &Family::Result, "Ok"),
+        Some(Wrap::Some) => layer(value, &Family::Option, "Some"),
+        Some(Wrap::OkSome) => match layer(value.clone(), &Family::Result, "Ok")? {
+            Ok(inner) => match layer(inner, &Family::Option, "Some")? {
+                Ok(payload) => Ok(Ok(payload)),
+                Err(_) => Ok(Err(value)),
+            },
+            Err(early) => Ok(Err(early)),
+        },
     }
 }
 

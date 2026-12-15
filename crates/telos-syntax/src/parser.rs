@@ -305,9 +305,7 @@ impl Parser<'_> {
     fn effect_decl(&mut self) -> PResult<EffectDecl> {
         let start = self.expect_kw(Keyword::Effect)?;
         let name = self.expect_upper()?;
-        if self.is_sym(Symbol::Lt) {
-            return Err(self.error_here("Generic effects are not supported by this prototype"));
-        }
+        let type_params = self.type_params()?;
         self.expect_sym(Symbol::Eq)?;
         let cases = self.op_cases(&name.name)?;
         if cases.is_empty() {
@@ -316,7 +314,7 @@ impl Parser<'_> {
                 start,
             ));
         }
-        Ok(EffectDecl { name, cases, span: self.span_from(start.start) })
+        Ok(EffectDecl { name, type_params, cases, span: self.span_from(start.start) })
     }
 
     fn op_cases(&mut self, effect: &str) -> PResult<Vec<OpCase>> {
@@ -476,8 +474,12 @@ impl Parser<'_> {
                 ));
             }
             effect = Some(inline_name.clone());
-            inline_effect =
-                Some(EffectDecl { name: inline_name, cases, span: self.span_from(keyword.start) });
+            inline_effect = Some(EffectDecl {
+                name: inline_name,
+                type_params: Vec::new(),
+                cases,
+                span: self.span_from(keyword.start),
+            });
         }
         let Some(effect) = effect else {
             return Err(self.error_here(format!(
@@ -679,9 +681,11 @@ impl Parser<'_> {
     fn impl_decl(&mut self) -> PResult<ImplDecl> {
         let start = self.expect_kw(Keyword::Impl)?;
         let name = self.expect_ident()?;
+        let type_params = self.type_params()?;
         let params = self.param_list()?;
         self.expect_kw(Keyword::For)?;
         let effect = self.expect_upper()?;
+        let effect_args = self.type_args()?;
         self.expect_sym(Symbol::LBrace)?;
         let mut init = Vec::new();
         let mut clauses = Vec::new();
@@ -727,8 +731,10 @@ impl Parser<'_> {
         self.expect_sym(Symbol::RBrace)?;
         Ok(ImplDecl {
             name,
+            type_params,
             params,
             effect,
+            effect_args,
             init,
             clauses,
             completion,
@@ -988,7 +994,19 @@ impl Parser<'_> {
             return Ok(None);
         }
         self.next();
-        Ok(Some(self.ty()?))
+        let start = self.start();
+        let payload = self.ty()?;
+        if !self.is_sym(Symbol::DotDot) {
+            return Ok(Some(payload));
+        }
+        // `-> B ..R ..S`: full computation rows around the payload (spec §5.8.1).
+        let mut rows = Vec::new();
+        while self.is_sym(Symbol::DotDot) {
+            self.next();
+            rows.push(self.expect_upper()?);
+        }
+        let kind = TypeKind::Full { payload: Box::new(payload), rows };
+        Ok(Some(Type { kind, span: self.span_from(start) }))
     }
 
     fn requirements(&mut self) -> PResult<Option<Requires>> {
@@ -996,6 +1014,8 @@ impl Parser<'_> {
             return Ok(None);
         }
         let start = self.next().span.start;
+        let mut args: Vec<Vec<Type>> = Vec::new();
+        let mut spreads: Vec<Ident> = Vec::new();
         let effects = if self.is_sym(Symbol::Underscore) {
             self.next();
             None
@@ -1004,17 +1024,49 @@ impl Parser<'_> {
             self.expect_sym(Symbol::RBrace)?;
             Some(Vec::new())
         } else {
-            let mut names = vec![self.expect_upper()?];
-            while self.is_sym(Symbol::Bar) {
-                self.next();
-                let name = self.expect_upper()?;
-                if !names.iter().any(|n| n.name == name.name) {
-                    names.push(name);
+            // `Name`, `Name<T>` or `..R`, separated by `|` (spec §5.6, §5.8).
+            let mut names: Vec<Ident> = Vec::new();
+            loop {
+                if self.is_sym(Symbol::DotDot) {
+                    self.next();
+                    let row = self.expect_upper()?;
+                    if !spreads.iter().any(|r| r.name == row.name) {
+                        spreads.push(row);
+                    }
+                } else {
+                    let name = self.expect_upper()?;
+                    let these = self.type_args()?;
+                    let same =
+                        names.iter().zip(&args).any(|(n, a)| n.name == name.name && *a == these);
+                    if !same {
+                        names.push(name);
+                        args.push(these);
+                    }
                 }
+                if !self.is_sym(Symbol::Bar) {
+                    break;
+                }
+                self.next();
             }
             Some(names)
         };
-        Ok(Some(Requires { effects, span: self.span_from(start) }))
+        Ok(Some(Requires { effects, args, spreads, span: self.span_from(start) }))
+    }
+
+    /// `<A, B>` after a type or effect name, or nothing.
+    fn type_args(&mut self) -> PResult<Vec<Type>> {
+        let mut args = Vec::new();
+        if self.is_sym(Symbol::Lt) {
+            self.next();
+            while !self.is_sym(Symbol::Gt) {
+                args.push(self.type_union()?);
+                if !self.is_sym(Symbol::Gt) {
+                    self.expect_sym(Symbol::Comma)?;
+                }
+            }
+            self.expect_sym(Symbol::Gt)?;
+        }
+        Ok(args)
     }
 
     fn param_list(&mut self) -> PResult<Vec<Param>> {
@@ -1043,12 +1095,32 @@ impl Parser<'_> {
         } else if self.is_sym(Symbol::Underscore) {
             let span = self.next().span;
             Type { kind: TypeKind::Hole, span }
+        } else if self.is_kw(Keyword::Fn) {
+            self.fn_type()?
         } else {
             self.named_type()?
         };
         let ty = if self.is_sym(Symbol::Question) { self.option_suffixes(start, ty)? } else { ty };
         self.depth -= 1;
         Ok(ty)
+    }
+
+    /// `fn(A, B) -> C requires R` (spec §2.3.3); the result may carry full rows.
+    #[inline(never)]
+    fn fn_type(&mut self) -> PResult<Type> {
+        let start = self.next().span.start;
+        self.expect_sym(Symbol::LParen)?;
+        let mut params = Vec::new();
+        while !self.is_sym(Symbol::RParen) {
+            params.push(self.ty()?);
+            if !self.is_sym(Symbol::RParen) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        self.expect_sym(Symbol::RParen)?;
+        let ret = self.return_type()?.map(Box::new);
+        let requires = self.requirements()?;
+        Ok(Type { kind: TypeKind::Fn { params, ret, requires }, span: self.span_from(start) })
     }
 
     fn tuple_type(&mut self) -> PResult<Type> {
@@ -1102,17 +1174,7 @@ impl Parser<'_> {
                 self.error_here("Use a direct result type and requires instead of Effect<...>")
             );
         }
-        let mut args = Vec::new();
-        if self.is_sym(Symbol::Lt) {
-            self.next();
-            while !self.is_sym(Symbol::Gt) {
-                args.push(self.type_union()?);
-                if !self.is_sym(Symbol::Gt) {
-                    self.expect_sym(Symbol::Comma)?;
-                }
-            }
-            self.expect_sym(Symbol::Gt)?;
-        }
+        let args = self.type_args()?;
         Ok(Type { kind: TypeKind::Name { name, args }, span: self.span_from(start) })
     }
 
@@ -1137,6 +1199,13 @@ impl Parser<'_> {
         let start = self.start();
         let first = self.type_row_item()?;
         if !self.is_sym(Symbol::Bar) {
+            // A row spread extends a row (`E | ..R`); alone it is no type argument.
+            if matches!(first.kind, TypeKind::Spread(_)) {
+                return Err(syntax_error(
+                    "Row spreads are not supported by this prototype",
+                    first.span,
+                ));
+            }
             return Ok(first);
         }
         let mut items = vec![first];
@@ -1149,7 +1218,9 @@ impl Parser<'_> {
 
     fn type_row_item(&mut self) -> PResult<Type> {
         if self.is_sym(Symbol::DotDot) {
-            return Err(self.error_here("Row spreads are not supported by this prototype"));
+            let start = self.next().span.start;
+            let name = self.expect_upper()?;
+            return Ok(Type { kind: TypeKind::Spread(name), span: self.span_from(start) });
         }
         self.ty()
     }
@@ -1574,6 +1645,7 @@ impl Parser<'_> {
             TokenKind::Symbol(Symbol::Dot | Symbol::LParen | Symbol::Bang | Symbol::Question) => {
                 self.postfix_tail(start, expr)
             }
+            TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
             _ => Ok(expr),
         }
     }
@@ -1606,6 +1678,11 @@ impl Parser<'_> {
                     self.next();
                     ExprKind::Propagate { operand: Box::new(expr), bang: span }
                 }
+                Symbol::Star if self.at_forward() => {
+                    self.enter()?;
+                    self.next();
+                    ExprKind::Forward { operand: Box::new(expr), star: span }
+                }
                 Symbol::Question => {
                     let next = self.peek_at(1);
                     let adjacent = next.span.start == span.end;
@@ -1630,6 +1707,25 @@ impl Parser<'_> {
         }
         self.depth -= wraps;
         Ok(expr)
+    }
+
+    /// A `*` is postfix generic propagation (spec §5.8.2) unless a right operand can
+    /// begin on the same line, which makes it multiplication (the Proposed parsing rule).
+    fn at_forward(&self) -> bool {
+        if !self.is_sym(Symbol::Star) {
+            return false;
+        }
+        let next = self.peek_at(1);
+        if next.newline_before {
+            return true;
+        }
+        match &next.kind {
+            TokenKind::Symbol(s) => {
+                !matches!(s, Symbol::LParen | Symbol::LBracket | Symbol::LBrace | Symbol::Minus)
+            }
+            TokenKind::Eof => true,
+            _ => false,
+        }
     }
 
     fn member_name(&mut self) -> PResult<Ident> {

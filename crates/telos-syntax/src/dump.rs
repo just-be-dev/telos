@@ -316,6 +316,29 @@ impl Printer<'_> {
                 self.rest(rest.as_ref());
                 self.w(")");
             }
+            TypeKind::Spread(name) => {
+                self.w("..");
+                self.w(&name.name);
+            }
+            TypeKind::Fn { params, ret, requires } => {
+                self.open("fn");
+                self.list("params", params, Self::ty);
+                self.sp();
+                self.opt(ret.as_deref(), Self::ty);
+                self.sp();
+                self.requires(requires.as_ref());
+                self.w(")");
+            }
+            TypeKind::Full { payload, rows } => {
+                self.open("full");
+                self.ty(payload);
+                for row in rows {
+                    self.sp();
+                    self.w("..");
+                    self.w(&row.name);
+                }
+                self.w(")");
+            }
         }
     }
 
@@ -578,6 +601,13 @@ impl Printer<'_> {
             }
             ExprKind::Propagate { operand, .. } => {
                 self.open("prop");
+                self.at(at);
+                self.sp();
+                self.expr(operand);
+                self.w(")");
+            }
+            ExprKind::Forward { operand, .. } => {
+                self.open("forward");
                 self.at(at);
                 self.sp();
                 self.expr(operand);

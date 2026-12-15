@@ -226,6 +226,7 @@ impl Checker<'_> {
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
             ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
+            ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
             ExprKind::With(w) => self.with(w),
             ExprKind::Match(m) => self.match_(m, e.span, false),
@@ -385,6 +386,12 @@ impl Checker<'_> {
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
+            if self.full_rows.contains_key(name) && !self.direct_callee {
+                let message = format!(
+                    "{name} spreads a full row in its result; this prototype passes the row's evidence only to direct calls, so it cannot be used as a value"
+                );
+                self.error(codes::TYPE_MISMATCH, message, span);
+            }
             return self.store.instantiate(&scheme);
         }
         match self.decls.get(name).copied() {
@@ -648,7 +655,7 @@ impl Checker<'_> {
                 return Ty::Unknown;
             }
         };
-        let Some(op) = self.effects.get(&effect).and_then(|e| e.op(name)).cloned() else {
+        let Some(op) = self.effect_here(&effect, at).and_then(|e| e.op(name).cloned()) else {
             self.error(codes::UNKNOWN_OPERATION, format!("{effect} has no operation {name}"), at);
             return Ty::Unknown;
         };
@@ -693,6 +700,44 @@ impl Checker<'_> {
                 Ty::Unknown
             }
         }
+    }
+
+    /// `operand*` (spec §5.8.2): consume the completion projection of an execution
+    /// checked against the full row of the enclosing function, keeping the payload.
+    /// Its transfers go to that function's return, which re-adds them as its own.
+    fn forward(&mut self, operand: &Expr, at: Span) -> Ty {
+        let t = self.expr(operand);
+        let (payload, row) = match self.store.prune(&t) {
+            t @ (Ty::Never | Ty::Unknown) => return t,
+            Ty::Full(payload, row) if self.store.rigid_of(&row).is_some() => (*payload, *row),
+            other => {
+                let message = format!(
+                    "* propagates an execution whose result spreads a full row variable (spec §5.8.2); for {} use !, ? or !?",
+                    self.fmt(&other)
+                );
+                self.error(codes::PROPAGATE_NON_RESULT, message, at);
+                return Ty::Unknown;
+            }
+        };
+        let Some(own) = self.current_full.clone() else {
+            let message = "* transfers to the enclosing function's return, whose signature spreads no full row (write -> B ..R)";
+            self.error(codes::CONTROL, message, at);
+            return payload;
+        };
+        if self.scope.depth > 0 {
+            let message = "* inside a closure is not supported by this prototype; its transfers would cross the closure";
+            self.error(codes::CONTROL, message, at);
+            return payload;
+        }
+        if self.store.rigid_of(&own) != self.store.rigid_of(&row) {
+            let message = format!(
+                "* forwards the row {}, but the enclosing function's return spreads {}",
+                self.fmt(&row),
+                self.fmt(&own)
+            );
+            self.error(codes::TYPE_MISMATCH, message, at);
+        }
+        payload
     }
 
     /// No binding or declaration hides the prelude name `name`.
@@ -757,7 +802,7 @@ impl Checker<'_> {
             },
             _ => return self.not_describable(at),
         };
-        let Some(op) = self.effects.get(&effect).and_then(|e| e.op(&name.name)).cloned() else {
+        let Some(op) = self.effect_here(&effect, at).and_then(|e| e.op(&name.name).cloned()) else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);
             return Ty::Unknown;
@@ -855,8 +900,19 @@ impl Checker<'_> {
         if self.is_op_invoke(callee) {
             return self.op_invoke(args, at);
         }
+        let direct = matches!(&callee.kind, ExprKind::Var(n)
+            if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());
+        self.direct_callee = direct;
         let c = self.expr(callee);
+        self.direct_callee = false;
         let c = self.store.prune(&c);
+        if direct
+            && let Ty::Fn(_, ret, _) = &c
+            && let Ty::Full(_, row) = &**ret
+        {
+            let enclosing = self.current_full.clone();
+            self.deferred_evidence.push((at, (**row).clone(), enclosing));
+        }
         let holes = args.iter().filter(|a| matches!(a, Arg::Hole(_))).count();
         let expected = match &c {
             Ty::Fn(params, ..) if params.len() == args.len() => Some(params.clone()),

@@ -88,6 +88,13 @@ impl Reqs {
         self.slots.len() - 1
     }
 
+    /// Drop the bound of a row that was rigid only while its declaration was checked
+    /// (a requirement row variable, spec §5.8): it is then generalized like an
+    /// inferred row.
+    pub(crate) fn release(&mut self, r: ReqId) {
+        self.slots[r].bound = None;
+    }
+
     /// The names of a row, cell tokens included.
     pub(crate) fn raw(&self, r: ReqId) -> &BTreeSet<String> {
         &self.slots[r].names
