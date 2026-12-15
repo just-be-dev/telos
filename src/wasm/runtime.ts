@@ -309,7 +309,7 @@ export class TelosWasmTrap extends Error {
 // --- the module ---------------------------------------------------------------------
 
 /** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
-export const ABI_VERSION = 2;
+export const ABI_VERSION = 3;
 
 const OPERATIONS = [
   "load",
@@ -320,7 +320,9 @@ const OPERATIONS = [
   "start",
   "step",
   "pending",
+  "outstanding",
   "complete",
+  "complete_together",
   "cancel",
   "abandon",
   "drop_program",
@@ -370,7 +372,9 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
       start: op("start"),
       step: op("step"),
       pending: op("pending"),
+      outstanding: op("outstanding"),
       complete: op("complete"),
+      complete_together: op("complete_together"),
       cancel: op("cancel"),
       abandon: op("abandon"),
       drop_program: op("drop_program"),
@@ -684,11 +688,15 @@ export class Program {
 
   /**
    * Answer each host request with `handlers[Effect][Op](...args)` (sync or async);
-   * the effects in the table are the capabilities granted. A throw or rejection from
-   * a handler cancels the run and is rethrown unchanged once its cleanup ran, the
-   * requests its releases make answered by the same handlers. If one of those
-   * throws too, the rest of the cleanup is abandoned (§10.4) and the first error is
-   * rethrown.
+   * the effects in the table are the capabilities granted. Once the run forks
+   * tasks (§9), several requests may be outstanding: each is answered as soon as
+   * it is issued, concurrently, and answers that arrive together are delivered in
+   * one scheduler check (`completeTogether`). A request the runtime withdraws (its
+   * task was cancelled, or another alternative of its `Wait` won) is not answered;
+   * its handler's late result is dropped. A throw or rejection from a handler
+   * cancels the run and is rethrown unchanged once its cleanup ran, the requests
+   * its releases make answered by the same handlers. If one of those throws too,
+   * the rest of the cleanup is abandoned (§10.4) and the first error is rethrown.
    */
   async run(
     name: string,
@@ -708,11 +716,7 @@ export class Program {
       return result;
     };
     try {
-      let step = execution.run();
-      while (step.status === "suspended") {
-        execution.complete(step.token, await answer(step.request));
-        step = execution.run();
-      }
+      const step = await execution.drive(answer);
       if (step.status === "cancelled") {
         throw new TelosError("host", "The run was cancelled");
       }
@@ -721,11 +725,7 @@ export class Program {
       const pending = execution.pending();
       if (pending !== null) {
         try {
-          let step: Exclude<Step, { status: "paused" }> = execution.cancel(pending.token);
-          while (step.status === "suspended") {
-            execution.complete(step.token, await answer(step.request));
-            step = execution.run();
-          }
+          await execution.drive(answer, execution.cancel(pending.token));
         } catch {
           // The cleanup failed too: dispose abandons what is left.
         }
@@ -753,21 +753,37 @@ export class Program {
 // --- executions ------------------------------------------------------------------------
 
 /**
+ * One request a task waits on: its one-shot token, the task's path (`"0"` is the
+ * entry's task, `"0.1"` the second child it forked; deterministic, §9.3) and the
+ * request.
+ */
+export interface Outstanding {
+  readonly token: string;
+  readonly task: string;
+  readonly request: HostRequest;
+}
+
+/**
  * What one `step` reached. `cancelled`: a cancellation's cleanup completed and the
  * run is over (`suspended` during cleanup is a request a release makes).
+ * `suspended` names one outstanding request; once the run forked tasks there may
+ * be more (`Execution#outstanding`). `withdrawn`: requests the runtime withdrew
+ * during the step (their task was cancelled, or another alternative of their
+ * `Wait` won); stop serving them, their tokens are spent.
  */
-export type Step =
+export type Step = (
   | { readonly status: "done"; readonly value: Value }
   | { readonly status: "cancelled" }
   | { readonly status: "paused" }
-  | { readonly status: "suspended"; readonly token: string; readonly request: HostRequest };
+  | ({ readonly status: "suspended" } & Outstanding)
+) & { readonly withdrawn?: ReadonlyArray<Outstanding> };
 
 /** How `beginCancel` started: unwinding, or deferred while a release runs (§10). */
 export type CancelStart = "unwinding" | "deferred";
 
-interface JsonSuspended {
-  readonly status: "suspended";
+interface JsonOutstanding {
   readonly token: string;
+  readonly task: string;
   readonly request: {
     readonly effect: string;
     readonly op: string;
@@ -775,34 +791,64 @@ interface JsonSuspended {
   };
 }
 
-type JsonStep =
+interface JsonSuspended extends JsonOutstanding {
+  readonly status: "suspended";
+}
+
+type JsonStep = (
   | { readonly status: "done"; readonly value: JsonValue }
   | { readonly status: "cancelled" }
   | { readonly status: "paused" }
-  | JsonSuspended;
+  | JsonSuspended
+) & { readonly withdrawn?: ReadonlyArray<JsonOutstanding> };
 
 type Suspension = Extract<Step, { status: "suspended" }>;
 
-function decodeSuspended({ token, request: r }: JsonSuspended): Suspension {
+function decodeOutstanding({ token, task, request: r }: JsonOutstanding): Outstanding {
   const request = Object.freeze({
     effect: r.effect,
     op: r.op,
     args: Object.freeze(r.args.map(decodeValue)),
   });
-  return Object.freeze({ status: "suspended", token, request });
+  return Object.freeze({ token, task, request });
+}
+
+const decodeWithdrawn = (
+  w: ReadonlyArray<JsonOutstanding> | undefined,
+): ReadonlyArray<Outstanding> => Object.freeze((w ?? []).map(decodeOutstanding));
+
+function decodeSuspended(s: JsonOutstanding): Suspension {
+  return Object.freeze({ status: "suspended", ...decodeOutstanding(s) });
 }
 
 function decodeStep(s: JsonStep): Step {
+  const withdrawn = s.withdrawn === undefined ? {} : { withdrawn: decodeWithdrawn(s.withdrawn) };
   switch (s.status) {
     case "done":
-      return Object.freeze({ status: "done", value: decodeValue(s.value) });
+      return Object.freeze({ status: "done", value: decodeValue(s.value), ...withdrawn });
     case "paused":
-      return Object.freeze({ status: "paused" });
+      return Object.freeze({ status: "paused", ...withdrawn });
     case "cancelled":
-      return Object.freeze({ status: "cancelled" });
+      return Object.freeze({ status: "cancelled", ...withdrawn });
     case "suspended":
-      return decodeSuspended(s);
+      return Object.freeze({ ...decodeSuspended(s), ...withdrawn });
   }
+}
+
+/** `step` with the `earlier` withdrawals listed before its own. */
+export function withWithdrawn(
+  earlier: ReadonlyArray<Outstanding>,
+  step: Exclude<Step, { status: "paused" }>,
+): Exclude<Step, { status: "paused" }> {
+  if (earlier.length === 0) return step;
+  const withdrawn = Object.freeze([...earlier, ...(step.withdrawn ?? [])]);
+  return Object.freeze({ ...step, withdrawn });
+}
+
+/** Answers several requests: `{ token, answer }` per request. */
+export interface TogetherAnswer {
+  readonly token: string;
+  readonly answer: unknown;
 }
 
 /**
@@ -848,15 +894,20 @@ export class Execution {
     return step;
   }
 
-  /** Step until done, cancelled or suspended. */
+  /**
+   * Step until done, cancelled or suspended. Withdrawals of the steps it took are
+   * all on the result.
+   */
   run(): Exclude<Step, { status: "paused" }> {
+    let withdrawn: ReadonlyArray<Outstanding> = [];
     for (;;) {
       const s = this.step();
-      if (s.status !== "paused") return s;
+      if (s.status !== "paused") return withWithdrawn(withdrawn, s);
+      if (s.withdrawn !== undefined) withdrawn = [...withdrawn, ...s.withdrawn];
     }
   }
 
-  /** The suspension the execution waits on, if any. */
+  /** The first request the execution waits on, if any. */
   pending(): Suspension | null {
     if (this.#id === null) return null;
     const { suspension } = this.#telos.request<{ suspension: JsonSuspended | null }>("pending", {
@@ -865,13 +916,117 @@ export class Execution {
     return suspension === null ? null : decodeSuspended(suspension);
   }
 
-  /** Answer the suspension `token`; then `step` again. */
-  complete(token: string, answer: unknown): void {
-    this.#telos.request("complete", {
+  /**
+   * Every request the execution waits on, in issue order. At most one until the
+   * run forks tasks (§9); then each waiting task has its own, and the host may
+   * answer them in any order (provisional host protocol, §9.3).
+   */
+  outstanding(): ReadonlyArray<Outstanding> {
+    if (this.#id === null) return [];
+    const { requests } = this.#telos.request<{ requests: ReadonlyArray<JsonOutstanding> }>(
+      "outstanding",
+      { execution: this.#id },
+    );
+    return Object.freeze(requests.map(decodeOutstanding));
+  }
+
+  /**
+   * Answer the request `token` was issued for; then `step` again. Returns the
+   * requests this answer withdrew: answering one alternative of a `Wait` withdraws
+   * the others (§9.5), whose tokens are then refused.
+   */
+  complete(token: string, answer: unknown): ReadonlyArray<Outstanding> {
+    const { withdrawn } = this.#telos.request<{ withdrawn?: ReadonlyArray<JsonOutstanding> }>(
+      "complete",
+      { execution: this.#handle, token, answer: encodeValue(answer) },
+    );
+    return decodeWithdrawn(withdrawn);
+  }
+
+  /**
+   * Answer several requests in one scheduler check (§9.5.2 rule 2, provisional):
+   * alternatives that became ready at the same time, such as a timer and a message
+   * observed together. Among answers to alternatives of one `Wait`, the first in
+   * the choice's depth-first list order wins and the others are withdrawn; answers
+   * to different requests are all delivered. Every answer is checked first, so a
+   * refused batch changes nothing. Returns the delivered tokens and the withdrawn
+   * requests.
+   */
+  completeTogether(answers: ReadonlyArray<TogetherAnswer>): {
+    readonly delivered: ReadonlyArray<string>;
+    readonly withdrawn: ReadonlyArray<Outstanding>;
+  } {
+    const { delivered, withdrawn } = this.#telos.request<{
+      delivered: ReadonlyArray<string>;
+      withdrawn?: ReadonlyArray<JsonOutstanding>;
+    }>("complete_together", {
       execution: this.#handle,
-      token,
-      answer: encodeValue(answer),
+      answers: answers.map(({ token, answer }) => ({ token, answer: encodeValue(answer) })),
     });
+    return Object.freeze({
+      delivered: Object.freeze([...delivered]),
+      withdrawn: decodeWithdrawn(withdrawn),
+    });
+  }
+
+  /**
+   * Run to the end, answering every outstanding request with `answer` (sync or
+   * async) as soon as it is issued: concurrently once the run forked tasks.
+   * Answers that arrive while the driver waits are delivered together
+   * (`completeTogether`); a withdrawn request's late answer is dropped. A
+   * rejection from `answer` rejects the returned promise, leaving the execution
+   * suspended (cancel it, or `dispose`). `from`: a step already taken (the
+   * suspension a `cancel` returned, say).
+   */
+  async drive(
+    answer: (request: HostRequest) => unknown,
+    from?: Exclude<Step, { status: "paused" }>,
+  ): Promise<Exclude<Step, { status: "paused" | "suspended" }>> {
+    type Settled =
+      | { token: string; ok: true; value: unknown }
+      | { token: string; ok: false; error: unknown };
+    const inFlight = new Set<string>();
+    const settled: Array<Settled> = [];
+    let wake: (() => void) | null = null;
+    let step = from ?? this.run();
+    for (;;) {
+      for (const w of step.withdrawn ?? []) inFlight.delete(w.token);
+      if (step.status !== "suspended") return step;
+      for (const { token, request } of this.outstanding()) {
+        if (inFlight.has(token)) continue;
+        inFlight.add(token);
+        const done = (s: Settled): void => {
+          settled.push(s);
+          wake?.();
+        };
+        Promise.resolve()
+          .then(() => answer(request))
+          .then(
+            (value) => done({ token, ok: true, value }),
+            (error: unknown) => done({ token, ok: false, error }),
+          );
+      }
+      if (settled.length === 0) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = null;
+      }
+      // Everything that settled while waiting is delivered together; a request
+      // withdrawn meanwhile is skipped.
+      const batch = settled.splice(0).filter((s) => inFlight.has(s.token));
+      const failed = batch.find((s) => !s.ok);
+      if (failed !== undefined && !failed.ok) throw failed.error;
+      const answers = batch.flatMap((s) => (s.ok ? [{ token: s.token, answer: s.value }] : []));
+      for (const a of answers) inFlight.delete(a.token);
+      let withdrawn: ReadonlyArray<Outstanding> = [];
+      if (answers.length === 1 && answers[0] !== undefined) {
+        withdrawn = this.complete(answers[0].token, answers[0].answer);
+      } else if (answers.length > 1) {
+        withdrawn = this.completeTogether(answers).withdrawn;
+      }
+      step = withWithdrawn(withdrawn, this.run());
+    }
   }
 
   /**

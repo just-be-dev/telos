@@ -88,7 +88,9 @@ describe("the module", () => {
       "start",
       "step",
       "pending",
+      "outstanding",
       "complete",
+      "complete_together",
       "cancel",
       "abandon",
       "drop_program",
@@ -161,7 +163,7 @@ describe("the module", () => {
     const b = TelosWasm.instantiateSync(bytes);
     a.load(APPROVAL);
     assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0 });
-    assert.strictEqual(ABI_VERSION, 2);
+    assert.strictEqual(ABI_VERSION, 3);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
       /build-wasm/,
     );

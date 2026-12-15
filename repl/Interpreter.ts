@@ -12,6 +12,7 @@ import { FromWorkerSchema, type Reply } from "./schema.ts";
 export type Step =
   | { readonly type: "submit"; readonly input: string }
   | { readonly type: "answer"; readonly text: string }
+  | { readonly type: "choose"; readonly index: number }
   | { readonly type: "cancel" };
 
 export class StepTimedOut extends Schema.TaggedError<

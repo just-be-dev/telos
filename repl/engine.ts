@@ -37,6 +37,8 @@ import {
   none,
   ok,
   some,
+  withWithdrawn,
+  type Outstanding,
   type Step,
   type Value,
 } from "../src/wasm/index.ts";
@@ -74,17 +76,38 @@ export interface ReplError {
   readonly hint?: string;
 }
 
+/**
+ * A host request as the REPL shows it. `task`: the path of the task that made it
+ * (`"0"` is the input's own task, `"0.1"` the second task it forked; §9.3).
+ */
+export interface RequestView {
+  readonly task: string;
+  readonly effect: string;
+  readonly op: string;
+  readonly args: ReadonlyArray<string>;
+}
+
 export type Outcome =
   | { readonly type: "empty" }
   | { readonly type: "defined"; readonly names: ReadonlyArray<string> }
-  | { readonly type: "value"; readonly text: string }
+  | {
+      readonly type: "value";
+      readonly text: string;
+      /** Requests the runtime withdrew on the way (a cancelled task, a lost `Wait` alternative). */
+      readonly withdrawn?: ReadonlyArray<RequestView>;
+    }
   | {
       readonly type: "request";
       readonly effect: string;
       readonly op: string;
       readonly args: ReadonlyArray<string>;
+      /** The requesting task, when the input forked tasks (not the input's own task "0"). */
+      readonly task?: string;
+      /** The other requests waiting at the same time, any of which may be answered instead. */
+      readonly waiting?: ReadonlyArray<RequestView>;
+      readonly withdrawn?: ReadonlyArray<RequestView>;
     }
-  | { readonly type: "cancelled" }
+  | { readonly type: "cancelled"; readonly withdrawn?: ReadonlyArray<RequestView> }
   | { readonly type: "error"; readonly error: ReplError };
 
 const DEFINITION_START =
@@ -335,8 +358,10 @@ export function parseAnswer(text: string, ctors: Constructors = NO_CONSTRUCTORS)
 // --- the engine -------------------------------------------------------------------
 
 /**
- * A run waiting for the host: its execution, the one-shot token and where it came
- * from. `cleanup`: the run is being cancelled and a release asked this.
+ * A run waiting for the host: its execution, the one-shot token of the request the
+ * user is asked to answer (one of the outstanding requests once the input forked
+ * tasks) and where it came from. `cleanup`: the run is being cancelled and a
+ * release asked this.
  */
 interface Pending {
   readonly execution: Execution;
@@ -511,15 +536,50 @@ export class ReplEngine {
     segments: ReadonlyArray<Segment>,
     cleanup = false,
   ): Outcome {
-    if (step.status === "done") return { type: "value", text: formatValue(step.value) };
-    if (step.status === "cancelled") return { type: "cancelled" };
-    this.#pending = { execution, token: step.token, segments, cleanup };
+    const withdrawn = viewsOf(step.withdrawn ?? []);
+    const also = withdrawn.length > 0 ? { withdrawn } : {};
+    if (step.status === "done") return { type: "value", text: formatValue(step.value), ...also };
+    if (step.status === "cancelled") return { type: "cancelled", ...also };
+    const pending = { execution, token: step.token, segments, cleanup };
+    this.#pending = pending;
+    return { ...this.#ask(pending), ...also };
+  }
+
+  /** The request `pending` asks the user, with the others waiting beside it. */
+  #ask(pending: Pending): Extract<Outcome, { type: "request" }> {
+    const outstanding = pending.execution.outstanding();
+    const asked = outstanding.find((o) => o.token === pending.token);
+    if (asked === undefined) throw new TelosError("host", "The request is no longer waiting");
+    const waiting = viewsOf(outstanding.filter((o) => o !== asked));
     return {
       type: "request",
-      effect: step.request.effect,
-      op: step.request.op,
-      args: step.request.args.map(formatValue),
+      effect: asked.request.effect,
+      op: asked.request.op,
+      args: asked.request.args.map(formatValue),
+      ...(asked.task === "0" && waiting.length === 0 ? {} : { task: asked.task }),
+      ...(waiting.length > 0 ? { waiting } : {}),
     };
+  }
+
+  /**
+   * Answer another of the requests waiting at the same time instead: `index` into
+   * the last request outcome's `waiting`. The answer the user gives next goes to it.
+   */
+  choose(index: number): Outcome {
+    const pending = this.#pending;
+    if (!pending)
+      return {
+        type: "error",
+        error: { kind: "host", message: "Nothing is waiting for an answer" },
+      };
+    return this.#guard(pending.segments, () => {
+      const others = pending.execution.outstanding().filter((o) => o.token !== pending.token);
+      const chosen = others[index];
+      if (chosen === undefined) throw new TelosError("host", "No such waiting request");
+      const next = { ...pending, token: chosen.token };
+      this.#pending = next;
+      return this.#ask(next);
+    });
   }
 
   /** Answer the outstanding host request with text such as `true` or `(1, "a")`. */
@@ -541,8 +601,9 @@ export class ReplEngine {
         error: { kind: "host", message: e instanceof Error ? e.message : String(e) },
       };
     }
+    let withdrawn: ReadonlyArray<Outstanding>;
     try {
-      pending.execution.complete(pending.token, value);
+      withdrawn = pending.execution.complete(pending.token, value);
     } catch (e) {
       // The runtime checks the answer against the operation's declared answer type;
       // a refused answer leaves the run suspended on the same token: keep waiting.
@@ -555,7 +616,12 @@ export class ReplEngine {
     }
     this.#pending = null;
     return this.#guard(pending.segments, () =>
-      this.#settle(pending.execution, pending.execution.run(), pending.segments, pending.cleanup),
+      this.#settle(
+        pending.execution,
+        withWithdrawn(withdrawn, pending.execution.run()),
+        pending.segments,
+        pending.cleanup,
+      ),
     );
   }
 
@@ -582,6 +648,14 @@ export class ReplEngine {
     );
   }
 }
+
+const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestView> =>
+  requests.map(({ task, request }) => ({
+    task,
+    effect: request.effect,
+    op: request.op,
+    args: request.args.map(formatValue),
+  }));
 
 // --- errors ------------------------------------------------------------------------
 

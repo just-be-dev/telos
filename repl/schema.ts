@@ -22,19 +22,31 @@ export const ReplErrorSchema = Schema.Struct({
   hint: Schema.optionalKey(Schema.String),
 });
 
-export const RequestSchema = Schema.Struct({
-  type: Schema.Literal("request"),
+export const RequestViewSchema = Schema.Struct({
+  task: Schema.String,
   effect: Schema.String,
   op: Schema.String,
   args: Schema.Array(Schema.String),
 });
 
+const Withdrawn = Schema.optionalKey(Schema.Array(RequestViewSchema));
+
+export const RequestSchema = Schema.Struct({
+  type: Schema.Literal("request"),
+  effect: Schema.String,
+  op: Schema.String,
+  args: Schema.Array(Schema.String),
+  task: Schema.optionalKey(Schema.String),
+  waiting: Schema.optionalKey(Schema.Array(RequestViewSchema)),
+  withdrawn: Withdrawn,
+});
+
 export const OutcomeSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("empty") }),
   Schema.Struct({ type: Schema.Literal("defined"), names: Schema.Array(Schema.String) }),
-  Schema.Struct({ type: Schema.Literal("value"), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("value"), text: Schema.String, withdrawn: Withdrawn }),
   RequestSchema,
-  Schema.Struct({ type: Schema.Literal("cancelled") }),
+  Schema.Struct({ type: Schema.Literal("cancelled"), withdrawn: Withdrawn }),
   Schema.Struct({ type: Schema.Literal("error"), error: ReplErrorSchema }),
 ]);
 

@@ -650,6 +650,7 @@ fn transcript() -> String {
     records_and_unions(&mut r);
     recovery(&mut r);
     abandonment(&mut r);
+    tasks(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
     r.lines
@@ -674,6 +675,109 @@ fn abandonment(r: &mut Recorder) {
     r.ask("step", &format!(r#"{{"execution":{b}}}"#));
     r.ask("drop_execution", &format!(r#"{{"execution":{b}}}"#));
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+}
+
+/// Tasks and selective waiting (§9, §9.5; provisional host protocol): several
+/// outstanding requests with task paths, answered out of order; a `Wait` winner,
+/// a late answer refused; alternatives delivered together; a failing sibling's
+/// withdrawals and cleanup; a cancellation that runs every task's release. After
+/// abandonment, so earlier handles do not move.
+fn tasks(r: &mut Recorder) {
+    let unit = r#"{"t":"unit"}"#;
+    let start = |r: &mut Recorder, source: &str, cap: &str| {
+        let p = number(&r.ok("load", &format!(r#"{{"source":{}}}"#, quote(source))), "program");
+        let e = number(
+            &r.ok(
+                "start",
+                &format!(r#"{{"program":{p},"entry":"main","capabilities":["{cap}"]}}"#),
+            ),
+            "execution",
+        );
+        (p, e)
+    };
+    let finish = |r: &mut Recorder, p: u64, e: u64| {
+        r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
+        r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+    };
+    // Scheduling order: both children wait at once; answer b, then a.
+    let (p, e) = start(
+        r,
+        &example("conformance/extensions/pending/concurrency/scheduling-order.telos"),
+        "Log",
+    );
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("outstanding", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("pending", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:1","answer":{unit}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("outstanding", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:0","answer":{unit}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:0","answer":{unit}}}"#));
+    finish(r, p, e);
+    // Selective waiting: the timer wins; the receive is withdrawn and refused late.
+    let select = example("conformance/extensions/pending/concurrency/selective-waiting.telos");
+    let (p, e) = start(r, &select, "Wait");
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("outstanding", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:1","answer":{unit}}}"#));
+    r.ask(
+        "complete",
+        &format!(r#"{{"execution":{e},"token":"{e}:0","answer":{{"t":"string","v":"hi"}}}}"#),
+    );
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    finish(r, p, e);
+    // A tie: both alternatives ready together, the timer listed first; the receive
+    // still wins (depth-first list order). A refused batch first changes nothing.
+    let (p, e) = start(r, &select, "Wait");
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    let batch = |answer: &str| {
+        format!(
+            r#"{{"execution":{e},"answers":[{{"token":"{e}:1","answer":{unit}}},{{"token":"{e}:0","answer":{answer}}}]}}"#
+        )
+    };
+    r.ask("complete_together", &batch(unit));
+    r.ask("complete_together", &format!(r#"{{"execution":{e},"answers":{{}}}}"#));
+    r.ask("complete_together", &batch(r#"{"t":"string","v":"hi"}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:1","answer":{unit}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    finish(r, p, e);
+    // Fail fast: a's Boom withdraws b's request; the scope returns Err(Boom).
+    let (p, e) =
+        start(r, &example("conformance/extensions/pending/concurrency/fail-fast.telos"), "Log");
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:0","answer":{unit}}}"#));
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    finish(r, p, e);
+    // Cancel at the root's request: the child's is withdrawn, both releases ask.
+    let cleanup = r#"
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() {
+            bracket(fn() { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+        })
+        bracket(fn() { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
+        a.Join
+    })
+}
+"#;
+    let (p, e) = start(r, cleanup, "Log");
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("outstanding", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("cancel", &format!(r#"{{"execution":{e},"token":"{e}:0"}}"#));
+    for _ in 0..4 {
+        let step = r.ok("step", &format!(r#"{{"execution":{e}}}"#));
+        if text(&step, "status") != "suspended" {
+            break;
+        }
+        let token = text(&step, "token");
+        r.ask("complete", &format!(r#"{{"execution":{e},"token":"{token}","answer":{unit}}}"#));
+    }
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{e}:1","answer":{unit}}}"#));
+    finish(r, p, e);
 }
 
 #[test]

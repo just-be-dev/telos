@@ -24,6 +24,15 @@ pub struct Token {
     seq: u64,
 }
 
+impl Token {
+    /// The token's place in its execution's issue order, from 0: a stable number a
+    /// host can name it by ([`Execution::token`] gives the token back).
+    #[must_use]
+    pub fn index(self) -> u64 {
+        self.seq
+    }
+}
+
 /// An operation that reached the host (`HostRequest` of the reference).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -258,6 +267,14 @@ impl Execution {
     /// parked).
     pub fn take_withdrawn(&mut self) -> Vec<Outstanding> {
         std::mem::take(&mut self.withdrawn)
+    }
+
+    /// The token this execution issued `index`-th ([`Token::index`]), for a host that
+    /// names tokens by number. Any index gives a token; using one never issued, or
+    /// already consumed, is refused as usual.
+    #[must_use]
+    pub fn token(&self, index: u64) -> Token {
+        Token { execution: self.id, seq: index }
     }
 
     /// How many heap collections this execution ran (see [`crate::Collection`]); for

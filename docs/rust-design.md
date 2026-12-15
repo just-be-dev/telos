@@ -142,6 +142,7 @@ wiring, so that there is one interpreter, not a second one for tasks:
   caller's checked row says so), never the stopped actor. Not checked statically
   yet: rejecting the outer-scope fork at load time needs the child's requirement
   row in the capture analysis. `actor` is a reserved prelude name, not a value.
+
 - **Selective waiting (implemented, provisional host provider, §9.5).** A prelude
   effect is in scope unless the program declares its own `Wait`
   (`telos_syntax::prelude`):

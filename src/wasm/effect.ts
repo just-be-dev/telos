@@ -21,7 +21,10 @@
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import {
@@ -41,6 +44,7 @@ import {
   type Signature,
   type StartOptions,
   type Step,
+  withWithdrawn,
 } from "./runtime.ts";
 import { defaultTelosModule } from "./shared.ts";
 
@@ -131,7 +135,9 @@ export type Answer<E, R> = (request: HostRequest) => Effect.Effect<unknown, E, R
 /**
  * Execute the workflow `name(...args)` to its answer. Each operation that reaches
  * the host runs the matching handler; its failure fails the run and unwinds the
- * execution (cleanup runs once). Interrupting the run also unwinds it.
+ * execution (cleanup runs once). Interrupting the run also unwinds it. Once the
+ * run forks tasks (§9), each outstanding request's handler runs in its own fiber;
+ * a request the runtime withdraws has its handler interrupted.
  */
 export const run = <E = never, R = never>(
   program: Program,
@@ -164,11 +170,16 @@ const isCapabilityList = (
 /**
  * Lower-level driver: start with `options` (capabilities, limits; a bare list of
  * capabilities as the reference's `runWith` takes is accepted too) and answer every
- * host request with one function. The execution is a scoped resource: whatever
- * ends the run (a handler failure, an interruption), a still suspended execution is
- * cancelled and its cleanup run, the requests its releases make answered by the
- * same function; if one of those fails, the rest of the cleanup is abandoned
- * (§10.4). The cleanup runs uninterruptibly, as any release does.
+ * host request with one function. Every outstanding request is answered in its
+ * own fiber as soon as it is issued; answers that complete together are delivered
+ * in one scheduler check (`completeTogether`, §9.5.2), and a request the runtime
+ * withdraws (its task was cancelled, another alternative of its `Wait` won) has
+ * its fiber interrupted and its late answer dropped. The execution is a scoped
+ * resource: whatever ends the run (a handler failure, an interruption), a still
+ * suspended execution is cancelled and its cleanup run, the requests its releases
+ * make answered by the same function; if one of those fails, the rest of the
+ * cleanup is abandoned (§10.4). The cleanup runs uninterruptibly, as any release
+ * does.
  */
 export const runWith = <E, R>(
   program: Program,
@@ -181,15 +192,8 @@ export const runWith = <E, R>(
     attemptExec(() => program.open(name, args, startOptions(options))),
     (execution: Execution) =>
       Effect.gen(function* () {
-        let step = yield* attemptExec(() => execution.run());
-        while (step.status === "suspended") {
-          const value = yield* answer(step.request);
-          const token = step.token;
-          step = yield* attemptExec(() => {
-            execution.complete(token, value);
-            return execution.run();
-          });
-        }
+        const first = yield* attemptExec(() => execution.run());
+        const step = yield* drive(execution, answer, first);
         if (step.status === "cancelled") {
           const reason = "The run was cancelled";
           return yield* new TelosHostError({ message: reason, reason });
@@ -199,22 +203,83 @@ export const runWith = <E, R>(
     (execution) => cleanUp(execution, answer),
   );
 
+interface Answered<E> {
+  readonly token: string;
+  readonly exit: Exit.Exit<unknown, E>;
+}
+
+/**
+ * Answer outstanding requests until the run is no longer suspended. Each request
+ * gets a fiber, keyed by its token; the loop delivers what has settled (all of it
+ * together), steps, interrupts the fibers of withdrawn requests and forks the new
+ * ones. The first handler failure fails the drive; its other fibers are
+ * interrupted when its scope closes.
+ */
+const drive = <E, R>(
+  execution: Execution,
+  answer: Answer<E, R>,
+  first: Exclude<Step, { status: "paused" }>,
+): Effect.Effect<
+  Exclude<Step, { status: "paused" | "suspended" }>,
+  TelosRuntimeError | TelosHostError | E,
+  R
+> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fibers = yield* FiberMap.make<string>();
+      const settled = yield* Queue.unbounded<Answered<E>>();
+      const inFlight = new Set<string>();
+      let step = first;
+      for (;;) {
+        for (const { token } of step.withdrawn ?? []) {
+          inFlight.delete(token);
+          yield* FiberMap.remove(fibers, token);
+        }
+        if (step.status !== "suspended") return step;
+        const outstanding = yield* attemptExec(() => execution.outstanding());
+        for (const { token, request } of outstanding) {
+          if (inFlight.has(token)) continue;
+          inFlight.add(token);
+          yield* FiberMap.run(
+            fibers,
+            token,
+            Effect.exit(answer(request)).pipe(
+              Effect.flatMap((exit) => Queue.offer(settled, { token, exit })),
+            ),
+          );
+        }
+        const next = yield* Queue.take(settled);
+        const rest = yield* Queue.clear(settled);
+        const batch = [next, ...rest].filter((a) => inFlight.has(a.token));
+        const failed = batch.find((a) => Exit.isFailure(a.exit));
+        if (failed !== undefined && Exit.isFailure(failed.exit)) {
+          return yield* Effect.failCause(failed.exit.cause);
+        }
+        const answers = batch.flatMap((a) =>
+          Exit.isSuccess(a.exit) ? [{ token: a.token, answer: a.exit.value }] : [],
+        );
+        for (const a of answers) inFlight.delete(a.token);
+        step = yield* attemptExec(() => {
+          const only = answers.length === 1 ? answers[0] : undefined;
+          const withdrawn =
+            only !== undefined
+              ? execution.complete(only.token, only.answer)
+              : answers.length > 1
+                ? execution.completeTogether(answers).withdrawn
+                : [];
+          return withWithdrawn(withdrawn, execution.run());
+        });
+      }
+    }),
+  );
+
 /** Cancel a still suspended `execution`, answer its cleanup's requests, free it. */
 const cleanUp = <E, R>(execution: Execution, answer: Answer<E, R>): Effect.Effect<void, never, R> =>
   Effect.gen(function* () {
     const pending = execution.pending();
     if (pending === null) return;
-    let step: Exclude<Step, { status: "paused" }> = yield* attemptExec(() =>
-      execution.cancel(pending.token),
-    );
-    while (step.status === "suspended") {
-      const value = yield* answer(step.request);
-      const token = step.token;
-      step = yield* attemptExec(() => {
-        execution.complete(token, value);
-        return execution.run();
-      });
-    }
+    const first = yield* attemptExec(() => execution.cancel(pending.token));
+    yield* drive(execution, answer, first);
   }).pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => execution.dispose())));
 
 /** Answer requests with plain JS functions (sync or async), as `Program#run` does. */

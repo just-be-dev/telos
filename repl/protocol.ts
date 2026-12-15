@@ -6,6 +6,7 @@ export type ToWorker =
   | { readonly type: "reset" }
   | { readonly type: "submit"; readonly id: number; readonly input: string }
   | { readonly type: "answer"; readonly id: number; readonly text: string }
+  | { readonly type: "choose"; readonly id: number; readonly index: number }
   | { readonly type: "cancel"; readonly id: number };
 
 export interface FromWorker {

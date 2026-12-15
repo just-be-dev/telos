@@ -54,13 +54,16 @@ function handle(repl: ReplEngine, msg: ToWorker): void {
       return;
     case "submit":
     case "answer":
+    case "choose":
     case "cancel": {
       const outcome =
         msg.type === "submit"
           ? repl.submit(msg.input)
           : msg.type === "answer"
             ? repl.answer(msg.text)
-            : repl.cancel();
+            : msg.type === "choose"
+              ? repl.choose(msg.index)
+              : repl.cancel();
       reply({
         id: msg.id,
         outcome,

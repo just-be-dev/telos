@@ -13,9 +13,11 @@ working draft (0.1) in [`spec/`](spec/README.md); the Rust code implements a lar
 part of it, and the feature ledger below says exactly which part, measured on this
 commit.
 
-> **What this README describes.** The tip it was written on is `f51e945`. Features
-> that are on other branches (notably `Task`/structured concurrency) are listed as
-> pending here, not as done. Update the [ledger](#feature-ledger) when they land.
+> **What this README describes.** It was written on `f51e945` and updated when
+> `Task`, actors and selective waiting were merged in (the measurements below are
+> from that merge). Features on other branches (notably the journaled JS API) are
+> listed as pending here, not as done. Update the [ledger](#feature-ledger) when they
+> land.
 
 ## Contents
 
@@ -173,6 +175,18 @@ Failures are `Schema.TaggedError`s (`TelosSyntaxError`, `TelosRuntimeError`,
 Effect is used only at the host boundary; Telos effects are interpreted by the Rust
 runtime, not mapped onto Effect services.
 
+**Tasks.** Once a run forks tasks (§9), several host requests can be outstanding at
+once, each with the path of the task that made it (`"0"`, `"0.1"`, ...). Both `run`s
+answer every request as soon as it is issued, concurrently; the Effect API runs each
+handler in its own fiber and interrupts the handler of a request the runtime
+withdraws (a failing sibling cancelled its task, or another alternative of its
+`Wait` won). Answers that arrive together are delivered in one scheduler check, so a
+tie between a `Wait`'s alternatives goes to the first in list order. The lower-level
+`program.open(...)` execution has `outstanding()`, `complete(token, answer)` (which
+returns the requests it withdrew), `completeTogether(answers)` and `drive(answer)`;
+`start`/`resume` answers one request at a time, the first outstanding. The protocol
+is provisional (`crates/telos-wasm/README.md`, "Tasks").
+
 **Loading the module.** On Node and Bun the default entries read
 `$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
 committed `artifacts/telos.wasm`. A browser has no default module; give it once:
@@ -299,14 +313,14 @@ Status words, applied to the Rust implementation:
 | `interpolation` | String interpolation (`{` in a string is a syntax error). | **checked** | 4 cases, 10 items pass. `"{name}"` and `"{a.b}"` only (P7). |
 | `generics-rows-impls` | Generics, row spreads, callable type annotations, forwarding, projections, interface inclusion, inline/anonymous implementations, canonical implementations, generic implementation selection (§5.6). | **checked** | 16 cases, 33 items pass: generics, callable annotations, row spreads, canonical implementations, implementation expressions, forwarding, projections, interface inclusion. `docs/generics-and-rows.md` still has a "Not supported" list that predates the last three; the runner is the evidence. |
 | `contracts-descriptions` | Static answer contracts for handlers and explicit request descriptions. | **checked** | 7 cases, 16 items pass. The surface syntax (`return(pattern) =>`, `describe`) is provisional: [`docs/answer-contracts.md`](docs/answer-contracts.md). |
-| `concurrency-cleanup-durability` | Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay. | **partial** | 6 cases: 16 items pass, **3 fail**; 11 pending programs, 9 of them host-checked. Sub-rows below. |
+| `concurrency-cleanup-durability` | Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay. | **partial** | 7 cases, 24 items pass; 10 pending programs, 9 of them host-checked. Sub-rows below. |
 | `numerics` | Float, `/`, `%`. Int is an unbounded BigInt in this interpreter. | **checked** | 6 cases, 32 items pass: `Float`, `/`, `%`, arbitrary-precision `Int` (P9). |
 
 Sub-rows of `concurrency-cleanup-durability`, which mixes three features:
 
 | Part | Status | Detail |
 | --- | --- | --- |
-| Concurrency: `Task`, actors, selective waiting | **pending** | `Task` is an unknown name. `concurrency/task-scope` fails (`Unknown name Task`). The three negative concurrency cases "pass" only because every program using `Task` is rejected, so they do not show the capture rules working. Pending programs `actor` (needs a spec decision), `fail-fast`, `scheduling-order`, `selective-waiting` (need a multi-request host protocol) are not run at all. Work on a `Task` branch is not on this commit. |
+| Concurrency: `Task`, actors, selective waiting | **partial** | `Task.scope`, `Task.Fork`, `Join`, actors and `Wait.Choose` run on one deterministic scheduler (`docs/rust-design.md`). `concurrency/task-scope`, `concurrency/actor` and the three capture cases pass. The pending programs `fail-fast`, `scheduling-order` and `selective-waiting` need a multi-request host protocol that `telos-conformance/1` cannot express; they run as host checks (6 scenarios, all pass), and the Wasm module exposes that protocol provisionally (outstanding requests with task paths, withdrawals, answers delivered together). Not modelled: the wait-cycle check, fairness for CPU-bound loops, typed sources for `Wait`. |
 | Cleanup obligations and resources | **partial** | `bracket` (provisional, P4) is implemented and `cleanup/bracket` passes; `File.open` is a provisional library over `bracket` and a granted `File` effect. The four cleanup pending programs run as host checks on `telos-journal` and pass (release after cancel, masked release, secondary cause, `File.open` open/close/fail/cancel). They are not portable `telos-conformance/1` cases. |
 | Durability, journals, replay | **partial** | `telos-journal` (native only) implements journals, operation IDs, strict replay and recovery (P5). The three durability pending programs run as host checks and pass (D1–D5, command in doubt, worker loss, collection independence), and `durability/deterministic-requests` passes as a case. Not in the WebAssembly module: `FileStore` is native only, and the JS adapter has no journal API. |
 
@@ -329,15 +343,15 @@ their `note`. From `conformance/extensions/index.json`:
 
 The index defines no P8. Also provisional, outside that list: the spellings in
 [`docs/answer-contracts.md`](docs/answer-contracts.md) (completion clause, `describe`,
-request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `2`).
+request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
 
 ## Known gaps
 
-- **Concurrency is absent** (see the ledger). Nothing runs `Task`, actors or selective
-  waiting.
+- **Concurrency is provisional** (see the ledger): the multi-request host protocol is
+  not part of `telos-conformance/1`, and `Wait` has no logical clock or typed sources.
 - **Pending host-protocol programs.** The portable case format
   (`telos-conformance/1`) has one outstanding request per execution and no
-  exit report, so 13 extension programs are "pending" and never count as passing,
+  exit report, so 12 extension programs are "pending" and never count as passing,
   even where host checks cover them. `--strict` fails while any exists.
 - **Heap grant** to an entry is unspecified (`ownership/heap-counter-aliases`).
 - **Checker limits.** Some programs report `incomplete` and are refused (generic
@@ -392,16 +406,16 @@ The differences are deliberate and listed per case in `spec/overrides.json` and
 
 ## Evidence: commands and tests
 
-Run on `f51e945`, Rust 1.90.0, macOS arm64, Node 24:
+Run on the merge of `Task`/actors/selective waiting into `f51e945`'s line, Rust 1.90.0, macOS arm64, Node 24:
 
 | Command | Result |
 | --- | --- |
-| `cargo test --locked --workspace` | 417 passed, 0 failed |
-| `bun run test` (Vitest, then `node --test`) | 12 Vitest files, 141 tests; 131 `node --test` tests; 0 failed |
+| `cargo test --locked --workspace` | 482 passed, 0 failed |
+| `bun run test` (Vitest, then `node --test`) | 13 Vitest files, 157 tests; 131 `node --test` tests; 0 failed |
 | `cargo run -q -p telos-conformance -- --spec --strict --quiet` | exit 0 |
-| `cargo run -q -p telos-conformance -- --extensions --quiet` | exit 1: the 3 failing items are all `concurrency/task-scope` |
+| `cargo run -q -p telos-conformance -- --extensions --quiet` | exit 0: 249 items pass, 0 fail; 12 pending programs (host-protocol), 28 host checks pass. With `--strict`: exit 1 while those pending programs exist |
 | `cargo run -q -p telos-conformance -- --extensions --feature ID` | one ledger row (see `--list-features`); add `--negative` or `--positive` |
-| `node conformance/extensions/check.ts --readme` | 92 cases, 13 pending, 9 bullets: ok |
+| `node conformance/extensions/check.ts --readme` | 93 cases, 12 pending, 9 bullets: ok |
 | `node scripts/check-spec.js` | spec ok: 25 chapters, 13 sections |
 | `node scripts/wasm-artifact.ts check` | `artifacts/telos.wasm` current |
 | `bun run repl:build` | builds `dist/repl` |

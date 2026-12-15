@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use telos::{CallError, Cancel, Execution, HostValue, LoadError, Progress, Suspension, Token};
+use telos::{CallError, Cancel, Execution, HostValue, LoadError, Outstanding, Progress, Token};
 use telos_check::{DeclKind, Status};
 use telos_core::{Code, Diagnostic, Phase, Source};
 use telos_runtime::Limits;
@@ -36,13 +36,6 @@ struct Live {
     execution: Execution,
     /// The program's source, to locate runtime diagnostics.
     source: Source,
-    /// The latest token issued and its index: the token named `"<execution>:<i>"`.
-    /// Only the latest can be pending; earlier ones were resumed or cancelled, so
-    /// they need not be kept and memory stays flat over a long run.
-    latest: Option<(usize, Token)>,
-    /// The token a cancellation consumed, if any: cleanup issues later tokens, and a
-    /// reuse of this one is refused by the façade in its words ("already cancelled").
-    cancelled: Option<(usize, Token)>,
 }
 
 /// Loaded programs and live executions, by handle. Handles count up from 1 and are
@@ -199,7 +192,9 @@ impl Session {
             "start" => self.start(request),
             "step" => self.step(request),
             "pending" => self.pending(request),
+            "outstanding" => self.outstanding(request),
             "complete" => self.complete(request),
+            "complete_together" => self.complete_together(request),
             "cancel" => self.cancel(request),
             "abandon" => {
                 let (_, live) = self.live(request)?;
@@ -313,7 +308,7 @@ impl Session {
         let source = loaded.source.clone();
         self.next_execution += 1;
         let id = self.next_execution;
-        self.executions.insert(id, Live { execution, source, latest: None, cancelled: None });
+        self.executions.insert(id, Live { execution, source });
         Ok(Json::object([("execution", Json::uint(u64::from(id)))]))
     }
 
@@ -336,59 +331,58 @@ impl Session {
             }
         };
         let (id, live) = self.live(request)?;
-        match live.execution.step(budget) {
+        let mut fields = match live.execution.step(budget) {
             Ok(Progress::Done(v)) => {
-                Ok(Json::object([("status", Json::str("done")), ("value", value_json(&v))]))
+                fields([("status", Json::str("done")), ("value", value_json(&v))])
             }
-            Ok(Progress::Paused) => Ok(Json::object([("status", Json::str("paused"))])),
-            Ok(Progress::Cancelled) => Ok(Json::object([("status", Json::str("cancelled"))])),
-            Ok(Progress::Suspended(s)) => Ok(suspension_json(id, live, &s)),
-            Err(e) => Err(Failure::call(e).at(&live.source)),
-        }
+            Ok(Progress::Paused) => fields([("status", Json::str("paused"))]),
+            Ok(Progress::Cancelled) => fields([("status", Json::str("cancelled"))]),
+            Ok(Progress::Suspended(s)) => {
+                // The task that asked: the outstanding request with this token.
+                let task = live
+                    .execution
+                    .outstanding()
+                    .into_iter()
+                    .find(|o| o.suspension.token == s.token)
+                    .map_or_else(|| "0".to_owned(), |o| o.task);
+                suspended_fields(id, &Outstanding { task, suspension: s })
+            }
+            Err(e) => return Err(Failure::call(e).at(&live.source)),
+        };
+        push_withdrawn(id, &mut live.execution, &mut fields);
+        Ok(Json::Object(fields))
     }
 
+    /// The first outstanding request (the only one before the run forks tasks).
     fn pending(&mut self, request: &Json) -> Answer {
         let (id, live) = self.live(request)?;
-        let suspension = match live.execution.pending() {
-            Some(s) => suspension_json(id, live, &s),
+        let suspension = match live.execution.outstanding().first() {
+            Some(o) => Json::Object(suspended_fields(id, o)),
             None => Json::Null,
         };
         Ok(Json::object([("suspension", suspension)]))
     }
 
-    /// The execution `request.execution` and the façade token `request.token` names.
-    /// A token this session issued goes to the façade, which refuses a consumed one or
-    /// one of another execution; a token never issued is refused here in its words.
+    /// Every request the run waits on, in issue order (§9.3, provisional): once it
+    /// forked, several tasks may wait at once and the host answers them in any order.
+    fn outstanding(&mut self, request: &Json) -> Answer {
+        let (id, live) = self.live(request)?;
+        let requests =
+            live.execution.outstanding().iter().map(|o| outstanding_json(id, o)).collect();
+        Ok(Json::object([("requests", Json::Array(requests))]))
+    }
+
+    /// The execution `request.execution` and the façade token `request.token` names
+    /// (`"<execution>:<index>"`, the façade's issue index). The façade refuses a
+    /// consumed token and one never issued; one of another execution is refused here,
+    /// in its words.
     fn resolve(&self, request: &Json) -> Result<(u32, Token), Fail> {
         let id = handle(request, "execution")?;
         let Some(live) = self.executions.get(&id) else {
             return fail(unknown_execution(id));
         };
-        let text = string_field(request, "token")?;
-        let parsed = text
-            .split_once(':')
-            .and_then(|(e, i)| Some((e.parse::<u32>().ok()?, i.parse::<usize>().ok()?)));
-        let Some((execution, index)) = parsed else {
-            return fail(Failure::malformed(format!("Malformed token {text:?}")));
-        };
-        // Worded and located as the façade's own refusals.
-        let host =
-            |message| Err(Failure::host(telos_runtime::codes::HOST_CALL, message).at(&live.source));
-        if execution != id {
-            return host("This token belongs to another execution");
-        }
-        if let Some((cancelled, token)) = live.cancelled
-            && cancelled == index
-        {
-            return Ok((id, token));
-        }
-        match live.latest {
-            Some((latest, token)) if latest == index => Ok((id, token)),
-            Some((latest, _)) if index < latest => {
-                host("This suspension token was already resumed; a token is one-shot")
-            }
-            _ => host("This token was not issued by this execution"),
-        }
+        let token = token_of(id, live, string_field(request, "token")?)?;
+        Ok((id, token))
     }
 
     fn complete(&mut self, request: &Json) -> Answer {
@@ -401,7 +395,44 @@ impl Session {
             return fail(unknown_execution(id));
         };
         live.execution.complete(token, &answer).map_err(|e| Failure::call(e).at(&live.source))?;
-        Ok(Json::Object(Vec::new()))
+        // An answer that settles a choice (§9.5) withdraws its other alternatives.
+        let mut fields = Vec::new();
+        push_withdrawn(id, &mut live.execution, &mut fields);
+        Ok(Json::Object(fields))
+    }
+
+    /// Answer several requests in one scheduler check (§9.5.2 rule 2, provisional):
+    /// alternatives that became ready together. Among answers to leaves of one
+    /// `Wait`, the first in depth-first list order wins and the others are withdrawn;
+    /// answers to different requests are all delivered. Every entry is checked
+    /// first, so a refused batch leaves every request outstanding.
+    fn complete_together(&mut self, request: &Json) -> Answer {
+        const SHAPE: &str = "answers must be an array of {token, answer}";
+        let id = handle(request, "execution")?;
+        let Some(live) = self.executions.get_mut(&id) else {
+            return fail(unknown_execution(id));
+        };
+        let Some(Json::Array(items)) = request.get("answers") else {
+            return fail(Failure::malformed(SHAPE));
+        };
+        let mut answers = Vec::with_capacity(items.len());
+        for item in items {
+            let (Some(Json::String(text)), Some(answer)) = (item.get("token"), item.get("answer"))
+            else {
+                return fail(Failure::malformed(SHAPE));
+            };
+            let token = token_of(id, live, text)?;
+            let answer = read_value(answer).or_else(|m| fail(Failure::malformed(m)))?;
+            answers.push((token, answer));
+        }
+        let delivered = live
+            .execution
+            .complete_together(&answers)
+            .map_err(|e| Failure::call(e).at(&live.source))?;
+        let delivered = delivered.iter().map(|t| Json::str(token_text(id, *t))).collect();
+        let mut fields = fields([("delivered", Json::Array(delivered))]);
+        push_withdrawn(id, &mut live.execution, &mut fields);
+        Ok(Json::Object(fields))
     }
 
     /// Start a cancellation without stepping (spec §10, "Cancel"): the host then
@@ -415,10 +446,7 @@ impl Session {
         let cancel =
             live.execution.begin_cancel(token).map_err(|e| Failure::call(e).at(&live.source))?;
         let status = match cancel {
-            Cancel::Unwinding => {
-                live.cancelled = live.latest.filter(|&(_, t)| t == token);
-                "unwinding"
-            }
+            Cancel::Unwinding => "unwinding",
             Cancel::Deferred => "deferred",
         };
         Ok(Json::object([("cancel", Json::str(status))]))
@@ -429,21 +457,36 @@ fn unknown_execution(id: u32) -> Failure {
     Failure::host(UNKNOWN_HANDLE, format!("No execution {id}; it was disposed or never started"))
 }
 
-fn suspension_json(id: u32, live: &mut Live, s: &Suspension) -> Json {
-    let index = match live.latest {
-        Some((i, token)) if token == s.token => i,
-        Some((i, _)) => {
-            live.latest = Some((i + 1, s.token));
-            i + 1
-        }
-        None => {
-            live.latest = Some((0, s.token));
-            0
-        }
+fn fields<const N: usize>(pairs: [(&str, Json); N]) -> Vec<(String, Json)> {
+    pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+}
+
+fn token_text(id: u32, token: Token) -> String {
+    format!("{id}:{}", token.index())
+}
+
+/// The token `text` names in execution `id`.
+fn token_of(id: u32, live: &Live, text: &str) -> Result<Token, Fail> {
+    let parsed = text
+        .split_once(':')
+        .and_then(|(e, i)| Some((e.parse::<u32>().ok()?, i.parse::<u64>().ok()?)));
+    let Some((execution, index)) = parsed else {
+        return fail(Failure::malformed(format!("Malformed token {text:?}")));
     };
-    Json::object([
-        ("status", Json::str("suspended")),
-        ("token", Json::str(format!("{id}:{index}"))),
+    if execution != id {
+        // Worded and located as the façade's own refusals.
+        let message = "This token belongs to another execution";
+        return Err(Failure::host(telos_runtime::codes::HOST_CALL, message).at(&live.source));
+    }
+    Ok(live.execution.token(index))
+}
+
+/// `{token, task, request: {effect, op, args}}`: a request a task waits on.
+fn outstanding_fields(id: u32, o: &Outstanding) -> Vec<(String, Json)> {
+    let s = &o.suspension;
+    fields([
+        ("token", Json::str(token_text(id, s.token))),
+        ("task", Json::str(o.task.clone())),
         (
             "request",
             Json::object([
@@ -453,6 +496,28 @@ fn suspension_json(id: u32, live: &mut Live, s: &Suspension) -> Json {
             ]),
         ),
     ])
+}
+
+fn outstanding_json(id: u32, o: &Outstanding) -> Json {
+    Json::Object(outstanding_fields(id, o))
+}
+
+/// A `suspended` step: `{status, token, task, request}`.
+fn suspended_fields(id: u32, o: &Outstanding) -> Vec<(String, Json)> {
+    let mut out = fields([("status", Json::str("suspended"))]);
+    out.extend(outstanding_fields(id, o));
+    out
+}
+
+/// Add `withdrawn: [{token, task, request}]` when the runtime withdrew requests
+/// (their task was cancelled, or a choice they were alternatives of settled): the
+/// host stops serving them, and their tokens are consumed.
+fn push_withdrawn(id: u32, execution: &mut Execution, out: &mut Vec<(String, Json)>) {
+    let withdrawn = execution.take_withdrawn();
+    if !withdrawn.is_empty() {
+        let items = withdrawn.iter().map(|o| outstanding_json(id, o)).collect();
+        out.push(("withdrawn".to_owned(), Json::Array(items)));
+    }
 }
 
 fn check(request: &Json) -> Answer {

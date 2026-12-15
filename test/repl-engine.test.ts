@@ -481,3 +481,93 @@ describe("starter examples", () => {
     });
   });
 });
+
+describe("REPL engine: tasks", () => {
+  const LOG = "effect Log =\n    | Ev(label: String) -> Unit";
+  const forkTwo = [
+    "Task.scope(fn() {",
+    '    let a = Task.Fork(fn() { Log.Ev("a") })',
+    '    let b = Task.Fork(fn() { Log.Ev("b") })',
+    "    (a.Join, b.Join)",
+    "})!",
+  ].join("\n");
+
+  it("asks for one request with its task, lists the others, and takes them in any order", () => {
+    const repl = newEngine();
+    repl.submit(LOG);
+    expect(repl.submit(forkTwo)).toEqual({
+      type: "request",
+      effect: "Log",
+      op: "Ev",
+      args: ['"a"'],
+      task: "0.0",
+      waiting: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],
+    });
+    // Answer b first: choose it, then answer.
+    expect(repl.choose(0)).toMatchObject({
+      args: ['"b"'],
+      task: "0.1",
+      waiting: [{ task: "0.0" }],
+    });
+    expect(errorOf(repl.choose(5)).message).toMatch(/No such waiting request/);
+    expect(repl.answer("()")).toEqual({
+      type: "request",
+      effect: "Log",
+      op: "Ev",
+      args: ['"a"'],
+      task: "0.0",
+    });
+    expect(text(repl.answer("()"))).toBe("((), ())");
+  });
+
+  it("a Wait: the chosen alternative wins and the other is reported withdrawn", () => {
+    const repl = newEngine();
+    repl.submit(
+      [
+        "type Next =",
+        "    | Received(String)",
+        "    | TimedOut",
+        "fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {",
+        "    let message = describe Wait.Map(incoming, Received)",
+        "    let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })",
+        "    describe Wait.Choose([message, timeout])",
+        "}",
+      ].join("\n"),
+    );
+    const ask = repl.submit('Op.invoke(next(describe Wait.Receive("inbox")))');
+    expect(ask).toMatchObject({ op: "Receive", task: "0", waiting: [{ op: "Sleep" }] });
+    expect(repl.choose(0)).toMatchObject({ op: "Sleep", waiting: [{ op: "Receive" }] });
+    expect(repl.answer("()")).toEqual({
+      type: "value",
+      text: "TimedOut",
+      withdrawn: [{ task: "0", effect: "Wait", op: "Receive", args: ['"inbox"'] }],
+    });
+  });
+
+  it("a failing task withdraws its sibling's request; cancel withdraws the others", () => {
+    const telos = TelosWasm.instantiateSync(module);
+    const repl = new ReplEngine(() => telos);
+    repl.submit(`${LOG}\nerror Boom`);
+    expect(
+      repl.submit(
+        [
+          "Task.scope(fn() {",
+          '    let b = Task.Fork(fn() { Log.Ev("b") })',
+          "    let a = Task.Fork(fn() { Boom })",
+          "    (a.Join!, b.Join)",
+          "})",
+        ].join("\n"),
+      ),
+    ).toEqual({
+      type: "value",
+      text: "Err(Boom)",
+      withdrawn: [{ task: "0.0", effect: "Log", op: "Ev", args: ['"b"'] }],
+    });
+    expect(repl.submit(forkTwo)).toMatchObject({ task: "0.0" });
+    expect(repl.cancel()).toEqual({
+      type: "cancelled",
+      withdrawn: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],
+    });
+    expect(telos.stats()).toEqual({ programs: 0, executions: 0 });
+  });
+});

@@ -49,7 +49,7 @@ module instead.
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `memory` | memory | The module's linear memory. |
-| `telos_abi_version` | `() -> i32` | The protocol version, currently `2`. The adapter refuses any other. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `3` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`). The adapter refuses any other. |
 | `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
 | `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
 | `telos_output` | `() -> ptr` | The address of the last response. |
@@ -84,9 +84,11 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | `signature` | `{program, entry}` | `{params: [..], requirements: [..]}` |
 | `call` | `{program, entry, args?: [value]}` | `{value}`: an entry with no host requirements, run to completion. |
 | `start` | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. |
-| `step` | `{execution, budget?}` | `{status: "done", value}`, `{status: "cancelled"}` (a cancellation's cleanup completed), `{status: "paused"}` (budget spent) or `{status: "suspended", token, request: {effect, op, args}}`. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. |
-| `pending` | `{execution}` | `{suspension: null \| {status: "suspended", token, request}}` |
-| `complete` | `{execution, token, answer: value}` | `{}`: the answer is checked against the operation's declared answer type first; a refused answer leaves the run suspended on the same token. Then `step` again. |
+| `step` | `{execution, budget?}` | `{status: "done", value}`, `{status: "cancelled"}` (a cancellation's cleanup completed), `{status: "paused"}` (budget spent) or `{status: "suspended", token, task, request: {effect, op, args}}` (the first outstanding request; `task` is the requesting task's path, see below). Any of them may carry `withdrawn: [{token, task, request}]`: requests the runtime withdrew during the step. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. |
+| `pending` | `{execution}` | `{suspension: null \| {status: "suspended", token, task, request}}`: the first outstanding request. |
+| `outstanding` | `{execution}` | `{requests: [{token, task, request}]}`: every request the run waits on, in issue order. |
+| `complete` | `{execution, token, answer: value}` | `{withdrawn?}`: the answer is checked against the operation's declared answer type first; a refused answer leaves the request outstanding on the same token. Answering one alternative of a `Wait` (§9.5) withdraws the others, listed in `withdrawn`. Then `step` again. |
+| `complete_together` | `{execution, answers: [{token, answer}]}` | `{delivered: [token], withdrawn?}`: several answers in one scheduler check (§9.5.2 rule 2, provisional), for alternatives that became ready at the same time. Among answers to alternatives of one `Wait`, the first in the choice's depth-first list order wins whatever the batch order, and the others are withdrawn; answers to different requests are all delivered. Every answer is checked first, so a refused batch changes nothing. |
 | `cancel` | `{execution, token}` | `{cancel: "unwinding" \| "deferred"}`: cancellation starts but nothing runs yet; `step` (with a budget, if you like) until `cancelled`, answering the requests releases make (each open `bracket` scope releases once, innermost first). `deferred`: a release is running, so the same request stays pending and the run unwinds once it is answered. |
 | `abandon` | `{execution}` | `{abandoned: bool}`: the run ends without cleanup, as when the worker running it is lost (§10.4); `false` if it had already ended. |
 | `drop_program` | `{program}` | `{dropped: bool}`. Executions already started keep running. |
@@ -96,8 +98,21 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 **Tokens** are strings `"<execution>:<n>"`. They are one-shot: a token that was
 resumed or cancelled is refused (`This suspension token was already resumed; a token
 is one-shot`), as is a token of another execution or one never issued. Treat them as
-opaque. A session keeps only the latest token per execution, so a run through
-millions of suspensions uses constant memory for them.
+opaque. A token of a request the runtime withdrew is refused as `already withdrawn by
+the runtime`. The runtime keeps the outstanding requests and the withdrawn tokens,
+not every token it issued, so a run through millions of answered suspensions uses
+constant memory for them.
+
+**Tasks** (§9, provisional host protocol). Once a run forks tasks, several requests
+may be outstanding, one per waiting task (and one per alternative of a `Wait`). Each
+names its task by path: `"0"` is the entry's task, `"0.1"` the second child task `0`
+forked, and so on; paths and issue order are deterministic (§9.3). The host may
+answer outstanding requests in any order. The runtime withdraws a request when its
+task is cancelled (a failing sibling, a cancelled scope, `cancel`) or when another
+alternative of its `Wait` won; the step or answer that did it lists the request in
+`withdrawn`, and the host should stop serving it. `cancel` takes any outstanding
+token and cancels the whole run: the other tasks' requests are withdrawn and every
+task's open `bracket` scopes release, their requests answered as usual.
 
 ### Values
 
@@ -152,13 +167,18 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
   corpus (`crates/telos-runtime/tests/fixtures/eval.txt`: load, `main`, check),
   `examples/approval.telos`, `examples/atm.telos`, a checkers game played by a host
   that keeps the board (`examples/checkers`), the load gates, budgets, tokens,
-  cancellation, limits, exact integers, Unicode strings and malformed input. After
-  a deliberate change: `TELOS_BLESS=1 cargo test -p telos-wasm --test protocol`.
+  cancellation, limits, exact integers, Unicode strings, malformed input, and tasks
+  (several outstanding requests answered out of order, a `Wait` winner and a tie,
+  withdrawals, late answers refused, cleanup across tasks). After a deliberate
+  change: `TELOS_BLESS=1 cargo test -p telos-wasm --test protocol`.
+  `tests/tasks.rs` drives the same task scenarios through the session directly.
 - `test/wasm.test.ts` (vitest): instantiates the real module, checks it imports
   nothing, **replays the transcript and requires every response byte for byte**,
   then exercises the JS adapter and the Effect API (load, call, start, step,
   suspend, complete, cancel, dispose, handler failures, interruption) and compares
-  answers with the TypeScript reference where both run.
+  answers with the TypeScript reference where both run. `test/wasm-tasks.test.ts`
+  runs tasks and selective waiting through both: concurrent handlers, a withdrawn
+  alternative's handler interrupted, ties delivered together, cleanup.
 
 ## Limitations
 

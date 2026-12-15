@@ -19,9 +19,11 @@ import {
   OutcomeSchema,
   ReplErrorSchema,
   RequestSchema,
+  RequestViewSchema,
 } from "./schema.ts";
 
 type Request = typeof RequestSchema.Type;
+type RequestView = typeof RequestViewSchema.Type;
 type Outcome = typeof OutcomeSchema.Type;
 type ReplError = typeof ReplErrorSchema.Type;
 type Def = typeof DefinitionSchema.Type;
@@ -48,6 +50,7 @@ const Queued = Schema.Struct({ exampleId: Schema.String, index: Schema.Finite })
 const Step = Schema.Union([
   Schema.TaggedStruct("Submit", { input: Schema.String }),
   Schema.TaggedStruct("Answer", { text: Schema.String }),
+  Schema.TaggedStruct("Choose", { index: Schema.Finite }),
   Schema.TaggedStruct("Cancel", {}),
   Schema.TaggedStruct("Abort", { message: Schema.String }),
   Schema.TaggedStruct("Reset", {}),
@@ -66,6 +69,7 @@ const Message = UiSchema.TaggedEnum({
   ClickedEditAgain: { id: Schema.Finite },
   ChangedAnswer: { text: Schema.String },
   SubmittedAnswer: {},
+  ClickedWaiting: { index: Schema.Finite },
   ClickedCancelAsk: {},
   CompletedStep: { id: Schema.Finite, reply: FromWorkerSchema },
   FailedStep: {
@@ -118,13 +122,16 @@ export class RunStep extends Command.Service<RunStep>()("repl/RunStep", {
             return interpreter.restart([]).pipe(Effect.as(Message.CompletedReset()));
           case "Submit":
           case "Answer":
+          case "Choose":
           case "Cancel": {
             const request: InterpreterStep =
               step._tag === "Submit"
                 ? { type: "submit", input: step.input }
                 : step._tag === "Answer"
                   ? { type: "answer", text: step.text }
-                  : { type: "cancel" };
+                  : step._tag === "Choose"
+                    ? { type: "choose", index: step.index }
+                    : { type: "cancel" };
             return interpreter.step(request, timeoutMs).pipe(
               Effect.map((reply) => Message.CompletedStep({ id, reply })),
               Effect.catchTags({
@@ -208,8 +215,23 @@ const failure = (kind: ReplError["kind"], message: string): Outcome => ({
 
 // --- view ---------------------------------------------------------------------
 
-const callOf = (request: Request): string =>
+const callOf = (request: Request | RequestView): string =>
   `${request.effect}.${request.op}${request.args.length > 0 ? `(${request.args.join(", ")})` : ""}`;
+
+/** `Log.Ev("a") in task 0.1`: a request with the task that made it, when there are tasks. */
+const taskCallOf = (request: Request | RequestView): string =>
+  request.task === undefined ? callOf(request) : `${callOf(request)} in task ${request.task}`;
+
+/** The requests the runtime withdrew (a cancelled task, a lost `Wait` alternative). */
+const WithdrawnOut = (
+  h: Html.H<typeof Message.Type>,
+  withdrawn: ReadonlyArray<RequestView> | undefined,
+) =>
+  withdrawn !== undefined &&
+  withdrawn.length > 0 &&
+  h.div
+    .class("withdrawn")
+    .children(`Withdrawn by the runtime: ${withdrawn.map(taskCallOf).join(", ")}.`);
 
 const errorSource = (model: Model, entry: Entry, error: ReplError): string | undefined =>
   error.inDefinition !== undefined
@@ -261,11 +283,16 @@ const OutcomeOut = (
         .class("out", "defined")
         .children("defined ", h.b.children(outcome.names.join(", ")));
     case "value":
-      return h.div.class("out", "value").children(h.pre.children(outcome.text));
+      return h.div
+        .class("out", "value")
+        .children(h.pre.children(outcome.text), WithdrawnOut(h, outcome.withdrawn));
     case "cancelled":
       return h.div
         .class("out", "defined")
-        .children("Cancelled: the effect operation was not answered.");
+        .children(
+          "Cancelled: the effect operation was not answered.",
+          WithdrawnOut(h, outcome.withdrawn),
+        );
     case "error":
       return ErrorOut(h, model, entry, outcome.error);
     case "request":
@@ -296,11 +323,30 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
         : out._tag === "Done"
           ? OutcomeOut(h, model, entry, out.outcome)
           : h.div.class("out", "ask").children(
+              WithdrawnOut(h, out.request.withdrawn),
               h.div.children(
                 "No handler for ",
-                h.span.class("request").children(callOf(out.request)),
+                h.span.class("request").children(taskCallOf(out.request)),
                 ". The host (you) must answer:",
               ),
+              out.request.waiting !== undefined &&
+                out.request.waiting.length > 0 &&
+                h.div
+                  .class("waiting")
+                  .children(
+                    "Also waiting (answer one of these instead):",
+                    h.ul.children(
+                      ...out.request.waiting.map((w, index) =>
+                        h.li.children(
+                          h.button
+                            .class("choose")
+                            .attr("type", "button")
+                            .on("click", Message.ClickedWaiting({ index }))
+                            .children(taskCallOf(w)),
+                        ),
+                      ),
+                    ),
+                  ),
               h.div.class("answer-row").children(
                 h.input
                   .ref(AnswerInput)
@@ -461,6 +507,16 @@ const PageNoDeps = Def.make({
         }),
       );
     },
+    ClickedWaiting: ($, { index }) =>
+      $.model.current === null
+        ? $.model
+        : $.run(
+            RunStep.make({
+              id: $.model.current,
+              step: { _tag: "Choose", index },
+              timeoutMs: $.model.timeoutMs,
+            }),
+          ),
     ClickedCancelAsk: ($) =>
       $.model.current === null
         ? $.model

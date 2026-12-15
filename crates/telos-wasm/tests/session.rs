@@ -44,7 +44,7 @@ fn suspension_answer_and_one_shot_token() {
     let step = ask(&mut s, "step", r#"{"execution":1}"#);
     assert_eq!(
         step,
-        r#"{"ok":{"status":"suspended","token":"1:0","request":{"effect":"Approval","op":"Wait","args":[{"t":"string","v":"ship it"}]}}}"#
+        r#"{"ok":{"status":"suspended","token":"1:0","task":"0","request":{"effect":"Approval","op":"Wait","args":[{"t":"string","v":"ship it"}]}}}"#
     );
     // An ill-typed answer is refused and the run stays suspended.
     let wrong =
