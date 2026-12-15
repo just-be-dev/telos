@@ -1,0 +1,834 @@
+//! The checker: a port of `src/check/checker.ts`, split by concern.
+//!
+//! - this module: state, diagnostics, declarations, annotations and declaration groups;
+//! - [`body`]: functions, implementations and machines;
+//! - [`expr`]: statements and expressions;
+//! - [`complete`]: the completions of §8.3.2 and return-type inference of §8.3.3;
+//! - [`pattern`]: pattern typing and binders;
+//! - [`coverage`]: usefulness and exhaustiveness (§2.3.4).
+//!
+//! Typing is Hindley–Milner with let-generalization of top-level functions, `impl`s and
+//! machines, checked in dependency order one strongly connected group at a time, plus
+//! error rows for `Result` and failures (§8).
+
+mod body;
+mod complete;
+mod coverage;
+mod expr;
+mod pattern;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use telos_core::{Code, Diagnostic, Phase, Severity, Span};
+use telos_syntax::ast::{
+    Decl, EffectDecl, ErrorDecl, Expr, ExprKind, FnDecl, ImplDecl, MachineDecl, OpCase, Param,
+    Program, Stmt, StmtKind, Type, TypeKind,
+};
+
+use crate::codes;
+use crate::report::{CheckReport, Elaboration, Insertion, Status};
+use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty};
+
+// --- scopes ------------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct Binding {
+    ty: Ty,
+    mutable: bool,
+}
+
+/// Lexical scopes as a stack of frames. A function or handler body starts a new stack.
+#[derive(Debug, Default)]
+struct Scope {
+    frames: Vec<HashMap<String, Binding>>,
+}
+
+impl Scope {
+    fn root() -> Self {
+        Self { frames: vec![HashMap::new()] }
+    }
+
+    fn lookup(&self, name: &str) -> Option<&Binding> {
+        self.frames.iter().rev().find_map(|f| f.get(name))
+    }
+
+    fn define(&mut self, name: &str, ty: Ty, mutable: bool) {
+        if name == "_" {
+            return;
+        }
+        if let Some(frame) = self.frames.last_mut() {
+            frame.insert(name.to_owned(), Binding { ty, mutable });
+        }
+    }
+
+    fn push(&mut self) {
+        self.frames.push(HashMap::new());
+    }
+
+    fn pop(&mut self) {
+        self.frames.pop();
+    }
+}
+
+// --- constructors ----------------------------------------------------------------------------
+
+/// The structural family a constructor belongs to, for coverage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CtorInfo {
+    pub(crate) family: String,
+    pub(crate) arity: usize,
+}
+
+pub(crate) const RESULT_FAMILY: &str = "Result";
+pub(crate) const OPTION_FAMILY: &str = "Option";
+pub(crate) const ERROR_FAMILY: &str = "error";
+
+#[derive(Clone, Debug)]
+enum CtorKind {
+    Ok,
+    Err,
+    Some,
+    None,
+    /// A declared error: matched against error rows.
+    Error(String),
+    /// A machine state with its field types and the state type.
+    State {
+        fields: Vec<Ty>,
+        state: Ty,
+    },
+}
+
+/// A constructor usable in patterns.
+#[derive(Clone, Debug)]
+struct CtorSig {
+    info: CtorInfo,
+    kind: CtorKind,
+}
+
+type Ctors = Vec<(String, CtorSig)>;
+
+fn find_ctor<'a>(ctors: &'a Ctors, name: &str) -> Option<&'a CtorSig> {
+    ctors.iter().find(|(n, _)| n == name).map(|(_, s)| s)
+}
+
+// --- boundaries --------------------------------------------------------------------------------
+
+/// A normally completing tail of a completion destination (§8.3.2).
+#[derive(Clone, Debug)]
+struct Tail {
+    span: Span,
+    ty: Ty,
+}
+
+/// Where a failure (a bare error or the failure path of `!`) goes: the nearest
+/// function, closure or returning operation clause (§8.1).
+#[derive(Debug)]
+struct Boundary {
+    row: RowId,
+    fallible: bool,
+    /// Set when failing here is an error: the destination has no error layer.
+    no_layer: Option<String>,
+    /// Set when the destination is only known at run time (setup, `initial`, `with resume`).
+    dynamic: Option<String>,
+    reported_dynamic: bool,
+    /// The tails collected for completion; only destinations collect them.
+    tails: Vec<Tail>,
+}
+
+// --- signatures ----------------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct OpSig {
+    name: String,
+    params: Vec<Ty>,
+    answer: Ty,
+}
+
+#[derive(Clone, Debug)]
+struct EffectSig {
+    name: String,
+    ops: Vec<OpSig>,
+}
+
+impl EffectSig {
+    fn op(&self, name: &str) -> Option<&OpSig> {
+        self.ops.iter().find(|o| o.name == name)
+    }
+}
+
+/// A declaration checked in a group.
+#[derive(Clone, Copy)]
+enum Checked<'p> {
+    Fn(&'p FnDecl),
+    Impl(&'p ImplDecl),
+    Machine(&'p MachineDecl),
+}
+
+impl<'p> Checked<'p> {
+    fn name(self) -> &'p str {
+        match self {
+            Self::Fn(d) => &d.name.name,
+            Self::Impl(d) => &d.name.name,
+            Self::Machine(d) => &d.name.name,
+        }
+    }
+
+    fn span(self) -> Span {
+        match self {
+            Self::Fn(d) => d.span,
+            Self::Impl(d) => d.span,
+            Self::Machine(d) => d.span,
+        }
+    }
+
+    fn params(self) -> &'p [Param] {
+        match self {
+            Self::Fn(d) => &d.params,
+            Self::Impl(d) => &d.params,
+            Self::Machine(d) => &d.params,
+        }
+    }
+}
+
+/// A declaration that names a global.
+#[derive(Clone, Copy)]
+enum Global<'p> {
+    Effect(&'p EffectDecl),
+    Error(&'p ErrorDecl),
+    Checked(Checked<'p>),
+}
+
+/// The declarations that name globals: the source declarations, with an inline machine
+/// effect placed just before its machine.
+fn declarations_in_scope(program: &Program) -> Vec<(&str, Span, Global<'_>)> {
+    let mut out = Vec::new();
+    for decl in &program.decls {
+        let global = match decl {
+            Decl::Effect(d) => Global::Effect(d),
+            Decl::Error(d) => Global::Error(d),
+            Decl::Fn(d) => Global::Checked(Checked::Fn(d)),
+            Decl::Impl(d) => Global::Checked(Checked::Impl(d)),
+            Decl::Machine(d) => {
+                if let Some(inline) = &d.inline_effect {
+                    out.push((inline.name.as_str(), inline.span, Global::Effect(inline)));
+                }
+                Global::Checked(Checked::Machine(d))
+            }
+        };
+        out.push((decl.name().as_str(), decl.span(), global));
+    }
+    out
+}
+
+// --- the checker -----------------------------------------------------------------------------------
+
+pub(crate) struct Checker<'p> {
+    program: &'p Program,
+    store: Store,
+    diags: Vec<Diagnostic>,
+    seen: HashSet<(Code, Severity, String, Option<Span>)>,
+    decls: BTreeMap<String, Global<'p>>,
+    /// Declaration order of `decls`, for deterministic iteration.
+    order: Vec<String>,
+    effects: BTreeMap<String, EffectSig>,
+    errors: BTreeMap<String, Vec<Ty>>,
+    globals: BTreeMap<String, Scheme>,
+    /// `Ok`, `Err`, `Some`, `None` and declared errors.
+    base: Ctors,
+    /// The constructors patterns can use here: `base`, plus states inside a machine.
+    ctors: Ctors,
+    scope: Scope,
+    boundaries: Vec<Boundary>,
+    /// Comparisons of values whose type was still unknown; checked at the end of a group.
+    deferred_compare: Vec<(Ty, Span)>,
+    insertions: Vec<Insertion>,
+}
+
+impl<'p> Checker<'p> {
+    pub(crate) fn new(program: &'p Program) -> Self {
+        Self {
+            program,
+            store: Store::default(),
+            diags: Vec::new(),
+            seen: HashSet::new(),
+            decls: BTreeMap::new(),
+            order: Vec::new(),
+            effects: BTreeMap::new(),
+            errors: BTreeMap::new(),
+            globals: BTreeMap::new(),
+            base: Vec::new(),
+            ctors: Vec::new(),
+            scope: Scope::root(),
+            boundaries: Vec::new(),
+            deferred_compare: Vec::new(),
+            insertions: Vec::new(),
+        }
+    }
+
+    pub(crate) fn run(mut self) -> CheckReport {
+        self.declare();
+        self.check_requires();
+        self.check_groups();
+        let mut types = BTreeMap::new();
+        let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
+        for name in self.order.clone() {
+            let Some(Global::Checked(decl)) = self.decls.get(&name).copied() else { continue };
+            let Some(scheme) = self.globals.get(&name) else { continue };
+            let ty = scheme.ty.clone();
+            // A safety net: an unknown part left by an error already reported adds nothing.
+            if self.store.has_unknown(&ty) && !has_error {
+                self.incomplete(format!("The type of {name} is only partly known"), decl.span());
+            }
+            types.insert(name, self.store.format(&ty));
+        }
+        let mut diagnostics = self.diags;
+        diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
+        let mut insertions = self.insertions;
+        insertions.sort_by_key(|i| (i.span.start, i.span.end));
+        insertions.dedup();
+        CheckReport {
+            status: Status::of(&diagnostics),
+            diagnostics,
+            types,
+            elaboration: Elaboration { insertions },
+        }
+    }
+
+    // --- diagnostics ----------------------------------------------------------------------------
+
+    fn report(&mut self, code: Code, severity: Severity, message: String, span: Option<Span>) {
+        if !self.seen.insert((code, severity, message.clone(), span)) {
+            return;
+        }
+        let mut d = Diagnostic::new(Phase::Check, severity, code, message);
+        if let Some(span) = span {
+            d = d.with_span(span);
+        }
+        self.diags.push(d);
+    }
+
+    fn error(&mut self, code: Code, message: impl Into<String>, span: Span) {
+        self.report(code, Severity::Error, message.into(), Some(span));
+    }
+
+    fn incomplete(&mut self, message: impl Into<String>, span: Span) {
+        self.report(codes::UNCHECKED, Severity::Incomplete, message.into(), Some(span));
+    }
+
+    /// Turn a failed constraint into a diagnostic at `span`. A mismatch of error sets
+    /// in a `type-mismatch` position is reported as `undeclared-error`.
+    fn check(&mut self, code: Code, span: Span, context: &str, r: Result<(), Mismatch>) -> bool {
+        match r {
+            Ok(()) => true,
+            Err(m) => {
+                let code = if m.row
+                    && code == codes::TYPE_MISMATCH
+                    && m.message.contains("declared error set")
+                {
+                    codes::UNDECLARED_ERROR
+                } else {
+                    code
+                };
+                let message = if context.is_empty() {
+                    m.message
+                } else {
+                    format!("{context}: {}", m.message)
+                };
+                self.error(code, message, span);
+                false
+            }
+        }
+    }
+
+    fn flow(&mut self, code: Code, span: Span, context: &str, actual: &Ty, expected: &Ty) -> bool {
+        let r = self.store.flow(actual, expected);
+        self.check(code, span, context, r)
+    }
+
+    fn unify(&mut self, code: Code, span: Span, context: &str, a: &Ty, b: &Ty) -> bool {
+        let r = self.store.unify(a, b);
+        self.check(code, span, context, r)
+    }
+
+    fn fmt(&self, t: &Ty) -> String {
+        self.store.format(t)
+    }
+
+    // --- declarations ---------------------------------------------------------------------------
+
+    fn declare(&mut self) {
+        let program = self.program;
+        for (name, span, global) in declarations_in_scope(program) {
+            if self.decls.contains_key(name) {
+                self.error(
+                    codes::DUPLICATE_DECLARATION,
+                    format!("Duplicate declaration {name}"),
+                    span,
+                );
+                continue;
+            }
+            self.decls.insert(name.to_owned(), global);
+            self.order.push(name.to_owned());
+        }
+        let error_decls: Vec<&ErrorDecl> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::Error(d)) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        for decl in &error_decls {
+            self.errors.insert(decl.name.name.clone(), Vec::new());
+        }
+        // Error payloads and operation signatures may name each other's types.
+        for decl in &error_decls {
+            let mut fields = Vec::new();
+            for f in &decl.fields {
+                let ty = if let Some(ty) = &f.ty {
+                    self.resolve(ty)
+                } else {
+                    let message =
+                        format!("Field {} of error {} needs a type", f.name.name, decl.name.name);
+                    self.error(codes::UNKNOWN_TYPE, message, f.span);
+                    Ty::Unknown
+                };
+                fields.push(ty);
+            }
+            self.errors.insert(decl.name.name.clone(), fields);
+        }
+        let effect_decls: Vec<&EffectDecl> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::Effect(d)) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        for decl in effect_decls {
+            let mut ops: Vec<OpSig> = Vec::new();
+            for c in &decl.cases {
+                if ops.iter().any(|o| o.name == c.name.name) {
+                    let message = format!("{} declares {} twice", decl.name.name, c.name.name);
+                    self.error(codes::DUPLICATE_DECLARATION, message, c.span);
+                    continue;
+                }
+                ops.push(self.op_sig(c));
+            }
+            self.effects
+                .insert(decl.name.name.clone(), EffectSig { name: decl.name.name.clone(), ops });
+        }
+        // Pattern constructors every scope sees: Ok, Err, Some, None and declared errors.
+        let prelude = [
+            ("Ok", RESULT_FAMILY, CtorKind::Ok),
+            ("Err", RESULT_FAMILY, CtorKind::Err),
+            ("Some", OPTION_FAMILY, CtorKind::Some),
+            ("None", OPTION_FAMILY, CtorKind::None),
+        ];
+        for (name, family, kind) in prelude {
+            let arity = usize::from(!matches!(kind, CtorKind::None));
+            let info = CtorInfo { family: family.into(), arity };
+            self.base.push((name.into(), CtorSig { info, kind }));
+        }
+        for decl in &error_decls {
+            let name = decl.name.name.clone();
+            let info = CtorInfo { family: ERROR_FAMILY.into(), arity: decl.fields.len() };
+            self.base.retain(|(n, _)| *n != name);
+            self.base.push((name.clone(), CtorSig { info, kind: CtorKind::Error(name) }));
+        }
+        self.ctors = self.base.clone();
+    }
+
+    fn op_sig(&mut self, c: &OpCase) -> OpSig {
+        let params = c.params.iter().map(|p| self.resolve(&p.ty)).collect();
+        let answer = c.answer.as_ref().map_or(Ty::Unit, |t| self.resolve(t));
+        OpSig { name: c.name.name.clone(), params, answer }
+    }
+
+    /// `requires` names effects. Requirement rows themselves are not inferred here.
+    fn check_requires(&mut self) {
+        let program = self.program;
+        let mut lists = Vec::new();
+        for decl in &program.decls {
+            match decl {
+                Decl::Fn(d) => lists.push(d.requires.as_ref()),
+                Decl::Machine(d) => lists.push(d.requires.as_ref()),
+                _ => {}
+            }
+        }
+        for requires in lists.into_iter().flatten() {
+            for name in requires.effects.iter().flatten() {
+                if !matches!(self.decls.get(&name.name), Some(Global::Effect(_))) {
+                    let message = format!("requires names {}, which is not an effect", name.name);
+                    self.error(codes::REQUIREMENTS, message, name.span);
+                }
+            }
+        }
+    }
+
+    // --- type annotations -----------------------------------------------------------------------
+
+    fn resolve(&mut self, node: &Type) -> Ty {
+        match &node.kind {
+            TypeKind::Hole => self.store.fresh(),
+            TypeKind::Tuple(items) => {
+                let items = items.iter().map(|t| self.resolve(t)).collect();
+                Ty::tuple(items)
+            }
+            TypeKind::Union(_) => {
+                self.error(
+                    codes::ERROR_TYPE_POSITION,
+                    "A union of types is only allowed as the error set of a Result",
+                    node.span,
+                );
+                Ty::Unknown
+            }
+            TypeKind::Name { name, args } => self.resolve_name(&name.name, args, node.span),
+        }
+    }
+
+    fn resolve_name(&mut self, name: &str, args: &[Type], span: Span) -> Ty {
+        let arity = |this: &mut Self, n: usize| {
+            if args.len() == n {
+                return true;
+            }
+            this.error(codes::UNKNOWN_TYPE, format!("{name} takes {n} type argument(s)"), span);
+            false
+        };
+        let simple = match name {
+            "Int" => Some(Ty::Int),
+            "String" => Some(Ty::Str),
+            "Bool" => Some(Ty::Bool),
+            "Unit" => Some(Ty::Unit),
+            "Never" => Some(Ty::Never),
+            _ => None,
+        };
+        if let Some(ty) = simple {
+            return if arity(self, 0) { ty } else { Ty::Unknown };
+        }
+        match name {
+            "Option" => {
+                if !arity(self, 1) {
+                    return Ty::Unknown;
+                }
+                return Ty::option(self.resolve(&args[0]));
+            }
+            "Result" => {
+                if args.is_empty() || args.len() > 2 {
+                    self.error(
+                        codes::UNKNOWN_TYPE,
+                        "Result takes a success type and an error set",
+                        span,
+                    );
+                    return Ty::Unknown;
+                }
+                let ok = self.resolve(&args[0]);
+                let row = self.error_row(args.get(1));
+                return Ty::result(ok, row);
+            }
+            _ => {}
+        }
+        match self.decls.get(name) {
+            Some(Global::Effect(_)) if args.is_empty() => Ty::Live(name.to_owned()),
+            Some(Global::Error(_)) => {
+                let message = format!(
+                    "{name} is an error; it can only appear in the error set of a Result (§8.1)"
+                );
+                self.error(codes::ERROR_TYPE_POSITION, message, span);
+                Ty::Unknown
+            }
+            _ => {
+                self.error(codes::UNKNOWN_TYPE, format!("Unknown type {name}"), span);
+                Ty::Unknown
+            }
+        }
+    }
+
+    /// The error set of `Result<T, E>`: error names, `A | B`, or `Never`.
+    fn error_row(&mut self, node: Option<&Type>) -> RowId {
+        let mut names = Vec::new();
+        if let Some(node) = node {
+            self.visit_error_set(node, &mut names);
+        }
+        self.store.row(names, true)
+    }
+
+    fn visit_error_set(&mut self, t: &Type, names: &mut Vec<String>) {
+        match &t.kind {
+            TypeKind::Union(items) => {
+                for item in items {
+                    self.visit_error_set(item, names);
+                }
+            }
+            TypeKind::Name { name, args } if args.is_empty() && name.name == "Never" => {}
+            TypeKind::Name { name, args }
+                if args.is_empty() && self.errors.contains_key(&name.name) =>
+            {
+                names.push(name.name.clone());
+            }
+            kind => {
+                let what = match kind {
+                    TypeKind::Name { name, .. } => name.name.as_str(),
+                    _ => "this type",
+                };
+                let message = format!(
+                    "The error set of a Result names declared errors; {what} is not an error"
+                );
+                self.error(codes::ERROR_TYPE_POSITION, message, t.span);
+            }
+        }
+    }
+
+    // --- declaration groups ---------------------------------------------------------------------
+
+    /// Check functions and handlers in dependency order, generalizing each group.
+    fn check_groups(&mut self) {
+        let nodes: Vec<Checked<'p>> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::Checked(c)) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        let index: HashMap<&str, usize> =
+            nodes.iter().enumerate().map(|(i, d)| (d.name(), i)).collect();
+        let edges: Vec<Vec<usize>> = nodes
+            .iter()
+            .map(|d| {
+                let mut out: Vec<usize> =
+                    mentions(*d).iter().filter_map(|n| index.get(n.as_str()).copied()).collect();
+                out.sort_unstable();
+                out.dedup();
+                out
+            })
+            .collect();
+        for group in strongly_connected(nodes.len(), &edges) {
+            let group: Vec<Checked<'p>> = group.into_iter().map(|i| nodes[i]).collect();
+            self.check_group(&group);
+        }
+    }
+
+    fn check_group(&mut self, group: &[Checked<'p>]) {
+        self.store.level = 1;
+        self.deferred_compare.clear();
+        let mut sigs = Vec::new();
+        for decl in group {
+            let sig = self.signature(*decl);
+            self.globals.insert(decl.name().to_owned(), Scheme::mono(sig.clone()));
+            sigs.push(sig);
+        }
+        for (decl, sig) in group.iter().zip(&sigs) {
+            match decl {
+                Checked::Fn(d) => self.check_fn(d, sig),
+                Checked::Impl(d) => self.check_impl(d, sig),
+                Checked::Machine(d) => self.check_machine(d, sig),
+            }
+        }
+        for (ty, span) in std::mem::take(&mut self.deferred_compare) {
+            if let Some(bad) = self.store.incomparable(&ty) {
+                let message = format!("{} values cannot be compared with == or !=", self.fmt(&bad));
+                self.error(codes::NOT_COMPARABLE, message, span);
+            } else if matches!(self.store.prune(&ty), Ty::Var(_)) {
+                self.incomplete(
+                    "Comparison of a value whose type is generic here; that it is comparable is not checked",
+                    span,
+                );
+            }
+        }
+        self.store.level = 0;
+        for (decl, sig) in group.iter().zip(sigs) {
+            self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
+        }
+    }
+
+    fn resolve_or_fresh(&mut self, node: Option<&Type>) -> Ty {
+        match node {
+            Some(t) => self.resolve(t),
+            None => self.store.fresh(),
+        }
+    }
+
+    fn param_types(&mut self, params: &[Param]) -> Vec<Ty> {
+        params.iter().map(|p| self.resolve_or_fresh(p.ty.as_ref())).collect()
+    }
+
+    fn signature(&mut self, decl: Checked<'p>) -> Ty {
+        let params = self.param_types(decl.params());
+        match decl {
+            Checked::Fn(d) => {
+                let ret = self.resolve_or_fresh(d.ret.as_ref());
+                Ty::func(params, ret)
+            }
+            Checked::Impl(d) => {
+                let resumes = d.clauses.iter().any(|c| c.resume.is_some());
+                let answer = resumes.then(|| self.store.fresh());
+                Ty::Handler(Box::new(HandlerTy {
+                    name: d.name.name.clone(),
+                    effect: d.effect.name.clone(),
+                    params,
+                    answer,
+                }))
+            }
+            Checked::Machine(d) => Ty::Handler(Box::new(HandlerTy {
+                name: d.name.name.clone(),
+                effect: d.effect.name.clone(),
+                params,
+                answer: None,
+            })),
+        }
+    }
+}
+
+// --- dependencies ----------------------------------------------------------------------------------
+
+/// Names a declaration's bodies mention (an over-approximation of its global dependencies).
+fn mentions(decl: Checked<'_>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    match decl {
+        Checked::Fn(d) => mention_stmts(&d.body.stmts, &mut out),
+        Checked::Impl(d) => {
+            mention_stmts(&d.init, &mut out);
+            for c in &d.clauses {
+                mention_expr(&c.body, &mut out);
+            }
+        }
+        Checked::Machine(d) => {
+            mention_stmts(&d.init, &mut out);
+            mention_expr(&d.initial, &mut out);
+            for c in &d.clauses {
+                mention_expr(&c.body, &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Let { init, .. } => mention_expr(init, out),
+            StmtKind::Assign { value, .. } => mention_expr(value, out),
+            StmtKind::Expr(e) => mention_expr(e, out),
+        }
+    }
+}
+
+fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
+    use telos_syntax::ast::{Arg, Else};
+    match &e.kind {
+        ExprKind::Var(name) => {
+            out.insert(name.clone());
+        }
+        ExprKind::Tuple(items) => items.iter().for_each(|i| mention_expr(i, out)),
+        ExprKind::Block(b) => mention_stmts(&b.stmts, out),
+        ExprKind::Lambda(l) => mention_stmts(&l.body.stmts, out),
+        ExprKind::If(i) => {
+            let mut next = Some(&**i);
+            while let Some(i) = next.take() {
+                mention_expr(&i.cond, out);
+                mention_stmts(&i.then.stmts, out);
+                match &i.otherwise {
+                    Some(Else::Block(b)) => mention_stmts(&b.stmts, out),
+                    Some(Else::If(inner)) => next = Some(inner),
+                    None => {}
+                }
+            }
+        }
+        ExprKind::Negate(x) => mention_expr(x, out),
+        ExprKind::Propagate { operand, .. } => mention_expr(operand, out),
+        ExprKind::Binary { left, right, .. } => {
+            mention_expr(left, out);
+            mention_expr(right, out);
+        }
+        ExprKind::Member { object, .. } => mention_expr(object, out),
+        ExprKind::Call { callee, args, .. } => {
+            mention_expr(callee, out);
+            for a in args {
+                if let Arg::Expr(a) = a {
+                    mention_expr(a, out);
+                }
+            }
+        }
+        ExprKind::With(w) => {
+            mention_expr(&w.body, out);
+            mention_expr(&w.implementation, out);
+        }
+        ExprKind::Match(m) => {
+            mention_expr(&m.scrutinee, out);
+            for arm in &m.arms {
+                mention_expr(&arm.body, out);
+            }
+        }
+        ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Unit => {}
+    }
+}
+
+/// Tarjan's algorithm: groups in dependency order (a group after every group it uses).
+fn strongly_connected(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    struct State<'a> {
+        edges: &'a [Vec<usize>],
+        index: Vec<Option<usize>>,
+        low: Vec<usize>,
+        stack: Vec<usize>,
+        on_stack: Vec<bool>,
+        next: usize,
+        out: Vec<Vec<usize>>,
+    }
+    fn visit(s: &mut State<'_>, v: usize) {
+        s.index[v] = Some(s.next);
+        s.low[v] = s.next;
+        s.next += 1;
+        s.stack.push(v);
+        s.on_stack[v] = true;
+        for &w in &s.edges[v] {
+            match s.index[w] {
+                None => {
+                    visit(s, w);
+                    s.low[v] = s.low[v].min(s.low[w]);
+                }
+                Some(iw) if s.on_stack[w] => s.low[v] = s.low[v].min(iw),
+                Some(_) => {}
+            }
+        }
+        if Some(s.low[v]) == s.index[v] {
+            let mut group = Vec::new();
+            while let Some(w) = s.stack.pop() {
+                s.on_stack[w] = false;
+                group.push(w);
+                if w == v {
+                    break;
+                }
+            }
+            group.sort_unstable();
+            s.out.push(group);
+        }
+    }
+    let mut s = State {
+        edges,
+        index: vec![None; n],
+        low: vec![0; n],
+        stack: Vec::new(),
+        on_stack: vec![false; n],
+        next: 0,
+        out: Vec::new(),
+    };
+    for v in 0..n {
+        if s.index[v].is_none() {
+            visit(&mut s, v);
+        }
+    }
+    s.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strongly_connected;
+
+    #[test]
+    fn groups_come_after_their_dependencies() {
+        // 0 -> 1 -> 2 -> 1, 3 alone
+        let edges = vec![vec![1], vec![2], vec![1], vec![]];
+        assert_eq!(strongly_connected(4, &edges), vec![vec![1, 2], vec![0], vec![3]]);
+    }
+}

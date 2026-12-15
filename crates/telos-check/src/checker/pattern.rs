@@ -1,0 +1,297 @@
+//! Pattern typing and binders (§2.3).
+
+use std::collections::{BTreeSet, HashMap};
+
+use telos_core::Span;
+use telos_syntax::ast::{Literal, Pattern, PatternKind};
+
+use super::coverage::{Constructors, format_pattern};
+use super::{Checker, CtorInfo, CtorKind, Ctors, find_ctor};
+use crate::codes;
+use crate::types::Ty;
+
+impl Checker<'_> {
+    /// Type a pattern against `ty` and bind its names in the current frame. False if
+    /// it cannot match.
+    pub(super) fn pattern(&mut self, p: &Pattern, ty: &Ty) -> bool {
+        let mut bound = Vec::new();
+        let ok = self.pattern_into(p, ty, &mut bound);
+        for (name, t) in bound {
+            self.scope.define(&name, t, false);
+        }
+        ok
+    }
+
+    fn expect(&mut self, p: &Pattern, ty: &Ty, t: &Ty) -> bool {
+        let context = format!("Pattern {} cannot match", format_pattern(p));
+        self.unify(codes::PATTERN, p.span, &context, ty, t)
+    }
+
+    fn pattern_into(&mut self, p: &Pattern, ty: &Ty, bound: &mut Vec<(String, Ty)>) -> bool {
+        match &p.kind {
+            PatternKind::Wild => true,
+            PatternKind::Bind(name) => {
+                bound.push((name.name.clone(), ty.clone()));
+                true
+            }
+            PatternKind::Lit(lit) => {
+                let t = match lit {
+                    Literal::Int(_) => Ty::Int,
+                    Literal::Str(_) => Ty::Str,
+                    Literal::Bool(_) => Ty::Bool,
+                };
+                self.expect(p, ty, &t)
+            }
+            PatternKind::Tuple(items) => {
+                let fresh: Vec<Ty> = items.iter().map(|_| self.store.fresh()).collect();
+                if !self.expect(p, ty, &Ty::tuple(fresh.clone())) {
+                    return false;
+                }
+                let mut ok = true;
+                for (item, t) in items.iter().zip(&fresh) {
+                    ok &= self.pattern_into(item, t, bound);
+                }
+                ok
+            }
+            PatternKind::Alias { pattern, name, .. } => {
+                let ok = self.pattern_into(pattern, ty, bound);
+                bound.push((name.name.clone(), ty.clone()));
+                ok
+            }
+            PatternKind::Or(alts) => {
+                let mut sets = Vec::new();
+                let mut ok = true;
+                for alt in alts {
+                    let mut own = Vec::new();
+                    ok &= self.pattern_into(alt, ty, &mut own);
+                    sets.push(own);
+                }
+                let mut sets = sets.into_iter();
+                let first = sets.next().unwrap_or_default();
+                let others: Vec<Vec<(String, Ty)>> = sets.collect();
+                for (name, t) in &first {
+                    for other in &others {
+                        if let Some((_, u)) = other.iter().find(|(n, _)| n == name) {
+                            let context =
+                                format!("{name} in the alternatives of {}", format_pattern(p));
+                            self.unify(codes::PATTERN, p.span, &context, t, u);
+                        }
+                    }
+                }
+                bound.extend(first);
+                ok
+            }
+            PatternKind::Ctor { name, args } => {
+                let Some(sig) = find_ctor(&self.ctors, &name.name).cloned() else {
+                    let message = format!("Unknown constructor {} in a pattern", name.name);
+                    self.error(codes::PATTERN, message, p.span);
+                    return false;
+                };
+                if sig.info.arity != args.len() {
+                    let message = format!(
+                        "{} has {} field(s) but the pattern gives {}",
+                        name.name,
+                        sig.info.arity,
+                        args.len()
+                    );
+                    self.error(codes::PATTERN, message, p.span);
+                    return false;
+                }
+                let (fields, result) = self.make_ctor(&sig.kind);
+                if let CtorKind::Error(error) = &sig.kind {
+                    if let Ty::Error(row) = self.store.prune(ty) {
+                        let names = BTreeSet::from([error.clone()]);
+                        let r = self.store.add_to_row(row, &names);
+                        let context = format!("Pattern {} can never match", name.name);
+                        if !self.check(codes::PATTERN, p.span, &context, r) {
+                            return false;
+                        }
+                    } else if !self.expect(p, ty, &result) {
+                        return false;
+                    }
+                } else if !self.expect(p, ty, &result) {
+                    return false;
+                }
+                let mut ok = true;
+                for (a, f) in args.iter().zip(&fields) {
+                    ok &= self.pattern_into(a, f, bound);
+                }
+                ok
+            }
+        }
+    }
+
+    /// Fresh field types and the matched type of a constructor.
+    fn make_ctor(&mut self, kind: &CtorKind) -> (Vec<Ty>, Ty) {
+        match kind {
+            CtorKind::Ok => {
+                let ok = self.store.fresh();
+                let row = self.store.open_row();
+                (vec![ok.clone()], Ty::result(ok, row))
+            }
+            CtorKind::Err => {
+                let row = self.store.open_row();
+                let ok = self.store.fresh();
+                (vec![Ty::Error(row)], Ty::result(ok, row))
+            }
+            CtorKind::Some => {
+                let item = self.store.fresh();
+                (vec![item.clone()], Ty::option(item))
+            }
+            CtorKind::None => (Vec::new(), Ty::option(self.store.fresh())),
+            CtorKind::Error(name) => {
+                let fields = self.errors.get(name).cloned().unwrap_or_default();
+                (fields, Ty::Error(self.store.row([name.clone()], false)))
+            }
+            CtorKind::State { fields, state } => (fields.clone(), state.clone()),
+        }
+    }
+
+    /// Each name is bound at most once per arm or clause, and the alternatives of an
+    /// or-pattern bind the same names.
+    pub(super) fn check_binders(&mut self, patterns: &[Pattern], span: Span) -> bool {
+        let mut names = Vec::new();
+        for p in patterns {
+            match binders(p) {
+                Ok(mut found) => names.append(&mut found),
+                Err(reason) => {
+                    self.error(codes::PATTERN, reason, span);
+                    return false;
+                }
+            }
+        }
+        match reject_duplicates(&names) {
+            Ok(()) => true,
+            Err(reason) => {
+                self.error(codes::PATTERN, reason, span);
+                false
+            }
+        }
+    }
+
+    /// The coverage families of the constructors.
+    pub(super) fn ctor_infos(&self, ctors: &Ctors) -> Constructors {
+        ctors.iter().map(|(n, s)| (n.clone(), s.info.clone())).collect()
+    }
+
+    /// Constructor families for coverage. Errors are an open family; when the matched
+    /// types fix one error set, its members become a closed family so a missing error
+    /// case is reported.
+    pub(super) fn typed_ctors(
+        &mut self,
+        columns: &[Ty],
+        patterns: &[&Pattern],
+        span: Span,
+    ) -> Constructors {
+        let mut out = self.ctor_infos(&self.ctors.clone());
+        let mut named = false;
+        for p in patterns {
+            named |= self.names_error(p);
+        }
+        if !named {
+            return out;
+        }
+        let mut rows = Vec::new();
+        for c in columns {
+            self.collect_rows(c, &mut rows);
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        let [row] = rows.as_slice() else {
+            self.incomplete(
+                "These patterns name errors from several error sets; whether every error is handled is not checked",
+                span,
+            );
+            return out;
+        };
+        let names: Vec<String> = self.store.row_names(*row).iter().cloned().collect();
+        let family = format!("errors {}", names.join(" | "));
+        for (name, info) in &mut out {
+            if names.contains(name) && info.family == super::ERROR_FAMILY {
+                *info = CtorInfo { family: family.clone(), arity: info.arity };
+            }
+        }
+        out
+    }
+
+    fn names_error(&self, p: &Pattern) -> bool {
+        match &p.kind {
+            PatternKind::Ctor { name, args } => {
+                matches!(find_ctor(&self.ctors, &name.name), Some(s) if matches!(s.kind, CtorKind::Error(_)))
+                    || args.iter().any(|a| self.names_error(a))
+            }
+            PatternKind::Tuple(items) | PatternKind::Or(items) => {
+                items.iter().any(|a| self.names_error(a))
+            }
+            PatternKind::Alias { pattern, .. } => self.names_error(pattern),
+            _ => false,
+        }
+    }
+
+    fn collect_rows(&self, t: &Ty, rows: &mut Vec<usize>) {
+        match self.store.prune(t) {
+            Ty::Result(ok, row) => {
+                rows.push(self.store.find_row(row));
+                self.collect_rows(&ok, rows);
+            }
+            Ty::Error(row) => rows.push(self.store.find_row(row)),
+            Ty::Tuple(items) => items.iter().for_each(|i| self.collect_rows(i, rows)),
+            Ty::Option(item) => self.collect_rows(&item, rows),
+            _ => {}
+        }
+    }
+}
+
+/// The names a pattern binds, checking its or-alternatives agree.
+fn binders(p: &Pattern) -> Result<Vec<String>, String> {
+    Ok(match &p.kind {
+        PatternKind::Wild | PatternKind::Lit(_) => Vec::new(),
+        PatternKind::Bind(name) => vec![name.name.clone()],
+        PatternKind::Alias { pattern, name, .. } => {
+            let mut out = binders(pattern)?;
+            out.push(name.name.clone());
+            out
+        }
+        PatternKind::Tuple(items) | PatternKind::Ctor { args: items, .. } => {
+            let mut out = Vec::new();
+            for i in items {
+                out.append(&mut binders(i)?);
+            }
+            out
+        }
+        PatternKind::Or(alts) => {
+            let mut sets = Vec::new();
+            for alt in alts {
+                let names = binders(alt)?;
+                reject_duplicates(&names)?;
+                sets.push(names);
+            }
+            let key = |names: &[String]| {
+                let mut sorted = names.to_vec();
+                sorted.sort();
+                sorted.join(", ")
+            };
+            let first = sets.first().cloned().unwrap_or_default();
+            for names in sets.iter().skip(1) {
+                if key(names) != key(&first) {
+                    return Err(format!(
+                        "The alternatives of a pattern must bind the same names: {{{}}} vs {{{}}}",
+                        key(&first),
+                        key(names)
+                    ));
+                }
+            }
+            first
+        }
+    })
+}
+
+fn reject_duplicates(names: &[String]) -> Result<(), String> {
+    let mut seen = HashMap::new();
+    for name in names {
+        if seen.insert(name, ()).is_some() {
+            return Err(format!("{name} is bound twice in one pattern; use a different name"));
+        }
+    }
+    Ok(())
+}

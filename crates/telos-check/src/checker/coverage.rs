@@ -1,0 +1,389 @@
+//! Usefulness and exhaustiveness of pattern rows (§2.3.4, Maranget's algorithm): a port
+//! of the coverage part of `src/patterns.ts`.
+
+use std::fmt::Write as _;
+
+use telos_syntax::ast::{Literal, Pattern, PatternKind};
+
+use super::{CtorInfo, ERROR_FAMILY};
+
+/// Constructors by name, in declaration order (the order missing cases are reported in).
+pub(crate) type Constructors = Vec<(String, CtorInfo)>;
+
+#[derive(Clone, Debug)]
+struct Head {
+    family: String,
+    key: String,
+    label: String,
+    arity: usize,
+}
+
+#[derive(Clone, Debug)]
+enum Norm {
+    Wild,
+    Ctor(Head, Vec<Norm>),
+    Or(Vec<Norm>),
+}
+
+#[derive(Clone, Copy)]
+struct Mode {
+    /// Treat open families (errors) as complete over the cases written.
+    assume_open_complete: bool,
+    /// Treat `Int` and `String` as complete over the literals written.
+    assume_literals_complete: bool,
+}
+
+fn wilds(n: usize) -> Vec<Norm> {
+    vec![Norm::Wild; n]
+}
+
+fn is_infinite(family: &str) -> bool {
+    family == "Int" || family == "String"
+}
+
+/// `JSON.stringify` of a string, for messages.
+pub(crate) fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn literal_label(lit: &Literal) -> (String, &'static str) {
+    match lit {
+        Literal::Int(i) => (i.to_string(), "Int"),
+        Literal::Str(s) => (quote(s), "String"),
+        Literal::Bool(b) => (b.to_string(), "Bool"),
+    }
+}
+
+/// A pattern as written, for messages.
+pub(crate) fn format_pattern(p: &Pattern) -> String {
+    match &p.kind {
+        PatternKind::Wild => "_".into(),
+        PatternKind::Bind(name) => name.name.clone(),
+        PatternKind::Lit(lit) => literal_label(lit).0,
+        PatternKind::Alias { pattern, name, .. } => {
+            let inner = format_pattern(pattern);
+            if matches!(pattern.kind, PatternKind::Or(_)) {
+                format!("({inner}) as {}", name.name)
+            } else {
+                format!("{inner} as {}", name.name)
+            }
+        }
+        PatternKind::Or(alts) => alts.iter().map(format_pattern).collect::<Vec<_>>().join(" | "),
+        PatternKind::Tuple(items) => {
+            format!("({})", items.iter().map(format_pattern).collect::<Vec<_>>().join(", "))
+        }
+        PatternKind::Ctor { name, args } if args.is_empty() => name.name.clone(),
+        PatternKind::Ctor { name, args } => {
+            format!(
+                "{}({})",
+                name.name,
+                args.iter().map(format_pattern).collect::<Vec<_>>().join(", ")
+            )
+        }
+    }
+}
+
+/// The alternatives of a pattern with aliases removed, flattening nested or-patterns.
+pub(crate) fn top_alternatives(p: &Pattern) -> Vec<&Pattern> {
+    match &p.kind {
+        PatternKind::Alias { pattern, .. } => top_alternatives(pattern),
+        PatternKind::Or(alts) => alts.iter().flat_map(top_alternatives).collect(),
+        _ => vec![p],
+    }
+}
+
+struct Coverage<'a> {
+    ctors: &'a Constructors,
+}
+
+impl Coverage<'_> {
+    fn info(&self, name: &str) -> Option<&CtorInfo> {
+        self.ctors.iter().find(|(n, _)| n == name).map(|(_, i)| i)
+    }
+
+    fn normalize(&self, p: &Pattern) -> Norm {
+        match &p.kind {
+            PatternKind::Wild | PatternKind::Bind(_) => Norm::Wild,
+            // Aliases do not change what a pattern matches.
+            PatternKind::Alias { pattern, .. } => self.normalize(pattern),
+            PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
+            PatternKind::Lit(lit) => {
+                let (label, family) = literal_label(lit);
+                let head = Head { family: family.into(), key: label.clone(), label, arity: 0 };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) if items.is_empty() => {
+                let head =
+                    Head { family: "Unit".into(), key: "()".into(), label: "()".into(), arity: 0 };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) => {
+                let head = Head {
+                    family: format!("tuple/{}", items.len()),
+                    key: "tuple".into(),
+                    label: String::new(),
+                    arity: items.len(),
+                };
+                Norm::Ctor(head, items.iter().map(|i| self.normalize(i)).collect())
+            }
+            PatternKind::Ctor { name, args } => {
+                let info = self.info(&name.name);
+                let head = Head {
+                    family: info
+                        .map_or_else(|| format!("unknown {}", name.name), |i| i.family.clone()),
+                    key: name.name.clone(),
+                    label: name.name.clone(),
+                    arity: info.map_or(args.len(), |i| i.arity),
+                };
+                Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
+            }
+        }
+    }
+
+    /// The complete list of cases of a family, or `None` when open or infinite.
+    fn signature(&self, family: &str, mode: Mode, written: &[Head]) -> Option<Vec<Head>> {
+        if family == "Bool" {
+            return Some(
+                ["true", "false"]
+                    .iter()
+                    .map(|k| Head {
+                        family: family.into(),
+                        key: (*k).into(),
+                        label: (*k).into(),
+                        arity: 0,
+                    })
+                    .collect(),
+            );
+        }
+        if family == "Unit" || family.starts_with("tuple/") {
+            return Some(written.iter().take(1).cloned().collect());
+        }
+        if family == ERROR_FAMILY || is_infinite(family) {
+            let assume = if is_infinite(family) {
+                mode.assume_literals_complete
+            } else {
+                mode.assume_open_complete
+            };
+            return assume.then(|| written.to_vec());
+        }
+        Some(
+            self.ctors
+                .iter()
+                .filter(|(_, i)| i.family == family)
+                .map(|(k, i)| Head {
+                    family: family.into(),
+                    key: k.clone(),
+                    label: k.clone(),
+                    arity: i.arity,
+                })
+                .collect(),
+        )
+    }
+
+    /// The constructors heading the first column, checking they share one family.
+    fn heads(&self, rows: &[Vec<Norm>], extra: Option<&Norm>) -> Result<Vec<Head>, String> {
+        fn visit(p: &Norm, out: &mut Vec<Head>) -> Result<(), String> {
+            match p {
+                Norm::Wild => Ok(()),
+                Norm::Or(alts) => alts.iter().try_for_each(|a| visit(a, out)),
+                Norm::Ctor(h, _) => {
+                    if let Some(other) = out.first()
+                        && other.family != h.family
+                    {
+                        let a = if other.label.is_empty() { "(…)" } else { &other.label };
+                        let b = if h.label.is_empty() { "(…)" } else { &h.label };
+                        return Err(format!(
+                            "Patterns of different kinds in one position: {a} and {b}"
+                        ));
+                    }
+                    if !out.iter().any(|x| x.key == h.key) {
+                        out.push(h.clone());
+                    }
+                    Ok(())
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for row in rows {
+            if let Some(h) = row.first() {
+                visit(h, &mut out)?;
+            }
+        }
+        if let Some(extra) = extra {
+            visit(extra, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn expand(rows: &[Vec<Norm>]) -> Vec<Vec<Norm>> {
+        let mut out = Vec::new();
+        for row in rows {
+            match row.first() {
+                Some(Norm::Or(alts)) => {
+                    let alts: Vec<Vec<Norm>> = alts
+                        .iter()
+                        .map(|a| {
+                            std::iter::once(a.clone()).chain(row[1..].iter().cloned()).collect()
+                        })
+                        .collect();
+                    out.extend(Self::expand(&alts));
+                }
+                _ => out.push(row.clone()),
+            }
+        }
+        out
+    }
+
+    fn specialize(rows: &[Vec<Norm>], c: &Head) -> Vec<Vec<Norm>> {
+        let mut out = Vec::new();
+        for row in Self::expand(rows) {
+            let Some((h, rest)) = row.split_first() else { continue };
+            match h {
+                Norm::Wild => {
+                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect())
+                }
+                Norm::Ctor(head, args) if head.key == c.key => {
+                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn defaults(rows: &[Vec<Norm>]) -> Vec<Vec<Norm>> {
+        Self::expand(rows)
+            .into_iter()
+            .filter_map(|row| match row.split_first() {
+                Some((Norm::Wild, rest)) => Some(rest.to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rebuild(c: &Head, mut w: Vec<Norm>) -> Vec<Norm> {
+        let rest = w.split_off(c.arity.min(w.len()));
+        std::iter::once(Norm::Ctor(c.clone(), w)).chain(rest).collect()
+    }
+
+    /// A value vector `q` matches but no row does (usefulness), or `None`.
+    fn useful(
+        &self,
+        rows: &[Vec<Norm>],
+        q: &[Norm],
+        mode: Mode,
+    ) -> Result<Option<Vec<Norm>>, String> {
+        let Some((h, rest)) = q.split_first() else {
+            return Ok(rows.is_empty().then(Vec::new));
+        };
+        if let Norm::Or(alts) = h {
+            for alt in alts {
+                let q2: Vec<Norm> =
+                    std::iter::once(alt.clone()).chain(rest.iter().cloned()).collect();
+                if let Some(w) = self.useful(rows, &q2, mode)? {
+                    return Ok(Some(w));
+                }
+            }
+            return Ok(None);
+        }
+        let heads = self.heads(rows, Some(h))?;
+        if let Norm::Ctor(c, args) = h {
+            let q2: Vec<Norm> = args.iter().cloned().chain(rest.iter().cloned()).collect();
+            let w = self.useful(&Self::specialize(rows, c), &q2, mode)?;
+            return Ok(w.map(|w| Self::rebuild(c, w)));
+        }
+        let sig = heads.first().and_then(|first| self.signature(&first.family, mode, &heads));
+        if let Some(sig) = &sig
+            && sig.iter().all(|c| heads.iter().any(|x| x.key == c.key))
+        {
+            for c in sig {
+                let q2: Vec<Norm> =
+                    wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                if let Some(w) = self.useful(&Self::specialize(rows, c), &q2, mode)? {
+                    return Ok(Some(Self::rebuild(c, w)));
+                }
+            }
+            return Ok(None);
+        }
+        let Some(w) = self.useful(&Self::defaults(rows), rest, mode)? else { return Ok(None) };
+        let missing =
+            sig.and_then(|sig| sig.into_iter().find(|c| !heads.iter().any(|x| x.key == c.key)));
+        let first = match missing {
+            Some(m) => {
+                let args = wilds(m.arity);
+                Norm::Ctor(m, args)
+            }
+            None => Norm::Wild,
+        };
+        Ok(Some(std::iter::once(first).chain(w).collect()))
+    }
+}
+
+fn format_norm(p: &Norm) -> String {
+    match p {
+        Norm::Wild => "_".into(),
+        Norm::Or(alts) => alts.iter().map(format_norm).collect::<Vec<_>>().join(" | "),
+        Norm::Ctor(h, args) if h.family.starts_with("tuple/") => {
+            format!("({})", args.iter().map(format_norm).collect::<Vec<_>>().join(", "))
+        }
+        Norm::Ctor(h, _) if h.arity == 0 => h.label.clone(),
+        Norm::Ctor(h, args) => {
+            format!("{}({})", h.label, args.iter().map(format_norm).collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
+/// The outcome of [`analyze`].
+#[derive(Debug)]
+pub(crate) struct CoverageResult {
+    /// Indexes of rows that no value can reach, because earlier rows match first.
+    pub(crate) unreachable: Vec<usize>,
+    /// One uncovered value vector, formatted per column, or `None` when covered.
+    pub(crate) missing: Option<Vec<String>>,
+}
+
+/// Usefulness and exhaustiveness for rows of patterns (one row per arm or clause, one
+/// column per matched position). `literals_complete` leaves uncovered `Int` and
+/// `String` literals to dispatch.
+///
+/// # Errors
+///
+/// A message when one position mixes patterns of different kinds.
+pub(crate) fn analyze(
+    rows: &[Vec<&Pattern>],
+    ctors: &Constructors,
+    literals_complete: bool,
+) -> Result<CoverageResult, String> {
+    let cov = Coverage { ctors };
+    let width = rows.first().map_or(0, Vec::len);
+    let norm: Vec<Vec<Norm>> =
+        rows.iter().map(|r| r.iter().map(|p| cov.normalize(p)).collect()).collect();
+    let reach = Mode { assume_open_complete: false, assume_literals_complete: false };
+    let mut unreachable = Vec::new();
+    for (i, row) in norm.iter().enumerate() {
+        if cov.useful(&norm[..i], row, reach)?.is_none() {
+            unreachable.push(i);
+        }
+    }
+    let exhaust = Mode { assume_open_complete: true, assume_literals_complete: literals_complete };
+    let witness = cov.useful(&norm, &wilds(width), exhaust)?;
+    Ok(CoverageResult {
+        unreachable,
+        missing: witness.map(|w| w.iter().map(format_norm).collect()),
+    })
+}

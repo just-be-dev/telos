@@ -1,0 +1,519 @@
+//! Functions, implementations and machines: their scopes, failure boundaries and
+//! clause checks.
+
+use telos_core::{Severity, Span};
+use telos_syntax::ast::{FnDecl, ImplDecl, MachineDecl, MachineState, Pattern, PatternKind, Stmt};
+
+use super::coverage::{self, CoverageResult, format_pattern};
+use super::{Boundary, Checker, CtorInfo, CtorKind, CtorSig, EffectSig, OpSig, Scope};
+use crate::codes;
+use crate::report::Target;
+use crate::types::{RowId, Ty};
+
+/// Options of a new failure boundary.
+#[derive(Default)]
+pub(super) struct BoundaryOpts {
+    pub(super) no_layer: Option<String>,
+    pub(super) dynamic: Option<String>,
+    pub(super) row: Option<RowId>,
+}
+
+impl Checker<'_> {
+    pub(super) fn push_boundary(&mut self, opts: BoundaryOpts) {
+        let row = opts.row.unwrap_or_else(|| self.store.open_row());
+        self.boundaries.push(Boundary {
+            row,
+            fallible: false,
+            no_layer: opts.no_layer,
+            dynamic: opts.dynamic,
+            reported_dynamic: false,
+            tails: Vec::new(),
+        });
+    }
+
+    pub(super) fn pop_boundary(&mut self) -> Boundary {
+        self.boundaries.pop().expect("a boundary was pushed")
+    }
+
+    /// The failure boundary of a function or closure with an optional declared return type.
+    pub(super) fn fn_boundary_opts(&self, name: &str, declared: Option<&Ty>) -> BoundaryOpts {
+        let Some(d) = declared.map(|d| self.store.prune(d)) else { return BoundaryOpts::default() };
+        match d {
+            Ty::Var(_) | Ty::Unknown => BoundaryOpts::default(),
+            Ty::Result(_, row) => BoundaryOpts { row: Some(row), ..BoundaryOpts::default() },
+            d => {
+                let t = self.fmt(&d);
+                BoundaryOpts {
+                    no_layer: Some(format!(
+                        "{name} fails, but its return type {t} has no error layer; declare Result<{t}, …>"
+                    )),
+                    ..BoundaryOpts::default()
+                }
+            }
+        }
+    }
+
+    pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
+        let Ty::Fn(params, ret) = sig else { return };
+        let saved = std::mem::replace(&mut self.scope, Scope::root());
+        for (p, ty) in decl.params.iter().zip(params) {
+            self.scope.define(&p.name.name, ty.clone(), false);
+        }
+        let declared = decl.ret.as_ref().map(|_| (**ret).clone());
+        let opts = self.fn_boundary_opts(&decl.name.name, declared.as_ref());
+        self.push_boundary(opts);
+        self.block(&decl.body, true);
+        let boundary = self.pop_boundary();
+        let name = decl.name.name.clone();
+        let completed = self.complete(boundary, declared.as_ref(), &name, Target::Value);
+        if declared.is_none() {
+            self.unify(codes::TYPE_MISMATCH, decl.span, "", &completed, ret);
+        }
+        self.scope = saved;
+    }
+
+    // --- implementations -----------------------------------------------------------------------
+
+    fn handler_scope(&mut self, params: &[telos_syntax::ast::Param], sig: &Ty) -> Scope {
+        let mut scope = Scope::root();
+        if let Ty::Handler(h) = sig {
+            for (p, ty) in params.iter().zip(&h.params) {
+                scope.define(&p.name.name, ty.clone(), false);
+            }
+        }
+        scope
+    }
+
+    /// The setup statements of an `impl` or machine: failures there go to the installer.
+    fn setup(&mut self, stmts: &[Stmt], what: &str) {
+        self.push_boundary(BoundaryOpts {
+            dynamic: Some(format!(
+                "A failure in {what} propagates to the function that installs it; that destination is not checked"
+            )),
+            ..BoundaryOpts::default()
+        });
+        for stmt in stmts {
+            self.stmt(stmt, false);
+        }
+        self.pop_boundary();
+    }
+
+    fn effect_of(&mut self, kind: &str, name: &str, effect: &str, span: Span) -> Option<EffectSig> {
+        let found = self.effects.get(effect).cloned();
+        if found.is_none() {
+            let message = format!("{kind} {name} is for unknown effect {effect}");
+            self.error(codes::UNKNOWN_EFFECT, message, span);
+        }
+        found
+    }
+
+    fn clause_op(
+        &mut self,
+        effect: &EffectSig,
+        op: &str,
+        patterns: usize,
+        span: Span,
+    ) -> Option<OpSig> {
+        let Some(sig) = effect.op(op).cloned() else {
+            let message = format!("{} has no operation {op}", effect.name);
+            self.error(codes::UNKNOWN_OPERATION, message, span);
+            return None;
+        };
+        if patterns != sig.params.len() {
+            let message = format!(
+                "Clause {op} has {patterns} patterns but {}.{op} takes {} arguments",
+                effect.name,
+                sig.params.len()
+            );
+            self.error(codes::ARITY, message, span);
+            return None;
+        }
+        Some(sig)
+    }
+
+    /// The failure boundary of a returning clause for `op`.
+    fn clause_boundary(&self, op: &OpSig, owner: &str) -> BoundaryOpts {
+        match self.store.prune(&op.answer) {
+            Ty::Result(_, row) => BoundaryOpts { row: Some(row), ..BoundaryOpts::default() },
+            _ => BoundaryOpts {
+                no_layer: Some(format!(
+                    "The {} clause of {owner} fails, but {} declares no error",
+                    op.name, op.name
+                )),
+                ..BoundaryOpts::default()
+            },
+        }
+    }
+
+    pub(super) fn check_impl(&mut self, decl: &ImplDecl, sig: &Ty) {
+        let name = decl.name.name.clone();
+        let fresh_scope = self.handler_scope(&decl.params, sig);
+        let saved = std::mem::replace(&mut self.scope, fresh_scope);
+        self.setup(&decl.init, &format!("the setup of impl {name}"));
+        if let Some(effect) = self.effect_of("impl", &name, &decl.effect.name, decl.span) {
+            self.impl_clauses(decl, sig, &effect);
+        }
+        self.scope = saved;
+    }
+
+    fn impl_clauses(&mut self, decl: &ImplDecl, sig: &Ty, effect: &EffectSig) {
+        let name = &decl.name.name;
+        let answer = match sig {
+            Ty::Handler(h) => h.answer.clone(),
+            _ => None,
+        };
+        let mut by_op: Vec<(String, Vec<usize>, bool)> = Vec::new();
+        for (i, clause) in decl.clauses.iter().enumerate() {
+            let Some(op) =
+                self.clause_op(effect, &clause.op.name, clause.patterns.len(), clause.span)
+            else {
+                continue;
+            };
+            self.scope.push();
+            let mut ok = true;
+            for (p, ty) in clause.patterns.iter().zip(&op.params) {
+                ok &= self.pattern(p, ty);
+            }
+            self.check_binders(&clause.patterns, clause.span);
+            if let Some(resume) = &clause.resume {
+                let result = answer.clone().unwrap_or_else(|| self.store.fresh());
+                self.scope.define(
+                    &resume.name,
+                    Ty::func(vec![op.answer.clone()], result.clone()),
+                    false,
+                );
+                self.push_boundary(BoundaryOpts {
+                    dynamic: Some(format!(
+                        "A failure in the {} clause with resume propagates to the function that installs {name}; that destination is not checked",
+                        op.name
+                    )),
+                    ..BoundaryOpts::default()
+                });
+                let body = self.expr(&clause.body);
+                self.pop_boundary();
+                let context = format!("The {} clause", op.name);
+                self.flow(codes::TYPE_MISMATCH, clause.body.anchor(), &context, &body, &result);
+            } else {
+                let opts = self.clause_boundary(&op, &format!("impl {name}"));
+                self.push_boundary(opts);
+                self.tail(&clause.body);
+                let boundary = self.pop_boundary();
+                let what = format!("The {} clause of impl {name} answers", op.name);
+                self.complete(boundary, Some(&op.answer), &what, Target::Value);
+            }
+            self.scope.pop();
+            match by_op.iter_mut().find(|(n, ..)| *n == op.name) {
+                Some((_, rows, all_ok)) => {
+                    rows.push(i);
+                    *all_ok &= ok;
+                }
+                None => by_op.push((op.name.clone(), vec![i], ok)),
+            }
+        }
+        for op in &effect.ops {
+            let Some((_, rows, ok)) = by_op.iter().find(|(n, ..)| *n == op.name) else {
+                if !decl.clauses.iter().any(|c| c.op.name == op.name) {
+                    let message = format!(
+                        "impl {name} has no clause for {}.{}; performing it under this implementation fails at run time",
+                        effect.name, op.name
+                    );
+                    self.error(codes::HANDLER, message, decl.span);
+                }
+                continue;
+            };
+            if !ok {
+                continue;
+            }
+            let rows: Vec<Vec<&Pattern>> =
+                rows.iter().map(|&i| decl.clauses[i].patterns.iter().collect()).collect();
+            let spans: Vec<Span> =
+                rows_spans(decl, rows.len(), by_op.iter().find(|(n, ..)| *n == op.name));
+            self.impl_coverage(
+                &rows,
+                &op.params,
+                &spans,
+                &format!("impl {name}"),
+                &format!("{}.{}", effect.name, op.name),
+                decl.span,
+            );
+        }
+    }
+
+    /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
+    /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
+    fn impl_coverage(
+        &mut self,
+        rows: &[Vec<&Pattern>],
+        columns: &[Ty],
+        spans: &[Span],
+        place: &str,
+        request: &str,
+        span: Span,
+    ) {
+        let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
+        let ctors = self.typed_ctors(columns, &all, span);
+        let strict = match coverage::analyze(rows, &ctors, false) {
+            Ok(r) => r,
+            Err(reason) => return self.error(codes::PATTERN, reason, span),
+        };
+        if let Some(&first) = strict.unreachable.first() {
+            let message =
+                format!("{place}: this clause is unreachable; earlier clauses match first");
+            self.error(codes::UNREACHABLE, message, spans.get(first).copied().unwrap_or(span));
+        }
+        let Some(missing) = strict.missing else { return };
+        let args =
+            if missing.is_empty() { String::new() } else { format!("({})", missing.join(", ")) };
+        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &ctors, true);
+        if lenient.is_ok_and(|r| r.missing.is_some()) {
+            self.error(
+                codes::NON_EXHAUSTIVE,
+                format!("{place} does not handle {request}{args}"),
+                span,
+            );
+        } else {
+            let message = format!(
+                "{place} does not handle {request}{args}; literal patterns leave values to fail at dispatch"
+            );
+            self.report(codes::NON_EXHAUSTIVE, Severity::Warning, message, Some(span));
+        }
+    }
+
+    // --- machines --------------------------------------------------------------------------------
+
+    pub(super) fn check_machine(&mut self, decl: &MachineDecl, sig: &Ty) {
+        let name = decl.name.name.clone();
+        let fresh_scope = self.handler_scope(&decl.params, sig);
+        let saved_scope = std::mem::replace(&mut self.scope, fresh_scope);
+        self.setup(&decl.init, &format!("the setup of machine {name}"));
+        let state = match &decl.state {
+            MachineState::Cases(_) => Ty::State(name.clone()),
+            MachineState::Type(t) => self.resolve(t),
+        };
+        let mut ctors = self.base.clone();
+        let mut states = Vec::new();
+        if let MachineState::Cases(cases) = &decl.state {
+            for c in cases {
+                let fields = self.param_types(&c.fields);
+                if c.fields.iter().any(|f| f.ty.is_none()) {
+                    let message = format!(
+                        "State {} of machine {name}: every field needs a type",
+                        c.name.name
+                    );
+                    self.error(codes::UNKNOWN_TYPE, message, c.span);
+                }
+                let info = CtorInfo { family: format!("machine {name}"), arity: fields.len() };
+                let value = if fields.is_empty() {
+                    state.clone()
+                } else {
+                    Ty::func(fields.clone(), state.clone())
+                };
+                self.scope.define(&c.name.name, value, false);
+                ctors.retain(|(n, _)| *n != c.name.name);
+                let kind = CtorKind::State { fields, state: state.clone() };
+                ctors.push((c.name.name.clone(), CtorSig { info, kind }));
+                states.push(c.name.name.clone());
+            }
+        }
+        let saved_ctors = std::mem::replace(&mut self.ctors, ctors);
+        self.push_boundary(BoundaryOpts {
+            dynamic: Some(format!(
+                "A failure in the initial state of machine {name} propagates to the function that installs it; that destination is not checked"
+            )),
+            ..BoundaryOpts::default()
+        });
+        let initial = self.expr(&decl.initial);
+        self.pop_boundary();
+        let context = format!("machine {name}: initial");
+        self.flow(codes::MACHINE, decl.initial.anchor(), &context, &initial, &state);
+        if let Some(effect) = self.effect_of("machine", &name, &decl.effect.name, decl.span) {
+            self.machine_clauses(decl, &effect, &state, &states);
+        }
+        self.ctors = saved_ctors;
+        self.scope = saved_scope;
+    }
+
+    fn machine_clauses(
+        &mut self,
+        decl: &MachineDecl,
+        effect: &EffectSig,
+        state: &Ty,
+        states: &[String],
+    ) {
+        let name = &decl.name.name;
+        let where_ = format!("machine {name}");
+        let mut structural_ok = true;
+        let mut ops: Vec<Option<OpSig>> = Vec::new();
+        for clause in &decl.clauses {
+            let op = self.clause_op(effect, &clause.op.name, clause.patterns.len(), clause.span);
+            ops.push(op.clone());
+            let Some(op) = op else {
+                structural_ok = false;
+                continue;
+            };
+            self.scope.push();
+            let mut ok = self.pattern(&clause.state, state);
+            for (p, ty) in clause.patterns.iter().zip(&op.params) {
+                ok &= self.pattern(p, ty);
+            }
+            if !states.is_empty() {
+                for alt in coverage::top_alternatives(&clause.state) {
+                    match &alt.kind {
+                        PatternKind::Ctor { name: ctor, .. } if !states.contains(&ctor.name) => {
+                            let message = format!("{} is not a state of {where_}", ctor.name);
+                            self.error(codes::MACHINE, message, clause.span);
+                            ok = false;
+                        }
+                        PatternKind::Ctor { .. } | PatternKind::Wild | PatternKind::Bind(_) => {}
+                        _ => {
+                            let message =
+                                format!("{where_}: a state pattern names a state or is _");
+                            self.error(codes::MACHINE, message, clause.span);
+                            ok = false;
+                        }
+                    }
+                }
+            }
+            let all: Vec<Pattern> = std::iter::once(clause.state.clone())
+                .chain(clause.patterns.iter().cloned())
+                .collect();
+            ok &= self.check_binders(&all, clause.span);
+            structural_ok &= ok;
+            let opts = self.clause_boundary(&op, &where_);
+            self.push_boundary(opts);
+            let body = self.expr(&clause.body);
+            self.pop_boundary();
+            self.transition(name, &op, state, &body, clause.body.span, clause.body.anchor());
+            self.scope.pop();
+        }
+        if !structural_ok {
+            return;
+        }
+        for op in &effect.ops {
+            let clauses: Vec<usize> = decl
+                .clauses
+                .iter()
+                .enumerate()
+                .filter(|(i, c)| c.op.name == op.name && ops[*i].is_some())
+                .map(|(i, _)| i)
+                .collect();
+            if clauses.is_empty() {
+                let message = format!("{where_} has no clause for {}.{}", effect.name, op.name);
+                self.error(codes::NON_EXHAUSTIVE, message, decl.span);
+                continue;
+            }
+            let rows: Vec<Vec<&Pattern>> = clauses
+                .iter()
+                .map(|&i| {
+                    let c = &decl.clauses[i];
+                    std::iter::once(&c.state).chain(c.patterns.iter()).collect()
+                })
+                .collect();
+            let ctors = self.ctor_infos(&self.ctors.clone());
+            let result = match coverage::analyze(&rows, &ctors, true) {
+                Ok(r) => r,
+                Err(reason) => {
+                    self.error(codes::PATTERN, reason, decl.clauses[clauses[0]].span);
+                    continue;
+                }
+            };
+            if let Some(&first) = result.unreachable.first() {
+                let clause = &decl.clauses[clauses[first]];
+                let described = if clause.group.is_some() {
+                    format!(
+                        "{} clause in the group {} {{…}}",
+                        clause.op.name,
+                        format_pattern(&clause.state)
+                    )
+                } else {
+                    format!("{} clause", clause.op.name)
+                };
+                let message = format!(
+                    "{where_}: this {described} is unreachable; earlier clauses match first"
+                );
+                self.error(codes::UNREACHABLE, message, clause.span);
+            }
+            if let Some(missing) = result.missing {
+                let mut parts = missing.into_iter();
+                let state = parts.next().unwrap_or_else(|| "_".into());
+                let args: Vec<String> = parts.collect();
+                let request = if args.is_empty() {
+                    format!("{}.{}", effect.name, op.name)
+                } else {
+                    format!("{}.{}({})", effect.name, op.name, args.join(", "))
+                };
+                let message = format!("{where_} does not handle {request} in state {state}");
+                self.error(codes::NON_EXHAUSTIVE, message, decl.span);
+            }
+        }
+    }
+
+    /// §6.5: a clause's value is the next state, or `(next state, reply)` when the answer
+    /// has a payload. The reply completes the answer as a return does (§8.3.2).
+    fn transition(
+        &mut self,
+        machine: &str,
+        op: &OpSig,
+        state: &Ty,
+        body: &Ty,
+        span: Span,
+        at: Span,
+    ) {
+        let answer = self.store.prune(&op.answer);
+        let payload = match &answer {
+            Ty::Result(ok, _) => self.store.prune(ok),
+            other => other.clone(),
+        };
+        let what = format!("{machine}: the {} clause", op.name);
+        let b = self.store.prune(body);
+        if matches!(b, Ty::Never | Ty::Unknown) {
+            return;
+        }
+        if matches!(payload, Ty::Unit) {
+            if matches!(b, Ty::Tuple(_)) {
+                let message = format!(
+                    "{what} must return the next state, not a pair; {} has no reply",
+                    op.name
+                );
+                self.error(codes::MACHINE, message, at);
+                return;
+            }
+            self.flow(
+                codes::MACHINE,
+                at,
+                &format!("{what} must return the next state"),
+                body,
+                state,
+            );
+            return;
+        }
+        if !matches!(b, Ty::Tuple(_) | Ty::Var(_)) {
+            let message = format!("{what} must return (next state, reply), got {}", self.fmt(&b));
+            self.error(codes::MACHINE, message, at);
+            return;
+        }
+        let next = self.store.fresh();
+        let reply = self.store.fresh();
+        let pair = Ty::tuple(vec![next.clone(), reply.clone()]);
+        if !self.unify(
+            codes::MACHINE,
+            at,
+            &format!("{what} must return (next state, reply)"),
+            body,
+            &pair,
+        ) {
+            return;
+        }
+        self.flow(codes::MACHINE, at, &format!("{what}: the next state"), &next, state);
+        let tail = super::Tail { span, ty: reply };
+        self.complete_tail(&tail, &answer, &format!("{what}: the reply"), Target::Reply, at);
+    }
+}
+
+/// The spans of an operation's clauses, in the order of `rows`.
+fn rows_spans(decl: &ImplDecl, n: usize, entry: Option<&(String, Vec<usize>, bool)>) -> Vec<Span> {
+    entry.map_or_else(
+        || vec![decl.span; n],
+        |(_, rows, _)| rows.iter().map(|&i| decl.clauses[i].span).collect(),
+    )
+}

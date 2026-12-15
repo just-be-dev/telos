@@ -1,0 +1,370 @@
+//! Acceptance tests ported from `test/check.test.ts`, adjusted where the canonical spec
+//! differs from the prototype (§8.1 raising, §8.3.2 completions).
+
+use telos_check::{CheckReport, LoadPolicy, Status, Target, Wrap, check, load};
+use telos_core::Source;
+
+fn source(text: &str) -> Source {
+    Source::new("test.telos", text).expect("small")
+}
+
+fn report(text: &str) -> (Source, CheckReport) {
+    let s = source(text);
+    let program = telos_syntax::parse(&s).expect("parses");
+    let r = check(&program);
+    (s, r)
+}
+
+/// `severity[code]@line` for each diagnostic.
+fn found(text: &str) -> Vec<String> {
+    let (s, r) = report(text);
+    r.diagnostics
+        .iter()
+        .map(|d| {
+            let line =
+                d.span.map_or_else(|| "?".to_owned(), |sp| s.position(sp.start).line.to_string());
+            format!("{}[{}]@{line}", d.severity, d.code)
+        })
+        .collect()
+}
+
+#[track_caller]
+fn verified(text: &str) -> CheckReport {
+    let (s, r) = report(text);
+    let rendered: Vec<String> = r.diagnostics.iter().map(|d| d.render(&s)).collect();
+    assert_eq!(r.status, Status::Verified, "{}", rendered.join("\n"));
+    r
+}
+
+#[track_caller]
+fn rejects(text: &str, expected: &[&str]) {
+    let (_, r) = report(text);
+    assert_eq!(r.status, Status::Rejected, "{text}");
+    assert_eq!(found(text), expected, "{text}");
+}
+
+// --- accepted programs ----------------------------------------------------------------------
+
+#[test]
+fn infers_and_generalizes_top_level_functions() {
+    let r = verified(
+        "
+fn id(x) { x }
+fn pair() { (id(1), id(\"a\")) }
+fn even(n) { if n == 0 { true } else { odd(n - 1) } }
+fn odd(n) { if n == 0 { false } else { even(n - 1) } }
+fn apply(f, x) { f(x) }
+fn inc() { apply(fn(n) { n + 1 }, 2) }
+fn add(a: Int, b: Int) { a + b }
+fn piped() { 1 |> add(2, _) }
+fn counter() { mut x = 1
+    x = x + 1
+    let y: Int = x
+    y }
+",
+    );
+    assert_eq!(r.types["id"], "fn('a) -> 'a");
+    assert_eq!(r.types["pair"], "fn() -> (Int, String)");
+    assert_eq!(r.types["even"], "fn(Int) -> Bool");
+    assert_eq!(r.types["inc"], "fn() -> Int");
+    assert_eq!(r.types["piped"], "fn() -> Int");
+    assert_eq!(r.types["counter"], "fn() -> Int");
+}
+
+#[test]
+fn infers_error_rows_and_checks_them_against_result_declarations() {
+    let r = verified(
+        "
+error A
+error B
+error NotFound(id: Int)
+fn pick(n: Int) { if n == 0 { A } else { if n == 1 { B } else { n } } }
+fn handled() { match pick(3) {
+    Ok(n) => n
+    Err(A) => 0
+    Err(B) => 1
+} }
+fn find(n: Int) -> Result<Int, NotFound> { if n > 0 { n } else { NotFound(n) } }
+fn propagate() -> Result<Int, NotFound> { find(1)! + 1 }
+fn id_of() { match find(1) { Ok(n) => n
+    Err(NotFound(id)) => id } }
+fn captured() -> Result<Int, A> { Err(A) }
+fn reraise() -> Result<Int, NotFound> { match find(1) { Ok(n) => n
+    Err(e) => e } }
+",
+    );
+    assert_eq!(r.types["pick"], "fn(Int) -> Result<Int, A | B>");
+    assert_eq!(r.types["handled"], "fn() -> Int");
+    assert_eq!(r.types["id_of"], "fn() -> Int");
+}
+
+#[test]
+fn checks_effects_implementations_resumes_and_live_references() {
+    let r = verified(
+        "
+error Nope
+effect Ask =
+    | Get -> Int
+    | Put(n: Int) -> Unit
+    | Try -> Result<Int, Nope>
+impl const(n: Int) for Ask {
+    Get => n
+    Put(_) => ()
+    Try => Nope
+}
+impl twice() for Ask {
+    Get with resume => resume(1) + resume(2)
+    Put(_) with resume => resume(())
+    Try with resume => resume(Ok(0))
+}
+fn use() { Ask.Put(Ask.Get + 1)
+    Ask.Get }
+fn run() { (use() with const(3), use() with twice()) }
+fn aliased() { (a.Get + 1) with const(3) as a }
+fn live(a: Ask) { a.Get + 1 }
+fn tried() { Ask.Try! with const(1) }
+",
+    );
+    assert_eq!(r.types["use"], "fn() -> Int");
+    assert_eq!(r.types["tried"], "fn() -> Result<Int, Nope>");
+}
+
+#[test]
+fn checks_machine_transitions_and_replies() {
+    verified(
+        "
+effect C =
+    | Inc -> Unit
+    | Read -> Int
+machine counter() for C {
+    state = Int
+    initial 0
+    n, Inc => n + 1
+    n, Read => (n, n)
+}
+machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+    state =
+        | Off
+        | On
+    initial Off
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+fn f() { C.Inc
+    C.Read }
+fn h() { Toggle.Flip
+    Toggle.Peek }
+fn g() { (f() with counter(), h() with toggle()) }
+",
+    );
+}
+
+#[test]
+fn never_runs_script_code() {
+    verified("fn forever(n: Int) -> Int { forever(n + 1) }\nfn main() -> Int { forever(0) }");
+}
+
+// --- completions (§8.3.2, §8.3.3) -------------------------------------------------------------
+
+/// Each insertion as `(wrapped text, wrap)`.
+fn insertions(text: &str) -> Vec<(String, Wrap, Target)> {
+    let (s, r) = report(text);
+    assert_ne!(r.status, Status::Rejected, "{:?}", found(text));
+    r.elaboration
+        .insertions
+        .iter()
+        .map(|i| (s.slice(i.span).expect("in source").to_owned(), i.wrap, i.target))
+        .collect()
+}
+
+#[test]
+fn declared_results_complete_each_tail() {
+    let got = insertions(
+        "error A\nfn f(n: Int) -> Result<Int, A> { if n == 0 { A } else { match n { 1 => 10\n _ => n } } }",
+    );
+    assert_eq!(
+        got,
+        [("10".into(), Wrap::Ok, Target::Value), ("n".into(), Wrap::Ok, Target::Value)]
+    );
+    let got = insertions("fn f(n: Int) -> Option<Int> { if n == 0 { None } else { n } }");
+    assert_eq!(got, [("n".into(), Wrap::Some, Target::Value)]);
+    let got = insertions(
+        "error A\nfn f(n: Int) -> Result<Option<Int>, A> { if n == 0 { None } else { n } }",
+    );
+    assert_eq!(
+        got,
+        [("None".into(), Wrap::Ok, Target::Value), ("n".into(), Wrap::OkSome, Target::Value)]
+    );
+    // A result tail passes unchanged, even with a narrower error set.
+    let got = insertions(
+        "error A\nerror B\nfn g() -> Result<Int, A> { A }\nfn f() -> Result<Int, A | B> { g() }",
+    );
+    assert_eq!(got, []);
+}
+
+#[test]
+fn inferred_returns_take_the_least_outer_shape() {
+    let r = verified("error A\nfn f(n: Int) { if n == 0 { A } else { n } }");
+    assert_eq!(r.types["f"], "fn(Int) -> Result<Int, A>");
+    let r = verified("fn f(n: Int) { if n == 0 { None } else { n } }");
+    assert_eq!(r.types["f"], "fn(Int) -> Int?");
+    let r = verified("fn f(n: Int) { if n == 0 { None } else { Some(n) } }");
+    assert_eq!(r.types["f"], "fn(Int) -> Int?");
+    assert!(r.elaboration.insertions.is_empty());
+}
+
+#[test]
+fn closures_are_destinations() {
+    let r = verified("error A\nfn f() { let g = fn(n: Int) { if n == 0 { A } else { n } }\n g }");
+    assert_eq!(r.types["f"], "fn() -> fn(Int) -> Result<Int, A>");
+}
+
+// --- rejected programs --------------------------------------------------------------------------
+
+#[test]
+fn names_declarations_and_annotations() {
+    rejects("fn f() { y }", &["error[unknown-name]@1"]);
+    rejects("fn f() { 1 }\nfn f() { 2 }", &["error[duplicate-declaration]@2"]);
+    rejects("fn f(x: Foo) { x }", &["error[unknown-type]@1"]);
+    rejects("error A\nfn f(x: A) { x }", &["error[error-type-position]@2"]);
+    rejects("fn f() -> String { 1 }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { let x: String = 1\n x }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { let x = 1\n x = 2 }", &["error[immutable-assign]@2"]);
+    rejects("fn f() { mut x = 1\n x = \"s\" }", &["error[type-mismatch]@2"]);
+}
+
+#[test]
+fn operators_conditionals_and_calls() {
+    rejects("fn f() { 1 + \"a\" }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { -\"a\" }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { 1 == \"a\" }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { f == f }", &["error[not-comparable]@1"]);
+    // The operand type is only known to be a function after the comparison.
+    rejects("fn f(a, b) { let r = a == b\n a(1) }", &["error[not-comparable]@1"]);
+    rejects("fn f(b: Bool) { if b { 1 } }", &["error[if-without-else]@1"]);
+    rejects("fn f(b: Bool) { if b { 1 } else { \"a\" } }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { if 1 { 1 } else { 2 } }", &["error[type-mismatch]@1"]);
+    rejects("fn g(a, b) { a }\nfn f() { g(1) }", &["error[arity]@2"]);
+    rejects("fn f() { 1(2) }", &["error[not-callable]@1"]);
+    rejects(
+        "fn apply(f, x) { f(x) }\nfn main() { apply(fn(n) { n + 1 }, \"s\") }",
+        &["error[type-mismatch]@2"],
+    );
+}
+
+#[test]
+fn errors_results_and_propagation() {
+    rejects("error Boom\nfn f() -> Int { Boom }", &["error[no-error-layer]@2"]);
+    rejects(
+        "error Boom\nerror Bang\nfn f(b: Bool) -> Result<Int, Boom> { if b { 1 } else { Bang } }",
+        &["error[undeclared-error]@3"],
+    );
+    rejects("fn g() { 1! }", &["error[propagate-non-result]@1"]);
+    rejects(
+        "error Boom\nfn f() -> Result<Int, Boom> { Boom }\nfn g() -> Result<Int, Never> { f()! }",
+        &["error[undeclared-error]@3"],
+    );
+    rejects("fn f() { Err(1) }", &["error[err-operand]@1"]);
+    rejects("error N(id: Int)\nfn f() -> Result<Int, N> { N(\"x\") }", &["error[type-mismatch]@2"]);
+}
+
+#[test]
+fn patterns_and_coverage() {
+    rejects(
+        "error A\nerror B\nfn f(n: Int) { if n == 0 { A } else { if n == 1 { B } else { n } } }\nfn g() { match f(3) { Ok(n) => n\n Err(A) => 0 } }",
+        &["error[non-exhaustive]@4"],
+    );
+    rejects("fn g(n: Int) { match n { _ => 0\n 1 => 1 } }", &["error[unreachable]@2"]);
+    rejects("fn g(b: Bool) { match b { true => 0 } }", &["error[non-exhaustive]@1"]);
+    rejects("fn g(n: Int) { match n { \"a\" => 0\n _ => 1 } }", &["error[pattern]@1"]);
+    rejects("fn g(p) { match p { (a, a) => a } }", &["error[pattern]@1"]);
+}
+
+const ASK: &str = "effect Ask =\n    | Get -> Int\n    | Put(n: Int) -> Unit\n";
+const TICK: &str = "effect T =\n    | Tick -> Unit\n    | Read -> Int\n";
+
+fn machine(clauses: &str) -> String {
+    format!(
+        "{TICK}machine m() for T {{\n    state =\n        | A\n        | B\n    initial A\n{clauses}\n}}"
+    )
+}
+
+#[test]
+fn effects_implementations_and_machines() {
+    rejects(&format!("{ASK}fn f() {{ Ask.Put(\"x\") }}"), &["error[type-mismatch]@4"]);
+    rejects(&format!("{ASK}fn f() {{ Ask.Nope }}"), &["error[unknown-operation]@4"]);
+    rejects("impl x() for Nope { Get => 1 }", &["error[unknown-effect]@1"]);
+    rejects(&format!("{ASK}impl x() for Ask {{ Get => 1 }}"), &["error[handler]@4"]);
+    rejects(
+        &format!("{ASK}impl x(n: String) for Ask {{\n Get => n\n Put(_) => () }}"),
+        &["error[type-mismatch]@5"],
+    );
+    rejects("fn f() { 1 with 2 }", &["error[handler]@1"]);
+    rejects(
+        &format!(
+            "{ASK}impl k(n: Int) for Ask {{\n Get => n\n Put(_) => () }}\nfn f() {{ Ask.Get with k }}"
+        ),
+        &["error[handler]@7"],
+    );
+    rejects(
+        "error Nope\neffect E =\n    | Get -> Int\nimpl x() for E { Get => Nope }",
+        &["error[no-error-layer]@4"],
+    );
+    rejects(
+        &machine("    A, Tick => 3\n    B, Tick => A\n    s, Read => (s, 0)"),
+        &["error[machine]@9"],
+    );
+    rejects(&machine("    A, Tick => B\n    s, Read => (s, 0)"), &["error[non-exhaustive]@4"]);
+    rejects(&machine("    _, Tick => A\n    s, Read => s"), &["error[machine]@10"]);
+    rejects(&machine("    _, Tick => A\n    s, Read => (s, \"x\")"), &["error[type-mismatch]@10"]);
+}
+
+// --- warnings and incomplete checks -------------------------------------------------------------
+
+#[test]
+fn rejects_discarded_results_and_warns_about_literal_only_clause_coverage() {
+    // The prototype warns; §8.2 rejects an implicitly discarded result.
+    rejects(
+        "error A\nfn f() -> Result<Int, A> { Ok(1) }\nfn g() { f()\n 2 }",
+        &["error[unused-result]@3"],
+    );
+    verified("error A\nfn f() -> Result<Int, A> { Ok(1) }\nfn g() { let _ = f()\n 2 }");
+    assert_eq!(
+        found(
+            "effect Ask =\n    | Get(n: Int) -> Int\nimpl x() for Ask {\n Get(1) => 1\n Get(2) => 2\n}"
+        ),
+        ["warning[non-exhaustive]@3"]
+    );
+}
+
+#[test]
+fn reports_what_it_cannot_establish_instead_of_verifying_it() {
+    let (_, r) = report(
+        "error A\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = A\n    Get => 1\n}",
+    );
+    assert_eq!(r.status, Status::Incomplete);
+    let codes: Vec<String> = r.diagnostics.iter().map(|d| d.code.to_string()).collect();
+    assert_eq!(codes, ["unchecked"]);
+    let (_, r) =
+        report("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) { x.Get }");
+    assert_eq!(r.status, Status::Incomplete);
+}
+
+#[test]
+fn load_gates_on_the_report() {
+    let unchecked =
+        source("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) { x.Get }");
+    let e = load(&unchecked, LoadPolicy::RequireVerified).expect_err("incomplete");
+    assert_eq!(e.status, Status::Incomplete);
+    assert!(load(&unchecked, LoadPolicy::AllowIncomplete).is_ok());
+    let bad = source("fn f() -> Int { 1 + \"one\" }");
+    assert_eq!(
+        load(&bad, LoadPolicy::AllowIncomplete).expect_err("rejected").status,
+        Status::Rejected
+    );
+}
