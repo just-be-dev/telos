@@ -1,15 +1,20 @@
-// Effect API over the Rust runtime in Wasm: the same operations and typed failures
-// as src/effect.ts (the TypeScript reference), with the module as a service and
-// programs as scoped resources.
+// Effect API over the Rust runtime in Wasm ("telos-js/effect", also
+// "telos-js/wasm/effect"): the same operations and typed failures as src/effect.ts
+// (the TypeScript reference, "telos-js/reference/effect"), with the module as a
+// service and programs as scoped resources.
 //
-//   import * as TelosWasm from "telos-js/wasm/effect";
+//   import * as Telos from "telos-js/effect";
 //
 //   const answer = Effect.gen(function* () {
-//     const program = yield* TelosWasm.load(source);          // disposed with the scope
-//     return yield* TelosWasm.run(program, "flow", [], {
+//     const program = yield* Telos.load(source);          // disposed with the scope
+//     return yield* Telos.run(program, "flow", [], {
 //       Approval: { Wait: (text) => Effect.succeed(true) },
 //     });
-//   }).pipe(Effect.scoped, Effect.provide(TelosWasm.layer(bytes)));
+//   }).pipe(Effect.scoped, Effect.provide(Telos.layerDefault));
+//
+// `layerDefault` uses the platform's default module (Node and Bun read it from
+// disk; in a browser, after `initTelos` from "telos-js"); `layer(bytes)` takes
+// the module explicitly and works everywhere.
 //
 // Telos effects are interpreted by the Rust runtime; only host requests become
 // Effects here.
@@ -17,6 +22,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import {
   HostFunctionFailed,
@@ -36,6 +42,7 @@ import {
   type StartOptions,
   type Step,
 } from "./runtime.ts";
+import { defaultTelosModule } from "./shared.ts";
 
 export {
   HostFunctionFailed,
@@ -55,6 +62,28 @@ export const layer = (module: BufferSource | WebAssembly.Module): Layer.Layer<Te
     TelosWasm,
     Effect.promise(() => Instance.instantiate(module)),
   );
+
+/** There is no default module here (a browser before `initTelos`), or it would not load. */
+export class TelosWasmUnavailable extends Schema.TaggedError<
+  TelosWasmUnavailable,
+  { readonly brand: unique symbol }
+>()("TelosWasmUnavailable", { message: Schema.String, cause: Schema.Unknown }) {}
+
+/**
+ * A new instance of the platform's default module: on Node and Bun the module
+ * file (see "telos-js/wasm/node"), in a browser the module given to `initTelos`.
+ */
+export const layerDefault: Layer.Layer<TelosWasm, TelosWasmUnavailable> = Layer.effect(
+  TelosWasm,
+  Effect.try({
+    try: () => Instance.instantiateSync(defaultTelosModule()),
+    catch: (cause) =>
+      new TelosWasmUnavailable({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
+  }),
+);
 
 /**
  * Parse, check and build a script. The program is freed when the scope closes.
@@ -125,8 +154,16 @@ export const run = <E = never, R = never>(
     },
   );
 
+const startOptions = (options: StartOptions | ReadonlyArray<string>): StartOptions =>
+  isCapabilityList(options) ? { capabilities: options } : options;
+
+const isCapabilityList = (
+  options: StartOptions | ReadonlyArray<string>,
+): options is ReadonlyArray<string> => Array.isArray(options);
+
 /**
- * Lower-level driver: start with `options` (capabilities, limits) and answer every
+ * Lower-level driver: start with `options` (capabilities, limits; a bare list of
+ * capabilities as the reference's `runWith` takes is accepted too) and answer every
  * host request with one function. The execution is a scoped resource: whatever
  * ends the run (a handler failure, an interruption), a still suspended execution is
  * cancelled and its cleanup run, the requests its releases make answered by the
@@ -137,11 +174,11 @@ export const runWith = <E, R>(
   program: Program,
   name: string,
   args: ReadonlyArray<unknown>,
-  options: StartOptions,
+  options: StartOptions | ReadonlyArray<string>,
   answer: Answer<E, R>,
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError | E, R> =>
   Effect.acquireUseRelease(
-    attemptExec(() => program.open(name, args, options)),
+    attemptExec(() => program.open(name, args, startOptions(options))),
     (execution: Execution) =>
       Effect.gen(function* () {
         let step = yield* attemptExec(() => execution.run());

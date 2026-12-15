@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, Tuple, ok, err, errorValue } from "telos-js";
+import { load, formatValue, TelosError, Tuple, ok, err, errorValue } from "telos-js/reference";
 import { parse } from "../src/parser.ts";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");

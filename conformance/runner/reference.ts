@@ -7,9 +7,9 @@
 
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { TelosError, type Program, type State, type Suspended } from "telos-js";
-import * as Telos from "telos-js/effect";
-import * as Check from "telos-js/check";
+import { TelosError, type Program, type State, type Suspended } from "telos-js/reference";
+import * as Telos from "telos-js/reference/effect";
+import * as Check from "telos-js/reference/check";
 import * as Fixture from "./fixture.ts";
 import { display, fromTelos, portableMessage, toFixtureLoc, toHost } from "./values.ts";
 

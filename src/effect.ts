@@ -1,7 +1,8 @@
-// Effect API for hosts written with Effect. Same engine as the Promise API in
-// src/program.ts, with typed failures in the error channel:
+// Effect API of the TypeScript reference ("telos-js/reference/effect"). Same
+// engine as the Promise API in src/program.ts, with typed failures in the error
+// channel. Hosts use "telos-js/effect" (the Rust runtime, src/wasm/effect.ts):
 //
-//   import * as Telos from "telos-js/effect";
+//   import * as Telos from "telos-js/reference/effect";
 //
 //   const answer = Effect.gen(function* () {
 //     const program = yield* Telos.load(source);

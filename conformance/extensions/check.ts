@@ -14,7 +14,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as Telos from "telos-js/effect";
+import * as Telos from "telos-js/reference/effect";
 import * as Fixture from "../runner/fixture.ts";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));

@@ -1,8 +1,9 @@
-// Effect API of the static checker. Checking parses and analyses a script;
-// it never runs script code or host handlers, and it is opt-in: `load` and
-// the runtime behave exactly as without it.
+// Effect API of the TypeScript reference checker ("telos-js/reference/check").
+// Checking parses and analyses a script; it never runs script code or host
+// handlers, and it is opt-in: the reference `load` and runtime behave exactly as
+// without it. Hosts use "telos-js/check" (the Rust checker, src/wasm/check.ts).
 //
-//   import * as Check from "telos-js/check";
+//   import * as Check from "telos-js/reference/check";
 //
 //   const report = yield* Check.check(source);        // never fails on type errors
 //   const program = yield* Check.loadChecked(source); // fails with TelosTypeError

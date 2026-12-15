@@ -32,7 +32,7 @@ import {
   type State,
   type Value,
 } from "telos-js/wasm";
-import { load as loadReference } from "telos-js";
+import { load as loadReference } from "telos-js/reference";
 
 const example = (path: string): string =>
   readFileSync(new URL(`../examples/${path}`, import.meta.url), "utf8");

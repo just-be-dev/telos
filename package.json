@@ -2,19 +2,29 @@
   "name": "telos-js",
   "version": "0.0.0",
   "private": true,
-  "description": "Prototype tree-walking interpreter for a small subset of the Telos draft spec",
+  "description": "Telos for JavaScript: the Rust runtime in WebAssembly, with the TypeScript reference interpreter",
   "license": "MIT",
   "bin": {
     "telos-check": "./src/check/cli.ts"
   },
   "type": "module",
+  "imports": {
+    "#telos-wasm/default-module": {
+      "browser": "./src/wasm/module.browser.ts",
+      "node": "./src/wasm/module.node.ts",
+      "default": "./src/wasm/module.browser.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
-    "./effect": "./src/effect.ts",
-    "./check": "./src/check/index.ts",
+    "./effect": "./src/wasm/effect.ts",
+    "./check": "./src/wasm/check.ts",
     "./wasm": "./src/wasm/index.ts",
     "./wasm/effect": "./src/wasm/effect.ts",
-    "./wasm/node": "./src/wasm/node.ts"
+    "./wasm/node": "./src/wasm/node.ts",
+    "./reference": "./src/reference.ts",
+    "./reference/effect": "./src/effect.ts",
+    "./reference/check": "./src/check/index.ts"
   },
   "scripts": {
     "check:types": "node src/check/cli.ts",

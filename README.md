@@ -1,370 +1,475 @@
 # Telos
 
-A prototype tree-walking interpreter for a small slice of the Telos draft
-specification (working draft 0.1, direct effects and scoped implementations). Strict TypeScript, run
-directly by Node's type stripping (no build step), no `eval`, no code
-generation. The interpreter core has no dependencies; the host boundary also
-offers an [Effect](https://effect.website) v4 API.
+Telos is a programming language with effects, handlers and machines as its core
+and a host that answers whatever the program cannot. This repository holds the
+draft specification, a Rust implementation (a native CLI, a Rust embedding API and
+a WebAssembly module with a TypeScript/Effect adapter), a browser REPL, and the
+original TypeScript prototype that now serves as a reference.
 
-It exists to make one vertical slice runnable: declaring effects and handlers,
-calling functions directly, installing implementations, letting the host answer
-one operation, and enforcing one-shot resumption. It is not a reference
-implementation, and choices that are not in the spec are prototype choices,
-not proposals.
+**Status: pre-release.** Everything is version `0.0.0`. Nothing is published:
+the npm package is `private`, every crate sets `publish = false`, and there is no
+installer or binary release. You build from a checkout. The specification is a
+working draft (0.1) in [`spec/`](spec/README.md); the Rust code implements a large
+part of it, and the feature ledger below says exactly which part, measured on this
+commit.
 
-The draft specification itself lives in [`spec/`](spec/README.md), split into chapter
-files with an index.
+> **What this README describes.** The tip it was written on is `f51e945`. Features
+> that are on other branches (notably `Task`/structured concurrency) are listed as
+> pending here, not as done. Update the [ledger](#feature-ledger) when they land.
 
-```sh
-mise install                  # bun 1.4.3 + node 24.18.1, then bun install
-mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check
-mise run example              # examples/run.js, plain JS API
-mise run example:effect       # examples/run-effect.ts, Effect API
-mise run build                # dist/repl, the static site Projects deploys
-mise run repl                 # browser REPL at http://127.0.0.1:4173/ (see repl/README.md)
-```
+## Contents
 
-Without mise: `bun install`, then `bun run typecheck`, `bun run lint`,
-`bun run test`, `bun run format:check`. `bun run test` runs the Vitest
-suites (`test/**/*.test.ts`, Effect API) and then the original `node --test`
-suites (`test/**/*.test.js`), which import the package as plain JavaScript.
+- [Quick start](#quick-start)
+- [Native CLI: `telos`](#native-cli-telos)
+- [Rust embedding API](#rust-embedding-api)
+- [JavaScript and WebAssembly](#javascript-and-webassembly)
+- [Browser REPL](#browser-repl)
+- [The language at a glance](#the-language-at-a-glance)
+- [Feature ledger](#feature-ledger)
+- [Provisional decisions](#provisional-decisions)
+- [Known gaps](#known-gaps)
+- [Spec versus prototype](#spec-versus-prototype)
+- [Evidence: commands and tests](#evidence-commands-and-tests)
+- [Developer guide](#developer-guide)
+- [The TypeScript reference](#the-typescript-reference)
 
-Requires Node 22.18 or later, which loads `.ts` files without flags (tested
-on Node 24). JavaScript code imports the package name `telos-js` (or
-`src/index.js`, a one-line re-export kept for code that imports it by path).
+## Quick start
 
-## Example
-
-`examples/approval.telos` is the complete script from spec §1 plus the
-`Approval` effect, left for the host to implement. The example hosts
-(`examples/*.js`, `examples/run-effect.ts`, `examples/checkers/checkers.js`)
-run on the Rust runtime compiled to Wasm (`telos-js/wasm`,
-`telos-js/wasm/node`; the module is `target/wasm/telos.wasm` from
-`mise run build:wasm`, else the committed `artifacts/telos.wasm`), through the
-same API shape as the TypeScript reference below. `examples/run.js` prints:
-
-```
-main() = ((10, 11), (12, 13))
-suspended on Approval.Wait("ship it")
-ticket_review("ship it") = ((100, 101), true)
-second resume rejected: This suspension token was already resumed; a token is one-shot
-```
-
-A larger example, a playable two-player checkers game whose rules and turn
-flow are written in Telos, is in `examples/checkers/` (see its README):
+Requirements: Rust 1.90.0 (pinned by `rust-toolchain.toml`, with the
+`wasm32-unknown-unknown` target), and for the JavaScript side Node 22.18 or later
+(24 is what mise pins) and Bun 1.4.3. [mise](https://mise.jdx.dev) installs the
+pinned tools:
 
 ```sh
-node examples/checkers/checkers.js   # or: mise run checkers
+mise install                         # bun, node, then `bun install`
+cargo build -p telos-cli             # target/debug/telos
+cargo run -q -p telos-cli -- run examples/approval.telos
 ```
 
-## Embedding API
+`examples/approval.telos` declares a `Counter` effect, an `impl` that handles it and a
+`main` that uses both. The command prints:
 
-The spec leaves the host API open (§13, "Embedding"). This API is only what
-the prototype needed:
+```text
+((10, 11), (12, 13))
+```
+
+Without mise, `rustup` honours `rust-toolchain.toml` and `bun install` installs the
+JavaScript dependencies.
+
+## Native CLI: `telos`
+
+```text
+telos check [--types] [--allow-incomplete] FILE...
+telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+telos help | --version
+```
+
+`FILE` is a path or `-` for standard input. Below, `telos` stands for
+`target/debug/telos` or `cargo run -q -p telos-cli --`. Both commands go through the static
+checker: `run` loads through the same gate as every other entry point, so only a
+verified program runs.
+
+```sh
+# check: diagnostics, then `FILE: verified | incomplete | rejected`
+telos check examples/atm.telos
+# examples/atm.telos: verified
+
+# run: arguments are Telos literals, Int is unbounded
+echo 'fn add(a: Int, b: Int) -> Int { a + b }' |
+  telos run --entry add - 123456789012345678901234567890 -1
+# 123456789012345678901234567889
+
+# host requests: grant the effect, answer on stdin, one literal per line
+echo true | telos run --entry ticket_review --grant Approval examples/approval.telos '"ship it"'
+# ? Approval.Wait("ship it")
+# ((100, 101), true)
+```
+
+Exit statuses: 0 success, 1 rejected, 2 incomplete (or a `run` that cannot run guesses),
+3 the entry returned `Err`, 4 a defect, 5 standard input ended during a host request, 64
+usage, 69 unsupported construct, 70 internal, 74 output. The full interface, the
+literal grammar and the status table are in
+[`crates/telos-cli/README.md`](crates/telos-cli/README.md). There is no flag for
+runtime limits yet.
+
+## Rust embedding API
+
+The `telos` crate ([`crates/telos`](crates/telos)) is the host API the CLI and the
+WebAssembly module are built on: `load` (syntax, then checker, then runtime load),
+`Program::call` for entries with no requirements, and `Program::start` for an
+`Execution` that the host steps, answers (`resume`, one-shot token) or cancels.
+
+```rust
+use telos::{HostValue, load};
+use telos_core::Source;
+
+let source = Source::new("example.telos", "fn add(a: Int, b: Int) -> Int { a + b }").unwrap();
+let program = load(&source).unwrap();
+let sum = program.call("add", &[HostValue::int(40), HostValue::int(2)]).unwrap();
+assert_eq!(sum, HostValue::int(42));
+```
+
+This is the crate's own doctest (`cargo test -p telos` runs it). A program the checker
+rejects or cannot establish is refused with `LoadError::Rejected` or
+`LoadError::Incomplete`; it never runs on a guess. Durable execution (journals,
+replay, recovery) is a separate native crate, `telos-journal`, with a runnable
+example: `cargo run -p telos-journal --example recover -- DIR` (see
+[its README](crates/telos-journal/README.md)).
+
+## JavaScript and WebAssembly
+
+The package `telos-js` runs the Rust runtime as a WebAssembly module
+(`crates/telos-wasm`, committed as `artifacts/telos.wasm`). The module imports
+nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear memory
+(ABI in [`crates/telos-wasm/README.md`](crates/telos-wasm/README.md)).
+
+| Import | What |
+| --- | --- |
+| `telos-js` | Promise API: `load`, `Program` (`call`, `start`, `run`, `signature`), values, `initTelos` |
+| `telos-js/effect` | Effect API: `layerDefault` / `layer(bytes)`, scoped `load`, `call`, `run`, `runWith` |
+| `telos-js/check` | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin |
+| `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers |
+| `telos-js/reference`, `/reference/effect`, `/reference/check` | The TypeScript reference interpreter, [below](#the-typescript-reference) |
+
+Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):
 
 ```js
-import { load, formatValue, UNIT } from "telos-js";
+import { readFileSync } from "node:fs";
+import { load, formatValue } from "telos-js";
 
-const program = load(source);          // parse, resolve declarations and infer requirements
-
-program.call("main");                  // closed entry; returns the answer
+const program = load(readFileSync("examples/approval.telos", "utf8"));
+formatValue(program.call("main"));      // "((10, 11), (12, 13))"
 
 let s = program.start("ticket_review", ["ship it"], { capabilities: ["Approval"] });
-// s = { status: "suspended", request: { effect, op, args }, resume(answer), cancel() }
-s = s.resume(true);                    // one-shot: a second resume() or cancel() throws
-s.value;                               // when s.status === "done"
+// s.status === "suspended"; s.request is { effect: "Approval", op: "Wait", args: ["ship it"] }
+s = s.resume(true);                     // one-shot: a second resume() or cancel() throws
+formatValue(s.value);                   // "((100, 101), true)"
 
 await program.run("ticket_review", ["ship it"], {
   Approval: { Wait: async (text) => true },
 });
-
-program.signature("ticket_review");    // { params, workflow, requirements: ["Approval"] }
 ```
 
-Values crossing the boundary: `Int` is a JS `BigInt` (`10n`), `Bool` a
-boolean, `String` a string, `Unit` the exported `UNIT`, tuples the exported
-`Tuple`. `formatValue` prints a value in Telos syntax.
-
-The signature keeps the JS field `workflow` for compatibility. It means
-the requirement list is nonempty, not that a Telos call builds delayed work.
-`call` requires a closed entry. `start` and `run` also accept closed entries.
-
-Host checks implemented:
-
-- `start()` compares the entry's declared or inferred requirements
-  with the capabilities the host provides and rejects missing ones before
-  any script code runs (§10, "Start").
-- Each suspension is a one-shot token. Resuming or cancelling it a second
-  time throws; so does completing it after cancellation (§10, "Complete").
-- Host arguments and answers are checked against declared types when the
-  type is `Int`, `Bool`, `String`, `Unit` or a tuple of those. Other types
-  pass unchecked.
-
-## Effect API
-
-`telos-js/effect` exposes the same engine with typed failures. It is for
-hosts written with Effect; the Promise API above does not require knowing
-Effect.
+Effect API, with the checker (`examples/run-effect.ts` is the longer one):
 
 ```ts
 import * as Effect from "effect/Effect";
 import * as Telos from "telos-js/effect";
-
-const program = Effect.gen(function* () {
-  const p = yield* Telos.load(source); // TelosSyntaxError | TelosRuntimeError
-  yield* Telos.call(p, "main"); // TelosRuntimeError | TelosHostError
-  return yield* Telos.run(p, "ticket_review", ["ship it"], {
-    Approval: { Wait: (text) => Effect.succeed(true) }, // any Effect<unknown, E, R>
-  }); // Effect<Value, TelosRuntimeError | TelosHostError | E, R>
-});
-```
-
-- Failures are `Schema.TaggedError` classes (`TelosSyntaxError`,
-  `TelosRuntimeError`, `TelosHostError`) with `message` (as `TelosError`),
-  `reason` (without location) and optional `loc`; recover with
-  `Effect.catchTag`. A handler's own failure `E` passes through unchanged.
-- `Telos.run` treats the handler table's effects as the granted
-  capabilities. `Telos.runWith(p, name, args, capabilities, answer)` answers
-  every request with one function, for hosts that dispatch themselves.
-- The execution is a scoped resource: on failure, defect or interruption a
-  suspended execution is unwound.
-- `Program#run` (Promise API) uses the same driver and keeps its old
-  results: it rejects with a `TelosError`, or with the exact value a host
-  function threw.
-
-Telos effects and handlers are not mapped onto Effect services: the Telos
-runtime interprets them with generators, so `call()` and `start()` stay
-synchronous. Effect is used only at the host boundary. `oxlint.config.ts`
-forbids `effect` imports in the core modules.
-
-## Static checker
-
-`telos-js/check` type-checks a script without running it. It is opt-in:
-`load` and the runtime are unchanged.
-
-```ts
 import * as Check from "telos-js/check";
 
-const report = yield* Check.check(source); // TelosSyntaxError only
-// report.status: "verified" | "incomplete" | "rejected"
-// report.diagnostics: { code, severity, message, loc }[]
-const program = yield* Check.loadChecked(source); // + TelosTypeError
+const program = Effect.gen(function* () {
+  const p = yield* Telos.load(source); // scoped: the program is freed when the Scope closes
+  const main = yield* Telos.call(p, "main");
+  const answer = yield* Telos.run(p, "ticket_review", ["ship it"], {
+    Approval: { Wait: (text) => Effect.succeed(true) }, // any Effect<unknown, E, R>
+  });
+  const report = yield* Check.check(source); // status: "verified" | "incomplete" | "rejected"
+  return { main, answer, status: report.status };
+}).pipe(Effect.scoped, Effect.provide(Telos.layerDefault), Effect.provide(Check.layerDefault));
 ```
 
-`loadChecked` fails with `TelosTypeError` unless the report is `verified`
-(pass `{ allowIncomplete: true }` to accept `incomplete`). From the shell:
+Failures are `Schema.TaggedError`s (`TelosSyntaxError`, `TelosRuntimeError`,
+`TelosHostError`; the checker adds `TelosTypeError`): recover with `Effect.catchTag`.
+Effect is used only at the host boundary; Telos effects are interpreted by the Rust
+runtime, not mapped onto Effect services.
+
+**Loading the module.** On Node and Bun the default entries read
+`$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
+committed `artifacts/telos.wasm`. A browser has no default module; give it once:
+
+```js
+import { initTelos, load } from "telos-js";
+
+await initTelos(fetch(wasmUrl));    // bytes, a WebAssembly.Module or a Response
+const program = load(source);       // before initTelos: throws TelosWasmNotInitialized
+```
+
+`mise run wasm:check` verifies that `artifacts/telos.wasm` matches its manifest and
+the Rust sources; after changing anything under `crates/`, run `mise run wasm:artifact`
+and commit both files.
+
+`telos-js/check` also installs a `telos-check` command: `node src/check/cli.ts
+[--types] [--allow-incomplete] [--reference] FILE.telos...` (exit 0 verified, 1
+rejected, 2 incomplete, 64 usage).
+
+## Browser REPL
 
 ```sh
-node src/check/cli.ts [--types] [--allow-incomplete] FILE.telos...
-# exit 0 verified, 1 rejected or syntax error, 2 incomplete, 64 usage
+mise run repl        # http://127.0.0.1:4173/   (PORT=5000 to change)
+mise run repl:build  # bundle only, into dist/repl (part of `mise run check`)
+mise run build       # the static site into dist/repl (landing page + REPL)
 ```
 
-`incomplete` means some part could not be established statically; the
-checker never counts it as verified. What is and is not checked:
-[src/check/COVERAGE.md](src/check/COVERAGE.md).
+The REPL runs the Rust module in a web worker on 127.0.0.1 only; nothing runs on a
+server. Definitions persist across inputs, each input re-loads the whole session and
+runs from scratch, and an unhandled effect pauses to ask you for the answer. Its
+limits (no top-level `let`, host answers limited to simple values) are in
+[`repl/README.md`](repl/README.md). `site/` builds the landing page and `deploy/` holds
+the deployment configuration; deployment is not part of this README.
 
-## Supported subset
+## The language at a glance
 
-| Area | Supported |
-|---|---|
-| Declarations | `effect E = \| Op(params) -> T`, `impl name(params) for E { ... }`, `machine name(params) for E { ... }`, `error Name` / `error Name(fields)`, `fn name(params) -> T { ... }` |
-| Values | `Int` literals, strings without interpolation, `true`/`false`, `()`, tuples |
-| Bindings | `let`, `mut`, assignment, `let _ = e`, shadowing; closures share `mut` locations |
-| Expressions | blocks, `if`/`else if`/`else`, `match`, `+ - *`, comparisons, `==`/`!=`, `&&`/`\|\|`, unary `-`, direct calls, `fn(params) { ... }` closures, partial application with `_` |
-| Effects | `E.Next` dispatches on selection. `E.Put` takes arguments; `E.Put(x)` dispatches now. An explicit receiver such as `store.Put` retains its identity. |
-| Requirements | Optional result and independent `requires A \| B`, `requires {}` (closed) or omitted/`requires _` (infer) |
-| Handlers | `expr with h(args) as name`; reusable configurations, fresh setup per install, live reference rebinding, nested defaults; literal, wildcard and binder clauses run outside the installation |
-| Continuations | `Op with resume => ...`; resume once or discard the rest of the body |
-| Failures | `NotFound(id)` raises a declared error; a bound error raises it again. `Err(e)` captures it without raising. Postfix `!` unwraps `Ok(v)` or propagates `Err(e)` (§8.2); clause patterns may match `Ok(p)`, `Err(p)`, error constructors and tuples |
-| Patterns | `_`, binders, `Int`/`String`/`Bool` literals, `()`, tuples, constructors (`Ok`, `Err`, errors, machine states), alternatives `A \| B`, aliases `p as name` (§2.3.6); see [Patterns and match](#patterns-and-match) |
-| Machines | §6.5 subset, see [Machines](#machines) |
-| Host | Requirements not handled locally must be provided by the host |
-
-### Direct calls and pipes
+Telos has expressions, `Int`/`Float`/`Bool`/`String`/`()`/tuples/`List`, records and
+tagged unions (`type`), `Option` and `Result` with `!`, error sets, `match` with guards,
+loops and control transfers, string interpolation, generics, effects with `impl` handlers,
+machines, and `bracket` for cleanup. Run this with `telos run FILE`:
 
 ```telos
-fn twice(body) { (body(), body()) }
-fn double(n) { n * 2 }
-fn draw() -> Int requires Counter { Counter.Next }
+type Shape =
+    | Circle(r: Float)
+    | Square(side: Float)
+
+fn area(s: Shape) -> Float {
+    match s {
+        Circle(r) => 3.0 * r * r
+        Square(side) => side * side
+    }
+}
+
+fn sum_to(n: Int) -> Int {
+    mut total = 0
+    for x in [1, 2, 3] {
+        if x == 2 { continue }
+        total += x
+    }
+    total + n
+}
+
 fn main() {
-    draw() |> double <- twice() with counting_from(10)
+    let n = sum_to(10)
+    (area(Circle(2.0)), "Rolled {n}", 7 / 2, -7 % 3)
 }
 ```
 
-With the counter from `examples/approval.telos`, this returns `(20, 22)`.
-`|>` passes a value first; `<|` passes it last. Both evaluate the input before
-the stage and allow one immediate `_` to choose a different slot. `->` and
-`<-` pass a zero-argument closure first or last, delaying the entire chain
-so far. These stages cannot have immediate holes. Parenthesize a factory
-to pipe into its result: `x |> (make_stage())`.
+Interpolation takes a name or field path, not an arbitrary expression (P7).
+It prints `(12.0, "Rolled 14", 3, -1)`: `Int` division truncates toward zero and `%` takes
+the dividend's sign (audit decision P9).
 
-The four pipes associate left below binary operators and above `with`.
-Leading pipes and `with` continue the preceding line. Chained installations
-group left: `body with a with b` installs `b` first. Use `with a as x`
-to name an instance inside the body; `helper() with x` reuses it. A closure
-captures explicit names but resolves defaults when called. Expired instances
-fail on use. Use `fn() { ... }` to delay work, not a trailing block.
-
-## Patterns and match
+Effects and cleanup, with the host answering each `Log.Ev` (`telos run --grant Log FILE`):
 
 ```telos
-fn label(id) {
-    match lookup(id) {
-        Ok(name) => name
-        Err(NotFound(_) as e) => describe(e)
-        Err(_) => "Offline"
-    }
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    bracket(fn() { Log.Ev("open") }, fn(_) { Log.Ev("close") }, fn(_) {
+        Log.Ev("use")
+        1
+    })
 }
 ```
 
-- `match e { pattern => body ... }` evaluates `e` once and runs the first
-  arm whose pattern matches, one arm per line. Arm bodies run in the
-  enclosing body, so effects, host suspension, bare errors and `!` behave as
-  anywhere else there. Guards (`if`) are not supported.
-- `pattern as name` binds the whole matched value as well as the pattern's
-  own binders. `as` binds tighter than `|`: `A | B as e` is `A | (B as e)`;
-  write `(A | B) as e` to alias the whole alternative. Every alternative
-  binds the same names, and a name bound twice in one pattern (including
-  `Ok(x) as x`) is rejected. Aliases are allowed in `match` arms, machine
-  state patterns and the argument components of impl and machine clauses;
-  an operation pattern as a whole (`Withdraw(_) as op`) is rejected.
-- Load-time checks for `match`: constructors exist with the right arity,
-  no arm is unreachable, and the arms cover the families they name (`Bool`,
-  `()`, tuples, `Ok`/`Err`, a machine's states). Without types, `Int` and
-  `String` literals need a catch-all, and error sets are open: an error no
-  arm names is a defect at runtime. Adding an alias never changes coverage.
+With `()` answered three times it asks `Log.Ev("open")`, `Log.Ev("use")`,
+`Log.Ev("close")` in that order and returns `1`. `release` runs once on every exit.
 
-## Machines
+More programs: `examples/approval.telos` (spec §1), `examples/atm.telos` (a machine),
+`examples/recovery.telos` (error sets, `catch`, guards, `caused_by`; run
+`node examples/run-recovery.js`) and `examples/checkers/` (a two-player game whose rules
+are Telos, `mise run checkers`). The language reference is [`spec/`](spec/README.md);
+Rust-specific notes are in
+[`docs/answer-contracts.md`](docs/answer-contracts.md),
+[`docs/generics-and-rows.md`](docs/generics-and-rows.md) and the checker's
+[`COVERAGE.md`](crates/telos-check/COVERAGE.md).
 
-```telos
-machine atm() for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Int)
+## Feature ledger
 
-    initial Locked
+The first prototype README ended with a "Not implemented" list. This is that list,
+item by item, with where each stands on this commit. The items are reproduced
+word for word from `git show 41710c4:README.md`, and the `id` of each is its key in
+[`conformance/extensions/index.json`](conformance/extensions/index.json), which maps the
+item to acceptance cases derived from the spec (see
+[`conformance/extensions/README.md`](conformance/extensions/README.md)).
 
-    Locked {
-        Authenticate(pin) => {
-            let account = Bank.Authenticate(pin)!
-            Authenticated(account)
-        }
-        Withdraw(_) => NotAuthenticated
-    }
-    Authenticated(account) as s {
-        Withdraw(amount) => {
-            let receipt = Bank.Withdraw(account, amount)!
-            (s, receipt)
-        }
-        Authenticate(_) => s
-    }
-    _, Logout => Locked
-}
+Status words, applied to the Rust implementation:
+
+- **checked**: every acceptance case for the item passes, and the item has no pending
+  program.
+- **partial**: its cases pass or mostly pass, but some pending program or sub-feature
+  is not a portable passing case yet, or some part is missing.
+- **pending**: the construct is not in this implementation.
+
+"Items" below counts the loads, runs and reports the runner compares, not cases.
+
+| id | Original item (`41710c4`) | Status | Evidence on this commit |
+| --- | --- | --- | --- |
+| `load-time-checking` | **No type checking at load time.** The opt-in static checker (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows nominal effects through calls, both branches, recursion, known callbacks, partial applications, and handler setup and clauses. Explicit rows are checked upper bounds and are advertised even if not fully used. This is not row polymorphism: unknown callbacks, higher-order recursion, values passed through mutable cells or operation answers may hide dependencies. Use explicit bounds for such entries. Row errors are `TelosError`s of kind `runtime` at load time. Result annotations do not check Telos bodies. | **checked** | 2 positive and 5 negative cases, 16 items pass. `telos::load` runs the checker as a gate, refusing rejected and incomplete programs. What the checker cannot establish is reported `incomplete` ([`COVERAGE.md`](crates/telos-check/COVERAGE.md)). |
+| `coverage-ownership` | No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime, or affine checks; no automatic heap promotion effects. Missing `impl` clauses fail at dispatch. | **partial** | 10 cases, 15 items pass: coverage over `Option`, unions and impl clauses, one-shot continuations, instance lifetimes, `Heap` rows. One pending program, `ownership/heap-counter-aliases`: how a host grants `Heap` to an entry is unspecified. `Heap` escape is decided per frame without alias analysis. |
+| `data-and-errors` | Records, `type` declarations, tagged unions outside machine states, `Option`, match guards, `?` propagation, `catch`, error unions as values (`BankError \| NotAuthenticated` is accepted in signatures and ignored). | **checked** | 27 cases (9 positive, 18 negative), 72 items pass: records, `type` unions, `Option`, guards (P1), `!`/`?`, `catch`, named and grouped error sets. |
+| `control-transfers` | `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. | **partial** | 9 cases, 31 items pass: `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. The pending program `control/recursion-limit` needs a limit outcome that `telos-conformance/1` cannot express. It runs instead as host checks (`frame-limit` outcome, cleanup on limit): 2 pass. |
+| `interpolation` | String interpolation (`{` in a string is a syntax error). | **checked** | 4 cases, 10 items pass. `"{name}"` and `"{a.b}"` only (P7). |
+| `generics-rows-impls` | Generics, row spreads, callable type annotations, forwarding, projections, interface inclusion, inline/anonymous implementations, canonical implementations, generic implementation selection (§5.6). | **checked** | 16 cases, 33 items pass: generics, callable annotations, row spreads, canonical implementations, implementation expressions, forwarding, projections, interface inclusion. `docs/generics-and-rows.md` still has a "Not supported" list that predates the last three; the runner is the evidence. |
+| `contracts-descriptions` | Static answer contracts for handlers and explicit request descriptions. | **checked** | 7 cases, 16 items pass. The surface syntax (`return(pattern) =>`, `describe`) is provisional: [`docs/answer-contracts.md`](docs/answer-contracts.md). |
+| `concurrency-cleanup-durability` | Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay. | **partial** | 6 cases: 16 items pass, **3 fail**; 11 pending programs, 9 of them host-checked. Sub-rows below. |
+| `numerics` | Float, `/`, `%`. Int is an unbounded BigInt in this interpreter. | **checked** | 6 cases, 32 items pass: `Float`, `/`, `%`, arbitrary-precision `Int` (P9). |
+
+Sub-rows of `concurrency-cleanup-durability`, which mixes three features:
+
+| Part | Status | Detail |
+| --- | --- | --- |
+| Concurrency: `Task`, actors, selective waiting | **pending** | `Task` is an unknown name. `concurrency/task-scope` fails (`Unknown name Task`). The three negative concurrency cases "pass" only because every program using `Task` is rejected, so they do not show the capture rules working. Pending programs `actor` (needs a spec decision), `fail-fast`, `scheduling-order`, `selective-waiting` (need a multi-request host protocol) are not run at all. Work on a `Task` branch is not on this commit. |
+| Cleanup obligations and resources | **partial** | `bracket` (provisional, P4) is implemented and `cleanup/bracket` passes; `File.open` is a provisional library over `bracket` and a granted `File` effect. The four cleanup pending programs run as host checks on `telos-journal` and pass (release after cancel, masked release, secondary cause, `File.open` open/close/fail/cancel). They are not portable `telos-conformance/1` cases. |
+| Durability, journals, replay | **partial** | `telos-journal` (native only) implements journals, operation IDs, strict replay and recovery (P5). The three durability pending programs run as host checks and pass (D1–D5, command in doubt, worker loss, collection independence), and `durability/deterministic-requests` passes as a case. Not in the WebAssembly module: `FileStore` is native only, and the JS adapter has no journal API. |
+
+## Provisional decisions
+
+The extension acceptance cases and the Rust implementation rest on audit decisions
+that the spec has not adopted. They can change; cases that depend on one say so in
+their `note`. From `conformance/extensions/index.json`:
+
+| Decision | What |
+| --- | --- |
+| P1 | Guards in `match` and `catch` arms only; pure, infallible `Bool` |
+| P2 | Hard keywords `return break continue loop while in`; a transfer's value starts on the keyword's line |
+| P3 | Type-directed completion of §8.3.2, replacing the prototype's value-based `Ok` wrapping |
+| P4 | `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order |
+| P5 | Journal entries keyed by stable `op_id`; replay compares before dispatch |
+| P6 | `List<T>` literals, `List.each`/`List.map`, `for x in` over `List` only |
+| P7 | `"{name}"` or `"{a.b}"` only, `\{` escapes; `Int`, `Float`, `String`, `Bool` display |
+| P9 | `Int` is arbitrary precision; `/` truncates toward zero, `%` takes the dividend's sign; `Float` is a finite binary64; a zero divisor or non-finite result is a defect |
+
+The index defines no P8. Also provisional, outside that list: the spellings in
+[`docs/answer-contracts.md`](docs/answer-contracts.md) (completion clause, `describe`,
+request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `2`).
+
+## Known gaps
+
+- **Concurrency is absent** (see the ledger). Nothing runs `Task`, actors or selective
+  waiting.
+- **Pending host-protocol programs.** The portable case format
+  (`telos-conformance/1`) has one outstanding request per execution and no
+  exit report, so 13 extension programs are "pending" and never count as passing,
+  even where host checks cover them. `--strict` fails while any exists.
+- **Heap grant** to an entry is unspecified (`ownership/heap-counter-aliases`).
+- **Checker limits.** Some programs report `incomplete` and are refused (generic
+  `==`, `with` over a generic value, mixed error sets in one `match`, failures in
+  setup); rows are not tracked through records or user generics; `Heap` escape is
+  conservative. Full lists: [`COVERAGE.md`](crates/telos-check/COVERAGE.md).
+- **Not in the JS module:** journals and recovery.
+- **CLI:** no flag for execution limits; `run` refuses `incomplete` programs.
+- **REPL:** re-loads the whole session each input; host answers are limited to `Int`,
+  `String`, `Bool`, `Unit`, tuples, `Ok`, `Err`.
+- **Documentation drift, not yet fixed:** `docs/rust-design.md` still says only
+  `telos-core` exists; `crates/README.md` lists only some crates;
+  `docs/generics-and-rows.md` "Not supported" is stale (above);
+  `crates/telos-wasm/README.md` records a build hash for an older tip. Trust the code
+  and `mise run wasm:check`.
+- **Unverified:** a Linux host reproducing the same Wasm bytes; the Tree-sitter grammar
+  (`tree-sitter-telos/`) and the Zed extension (`editors/zed/`) were not exercised for
+  this README.
+
+## Spec versus prototype
+
+The corpus in `conformance/cases` records what the TypeScript prototype does, not what
+the spec requires. The Rust implementation follows the spec, so the two differ, and
+the runner has two modes:
+
+```sh
+cargo run -q -p telos-conformance -- --quiet           # reference mode: exits 1, 39 cases differ
+cargo run -q -p telos-conformance -- --spec --strict   # spec mode: reviewed overrides, exits 0
 ```
 
-The whole example is `examples/atm.telos` (`node examples/run-atm.js`), which
-writes the same clauses in paired form;
-`examples/checkers/checkers.telos` keeps the playable checkers game's turn
-flow (§6.5.1) in a machine, installed once for the whole game.
+The differences are deliberate and listed per case in `spec/overrides.json` and
+`conformance/README.md` ("Static rejection versus the prototype"):
 
-- **Forms.** External (`machine m(params) for E`) or inline
-  (`effect = | Op ...`, which declares the effect `M` named after `m`).
-  `state = | A | B(x: T)` declares private cases, visible only in the
-  machine; `state = T` keeps an existing type (`Int`, `Bool`, tuples...).
-  Setup lines (`let`, `mut`) and `initial` run once per installation,
-  outside it.
-- **Clauses** are `StatePattern, Op(patterns) => body`, or a group
-  `StatePattern { Op(patterns) => body ... }` with one clause per line.
-  A group expands in place to one paired clause per member, so dispatch,
-  coverage and shadowing see exactly the paired form; groups and paired
-  clauses mix freely, in source order. The group head's binders and alias
-  are in scope in every member; a member may not rebind them. Groups do
-  not nest and members take no state pattern. Alternatives
-  (`A(p) | B(p, _)`) must bind the same names. The body's value is the next
-  state, or `(next, reply)` when the operation answers something other than
-  `Unit`. For a `Result` operation the reply is written plain and `Ok` is
-  added; a bare error or `!` gives the caller `Err(e)` and keeps the old state.
-- **Dispatch.** The first clause whose state and argument patterns match
-  runs. The next state is committed only when the clause completes. A failure,
-  defect, cancellation or abandoned continuation leaves the state unchanged;
-  effects the clause already performed (host calls, writes to other
-  handlers) are not undone. A clause may perform any effect, including host
-  effects, and so may suspend.
-- **Load-time checks.** Clauses name real operations, states and
-  constructors with the right arity. Every operation has a clause, and with
-  declared cases every `(state, operation)` pair has a clause that names the
-  state or uses `_`. A clause that earlier catch-all clauses (irrefutable
-  arguments and fields) already cover is unreachable and rejected. Clauses
-  that refine arguments or fields with literals are not proven exhaustive: a
-  request no clause matches is an invalid transition, reported at dispatch.
-  With `state = T` only the dispatch check applies. `requires` bounds the
-  clauses' requirements.
-- **Instances.** Each installation is a fresh instance starting at `initial`.
-  `with m() as a` names it; `body with a` shares it and its state.
-- **Not supported:** `become`, `with resume` in clauses, generic machines,
-  a request to the machine from inside its own running clause (a defect),
-  typed checks of state payloads or replies, events and message protocols.
+- **Programs are type-checked when they load.** The prototype's `load` did not check
+  types; ill-typed functions failed only when called, and the checker was opt-in.
+  Most reference-mode failures are programs now rejected at load. An `incomplete` check
+  is a refusal too.
+- **Completion** is type-directed (§8.3.2, P3); the prototype wrapped by looking at
+  values. A discarded `Result` is an error (§8.2).
+- **Language the prototype lacked** is implemented: records and unions, `Option`,
+  guards, `catch`, loops and transfers, interpolation, generics, rows, implementation
+  expressions, `Float`, `/`, `%`, `List`, `bracket` (see the ledger).
+- **Positions** are derived from byte spans; the JS adapter reports UTF-16 columns
+  as the prototype's lexer did. No corpus location has a non-ASCII character before it,
+  so that conversion is covered by synthetic tests only.
+- **JavaScript API changes** from the TypeScript default (use `telos-js/reference*` to
+  keep that): `load` type-checks and throws `TelosWasmError` for a rejected script;
+  `Signature` gains `name`, `Program` gains `effects`, `functions`, `diagnostics`,
+  `open`, `dispose`; values add records, opaque handles and `Option`; the Effect `load`
+  needs a `TelosWasm` service and a `Scope`; checker diagnostics have the Rust shape
+  (`phase`, `severity`, `code`, `message`, `line`, `col`, `rendered`).
 
-## Not implemented
+## Evidence: commands and tests
 
-- **No type checking at load time.** The opt-in static checker
-  (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows
-  nominal effects through calls, both branches, recursion, known callbacks,
-  partial applications, and handler setup and clauses. Explicit rows are
-  checked upper bounds and are advertised even if not fully used. This is
-  not row polymorphism: unknown callbacks, higher-order recursion, values
-  passed through mutable cells or operation answers may hide dependencies.
-  Use explicit bounds for such entries. Row errors are `TelosError`s of
-  kind `runtime` at load time. Result annotations do not check Telos bodies.
-- No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime,
-  or affine checks; no automatic heap promotion effects. Missing `impl`
-  clauses fail at dispatch.
-- Records, `type` declarations, tagged unions outside machine states,
-  `Option`, match guards, `?` propagation, `catch`, error unions as values
-  (`BankError | NotAuthenticated` is accepted in signatures and ignored).
-- `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`.
-- String interpolation (`{` in a string is a syntax error).
-- Generics, row spreads, callable type annotations, forwarding, projections,
-  interface inclusion, inline/anonymous implementations, canonical implementations,
-  generic implementation selection (§5.6).
-- Static answer contracts for handlers and explicit request descriptions.
-- Concurrency (`Task`, actors, selective waiting), cleanup obligations and
-  resources (`File.open`), durability, journals and replay.
-- Float, `/`, `%`. Int is an unbounded BigInt in this interpreter.
+Run on `f51e945`, Rust 1.90.0, macOS arm64, Node 24:
 
-## Layout
+| Command | Result |
+| --- | --- |
+| `cargo test --locked --workspace` | 417 passed, 0 failed |
+| `bun run test` (Vitest, then `node --test`) | 12 Vitest files, 141 tests; 131 `node --test` tests; 0 failed |
+| `cargo run -q -p telos-conformance -- --spec --strict --quiet` | exit 0 |
+| `cargo run -q -p telos-conformance -- --extensions --quiet` | exit 1: the 3 failing items are all `concurrency/task-scope` |
+| `cargo run -q -p telos-conformance -- --extensions --feature ID` | one ledger row (see `--list-features`); add `--negative` or `--positive` |
+| `node conformance/extensions/check.ts --readme` | 92 cases, 13 pending, 9 bullets: ok |
+| `node scripts/check-spec.js` | spec ok: 25 chapters, 13 sections |
+| `node scripts/wasm-artifact.ts check` | `artifacts/telos.wasm` current |
+| `bun run repl:build` | builds `dist/repl` |
 
-```
-src/errors.ts       TelosError and its kinds (syntax, runtime, host)
-src/ast.ts          AST types
-src/lexer.ts        tokens, with a newline flag used to end expressions
-src/parser.ts       recursive descent parser to a plain-object AST
-src/requirements.ts nominal requirement inference and explicit bounds
-src/patterns.ts     pattern matching, binder checks, coverage (usefulness), match checks
-src/machine.ts      machine checks (coverage, shadowing), transitions
-src/interpreter.ts  generator-based evaluator, handler installation, resume
-src/values.ts       runtime value classes and formatValue
-src/execution.ts    one stepped workflow execution; host value checks
-src/program.ts      Program: load, call, start, run, signature
-src/index.ts        public JS entry ("telos-js"); src/index.js re-exports it
-src/failures.ts     Effect tagged errors and TelosError -> failure mapping
-src/driver.ts       Effect driver behind Telos.run and Program#run
-src/effect.ts       Effect API ("telos-js/effect")
-src/check/          static checker ("telos-js/check"), its CLI and COVERAGE.md
-examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
-                    checkers/ (game with its turn machine + host)
-test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)
-repl/               browser REPL: engine, worker, page, build and loopback server
-tree-sitter-telos/  Tree-sitter grammar (editor support; own package.json)
-editors/zed/        Zed dev extension using that grammar; see editors/zed/README.md
+The code samples above were run: the CLI examples with `target/debug/telos`, the Rust
+snippet is the `telos` crate's doctest, the JavaScript and Effect samples against
+`examples/approval.telos` through `telos-js`. The browser `initTelos` sample is
+exercised by `test/default-entry.test.ts` and `test/fixtures/browser-default.ts`.
+
+`mise run check` runs the TypeScript checks (typecheck, lint, tests, format, spec check,
+REPL build); `mise run check:rust` runs the Rust ones (`fmt`, `clippy -D warnings`,
+tests, docs, a `wasm32` build). Both were not run as a whole for this README; the pieces
+above were.
+
+The ledger table's ids and the original items are checked by `conformance/extensions/check.ts
+--readme`, which reads `README.md` **at revision `41710c4`** from git, so this
+file's headings can change without affecting the index. If you reword a ledger row, the
+index is unaffected; if you rename a feature `id`, update `index.json`.
+
+## Developer guide
+
+```text
+crates/telos-core      source text, spans, diagnostics, one-shot tokens
+crates/telos-syntax    lexer, spanned AST, parser
+crates/telos-check     name resolution, inference with error rows, completions, load gate
+crates/telos-runtime   values, explicit-frame interpreter, handlers, machines, continuations
+crates/telos           host API: load, call, start/step/resume/cancel, host values
+crates/telos-cli       the `telos` binary (native only)
+crates/telos-journal   durable host: journals, op IDs, replay, recovery (native, FileStore native only)
+crates/telos-wasm      the wasm32 module over `telos`; ABI in its README
+conformance/           telos-conformance runner, core corpus, spec overrides, extensions/
+src/                   TypeScript: src/wasm/ (adapter), src/*.ts (reference), src/check/
+repl/ site/ deploy/    browser REPL, landing page, deployment config
+spec/                  the draft specification
+docs/                  Rust design notes (see drift above)
+examples/              Telos programs and their JS hosts
 ```
 
-### How suspension works
+Conventions (`crates/README.md`): no `unsafe`, positions are byte spans converted at
+the edge, diagnostics carry a phase, severity and stable kebab-case code, Telos
+recursion never becomes Rust recursion, every crate but the CLI builds for
+`wasm32-unknown-unknown`. `Cargo.lock` is checked in; commands use `--locked`.
 
-Every evaluation function is a JS generator. Dispatching an operation yields it up
-the generator stack. A handler installation steps its body's generator by
-hand: it answers requests addressed to it and yields the rest outward. A
-request that leaves the outermost generator stops execution and goes to the
-host as a suspension token. A suspended generator can be resumed only once,
-which is what the spec's affine continuations need (§7). An explicit
-`resume` continues stepping the same body generator from inside the clause.
+Common tasks (`mise tasks` lists all):
+
+```sh
+mise run check:rust                 # fmt, clippy, tests, docs, wasm32 build
+mise run check                      # typecheck, lint, tests, format, spec check, REPL build
+mise run build:wasm                 # target/wasm/telos.wasm, prints size and SHA-256
+mise run wasm:artifact              # refresh artifacts/telos.wasm + manifest (commit both)
+mise run conformance:rust           # core corpus; add -- --spec for spec mode
+mise run conformance:extensions     # feature acceptance cases
+```
+
+Changing the spec or a feature's behaviour: add or update the case under
+`conformance/extensions/` (expectations come from the spec, never from an
+implementation), run it with `--feature`, then update the ledger row here.
+
+## The TypeScript reference
+
+`src/` holds the original tree-walking prototype (strict TypeScript, run by Node's type
+stripping, no `eval`). It is the behavioural baseline the first conformance corpus was
+recorded from and is exported as `telos-js/reference`, `telos-js/reference/effect` and
+`telos-js/reference/check`. It has no `Float`, records, unions, `catch`, loops,
+interpolation or generics; it checks types only through its opt-in checker. It is
+kept for differential tests; new work targets the Rust implementation. Its checker
+coverage is in [`src/check/COVERAGE.md`](src/check/COVERAGE.md). The prototype
+README, with its full embedding and language notes, is at
+`git show 41710c4:README.md`.
+
+[`LICENSE`](LICENSE): MIT.

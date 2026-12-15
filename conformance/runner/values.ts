@@ -1,7 +1,16 @@
 // Conversions between fixture values and the reference interpreter's values,
 // and between the reference's positions and fixture positions.
 
-import { Tuple, UNIT, Variant, err, errorValue, formatValue, ok, type Value } from "telos-js";
+import {
+  Tuple,
+  UNIT,
+  Variant,
+  err,
+  errorValue,
+  formatValue,
+  ok,
+  type Value,
+} from "telos-js/reference";
 import type * as Fixture from "./fixture.ts";
 
 /** A fixture value the host passes in (argument or answer). */

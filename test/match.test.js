@@ -2,7 +2,7 @@
 // acceptance table §12.28) in the prototype's pattern subset.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { load, formatValue, TelosError, ok } from "telos-js";
+import { load, formatValue, TelosError, ok } from "telos-js/reference";
 
 const show = (v) => formatValue(v);
 const run = (source, entry = "main") => show(load(source).call(entry));
