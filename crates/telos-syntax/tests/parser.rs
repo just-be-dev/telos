@@ -1,0 +1,392 @@
+//! Spans, source positions, rejected syntax and the nesting limit.
+
+use telos_core::{Diagnostic, Source, Span};
+use telos_syntax::ast::*;
+use telos_syntax::{DEFAULT_MAX_DEPTH, NESTING_TOO_DEEP, ParseOptions, SYNTAX, parse, parse_with};
+
+fn source(text: &str) -> Source {
+    Source::new("test.telos", text).expect("small")
+}
+
+fn ok(text: &str) -> (Source, Program) {
+    let source = source(text);
+    let program = parse(&source).unwrap_or_else(|e| panic!("{}", e.render(&source)));
+    (source, program)
+}
+
+fn err(text: &str) -> (Source, Diagnostic) {
+    let source = source(text);
+    let error = parse(&source).expect_err("should not parse");
+    (source, error)
+}
+
+fn rendered(text: &str) -> String {
+    let (source, error) = err(text);
+    error.render(&source)
+}
+
+fn slice(source: &Source, span: Span) -> &str {
+    source.slice(span).expect("span inside the source")
+}
+
+fn main_body(program: &Program) -> &Block {
+    match program.decls.last() {
+        Some(Decl::Fn(f)) => &f.body,
+        other => panic!("expected a fn, got {other:?}"),
+    }
+}
+
+fn last_expr(program: &Program) -> &Expr {
+    match main_body(program).stmts.last().map(|s| &s.kind) {
+        Some(StmtKind::Expr(e)) => e,
+        other => panic!("expected an expression statement, got {other:?}"),
+    }
+}
+
+// --- spans -------------------------------------------------------------------
+
+#[test]
+fn declarations_and_names_carry_spans() {
+    let text = "effect Ask =\n  | Read(key: String, Int) -> Int?\n  | Ping\n\nfn get(x: Int, y) -> Result<Int, E1 | E2> requires Ask | Log {\n  x\n}\n";
+    let (s, program) = ok(text);
+    let Decl::Effect(effect) = &program.decls[0] else { panic!("effect") };
+    assert_eq!(
+        slice(&s, effect.span),
+        "effect Ask =\n  | Read(key: String, Int) -> Int?\n  | Ping"
+    );
+    assert_eq!(slice(&s, effect.name.span), "Ask");
+    let read = &effect.cases[0];
+    assert_eq!(slice(&s, read.span), "Read(key: String, Int) -> Int?");
+    assert_eq!(slice(&s, read.params[0].span), "key: String");
+    assert_eq!(read.params[1].name, None);
+    let answer = read.answer.as_ref().expect("answer");
+    assert_eq!(slice(&s, answer.span), "Int?");
+    let TypeKind::Name { name, args } = &answer.kind else { panic!("name") };
+    assert_eq!((name.name.as_str(), slice(&s, name.span)), ("Option", "?"));
+    assert_eq!(slice(&s, args[0].span), "Int");
+    assert_eq!(effect.cases[1].answer, None, "no `->` is kept as absent");
+
+    let Decl::Fn(get) = &program.decls[1] else { panic!("fn") };
+    assert_eq!(slice(&s, get.span), &text[text.find("fn get").expect("fn")..text.len() - 1]);
+    assert_eq!(slice(&s, get.params[1].span), "y");
+    assert_eq!(get.params[1].ty, None);
+    let ret = get.ret.as_ref().expect("ret");
+    let TypeKind::Name { args, .. } = &ret.kind else { panic!("name") };
+    assert!(matches!(&args[1].kind, TypeKind::Union(items) if items.len() == 2));
+    assert_eq!(slice(&s, args[1].span), "E1 | E2");
+    let requires = get.requires.as_ref().expect("requires");
+    assert_eq!(slice(&s, requires.span), "requires Ask | Log");
+    let names: Vec<_> =
+        Requires::bound(Some(requires)).expect("row").iter().map(Ident::as_str).collect();
+    assert_eq!(names, ["Ask", "Log"]);
+}
+
+#[test]
+fn requires_forms_are_distinguished() {
+    let (_, program) = ok("fn a() { 1 }\nfn b() requires _ { 1 }\nfn c() requires {} { 1 }");
+    let requires: Vec<_> = program
+        .decls
+        .iter()
+        .map(|d| match d {
+            Decl::Fn(f) => f.requires.as_ref().map(|r| r.effects.as_ref().map(Vec::len)),
+            _ => panic!("fn"),
+        })
+        .collect();
+    assert_eq!(requires, [None, Some(None), Some(Some(0))]);
+    for d in &program.decls[..2] {
+        let Decl::Fn(f) = d else { panic!("fn") };
+        assert_eq!(Requires::bound(f.requires.as_ref()), None, "both are inferred");
+    }
+}
+
+#[test]
+fn expressions_have_extents_and_reference_anchors() {
+    let (s, program) = ok("fn main() {\n  f(1, _).field! + -x * 2 with h(1) as alias\n}");
+    let e = last_expr(&program);
+    assert_eq!(slice(&s, e.span), "f(1, _).field! + -x * 2 with h(1) as alias");
+    let ExprKind::With(with) = &e.kind else { panic!("with") };
+    assert_eq!(slice(&s, e.anchor()), "with");
+    assert_eq!(with.alias.as_ref().map(|a| slice(&s, a.span)), Some("alias"));
+    assert_eq!(slice(&s, with.implementation.span), "h(1)");
+    let sum = &with.body;
+    assert_eq!(slice(&s, sum.anchor()), "+");
+    let ExprKind::Binary { op: BinaryOp::Add, left, right, .. } = &sum.kind else { panic!("+") };
+    assert_eq!(slice(&s, left.span), "f(1, _).field!");
+    assert_eq!(slice(&s, left.anchor()), "!");
+    let ExprKind::Propagate { operand, .. } = &left.kind else { panic!("!") };
+    assert_eq!(slice(&s, operand.anchor()), "field");
+    let ExprKind::Member { object, .. } = &operand.kind else { panic!(".") };
+    assert_eq!(slice(&s, object.span), "f(1, _)");
+    assert_eq!(slice(&s, object.anchor()), "(");
+    let ExprKind::Call { args, .. } = &object.kind else { panic!("call") };
+    assert!(matches!(args[1], Arg::Hole(span) if slice(&s, span) == "_"));
+    assert_eq!(slice(&s, right.span), "-x * 2");
+    let ExprKind::Binary { op: BinaryOp::Mul, left: negated, .. } = &right.kind else {
+        panic!("*")
+    };
+    assert_eq!(slice(&s, negated.span), "-x");
+}
+
+#[test]
+fn parentheses_group_without_a_node() {
+    let (s, program) = ok("fn main() { ((1 + 2)) * (3, 4) + () }");
+    let ExprKind::Binary { left: product, right: unit, .. } = &last_expr(&program).kind else {
+        panic!("+")
+    };
+    assert_eq!(slice(&s, unit.span), "()");
+    assert_eq!(unit.kind, ExprKind::Unit);
+    let ExprKind::Binary { left, right, .. } = &product.kind else { panic!("*") };
+    assert_eq!(slice(&s, left.span), "1 + 2");
+    assert_eq!(slice(&s, right.span), "(3, 4)");
+    assert_eq!(slice(&s, product.span), "((1 + 2)) * (3, 4)");
+}
+
+#[test]
+fn pipes_lower_to_calls_at_the_operator() {
+    let (s, program) = ok("fn main() { x |> f(1) }");
+    let e = last_expr(&program);
+    assert_eq!(slice(&s, e.span), "|>");
+    let ExprKind::Block(block) = &e.kind else { panic!("block") };
+    let StmtKind::Let { name, init, .. } = &block.stmts[0].kind else { panic!("let") };
+    assert_eq!(name.name, PIPE_INPUT);
+    assert_eq!(slice(&s, init.span), "x");
+    let StmtKind::Expr(call) = &block.stmts[1].kind else { panic!("call") };
+    let ExprKind::Call { callee, args, .. } = &call.kind else { panic!("call") };
+    assert_eq!(slice(&s, callee.span), "f");
+    assert!(matches!(&args[0], Arg::Expr(Expr { kind: ExprKind::Var(v), .. }) if v == PIPE_INPUT));
+
+    let (_, program) = ok("fn main() { x -> f }");
+    let ExprKind::Call { args, .. } = &last_expr(&program).kind else { panic!("call") };
+    assert!(matches!(&args[0], Arg::Expr(Expr { kind: ExprKind::Lambda(_), .. })));
+}
+
+#[test]
+fn patterns_keep_aliases_alternatives_and_negative_literals() {
+    let (s, program) =
+        ok("fn main() {\n  match x {\n    Some(y as z) | None as w => 1\n    -5 => 2\n  }\n}");
+    let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
+    let first = &m.arms[0].pattern;
+    assert_eq!(slice(&s, first.span), "Some(y as z) | None as w");
+    let PatternKind::Or(alternatives) = &first.kind else { panic!("or") };
+    assert_eq!(slice(&s, alternatives[1].anchor()), "as");
+    let PatternKind::Ctor { args, .. } = &alternatives[0].kind else { panic!("ctor") };
+    assert_eq!(slice(&s, args[0].span), "y as z");
+    let second = &m.arms[1].pattern;
+    assert_eq!(slice(&s, second.span), "-5");
+    let PatternKind::Lit(Literal::Int(n)) = &second.kind else { panic!("int") };
+    assert_eq!(n.to_i64(), Some(-5));
+    assert_eq!(slice(&s, m.arms[1].span), "-5 => 2");
+}
+
+#[test]
+fn machine_groups_expand_and_remember_their_group() {
+    let text = "machine door() for Door {\n  state = | Open | Closed(n: Int)\n  initial Open\n  Open, Close => Closed(1)\n  Closed(n) | Open {\n    Knock => Open\n    Close => Closed(n)\n  }\n}";
+    let (s, program) = ok(text);
+    let Decl::Machine(m) = &program.decls[0] else { panic!("machine") };
+    assert_eq!(m.effect.name, "Door");
+    let MachineState::Cases(cases) = &m.state else { panic!("cases") };
+    assert_eq!(slice(&s, cases[1].span), "Closed(n: Int)");
+    assert_eq!(m.clauses.len(), 3);
+    assert_eq!(slice(&s, m.clauses[0].span), "Open, Close => Closed(1)");
+    assert_eq!(m.clauses[0].group, None);
+    let group = "Closed(n) | Open {\n    Knock => Open\n    Close => Closed(n)\n  }";
+    for clause in &m.clauses[1..] {
+        assert_eq!(clause.group.map(|g| slice(&s, g)), Some(group));
+        assert_eq!(slice(&s, clause.state.span), "Closed(n) | Open");
+    }
+    assert_eq!(slice(&s, m.clauses[2].span), "Close => Closed(n)");
+}
+
+#[test]
+fn inline_machine_effects_are_named_after_the_machine() {
+    let (s, program) = ok(
+        "machine counter() {\n  effect = | Inc\n  state = Int\n  initial 0\n  n, Inc => n + 1\n}",
+    );
+    let Decl::Machine(m) = &program.decls[0] else { panic!("machine") };
+    assert_eq!(m.effect.name, "Counter");
+    assert_eq!(slice(&s, m.effect.span), "effect");
+    let inline = m.inline_effect.as_ref().expect("inline effect");
+    assert_eq!(slice(&s, inline.span), "effect = | Inc");
+    assert!(matches!(&m.state, MachineState::Type(t) if slice(&s, t.span) == "Int"));
+}
+
+#[test]
+fn errors_and_impls() {
+    let (s, program) = ok(
+        "error Oops(code: Int)\nimpl h(n: Int) for Ask {\n  mut count = n\n  Read(k) with resume => resume(count)\n}",
+    );
+    let Decl::Error(e) = &program.decls[0] else { panic!("error") };
+    assert_eq!(slice(&s, e.span), "error Oops(code: Int)");
+    let Decl::Impl(i) = &program.decls[1] else { panic!("impl") };
+    assert!(matches!(&i.init[0].kind, StmtKind::Let { mutable: true, .. }));
+    assert_eq!(slice(&s, i.clauses[0].span), "Read(k) with resume => resume(count)");
+    assert_eq!(i.clauses[0].resume.as_ref().map(|r| slice(&s, r.span)), Some("resume"));
+}
+
+// --- positions and rejected syntax -------------------------------------------
+
+#[test]
+fn errors_render_like_the_reference_with_utf16_columns() {
+    assert_eq!(
+        rendered("fn main() { \"😀é\" x }"),
+        "test.telos:1:19: error[syntax]: Expected a new line but found 'x'"
+    );
+    assert_eq!(
+        rendered("// 中文\nfn main() {\n\t\"ü\" + #\n}"),
+        "test.telos:3:8: error[syntax]: Unexpected character '#'"
+    );
+    assert_eq!(rendered("fn main() {"), "test.telos:1:12: error[syntax]: Unterminated block");
+    assert_eq!(
+        rendered("fn main() {}\r\nfn"),
+        "test.telos:2:3: error[syntax]: Expected ident but found end of input"
+    );
+}
+
+#[test]
+fn rejected_syntax_reports_a_syntax_diagnostic() {
+    let cases = [
+        ("effect E<T> = | A", "Generic effects are not supported by this prototype", (1, 9)),
+        ("fn f<T>() { 1 }", "Generic functions are not supported by this prototype", (1, 5)),
+        ("type T = Int", "Type declarations are not supported by this prototype", (1, 1)),
+        ("fn main() { x? }", "The absence suffix ? is not supported by this prototype", (1, 14)),
+        ("effect E = | A(..R)", "Expected upper but found '..'", (1, 16)),
+        (
+            "effect E = | A\neffect F = | B(x: List<..R>)",
+            "Row spreads are not supported by this prototype",
+            (2, 24),
+        ),
+        (
+            "fn f() -> Effect<Int> { 1 }",
+            "Use a direct result type and requires instead of Effect<...>",
+            (1, 17),
+        ),
+        (
+            "fn main() { match x { y if y => 1 } }",
+            "Match guards are not supported by this prototype",
+            (1, 25),
+        ),
+        ("fn main() {\n  return 1\n}", "'return' is not supported by this prototype", (2, 3)),
+        (
+            "impl h() for E { A as a => 1 }",
+            "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)",
+            (1, 20),
+        ),
+        ("fn main() { x |> f(_, _) }", "A value pipe can fill only one hole", (1, 15)),
+        ("fn main() { x -> f(_) }", "Closure pipe stages cannot have immediate holes", (1, 15)),
+        (
+            "machine m() for E {\n  state = Int\n  initial 0\n  S { S { A => 1 } }\n}",
+            "Clause groups cannot be nested",
+            (4, 7),
+        ),
+    ];
+    for (text, message, at) in cases {
+        let (s, error) = err(text);
+        assert_eq!(error.code, SYNTAX, "{text}");
+        assert_eq!((error.message.as_str(), error.js_location(&s)), (message, Some(at)), "{text}");
+    }
+}
+
+// --- nesting limit -------------------------------------------------------------
+
+/// Programs nesting one construct `n` times.
+fn deep_cases(n: usize) -> Vec<(&'static str, String)> {
+    let wrap = |body: String| format!("fn main() {{\n  {body}\n}}");
+    let around = |open: &str, inner: &str, close: &str| {
+        wrap(format!("{}{inner}{}", open.repeat(n), close.repeat(n)))
+    };
+    vec![
+        ("parens", around("(", "1", ")")),
+        ("tuples", around("(1, ", "1", ")")),
+        ("blocks", around("{", "1", "}")),
+        ("lets", around("{ let x = ", "1", " }")),
+        ("negation", around("-", "1", "")),
+        ("sum", around("", "1", " + 1")),
+        ("arguments", around("f(", "1", ")")),
+        ("calls", around("", "f", "()")),
+        ("members", around("", "x", ".y")),
+        ("propagation", around("", "x", "!")),
+        ("pipes", around("", "x", " |> f")),
+        ("with", around("", "x", " with h")),
+        ("lambdas", around("fn() { ", "1", " }")),
+        ("ifs", around("if a { ", "1", " }")),
+        ("matches", around("match x { _ => ", "1", " }")),
+        ("types", format!("fn f(x: {}Int{}) {{ 1 }}", "List<".repeat(n), ">".repeat(n))),
+        ("options", format!("fn f(x: Int{}) {{ 1 }}", "?".repeat(n))),
+        (
+            "patterns",
+            wrap(format!("match x {{\n {}y{} => 1\n}}", "Some(".repeat(n), ")".repeat(n))),
+        ),
+        (
+            "alternatives",
+            wrap(format!("match x {{\n {}y{} => 1\n}}", "(A | ".repeat(n), ")".repeat(n))),
+        ),
+    ]
+}
+
+#[test]
+fn pathological_nesting_fails_with_a_diagnostic() {
+    // Far past the limit: without the limit these overflow the stack.
+    for (name, text) in deep_cases(100_000) {
+        let (s, error) = err(&text);
+        assert_eq!(error.code, NESTING_TOO_DEEP, "{name}: {}", error.render(&s));
+        assert_eq!(error.message, format!("Nesting is deeper than {DEFAULT_MAX_DEPTH} levels"));
+        assert!(error.span.is_some(), "{name}");
+    }
+}
+
+#[test]
+fn nesting_up_to_the_limit_fits_in_a_small_stack() {
+    // For each construct, the deepest program under the limit parses, and parsing,
+    // dumping and dropping it fits in 2 MiB in an unoptimized build. (Optimized
+    // builds need about a third of that, well inside the 1 MiB default Wasm stack.)
+    let handle = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(|| {
+            for index in 0..deep_cases(1).len() {
+                let attempt = |n: usize| {
+                    let (name, text) = deep_cases(n).swap_remove(index);
+                    let source = source(&text);
+                    match parse(&source) {
+                        Ok(program) => {
+                            let _ = telos_syntax::dump::dump(&program, &source);
+                            Ok(())
+                        }
+                        Err(e) if e.code == NESTING_TOO_DEEP => Err(name),
+                        Err(e) => panic!("{name} x{n}: {}", e.render(&source)),
+                    }
+                };
+                let (mut ok, mut too_deep) = (1, DEFAULT_MAX_DEPTH as usize + 1);
+                assert!(attempt(ok).is_ok() && attempt(too_deep).is_err());
+                while too_deep - ok > 1 {
+                    let mid = (ok + too_deep) / 2;
+                    if attempt(mid).is_ok() {
+                        ok = mid;
+                    } else {
+                        too_deep = mid;
+                    }
+                }
+                // Every construct allows at least a quarter of the limit: one `if` level
+                // nests an `if`, its block and the expression in it.
+                assert!(
+                    ok >= DEFAULT_MAX_DEPTH as usize / 4,
+                    "{:?} allows only {ok}",
+                    attempt(too_deep)
+                );
+            }
+        })
+        .expect("spawn");
+    handle.join().expect("no stack overflow");
+}
+
+#[test]
+fn the_limit_is_configurable() {
+    let text = "fn main() { ((((1)))) }";
+    let s = source(text);
+    let mut options = ParseOptions::default();
+    options.max_depth = 4;
+    let error = parse_with(&s, options).expect_err("too deep");
+    assert_eq!(error.code, NESTING_TOO_DEEP);
+    assert_eq!(error.message, "Nesting is deeper than 4 levels");
+    options.max_depth = 16;
+    assert!(parse_with(&s, options).is_ok());
+}

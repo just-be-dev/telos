@@ -1,0 +1,1419 @@
+//! Recursive-descent parser, a port of `src/parser.ts`.
+//!
+//! The parser stops at the first error, as the reference does, and reports it with
+//! the reference's message at the reference's position. Nesting is bounded by
+//! [`ParseOptions::max_depth`] so that no input overflows the native or Wasm stack,
+//! and so that consumers may walk the tree recursively.
+
+use std::collections::HashSet;
+
+use telos_core::{Diagnostic, Phase, Source, Span};
+
+use crate::ast::*;
+use crate::lexer::{Keyword, Symbol, Token, TokenKind, tokenize};
+use crate::{NESTING_TOO_DEEP, SYNTAX};
+
+/// The default for [`ParseOptions::max_depth`].
+///
+/// At this depth, parsing needs at most about 400 KiB of stack in an optimized build
+/// (the default Wasm stack is 1 MiB) and about 1 MiB unoptimized; the tests check
+/// that every nested construct parses at the limit within 2 MiB.
+pub const DEFAULT_MAX_DEPTH: u32 = 256;
+
+/// Settings for [`parse_with`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ParseOptions {
+    /// The deepest nesting accepted. Every nested expression, block, pattern and
+    /// type counts one level, and so does every operator, call, member access, `!`,
+    /// pipe stage, `with` or `?` applied to an operand, since each adds a level to
+    /// the tree. A tree from a successful parse is never deeper than about this many
+    /// nodes, so code that walks it recursively needs stack for that depth only.
+    pub max_depth: u32,
+}
+
+impl Default for ParseOptions {
+    fn default() -> Self {
+        Self { max_depth: DEFAULT_MAX_DEPTH }
+    }
+}
+
+/// Parse a whole script with the default options.
+///
+/// # Errors
+///
+/// The first lexical or syntax error, as a [`Phase::Syntax`] diagnostic with code
+/// [`SYNTAX`] (or [`NESTING_TOO_DEEP`] past the depth limit) and a span whose start is
+/// the reference's error position.
+pub fn parse(source: &Source) -> Result<Program, Diagnostic> {
+    parse_with(source, ParseOptions::default())
+}
+
+/// Parse a whole script.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn parse_with(source: &Source, options: ParseOptions) -> Result<Program, Diagnostic> {
+    let tokens = tokenize(source)?;
+    let mut parser = Parser {
+        source,
+        tokens,
+        pos: 0,
+        prev_end: 0,
+        depth: 0,
+        max_depth: options.max_depth,
+        grouped: HashSet::new(),
+    };
+    parser.program()
+}
+
+type PResult<T> = Result<T, Diagnostic>;
+
+fn syntax_error(message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic::error(Phase::Syntax, SYNTAX, message).with_span(span)
+}
+
+/// The capitalized form of a machine name, the name of its inline effect.
+fn capitalize(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+struct Parser<'s> {
+    source: &'s Source,
+    tokens: Vec<Token>,
+    pos: usize,
+    /// End of the last consumed token: the end of the node being finished.
+    prev_end: u32,
+    depth: u32,
+    max_depth: u32,
+    /// Spans of parenthesized calls, which a pipe calls as a whole.
+    grouped: HashSet<Span>,
+}
+
+impl Parser<'_> {
+    // --- token helpers -------------------------------------------------------
+
+    fn peek_at(&self, offset: usize) -> &Token {
+        let last = self.tokens.len() - 1;
+        &self.tokens[(self.pos + offset).min(last)]
+    }
+
+    fn peek(&self) -> &Token {
+        self.peek_at(0)
+    }
+
+    fn next(&mut self) -> Token {
+        let token = self.peek().clone();
+        if token.kind != TokenKind::Eof {
+            self.pos += 1;
+            self.prev_end = token.span.end;
+        }
+        token
+    }
+
+    fn text(&self, token: &Token) -> &str {
+        self.source.slice(token.span).unwrap_or("")
+    }
+
+    fn is_sym_at(&self, symbol: Symbol, offset: usize) -> bool {
+        self.peek_at(offset).kind == TokenKind::Symbol(symbol)
+    }
+
+    fn is_sym(&self, symbol: Symbol) -> bool {
+        self.is_sym_at(symbol, 0)
+    }
+
+    fn is_kw_at(&self, keyword: Keyword, offset: usize) -> bool {
+        self.peek_at(offset).kind == TokenKind::Keyword(keyword)
+    }
+
+    fn is_kw(&self, keyword: Keyword) -> bool {
+        self.is_kw_at(keyword, 0)
+    }
+
+    fn is_ident(&self) -> bool {
+        self.peek().kind == TokenKind::Ident
+    }
+
+    fn is_upper_at(&self, offset: usize) -> bool {
+        self.peek_at(offset).kind == TokenKind::Upper
+    }
+
+    /// An identifier spelled `word` (a contextual keyword such as `machine`).
+    fn is_word(&self, word: &str) -> bool {
+        self.is_ident() && self.text(self.peek()) == word
+    }
+
+    fn is_eof(&self) -> bool {
+        self.peek().kind == TokenKind::Eof
+    }
+
+    fn describe(&self, token: &Token) -> String {
+        match &token.kind {
+            TokenKind::Eof => "end of input".into(),
+            TokenKind::Str(value) => format!("string \"{value}\""),
+            TokenKind::Int(value) => format!("'{value}'"),
+            _ => format!("'{}'", self.text(token)),
+        }
+    }
+
+    fn error_here(&self, message: impl Into<String>) -> Diagnostic {
+        syntax_error(message, self.peek().span)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn expected(&self, what: &str) -> Diagnostic {
+        self.error_here(format!("Expected {what} but found {}", self.describe(self.peek())))
+    }
+
+    fn expect_sym(&mut self, symbol: Symbol) -> PResult<Span> {
+        if !self.is_sym(symbol) {
+            return Err(self.expected(symbol.as_str()));
+        }
+        Ok(self.next().span)
+    }
+
+    fn expect_kw(&mut self, keyword: Keyword) -> PResult<Span> {
+        if !self.is_kw(keyword) {
+            return Err(self.expected(keyword.as_str()));
+        }
+        Ok(self.next().span)
+    }
+
+    fn ident_of(&self, token: &Token) -> Ident {
+        Ident { name: self.text(token).to_owned(), span: token.span }
+    }
+
+    fn expect_ident(&mut self) -> PResult<Ident> {
+        if !self.is_ident() {
+            return Err(self.expected("ident"));
+        }
+        let token = self.next();
+        Ok(self.ident_of(&token))
+    }
+
+    fn expect_upper(&mut self) -> PResult<Ident> {
+        if !self.is_upper_at(0) {
+            return Err(self.expected("upper"));
+        }
+        let token = self.next();
+        Ok(self.ident_of(&token))
+    }
+
+    /// From `start` to the end of the last consumed token.
+    fn span_from(&self, start: u32) -> Span {
+        Span::new(start, self.prev_end.max(start))
+    }
+
+    fn start(&self) -> u32 {
+        self.peek().span.start
+    }
+
+    /// Count one level of nesting, failing past the limit.
+    fn enter(&mut self) -> PResult<()> {
+        self.depth += 1;
+        if self.depth > self.max_depth {
+            return Err(Diagnostic::error(
+                Phase::Syntax,
+                NESTING_TOO_DEEP,
+                format!("Nesting is deeper than {} levels", self.max_depth),
+            )
+            .with_span(self.peek().span));
+        }
+        Ok(())
+    }
+
+    /// Run `f` one level deeper.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        self.enter()?;
+        let result = f(self);
+        self.depth -= 1;
+        result
+    }
+
+    fn expect_new_line(&self) -> PResult<()> {
+        if !self.is_sym(Symbol::RBrace) && !self.peek().newline_before {
+            return Err(self.expected_new_line());
+        }
+        Ok(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn expected_new_line(&self) -> Diagnostic {
+        self.error_here(format!("Expected a new line but found {}", self.describe(self.peek())))
+    }
+
+    /// `( item, ... )` with an optional trailing comma, after the `(` was seen.
+    fn comma_list<T>(&mut self, mut item: impl FnMut(&mut Self) -> PResult<T>) -> PResult<Vec<T>> {
+        self.expect_sym(Symbol::LParen)?;
+        let mut items = Vec::new();
+        while !self.is_sym(Symbol::RParen) {
+            items.push(item(self)?);
+            if !self.is_sym(Symbol::RParen) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        self.expect_sym(Symbol::RParen)?;
+        Ok(items)
+    }
+
+    /// A `(` on the same line: an argument list rather than a new expression.
+    fn at_same_line_paren(&self) -> bool {
+        self.is_sym(Symbol::LParen) && !self.peek().newline_before
+    }
+
+    // --- declarations --------------------------------------------------------
+
+    fn program(&mut self) -> PResult<Program> {
+        let mut decls = Vec::new();
+        while !self.is_eof() {
+            if !self.peek().newline_before && !decls.is_empty() {
+                return Err(self.error_here("Expected a new line before the next declaration"));
+            }
+            let decl = if self.is_kw(Keyword::Effect) {
+                Decl::Effect(self.effect_decl()?)
+            } else if self.is_kw(Keyword::Impl) {
+                Decl::Impl(self.impl_decl()?)
+            } else if self.is_kw(Keyword::Fn) {
+                Decl::Fn(self.fn_decl()?)
+            // `error` and `machine` are contextual so that existing scripts may keep
+            // them as ordinary names.
+            } else if self.is_word("error") && self.is_upper_at(1) {
+                Decl::Error(self.error_decl()?)
+            } else if self.is_word("machine") {
+                Decl::Machine(self.machine_decl()?)
+            } else if self.is_word("type") {
+                return Err(
+                    self.error_here("Type declarations are not supported by this prototype")
+                );
+            } else {
+                return Err(self.error_here(format!(
+                    "Expected a declaration (effect, error, impl, machine or fn) but found {}",
+                    self.describe(self.peek())
+                )));
+            };
+            decls.push(decl);
+        }
+        Ok(Program { decls })
+    }
+
+    fn effect_decl(&mut self) -> PResult<EffectDecl> {
+        let start = self.expect_kw(Keyword::Effect)?;
+        let name = self.expect_upper()?;
+        if self.is_sym(Symbol::Lt) {
+            return Err(self.error_here("Generic effects are not supported by this prototype"));
+        }
+        self.expect_sym(Symbol::Eq)?;
+        let cases = self.op_cases(&name.name)?;
+        if cases.is_empty() {
+            return Err(syntax_error(
+                format!("Effect {} declares no operations", name.name),
+                start,
+            ));
+        }
+        Ok(EffectDecl { name, cases, span: self.span_from(start.start) })
+    }
+
+    fn op_cases(&mut self, effect: &str) -> PResult<Vec<OpCase>> {
+        let mut cases: Vec<OpCase> = Vec::new();
+        while self.is_sym(Symbol::Bar) {
+            self.next();
+            if self.is_sym(Symbol::DotDot) {
+                return Err(self.error_here(
+                    "Interface inclusion (| ..Name) is not supported by this prototype",
+                ));
+            }
+            let name = self.expect_upper()?;
+            let mut params = Vec::new();
+            if self.at_same_line_paren() {
+                params = self.comma_list(|p| {
+                    let start = p.start();
+                    // Either `name: Type` or a positional `Type`.
+                    let name = if p.is_ident() && p.is_sym_at(Symbol::Colon, 1) {
+                        let name = p.expect_ident()?;
+                        p.next();
+                        Some(name)
+                    } else {
+                        None
+                    };
+                    let ty = p.ty()?;
+                    Ok(OpParam { name, ty, span: p.span_from(start) })
+                })?;
+            }
+            let answer = if self.is_sym(Symbol::Arrow) {
+                self.next();
+                Some(self.ty()?)
+            } else {
+                None
+            };
+            if cases.iter().any(|c| c.name.name == name.name) {
+                return Err(syntax_error(
+                    format!("Duplicate operation {effect}.{}", name.name),
+                    name.span,
+                ));
+            }
+            let span = self.span_from(name.span.start);
+            cases.push(OpCase { name, params, answer, span });
+        }
+        Ok(cases)
+    }
+
+    fn error_decl(&mut self) -> PResult<ErrorDecl> {
+        let start = self.next().span.start; // `error`
+        let name = self.expect_upper()?;
+        let fields = if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
+        Ok(ErrorDecl { name, fields, span: self.span_from(start) })
+    }
+
+    // --- machines (spec §6.5) ------------------------------------------------
+
+    fn machine_decl(&mut self) -> PResult<MachineDecl> {
+        let start = self.next().span; // `machine`
+        if !self.is_ident() {
+            return Err(self.error_here(format!(
+                "A machine needs a lower-case name, found {}",
+                self.describe(self.peek())
+            )));
+        }
+        let name = self.expect_ident()?;
+        if !self.is_sym(Symbol::LParen) {
+            return Err(self.error_here(format!(
+                "machine {0} needs a parameter list; write {0}() for none",
+                name.name
+            )));
+        }
+        let params = self.param_list()?;
+        let mut effect = None;
+        let mut requires = None;
+        if self.is_kw(Keyword::For) {
+            self.next();
+            effect = Some(self.expect_upper()?);
+            requires = self.requirements()?;
+        }
+        self.expect_sym(Symbol::LBrace)?;
+        let mut inline_effect = None;
+        if self.is_kw(Keyword::Effect) {
+            let keyword = self.next().span;
+            if let Some(effect) = &effect {
+                return Err(syntax_error(
+                    format!(
+                        "machine {} implements {1}; drop `for {1}` or the inline `effect =`",
+                        name.name, effect.name
+                    ),
+                    keyword,
+                ));
+            }
+            let inline_name = Ident { name: capitalize(&name.name), span: keyword };
+            self.expect_sym(Symbol::Eq)?;
+            let cases = self.op_cases(&inline_name.name)?;
+            if cases.is_empty() {
+                return Err(syntax_error(
+                    format!("machine {} declares no operations", name.name),
+                    keyword,
+                ));
+            }
+            effect = Some(inline_name.clone());
+            inline_effect =
+                Some(EffectDecl { name: inline_name, cases, span: self.span_from(keyword.start) });
+        }
+        let Some(effect) = effect else {
+            return Err(self.error_here(format!(
+                "machine {} needs `for Effect` or an inline `effect =` declaration",
+                name.name
+            )));
+        };
+        if !(self.is_word("state") && self.is_sym_at(Symbol::Eq, 1)) {
+            return Err(self.error_here(format!(
+                "Expected `state =` but found {}",
+                self.describe(self.peek())
+            )));
+        }
+        self.next();
+        self.next();
+        let state = if self.is_sym(Symbol::Bar) {
+            let mut cases: Vec<StateCase> = Vec::new();
+            while self.is_sym(Symbol::Bar) {
+                self.next();
+                let case = self.expect_upper()?;
+                if cases.iter().any(|c| c.name.name == case.name) {
+                    return Err(syntax_error(format!("Duplicate state {}", case.name), case.span));
+                }
+                let fields =
+                    if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
+                let span = self.span_from(case.span.start);
+                cases.push(StateCase { name: case, fields, span });
+            }
+            MachineState::Cases(cases)
+        } else {
+            MachineState::Type(self.ty()?)
+        };
+        let mut init = Vec::new();
+        while !self.is_word("initial") || self.is_sym_at(Symbol::Eq, 1) {
+            // A clause (`_, Op` or `State, Op`) or a group (`State {`) before `initial`.
+            let clause_ahead = self.is_sym(Symbol::Underscore)
+                || (self.is_upper_at(0)
+                    && (self.is_sym_at(Symbol::Comma, 1)
+                        || self.is_sym_at(Symbol::Bar, 1)
+                        || self.is_sym_at(Symbol::LBrace, 1)
+                        || self.is_kw_at(Keyword::As, 1)));
+            if self.is_sym(Symbol::RBrace) || self.is_eof() || clause_ahead {
+                return Err(
+                    self.error_here(format!("machine {} needs an `initial` state", name.name))
+                );
+            }
+            init.push(self.statement()?);
+            self.expect_new_line()?;
+        }
+        self.next();
+        let initial = self.expression()?;
+        self.expect_new_line()?;
+        let mut clauses = Vec::new();
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_eof() {
+                return Err(self.error_here(format!("Unterminated machine {}", name.name)));
+            }
+            // Each item starts on its own line, so `initial` ends at its line.
+            self.machine_item(&mut clauses)?;
+            self.expect_new_line()?;
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        if clauses.is_empty() {
+            return Err(syntax_error(format!("machine {} has no clauses", name.name), start));
+        }
+        Ok(MachineDecl {
+            name,
+            params,
+            effect,
+            inline_effect,
+            requires,
+            state,
+            init,
+            initial,
+            clauses,
+            span: self.span_from(start.start),
+        })
+    }
+
+    /// One machine item: a paired clause `P1 | P2, Op(p, ...) => body`, or a clause
+    /// group `P1 | P2 { Op(p, ...) => body ... }`, which expands in place to one
+    /// paired clause per group clause (spec §6.5). After the state pattern, `,`
+    /// chooses a paired clause and `{` a group.
+    fn machine_item(&mut self, clauses: &mut Vec<MachineClause>) -> PResult<()> {
+        let start = self.start();
+        let state = self.pattern()?;
+        if self.is_sym(Symbol::Comma) {
+            self.next();
+            let (op, patterns, _) = self.operation_head(false)?;
+            let body = self.expression()?;
+            let span = self.span_from(start);
+            clauses.push(MachineClause { state, op, patterns, body, span, group: None });
+            return Ok(());
+        }
+        if !self.is_sym(Symbol::LBrace) {
+            return Err(self.error_here(format!(
+                "Expected ',' (a clause) or '{{' (a clause group) after the state pattern, found {}",
+                self.describe(self.peek())
+            )));
+        }
+        let open = self.expect_sym(Symbol::LBrace)?;
+        if self.is_sym(Symbol::RBrace) {
+            return Err(syntax_error("A clause group needs at least one clause", open));
+        }
+        let first = clauses.len();
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_eof() {
+                return Err(self.error_here("Unterminated clause group"));
+            }
+            let clause_start = self.peek().span;
+            match self.group_clause_form() {
+                Some(Symbol::LBrace) => {
+                    return Err(syntax_error("Clause groups cannot be nested", clause_start));
+                }
+                Some(Symbol::Comma) => {
+                    return Err(syntax_error(
+                        "A group clause takes no state pattern; the group's head is its state",
+                        clause_start,
+                    ));
+                }
+                _ => {}
+            }
+            let (op, patterns, _) = self.operation_head(false)?;
+            let body = self.expression()?;
+            let span = self.span_from(clause_start.start);
+            clauses.push(MachineClause {
+                state: state.clone(),
+                op,
+                patterns,
+                body,
+                span,
+                group: None,
+            });
+            self.expect_new_line()?;
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        let group = self.span_from(start);
+        for clause in &mut clauses[first..] {
+            clause.group = Some(group);
+        }
+        Ok(())
+    }
+
+    /// Scan the rest of a group clause's head: `=>`, `{` or `,` at paren depth 0.
+    fn group_clause_form(&self) -> Option<Symbol> {
+        let mut depth = 0i32;
+        for k in 0.. {
+            let token = self.peek_at(k);
+            if token.kind == TokenKind::Eof || (k > 0 && token.newline_before) {
+                return None;
+            }
+            match token.kind {
+                TokenKind::Symbol(Symbol::LParen) => depth += 1,
+                TokenKind::Symbol(Symbol::RParen) => depth -= 1,
+                TokenKind::Symbol(s @ (Symbol::FatArrow | Symbol::LBrace | Symbol::Comma))
+                    if depth == 0 =>
+                {
+                    return Some(s);
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// `Op(p, ...) =>` (or `with resume =>` in an impl). The argument patterns may
+    /// carry `as`; the operation pattern as a whole is a request, not a value, and
+    /// may not (spec §2.3.6).
+    fn operation_head(&mut self, in_impl: bool) -> PResult<(Ident, Vec<Pattern>, Option<Ident>)> {
+        if !self.is_upper_at(0) {
+            return Err(self.error_here(format!(
+                "Expected an operation but found {}",
+                self.describe(self.peek())
+            )));
+        }
+        let op = self.expect_upper()?;
+        let patterns =
+            if self.at_same_line_paren() { self.comma_list(Self::pattern)? } else { Vec::new() };
+        if self.is_kw(Keyword::As) {
+            return Err(self.error_here(format!(
+                "An operation pattern cannot take `as`; alias its arguments instead, as in {}(x as y)",
+                op.name
+            )));
+        }
+        let mut resume = None;
+        if self.is_kw(Keyword::With) {
+            if !in_impl {
+                return Err(self.error_here(
+                    "A machine clause cannot take `with resume`; its value is the transition",
+                ));
+            }
+            self.next();
+            resume = Some(self.expect_ident()?);
+        }
+        self.expect_sym(Symbol::FatArrow)?;
+        Ok((op, patterns, resume))
+    }
+
+    fn impl_decl(&mut self) -> PResult<ImplDecl> {
+        let start = self.expect_kw(Keyword::Impl)?;
+        let name = self.expect_ident()?;
+        let params = self.param_list()?;
+        self.expect_kw(Keyword::For)?;
+        let effect = self.expect_upper()?;
+        self.expect_sym(Symbol::LBrace)?;
+        let mut init = Vec::new();
+        let mut clauses = Vec::new();
+        while !self.is_sym(Symbol::RBrace) {
+            if self.at_clause_start() {
+                let clause_start = self.start();
+                let (op, patterns, resume) = self.operation_head(true)?;
+                let body = self.expression()?;
+                let span = self.span_from(clause_start);
+                clauses.push(Clause { op, patterns, resume, body, span });
+            } else {
+                if !clauses.is_empty() {
+                    return Err(self.error_here(
+                        "Only operation clauses may follow the first clause of an impl",
+                    ));
+                }
+                init.push(self.statement()?);
+            }
+            if !self.is_sym(Symbol::RBrace) && !self.peek().newline_before {
+                return Err(self.error_here(format!(
+                    "Expected a new line but found {}",
+                    self.describe(self.peek())
+                )));
+            }
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        Ok(ImplDecl { name, params, effect, init, clauses, span: self.span_from(start.start) })
+    }
+
+    /// A clause starts with `Op =>`, `Op with`, `Op(...) =>` or `Op(...) with`.
+    fn at_clause_start(&self) -> bool {
+        if !self.is_upper_at(0) {
+            return false;
+        }
+        let mut k = 1;
+        if self.is_sym_at(Symbol::LParen, k) {
+            let mut depth = 0i32;
+            loop {
+                let token = self.peek_at(k);
+                match token.kind {
+                    TokenKind::Eof => return false,
+                    TokenKind::Symbol(Symbol::LParen) => depth += 1,
+                    TokenKind::Symbol(Symbol::RParen) => {
+                        depth -= 1;
+                        if depth == 0 {
+                            k += 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                k += 1;
+            }
+        }
+        // `as` is not valid here; operation_head reports it.
+        self.is_sym_at(Symbol::FatArrow, k)
+            || self.is_kw_at(Keyword::With, k)
+            || self.is_kw_at(Keyword::As, k)
+    }
+
+    // --- patterns ------------------------------------------------------------
+
+    // pattern      = alternatives
+    // alternatives = aliased { "|" aliased }
+    // aliased      = base [ "as" identifier ]   (`as` binds tighter than `|`)
+    fn pattern(&mut self) -> PResult<Pattern> {
+        self.enter()?;
+        let start = self.start();
+        let first = self.aliased_pattern()?;
+        let pattern = if self.is_sym(Symbol::Bar) { self.or_pattern(start, first)? } else { first };
+        self.depth -= 1;
+        Ok(pattern)
+    }
+
+    #[inline(never)]
+    fn or_pattern(&mut self, start: u32, first: Pattern) -> PResult<Pattern> {
+        let mut alternatives = vec![first];
+        while self.is_sym(Symbol::Bar) {
+            self.next();
+            alternatives.push(self.aliased_pattern()?);
+        }
+        Ok(Pattern { kind: PatternKind::Or(alternatives), span: self.span_from(start) })
+    }
+
+    fn aliased_pattern(&mut self) -> PResult<Pattern> {
+        let start = self.start();
+        let pattern = self.base_pattern()?;
+        if !self.is_kw(Keyword::As) {
+            return Ok(pattern);
+        }
+        self.alias_pattern(start, pattern)
+    }
+
+    #[inline(never)]
+    fn alias_pattern(&mut self, start: u32, pattern: Pattern) -> PResult<Pattern> {
+        let as_span = self.next().span;
+        if !self.is_ident() {
+            return Err(self.error_here(format!(
+                "Expected a lower-case name after `as` but found {}",
+                self.describe(self.peek())
+            )));
+        }
+        let name = self.expect_ident()?;
+        let kind = PatternKind::Alias { pattern: Box::new(pattern), name, as_span };
+        Ok(Pattern { kind, span: self.span_from(start) })
+    }
+
+    fn base_pattern(&mut self) -> PResult<Pattern> {
+        match self.peek().kind {
+            TokenKind::Upper => self.ctor_pattern(),
+            TokenKind::Symbol(Symbol::LParen) => self.tuple_pattern(),
+            _ => self.atom_pattern(),
+        }
+    }
+
+    fn ctor_pattern(&mut self) -> PResult<Pattern> {
+        let token = self.next();
+        let name = self.ident_of(&token);
+        let args =
+            if self.at_same_line_paren() { self.comma_list(Self::pattern)? } else { Vec::new() };
+        Ok(Pattern {
+            kind: PatternKind::Ctor { name, args },
+            span: self.span_from(token.span.start),
+        })
+    }
+
+    fn tuple_pattern(&mut self) -> PResult<Pattern> {
+        let start = self.next().span.start;
+        let mut items = Vec::new();
+        while !self.is_sym(Symbol::RParen) {
+            items.push(self.pattern()?);
+            if !self.is_sym(Symbol::RParen) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        self.expect_sym(Symbol::RParen)?;
+        // `()` is the unit pattern: an empty tuple pattern. `(P)` only groups.
+        if items.len() == 1 {
+            return Ok(items.remove(0));
+        }
+        Ok(Pattern { kind: PatternKind::Tuple(items), span: self.span_from(start) })
+    }
+
+    #[inline(never)]
+    fn atom_pattern(&mut self) -> PResult<Pattern> {
+        let token = self.next();
+        let kind = match &token.kind {
+            TokenKind::Symbol(Symbol::Underscore) => PatternKind::Wild,
+            TokenKind::Ident => PatternKind::Bind(self.ident_of(&token)),
+            TokenKind::Int(value) => PatternKind::Lit(Literal::Int(value.clone())),
+            TokenKind::Str(value) => PatternKind::Lit(Literal::Str(value.to_string())),
+            TokenKind::Keyword(Keyword::True) => PatternKind::Lit(Literal::Bool(true)),
+            TokenKind::Keyword(Keyword::False) => PatternKind::Lit(Literal::Bool(false)),
+            TokenKind::Symbol(Symbol::Minus) if matches!(self.peek().kind, TokenKind::Int(_)) => {
+                let TokenKind::Int(value) = self.next().kind else { unreachable!("checked above") };
+                PatternKind::Lit(Literal::Int(value.negated()))
+            }
+            _ => {
+                return Err(syntax_error(
+                    format!("Unsupported pattern {}", self.describe(&token)),
+                    token.span,
+                ));
+            }
+        };
+        Ok(Pattern { kind, span: self.span_from(token.span.start) })
+    }
+
+    // --- functions, requirements and parameters -------------------------------
+
+    fn fn_decl(&mut self) -> PResult<FnDecl> {
+        let start = self.expect_kw(Keyword::Fn)?;
+        let name = self.expect_ident()?;
+        if self.is_sym(Symbol::Lt) {
+            return Err(self.error_here("Generic functions are not supported by this prototype"));
+        }
+        let params = self.param_list()?;
+        let ret = self.return_type()?;
+        let requires = self.requirements()?;
+        let body = self.block()?;
+        Ok(FnDecl { name, params, ret, requires, body, span: self.span_from(start.start) })
+    }
+
+    fn return_type(&mut self) -> PResult<Option<Type>> {
+        if !self.is_sym(Symbol::Arrow) {
+            return Ok(None);
+        }
+        self.next();
+        Ok(Some(self.ty()?))
+    }
+
+    fn requirements(&mut self) -> PResult<Option<Requires>> {
+        if !self.is_kw(Keyword::Requires) {
+            return Ok(None);
+        }
+        let start = self.next().span.start;
+        let effects = if self.is_sym(Symbol::Underscore) {
+            self.next();
+            None
+        } else if self.is_sym(Symbol::LBrace) {
+            self.next();
+            self.expect_sym(Symbol::RBrace)?;
+            Some(Vec::new())
+        } else {
+            let mut names = vec![self.expect_upper()?];
+            while self.is_sym(Symbol::Bar) {
+                self.next();
+                let name = self.expect_upper()?;
+                if !names.iter().any(|n| n.name == name.name) {
+                    names.push(name);
+                }
+            }
+            Some(names)
+        };
+        Ok(Some(Requires { effects, span: self.span_from(start) }))
+    }
+
+    fn param_list(&mut self) -> PResult<Vec<Param>> {
+        self.comma_list(|p| {
+            let name = p.expect_ident()?;
+            let ty = if p.is_sym(Symbol::Colon) {
+                p.next();
+                Some(p.ty()?)
+            } else {
+                None
+            };
+            let span = p.span_from(name.span.start);
+            Ok(Param { name, ty, span })
+        })
+    }
+
+    // --- types (parsed, not checked) -----------------------------------------
+
+    fn ty(&mut self) -> PResult<Type> {
+        self.enter()?;
+        let start = self.start();
+        let ty = if self.is_sym(Symbol::LParen) {
+            self.tuple_type()?
+        } else if self.is_sym(Symbol::Underscore) {
+            let span = self.next().span;
+            Type { kind: TypeKind::Hole, span }
+        } else {
+            self.named_type()?
+        };
+        let ty = if self.is_sym(Symbol::Question) { self.option_suffixes(start, ty)? } else { ty };
+        self.depth -= 1;
+        Ok(ty)
+    }
+
+    fn tuple_type(&mut self) -> PResult<Type> {
+        let start = self.next().span.start;
+        let mut items = Vec::new();
+        while !self.is_sym(Symbol::RParen) {
+            items.push(self.ty()?);
+            if !self.is_sym(Symbol::RParen) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        self.expect_sym(Symbol::RParen)?;
+        if items.len() == 1 {
+            return Ok(items.remove(0));
+        }
+        Ok(Type { kind: TypeKind::Tuple(items), span: self.span_from(start) })
+    }
+
+    fn named_type(&mut self) -> PResult<Type> {
+        let name = self.expect_upper()?;
+        let start = name.span.start;
+        if name.name == "Effect" && self.is_sym(Symbol::Lt) {
+            return Err(
+                self.error_here("Use a direct result type and requires instead of Effect<...>")
+            );
+        }
+        let mut args = Vec::new();
+        if self.is_sym(Symbol::Lt) {
+            self.next();
+            while !self.is_sym(Symbol::Gt) {
+                args.push(self.type_union()?);
+                if !self.is_sym(Symbol::Gt) {
+                    self.expect_sym(Symbol::Comma)?;
+                }
+            }
+            self.expect_sym(Symbol::Gt)?;
+        }
+        Ok(Type { kind: TypeKind::Name { name, args }, span: self.span_from(start) })
+    }
+
+    /// `T?`, `T??`: each `?` wraps the type in `Option`.
+    #[inline(never)]
+    fn option_suffixes(&mut self, start: u32, mut ty: Type) -> PResult<Type> {
+        let mut wraps = 0;
+        while self.is_sym(Symbol::Question) {
+            self.enter()?;
+            wraps += 1;
+            let question = self.next().span;
+            let name = Ident { name: "Option".into(), span: question };
+            ty =
+                Type { kind: TypeKind::Name { name, args: vec![ty] }, span: self.span_from(start) };
+        }
+        self.depth -= wraps;
+        Ok(ty)
+    }
+
+    /// `A | B` inside type arguments: error alternatives or requirement rows.
+    fn type_union(&mut self) -> PResult<Type> {
+        let start = self.start();
+        let first = self.type_row_item()?;
+        if !self.is_sym(Symbol::Bar) {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.is_sym(Symbol::Bar) {
+            self.next();
+            items.push(self.type_row_item()?);
+        }
+        Ok(Type { kind: TypeKind::Union(items), span: self.span_from(start) })
+    }
+
+    fn type_row_item(&mut self) -> PResult<Type> {
+        if self.is_sym(Symbol::DotDot) {
+            return Err(self.error_here("Row spreads are not supported by this prototype"));
+        }
+        self.ty()
+    }
+
+    // --- statements and blocks -----------------------------------------------
+
+    fn block(&mut self) -> PResult<Block> {
+        self.enter()?;
+        let open = self.expect_sym(Symbol::LBrace)?;
+        let stmts = self.block_body()?;
+        self.expect_sym(Symbol::RBrace)?;
+        self.depth -= 1;
+        Ok(Block { stmts, span: self.span_from(open.start) })
+    }
+
+    fn block_body(&mut self) -> PResult<Vec<Stmt>> {
+        let mut stmts = Vec::new();
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_eof() {
+                return Err(self.error_here("Unterminated block"));
+            }
+            stmts.push(self.statement()?);
+            self.expect_new_line()?;
+        }
+        Ok(stmts)
+    }
+
+    fn statement(&mut self) -> PResult<Stmt> {
+        if self.is_kw(Keyword::Let) || self.is_kw(Keyword::Mut) {
+            return self.let_statement();
+        }
+        if self.is_ident() && self.is_sym_at(Symbol::Eq, 1) {
+            return self.assignment();
+        }
+        if self.is_word("return") || self.is_word("break") || self.is_word("loop") {
+            return Err(self.unsupported_word());
+        }
+        let start = self.start();
+        let expr = self.expression()?;
+        Ok(Stmt { kind: StmtKind::Expr(expr), span: self.span_from(start) })
+    }
+
+    #[inline(never)]
+    fn let_statement(&mut self) -> PResult<Stmt> {
+        let start = self.start();
+        let mutable = self.next().kind == TokenKind::Keyword(Keyword::Mut);
+        let name = if self.is_sym(Symbol::Underscore) {
+            if mutable {
+                return Err(self.error_here("mut requires a name"));
+            }
+            let span = self.next().span;
+            Ident { name: "_".into(), span }
+        } else {
+            self.expect_ident()?
+        };
+        let ty = if self.is_sym(Symbol::Colon) {
+            self.next();
+            Some(self.ty()?)
+        } else {
+            None
+        };
+        self.expect_sym(Symbol::Eq)?;
+        let init = self.expression()?;
+        let kind = StmtKind::Let { name, mutable, ty, init };
+        Ok(Stmt { kind, span: self.span_from(start) })
+    }
+
+    #[inline(never)]
+    fn assignment(&mut self) -> PResult<Stmt> {
+        let start = self.start();
+        let name = self.expect_ident()?;
+        self.next();
+        let value = self.expression()?;
+        Ok(Stmt { kind: StmtKind::Assign { name, value }, span: self.span_from(start) })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn unsupported_word(&self) -> Diagnostic {
+        let word = self.text(self.peek());
+        self.error_here(format!("'{word}' is not supported by this prototype"))
+    }
+
+    // --- expressions ---------------------------------------------------------
+
+    // The functions from `expression` to `primary` recurse once per nesting level,
+    // so they keep small frames: the code for operators, postfixes, pipes and
+    // errors lives in separate functions that run only when it is needed.
+
+    fn expression(&mut self) -> PResult<Expr> {
+        self.enter()?;
+        let start = self.start();
+        let mut left = self.binary(0)?;
+        if self.pipe_operator().is_some() || self.is_kw(Keyword::With) {
+            left = self.expression_tail(start, left)?;
+        }
+        self.depth -= 1;
+        Ok(left)
+    }
+
+    /// The pipes and `with`s after the first operand of an expression.
+    #[inline(never)]
+    fn expression_tail(&mut self, start: u32, mut left: Expr) -> PResult<Expr> {
+        let mut wraps = 0;
+        while let Some(op) = self.pipe_operator() {
+            self.enter()?;
+            wraps += 1;
+            let op_span = self.next().span;
+            let stage = self.binary(0)?;
+            left = self.lower_pipe(op, op_span, left, stage)?;
+        }
+        while self.is_kw(Keyword::With) {
+            self.enter()?;
+            wraps += 1;
+            let with_span = self.next().span;
+            let implementation = self.postfix()?;
+            let alias = if self.is_kw(Keyword::As) {
+                self.next();
+                Some(self.expect_ident()?)
+            } else {
+                None
+            };
+            let with = With { body: left, implementation, alias, with_span };
+            left = Expr { kind: ExprKind::With(Box::new(with)), span: self.span_from(start) };
+        }
+        self.depth -= wraps;
+        Ok(left)
+    }
+
+    fn pipe_operator(&self) -> Option<Symbol> {
+        match self.peek().kind {
+            TokenKind::Symbol(
+                s @ (Symbol::PipeRight | Symbol::PipeLeft | Symbol::Arrow | Symbol::ArrowLeft),
+            ) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Lower `left op stage` to a call before evaluation (see [`crate::ast`]).
+    fn lower_pipe(&self, op: Symbol, at: Span, left: Expr, stage: Expr) -> PResult<Expr> {
+        let delayed = matches!(op, Symbol::Arrow | Symbol::ArrowLeft);
+        let (callee, mut args) = match stage.kind {
+            ExprKind::Call { callee, args, .. } if !self.grouped.contains(&stage.span) => {
+                (*callee, args)
+            }
+            kind => (Expr { kind, span: stage.span }, Vec::new()),
+        };
+        let mut holes = args.iter().enumerate().filter(|(_, a)| matches!(a, Arg::Hole(_)));
+        let hole = holes.next().map(|(i, _)| i);
+        if hole.is_some() && (delayed || holes.next().is_some()) {
+            let message = if delayed {
+                "Closure pipe stages cannot have immediate holes"
+            } else {
+                "A value pipe can fill only one hole"
+            };
+            return Err(syntax_error(message, at));
+        }
+        let expr = |kind| Expr { kind, span: at };
+        let (input, bound) = if delayed {
+            let body =
+                Block { stmts: vec![Stmt { kind: StmtKind::Expr(left), span: at }], span: at };
+            let lambda = Lambda { params: Vec::new(), ret: None, requires: None, body };
+            (expr(ExprKind::Lambda(Box::new(lambda))), None)
+        } else {
+            (expr(ExprKind::Var(PIPE_INPUT.into())), Some(left))
+        };
+        match hole {
+            Some(i) => args[i] = Arg::Expr(input),
+            None if matches!(op, Symbol::PipeRight | Symbol::Arrow) => {
+                args.insert(0, Arg::Expr(input));
+            }
+            None => args.push(Arg::Expr(input)),
+        }
+        let invoke = expr(ExprKind::Call { callee: Box::new(callee), args, open: at });
+        let Some(left) = bound else {
+            return Ok(invoke);
+        };
+        let name = Ident { name: PIPE_INPUT.into(), span: at };
+        let bind = StmtKind::Let { name, mutable: false, ty: None, init: left };
+        let stmts =
+            vec![Stmt { kind: bind, span: at }, Stmt { kind: StmtKind::Expr(invoke), span: at }];
+        Ok(expr(ExprKind::Block(Block { stmts, span: at })))
+    }
+
+    fn binary_operator(&self) -> Option<BinaryOp> {
+        let token = self.peek();
+        if token.newline_before {
+            return None;
+        }
+        let TokenKind::Symbol(symbol) = token.kind else { return None };
+        Some(match symbol {
+            Symbol::OrOr => BinaryOp::Or,
+            Symbol::AndAnd => BinaryOp::And,
+            Symbol::EqEq => BinaryOp::Eq,
+            Symbol::NotEq => BinaryOp::NotEq,
+            Symbol::Lt => BinaryOp::Lt,
+            Symbol::LtEq => BinaryOp::LtEq,
+            Symbol::Gt => BinaryOp::Gt,
+            Symbol::GtEq => BinaryOp::GtEq,
+            Symbol::Plus => BinaryOp::Add,
+            Symbol::Minus => BinaryOp::Sub,
+            Symbol::Star => BinaryOp::Mul,
+            _ => return None,
+        })
+    }
+
+    fn binary(&mut self, min_precedence: u8) -> PResult<Expr> {
+        let start = self.start();
+        let left = self.unary()?;
+        match self.binary_operator() {
+            Some(op) if op.precedence() > min_precedence => {
+                self.binary_tail(start, min_precedence, left)
+            }
+            _ => Ok(left),
+        }
+    }
+
+    /// The operators after the first operand of [`binary`](Self::binary).
+    #[inline(never)]
+    fn binary_tail(&mut self, start: u32, min_precedence: u8, mut left: Expr) -> PResult<Expr> {
+        let mut wraps = 0;
+        while let Some(op) = self.binary_operator() {
+            if op.precedence() <= min_precedence {
+                break;
+            }
+            self.enter()?;
+            wraps += 1;
+            let op_span = self.next().span;
+            let right = self.binary(op.precedence())?;
+            let kind =
+                ExprKind::Binary { op, op_span, left: Box::new(left), right: Box::new(right) };
+            left = Expr { kind, span: self.span_from(start) };
+        }
+        self.depth -= wraps;
+        Ok(left)
+    }
+
+    /// Prefix `-`s, counted rather than parsed recursively.
+    fn unary(&mut self) -> PResult<Expr> {
+        if !self.is_sym(Symbol::Minus) {
+            return self.postfix();
+        }
+        self.negation()
+    }
+
+    #[inline(never)]
+    fn negation(&mut self) -> PResult<Expr> {
+        let mut starts = Vec::new();
+        while self.is_sym(Symbol::Minus) {
+            self.enter()?;
+            starts.push(self.next().span.start);
+        }
+        let mut operand = self.postfix()?;
+        while let Some(start) = starts.pop() {
+            self.depth -= 1;
+            operand =
+                Expr { kind: ExprKind::Negate(Box::new(operand)), span: self.span_from(start) };
+        }
+        Ok(operand)
+    }
+
+    fn postfix(&mut self) -> PResult<Expr> {
+        let start = self.start();
+        let expr = self.primary()?;
+        if self.peek().newline_before {
+            return Ok(expr);
+        }
+        match self.peek().kind {
+            TokenKind::Symbol(Symbol::Dot | Symbol::LParen | Symbol::Bang | Symbol::Question) => {
+                self.postfix_tail(start, expr)
+            }
+            _ => Ok(expr),
+        }
+    }
+
+    /// Member accesses, calls and `!`s after a primary expression.
+    #[inline(never)]
+    fn postfix_tail(&mut self, start: u32, mut expr: Expr) -> PResult<Expr> {
+        let mut wraps = 0;
+        loop {
+            let token = self.peek();
+            if token.newline_before {
+                break;
+            }
+            let TokenKind::Symbol(symbol) = token.kind else { break };
+            let span = token.span;
+            let kind = match symbol {
+                Symbol::Dot => {
+                    self.enter()?;
+                    self.next();
+                    let name = self.member_name()?;
+                    ExprKind::Member { object: Box::new(expr), name }
+                }
+                Symbol::LParen => {
+                    self.enter()?;
+                    let args = self.call_args()?;
+                    ExprKind::Call { callee: Box::new(expr), args, open: span }
+                }
+                Symbol::Bang => {
+                    self.enter()?;
+                    self.next();
+                    ExprKind::Propagate { operand: Box::new(expr), bang: span }
+                }
+                Symbol::Question => {
+                    return Err(
+                        self.error_here("The absence suffix ? is not supported by this prototype")
+                    );
+                }
+                _ => break,
+            };
+            wraps += 1;
+            expr = Expr { kind, span: self.span_from(start) };
+        }
+        self.depth -= wraps;
+        Ok(expr)
+    }
+
+    fn member_name(&mut self) -> PResult<Ident> {
+        let token = self.peek();
+        if !matches!(token.kind, TokenKind::Upper | TokenKind::Ident) {
+            let message = format!("Expected a member name but found {}", self.describe(token));
+            return Err(syntax_error(message, token.span));
+        }
+        let name = self.ident_of(token);
+        self.next();
+        Ok(name)
+    }
+
+    fn call_args(&mut self) -> PResult<Vec<Arg>> {
+        self.comma_list(|p| {
+            if p.is_sym(Symbol::Underscore) {
+                Ok(Arg::Hole(p.next().span))
+            } else {
+                Ok(Arg::Expr(p.expression()?))
+            }
+        })
+    }
+
+    fn primary(&mut self) -> PResult<Expr> {
+        match self.peek().kind {
+            TokenKind::Symbol(Symbol::LParen) => self.parenthesized(),
+            TokenKind::Symbol(Symbol::LBrace) => self.block_expr(),
+            TokenKind::Keyword(Keyword::If) => self.if_expr_expr(),
+            TokenKind::Keyword(Keyword::Match) => self.match_expr(),
+            TokenKind::Keyword(Keyword::Fn) => self.lambda(),
+            _ => self.atom(),
+        }
+    }
+
+    /// A literal or a name.
+    #[inline(never)]
+    fn atom(&mut self) -> PResult<Expr> {
+        let token = self.peek();
+        let span = token.span;
+        let kind = match &token.kind {
+            TokenKind::Int(value) => ExprKind::Int(value.clone()),
+            TokenKind::Str(value) => ExprKind::Str(value.to_string()),
+            TokenKind::Ident | TokenKind::Upper => ExprKind::Var(self.text(token).to_owned()),
+            TokenKind::Keyword(Keyword::True) => ExprKind::Bool(true),
+            TokenKind::Keyword(Keyword::False) => ExprKind::Bool(false),
+            _ => return Err(self.unexpected()),
+        };
+        self.next();
+        Ok(Expr { kind, span })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn unexpected(&self) -> Diagnostic {
+        self.error_here(format!("Unexpected {}", self.describe(self.peek())))
+    }
+
+    fn block_expr(&mut self) -> PResult<Expr> {
+        let block = self.block()?;
+        let span = block.span;
+        Ok(Expr { kind: ExprKind::Block(block), span })
+    }
+
+    fn if_expr_expr(&mut self) -> PResult<Expr> {
+        let if_expr = self.if_expr()?;
+        let span = if_expr.span;
+        Ok(Expr { kind: ExprKind::If(Box::new(if_expr)), span })
+    }
+
+    fn parenthesized(&mut self) -> PResult<Expr> {
+        let open = self.expect_sym(Symbol::LParen)?;
+        if self.is_sym(Symbol::RParen) {
+            self.next();
+            return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(open.start) });
+        }
+        let first = self.expression()?;
+        if self.is_sym(Symbol::RParen) {
+            self.next();
+            if matches!(first.kind, ExprKind::Call { .. }) {
+                self.grouped.insert(first.span);
+            }
+            return Ok(first);
+        }
+        self.tuple_rest(open, first)
+    }
+
+    #[inline(never)]
+    fn tuple_rest(&mut self, open: Span, first: Expr) -> PResult<Expr> {
+        let mut items = vec![first];
+        while self.is_sym(Symbol::Comma) {
+            self.next();
+            items.push(self.expression()?);
+        }
+        self.expect_sym(Symbol::RParen)?;
+        Ok(Expr { kind: ExprKind::Tuple(items), span: self.span_from(open.start) })
+    }
+
+    fn if_expr(&mut self) -> PResult<If> {
+        self.nested(|p| {
+            let start = p.expect_kw(Keyword::If)?.start;
+            let cond = p.expression()?;
+            let then = p.block()?;
+            let otherwise = if p.is_kw(Keyword::Else) {
+                p.next();
+                Some(if p.is_kw(Keyword::If) {
+                    Else::If(Box::new(p.if_expr()?))
+                } else {
+                    Else::Block(p.block()?)
+                })
+            } else {
+                None
+            };
+            Ok(If { cond, then, otherwise, span: p.span_from(start) })
+        })
+    }
+
+    /// `match scrutinee { pattern => body ... }`, one arm per line.
+    fn match_expr(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let start = p.expect_kw(Keyword::Match)?.start;
+            let scrutinee = p.expression()?;
+            let open = p.expect_sym(Symbol::LBrace)?;
+            if p.is_sym(Symbol::RBrace) {
+                return Err(syntax_error("A match needs at least one arm", open));
+            }
+            let mut arms = Vec::new();
+            while !p.is_sym(Symbol::RBrace) {
+                if p.is_eof() {
+                    return Err(p.error_here("Unterminated match"));
+                }
+                let arm_start = p.start();
+                let pattern = p.pattern()?;
+                if p.is_kw(Keyword::If) {
+                    return Err(p.error_here("Match guards are not supported by this prototype"));
+                }
+                p.expect_sym(Symbol::FatArrow)?;
+                let body = p.expression()?;
+                arms.push(MatchArm { pattern, body, span: p.span_from(arm_start) });
+                p.expect_new_line()?;
+            }
+            p.expect_sym(Symbol::RBrace)?;
+            let kind = ExprKind::Match(Box::new(Match { scrutinee, arms }));
+            Ok(Expr { kind, span: p.span_from(start) })
+        })
+    }
+
+    fn lambda(&mut self) -> PResult<Expr> {
+        let start = self.expect_kw(Keyword::Fn)?.start;
+        let params = self.param_list()?;
+        let ret = self.return_type()?;
+        let requires = self.requirements()?;
+        let body = self.block()?;
+        let lambda = Lambda { params, ret, requires, body };
+        Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span: self.span_from(start) })
+    }
+}

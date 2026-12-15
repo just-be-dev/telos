@@ -8,6 +8,7 @@ the seams between crates are in [`docs/rust-design.md`](../docs/rust-design.md).
 | Crate                     | What it holds                                                                     | Targets        |
 | ------------------------- | --------------------------------------------------------------------------------- | -------------- |
 | [`telos-core`](telos-core) | Source text, byte spans, UTF-8/UTF-16 positions, diagnostics, one-shot tokens | native, wasm32 |
+| [`telos-syntax`](telos-syntax) | Lexer, spanned AST and parser at parity with `src/parser.ts`, checked against a shared corpus | native, wasm32 |
 
 ## Toolchain
 
@@ -29,7 +30,9 @@ silently: `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo 
 `cargo doc` with warnings denied, and a `wasm32-unknown-unknown` build of every library
 crate except those listed in `native_only` in the script. `mise run check` (the
 TypeScript checks) is unchanged and does not need Rust; it does run
-`test/rust-positions.test.ts`, which reads a fixture from this directory.
+`test/rust-positions.test.ts` and `test/rust-syntax.test.ts`, which read fixtures from
+this directory. After changing `src/parser.ts` or a Telos program, regenerate the syntax
+corpus with `node scripts/syntax-corpus.ts`.
 
 ## Conventions
 

@@ -1,0 +1,662 @@
+//! The syntax tree, a port of `src/ast.ts` with a byte [`Span`] on every node.
+//!
+//! This is the contract between the parser and its consumers (the checker and the
+//! runtime). It mirrors the TypeScript reference node for node, so the reference's
+//! checker and evaluator port directly, and adds what that tree drops:
+//!
+//! - a `span` on every node and name ([`Ident`]), covering the node's source text;
+//! - the absence of annotations (`ret: None`, an operation without `->`) instead of
+//!   a filled-in `Unit`, and `requires _` apart from no `requires` ([`Requires`]);
+//! - partial-application holes as [`Arg::Hole`] with their span;
+//! - the group a machine clause came from ([`MachineClause::group`]).
+//!
+//! # Where the TypeScript reference reports a node
+//!
+//! The reference's `loc` is the start of one token, not always the node's first.
+//! [`Expr::anchor`] and [`Pattern::anchor`] return the span whose start is that
+//! `loc` (the operator of a binary expression, the `(` of a call, the name of a
+//! member access, the `!` of a propagation, the `with` of a handler and the `as` of
+//! an alias); for every other node it is the node's own span. Diagnostics that must
+//! render exactly as the reference does should point at the anchor.
+//!
+//! # Desugaring done by the parser
+//!
+//! As in the reference, these forms do not appear in the tree:
+//!
+//! - **Pipes** (`|>`, `<|`, `->`, `<-`) are lowered to calls. A value pipe
+//!   `x |> f(a)` becomes the block `{ let #input = x; f(#input, a) }` ([`PIPE_INPUT`]
+//!   is a name no program can write); a closure pipe `x -> f(a)` becomes
+//!   `f(fn() { x }, a)`. A hole `_` in the stage receives the input instead of the
+//!   first (`|>`, `->`) or last (`<|`, `<-`) argument. A parenthesized stage is called
+//!   as a whole. Every node built this way has the operator's span.
+//! - **`T?`** is the type `Option<T>`; its `Option` name has the span of the `?`.
+//! - **`(e)`, `(T)`, `(P)`** are `e`, `T` and `P` (spans without the parentheses);
+//!   `()` is the unit value, unit type or empty tuple pattern.
+//! - **Clause groups** `S { Op => e ... }` in a machine become one
+//!   [`MachineClause`] per inner clause, each with a copy of the head pattern `S`.
+//! - **Inline machine effects** (`effect = | Op ...` inside a machine) stay in
+//!   [`MachineDecl::inline_effect`], named after the machine with its first letter
+//!   upper-cased.
+
+use telos_core::Span;
+
+pub use crate::lexer::IntLiteral;
+
+/// The variable a value pipe binds its input to. `#` cannot start a Telos name,
+/// so no program can refer to or shadow it.
+pub const PIPE_INPUT: &str = "#input";
+
+/// A name and where it is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ident {
+    /// The name.
+    pub name: String,
+    /// Its span; for a name the parser made up, the construct it stands for.
+    pub span: Span,
+}
+
+impl Ident {
+    /// The name as a string slice.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.name
+    }
+}
+
+// --- types -------------------------------------------------------------------
+
+/// A type annotation: parsed, not checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Type {
+    /// What it says.
+    pub kind: TypeKind,
+    /// Its source text.
+    pub span: Span,
+}
+
+/// The forms of [`Type`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeKind {
+    /// `Int`, `List<Int>`, `Result<T, E1 | E2>`, `Option<T>` (also written `T?`).
+    Name {
+        /// The type constructor.
+        name: Ident,
+        /// The arguments in `<...>`; empty without them.
+        args: Vec<Type>,
+    },
+    /// `(A, B)`; `()` is the unit type.
+    Tuple(Vec<Type>),
+    /// `_`: left to inference.
+    Hole,
+    /// `A | B` inside type arguments: error alternatives or a requirement row.
+    Union(Vec<Type>),
+}
+
+// --- patterns ----------------------------------------------------------------
+
+/// A literal in a pattern or an expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Literal {
+    /// An integer; patterns may be negative (`-1`).
+    Int(IntLiteral),
+    /// A string, escapes decoded.
+    Str(String),
+    /// `true` or `false`.
+    Bool(bool),
+}
+
+/// A pattern in a `match` arm, an operation clause or a machine clause.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pattern {
+    /// What it matches.
+    pub kind: PatternKind,
+    /// Its source text.
+    pub span: Span,
+}
+
+/// The forms of [`Pattern`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PatternKind {
+    /// `_`.
+    Wild,
+    /// `x`: matches anything and binds it.
+    Bind(Ident),
+    /// `1`, `-1`, `"s"`, `true`.
+    Lit(Literal),
+    /// `(P, Q)`; `()` matches unit.
+    Tuple(Vec<Pattern>),
+    /// `Locked` or `Authenticated(account)`: a machine state, `Ok`/`Err` or an error.
+    Ctor {
+        /// The constructor.
+        name: Ident,
+        /// Its argument patterns; empty without parentheses.
+        args: Vec<Pattern>,
+    },
+    /// `P as name` (spec §2.3.6): match `P` and bind the whole matched value.
+    Alias {
+        /// The aliased pattern.
+        pattern: Box<Pattern>,
+        /// The bound name.
+        name: Ident,
+        /// The `as` keyword (the reference's `loc`).
+        as_span: Span,
+    },
+    /// `P1 | P2`: the first alternative that matches; all bind the same names.
+    Or(Vec<Pattern>),
+}
+
+impl Pattern {
+    /// The span whose start is where the TypeScript reference reports this pattern:
+    /// the `as` of an alias, otherwise [`span`](Self::span).
+    #[must_use]
+    pub fn anchor(&self) -> Span {
+        match &self.kind {
+            PatternKind::Alias { as_span, .. } => *as_span,
+            _ => self.span,
+        }
+    }
+}
+
+// --- expressions -------------------------------------------------------------
+
+/// A function or impl parameter, `name` or `name: Type`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Param {
+    /// The parameter name.
+    pub name: Ident,
+    /// The annotation, if written.
+    pub ty: Option<Type>,
+    /// Its source text.
+    pub span: Span,
+}
+
+/// A `requires` clause on a function, lambda or machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Requires {
+    /// `None` for `requires _` (inferred); otherwise the effects of the row, in
+    /// source order without duplicates (`requires {}` is the empty row).
+    pub effects: Option<Vec<Ident>>,
+    /// From `requires` to the end of the row.
+    pub span: Span,
+}
+
+impl Requires {
+    /// The declared bound as the reference reads it: `None` when inferred (no
+    /// `requires` or `requires _`), otherwise the row's effects.
+    #[must_use]
+    pub fn bound(requires: Option<&Self>) -> Option<&[Ident]> {
+        requires.and_then(|r| r.effects.as_deref())
+    }
+}
+
+/// `{ stmt ... }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// The statements; the value of the last one is the block's value.
+    pub stmts: Vec<Stmt>,
+    /// From `{` to `}`.
+    pub span: Span,
+}
+
+/// `fn(params) -> T requires R { body }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lambda {
+    /// The parameters.
+    pub params: Vec<Param>,
+    /// The result annotation, if written.
+    pub ret: Option<Type>,
+    /// The `requires` clause, if written.
+    pub requires: Option<Requires>,
+    /// The body.
+    pub body: Block,
+}
+
+/// `if cond { ... } else ...`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct If {
+    /// The condition.
+    pub cond: Expr,
+    /// The `then` branch.
+    pub then: Block,
+    /// The `else` branch, if any.
+    pub otherwise: Option<Else>,
+    /// From `if` to the end of the last branch.
+    pub span: Span,
+}
+
+/// The `else` branch of an [`If`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Else {
+    /// `else { ... }`.
+    Block(Block),
+    /// `else if ...`.
+    If(Box<If>),
+}
+
+/// `pattern => body`: one arm of a `match`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchArm {
+    /// The pattern.
+    pub pattern: Pattern,
+    /// The body.
+    pub body: Expr,
+    /// From the pattern to the end of the body.
+    pub span: Span,
+}
+
+/// A binary operator, in the reference's precedence classes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum BinaryOp {
+    Or,
+    And,
+    Eq,
+    NotEq,
+    Lt,
+    LtEq,
+    Gt,
+    GtEq,
+    Add,
+    Sub,
+    Mul,
+}
+
+impl BinaryOp {
+    /// The operator's source text.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Or => "||",
+            Self::And => "&&",
+            Self::Eq => "==",
+            Self::NotEq => "!=",
+            Self::Lt => "<",
+            Self::LtEq => "<=",
+            Self::Gt => ">",
+            Self::GtEq => ">=",
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+        }
+    }
+
+    /// Binding strength: higher binds tighter. All operators associate to the left.
+    #[must_use]
+    pub const fn precedence(self) -> u8 {
+        match self {
+            Self::Or => 1,
+            Self::And => 2,
+            Self::Eq | Self::NotEq => 3,
+            Self::Lt | Self::LtEq | Self::Gt | Self::GtEq => 4,
+            Self::Add | Self::Sub => 5,
+            Self::Mul => 6,
+        }
+    }
+}
+
+/// One argument of a call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arg {
+    /// An expression.
+    Expr(Expr),
+    /// `_`: a partial-application hole.
+    Hole(Span),
+}
+
+/// An expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expr {
+    /// What it computes.
+    pub kind: ExprKind,
+    /// Its source text (for nodes made by pipe lowering, the pipe operator).
+    pub span: Span,
+}
+
+/// The forms of [`Expr`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExprKind {
+    /// An integer literal.
+    Int(IntLiteral),
+    /// A string literal, escapes decoded.
+    Str(String),
+    /// `true` or `false`.
+    Bool(bool),
+    /// `()`.
+    Unit,
+    /// `(a, b, ...)`, two or more items.
+    Tuple(Vec<Expr>),
+    /// A name: a variable, function, effect, constructor or [`PIPE_INPUT`].
+    Var(String),
+    /// `{ ... }`.
+    Block(Block),
+    /// `fn(...) { ... }`.
+    Lambda(Box<Lambda>),
+    /// `if ... { ... } else ...`.
+    If(Box<If>),
+    /// `-e`.
+    Negate(Box<Expr>),
+    /// `l op r`.
+    Binary {
+        /// The operator.
+        op: BinaryOp,
+        /// The operator token (the reference's `loc`).
+        op_span: Span,
+        /// The left operand.
+        left: Box<Expr>,
+        /// The right operand.
+        right: Box<Expr>,
+    },
+    /// `e.name`; `name` may be upper-case (`Console.Print`).
+    Member {
+        /// The object.
+        object: Box<Expr>,
+        /// The member name (its span is the reference's `loc`).
+        name: Ident,
+    },
+    /// Postfix `!`: unwrap `Ok(v)` or leave the enclosing completion with `Err(e)`.
+    Propagate {
+        /// The operand.
+        operand: Box<Expr>,
+        /// The `!` (the reference's `loc`).
+        bang: Span,
+    },
+    /// `callee(args)`.
+    Call {
+        /// The callee.
+        callee: Box<Expr>,
+        /// The arguments; holes make a partial application.
+        args: Vec<Arg>,
+        /// The `(` (the reference's `loc`), or the pipe operator.
+        open: Span,
+    },
+    /// `body with implementation as alias`: run `body` handled by `implementation`.
+    With(Box<With>),
+    /// `match scrutinee { arms }`.
+    Match(Box<Match>),
+}
+
+/// `body with implementation as alias`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct With {
+    /// The handled computation.
+    pub body: Expr,
+    /// The handler expression.
+    pub implementation: Expr,
+    /// `as name`, if written.
+    pub alias: Option<Ident>,
+    /// The `with` keyword (the reference's `loc`).
+    pub with_span: Span,
+}
+
+/// `match scrutinee { pattern => body ... }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Match {
+    /// The matched value.
+    pub scrutinee: Expr,
+    /// The arms, at least one.
+    pub arms: Vec<MatchArm>,
+}
+
+impl Expr {
+    /// The span whose start is where the TypeScript reference reports this
+    /// expression (see the module documentation).
+    #[must_use]
+    pub fn anchor(&self) -> Span {
+        match &self.kind {
+            ExprKind::Binary { op_span, .. } => *op_span,
+            ExprKind::Member { name, .. } => name.span,
+            ExprKind::Propagate { bang, .. } => *bang,
+            ExprKind::Call { open, .. } => *open,
+            ExprKind::With(with) => with.with_span,
+            _ => self.span,
+        }
+    }
+}
+
+// --- statements --------------------------------------------------------------
+
+/// A statement in a block, an impl's or machine's setup, or a function body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stmt {
+    /// What it does.
+    pub kind: StmtKind,
+    /// Its source text.
+    pub span: Span,
+}
+
+/// The forms of [`Stmt`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StmtKind {
+    /// `let x = e`, `let x: T = e`, `mut x = e` or `let _ = e`.
+    Let {
+        /// The bound name (`_` discards).
+        name: Ident,
+        /// `mut`.
+        mutable: bool,
+        /// The annotation; not checked when running, the static checker checks it.
+        ty: Option<Type>,
+        /// The value.
+        init: Expr,
+    },
+    /// `x = e`.
+    Assign {
+        /// The assigned variable.
+        name: Ident,
+        /// The value.
+        value: Expr,
+    },
+    /// An expression evaluated for its value or effects.
+    Expr(Expr),
+}
+
+// --- declarations ------------------------------------------------------------
+
+/// One parameter of an operation: `name: Type` or a positional `Type`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpParam {
+    /// The name, if written.
+    pub name: Option<Ident>,
+    /// The type.
+    pub ty: Type,
+    /// Its source text.
+    pub span: Span,
+}
+
+/// `| Name(params) -> Answer`: one operation of an effect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpCase {
+    /// The operation name.
+    pub name: Ident,
+    /// The parameters.
+    pub params: Vec<OpParam>,
+    /// The answer type; `None` without `->`, which means `Unit`.
+    pub answer: Option<Type>,
+    /// From the name to the end of the answer type (the `|` is not included).
+    pub span: Span,
+}
+
+/// `effect Name = | Op ...`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectDecl {
+    /// The effect name.
+    pub name: Ident,
+    /// Its operations, at least one, names unique.
+    pub cases: Vec<OpCase>,
+    /// From `effect` to the end of the last operation.
+    pub span: Span,
+}
+
+/// `error Name` or `error Name(field: T, ...)`: a nominal error constructor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorDecl {
+    /// The error name.
+    pub name: Ident,
+    /// Its fields.
+    pub fields: Vec<Param>,
+    /// From `error` to the end of the fields.
+    pub span: Span,
+}
+
+/// `Op(patterns) with resume => body`: one clause of an impl.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clause {
+    /// The handled operation.
+    pub op: Ident,
+    /// The argument patterns; empty without parentheses.
+    pub patterns: Vec<Pattern>,
+    /// `with name`, if written.
+    pub resume: Option<Ident>,
+    /// The body.
+    pub body: Expr,
+    /// From the operation to the end of the body.
+    pub span: Span,
+}
+
+/// `impl name(params) for Effect { setup clauses }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImplDecl {
+    /// The impl name.
+    pub name: Ident,
+    /// The parameters.
+    pub params: Vec<Param>,
+    /// The implemented effect.
+    pub effect: Ident,
+    /// Setup statements before the first clause.
+    pub init: Vec<Stmt>,
+    /// The operation clauses.
+    pub clauses: Vec<Clause>,
+    /// From `impl` to `}`.
+    pub span: Span,
+}
+
+/// `fn name(params) -> T requires R { body }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FnDecl {
+    /// The function name.
+    pub name: Ident,
+    /// The parameters.
+    pub params: Vec<Param>,
+    /// The result annotation, if written.
+    pub ret: Option<Type>,
+    /// The `requires` clause, if written.
+    pub requires: Option<Requires>,
+    /// The body.
+    pub body: Block,
+    /// From `fn` to `}`.
+    pub span: Span,
+}
+
+/// `| Authenticated(account: Account)`: one case of a machine's private state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateCase {
+    /// The constructor name.
+    pub name: Ident,
+    /// Its fields.
+    pub fields: Vec<Param>,
+    /// From the name to the end of the fields (the `|` is not included).
+    pub span: Span,
+}
+
+/// A machine's `state = ...`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MachineState {
+    /// `state = | A | B(x: T)`: private constructors.
+    Cases(Vec<StateCase>),
+    /// `state = T`.
+    Type(Type),
+}
+
+/// `P1 | P2, Op(p, ...) => body`: one clause of a machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MachineClause {
+    /// The state pattern; alternatives are a [`PatternKind::Or`].
+    pub state: Pattern,
+    /// The handled operation.
+    pub op: Ident,
+    /// The argument patterns; empty without parentheses.
+    pub patterns: Vec<Pattern>,
+    /// The body; its value is the next state.
+    pub body: Expr,
+    /// A paired clause: from the state pattern to the end of the body. A group
+    /// clause: from the operation to the end of the body.
+    pub span: Span,
+    /// For a clause written in a group `Head { ... }`, the group's span (from the
+    /// head to `}`); diagnostics name the head. `None` for a paired clause.
+    pub group: Option<Span>,
+}
+
+/// `machine name(params) for Effect requires R { state initial clauses }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MachineDecl {
+    /// The machine name (lower-case).
+    pub name: Ident,
+    /// The parameters.
+    pub params: Vec<Param>,
+    /// The implemented effect: the `for` effect, or the inline effect's name with
+    /// the span of its `effect` keyword.
+    pub effect: Ident,
+    /// The inline form's `effect = | Op ...`, which declares the effect named after
+    /// the machine. It stays inside the machine so that [`Program::decls`] lists the
+    /// source's declarations.
+    pub inline_effect: Option<EffectDecl>,
+    /// The `requires` bound after `for E`, if written.
+    pub requires: Option<Requires>,
+    /// The private state.
+    pub state: MachineState,
+    /// Setup statements between `state` and `initial`.
+    pub init: Vec<Stmt>,
+    /// The `initial` state expression.
+    pub initial: Expr,
+    /// The clauses, at least one, groups expanded in source order.
+    pub clauses: Vec<MachineClause>,
+    /// From `machine` to `}`.
+    pub span: Span,
+}
+
+/// A top-level declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Decl {
+    /// `effect`.
+    Effect(EffectDecl),
+    /// `error`.
+    Error(ErrorDecl),
+    /// `impl`.
+    Impl(ImplDecl),
+    /// `fn`.
+    Fn(FnDecl),
+    /// `machine`.
+    Machine(MachineDecl),
+}
+
+impl Decl {
+    /// The declared name.
+    #[must_use]
+    pub fn name(&self) -> &Ident {
+        match self {
+            Self::Effect(d) => &d.name,
+            Self::Error(d) => &d.name,
+            Self::Impl(d) => &d.name,
+            Self::Fn(d) => &d.name,
+            Self::Machine(d) => &d.name,
+        }
+    }
+
+    /// The declaration's source text; its start is the reference's `loc`.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Effect(d) => d.span,
+            Self::Error(d) => d.span,
+            Self::Impl(d) => d.span,
+            Self::Fn(d) => d.span,
+            Self::Machine(d) => d.span,
+        }
+    }
+}
+
+/// A whole script: its declarations in source order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// The declarations.
+    pub decls: Vec<Decl>,
+}
