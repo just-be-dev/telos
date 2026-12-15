@@ -66,7 +66,8 @@ impl Checker<'_> {
         self.block(&decl.body, true);
         let boundary = self.pop_boundary();
         let name = decl.name.name.clone();
-        let completed = self.complete(boundary, declared.as_ref(), &name, Target::Value);
+        let completed =
+            self.complete(boundary, declared.as_ref(), &name, Target::Value, Some(decl.body.span));
         if declared.is_none() {
             self.unify(codes::TYPE_MISMATCH, decl.span, "", &completed, ret);
         }
@@ -204,7 +205,7 @@ impl Checker<'_> {
                 self.tail(&clause.body);
                 let boundary = self.pop_boundary();
                 let what = format!("The {} clause of impl {name} answers", op.name);
-                self.complete(boundary, Some(&op.answer), &what, Target::Value);
+                self.complete(boundary, Some(&op.answer), &what, Target::Value, None);
                 answers.push(op.answer.clone());
             }
             self.scope.pop();
@@ -297,13 +298,13 @@ impl Checker<'_> {
         self.setup(&decl.init, &format!("the setup of machine {name}"));
         let state = match &decl.state {
             MachineState::Cases(_) => Ty::State(name.clone()),
-            MachineState::Type(t) => self.resolve(t),
+            MachineState::Type(t) => self.at_site(decl.span, |c| c.resolve(t)),
         };
         let mut ctors = self.base.clone();
         let mut states = Vec::new();
         if let MachineState::Cases(cases) = &decl.state {
             for c in cases {
-                let fields = self.param_types(&c.fields);
+                let fields = self.at_site(decl.span, |this| this.param_types(&c.fields));
                 if c.fields.iter().any(|f| f.ty.is_none()) {
                     let message = format!(
                         "State {} of machine {name}: every field needs a type",
@@ -520,7 +521,7 @@ impl Checker<'_> {
             return;
         }
         self.flow(codes::MACHINE, at, &format!("{what}: the next state"), &next, state);
-        let tail = super::Tail { span, ty: reply };
+        let tail = super::Tail { span, ty: reply, sites: Vec::new() };
         self.complete_tail(&tail, &answer, &format!("{what}: the reply"), Target::Reply, at);
     }
 }

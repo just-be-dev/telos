@@ -63,16 +63,13 @@ errors open: the catch-all is reachable and naming some errors is not a missing 
 Static rejection at load is the spec's behaviour; where the reference only fails a
 call at run time (fixtures marked as quirks, and embedded negative functions such as
 `wrong_arity` in `calls/direct-calls`), `check` rejects the whole program. On that
-reading every core fixture agrees except these check-report differences:
+reading every core fixture agrees except these check-report differences (spans follow the
+reference: annotation errors at the declaration, `let` or closure that writes the
+annotation; a body whose value is its only tail, and an undecidable generic tail, at
+the body; disagreeing tails at their `if` or match arm):
 
-- Spans: `error-type-position`, `unknown-type` point at the type, not the
-  declaration; `return-type-mismatch` at the tail expression, not the block.
-- `if-branch-mismatch`: a branch tail of a body goes through completion (§8.3.2), so
-  the mismatch is reported at the second branch as a result disagreement.
 - `missing-ok`: the spec inserts `Ok` (§8.3.2); the prototype asks for it. Verified.
 - `unused-result-warning`: §8.2 rejects a discarded `Result`; the prototype warns.
-- `failures/intrinsic-errors`: the generic-tail `incomplete` is reported at the
-  tail (46:18) rather than at the binding.
 
 Extensions (`conformance/extensions`) are not supported: 69 of 100 fixtures stop at
 the parser (contracts, concurrency, `break`/`return`, numerics); the concurrency

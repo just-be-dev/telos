@@ -134,6 +134,25 @@ fn find_ctor<'a>(ctors: &'a Ctors, name: &str) -> Option<&'a CtorSig> {
 struct Tail {
     span: Span,
     ty: Ty,
+    /// The tail `if`s and `match` arms it is a branch of, outermost first.
+    sites: Vec<TailSite>,
+}
+
+/// A branching expression in return position that a tail passes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TailSite {
+    /// The `if` or `match` (identifies the site).
+    key: Span,
+    /// Where a disagreement between its branches is reported: the `if`, or the arm's
+    /// body.
+    at: Span,
+    kind: SiteKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SiteKind {
+    If,
+    Arm,
 }
 
 /// Where a failure (a bare error or the failure path of `!`) goes: the nearest
@@ -262,6 +281,12 @@ pub(crate) struct Checker<'p> {
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
     cells: usize,
+    /// Where diagnostics about the annotation being resolved are located: the
+    /// declaration, operation case, statement or closure that writes it (see
+    /// [`Checker::at_site`]).
+    type_site: Option<Span>,
+    /// The tail sites around the expression being checked in return position.
+    tail_sites: Vec<TailSite>,
 }
 
 impl<'p> Checker<'p> {
@@ -284,6 +309,8 @@ impl<'p> Checker<'p> {
             insertions: Vec::new(),
             req_frames: Vec::new(),
             cells: 0,
+            type_site: None,
+            tail_sites: Vec::new(),
         }
     }
 
@@ -412,7 +439,7 @@ impl<'p> Checker<'p> {
             let mut fields = Vec::new();
             for f in &decl.fields {
                 let ty = if let Some(ty) = &f.ty {
-                    self.resolve(ty)
+                    self.at_site(decl.span, |c| c.resolve(ty))
                 } else {
                     let message =
                         format!("Field {} of error {} needs a type", f.name.name, decl.name.name);
@@ -466,8 +493,11 @@ impl<'p> Checker<'p> {
     }
 
     fn op_sig(&mut self, c: &OpCase) -> OpSig {
-        let params = c.params.iter().map(|p| self.resolve(&p.ty)).collect();
-        let answer = c.answer.as_ref().map_or(Ty::Unit, |t| self.resolve(t));
+        let (params, answer) = self.at_site(c.span, |this| {
+            let params = c.params.iter().map(|p| this.resolve(&p.ty)).collect();
+            let answer = c.answer.as_ref().map_or(Ty::Unit, |t| this.resolve(t));
+            (params, answer)
+        });
         OpSig { name: c.name.name.clone(), params, answer }
     }
 
@@ -497,6 +527,21 @@ impl<'p> Checker<'p> {
 
     // --- type annotations -----------------------------------------------------------------------
 
+    /// Run `f` with annotation diagnostics located at `site`, the construct that writes
+    /// the annotation (a declaration, an operation case, a `let`, a closure), as the
+    /// reference checker locates them; the message names the type.
+    pub(super) fn at_site<T>(&mut self, site: Span, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.type_site.replace(site);
+        let out = f(self);
+        self.type_site = outer;
+        out
+    }
+
+    /// Where a diagnostic about the annotation node at `span` goes.
+    fn type_at(&self, span: Span) -> Span {
+        self.type_site.unwrap_or(span)
+    }
+
     fn resolve(&mut self, node: &Type) -> Ty {
         match &node.kind {
             TypeKind::Hole => self.store.fresh(),
@@ -505,10 +550,11 @@ impl<'p> Checker<'p> {
                 Ty::tuple(items)
             }
             TypeKind::Union(_) => {
+                let at = self.type_at(node.span);
                 self.error(
                     codes::ERROR_TYPE_POSITION,
                     "A union of types is only allowed as the error set of a Result",
-                    node.span,
+                    at,
                 );
                 Ty::Unknown
             }
@@ -517,6 +563,7 @@ impl<'p> Checker<'p> {
     }
 
     fn resolve_name(&mut self, name: &str, args: &[Type], span: Span) -> Ty {
+        let span = self.type_at(span);
         let arity = |this: &mut Self, n: usize| {
             if args.len() == n {
                 return true;
@@ -603,7 +650,8 @@ impl<'p> Checker<'p> {
                 let message = format!(
                     "The error set of a Result names declared errors; {what} is not an error"
                 );
-                self.error(codes::ERROR_TYPE_POSITION, message, t.span);
+                let at = self.type_at(t.span);
+                self.error(codes::ERROR_TYPE_POSITION, message, at);
             }
         }
     }
@@ -684,6 +732,10 @@ impl<'p> Checker<'p> {
     }
 
     fn signature(&mut self, decl: Checked<'p>) -> Ty {
+        self.at_site(decl.span(), |this| this.signature_at(decl))
+    }
+
+    fn signature_at(&mut self, decl: Checked<'p>) -> Ty {
         let params = self.param_types(decl.params());
         match decl {
             Checked::Fn(d) => {

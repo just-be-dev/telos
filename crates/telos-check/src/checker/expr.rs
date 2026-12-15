@@ -6,7 +6,7 @@ use telos_syntax::ast::{
 };
 
 use super::coverage::{self, format_pattern};
-use super::{Checker, Global, Tail};
+use super::{Checker, Global, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::Target;
 use crate::types::{ConfigTy, RowId, Ty};
@@ -50,7 +50,7 @@ impl Checker<'_> {
 
     fn push_tail(&mut self, span: Span, ty: Ty) {
         if let Some(b) = self.boundaries.last_mut() {
-            b.tails.push(Tail { span, ty });
+            b.tails.push(Tail { span, ty, sites: self.tail_sites.clone() });
         }
     }
 
@@ -81,7 +81,7 @@ impl Checker<'_> {
             StmtKind::Let { name, mutable, ty, init } => {
                 let mut t = self.expr(init);
                 if let Some(ty) = ty {
-                    let declared = self.resolve(ty);
+                    let declared = self.at_site(stmt.span, |c| c.resolve(ty));
                     let context = format!("let {}", name.name);
                     self.flow(codes::TYPE_MISMATCH, init.anchor(), &context, &t, &declared);
                     if !matches!(self.store.prune(&t), Ty::Never) {
@@ -266,7 +266,7 @@ impl Checker<'_> {
     }
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Ty {
-        let params = self.param_types(&l.params);
+        let params = self.at_site(span, |c| c.param_types(&l.params));
         let req = self.closure_row(l.requires.as_ref(), span);
         self.scope.push();
         self.scope.depth += 1;
@@ -274,12 +274,18 @@ impl Checker<'_> {
         for (p, ty) in l.params.iter().zip(&params) {
             self.scope.define(&p.name.name, ty.clone(), false);
         }
-        let declared = l.ret.as_ref().map(|t| self.resolve(t));
+        let declared = l.ret.as_ref().map(|t| self.at_site(span, |c| c.resolve(t)));
         let opts = self.fn_boundary_opts("This closure", declared.as_ref());
         self.push_boundary(opts);
         self.block(&l.body, true);
         let boundary = self.pop_boundary();
-        let ret = self.complete(boundary, declared.as_ref(), "This closure", Target::Value);
+        let ret = self.complete(
+            boundary,
+            declared.as_ref(),
+            "This closure",
+            Target::Value,
+            Some(l.body.span),
+        );
         self.pop_req_frame(std::slice::from_ref(&ret));
         self.scope.depth -= 1;
         self.scope.pop();
@@ -301,6 +307,7 @@ impl Checker<'_> {
             return Ty::Unit;
         };
         if tail {
+            self.tail_sites.push(TailSite { key: i.span, at: i.span, kind: SiteKind::If });
             self.block(&i.then, true);
             match otherwise {
                 Else::Block(b) => {
@@ -314,6 +321,7 @@ impl Checker<'_> {
                     self.push_tail(inner.span, t);
                 }
             }
+            self.tail_sites.pop();
             return Ty::Never;
         }
         let then = self.block(&i.then, false);
@@ -674,7 +682,10 @@ impl Checker<'_> {
             patterns_ok &= self.pattern(&arm.pattern, &scrutinee);
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if tail {
+                let at = arm.body.anchor();
+                self.tail_sites.push(TailSite { key: span, at, kind: SiteKind::Arm });
                 self.tail(&arm.body);
+                self.tail_sites.pop();
             } else {
                 let body = self.expr(&arm.body);
                 match self.store.join(&result, &body) {
