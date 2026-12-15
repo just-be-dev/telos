@@ -92,6 +92,12 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R) -> List<B> ..R {
 - Implementation expressions, forwarding, projections and interface inclusion
   (§6.1): `with h.only(...)`, `impl ... = other`, inline/anonymous implementations.
 - Generic machines.
+- A request through a live reference of a generic effect other than the alias
+  a `with ... as` binds (a parameter, a `let` copy): a reference's type does
+  not carry the instance's type arguments, so `fn f(r) { r.Show(1) }` is
+  rejected as unchecked. Through the alias the request is checked against the
+  installed instance (`d.Show("s")` under `with plus as d`, `plus` for
+  `Display<Int>`, is a type error).
 
 The extension cases under `conformance/extensions/cases/{callables,generics,rows}`
 track this: run `telos-conformance --feature generics-rows-impls`.

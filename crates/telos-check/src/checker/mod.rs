@@ -48,6 +48,9 @@ struct Binding {
     /// For a function value whose generic requirements are followed to its calls:
     /// the instances it needs (spec §5.6.1).
     needs: Option<canonical::Needs>,
+    /// For a `with ... as` alias of a generic effect: the instance's type arguments
+    /// (spec §5.6), which a live reference's type does not carry.
+    instance: Option<Vec<Ty>>,
 }
 
 /// Lexical scopes as a stack of frames. A function or handler body starts a new stack.
@@ -71,7 +74,10 @@ impl Scope {
         if name == "_" {
             return;
         }
-        self.bind(name, Binding { ty, mutable, cell: None, depth: self.depth, needs: None });
+        self.bind(
+            name,
+            Binding { ty, mutable, cell: None, depth: self.depth, needs: None, instance: None },
+        );
     }
 
     fn bind(&mut self, name: &str, binding: Binding) {

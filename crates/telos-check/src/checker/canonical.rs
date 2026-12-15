@@ -450,7 +450,10 @@ impl Checker<'_> {
     /// Bind an immutable local, with the generic requirements of its function value.
     pub(super) fn define_value(&mut self, name: &str, ty: Ty, needs: Option<Needs>) {
         let depth = self.scope.depth;
-        self.scope.bind(name, super::Binding { ty, mutable: false, cell: None, depth, needs });
+        self.scope.bind(
+            name,
+            super::Binding { ty, mutable: false, cell: None, depth, needs, instance: None },
+        );
     }
 
     /// A new closure of the group.

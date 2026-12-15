@@ -775,6 +775,28 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_OPERATION, format!("{effect} has no operation {name}"), at);
             return Ty::Unknown;
         };
+        // A live reference's type names its effect without the type arguments (§5.6):
+        // they are known only for a `with ... as` alias. Elsewhere the request would
+        // check against arguments nothing constrains.
+        if !matches!(o, Ty::Effect(_)) && self.generic_effect(&effect) {
+            let instance = match &object.kind {
+                ExprKind::Var(n) => self.scope.lookup(n).and_then(|b| b.instance.clone()),
+                _ => None,
+            };
+            match instance {
+                Some(written) if written.len() == args.len() => {
+                    for (w, a) in written.iter().zip(&args) {
+                        self.unify(codes::TYPE_MISMATCH, at, "", a, w);
+                    }
+                }
+                _ => {
+                    let message = format!(
+                        "This reference to the generic effect {effect} does not say which instance it is; this prototype checks {name} through a reference only on the alias a `with ... as` binds"
+                    );
+                    self.incomplete(message, at);
+                }
+            }
+        }
         // Through the default route the request needs an implementation of the effect;
         // through a live reference it goes to that installation (§5).
         let ambient = matches!(o, Ty::Effect(_)).then_some(effect);
@@ -1408,15 +1430,19 @@ impl Checker<'_> {
             }
         };
         self.scope.push();
-        if let Some(alias) = &w.alias {
-            let ty = effect.clone().map_or(Ty::Unknown, Ty::Live);
-            self.scope.define(&alias.name, ty, false);
-        }
         let written = match &impl_ty {
             Ty::Config(c) => Some(c.args.clone()),
             Ty::Handler(h) => Some(h.args.clone()),
             _ => None,
         };
+        if let Some(alias) = &w.alias {
+            let ty = effect.clone().map_or(Ty::Unknown, Ty::Live);
+            let depth = self.scope.depth;
+            let instance = written.clone();
+            let binding =
+                super::Binding { ty, mutable: false, cell: None, depth, needs: None, instance };
+            self.scope.bind(&alias.name, binding);
+        }
         if let Some(e) = &effect {
             self.site_env.withs.push(super::canonical::WithFrame {
                 anchor: w.with_span,

@@ -364,3 +364,63 @@ fn setter() -> Int {
         &["error[capture]@23", "error[capture]@27", "error[capture]@38"],
     );
 }
+
+const STORAGE: &str = r#"effect Storage =
+    | Read(key: String) -> String?
+    | Write(key: String, value: String) -> Unit
+
+impl memory_storage(tag: String) for Storage {
+    Read(key) => Some(tag)
+    Write(key, value) => ()
+}
+"#;
+
+/// §6.1.3: a bound operation retains its receiver, but invoking it answers like a
+/// request, so the answer may leave the installation (`compare_views`).
+#[test]
+fn a_bound_operations_answer_leaves_its_installation() {
+    verified(&format!(
+        r#"{STORAGE}
+fn read_default() {{
+    Storage.Read
+}}
+
+fn compare_views() {{
+    {{
+        let bound = store.Read
+        let current = read_default()
+        (bound("name"), current("name")) with memory_storage("other") as other
+    }} with memory_storage("store") as store
+}}
+
+fn completed() {{
+    {{ store.Read(_)("name") }} with memory_storage("store") as store
+}}
+"#
+    ));
+}
+
+/// §3.1, §6.3: a partial application of an operation through a scoped instance is a
+/// closure over the instance; it cannot leave the installation (it used to be taken
+/// for a request with an owned answer, and failed only when called).
+#[test]
+fn rejects_a_partial_operation_escaping_its_installation() {
+    rejects(
+        &format!(
+            r#"{STORAGE}
+fn leak_partial() {{
+    {{ store.Read(_) }} with memory_storage("store") as store
+}}
+
+fn leak_bound() {{
+    {{ store.Write }} with memory_storage("store") as store
+}}
+
+fn leak_argument_partial(k: String) {{
+    {{ store.Write(_, k) }} with memory_storage("store") as store
+}}
+"#
+        ),
+        &["error[capture]@11", "error[capture]@15", "error[capture]@19"],
+    );
+}

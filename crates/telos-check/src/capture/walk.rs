@@ -1039,7 +1039,11 @@ impl<'p> Analyzer<'p> {
                 return Val::owned();
             }
             let _ = span;
-            return receiver.via(&format!("the operation `{name}`"));
+            // Invoking it answers like a request (owned, see `operation`); the value
+            // itself retains the receiver.
+            let mut op = receiver.via(&format!("the operation `{name}`"));
+            op.call = Some(Rc::new(Callable::default()));
+            return op;
         }
         let v = self.expr(object);
         v.project(name, &format!("field `{name}`"))
@@ -1279,15 +1283,29 @@ impl<'p> Analyzer<'p> {
     fn operation(&mut self, object: &Expr, op: &str, args: &[Arg], span: Span) -> Val {
         let receiver = self.receiver(object);
         let dest = self.handler_ctx(object, &receiver);
+        // A placeholder makes this a partial application (§3.1): a closure retaining
+        // the receiver and the supplied arguments, not a request.
+        let partial = args.iter().any(|a| matches!(a, Arg::Hole(_)));
+        let label = format!("the partial application of `{op}`");
+        let mut out = if partial { receiver.via(&label).opaque() } else { Val::owned() };
         for a in args {
             if let Arg::Expr(x) = a {
                 let v = self.expr(x);
-                self.consume(&v, x.span, "Passing this operation argument");
-                self.transfer(&v, &dest, x.span, &format!("An argument of `{op}`"));
+                if partial {
+                    self.reuse(&v, x.span, &label);
+                    out = out.join(&v.opaque().via(&label));
+                } else {
+                    self.consume(&v, x.span, "Passing this operation argument");
+                    self.transfer(&v, &dest, x.span, &format!("An argument of `{op}`"));
+                }
             }
         }
         let _ = span;
-        Val::owned()
+        if partial {
+            // Completing it is the request, whose answer is owned.
+            out.call = Some(Rc::new(Callable::default()));
+        }
+        out
     }
 
     /// The context a handler for this receiver lives in: the installation of a local

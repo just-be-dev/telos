@@ -665,3 +665,61 @@ fn main() {
 "#;
     assert_eq!(run(text), r#""dbg""#);
 }
+
+const PLUS: &str = "effect Display<T> =
+    | Show(value: T) -> String
+
+impl plus() for Display<Int> {
+    Show(value) => {
+        let n = value + 1
+        \"{n}\"
+    }
+}
+";
+
+/// §5.6: a request through a `with ... as` alias checks against the installed
+/// instance's type arguments, called directly, partially applied or bound. Before,
+/// a live reference's arguments were unconstrained and `d.Show(\"s\")` failed only at
+/// run time inside `plus`.
+#[test]
+fn a_receiver_alias_checks_the_instance_arguments() {
+    let ok = format!(
+        "{PLUS}
+fn main() {{
+    {{
+        let f = d.Show
+        (d.Show(1), d.Show(_)(2), f(3))
+    }} with plus as d
+}}"
+    );
+    assert_eq!(run(&ok), "(\"2\", \"3\", \"4\")");
+    for call in ["d.Show(\"s\")", "d.Show(_)(\"s\")", "{ let f = d.Show\n f(\"s\") }"] {
+        let program = format!("{PLUS}\nfn main() {{\n    {{ {call} }} with plus as d\n}}");
+        rejected(&program, "expected Int, found String");
+    }
+}
+
+/// §5.6, §6.1.1: a live reference of a generic effect that is not a `with ... as`
+/// alias does not say which instance it is; this prototype rejects requests through
+/// it rather than check them against unconstrained arguments.
+#[test]
+fn rejects_requests_through_an_untracked_generic_reference() {
+    let passed = format!(
+        "{PLUS}
+fn show_through(r) {{ r.Show(\"s\") }}
+fn main() {{
+    {{ show_through(d) }} with plus as d
+}}"
+    );
+    rejected(&passed, "does not say which instance it is");
+    let rebound = format!(
+        "{PLUS}
+fn main() {{
+    {{
+        let e = d
+        e.Show(1)
+    }} with plus as d
+}}"
+    );
+    rejected(&rebound, "does not say which instance it is");
+}
