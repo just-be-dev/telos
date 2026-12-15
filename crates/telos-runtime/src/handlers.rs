@@ -427,23 +427,19 @@ fn has_cleanup(k: &Continuation) -> bool {
 /// Whether a release is running, on the stack or in a continuation a clause on the
 /// stack holds: cancellation is then masked until it completes.
 pub(crate) fn releasing(m: &Machine) -> bool {
-    let top = vec![m.frames.iter().collect::<Vec<_>>()];
     let is_release =
         |f: &Frame| matches!(f, Frame::Builtin(b) if matches!(**b, BuiltinFrame::Release { .. }));
-    if top[0].iter().any(|f| is_release(f)) {
+    if m.frames.iter().any(is_release) {
         return true;
     }
-    let nested: Vec<&Segments> = top[0]
-        .iter()
-        .filter_map(|f| match f {
-            Frame::Handler(HandlerFrame::Clause(c)) => match &c.kind {
-                ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } => Some(&k.frames),
-                ClauseKind::Explicit { .. } => None,
-            },
-            _ => None,
-        })
-        .collect();
-    any_frame(nested.into_iter(), is_release)
+    let nested = m.frames.iter().filter_map(|f| match f {
+        Frame::Handler(HandlerFrame::Clause(c)) => match &c.kind {
+            ClauseKind::Implicit(k) | ClauseKind::Transition { k, .. } => Some(&k.frames),
+            ClauseKind::Explicit { .. } => None,
+        },
+        _ => None,
+    });
+    any_frame(nested, is_release)
 }
 
 /// Whether a frame in `roots`, or in a continuation an implicit clause frame among
