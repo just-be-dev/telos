@@ -132,7 +132,7 @@ impl Checker<'_> {
             f.owned.push(token.clone());
         }
         let depth = self.scope.depth;
-        self.scope.bind(name, Binding { ty, mutable: true, cell: Some(token), depth });
+        self.scope.bind(name, Binding { ty, mutable: true, cell: Some(token), depth, needs: None });
     }
 
     /// A read or write of `binding`: from a closure deeper than the cell, the closure's

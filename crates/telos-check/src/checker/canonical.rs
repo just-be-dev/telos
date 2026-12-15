@@ -45,6 +45,9 @@ const MAX_DEPTH: usize = 64;
 /// Requirements with their type arguments: `[("Display", [Int])]`.
 pub(super) type Tracked = Vec<(String, Vec<Ty>)>;
 
+/// The instances callable parameters declare, by parameter index.
+pub(super) type ParamNeeds = Vec<(usize, Tracked)>;
+
 /// A canonical implementation: `impl<Ts> Effect<Args> requires Prereqs { ... }`.
 pub(super) struct Canonical {
     /// Its (made-up) declaration name, which the runtime installs.
@@ -103,6 +106,51 @@ pub(super) struct SiteEnv {
     /// Where the body starts: incoming evidence is captured there when a nearer
     /// installation would hide it.
     pub(super) entry: Option<Span>,
+    /// The closure whose body this is ([`Checker::closures`]).
+    pub(super) closure: Option<usize>,
+}
+
+/// The generic requirements a function value carries to its calls (spec §5.6.1: a
+/// nested function has its own implicit parameters, resolved where it is called).
+#[derive(Clone, Debug)]
+pub(super) enum Needs {
+    /// Known where the value is made: a named function or an operation used as a
+    /// value, a partial application, or a parameter whose callable type writes them.
+    Fixed(Tracked),
+    /// What this closure leaves unresolved, known at the end of the group.
+    Closure(usize),
+}
+
+/// A function value with generic requirements, as an expression produced it.
+#[derive(Clone, Debug)]
+pub(super) struct ValueNeeds {
+    pub(super) needs: Needs,
+    pub(super) span: Span,
+    /// The value in a diagnostic: `shown, used as a value,`.
+    pub(super) what: String,
+}
+
+/// What is decided at the end of the group, in the order it was checked: a closure's
+/// requests come before its calls.
+pub(super) enum Pending {
+    Site(Site),
+    /// A call of a closure: its requirements are resolved here like a named callee's.
+    Invoke {
+        closure: usize,
+        row: ReqId,
+        span: Span,
+        env: SiteEnv,
+    },
+    /// A closure passed for a parameter that declares these instances.
+    Match {
+        closure: usize,
+        declared: Tracked,
+        span: Span,
+    },
+    /// A closure used where its calls are not followed.
+    Escape {
+        closure: usize,
+    },
 }
 
 /// A requirement whose evidence is chosen at the end of the group.
@@ -284,7 +332,8 @@ impl Checker<'_> {
                 tracked.push((e, args));
             }
         }
-        if tracked.is_empty() {
+        let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+        if tracked.is_empty() && params.is_empty() {
             return;
         }
         let mut parts = vec![sig.clone()];
@@ -293,17 +342,34 @@ impl Checker<'_> {
             names.push(e);
             parts.push(Ty::Tuple(args));
         }
+        // The instances its callable parameters declare, generalized with it.
+        let mut layout = Vec::new();
+        for (i, needs) in params {
+            let mut effects = Vec::new();
+            for (e, args) in needs {
+                effects.push(e);
+                parts.push(Ty::Tuple(args));
+            }
+            layout.push((i, effects));
+        }
         let scheme = Scheme { level: 0, ty: Ty::Tuple(parts) };
         self.req_arg_schemes.insert(name.to_owned(), (names, scheme));
+        self.param_need_layout.insert(name.to_owned(), layout);
     }
 
-    /// Instantiate the signature of global `name` with its tracked requirements.
-    pub(super) fn instantiate_tracked(&mut self, name: &str) -> Option<(Ty, Tracked)> {
+    /// Instantiate the signature of global `name` with its tracked requirements and
+    /// the instances its callable parameters declare.
+    pub(super) fn instantiate_tracked(&mut self, name: &str) -> Option<(Ty, Tracked, ParamNeeds)> {
         let (names, scheme) = self.req_arg_schemes.get(name)?.clone();
         let mut parts = parts(self.store.instantiate(&scheme)).into_iter();
         let sig = parts.next()?;
-        let tracked = names.into_iter().zip(parts.map(tuple_items)).collect();
-        Some((sig, tracked))
+        let tracked = names.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
+        let mut params = Vec::new();
+        for (i, effects) in self.param_need_layout.get(name).cloned().unwrap_or_default() {
+            let needs = effects.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
+            params.push((i, needs));
+        }
+        Some((sig, tracked, params))
     }
 
     /// The environment of a declaration body: its written requirements, or `None`
@@ -335,6 +401,7 @@ impl Checker<'_> {
             written: bound.is_some(),
             kind,
             entry,
+            closure: None,
         };
         std::mem::replace(&mut self.site_env, env)
     }
@@ -377,23 +444,175 @@ impl Checker<'_> {
     pub(super) fn require_at(&mut self, effect: &str, args: Vec<Ty>, span: Span) {
         let Some(row) = self.current_req() else { return };
         let env = self.site_env.clone();
-        self.sites.push(Site { effect: effect.to_owned(), args, row, span, env });
+        self.sites.push(Pending::Site(Site { effect: effect.to_owned(), args, row, span, env }));
+    }
+
+    /// Bind an immutable local, with the generic requirements of its function value.
+    pub(super) fn define_value(&mut self, name: &str, ty: Ty, needs: Option<Needs>) {
+        let depth = self.scope.depth;
+        self.scope.bind(name, super::Binding { ty, mutable: false, cell: None, depth, needs });
+    }
+
+    /// A new closure of the group.
+    pub(super) fn new_closure(&mut self) -> usize {
+        self.closures.push(Vec::new());
+        self.closures.len() - 1
+    }
+
+    /// A function value with generic requirements used where its calls cannot be
+    /// followed: rejected (a closure's, once the group shows what it leaves
+    /// unresolved), so that no request reaches another instance by name.
+    pub(super) fn escape_value(&mut self, value: ValueNeeds) {
+        match value.needs {
+            Needs::Fixed(needs) => {
+                let effects: Vec<String> = needs.into_iter().map(|(e, _)| e).collect();
+                self.untracked_generic(effects.iter().map(String::as_str), &value.what, value.span);
+            }
+            Needs::Closure(closure) => self.sites.push(Pending::Escape { closure }),
+        }
+    }
+
+    /// The generic requirements of `needs` (a callee's tracked requirements), as a
+    /// value carries them.
+    pub(super) fn generic_needs(&self, needs: Tracked) -> Tracked {
+        needs.into_iter().filter(|(e, _)| self.generic_effect(e)).collect()
+    }
+
+    /// A call of a closure value at `span`, whose row is `req`: what the closure leaves
+    /// unresolved is resolved here, at the end of the group; the rest of its row joins
+    /// the caller's.
+    pub(super) fn invoke_closure(&mut self, closure: usize, req: ReqId, span: Span) {
+        let Some(here) = self.current_req() else { return };
+        let generic: BTreeSet<String> =
+            self.effects.values().filter(|s| s.generic.is_some()).map(|s| s.name.clone()).collect();
+        self.store.reqs.edge(req, here, generic);
+        let env = self.site_env.clone();
+        self.sites.push(Pending::Invoke { closure, row: here, span, env });
+    }
+
+    /// A function value passed for a parameter whose callable type declares the
+    /// instances `declared`: each instance it needs must be one of them.
+    pub(super) fn match_needs(&mut self, value: ValueNeeds, declared: Tracked) {
+        match value.needs {
+            Needs::Fixed(needs) => {
+                for (effect, args) in needs {
+                    self.match_need(&effect, &args, &declared, value.span);
+                }
+            }
+            Needs::Closure(closure) => {
+                self.sites.push(Pending::Match { closure, declared, span: value.span });
+            }
+        }
+    }
+
+    fn match_need(&mut self, effect: &str, args: &[Ty], declared: &Tracked, span: Span) {
+        let found = declared.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
+        let shown = self.fmt_instance(effect, args);
+        match found {
+            Some(written) if self.unify_args(&written, args) => {}
+            Some(written) => {
+                let declared = self.fmt_instance(effect, &written);
+                let message = format!(
+                    "This function value needs {shown}, but the parameter it is passed for declares {declared} (spec §5.6.1)"
+                );
+                self.error(codes::CANONICAL, message, span);
+            }
+            None => {
+                let message = format!(
+                    "This function value needs {shown}, which the type of the parameter it is passed for does not declare; this prototype passes the evidence of a generic effect to a function value only for the instances its parameter type writes (spec §5.6.1)"
+                );
+                self.error(codes::CANONICAL, message, span);
+            }
+        }
+    }
+
+    /// A requirement a closure leaves to its callers.
+    fn leave_to_callers(
+        &mut self,
+        closure: usize,
+        effect: &str,
+        args: &[Ty],
+        span: Span,
+        plan: &mut Plan,
+    ) {
+        let existing = self.closures[closure].iter().find(|(e, ..)| e == effect).cloned();
+        match existing {
+            Some((_, written, _)) if self.unify_args(&written, args) => {}
+            Some(_) => {
+                let message = format!(
+                    "This closure requests {effect} at more than one type and leaves them to its callers; this prototype tracks one instance of a generic effect per closure (spec §5.6.1)"
+                );
+                self.unroutable(message, span, plan);
+            }
+            None => self.closures[closure].push((effect.to_owned(), args.to_vec(), span)),
+        }
     }
 
     /// Decide every site of the group (before its violations are reported).
     pub(super) fn decide_sites(&mut self) {
+        // The sites of one call or request are decided together, where the first was
+        // recorded; the uses of closures in between, in order.
+        enum Step {
+            Group(usize),
+            Other(Pending),
+        }
         let mut groups: Vec<Vec<Site>> = Vec::new();
         let mut index: HashMap<Span, usize> = HashMap::new();
-        for site in std::mem::take(&mut self.sites) {
+        let mut steps = Vec::new();
+        for pending in std::mem::take(&mut self.sites) {
+            let Pending::Site(site) = pending else {
+                steps.push(Step::Other(pending));
+                continue;
+            };
             match index.get(&site.span) {
                 Some(&i) => groups[i].push(site),
                 None => {
                     index.insert(site.span, groups.len());
+                    steps.push(Step::Group(groups.len()));
                     groups.push(vec![site]);
                 }
             }
         }
-        for group in groups {
+        let mut groups: Vec<Option<Vec<Site>>> = groups.into_iter().map(Some).collect();
+        for step in steps {
+            match step {
+                Step::Group(i) => {
+                    if let Some(group) = groups[i].take() {
+                        self.decide_group(group);
+                    }
+                }
+                Step::Other(Pending::Invoke { closure, row, span, env }) => {
+                    let group: Vec<Site> = self.closures[closure]
+                        .clone()
+                        .into_iter()
+                        .map(|(effect, args, _)| Site { effect, args, row, span, env: env.clone() })
+                        .collect();
+                    if !group.is_empty() {
+                        self.decide_group(group);
+                    }
+                }
+                Step::Other(Pending::Match { closure, declared, span }) => {
+                    for (effect, args, _) in self.closures[closure].clone() {
+                        self.match_need(&effect, &args, &declared, span);
+                    }
+                }
+                Step::Other(Pending::Escape { closure }) => {
+                    for (effect, args, at) in self.closures[closure].clone() {
+                        let shown = self.fmt_instance(&effect, &args);
+                        let message = format!(
+                            "This closure requests {shown}, which nothing inside it provides, and the closure is used where this prototype does not follow its calls; its evidence is passed only to calls of an immutable local binding and to parameters whose type declares the instance, so install it inside the closure or bind the closure with let (spec §5.6.1)"
+                        );
+                        self.error(codes::CANONICAL, message, at);
+                    }
+                }
+                Step::Other(Pending::Site(_)) => {}
+            }
+        }
+    }
+
+    /// Decide the sites of one call or request.
+    fn decide_group(&mut self, group: Vec<Site>) {
+        {
             let span = group[0].span;
             let env = group[0].env.clone();
             let mut plan = Plan::default();
@@ -415,7 +634,7 @@ impl Checker<'_> {
                 }
             }
             if plan.failed {
-                continue;
+                return;
             }
             self.route(&env, span, &mut plan);
             if !plan.failed && !plan.layers.is_empty() {
@@ -537,6 +756,13 @@ impl Checker<'_> {
                 self.unroutable(message, span, plan);
                 return;
             }
+            // A closure's declared requirement is supplied by each of its calls.
+            if generic
+                && env.kind == BodyKind::Closure
+                && let Some(closure) = env.closure
+            {
+                self.leave_to_callers(closure, effect, args, span, plan);
+            }
             dynamic(plan, leftover, Target::Incoming);
             return;
         }
@@ -629,13 +855,13 @@ impl Checker<'_> {
                 }
                 dynamic(plan, leftover, Target::Incoming);
             }
+            // A closure's own implicit parameter: resolved at each of its calls
+            // (spec §5.6.1), which [`Pending::Invoke`] follows.
             BodyKind::Closure if generic => {
-                let shown = self.fmt_instance(effect, args);
-                let message = format!(
-                    "This closure requests {shown}, which nothing inside it provides; this prototype does not pass the evidence of a generic effect to a closure, so install it inside the closure or move the request into a named function (spec §5.6.1)"
-                );
-                self.unroutable(message, span, plan);
-                leftover.push((effect.to_owned(), None));
+                if let Some(closure) = env.closure {
+                    self.leave_to_callers(closure, effect, args, span, plan);
+                }
+                dynamic(plan, leftover, Target::Incoming);
             }
             BodyKind::Installer if generic => {
                 let shown = self.fmt_instance(effect, args);

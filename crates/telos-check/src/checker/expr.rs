@@ -89,7 +89,10 @@ impl Checker<'_> {
     pub(super) fn stmt(&mut self, stmt: &Stmt, discarded: bool) -> Ty {
         match &stmt.kind {
             StmtKind::Let { name, mutable, ty, init } => {
-                let mut t = self.expr(init);
+                // An immutable binding follows a function value's generic requirements to
+                // its calls (spec §5.6.1); a cell could be reassigned.
+                let (mut t, needs) =
+                    if *mutable { (self.expr(init), None) } else { self.consumed(init) };
                 if let Some(ty) = ty {
                     let declared = self.at_site(stmt.span, |c| c.resolve(ty));
                     let context = format!("let {}", name.name);
@@ -102,7 +105,7 @@ impl Checker<'_> {
                 if *mutable {
                     self.define_cell(&name.name, t);
                 } else {
-                    self.scope.define(&name.name, t, false);
+                    self.define_value(&name.name, t, needs.map(|v| v.needs));
                 }
                 if never { Ty::Never } else { Ty::Unit }
             }
@@ -203,7 +206,27 @@ impl Checker<'_> {
         self.expr_in(e, false)
     }
 
+    /// An expression. A function value with generic requirements that the parent does
+    /// not consume ([`Checker::consuming`]) escapes ([`Checker::escape_value`]).
     fn expr_in(&mut self, e: &Expr, capture: bool) -> Ty {
+        let consuming = std::mem::take(&mut self.consuming);
+        let t = self.expr_kind(e, capture);
+        if !consuming && let Some(value) = self.value_needs.take() {
+            self.escape_value(value);
+        }
+        t
+    }
+
+    /// Check `e` where its function value's generic requirements are followed: they
+    /// are returned rather than rejected.
+    pub(super) fn consumed(&mut self, e: &Expr) -> (Ty, Option<super::canonical::ValueNeeds>) {
+        self.consuming = true;
+        let t = self.expr(e);
+        self.consuming = false;
+        (t, self.value_needs.take())
+    }
+
+    fn expr_kind(&mut self, e: &Expr, capture: bool) -> Ty {
         match &e.kind {
             ExprKind::Int(_) => Ty::Int,
             ExprKind::Str(_) => Ty::Str,
@@ -408,6 +431,10 @@ impl Checker<'_> {
     fn var(&mut self, name: &str, span: Span) -> Ty {
         if let Some(local) = self.scope.lookup(name).cloned() {
             self.touch(&local);
+            if let Some(needs) = local.needs {
+                let what = format!("{name}, used as a value,");
+                self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
+            }
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
@@ -418,13 +445,20 @@ impl Checker<'_> {
                 self.error(codes::TYPE_MISMATCH, message, span);
             }
             if std::mem::take(&mut self.want_callee_args) {
-                if let Some((sig, tracked)) = self.instantiate_tracked(name) {
+                if let Some((sig, tracked, params)) = self.instantiate_tracked(name) {
                     self.callee_req_args = Some(tracked);
+                    self.callee_param_needs = params;
                     return sig;
                 }
-            } else if let Some((effects, _)) = self.req_arg_schemes.get(name).cloned() {
-                let what = format!("{name}, used as a value,");
-                self.untracked_generic(effects.iter().map(String::as_str), &what, span);
+            } else if let Some((sig, tracked, _)) = self.instantiate_tracked(name) {
+                // Its generic requirements go with the value; rejected unless consumed.
+                let needs = self.generic_needs(tracked);
+                if !needs.is_empty() {
+                    let what = format!("{name}, used as a value,");
+                    let needs = super::canonical::Needs::Fixed(needs);
+                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
+                }
+                return sig;
             }
             return self.store.instantiate(&scheme);
         }
@@ -500,21 +534,40 @@ impl Checker<'_> {
                 }
             }
         }
+        let param_needs = std::mem::take(&mut self.param_needs_here);
+        let mark = self.effect_args_here.len();
         let req = self.closure_row(l.requires.as_ref(), span);
+        // The instances its own `requires` clause writes come first for its requests.
+        let written = self.effect_args_here.split_off(mark);
+        let outer_args = self.effect_args_here.clone();
+        self.effect_args_here = written.iter().cloned().chain(outer_args.iter().cloned()).collect();
         // A closure runs where it is called: the installations around it here are not
-        // its evidence (§5.6.1).
+        // its evidence (§5.6.1). What it leaves unresolved, its callers supply.
+        let closure = self.new_closure();
+        let mut declared = Vec::new();
+        if let Some(bound) = telos_syntax::ast::Requires::bound(l.requires.as_ref()) {
+            for e in bound {
+                let args = written.iter().find(|(n, _)| *n == e.name).map(|(_, a)| a.clone());
+                declared.push((e.name.clone(), args.unwrap_or_default()));
+            }
+        }
         let saved_env = std::mem::replace(
             &mut self.site_env,
             super::canonical::SiteEnv {
                 kind: super::canonical::BodyKind::Closure,
+                written: l.requires.as_ref().is_some_and(|r| r.effects.is_some()),
+                declared,
+                entry: Some(l.body.span),
+                closure: Some(closure),
                 ..Default::default()
             },
         );
         self.scope.push();
         self.scope.depth += 1;
         self.push_req_frame(req);
-        for (p, ty) in l.params.iter().zip(&params) {
-            self.scope.define(&p.name.name, ty.clone(), false);
+        for (i, (p, ty)) in l.params.iter().zip(&params).enumerate() {
+            let needs = param_needs.get(i).cloned().flatten();
+            self.define_value(&p.name.name, ty.clone(), needs.map(super::canonical::Needs::Fixed));
         }
         let declared = l.ret.as_ref().map(|t| self.at_site(span, |c| c.resolve(t)));
         let opts = self.fn_boundary_opts("This closure", declared.as_ref());
@@ -533,8 +586,12 @@ impl Checker<'_> {
         );
         self.pop_req_frame(std::slice::from_ref(&ret));
         self.site_env = saved_env;
+        self.effect_args_here = outer_args;
         self.scope.depth -= 1;
         self.scope.pop();
+        let needs = super::canonical::Needs::Closure(closure);
+        let what = "This closure".to_owned();
+        self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
         Ty::func(params, ret, req)
     }
 
@@ -735,11 +792,12 @@ impl Checker<'_> {
             if tracked && op_callee {
                 self.pending_ambient = Some((effect, args));
             } else {
-                self.untracked_generic(
-                    [effect.as_str()],
-                    &format!("Operation {name}, used as a value,"),
-                    at,
-                );
+                // The request's instance goes with the value; rejected unless consumed.
+                if self.generic_effect(&effect) {
+                    let needs = super::canonical::Needs::Fixed(vec![(effect.clone(), args)]);
+                    let what = format!("Operation {name}, used as a value,");
+                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at, what });
+                }
                 self.store.reqs.add(req, [effect]);
             }
         }
@@ -976,12 +1034,21 @@ impl Checker<'_> {
         self.op_callee = matches!(callee.kind, ExprKind::Member { .. });
         self.want_callee_args =
             matches!(&callee.kind, ExprKind::Var(n) if self.scope.lookup(n).is_none());
-        let c = self.expr(callee);
+        self.callee_param_needs.clear();
+        // A called function value's generic requirements are resolved at this call.
+        let (c, callee_needs) = self.consumed(callee);
         self.direct_callee = false;
         self.op_callee = false;
         self.want_callee_args = false;
         let ambient = self.pending_ambient.take();
-        let tracked = self.callee_req_args.take();
+        let mut tracked = self.callee_req_args.take();
+        let param_needs = std::mem::take(&mut self.callee_param_needs);
+        let mut closure = None;
+        match callee_needs.as_ref().map(|v| &v.needs) {
+            Some(super::canonical::Needs::Fixed(needs)) => tracked = Some(needs.clone()),
+            Some(super::canonical::Needs::Closure(k)) => closure = Some(*k),
+            None => {}
+        }
         let c = self.store.prune(&c);
         if direct
             && let Ty::Fn(_, ret, _) = &c
@@ -1003,7 +1070,16 @@ impl Checker<'_> {
                     if matches!(x.kind, ExprKind::Lambda(_)) {
                         self.lambda_hint = expected.as_ref().map(|ps| ps[i].clone());
                     }
-                    Some((self.expr(x), x.anchor()))
+                    // A parameter whose callable type declares generic instances takes
+                    // a function value that needs (some of) them.
+                    let declared =
+                        param_needs.iter().find(|(k, _)| *k == i).map(|(_, n)| n.clone());
+                    let Some(declared) = declared else { return Some((self.expr(x), x.anchor())) };
+                    let (t, value) = self.consumed(x);
+                    if let Some(value) = value {
+                        self.match_needs(value, declared);
+                    }
+                    Some((t, x.anchor()))
                 }
                 Arg::Hole(_) => None,
             })
@@ -1079,21 +1155,33 @@ impl Checker<'_> {
         }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
-            // stay in its row by name.
+            // stay in its row by name, and its generic ones go with the value (rejected
+            // unless consumed).
             let req = req.unwrap_or_else(|| self.store.req());
-            if let Some((effect, _)) = ambient {
-                self.untracked_generic([effect.as_str()], "This partial application", at);
+            let mut needs = self.generic_needs(tracked.unwrap_or_default());
+            if let Some((effect, args)) = ambient {
+                if self.generic_effect(&effect) {
+                    needs.push((effect.clone(), args));
+                }
                 self.store.reqs.add(req, [effect]);
             }
-            if let Some(tracked) = &tracked {
-                let effects: Vec<String> = tracked.iter().map(|(e, _)| e.clone()).collect();
-                self.untracked_generic(
-                    effects.iter().map(String::as_str),
-                    "This partial application",
-                    at,
-                );
+            let what = "This partial application".to_owned();
+            let needs = match closure {
+                Some(k) => Some(super::canonical::Needs::Closure(k)),
+                None if !needs.is_empty() => Some(super::canonical::Needs::Fixed(needs)),
+                None => None,
+            };
+            if let Some(needs) = needs {
+                self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at, what });
             }
             return Ty::func(rest, ret, req);
+        }
+        if let (Some(k), Some(req)) = (closure, req) {
+            self.invoke_closure(k, req, at);
+            if diverges {
+                return Ty::Never;
+            }
+            return self.raise_if_error(ret, at, capture);
         }
         if let Some(req) = req {
             let tracked: Vec<(String, Vec<Ty>)> = tracked

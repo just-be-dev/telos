@@ -45,6 +45,9 @@ struct Binding {
     /// The function nesting depth of the binding: a closure deeper than its cell
     /// captures it.
     depth: usize,
+    /// For a function value whose generic requirements are followed to its calls:
+    /// the instances it needs (spec §5.6.1).
+    needs: Option<canonical::Needs>,
 }
 
 /// Lexical scopes as a stack of frames. A function or handler body starts a new stack.
@@ -68,7 +71,7 @@ impl Scope {
         if name == "_" {
             return;
         }
-        self.bind(name, Binding { ty, mutable, cell: None, depth: self.depth });
+        self.bind(name, Binding { ty, mutable, cell: None, depth: self.depth, needs: None });
     }
 
     fn bind(&mut self, name: &str, binding: Binding) {
@@ -341,8 +344,24 @@ pub(crate) struct Checker<'p> {
     canonicals: Vec<canonical::Canonical>,
     /// The effects that have one: their requirements are resolved per site.
     canonical_effects: HashSet<String>,
-    /// The requirement sites of the group, decided at its end.
-    sites: Vec<canonical::Site>,
+    /// The requirement sites of the group and the uses of function values that carry
+    /// generic requirements, decided at its end in the order they were checked.
+    sites: Vec<canonical::Pending>,
+    /// For each closure of the group: the generic requirements it leaves to its
+    /// callers, with where each is requested.
+    closures: Vec<Vec<(String, Vec<Ty>, Span)>>,
+    /// The expression being checked is consumed where its function value's generic
+    /// requirements are followed (a `let` or a parameter that declares them).
+    consuming: bool,
+    /// The generic requirements of the function value just checked.
+    value_needs: Option<canonical::ValueNeeds>,
+    /// For each parameter of the signature or closure just resolved whose type is a
+    /// callable with generic requirements: their instances.
+    param_needs_here: Vec<Option<canonical::Tracked>>,
+    /// The same per declaration: `(parameter index, instances)`.
+    decl_param_needs: HashMap<String, Vec<(usize, canonical::Tracked)>>,
+    /// Those of a named callee's parameters, instantiated with it.
+    callee_param_needs: Vec<(usize, canonical::Tracked)>,
     /// The resolution environment of the body being checked.
     site_env: canonical::SiteEnv,
     /// The canonical installations decided so far.
@@ -352,6 +371,9 @@ pub(crate) struct Checker<'p> {
     /// For a function whose row has requirements tracked per site: those effects, and
     /// `Tuple([signature, Tuple(args of each)])` generalized together.
     req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
+    /// After those requirements in the scheme: the effects whose instances each
+    /// callable parameter declares, by parameter index.
+    param_need_layout: HashMap<String, Vec<(usize, Vec<String>)>>,
     /// The callee of the call being checked is an operation selection.
     op_callee: bool,
     /// The callee of the call being checked is a name.
@@ -463,10 +485,17 @@ impl<'p> Checker<'p> {
             canonicals: Vec::new(),
             canonical_effects: HashSet::new(),
             sites: Vec::new(),
+            closures: Vec::new(),
+            consuming: false,
+            value_needs: None,
+            param_needs_here: Vec::new(),
+            decl_param_needs: HashMap::new(),
+            callee_param_needs: Vec::new(),
             site_env: canonical::SiteEnv::default(),
             canonical_wraps: Vec::new(),
             inferred_exports: HashMap::new(),
             req_arg_schemes: HashMap::new(),
+            param_need_layout: HashMap::new(),
             op_callee: false,
             want_callee_args: false,
             pending_ambient: None,
@@ -1354,6 +1383,7 @@ impl<'p> Checker<'p> {
         self.deferred_generic.clear();
         self.deferred_receivers.clear();
         self.deferred_setup.clear();
+        self.closures.clear();
         let mut sigs = Vec::new();
         for decl in group {
             let sig = self.signature(*decl);
@@ -1436,8 +1466,23 @@ impl<'p> Checker<'p> {
         }
     }
 
+    /// The types of `params`. The instances a callable parameter's `requires` clause
+    /// writes are its own ([`Checker::param_needs_here`]), not the declaration's.
     fn param_types(&mut self, params: &[Param]) -> Vec<Ty> {
-        params.iter().map(|p| self.resolve_or_fresh(p.ty.as_ref())).collect()
+        let mut needs = Vec::new();
+        let types = params
+            .iter()
+            .map(|p| {
+                let mark = self.effect_args_here.len();
+                let t = self.resolve_or_fresh(p.ty.as_ref());
+                let written = self.effect_args_here.split_off(mark);
+                let callable = p.ty.as_ref().is_some_and(|t| matches!(t.kind, TypeKind::Fn { .. }));
+                needs.push((callable && !written.is_empty()).then_some(written));
+                t
+            })
+            .collect();
+        self.param_needs_here = needs;
+        types
     }
 
     fn signature(&mut self, decl: Checked<'p>) -> Ty {
@@ -1468,6 +1513,15 @@ impl<'p> Checker<'p> {
             self.effect_args_here.push((d.effect.name.clone(), args));
         }
         let params = self.param_types(decl.params());
+        let param_needs: Vec<(usize, canonical::Tracked)> =
+            std::mem::take(&mut self.param_needs_here)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, n)| Some((i, n?)))
+                .collect();
+        if matches!(decl, Checked::Fn(_)) && !param_needs.is_empty() {
+            self.decl_param_needs.insert(decl.name().to_owned(), param_needs);
+        }
         let sig = match decl {
             Checked::Fn(d) => {
                 let ret = self.resolve_or_fresh(d.ret.as_ref());

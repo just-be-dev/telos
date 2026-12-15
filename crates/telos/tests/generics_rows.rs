@@ -434,7 +434,9 @@ fn main() {{
 }
 
 #[test]
-fn unroutable_generic_requests_are_rejected() {
+fn closures_and_function_values_carry_generic_evidence() {
+    // A closure's request is answered where it is called: `with optd` there does not
+    // answer Display<Int>, so f's incoming instance does.
     let closure = format!(
         "{INSTANCES}
 fn f() -> String requires Display<Int> {{
@@ -445,7 +447,24 @@ fn f() -> String requires Display<Int> {{
 fn main() {{ f() with intd }}
 "
     );
-    rejected(&closure, "does not pass the evidence of a generic effect to a closure");
+    assert_eq!(run(&closure), r#""int""#);
+    // Several closures over several instances, each call resolved where it happens.
+    let calls = format!(
+        "{INSTANCES}
+impl intd2() for Display<Int> {{
+    Show(value) => \"int2\"
+}}
+
+fn main() {{
+    let f = fn(x: Int) {{ Display.Show(x) }}
+    let h = fn(s: String) {{ Display.Show(s) }}
+    let o = fn() {{ Display.Show(Some(1)) }}
+    let g = fn(y: Int) {{ f(y) }}
+    {{ (f(1), h(\"s\"), o(), {{ f(1) }} with intd2, {{ g(1) }} with intd2) }} with intd with strd with optd
+}}
+"
+    );
+    assert_eq!(run(&calls), r#"("int", "str", "opt", "int2", "int2")"#);
     let value = format!(
         "{INSTANCES}
 fn shown() -> String requires Display<Int> {{ Display.Show(1) }}
@@ -456,16 +475,17 @@ fn main() {{
 }}
 "
     );
-    rejected(&value, "shown, used as a value, requires the generic effect Display");
+    assert_eq!(run(&value), r#""int""#);
     let operation = format!(
         "{INSTANCES}
 fn main() {{
     let show = Display.Show
-    show(1) with intd
+    let again = Display.Show
+    (show(1), again(\"s\")) with intd with strd
 }}
 "
     );
-    rejected(&operation, "Operation Show, used as a value, requires the generic effect Display");
+    assert_eq!(run(&operation), r#"("int", "str")"#);
     let partial = format!(
         "{INSTANCES}
 fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
@@ -476,7 +496,121 @@ fn main() {{
 }}
 "
     );
-    rejected(&partial, "This partial application requires the generic effect Display");
+    assert_eq!(run(&partial), r#""int""#);
+}
+
+#[test]
+fn callable_parameters_carry_their_declared_instances() {
+    let text = format!(
+        "{INSTANCES}
+impl intd2() for Display<Int> {{
+    Show(value) => \"int2\"
+}}
+
+fn show<T>(x: T) -> String requires Display<T> {{ Display.Show(x) }}
+
+fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> (String, String) requires Display<Int> {{
+    (f(x), {{ f(x) }} with intd2)
+}}
+
+fn applys(f: fn(String) -> String requires Display<String>, x: String) -> String requires Display<String> {{
+    f(x)
+}}
+
+fn forward(g: fn(Int) -> String requires Display<Int>) -> (String, String) requires Display<Int> {{
+    apply(g, 2)
+}}
+
+fn main() {{
+    let c = fn(x: Int) {{ Display.Show(x) }}
+    (apply(c, 1), apply(show, 1), applys(show, \"s\"), forward(fn(x: Int) {{ Display.Show(x) }})) with intd with strd
+}}
+"
+    );
+    assert_eq!(run(&text), r#"(("int", "int2"), ("int", "int2"), "str", ("int", "int2"))"#);
+    // A function value needing another instance than the parameter declares.
+    let mismatch = format!(
+        "{INSTANCES}
+fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> String requires Display<Int> {{ f(x) }}
+
+fn main() {{
+    apply(fn(x: Int) {{ Display.Show(\"s\") }}, 1) with intd with strd
+}}
+"
+    );
+    rejected(&mismatch, "but the parameter it is passed for declares Display<Int>");
+}
+
+#[test]
+fn unroutable_generic_requests_are_rejected() {
+    let escape = "the closure is used where this prototype does not follow its calls";
+    let returned = format!(
+        "{INSTANCES}
+fn mk() -> fn(Int) -> String requires Display<Int> {{
+    fn(x: Int) {{ Display.Show(x) }}
+}}
+
+fn main() {{ mk()(1) with intd }}
+"
+    );
+    rejected(&returned, escape);
+    let cell = format!(
+        "{INSTANCES}
+fn main() {{
+    mut f = fn(x: Int) {{ Display.Show(x) }}
+    f(1) with intd
+}}
+"
+    );
+    rejected(&cell, escape);
+    let projected = format!(
+        "{INSTANCES}
+type Box = {{ f: fn(Int) -> String }}
+
+fn main() {{
+    let b: Box = {{ f: fn(x: Int) {{ Display.Show(x) }} }}
+    b.f(1) with intd
+}}
+"
+    );
+    rejected(&projected, escape);
+    let parameter = format!(
+        "{INSTANCES}
+fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> {{ f }}
+
+fn main() {{ keep(fn(x: Int) {{ Display.Show(x) }})(1) with intd }}
+"
+    );
+    rejected(&parameter, "f, used as a value, requires the generic effect Display");
+    let stored = format!(
+        "{INSTANCES}
+fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
+
+fn main() {{
+    let p = (two(_, 1), 0)
+    \"x\"
+}}
+"
+    );
+    rejected(&stored, "This partial application requires the generic effect Display");
+    let operation = format!(
+        "{INSTANCES}
+fn main() {{
+    let p = (Display.Show, 0)
+    \"x\"
+}}
+"
+    );
+    rejected(&operation, "Operation Show, used as a value, requires the generic effect Display");
+    let two_types = format!(
+        "{INSTANCES}
+fn main() {{
+    let f = fn(x: Int, s: String) {{ (Display.Show(x), Display.Show(s)) }}
+    f(1, \"s\") with intd with strd
+}}
+"
+    );
+    rejected(&two_types, "at more than one type and leaves them to its callers");
     let twice = format!(
         "{INSTANCES}
 fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
