@@ -26,6 +26,9 @@ use super::{Promotion, codes_for};
 /// the last result is used.
 const MAX_ROUNDS: usize = 12;
 
+/// The name of the root of a `Fork` result in diagnostics.
+const TASK_HANDLE: &str = "a task handle";
+
 /// A name in scope.
 #[derive(Clone, Debug)]
 enum Binding {
@@ -376,7 +379,7 @@ impl<'p> Analyzer<'p> {
             if !info.outlived_by(dest) {
                 continue;
             }
-            if matches!(info.kind, RootKind::Instance | RootKind::Continuation) {
+            if matches!(info.kind, RootKind::Instance | RootKind::Handle | RootKind::Continuation) {
                 reported.insert(r);
             }
             let via = Self::render_path(&path);
@@ -389,6 +392,18 @@ impl<'p> Analyzer<'p> {
                     ),
                     site,
                 ),
+                RootKind::Handle => {
+                    let held = if info.name == TASK_HANDLE {
+                        format!("{TASK_HANDLE}{via}, which")
+                    } else {
+                        format!("the task scope `{}`{via}, which", info.name)
+                    };
+                    self.diag(
+                        "capture",
+                        format!("{what} retains {held} is valid only inside its `Task.scope` call (§9)"),
+                        site,
+                    );
+                }
                 RootKind::Continuation => self.diag(
                     "affine",
                     format!(
@@ -961,13 +976,18 @@ impl<'p> Analyzer<'p> {
                 Some(Role::Exit) if i == 0 => {
                     self.exit_roots.insert(r);
                 }
-                Some(Role::Scope) if i == 0 => {
-                    self.scope_roots.insert(r);
-                }
                 _ => {}
             }
             self.frames[fi].params.push(r);
-            let v = self.param_val(p, r);
+            let v = if role == Some(Role::Scope) && i == 0 {
+                // The scope lives in the `Task.scope` call, outside this frame.
+                let ctx = self.outside_frame();
+                let h = self.new_root(RootKind::Handle, &p.name.name, p.span, ctx);
+                self.scope_roots.insert(h);
+                Val::root(h, Rc::new(Vec::new()))
+            } else {
+                self.param_val(p, r)
+            };
             self.bind(&p.name.name, Binding::Val(v));
         }
         let loops = std::mem::take(&mut self.loops);
@@ -1067,6 +1087,12 @@ impl<'p> Analyzer<'p> {
             // operation retaining its receiver (§6.1.3).
             let receiver = self.receiver(object);
             if self.nullary_ops.contains(name) {
+                return Val::owned();
+            }
+            // `handle.Join` gives the child's result, not the handle.
+            if name == "Join"
+                && receiver.roots.keys().any(|r| self.info(*r).kind == RootKind::Handle)
+            {
                 return Val::owned();
             }
             let _ = span;
@@ -1194,17 +1220,22 @@ impl<'p> Analyzer<'p> {
     }
 
     /// `Task.scope(f)`: children forked inside live until the call completes.
+    /// The scope and the handles of its children are valid only inside the call:
+    /// it is a `with` of no effect for the lifetime checks.
     fn task_scope(&mut self, callee: &Expr, args: &[Arg], open: Span) -> Val {
-        let ctx = self.ctx();
+        let outside = self.ctx();
         if let [Arg::Expr(f)] = args
             && matches!(&f.kind, ExprKind::Lambda(l) if l.params.len() == 1)
         {
             self.lambda_role = Some(Role::Scope);
         }
+        let id = self.fresh_id();
+        self.withs.push(WithEntry { id, effect: None });
+        let ctx = self.ctx();
         self.task_scopes.push(ctx);
         let vals = self.args(args);
         self.task_scopes.pop();
-        let _ = callee;
+        self.withs.pop();
         let mut out = Val::owned();
         for v in vals.iter().flatten() {
             if let Some(c) = &v.call {
@@ -1212,7 +1243,8 @@ impl<'p> Analyzer<'p> {
             }
         }
         let _ = open;
-        out.opaque()
+        let reported = self.transfer(&out, &outside, callee.span, "The result of `Task.scope`");
+        out.without(&reported).opaque()
     }
 
     /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its
@@ -1254,9 +1286,9 @@ impl<'p> Analyzer<'p> {
             self.consume(v, x.span, "Forking this callback");
             self.transfer(v, &dest, x.span, "The callback of `Fork`");
         }
-        let _ = open;
-        // The handle's value is the child's result.
-        Val::owned()
+        // The handle is valid inside the scope; joining it gives the child's result.
+        let r = self.new_root(RootKind::Handle, TASK_HANDLE, open, dest);
+        Val::root(r, Rc::new(Vec::new()))
     }
 
     fn args(&mut self, args: &[Arg]) -> Vec<Option<Val>> {

@@ -14,6 +14,9 @@ pub(crate) struct RootId(pub(crate) u32);
 pub(crate) enum RootKind {
     /// A scoped instance, `with h as c` (§6.3): valid only inside its installation.
     Instance,
+    /// A task scope (the parameter of a `Task.scope` callback) or a task handle
+    /// (`tasks.Fork(f)`): valid only inside its `Task.scope` call (§9).
+    Handle,
     /// A `mut` location (§5.1): private to its frame unless promoted (§5.2).
     Cell,
     /// A one-shot continuation, `Op with resume => ...` (§7): affine, and valid only
@@ -61,7 +64,9 @@ impl RootInfo {
     /// continuation inside its frame.
     pub(crate) fn outlived_by(&self, dest: &Ctx) -> bool {
         match self.kind {
-            RootKind::Instance => self.ctx.withs.last().is_some_and(|w| !dest.withs.contains(w)),
+            RootKind::Instance | RootKind::Handle => {
+                self.ctx.withs.last().is_some_and(|w| !dest.withs.contains(w))
+            }
             RootKind::Cell
             | RootKind::Continuation
             | RootKind::Param(_)

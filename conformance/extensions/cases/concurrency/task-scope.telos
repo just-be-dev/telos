@@ -19,3 +19,12 @@ fn default_scope() -> (Int, Int) {
         (a.Join, b.Join)
     })!
 }
+
+fn sibling_join() -> (Int, Int) {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { 1 })
+        let b = tasks.Fork(fn() { a.Join + 1 })
+        let both = fn() { (a.Join, b.Join) }
+        both()
+    })!
+}

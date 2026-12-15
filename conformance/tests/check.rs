@@ -250,6 +250,8 @@ fn extension_loads_through_the_checker() {
         "concurrency/child-outlives-capability",
         "concurrency/child-reads-parent-mut",
         "concurrency/exit-from-child",
+        "concurrency/handle-escapes-scope",
+        "concurrency/scope-escapes-scope",
         // §9.4 (provisional result shape: f's value once the owner settles).
         "concurrency/actor",
     ] {
