@@ -1,14 +1,9 @@
 # Telos conformance corpus
 
-Each test pairs a Telos program with a JSON file describing what the
-TypeScript reference did at `41710c4` (`src/`). To test an implementation,
-load the source, follow the runs in the JSON and compare the results.
-The Rust runner does this for the Rust crates.
-
-The reference was removed after commit `899777c`, so the recorded expectations
-are a frozen snapshot: nothing can capture new ones from it, and the Rust
-implementation is now the only one that runs them. New cases get their
-expectations by hand, from the spec.
+Each test pairs a Telos program with JSON expectations. The Rust runner
+loads the source, follows the runs in the JSON and compares the results.
+The core fixtures preserve a snapshot from `41710c4`. Derive new expectations
+from the spec.
 
 ```
 conformance/
@@ -39,8 +34,7 @@ mise run conformance:format --spec             # the spec-mode split fixtures (s
 The task runs `conformance/run.ts` on Node (type stripping) and installs the
 dependencies it needs. `run.ts` never runs a case: it
 checks that every case decodes and that its source exists, and exits 1
-otherwise. Until the reference was removed it also ran each case on the
-reference and could `--capture` expectations from it; both are gone.
+otherwise.
 
 ### Rust runner
 
@@ -97,7 +91,7 @@ and `cancel` steps to answer or cancel the outstanding request.
      the checker could not establish the program, so it is never `ok`;
    - **verified** (warnings allowed): `ok`. `telos-check` infers requirement
      rows and checks written `requires` bounds, so a row violation is a
-     rejection at load, as in the reference.
+     rejection at load.
 
 `SyntaxParser::new()` alone (no semantic gate) still answers pending for every
 source that parses; `tests/syntax.rs` pins the syntax gate that way.
@@ -123,31 +117,30 @@ Extensions (`--extensions`), 99 cases: items normative 316 / 0 / 0; runs normati
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails
 in a case whose load passes, and every pending one has a known reason.
 
-#### Static rejection versus the prototype
+#### Static rejection at load
 
-The core corpus records the TypeScript snapshot, whose `load` does not type
-check (the checker there is opt-in) and whose ill-typed functions fail only when
-called. Under the spec those programs are rejected when they load, so they
-differ here. None is an adapter error; they are listed in `tests/check.rs`.
+Some core fixtures record a successful load followed by a failed call.
+The spec requires load-time checking, so the Rust implementation rejects
+those programs before any call. See `tests/check.rs` for the affected cases.
 
 - **Expected `ok`, statically rejected** (36 normative, 5 legacy cases).
   `checker/incomplete-ambiguous-operation` is one: §5 ("Inference and
   interfaces" 3) reports a genuinely ambiguous constraint at its source, where
-  the prototype reports it incomplete. 31
+  the fixture records it as incomplete. 31
   normative `checker/*` and `effects/handlers`/`failures/intrinsic-errors` cases
-  carry an opt-in `check` report that rejects them; their `load: "ok"` describes
-  the prototype. `calls/direct-calls`, `calls/pipes` and `machines/instances`
+  carry an opt-in `check` report that rejects them; their `load: "ok"` records
+  a load without type checking. `calls/direct-calls`, `calls/pipes` and `machines/instances`
   have no `check` but keep ill-typed functions next to well-typed ones
   (`wrong_arity`, `overfull`, `private_state`, run as legacy runs); the whole
   file is rejected, so their normative runs fail as blocked by the load.
   `checker/unused-result-warning`
-  is rejected because §8.2 makes a discarded `Result` an error (the prototype
-  warns). The 5 legacy cases are the runtime defects the spec rejects statically,
+  is rejected because §8.2 makes a discarded `Result` an error (the fixture
+  records a warning). The 5 legacy cases are the runtime defects the spec rejects statically,
   as their `quirk` says.
-- **Load-time rejections**: 21 of 22 pass at the reference's location;
-  `patterns/mixed-pattern-kinds` is located at the arm (4:9), the prototype at the
-  `match` (2:5). `effects/row-violation` is rejected at the reference's location.
-- **Check reports** (5 fail), all spec-over-prototype differences:
+- **Load-time rejections**: 21 of 22 pass at the recorded location;
+  `patterns/mixed-pattern-kinds` is located at the arm (4:9), the fixture at the
+  `match` (2:5). `effects/row-violation` is rejected at the recorded location.
+- **Check reports** (5 fail), all differences from the frozen expectations:
   `checker/missing-ok` verifies (§8.3.2 inserts the `Ok`),
   `checker/unused-result-warning` rejects (§8.2),
   `checker/incomplete-ambiguous-operation` rejects (§5, above),
@@ -164,7 +157,7 @@ differ here. None is an adapter error; they are listed in `tests/check.rs`.
   not a name (§8: errors are raised bare).
 
 Columns: report byte spans only. `Diagnostic::render` and
-`Diagnostic::js_location` count UTF-16 units (the TypeScript `col`), one more
+`Diagnostic::js_location` count UTF-16 units, one more
 per character outside the BMP earlier on the line than the fixture's
 scalar-value column; `src/syntax.rs` pins this with a test.
 
@@ -182,8 +175,7 @@ them to `cli::main` (in `src/main.rs`, or in a bin or test of your own crate):
 Values cross the seam in fixture form (`format::Value`, `format::Request`).
 Locations cross as byte `Span`s into the `Source` the runner passed; the runner
 converts them to fixture locations in `src/loc.rs`, the one place that counts
-columns. `telos_core::Position` has no scalar column: its `utf16_column` (the
-TypeScript lexer's `col`) and `utf8_column` differ from the fixture column as
+columns. `telos_core::Position` has no scalar column: its `utf16_column` and `utf8_column` differ from the fixture column as
 soon as a non-ASCII character precedes the location on its line. Today no
 corpus location has one, so the corpus alone cannot catch a wrong unit; the
 Rust tests pin the conversion with synthetic sources.
@@ -206,8 +198,7 @@ checker report, `signatures: ["entry", ...]` to record entry contracts, and
 `runs` without `expect`. For `start` runs, list host answers in `script` as
 `{ "resume": <value> }`, `{ "cancel": true }` or
 `{ "reuse": "resume" | "cancel", "answer"?: <value> }`. Then write each
-`request` and `expect` from the spec. There is no reference to capture them
-from any more, and the Rust runner is the implementation under test, so do
+`request` and `expect` from the spec. The Rust runner is the implementation under test, so do
 not copy its output into a case without checking it against the spec. Run
 `mise run conformance:format <id>` to check the format.
 
@@ -224,7 +215,7 @@ serde's default enum encoding), so a Rust runner can derive `Deserialize`.
 | `format` | `"telos-conformance/1"` |
 | `title` | what the case shows |
 | `source` | Telos file, relative to the JSON file |
-| `tier` | `normative` (the spec requires this outcome) or `legacy` (what the prototype does; see `quirk`) |
+| `tier` | `normative` (the spec requires this outcome) or `legacy` (recorded behavior, see `quirk`) |
 | `spec` | spec sections or acceptance rows backing it (`§6.5`, `12.27`) |
 | `quirk` | for legacy: how a conforming implementation should differ |
 | `note` | anything else (e.g. "§6.5 is Proposed") |
@@ -305,8 +296,8 @@ of the recorded runtime failure.
 Compare `kind`, `loc`, values, requests, outcomes, signatures, and
 diagnostic `code`/`severity`/`loc`. `message`, `display` and `types` are
 informative: the Rust runner compares them with `--informative` to catch
-drift, but an implementation may ignore them. Legacy-tier expectations document the
-prototype; a conforming implementation may differ as their `quirk` says.
+drift, but an implementation may ignore them. Legacy-tier expectations document historical
+behavior; a conforming implementation may differ as their `quirk` says.
 
 ## Known gaps
 
@@ -318,5 +309,4 @@ prototype; a conforming implementation may differ as their `quirk` says.
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
 - The `variant` and `opaque` value forms are defined but no case returns
-  one yet. `float` and `list` are used by extension cases only: the
-  reference interpreter had neither, so no core case uses them.
+  one yet. `float` and `list` are used by extension cases only.

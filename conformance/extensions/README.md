@@ -1,9 +1,7 @@
 # Extension acceptance cases
 
 These tests cover the features listed under "Not implemented" in the README
-at `41710c4`. Unlike the core cases in `conformance/cases/`, they don't record
-what the TypeScript reference did (it implemented none of these features, and has
-since been removed).
+at `41710c4`. The core fixtures in `conformance/cases/` predate these features.
 
 Use these cases to check a new implementation of a feature. The expected
 results come from the spec (`spec/`, §2–§13) and the provisional decisions in `index.json`.

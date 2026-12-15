@@ -1,8 +1,10 @@
 # Telos language specification
 
 Working draft 0.1, "Direct effects and scoped implementations". This directory is the
-editable copy of the specification, split into chapter files. The prototype in `src/`
-implements a small slice of it (see the [root README](../README.md)).
+editable copy of the specification, split into chapter files.
+The [Rust workspace](../crates/README.md)
+implements Telos for native hosts and WebAssembly. See the
+[implementation status](../docs/implementation.md) for coverage and known gaps.
 
 Start with [`00-introduction.md`](00-introduction.md) for the status words (**Core**,
 **Proposed**, **Open**), then read the chapters in order. The index below links every

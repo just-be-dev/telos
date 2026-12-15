@@ -23,10 +23,9 @@ telos help | --version
 
 `FILE` is a path, or `-` for standard input (diagnostics then name `<stdin>`).
 
-**`check`** is the port of the TypeScript `telos-check` (`src/check/cli.ts`): it parses
-each file and runs `telos-check` on it, without the runtime. For each file it prints
-every diagnostic as `FILE:LINE:COL: SEVERITY[CODE]: MESSAGE` (UTF-16 columns, as the
-TypeScript reference), with `--types` each declaration's type as `  name: type`, then
+**`check`** parses and checks each file without running it. It prints
+every diagnostic as `FILE:LINE:COL: SEVERITY[CODE]: MESSAGE` (UTF-16 columns),
+with `--types` each declaration's type as `  name: type`, then
 `FILE: verified | incomplete | rejected`, all on stdout. A syntax error prints as
 `error[syntax]` and counts as rejected; an unreadable file as `FILE: error[read]: ...`.
 Flags may come anywhere; `--` ends them.

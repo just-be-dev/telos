@@ -1,7 +1,7 @@
 # Spec mode
 
 Use **reference mode** (the default) to compare your implementation with
-the TypeScript snapshot recorded in `conformance/cases`. Use **spec mode**
+the frozen expectations recorded in `conformance/cases`. Use **spec mode**
 when you want the canonical spec to take precedence wherever we know the
 two disagree:
 
@@ -32,12 +32,10 @@ the basis fixes its shape:
 | `generic-completion` (3) | §8.3.3: completion is decided at the generic definition with rigid parameters | `incomplete` (`… has a generic type here`) | that report is dropped; nothing else changes (`failures/intrinsic-errors` and its two splits) |
 | `static-ownership` (3) | §6.3: an instance reference is valid only inside its installation; §7: a continuation is one-shot | tracks neither; fails at run time | a split whose runs all fail at run time: `load` fails at one place and `check` adds one `capture` or `affine` error there (`effects/handlers/resume-twice`, `effects/handlers/escaped-reference`); the core case keeps its load-time-typing load (rejected at the earliest error, ownership or type) and its `check` adds those errors where its splits are rejected (`effects/handlers`) |
 
-`ambiguity`, `installation-failure` and `generic-completion` decide what the
-reference leaves `incomplete`. They may only
-change the reference's incomplete reports of their own kind, recognized by the
-reference's message (the only place the reference names what it could not
-establish), in place; every other report stays, and the status follows the
-reports left. A case may have two overrides when they replace different parts:
+`ambiguity`, `installation-failure` and `generic-completion` resolve `incomplete`
+reports. Each override can change only reports of its own kind, identified
+by the recorded diagnostic message. All other reports stay in place, and
+the remaining reports determine the status. A case may have two overrides when they replace different parts:
 `failures/intrinsic-errors` and its `err-of-string` split pair a
 `load-time-typing` load with a `generic-completion` check.
 
@@ -69,7 +67,7 @@ overrides applied and every run moved or superseded.
 - cites no `§` section or gives no reason;
 - changes nothing (equals the reference expectation), or has a shape its basis
   does not allow;
-- disagrees with the reference checker's own normative report: a static
+- disagrees with the recorded normative check report: a static
   rejection sits at the reference check's first error, and a split case's at its
   first ill-typed split's. An override is therefore never derived from the Rust
   checker's output, and a case with no reference check report cannot be

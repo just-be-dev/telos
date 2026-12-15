@@ -8,8 +8,9 @@ direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `with ... as ...`, postfix `!` `?` `!?`, `match`, `error` declarations and
 `machine` declarations (external or inline effect, `state`, `initial`, paired
-`state, Operation` clause patterns; there is no `become`). It covers what the TypeScript prototype parsed (its parse trees are kept in the
-Rust parser's frozen corpus); newer syntax is still being added.
+`state, Operation` clause patterns; there is no `become`).
+The frozen Rust parser corpus provides a baseline for syntax coverage.
+Some newer syntax is still being added.
 
 Nothing here is published; it is installed as a Zed *dev extension* from this
 checkout.
@@ -64,8 +65,8 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
   `direct.telos`) are exempt from the parity check;
 - parser parity: for the other fixtures and the programs of the Rust parser's
-  frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`, which the
-  TypeScript prototype accepted), every program the Rust parser accepts
+  frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
+  every program the Rust parser accepts
   (through the `telos-syntax` crate's `dump` example) needs a clean
   Tree-sitter parse, the same declarations, the same impl init/clauses and the
   same statement count in every source block;
@@ -115,11 +116,10 @@ fixture checks on a module built from that checkout.
   `requires ..R`.
 - Legacy forms are no longer syntax: `run x` reads as an identifier `run`
   followed by an expression, and a block after a call is a separate block
-  statement, never a trailing argument. The prototype rejects them too.
+  statement, never a trailing argument.
 - Newlines: `(` and `-` at the start of a line begin a new statement
-  (external scanner), as in the prototype. `.`, a binary operator, a pipe or
+  (external scanner). `.`, a binary operator, a pipe or
   `with` at the start of a line continues the previous expression.
 - `with` takes a primary operand (identifier, selection, call, parenthesized
-  expression); the prototype also parses, then rejects, a lambda there, so the
-  grammar accepts one.
+  expression). The grammar also accepts a lambda in this position.
 - No language server: no diagnostics, go-to-definition or completion.

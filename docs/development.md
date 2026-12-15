@@ -73,7 +73,7 @@ interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` comm
 | `conformance:index`      | The extension corpus's structure and `index.json`; `--readme`                 |
 
 Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design; see
-[implementation status](implementation.md#spec-versus-prototype) and the
+[implementation status](implementation.md#conformance-modes) and the
 [conformance guide](../conformance/README.md).
 
 ## WebAssembly

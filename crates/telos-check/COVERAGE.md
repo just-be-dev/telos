@@ -1,8 +1,7 @@
 # telos-check: coverage
 
-`telos-check` checks a parsed program without running it. It started as a port
-of the TypeScript checker (`src/check/`, removed after commit 899777c) and follows the canonical spec where the prototype
-differs. `check` returns a `CheckReport`; `load`/`admit` gate a program on it.
+`telos-check` checks a parsed program without running it.
+`check` returns a `CheckReport`; `load`/`admit` gate a program on it.
 
 ## Result
 
@@ -30,7 +29,7 @@ differs. `check` returns a `CheckReport`; `load`/`admit` gate a program on it.
 | Calls                               | arity, argument types, `_` holes, pipes, non-callables, closures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Operators                           | `+ - *` and comparisons on Int, `&&                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |     | `on Bool, unary`-`; `==`/`!=` on one type without functions, handlers or effects (also when that is learnt later in the group) |
 | Control flow                        | `if` condition, branch agreement, `if` without `else` must be `()`; divergence (`Never`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Errors (§8.1–8.2)                   | an error occurrence raises at the nearest function, closure or returning clause; `Err(e)` captures; `!` needs a `Result` (and still unwraps `Result<A, Never>`); undeclared errors; failing without an error layer; a discarded `Result` in statement position is an error (§8.2; the prototype warns)                                                                                                                                                                                                                                                                                                                  |
+| Errors (§8.1–8.2)                   | an error occurrence raises at the nearest function, closure or returning clause; `Err(e)` captures; `!` needs a `Result` (and still unwraps `Result<A, Never>`); undeclared errors; failing without an error layer; a discarded `Result` in statement position is an error (§8.2)                                                                                                                                                                                                                                                                                                                  |
 | Completion (§8.3.2–8.3.3)           | each tail of a declared destination is checked as is, then with `Some`/`Ok`, then `Ok(Some(..))`; undeclared destinations infer the least outer shape from tails and failures. Tails pass through blocks and the arms of `if`/`match`                                                                                                                                                                                                                                                                                                                                                                                   |
 | Patterns                            | types against the scrutinee, constructor arity, binders (duplicates, or-pattern agreement); usefulness and exhaustiveness (Maranget), with error sets closed when the scrutinee fixes one                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Effects                             | `E.Op`, live references, effect-typed parameters; arguments and answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -62,15 +61,13 @@ errors open: the catch-all is reachable and naming some errors is not a missing 
 
 ## Conformance (`conformance/cases`, 83 fixtures)
 
-Static rejection at load is the spec's behaviour; where the reference only fails a
-call at run time (fixtures marked as quirks, and embedded negative functions such as
-`wrong_arity` in `calls/direct-calls`), `check` rejects the whole program. See [Static rejection versus the prototype](../../conformance/README.md#static-rejection-versus-the-prototype)
-for the differences in diagnostics and check reports. For example, §8.3.2
-inserts `Ok` where the prototype asked for it, and §8.2 rejects a discarded
-`Result` where the prototype warned.
+The checker rejects the entire program if any function is ill-typed, even
+when a run never calls it. For example, `wrong_arity` blocks all runs in
+`calls/direct-calls`. See [static rejection at load](../../conformance/README.md#static-rejection-at-load)
+for the differences between current diagnostics and recorded expectations.
 
-See the [extension cases](../../conformance/extensions/README.md) for features
-outside the prototype, including [answer contracts](../../docs/answer-contracts.md).
+The [extension cases](../../conformance/extensions/README.md) cover additional
+features, including [answer contracts](../../docs/answer-contracts.md).
 
 ## Checker limits
 

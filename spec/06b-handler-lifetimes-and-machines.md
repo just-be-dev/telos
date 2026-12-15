@@ -289,9 +289,6 @@ machine game() for Game {
 
 `check_move` returns `Result<Unit, IllegalMove>` and `apply_move` returns `Outcome` and needs `Board`, so `game()` requires `Board`. An illegal move fails and leaves the player to move. A failure after `apply_move` has written the `Board` would keep those writes and leave the state unchanged, which is why `check_move` runs first. A helper outside the machine cannot name its private state type, so transitions are written inline or return a tuple that the clause maps. 
 
-**Prototype.** The current prototype has `impl` with literal, `_` and binder patterns, tuples and no `match`, tagged unions, `Result`, `!`, intrinsic failure, `as` patterns or clause groups. `machine`, grouped clauses and alias patterns are therefore design targets there, and `examples/checkers/checkers.telos` cannot use any of these forms yet. A first implementation can expand clause groups to paired clauses first, then lower `machine` to `impl` with a private `mut` state cell. It can lower `P as x` to `P` plus a binding of the matched component to `x`, which is exact where state payloads are limited as below. It can restrict state payloads to `Int`, `Bool`, `String` and tuples and encode the constructors by an `Int` tag. Dispatch is first match over clauses in source order, with the state cell tested before the argument patterns. Failure and commit are only meaningful where the prototype has a failure mechanism, so it can implement the commit on normal completion and skip commit when the clause throws. These restrictions are prototype choices, not part of the design.
-
-
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md) · Next: [7. One-shot continuations](07-continuations.md)
 <!-- spec-nav:end -->

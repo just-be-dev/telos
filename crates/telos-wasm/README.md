@@ -2,14 +2,14 @@
 
 Use `telos-wasm` to run Telos in Node, browsers or workers. The module exposes
 the Rust host API (`crates/telos`: load, check, call, start, step, complete,
-cancel). It never falls back to the TypeScript interpreter.
+cancel).
 
 - Target `wasm32-unknown-unknown`. The module **imports nothing**: no WASI, no
   wasm-bindgen, no generated glue. It exports one linear memory and plain
   `i32 -> i32` functions.
 - Requests and responses are UTF-8 JSON in linear memory, encoded and parsed by
   hand in `src/json.rs` (no serde).
-- The JS adapter in `src/wasm/` follows the reference's embedding API. Import
+- The JS adapter in `src/wasm/` exposes the embedding API. Import
   it through the default package entries (`telos-js`, `telos-js/effect`,
   `telos-js/check`) or use `telos-js/wasm` for low-level access.
 
@@ -127,9 +127,9 @@ task's open `bracket` scopes release, their requests answered as usual.
 | a sum type's or machine's constructor | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}` |
 | a function, handler or other runtime-only value | `{"t":"opaque","text":"<closure>"}`: out only, refused going in |
 
-The JS adapter maps these to the reference's values: `bigint`, `string`, `boolean`,
-`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row; the reference has no
-Float or List, so a `Float` is a JS `number` and a `List` a (frozen) JS array. An
+The JS adapter maps these to JavaScript values: `bigint`, `string`, `boolean`,
+`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row.
+A `Float` is a JS `number` and a `List` a (frozen) JS array. An
 `Int` is always a `bigint` and never rounded: a JS `number` is a `Float`, so `5`
 where an `Int` is declared is refused (`Expected Int ..., got 5.0`; write `5n`).
 The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
@@ -183,9 +183,7 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 - **Answer checks are shallow** for composite declared types: an operation declared
   `-> Result<Int, BankError>` accepts any value, an `Option` included. Primitives,
   tuple arity and opaque values are checked. This is the runtime's behaviour
-  (`handlers::check_answer`); the TypeScript prototype accepted such an answer too
-  and failed later where the program uses it. The transcript records it, so a fix
-  shows up there.
+  (`handlers::check_answer`). The protocol transcript covers this case.
 - **Nesting**: a request nested deeper than 1000 JSON levels (about 490 nested
   Telos values) is refused as malformed. Responses are not bounded, but the JS
   adapter decodes values recursively, so an extremely deep result value can overflow
