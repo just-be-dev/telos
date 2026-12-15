@@ -91,7 +91,6 @@ function renderDefs(): void {
 }
 
 function addEntry(input: string): HTMLElement {
-  welcome?.remove();
   const reuse = h("button", { class: "reuse", text: "edit again" });
   reuse.type = "button";
   reuse.addEventListener("click", () => setEditor(input));
@@ -419,15 +418,6 @@ for (const ex of EXAMPLES) {
 
 // --- start ---------------------------------------------------------------------------------
 
-const welcome: HTMLElement | null = h(
-  "div",
-  { class: "welcome" },
-  h("h3", { text: "Welcome to Telos" }),
-  h("p", {
-    text: "Type an expression such as 1 + 2 and press Ctrl/⌘+Enter, or pick an example on the left. Definitions (fn, effect, impl, error, machine) stay for later inputs.",
-  }),
-);
-transcript.append(welcome);
 renderDefs();
 startWorker();
 editor.value = "1 + 2 * 3";
