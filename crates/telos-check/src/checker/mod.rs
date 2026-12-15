@@ -581,7 +581,9 @@ impl<'p> Checker<'p> {
                 Ty::Unknown
             }
             TypeKind::Name { name, args } => self.resolve_name(&name.name, args, node.span),
-            TypeKind::Record { fields, rest } => self.resolve_record(fields, rest.as_ref(), node.span),
+            TypeKind::Record { fields, rest } => {
+                self.resolve_record(fields, rest.as_ref(), node.span)
+            }
         }
     }
 

@@ -49,7 +49,8 @@ impl Store {
     /// The alternatives of union `name` instantiated with `args`.
     pub(crate) fn alternatives(&self, name: &str, args: &[Ty]) -> Vec<Alt> {
         let Some(def) = self.unions.get(name) else { return Vec::new() };
-        let map: HashMap<VarId, Ty> = def.params.iter().copied().zip(args.iter().cloned()).collect();
+        let map: HashMap<VarId, Ty> =
+            def.params.iter().copied().zip(args.iter().cloned()).collect();
         def.alts
             .iter()
             .map(|a| Alt {
@@ -94,10 +95,16 @@ impl Store {
                 self.relate_in(x, y, mode, a, e)?;
             }
         }
-        let only_a: BTreeMap<String, Ty> =
-            fa.iter().filter(|(k, _)| !fe.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        let only_e: BTreeMap<String, Ty> =
-            fe.iter().filter(|(k, _)| !fa.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let only_a: BTreeMap<String, Ty> = fa
+            .iter()
+            .filter(|(k, _)| !fe.contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let only_e: BTreeMap<String, Ty> = fe
+            .iter()
+            .filter(|(k, _)| !fa.contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         let missing = |s: &Self, field: &str| {
             Mismatch::shape(format!(
                 "field {field} is missing (expected {}, found {})",

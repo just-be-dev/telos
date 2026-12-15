@@ -606,7 +606,8 @@ impl Store {
             }
             Ty::Option(item) => Ty::option(self.copy(&item, level, m)),
             Ty::Record(fields, rest) => {
-                let fields = fields.iter().map(|(k, f)| (k.clone(), self.copy(f, level, m))).collect();
+                let fields =
+                    fields.iter().map(|(k, f)| (k.clone(), self.copy(f, level, m))).collect();
                 let rest = rest.map(|r| Box::new(self.copy(&r, level, m)));
                 Ty::Record(fields, rest)
             }

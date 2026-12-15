@@ -27,7 +27,12 @@ impl Checker<'_> {
         self.unify(codes::PATTERN, p.span, &context, ty, t)
     }
 
-    pub(super) fn pattern_into(&mut self, p: &Pattern, ty: &Ty, bound: &mut Vec<(String, Ty)>) -> bool {
+    pub(super) fn pattern_into(
+        &mut self,
+        p: &Pattern,
+        ty: &Ty,
+        bound: &mut Vec<(String, Ty)>,
+    ) -> bool {
         match &p.kind {
             PatternKind::Wild => true,
             PatternKind::Bind(name) => {

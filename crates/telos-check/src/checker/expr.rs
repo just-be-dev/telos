@@ -218,7 +218,7 @@ impl Checker<'_> {
             ExprKind::With(w) => self.with(w),
             ExprKind::Match(m) => self.match_(m, e.span, false),
             ExprKind::Record(entries) => self.record(entries, e.anchor()),
-            ExprKind::Absent { operand, .. } => self.absent(operand, e.anchor()),
+            ExprKind::Absent { operand, .. } => self.absent(operand, e.span, e.anchor()),
             ExprKind::OptionalMember { object, name, .. } => {
                 self.optional_member(object, &name.name, e.anchor())
             }

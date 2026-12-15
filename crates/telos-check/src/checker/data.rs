@@ -18,6 +18,7 @@ use telos_syntax::ast::{
 
 use super::{Checker, CtorInfo, CtorKind, CtorSig};
 use crate::codes;
+use crate::report::{Insertion, Target as ReportTarget, Wrap};
 use crate::types::{Alt, Ty, UnionDef};
 
 /// Where `expr?` sends absence: the lexical return target's shape (§2.3.1).
@@ -70,7 +71,8 @@ impl Checker<'_> {
                         self.at_site(decl.span, |c| c.resolve_declared(decl, &args, decl.span));
                     } else {
                         // A generic alias is checked with its parameters as placeholders.
-                        let params = decl.params.iter().map(|p| (p.name.clone(), self.store.fresh()));
+                        let params =
+                            decl.params.iter().map(|p| (p.name.clone(), self.store.fresh()));
                         let params: HashMap<String, Ty> = params.collect();
                         let saved = std::mem::replace(&mut self.type_params, params);
                         self.expanding.push(decl.name.name.clone());
@@ -114,9 +116,13 @@ impl Checker<'_> {
         for alt in alternatives {
             match alt {
                 Alternative::Ctor { name: ctor, fields, .. } => {
-                    let fields =
-                        self.at_site(decl.span, |c| fields.iter().map(|f| c.resolve(&f.ty)).collect());
-                    self.add_alt(&mut alts, Alt { owner: name.clone(), name: ctor.name.clone(), fields }, decl);
+                    let fields = self
+                        .at_site(decl.span, |c| fields.iter().map(|f| c.resolve(&f.ty)).collect());
+                    self.add_alt(
+                        &mut alts,
+                        Alt { owner: name.clone(), name: ctor.name.clone(), fields },
+                        decl,
+                    );
                 }
                 Alternative::Spread(ty) => {
                     let Some(spread) = self.spread(ty, decl, visiting) else {
@@ -140,7 +146,12 @@ impl Checker<'_> {
     }
 
     /// The instantiated alternatives a spread `..U<X>` contributes.
-    fn spread(&mut self, ty: &Type, decl: &TypeDecl, visiting: &mut Vec<String>) -> Option<Vec<Alt>> {
+    fn spread(
+        &mut self,
+        ty: &Type,
+        decl: &TypeDecl,
+        visiting: &mut Vec<String>,
+    ) -> Option<Vec<Alt>> {
         let TypeKind::Name { name, args } = &ty.kind else {
             self.error(codes::TYPE_DECLARATION, "Only a union can be spread into a union", ty.span);
             return None;
@@ -164,7 +175,8 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_TYPE, message, decl.span);
             return None;
         }
-        let args: Vec<Ty> = self.at_site(decl.span, |c| args.iter().map(|a| c.resolve(a)).collect());
+        let args: Vec<Ty> =
+            self.at_site(decl.span, |c| args.iter().map(|a| c.resolve(a)).collect());
         self.union_def(target, visiting)?;
         Some(self.store.alternatives(&name.name, &args))
     }
@@ -258,7 +270,12 @@ impl Checker<'_> {
     }
 
     /// `{ name: T, ..R }`.
-    pub(super) fn resolve_record(&mut self, fields: &[FieldType], rest: Option<&Ident>, span: Span) -> Ty {
+    pub(super) fn resolve_record(
+        &mut self,
+        fields: &[FieldType],
+        rest: Option<&Ident>,
+        span: Span,
+    ) -> Ty {
         let mut out = BTreeMap::new();
         for f in fields {
             let t = self.resolve(&f.ty);
@@ -333,7 +350,12 @@ impl Checker<'_> {
 
     /// A union constructor pattern against `ty`: the matched union decides which
     /// identity a short name means and instantiates its payload.
-    pub(super) fn union_pattern_fields(&mut self, p: &Pattern, name: &str, ty: &Ty) -> Option<Vec<Ty>> {
+    pub(super) fn union_pattern_fields(
+        &mut self,
+        p: &Pattern,
+        name: &str,
+        ty: &Ty,
+    ) -> Option<Vec<Ty>> {
         if let Ty::Union(union, args) = self.store.prune(ty) {
             let alts = self.store.alternatives(&union, &args);
             let Some(alt) = alts.into_iter().find(|a| a.name == name) else {
@@ -371,7 +393,8 @@ impl Checker<'_> {
                     let alts = self.store.alternatives(&name, &args);
                     out.retain(|(n, _)| !alts.iter().any(|a| &a.name == n));
                     for alt in alts {
-                        let info = CtorInfo { family: union_family(&name), arity: alt.fields.len() };
+                        let info =
+                            CtorInfo { family: union_family(&name), arity: alt.fields.len() };
                         stack.extend(alt.fields.iter().cloned());
                         out.push((alt.name, info));
                     }
@@ -424,8 +447,10 @@ impl Checker<'_> {
         }
     }
 
-    /// `operand?` (§2.3.1).
-    pub(super) fn absent(&mut self, operand: &Expr, at: Span) -> Ty {
+    /// `operand?` (§2.3.1), the expression spanning `span`. For a `Result<T?, E>`
+    /// target the `None` it returns is completed to `Ok(None)`, recorded as an
+    /// insertion at `span`.
+    pub(super) fn absent(&mut self, operand: &Expr, span: Span, at: Span) -> Ty {
         let t = self.expr(operand);
         let payload = self.option_payload(&t, "?", at);
         let target = self.boundaries.last().map_or(Absence::Unavailable, |b| b.absence);
@@ -435,6 +460,9 @@ impl Checker<'_> {
                 "? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)",
                 at,
             );
+        }
+        if target == Absence::ResultOption {
+            self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: ReportTarget::Value });
         }
         match payload {
             Some(p) => p,
@@ -479,7 +507,10 @@ impl Checker<'_> {
             Ty::Var(_) => {
                 let f = self.store.fresh();
                 let rest = self.store.fresh();
-                let shape = Ty::Record(BTreeMap::from([(name.to_owned(), f.clone())]), Some(Box::new(rest)));
+                let shape = Ty::Record(
+                    BTreeMap::from([(name.to_owned(), f.clone())]),
+                    Some(Box::new(rest)),
+                );
                 self.unify(codes::TYPE_MISMATCH, at, "", t, &shape);
                 f
             }
@@ -535,11 +566,18 @@ impl Checker<'_> {
                     never |= matches!(self.store.prune(&t), Ty::Never);
                     if matches!(self.store.prune(&t), Ty::Var(_)) {
                         let r = self.store.fresh();
-                        self.unify(codes::TYPE_MISMATCH, e.anchor(), "", &t, &Ty::Record(BTreeMap::new(), Some(Box::new(r))));
+                        self.unify(
+                            codes::TYPE_MISMATCH,
+                            e.anchor(),
+                            "",
+                            &t,
+                            &Ty::Record(BTreeMap::new(), Some(Box::new(r))),
+                        );
                     }
                     let Some((more, open)) = self.store.record_view(&t) else {
                         if !matches!(self.store.prune(&t), Ty::Never | Ty::Unknown) {
-                            let message = format!("Only a record can be spread, got {}", self.fmt(&t));
+                            let message =
+                                format!("Only a record can be spread, got {}", self.fmt(&t));
                             self.error(codes::RECORD, message, e.anchor());
                         }
                         continue;
@@ -554,7 +592,9 @@ impl Checker<'_> {
                     }
                     for (k, v) in more {
                         if explicit.contains(&k) {
-                            let message = format!("A spread cannot overwrite the explicit field {k} (§2.3.2)");
+                            let message = format!(
+                                "A spread cannot overwrite the explicit field {k} (§2.3.2)"
+                            );
                             self.error(codes::RECORD, message, e.anchor());
                             continue;
                         }
@@ -633,10 +673,17 @@ impl Checker<'_> {
     }
 
     /// `root.a.b = value`: replace a field of the record in the `mut` binding `root`.
-    pub(super) fn set_field(&mut self, root: &Ident, path: &[Ident], value: &Expr, span: Span) -> Ty {
+    pub(super) fn set_field(
+        &mut self,
+        root: &Ident,
+        path: &[Ident],
+        value: &Expr,
+        span: Span,
+    ) -> Ty {
         let t = self.expr(value);
         let Some(cell) = self.scope.lookup(&root.name).cloned() else {
-            let global = self.globals.contains_key(&root.name) || self.decls.contains_key(&root.name);
+            let global =
+                self.globals.contains_key(&root.name) || self.decls.contains_key(&root.name);
             if global {
                 let message = format!("Cannot assign to immutable binding {}", root.name);
                 self.error(codes::IMMUTABLE_ASSIGN, message, span);
@@ -682,4 +729,3 @@ fn irrefutable(p: &Pattern) -> bool {
 fn is_builtin_type(name: &str) -> bool {
     matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never")
 }
-
