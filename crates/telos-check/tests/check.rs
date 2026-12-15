@@ -207,6 +207,49 @@ fn declared_results_complete_each_tail() {
     assert_eq!(got, []);
 }
 
+/// A machine over one operation `Get` answering `answer`, whose clause body is `body`.
+fn reply_machine(answer: &str, body: &str) -> String {
+    format!(
+        "error A\neffect Q =\n    | Get -> {answer}\nmachine m() for Q {{\n    state = Int\n    initial 0\n    n, Get => {body}\n}}"
+    )
+}
+
+#[test]
+fn machine_replies_are_the_plain_success_payload() {
+    // §6.5: the reply is the payload `T` of §8.3.1; the answer's layers are inserted for it.
+    let cases = [
+        ("Int", "(n, n)", None),
+        ("Result<Int, A>", "(n, n)", Some(Wrap::Ok)),
+        ("Int?", "(n, n)", Some(Wrap::Some)),
+        ("Result<Int?, A>", "(n, n)", Some(Wrap::OkSome)),
+        // A payload that is itself a layer beyond the recognized ones is written whole.
+        ("Int??", "(n, Some(n))", Some(Wrap::Some)),
+        ("Result<Int, A>?", "(n, Ok(n))", Some(Wrap::Some)),
+    ];
+    for (answer, body, wrap) in cases {
+        let got = insertions(&reply_machine(answer, body));
+        let expected: Vec<_> =
+            wrap.map(|w| (body.to_owned(), w, Target::Reply)).into_iter().collect();
+        assert_eq!(got, expected, "{answer}");
+    }
+    // An already wrapped `Ok(…)` or `Some(…)` is not a reply, nor is `None`.
+    for (answer, body) in [
+        ("Result<Int, A>", "(n, Ok(n))"),
+        ("Int?", "(n, Some(n))"),
+        ("Result<Int?, A>", "(n, Ok(Some(n)))"),
+        ("Result<Int?, A>", "(n, Some(n))"),
+        ("Result<Int?, A>", "(n, None)"),
+    ] {
+        rejects(&reply_machine(answer, body), &["error[type-mismatch]@7"]);
+    }
+    let (s, r) = report(&reply_machine("Result<Int, A>", "(n, Ok(n))"));
+    assert!(
+        r.diagnostics[0].render(&s).contains("must write the reply itself, not Ok(…)"),
+        "{}",
+        r.diagnostics[0].render(&s)
+    );
+}
+
 #[test]
 fn inferred_returns_take_the_least_outer_shape() {
     let r = verified("error A\nfn f(n: Int) { if n == 0 { A } else { n } }");

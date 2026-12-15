@@ -16,7 +16,7 @@ use crate::report::{Insertion, Target, Wrap};
 use crate::types::Ty;
 
 impl Checker<'_> {
-    fn insert(&mut self, span: Span, wrap: Wrap, target: Target) {
+    pub(super) fn insert(&mut self, span: Span, wrap: Wrap, target: Target) {
         self.insertions.push(Insertion { span, wrap, target });
     }
 

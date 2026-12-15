@@ -538,15 +538,34 @@ test("a clause value must have the shape its operation declares", () => {
   );
 });
 
-// Spec §6.5 says an already wrapped `Ok(…)` is not a reply, but the Rust checker
-// accepts it and the runtime answers `Ok((7, 50))` as if the `Ok` were inserted.
-test("a reply is written plain, not wrapped in Ok", {
-  todo: "the Rust checker accepts a reply wrapped in Ok (§6.5)",
-}, () => {
+// §6.5: the reply is the plain success payload; an already wrapped `Ok(…)` is not one.
+test("a reply is written plain, not wrapped in Ok", () => {
   const source = `${ATM}
 fn entry() { session() with atm() with test_bank("1234") }
 `.replace("(Authenticated(account), receipt)", "(Authenticated(account), Ok(receipt))");
   throwsTelos(() => load(source), "load", /write the reply itself, not Ok/);
+});
+
+test("a plain reply gets the layers its operation declares (§6.5, §8.3.1)", () => {
+  const machine = (answer, body) => `
+error A
+effect Q =
+    | Get -> ${answer}
+machine m() for Q {
+    state = Int
+    initial 0
+    n, Get => ${body}
+}
+fn main() { (Q.Get, Q.Get) with m() }
+`;
+  assert.equal(run(machine("Int", "(n + 1, n)")), "(0, 1)");
+  assert.equal(run(machine("Result<Int, A>", "(n + 1, n)")), "(Ok(0), Ok(1))");
+  assert.equal(run(machine("Int?", "(n + 1, n)")), "(Some(0), Some(1))");
+  assert.equal(run(machine("Result<Int?, A>", "(n + 1, n)")), "(Ok(Some(0)), Ok(Some(1)))");
+  // A payload that is itself an option or result is written whole.
+  assert.equal(run(machine("Int??", "(n + 1, Some(n))")), "(Some(Some(0)), Some(Some(1)))");
+  assert.equal(run(machine("Result<Int, A>?", "(n + 1, Ok(n))")), "(Some(Ok(0)), Some(Ok(1)))");
+  throwsTelos(() => load(machine("Int?", "(n + 1, Some(n))")), "load", /write the reply itself, not Some/);
 });
 
 test("a bare error in a clause whose operation declares no error is a runtime error", () => {

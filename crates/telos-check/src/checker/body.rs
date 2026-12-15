@@ -10,7 +10,7 @@ use super::canonical::BodyKind;
 use super::coverage::{self, CoverageResult, format_pattern};
 use super::{Boundary, Checker, CtorInfo, CtorKind, CtorSig, EffectSig, OpSig, Scope};
 use crate::codes;
-use crate::report::Target;
+use crate::report::{Target, Wrap};
 use crate::types::{RowId, Ty};
 
 /// Options of a new failure boundary.
@@ -643,8 +643,43 @@ impl Checker<'_> {
             return;
         }
         self.flow(codes::MACHINE, at, &format!("{what}: the next state"), &next, state);
-        let tail = super::Tail { span, ty: reply, sites: Vec::new(), equations: Vec::new() };
-        self.complete_tail(&tail, &answer, &format!("{what}: the reply"), Target::Reply, at);
+        self.reply(&what, &answer, &reply, span, at);
+    }
+
+    /// §6.5: the reply is the plain success payload `T` of the declared answer (§8.3.1),
+    /// and the clause's `Ok`/`Some` layers are inserted for it. The rule keys on the
+    /// declaration, so an already wrapped `Ok(…)` or `Some(…)` is not a reply unless `T`
+    /// itself is a result or option.
+    fn reply(&mut self, what: &str, answer: &Ty, reply: &Ty, span: Span, at: Span) {
+        let (payload, wrap) = match self.store.prune(answer) {
+            Ty::Result(ok, _) => match self.store.prune(&ok) {
+                Ty::Option(item) => ((*item).clone(), Some(Wrap::OkSome)),
+                ok => (ok, Some(Wrap::Ok)),
+            },
+            Ty::Option(item) => ((*item).clone(), Some(Wrap::Some)),
+            other => (other, None),
+        };
+        let r = self.store.prune(reply);
+        let p = self.store.prune(&payload);
+        let wrapped = match (&r, &p) {
+            (Ty::Result(..), Ty::Result(..) | Ty::Var(_)) => None,
+            (Ty::Result(..), _) => Some("Ok(…)"),
+            (Ty::Option(..), Ty::Option(..) | Ty::Var(_)) => None,
+            (Ty::Option(..), _) => Some("Some(…) or None"),
+            _ => None,
+        };
+        if let Some(layer) = wrapped {
+            let message = format!(
+                "{what} must write the reply itself, not {layer}; the answer is wrapped for it"
+            );
+            self.error(codes::TYPE_MISMATCH, message, at);
+            return;
+        }
+        if self.flow(codes::TYPE_MISMATCH, at, &format!("{what}: the reply"), reply, &payload)
+            && let Some(wrap) = wrap
+        {
+            self.insert(span, wrap, Target::Reply);
+        }
     }
 }
 

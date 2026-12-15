@@ -58,6 +58,16 @@ describe("static checker: Effect API and CLI", () => {
       assert.strictEqual(rejected._tag === "TelosTypeError" && rejected.status, "rejected");
       const incomplete = yield* Effect.flip(Check.loadChecked(RECEIVER_LATER));
       assert.strictEqual(incomplete._tag === "TelosTypeError" && incomplete.status, "incomplete");
+      // A host that accepts what the checker could not establish says so explicitly.
+      const report = yield* Check.check(RECEIVER_LATER);
+      const refused = yield* Effect.flip(Check.requireVerified(report));
+      assert.strictEqual(refused.status, "incomplete");
+      assert.strictEqual(yield* Check.requireVerified(report, { allowIncomplete: true }), report);
+      const bad = yield* Check.check(`fn f() -> Int { 1 + "one" }`);
+      const stillRejected = yield* Effect.flip(
+        Check.requireVerified(bad, { allowIncomplete: true }),
+      );
+      assert.strictEqual(stillRejected.status, "rejected");
     }).pipe(Effect.scoped, Effect.provide(Check.layerDefault)),
   );
 
