@@ -12,14 +12,16 @@
 // Portable: no Node APIs, so it runs in browsers and workers too. The module imports
 // nothing; this file owns its memory views and speaks the JSON protocol documented
 // in crates/telos-wasm/README.md. Values are the reference's: Int is a BigInt
-// (exact both ways), String, Bool, UNIT, Tuple and Variant; functions and other
-// values that cannot leave the runtime arrive as `Opaque`.
+// (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms the
+// reference lacks: Float is a JS number and List a frozen JS array (provisional,
+// audit P6/P9). Functions and other values that cannot leave the runtime arrive as
+// `Opaque`.
 //
 // There is no fallback to the TypeScript interpreter: a failure here is the Rust
 // runtime's answer.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
-import { Tuple, UNIT, Variant, formatValue, type Value } from "../values.ts";
+import { Tuple, UNIT, Variant, formatValue as formatReference, type Value } from "../values.ts";
 
 // --- values ----------------------------------------------------------------------
 
@@ -48,14 +50,20 @@ export function encodeValue(value: unknown): Json {
   for (let next = work.pop(); next !== undefined; next = work.pop()) {
     const [v, put] = next;
     if (typeof v === "bigint") put({ t: "int", v: v.toString() });
+    else if (typeof v === "number") put({ t: "float", v: floatText(v) });
     else if (typeof v === "boolean") put({ t: "bool", v });
     else if (typeof v === "string") put({ t: "string", v });
     else if (v === UNIT) put({ t: "unit" });
-    else if (v instanceof Tuple || v instanceof Variant) {
-      const items = v instanceof Tuple ? v.items : v.fields;
+    else if (Array.isArray(v) || v instanceof Tuple || v instanceof Variant) {
+      const items: ReadonlyArray<unknown> = Array.isArray(v)
+        ? v
+        : v instanceof Tuple
+          ? v.items
+          : v.fields;
       const out: Array<Json> = Array.from({ length: items.length }, () => null);
       items.forEach((item, i) => work.push([item, (j) => (out[i] = j)]));
-      if (v instanceof Tuple) put({ t: "tuple", items: out });
+      if (Array.isArray(v)) put({ t: "list", items: out });
+      else if (v instanceof Tuple) put({ t: "tuple", items: out });
       else {
         const family = FAMILIES.has(v.family) ? { family: v.family } : { named: v.family };
         put({ t: "variant", ...family, tag: v.tag, fields: out });
@@ -69,9 +77,16 @@ export function encodeValue(value: unknown): Json {
 function describeJs(v: unknown): string {
   if (v === undefined) return "undefined";
   if (v === null) return "null";
-  if (typeof v === "number") return `the JS number ${v} (use a BigInt such as ${v}n for Int)`;
   if (typeof v === "function") return "a JS function";
   return `a JS ${typeof v}`;
+}
+
+/**
+ * A JS number as the protocol writes a Float: its shortest round-trip decimal
+ * (`-0` keeps its sign; `NaN` and `Infinity` reach the runtime, which refuses them).
+ */
+function floatText(x: number): string {
+  return Object.is(x, -0) ? "-0" : String(x);
 }
 
 /** A value as the protocol encodes it (crates/telos-wasm/src/encode.rs). */
@@ -79,7 +94,9 @@ type JsonValue =
   | { readonly t: "unit" }
   | { readonly t: "bool"; readonly v: boolean }
   | { readonly t: "int"; readonly v: string }
+  | { readonly t: "float"; readonly v: string }
   | { readonly t: "string"; readonly v: string }
+  | { readonly t: "list"; readonly items: ReadonlyArray<JsonValue> }
   | { readonly t: "tuple"; readonly items: ReadonlyArray<JsonValue> }
   | {
       readonly t: "variant";
@@ -99,8 +116,12 @@ export function decodeValue(j: JsonValue): Value {
       return j.v;
     case "int":
       return BigInt(j.v);
+    case "float":
+      return Number(j.v);
     case "string":
       return j.v;
+    case "list":
+      return Object.freeze(j.items.map(decodeValue));
     case "tuple":
       return new Tuple(j.items.map(decodeValue));
     case "variant":
@@ -110,6 +131,39 @@ export function decodeValue(j: JsonValue): Value {
     default:
       throw new Error(`telos-wasm sent an unknown value ${JSON.stringify(j)}`);
   }
+}
+
+/**
+ * How Telos writes a Float (the runtime's `format_float`, Rust's shortest
+ * round-trip form): always with a fraction or an exponent, `3.0`, `-0.0`, `0.1`,
+ * `1e16`, `1.25e-7`; plain decimals for magnitudes in [1e-4, 1e16).
+ */
+export function formatFloat(x: number): string {
+  if (Number.isNaN(x)) return "NaN";
+  if (!Number.isFinite(x)) return x > 0 ? "inf" : "-inf";
+  if (x === 0) return Object.is(x, -0) ? "-0.0" : "0.0";
+  const abs = Math.abs(x);
+  if (abs >= 1e-4 && abs < 1e16) {
+    // JS writes plain decimals for magnitudes in [1e-6, 1e21), with the same digits.
+    const text = String(x);
+    return text.includes(".") ? text : `${text}.0`;
+  }
+  return x.toExponential().replace("e+", "e");
+}
+
+/**
+ * A value as Telos writes it (the runtime's `format_value`): the reference's
+ * `formatValue`, plus the value forms only the Rust runtime has: a Float (a JS
+ * number) and a List (a JS array), `[1, 2]`.
+ */
+export function formatValue(v: Value): string {
+  if (typeof v === "number") return formatFloat(v);
+  if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
+  if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
+  if (v instanceof Variant) {
+    return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;
+  }
+  return formatReference(v);
 }
 
 // --- diagnostics and errors -------------------------------------------------------
@@ -764,4 +818,4 @@ export class Execution {
   }
 }
 
-export { formatValue, Tuple, UNIT, Variant, type Value };
+export { Tuple, UNIT, Variant, type Value };

@@ -188,10 +188,28 @@ export function parseAnswer(text: string): Value {
       const [only] = items;
       return items.length === 1 && only !== undefined ? only : new Tuple(items);
     }
-    const word = /^-?\d+|^[A-Za-z_]\w*/.exec(text.slice(i))?.[0];
+    if (c === "[") {
+      i++;
+      const items: Array<Value> = [];
+      ws();
+      while (text[i] !== "]") {
+        items.push(value());
+        ws();
+        if (text[i] !== ",") break;
+        i++;
+        ws();
+      }
+      if (text[i] !== "]") fail("Expected ']'");
+      i++;
+      return Object.freeze(items);
+    }
+    // A number with a fraction or an exponent is a Float (as Telos prints it:
+    // `1.5`, `-0.0`, `1e16`); one without is an Int.
+    const word = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|^[A-Za-z_]\w*/.exec(text.slice(i))?.[0];
     if (word === undefined) return fail(`Unexpected '${c}'`);
     i += word.length;
-    if (/^-?\d/.test(word)) return BigInt(word);
+    if (/^-?\d+$/.test(word)) return BigInt(word);
+    if (/^-?\d/.test(word)) return Number(word);
     if (word === "true") return true;
     if (word === "false") return false;
     if (word === "Ok" || word === "Err") {
@@ -201,7 +219,7 @@ export function parseAnswer(text: string): Value {
       return word === "Ok" ? ok(inner) : err(inner);
     }
     return fail(
-      `Cannot write ${word} as an answer; use Int, String, Bool, (), tuples, Ok(..), Err(..)`,
+      `Cannot write ${word} as an answer; use Int, Float, String, Bool, (), tuples, lists, Ok(..), Err(..)`,
     );
   };
   const result = value();

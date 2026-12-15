@@ -3,7 +3,7 @@
 // use `loadTelosWasm` from "telos-js/wasm/node".
 
 export { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
-export { UNIT, Tuple, Variant, err, errorValue, formatValue, ok, type Value } from "../values.ts";
+export { UNIT, Tuple, Variant, err, errorValue, ok, type Value } from "../values.ts";
 export {
   ABI_VERSION,
   Execution,
@@ -14,6 +14,8 @@ export {
   TelosWasmTrap,
   decodeValue,
   encodeValue,
+  formatFloat,
+  formatValue,
   type Cancelled,
   type CheckReport,
   type Diagnostic,

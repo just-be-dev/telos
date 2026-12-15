@@ -145,6 +145,59 @@ describe("REPL engine", () => {
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
+  // Provisional: audit decisions P2, P6, P7, P9 (loops, List, interpolation, Float).
+  it("evaluates Float, Int / and %, interpolation, loops and lists", () => {
+    const repl = newEngine();
+    expect(text(repl.submit("1.5 * 2.0"))).toBe("3.0");
+    expect(text(repl.submit("0.1 + 0.2"))).toBe("0.30000000000000004");
+    expect(text(repl.submit("7 / 2"))).toBe("3");
+    expect(text(repl.submit("7 % 3"))).toBe("1");
+    expect(text(repl.submit("100000000000000000000 / 3"))).toBe("33333333333333333333");
+    expect(
+      text(repl.submit('let n = 3\nlet h = 1.5\nlet big = n > 2\n"n = {n}, half = {h}, {big}"')),
+    ).toBe('"n = 3, half = 1.5, true"');
+    // Only Int, Float, String and Bool display; names and field paths only.
+    expect(errorOf(repl.submit('let p = (1, 2.0)\n"{p}"'))).toMatchObject({
+      kind: "check",
+      line: 2,
+    });
+    expect(errorOf(repl.submit('let n = 1\n"x {n + 1}"'))).toMatchObject({
+      kind: "syntax",
+      line: 2,
+    });
+    expect(text(repl.submit("[1, 2, 3]"))).toBe("[1, 2, 3]");
+    expect(text(repl.submit("List.map([1.0, 2.5], fn(x) { x * 2.0 })"))).toBe("[2.0, 5.0]");
+    repl.submit(
+      "fn total(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        if n > 3 {\n            break\n        }\n        t = t + n\n    }\n    t\n}",
+    );
+    expect(text(repl.submit("total([1, 2, 3, 4, 5])"))).toBe("6");
+    repl.submit(
+      "fn countdown(n: Int) -> Int {\n    mut i = n\n    mut steps = 0\n    while i > 0 {\n        i = i - 1\n        steps = steps + 1\n    }\n    steps\n}",
+    );
+    expect(text(repl.submit("countdown(1000)"))).toBe("1000");
+    // Int and Float do not mix; the checker says so before anything runs.
+    expect(errorOf(repl.submit("1 + 1.5")).kind).toBe("check");
+    // Division by zero is a runtime error located in the input.
+    const zero = errorOf(repl.submit("let z = 0\n10 / z"));
+    expect(zero).toMatchObject({ kind: "runtime", line: 2 });
+  });
+
+  it("answers Float and List requests, typed", () => {
+    const repl = newEngine();
+    repl.submit(
+      "effect Sensor =\n    | Read -> Float\n    | Batch -> List<Int>\nfn twice() -> Float { Sensor.Read * 2.0 }\nfn sum() -> Int {\n    mut t = 0\n    for n in Sensor.Batch {\n        t = t + n\n    }\n    t\n}",
+    );
+    expect(repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
+    expect(errorOf(repl.answer("2"))).toMatchObject({
+      kind: "host",
+      message: "Expected Float for answer to Sensor.Read, got 2",
+    });
+    expect(text(repl.answer("2.25"))).toBe("4.5");
+    expect(repl.submit("sum()")).toMatchObject({ type: "request", op: "Batch" });
+    expect(errorOf(repl.answer("[1, 2.0]")).message).toMatch(/Expected Int/);
+    expect(text(repl.answer("[1, 2, 100000000000000000000]"))).toBe("100000000000000000003");
+  });
+
   it("can cancel a pending request", () => {
     const repl = newEngine();
     repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
@@ -200,6 +253,12 @@ describe("answers", () => {
     expect(formatValue(parseAnswer('(1, "x", false)'))).toBe('(1, "x", false)');
     expect(parseAnswer("(1, 2)")).toBeInstanceOf(Tuple);
     expect(formatValue(parseAnswer("Ok(1)"))).toBe(formatValue(ok(1n)));
+    expect(parseAnswer("1.5")).toBe(1.5);
+    expect(Object.is(parseAnswer("-0.0"), -0)).toBe(true);
+    expect(parseAnswer("1e16")).toBe(1e16);
+    expect(parseAnswer("2.5e-7")).toBe(2.5e-7);
+    expect(parseAnswer("[]")).toEqual([]);
+    expect(formatValue(parseAnswer("[1, [2.0], (3, true)]"))).toBe("[1, [2.0], (3, true)]");
   });
 
   it("rejects junk", () => {
@@ -207,6 +266,8 @@ describe("answers", () => {
     expect(() => parseAnswer("1 2")).toThrow(/trailing/);
     expect(() => parseAnswer('"open')).toThrow(/Unterminated/);
     expect(() => parseAnswer("(1,")).toThrow();
+    expect(() => parseAnswer("[1, 2")).toThrow(/Expected '\]'/);
+    expect(() => parseAnswer("1.")).toThrow(/trailing/);
   });
 });
 

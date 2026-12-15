@@ -25,6 +25,7 @@ import {
   Variant,
   err,
   errorValue,
+  formatFloat,
   formatValue,
   ok,
   type State,
@@ -211,10 +212,80 @@ describe("the JS adapter", () => {
     assert.strictEqual(formatValue(failed), "Err(Oops)");
     assert.instanceOf(program.call("closure"), Opaque);
     assert.strictEqual(program.call("nothing"), UNIT);
-    // A JS number is not an Int: refused before it reaches the module.
-    assert.throws(() => program.call("double", 2), /BigInt/);
+    // A JS number is a Float, not an Int: the runtime refuses it, nothing is rounded.
+    assert.throws(
+      () => program.call("double", 2),
+      /Expected Int for argument n of double, got 2\.0/,
+    );
     // An opaque value cannot go back in.
     assert.throws(() => program.call("id", program.call("closure")), /opaque/);
+    assert.throws(() => program.call("id", { a: 1 }), /Telos has no type for a JS object/);
+  });
+
+  // Provisional: audit decisions P6 (List) and P9 (Float).
+  it("passes Float as a JS number and List as a JS array, typed", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      [
+        "fn same(x: Float) -> Float { x }",
+        "fn mean(items: List<Float>) -> Float {",
+        "    mut total = 0.0",
+        "    mut count = 0.0",
+        "    for x in items {",
+        "        total = total + x",
+        "        count = count + 1.0",
+        "    }",
+        "    total / count",
+        "}",
+        "fn halves(items: List<Int>) -> List<Int> { List.map(items, fn(n) { n / 2 }) }",
+        "fn pairs(items: List<(Int, Float)>) -> List<(Int, Float)> { items }",
+        "fn id(x) { x }",
+      ].join("\n"),
+    );
+    for (const x of [0, 0.1, 1e16, 1e21, -2.5e-7, 123456.789, Number.MAX_VALUE, 5e-324]) {
+      assert.strictEqual(program.call("same", x), x);
+    }
+    assert.ok(Object.is(program.call("same", -0), -0));
+    assert.strictEqual(program.call("mean", [1, 2.5, -0.5]), 1);
+    const halves = program.call("halves", [10n, 2n ** 100n + 1n]);
+    assert.deepStrictEqual(halves, [5n, 2n ** 99n]);
+    assert.ok(Object.isFrozen(halves));
+    assert.deepStrictEqual(program.call("halves", []), []);
+    const pairs = program.call("pairs", [new Tuple([1n, 1.5])]);
+    assert.strictEqual(formatValue(pairs), "[(1, 1.5)]");
+    assert.strictEqual(
+      formatValue(program.call("id", [[], [1, -0], ok(2n)])),
+      "[[], [1.0, -0.0], Ok(2)]",
+    );
+    // Typed both ways: an Int is not a Float, list items are checked, finite only.
+    assert.throws(() => program.call("same", 1n), /Expected Float for argument x of same, got 1/);
+    assert.throws(() => program.call("mean", [1n]), /Expected Float/);
+    assert.throws(() => program.call("mean", new Tuple([1, 2])), /Expected a List/);
+    assert.throws(() => program.call("halves", [1]), /Expected Int .* got 1\.0/);
+    for (const x of [Number.NaN, Infinity, -Infinity]) {
+      assert.throws(() => program.call("same", x), /A Float must be finite/);
+    }
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("formats Floats as the runtime does", () => {
+    const cases: Array<[number, string]> = [
+      [0, "0.0"],
+      [-0, "-0.0"],
+      [3, "3.0"],
+      [0.1, "0.1"],
+      [1e-4, "0.0001"],
+      [9.9e-5, "9.9e-5"],
+      [1e15, "1000000000000000.0"],
+      [1e16, "1e16"],
+      [1.2345678901234568e17, "1.2345678901234568e17"],
+      [1e-7, "1e-7"],
+      [Number.MAX_VALUE, "1.7976931348623157e308"],
+      [5e-324, "5e-324"],
+      [0.30000000000000004, "0.30000000000000004"],
+      [12345.678, "12345.678"],
+    ];
+    for (const [x, text] of cases) assert.strictEqual(formatFloat(x), text, String(x));
   });
 
   it("load gates reject with diagnostics and locations", async () => {
