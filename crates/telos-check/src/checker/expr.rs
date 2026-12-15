@@ -132,7 +132,7 @@ impl Checker<'_> {
                         self.error(codes::IMMUTABLE_ASSIGN, message, stmt.span);
                     }
                     Some(cell) => {
-                        self.touch(&cell);
+                        self.touch(&cell, name.span);
                         self.escape(&t, Some(cell.depth));
                         let context = format!("Assignment to {}", name.name);
                         self.flow(codes::TYPE_MISMATCH, stmt.span, &context, &t, &cell.ty);
@@ -430,7 +430,7 @@ impl Checker<'_> {
 
     fn var(&mut self, name: &str, span: Span) -> Ty {
         if let Some(local) = self.scope.lookup(name).cloned() {
-            self.touch(&local);
+            self.touch(&local, span);
             if let Some(needs) = local.needs {
                 let what = format!("{name}, used as a value,");
                 self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });

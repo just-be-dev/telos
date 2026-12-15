@@ -437,6 +437,8 @@ pub(crate) struct Checker<'p> {
     /// implementation and where it is installed (§9.2, see
     /// [`Checker::report_shared_installs`]).
     shared_installs: Vec<(ReqId, String, String, Span)>,
+    /// Cell tokens and where their `mut`s are declared and captured.
+    cell_sites: HashMap<String, rows::CellSite>,
     /// Where diagnostics about the annotation being resolved are located: the
     /// declaration, operation case, statement or closure that writes it (see
     /// [`Checker::at_site`]).
@@ -543,6 +545,7 @@ impl<'p> Checker<'p> {
             req_frames: Vec::new(),
             cells: 0,
             shared_installs: Vec::new(),
+            cell_sites: HashMap::new(),
             type_site: None,
             tail_sites: Vec::new(),
             types: BTreeMap::new(),

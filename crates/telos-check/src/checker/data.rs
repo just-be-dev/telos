@@ -700,7 +700,7 @@ impl Checker<'_> {
             self.error(codes::IMMUTABLE_ASSIGN, message, span);
             return Ty::Unknown;
         }
-        self.touch(&cell);
+        self.touch(&cell, root.span);
         self.escape(&t, Some(cell.depth));
         let mut current = cell.ty.clone();
         for step in path {

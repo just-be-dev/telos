@@ -19,6 +19,15 @@ use crate::codes;
 use crate::requirements::{FORKED, HEAP, ReqId};
 use crate::types::Ty;
 
+/// A `mut` cell, for diagnostics about closures capturing it (§5.2).
+#[derive(Clone, Debug)]
+pub(super) struct CellSite {
+    /// The binding's name.
+    pub(super) name: String,
+    /// The first read or write of it from a closure deeper than its declaration.
+    pub(super) captured: Option<Span>,
+}
+
 /// The requirement state of one body being checked.
 #[derive(Debug)]
 pub(super) struct ReqFrame {
@@ -148,6 +157,7 @@ impl Checker<'_> {
     pub(super) fn define_cell(&mut self, name: &str, ty: Ty) {
         self.cells += 1;
         let token = format!("{HEAP}#{}", self.cells);
+        self.cell_sites.insert(token.clone(), CellSite { name: name.to_owned(), captured: None });
         if let Some(f) = self.req_frames.last_mut() {
             f.owned.push(token.clone());
         }
@@ -160,11 +170,14 @@ impl Checker<'_> {
 
     /// A read or write of `binding`: from a closure deeper than the cell, the closure's
     /// invocations touch persistent state.
-    pub(super) fn touch(&mut self, binding: &Binding) {
+    pub(super) fn touch(&mut self, binding: &Binding, at: Span) {
         if let Some(token) = &binding.cell
             && binding.depth < self.scope.depth
         {
             let token = token.clone();
+            if let Some(site) = self.cell_sites.get_mut(&token) {
+                site.captured.get_or_insert(at);
+            }
             self.require(&token);
         }
     }
@@ -224,6 +237,21 @@ impl Checker<'_> {
     /// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
     pub(super) fn report_violations(&mut self) {
         for v in self.store.reqs.take_violations() {
+            // A captured cell: report where the closure captures it (§5.2).
+            if let Some(site) = self.cell_sites.get(&v.name)
+                && let Some(captured) = site.captured
+            {
+                let message = format!(
+                    "This closure captures `{}`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of {}",
+                    site.name,
+                    match v.origin.owner.as_str() {
+                        o @ ("callable type" | "closure") => format!("the {o}"),
+                        o => o.replacen("This ", "this ", 1),
+                    },
+                );
+                self.error(codes::REQUIREMENTS, message, captured);
+                continue;
+            }
             let message = format!(
                 "{} requires {} outside its declared requirements",
                 v.origin.owner, v.effect

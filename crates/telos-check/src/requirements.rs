@@ -71,6 +71,8 @@ pub(crate) struct Violation {
     pub(crate) origin: Origin,
     /// The effect (cell tokens are reported as `Heap`).
     pub(crate) effect: String,
+    /// The row name that arrived: a cell token `Heap#n` names the captured cell.
+    pub(crate) name: String,
 }
 
 #[derive(Clone, Debug)]
@@ -151,7 +153,11 @@ impl Reqs {
             if let Some((bound, origin)) = &slot.bound
                 && !bound.contains(effect_of(&name))
             {
-                let v = Violation { origin: origin.clone(), effect: effect_of(&name).into() };
+                let v = Violation {
+                    origin: origin.clone(),
+                    effect: effect_of(&name).into(),
+                    name: name.clone(),
+                };
                 if !self.violations.contains(&v) {
                     self.violations.push(v);
                 }

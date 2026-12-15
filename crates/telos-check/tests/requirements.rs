@@ -315,3 +315,45 @@ fn main2() requires {} { b(3) with counting(4) }
         ],
     );
 }
+
+#[test]
+fn list_callbacks_are_local_but_closures_they_return_escape() {
+    // §5.2: List.map and List.each run their callback during the call, so a callback
+    // over a `mut` is discharged; a closure the callback returns leaves through the
+    // result and keeps the cell alive.
+    let r = verified(
+        "
+fn local_sum() -> Int requires {} { mut count = 0
+    let xs = List.map([1, 2], fn(x) { count + x })
+    List.each(xs, fn(x) { count = count + x })
+    count }
+fn makers() -> List<fn() -> Int> { mut count = 0
+    List.map([1, 2], fn(x) { fn() { count + x } }) }
+",
+    );
+    rows(&r, &[("local_sum", &[]), ("makers", &["Heap"])]);
+    let errs = errors(
+        "fn makers() -> List<fn() -> Int> requires {} { mut count = 0
+    List.map([1, 2], fn(x) { fn() { count + x } }) }",
+    );
+    assert_eq!(errs, ["requirements: makers requires Heap outside its declared requirements"]);
+}
+
+#[test]
+fn a_captured_cell_is_reported_where_the_closure_captures_it() {
+    // §5.2: the diagnostic names the cell and points at its use in the closure, not
+    // at the declaration whose callable type excludes Heap.
+    let text = "fn reader() -> (fn() -> Int requires {}) requires Heap {
+    mut count = 0
+    let g = fn() { count }
+    g
+}";
+    let (s, r) = report(text);
+    let rendered: Vec<String> = r.errors().map(|d| d.render(&s)).collect();
+    assert_eq!(
+        rendered,
+        [
+            "test.telos:3:20: error[requirements]: This closure captures `count`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of the callable type"
+        ]
+    );
+}
