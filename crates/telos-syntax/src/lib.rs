@@ -34,6 +34,7 @@ use telos_core::Code;
 pub mod ast;
 pub mod dump;
 pub mod lexer;
+pub mod library;
 mod parser;
 
 pub use parser::{DEFAULT_MAX_DEPTH, ParseOptions, parse, parse_with};

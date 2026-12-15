@@ -40,7 +40,7 @@ fn check_file(file: &str, types: bool, io: &mut Io<'_>) -> io::Result<Outcome> {
         }
     };
     let name = source.name();
-    let program = match telos_syntax::parse(&source) {
+    let mut program = match telos_syntax::parse(&source) {
         Ok(program) => program,
         Err(d) => {
             writeln!(io.out, "{}", d.render(&source))?;
@@ -48,6 +48,7 @@ fn check_file(file: &str, types: bool, io: &mut Io<'_>) -> io::Result<Outcome> {
             return Ok(Outcome::Rejected);
         }
     };
+    telos_syntax::library::link(&mut program);
     let report = telos_check::check(&program);
     for d in &report.diagnostics {
         writeln!(io.out, "{}", d.render(&source))?;
