@@ -60,6 +60,7 @@ impl HostAdapter for JournalHost {
             ("concurrency/selective-waiting", scenario @ ("receive-wins" | "timer-wins")) => {
                 selective_waiting(input.source, scenario == "receive-wins")
             }
+            ("concurrency/selective-waiting", "ready-together") => ready_together(input.source),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
@@ -893,6 +894,29 @@ fn selective_waiting(text: &str, receive_wins: bool) -> Check {
         "the timer won: TimedOut; the receive was withdrawn and refused, consuming nothing"
     }
     .to_owned())
+}
+
+fn ready_together(text: &str) -> Check {
+    let p = load("concurrency/selective-waiting.telos", text)?;
+    let mut exec = p.program().start("main", &[], &["Wait"]).map_err(|e| format!("start: {e}"))?;
+    exec.run().map_err(|e| format!("run: {e}"))?;
+    let o = exec.outstanding();
+    ensure!(o.len() == 2, "{} outstanding requests", o.len());
+    let (receive, timer) = (o[0].suspension.token, o[1].suspension.token);
+    let delivered = exec
+        .complete_together(&[(timer, HostValue::Unit), (receive, HostValue::String("hi".into()))])
+        .map_err(|e| format!("complete_together: {e}"))?;
+    ensure!(delivered == [receive], "delivered {delivered:?}");
+    let withdrawn: Vec<telos::Token> =
+        exec.take_withdrawn().iter().map(|w| w.suspension.token).collect();
+    ensure!(withdrawn == [timer], "withdrawn {withdrawn:?}");
+    ensure!(exec.complete(timer, &HostValue::Unit).is_err(), "the timer's answer was taken");
+    let state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let telos::State::Done(v) = state else { return Err(format!("ended {state:?}")) };
+    ensure!(format!("{v:?}").contains("Received"), "returned {v:?}");
+    Ok("timer and message delivered together: the receive (first in list order) won; the \
+        timer was withdrawn and refused"
+        .to_owned())
 }
 
 fn runtime_cancel(text: &str) -> Check {

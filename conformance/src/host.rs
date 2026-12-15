@@ -261,6 +261,14 @@ pub const fn catalogue() -> &'static [HostCheck] {
                              no message is consumed: the receive's token is refused afterwards",
                     needs: &[Hook::TaskIdentity],
                 },
+                Scenario {
+                    id: "ready-together",
+                    spec: "§9.5.2 rule 2 (provisional host provider)",
+                    expect: "the timer and a message delivered in one check (timer listed first) \
+                             resolve in depth-first list order: Received(..) wins, the timer is \
+                             withdrawn and refused",
+                    needs: &[Hook::TaskIdentity],
+                },
             ],
         },
         HostCheck {

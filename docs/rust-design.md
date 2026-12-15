@@ -108,8 +108,10 @@ wiring, so that there is one interpreter, not a second one for tasks:
   forwarding capability (innermost) and runs `f` on the installing task. A
   forwarded operation is submitted to the owner's mailbox and the caller parks; the
   owner's service loop runs one clause at a time, in arrival order, to completion,
-  and replies. The value is `f`'s, as `f() with implementation` (the result shape is
-  still a spec decision, so `pending/concurrency/actor` stays pending). Rules: a
+  and replies. Provisional result shape (the spec leaves it open): the wrapper
+  returns `f`'s value once the owner has finished queued calls, run its cleanup and
+  settled, as `f() with implementation` would (conformance case
+  `cases/concurrency/actor`). Rules: a
   setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
   owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
   cancellation) cancels the owner and its cleanup runs; a caller cancelled before
@@ -129,9 +131,17 @@ wiring, so that there is one interpreter, not a second one for tasks:
   })
   ```
 
-  Rough edges: a capability leaked past the wrapper (a closure returned from `f`)
-  falls through to the host instead of being a defect, and `actor` is a reserved
-  prelude name, not yet a value.
+  Capability scope (§9.4.2 "The forwarding capability remains scoped"): the
+  forwarding capability has no name, so it can only escape by inheritance. A task
+  forked from `f` into an outer scope (`tasks.Fork` on an enclosing scope) inherits
+  it and may outlive the wrapper; once the actor stopped, its first use is a defect
+  (`inactive-installation`, "The actor serving E has stopped ...") raised at the
+  call, before any request reaches the host. A closure or `describe` returned from
+  `f` is not an escape: a nested function resolves its requirements where it is
+  invoked (§5.6.1), so it uses the caller's installation (or the host, if the
+  caller's checked row says so), never the stopped actor. Not checked statically
+  yet: rejecting the outer-scope fork at load time needs the child's requirement
+  row in the capture analysis. `actor` is a reserved prelude name, not a value.
 - **Selective waiting (implemented, provisional host provider, §9.5).** A prelude
   effect is in scope unless the program declares its own `Wait`
   (`telos_syntax::prelude`):
@@ -151,9 +161,14 @@ wiring, so that there is one interpreter, not a second one for tasks:
   message. The first answer settles the decision; its siblings are withdrawn at once
   (`take_withdrawn`) and a late answer to one is refused, so a losing `Receive`
   consumes nothing. The winner's `Map` transforms then run in the task, innermost
-  first; losers' never run. Cancelling the task withdraws every leaf. Among leaves
-  enabled in one check, the first in depth-first order wins (2a); with only host
-  deliveries, which §9.3 orders one at a time, that tie never arises here. Example
+  first; losers' never run. Cancelling the task withdraws every leaf. Tie rule
+  (2a, §9.5.2 rule 2): `Execution::complete_together(&[(token, answer)])` (and
+  `Run::complete_together`) delivers answers in one scheduler check, for
+  alternatives the host saw become ready at once; per decision, the delivered leaf
+  first in depth-first list order wins whatever order the batch lists them, the
+  rest are withdrawn; the batch is checked as a whole first. Answers delivered by
+  separate `complete` calls are separate checks: the first delivered wins, which is
+  the host's order, not list order. Example
   (`pending/concurrency/selective-waiting`, host checks `receive-wins`,
   `timer-wins`):
 

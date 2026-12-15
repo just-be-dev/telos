@@ -460,6 +460,11 @@ fn wait(m: &Machine, id: u64) -> Option<HostWait> {
 }
 
 /// Check an answer to request `id`.
+/// The decision request `id` settles and its alternative's depth-first position.
+pub(crate) fn decision(m: &Machine, id: u64) -> Option<(WaitKey, u32)> {
+    wait(m, id).map(|w| (w.key, w.branch))
+}
+
 pub(crate) fn check_answer(m: &Machine, id: u64, value: &Value) -> Result<(), Diagnostic> {
     let t = m.tasks.as_deref().ok_or_else(|| internal("no tasks"))?;
     let w = wait(m, id).ok_or_else(|| internal("not an outstanding request"))?;

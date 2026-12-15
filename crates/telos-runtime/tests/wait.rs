@@ -2,7 +2,8 @@
 //! `Wait.Sleep` and `Wait.Receive` leaves issues one host request per alternative in
 //! depth-first list order; the first answer wins, its siblings are withdrawn and
 //! refused afterwards, only the winner's `Wait.Map` transforms run, and cancelling
-//! the waiting task withdraws every leaf.
+//! the waiting task withdraws every leaf. Alternatives the host delivers together
+//! (`Run::complete_together`) resolve in depth-first list order (§9.5.2 rule 2).
 
 use telos_core::Source;
 use telos_runtime::{
@@ -252,4 +253,49 @@ fn main() {
 ";
     let mut run = start(src);
     assert_eq!(done(&mut run), "Err(Boom)");
+}
+
+#[test]
+fn alternatives_ready_together_resolve_in_depth_first_order() {
+    // The host saw the timer fire and a message arrive in the same instant and
+    // delivers both in one check, timer first: the receive (branch 0) still wins.
+    let mut run = start(MAIN);
+    let reqs = outstanding(&mut run);
+    let delivered = run
+        .complete_together(vec![(reqs[1].0, Value::Unit), (reqs[0].0, Value::Str("hi".into()))])
+        .expect("delivers");
+    assert_eq!(delivered, [reqs[0].0]);
+    assert_eq!(withdrawn(&mut run), ["0 Wait.Sleep"]);
+    assert!(run.complete(reqs[1].0, Value::Unit).is_err());
+    assert_eq!(done(&mut run), "Received(\"hi\")");
+}
+
+#[test]
+fn a_batch_settles_each_decision_once_and_refuses_as_a_whole() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"a\"))) })
+        let b = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"b\"))) })
+        (a.Join, b.Join)
+    })
+}
+";
+    let mut run = start(src);
+    let reqs = outstanding(&mut run);
+    // An ill-typed entry refuses the whole batch: nothing is delivered.
+    assert!(
+        run.complete_together(vec![(reqs[1].0, Value::Unit), (reqs[2].0, Value::Unit)]).is_err()
+    );
+    assert!(withdrawn(&mut run).is_empty());
+    // Both timers fire together: one winner per decision.
+    let delivered = run
+        .complete_together(vec![(reqs[3].0, Value::Unit), (reqs[1].0, Value::Unit)])
+        .expect("delivers");
+    assert_eq!(delivered, [reqs[3].0, reqs[1].0]);
+    assert_eq!(withdrawn(&mut run), ["0.1 Wait.Receive", "0.0 Wait.Receive"]);
+    // Duplicate tokens are refused.
+    assert!(
+        run.complete_together(vec![(reqs[0].0, Value::Unit), (reqs[0].0, Value::Unit)]).is_err()
+    );
 }

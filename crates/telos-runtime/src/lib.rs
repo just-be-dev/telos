@@ -445,6 +445,52 @@ impl Run {
         handlers::answer(&mut self.machine, answer)
     }
 
+    /// Deliver several answers in one scheduler check (spec §9.5.2 rule 2,
+    /// provisional): alternatives enabled together. Among answers to leaves of the
+    /// same `Wait` decision, the first in depth-first list order wins and the others
+    /// are withdrawn with their siblings (see [`Run::take_withdrawn`]); answers to
+    /// different decisions are all delivered, in the given order. Every token and
+    /// answer is checked first, so a refused batch changes nothing. Returns the
+    /// tokens whose answers were delivered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Run::complete`], for any entry, or a token given twice.
+    pub fn complete_together(
+        &mut self,
+        answers: Vec<(Token, Value)>,
+    ) -> Result<Vec<Token>, Diagnostic> {
+        for (i, (token, answer)) in answers.iter().enumerate() {
+            if answers[..i].iter().any(|(t, _)| t == token) {
+                return Err(host_error("A token appears twice in one delivery"));
+            }
+            self.check_token(*token)?;
+            match self.task_request(*token) {
+                Some(id) => tasks::check_answer(&self.machine, id, answer)?,
+                None => handlers::check_answer(&self.machine, answer)?,
+            }
+        }
+        // The winner of each decision: the lowest depth-first position delivered.
+        let decisions: Vec<Option<(scheduler::WaitKey, u32)>> = answers
+            .iter()
+            .map(|(t, _)| self.task_request(*t).and_then(|id| tasks::decision(&self.machine, id)))
+            .collect();
+        let mut delivered = Vec::new();
+        for (i, (token, answer)) in answers.into_iter().enumerate() {
+            let wins = match decisions[i] {
+                Some((key, branch)) => {
+                    !decisions.iter().any(|d| matches!(d, Some((k, b)) if *k == key && *b < branch))
+                }
+                None => true,
+            };
+            if wins {
+                self.complete(token, answer)?;
+                delivered.push(token);
+            }
+        }
+        Ok(delivered)
+    }
+
     /// Cancel the run at its pending host request (spec §10, "Cancel"). The suspended
     /// computation unwinds: every installation in it ends and every `bracket` scope in
     /// it releases once, innermost first. Releases are ordinary code: step the run

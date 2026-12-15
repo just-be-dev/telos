@@ -406,10 +406,10 @@ fn main() {
 }
 
 #[test]
-fn the_pending_actor_program_counts_both_increments() {
-    // `conformance/extensions/pending/concurrency/actor.telos` stays pending on the
-    // result shape of `actor` (§9.4); under the provisional wrapper it gives f's value.
-    let text = include_str!("../../../conformance/extensions/pending/concurrency/actor.telos");
+fn the_actor_case_counts_both_increments() {
+    // `conformance/extensions/cases/concurrency/actor.telos`: under the provisional
+    // result shape (§9.4) the wrapper gives f's value once the owner settles.
+    let text = include_str!("../../../conformance/extensions/cases/concurrency/actor.telos");
     let source = Source::new("actor.telos", text).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
     let p = Program::load(&ast).expect("loads");
@@ -417,4 +417,45 @@ fn the_pending_actor_program_counts_both_increments() {
     // Unchecked, the callback (it holds a `!`) completes with `Ok` (§8.3.1); through
     // the checker the scope's empty error set elaborates it to `2` (`telos run`).
     assert_eq!(format_value(&v), "Ok(2)");
+}
+
+#[test]
+fn a_task_forked_past_its_actor_is_a_defect_before_any_host_request() {
+    // The child is forked into the outer scope, so it outlives the actor's callback
+    // and inherits its forwarding capability. Using it is a defect raised at the
+    // call, not a request to the host.
+    let src = "
+fn main() {
+    Task.scope(fn(tasks) {
+        let late = actor(counting_from(0), fn() {
+            tasks.Fork(fn() { Counter.Next })
+        })
+        late.Join
+    })
+}
+";
+    let mut run = start(src, true);
+    let out = done(&mut run);
+    assert!(
+        out.starts_with("inactive-installation: The actor serving Counter has stopped"),
+        "{out}"
+    );
+    assert!(run.requests().is_empty());
+}
+
+#[test]
+fn a_closure_returned_from_an_actor_resolves_where_it_is_called() {
+    // A nested function resolves its requirements at invocation (§5.6.1): the
+    // closure does not carry the actor's capability, so it reaches neither the
+    // stopped actor nor a defect, but the caller's installation.
+    let src = "
+fn main() {
+    let next = actor(counting_from(100), fn() {
+        Counter.Next
+        fn() { Counter.Next }
+    })
+    next() with counting_from(5)
+}
+";
+    assert_eq!(call(src), "5");
 }

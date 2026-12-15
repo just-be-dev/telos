@@ -321,6 +321,46 @@ impl Execution {
         Ok(())
     }
 
+    /// Answer several requests in one scheduler check (spec §9.5.2 rule 2,
+    /// provisional): use it for alternatives that became ready at the same time,
+    /// such as a timer and a message the host observed together. Among answers to
+    /// leaves of the same `Wait` choice, the first in depth-first list order wins and
+    /// the others are withdrawn with their siblings ([`Execution::take_withdrawn`]);
+    /// answers to different requests are all delivered. Every entry is checked
+    /// before anything is delivered, so a refused batch leaves every request
+    /// pending. Returns the tokens whose answers were delivered.
+    ///
+    /// # Errors
+    ///
+    /// As [`Execution::complete`], for any entry, or a token given twice.
+    pub fn complete_together(
+        &mut self,
+        answers: &[(Token, HostValue)],
+    ) -> Result<Vec<Token>, CallError> {
+        let mut inner = Vec::with_capacity(answers.len());
+        for (token, answer) in answers {
+            let id = self.take_check(*token)?;
+            let value = answer.to_runtime(&self.declared).map_err(|r| host(r.0))?;
+            if let Some(request) = self.run.pending(id)
+                && let Some(ty) =
+                    self.declared.types.answer(request.effect.as_ref(), request.op.as_ref())
+            {
+                let what = format!("answer to {}.{}", request.effect, request.op);
+                conforms(&self.declared.types, ty, answer, &what).map_err(|r| host(r.0))?;
+            }
+            inner.push((id, value));
+        }
+        let delivered = self.run.complete_together(inner).map_err(classify)?;
+        let mut out = Vec::with_capacity(delivered.len());
+        for d in delivered {
+            if let Some(i) = self.pending.iter().position(|(_, x)| *x == d) {
+                out.push(self.pending.remove(i).0);
+            }
+        }
+        self.sync_withdrawn();
+        Ok(out)
+    }
+
     /// [`Execution::complete`], then [`Execution::run`].
     ///
     /// # Errors

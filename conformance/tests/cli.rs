@@ -140,8 +140,8 @@ fn the_extension_corpus_runs_by_feature() {
     let o = run(&["--extensions", "--quiet"]);
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("92 cases"), "{out}");
-    assert!(out.contains("pending programs (not cases; never pass): 13"), "{out}");
+    assert!(out.contains("93 cases"), "{out}");
+    assert!(out.contains("pending programs (not cases; never pass): 12"), "{out}");
     assert!(out.contains("FAIL (normative mismatches)"), "{out}");
 
     // The checker gates loading: every load passes and nothing fails.

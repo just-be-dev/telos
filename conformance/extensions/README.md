@@ -111,7 +111,7 @@ under the same token) and `exit-report` (`Execution::secondary_causes`).
 | `cleanup/release-failure` | `secondary-cause` (hook `exit-report`: primary `Err(First)`, secondary `Second`) |
 | `concurrency/scheduling-order` | `fork-order` (hook `task-identity`: both children outstanding at once, distinct tokens); `any-answer-order` |
 | `concurrency/fail-fast` | `runtime-cancel` (hook `task-identity`: the sibling's request is withdrawn by the runtime and refused afterwards) |
-| `concurrency/selective-waiting` | `receive-wins`, `timer-wins` (hook `task-identity`, provisional host `Wait` provider: one request per leaf in list order; the first answer wins, the other is withdrawn and refused) |
+| `concurrency/selective-waiting` | `receive-wins`, `timer-wins` (hook `task-identity`, provisional host `Wait` provider: one request per leaf in list order; the first answer wins, the other is withdrawn and refused); `ready-together` (both answers in one `Execution::complete_together`: depth-first list order wins) |
 | `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
 
 Each scenario is `pass`, `fail` (an expectation broke, or the source does

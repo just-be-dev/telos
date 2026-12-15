@@ -1671,11 +1671,18 @@ fn dispatch(
         return Ok(());
     };
     if !inst.active.get() {
-        return Err(defect(
-            codes::INACTIVE_INSTALLATION,
-            format!("Installation of {} is no longer active", inst.def.name),
-            site,
-        ));
+        // An actor's forwarding capability reached past its wrapper (a task forked
+        // into an outer scope): a defect before anything reaches the host (§9.4.2).
+        let message = if inst.forward.is_some() {
+            format!(
+                "The actor serving {} has stopped; its capability cannot be used outside \
+                 the actor's callback",
+                req.effect.name
+            )
+        } else {
+            format!("Installation of {} is no longer active", inst.def.name)
+        };
+        return Err(defect(codes::INACTIVE_INSTALLATION, message, site));
     }
     if let Some(calls) = inst.forward {
         let Request { effect, op, args, .. } = req;
