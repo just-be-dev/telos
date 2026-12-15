@@ -22,4 +22,22 @@
 (effect_declaration
   (operation_declaration)+ @class.inside) @class.around
 
+(machine_declaration
+  body: (machine_body
+    "{"
+    (_)* @class.inside
+    "}")) @class.around
+
+(machine_declaration
+  body: (inline_machine_body
+    "{"
+    (_)* @class.inside
+    "}")) @class.around
+
+(machine_clause
+  body: (_) @function.inside) @function.around
+
+(match_arm
+  value: (_) @function.inside) @function.around
+
 (comment)+ @comment.around

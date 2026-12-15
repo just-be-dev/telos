@@ -1,4 +1,4 @@
-// Every construct the prototype parser accepts, in one file.
+// Every direct-call construct the prototype interpreter accepts, in one file.
 effect Logger =
     | Info(message: String) -> Unit
     | Pair(Int, String)
@@ -24,7 +24,7 @@ impl console(prefix: String,) for Logger {
 
 impl always(answer: Bool) for Choose {
     Pick(_) => answer
-    Maybe(true) => Result
+    Maybe(true) => 1
 }
 
 fn describe(n: Int, flag: Bool) -> String {
@@ -44,16 +44,36 @@ fn arithmetic(a: Int, b) -> Int {
     x
 }
 
-fn closures() -> Effect<_, Logger> {
-    let add = fn(a: Int, b: Int) -> Int {
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn closures() -> Int requires Logger {
+    let adder = fn(a: Int, b: Int) -> Int {
         a + b
     }
     let apply = fn(f) { f(1, 2) }
-    run console("log") { logger =>
-        run logger.Info("hello")
-        run Logger.Pair(1, "one")
-        apply(add)
-    }
+    let later = fn() { Logger.Info("later") }
+    let increment = add(1, _)
+    later()
+    apply(adder)
+}
+
+fn pipes(xs) requires {} {
+    let a = xs |> double
+    let b = xs <| add(1)
+    let c = 3 |> subtract(10, _)
+    let d = read() <- twice() |> summarize
+    let e = read() -> twice()
+    a + b |> double
+}
+
+fn installs() -> Int requires Logger | Choose {
+    let first = closures() with console("log")
+    let second = closures() with console("a") with console("b") as inner
+    (first, second)
+    {
+        Logger.Flush
+        first
+    } with console("block")
 }
 
 fn tuples() -> ((Int, Int), Unit) {

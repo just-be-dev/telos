@@ -8,7 +8,7 @@
 (type_identifier) @type
 
 ((type_identifier) @type.builtin
-  (#any-of? @type.builtin "Int" "String" "Bool" "Unit" "Option" "Effect" "Result" "Never"))
+  (#any-of? @type.builtin "Int" "String" "Bool" "Unit" "Option" "Result" "Never" "List"))
 
 ; --- declarations -------------------------------------------------------
 
@@ -34,6 +34,31 @@
 (operation_clause
   continuation: (identifier) @variable.special)
 
+; error IllegalMove(reason: String)
+(error_declaration
+  name: (type_identifier) @type.definition)
+
+; machine atm() for ATM { state = ... initial ... Locked, Op(x) => ... }
+(machine_declaration
+  name: (identifier) @function.definition)
+
+(machine_declaration
+  effect: (_) @type)
+
+; state = | Locked | Authenticated(account: Account)
+(state_case
+  name: (type_identifier) @constructor)
+
+; Locked | Over(_), Resign => ...
+(machine_clause
+  operation: (type_identifier) @function.definition)
+
+(constructor_pattern
+  name: (type_identifier) @constructor)
+
+(type_parameters
+  (type_identifier) @type.parameter)
+
 ; fn main() -> Int { ... }
 (function_declaration
   name: (identifier) @function.definition)
@@ -41,8 +66,10 @@
 (parameter
   name: (identifier) @variable.parameter)
 
-(closure_parameters
-  (parameter) @variable.parameter)
+; Fields of an error or a state constructor are not parameters.
+(fields
+  (parameter
+    name: (identifier) @property))
 
 (let_declaration
   name: (identifier) @variable.definition)
@@ -63,6 +90,20 @@
 (member_expression
   object: (type_identifier) @type
   member: (type_identifier) @function)
+
+; `_` in an argument slot leaves a parameter open: add(1, _).
+(hole) @variable.special
+
+; two_pairs() with counting_from(10) as counter
+(with_expression
+  alias: (identifier) @variable.definition)
+
+(with_expression
+  implementation: (identifier) @function)
+
+(with_expression
+  implementation: (call_expression
+    function: (identifier) @function))
 
 ; The conventional continuation name, also where it is called.
 ((identifier) @variable.special
@@ -95,10 +136,16 @@
 [
   "effect"
   "impl"
+  "machine"
+  "error"
+  "state"
+  "initial"
   "fn"
   "let"
   (mutable_specifier)
   "with"
+  "as"
+  "requires"
 ] @keyword
 
 "for" @keyword
@@ -106,10 +153,8 @@
 [
   "if"
   "else"
+  "match"
 ] @keyword.control
-
-; `run` executes an effect value or installs an implementation.
-"run" @keyword.control
 
 ; --- operators and punctuation -------------------------------------------
 
@@ -128,8 +173,18 @@
   ">="
   "&&"
   "||"
+  "??"
+  ".."
   "?"
 ] @operator
+
+; Postfix propagation: x!  x?  x!?
+(postfix_expression
+  operator: _ @operator)
+
+; The four pipes: |> <| -> <-
+(pipe_expression
+  operator: _ @operator)
 
 (binary_expression
   operator: [
@@ -143,11 +198,25 @@
 (union_type
   "|" @operator)
 
+(requires_clause
+  "|" @operator)
+
+(state_case
+  "|" @punctuation.special)
+
+(or_pattern
+  "|" @operator)
+
+(operation_inclusion
+  "|" @punctuation.special)
+
 [
   "("
   ")"
   "{"
   "}"
+  "["
+  "]"
 ] @punctuation.bracket
 
 (type_arguments

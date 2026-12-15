@@ -3,8 +3,13 @@
 Syntax highlighting, bracket matching, auto-indentation, comment toggling
 (`cmd-/`), outline and text objects for `.telos` files, backed by the
 Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
-The grammar follows the subset the prototype interpreter parses (`src/lexer.ts`,
-`src/parser.ts`), not the whole draft spec.
+The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
+direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
+application holes, the four pipes `|>` `<|` `->` `<-`, scoped
+`with ... as ...`, postfix `!` `?` `!?`, `match`, `error` declarations and
+`machine` declarations (external or inline effect, `state`, `initial`, paired
+`state, Operation` clause patterns; there is no `become`). It is a superset of
+what the prototype interpreter parses (`src/lexer.ts`, `src/parser.ts`).
 
 Nothing here is published; it is installed as a Zed *dev extension* from this
 checkout.
@@ -29,7 +34,7 @@ grammar, for which it downloads its own wasi-sdk (or uses `WASI_SDK_PATH`).
    than committed.
 3. In Zed: command palette → `zed: install dev extension` → select the
    `editors/zed` directory.
-4. Open `examples/approval.telos`. The language picker in the status bar
+4. Open `examples/approval.telos` (or `tree-sitter-telos/test/fixtures/machines.telos`). The language picker in the status bar
    should say "Telos".
 
 After changing the grammar: regenerate (`npm run generate` in
@@ -56,16 +61,22 @@ cd .. && editors/zed/verify-build.sh
 
 `npm run fixtures` (scripts/check-fixtures.mjs):
 
-- records every Telos program the interpreter test suite parses (it runs
-  `node --test` with a hook around `src/parser.ts`) and adds
-  `examples/*.telos` and `tree-sitter-telos/test/fixtures/*.telos`;
-- for every program the JS parser accepts, requires a Tree-sitter parse
-  without ERROR/MISSING nodes, the same declarations, the same impl
-  init/clauses, and the same statement count in every block;
+- parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
+  nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
+  `direct.telos`) use spec syntax the interpreter does not implement yet;
+- interpreter parity: records every Telos program the interpreter test suite
+  parses (it runs `node --test` with a hook around `src/parser.ts`), adds
+  `examples/*.telos` and the other fixtures, and for every program the JS
+  parser accepts requires a clean Tree-sitter parse, the same declarations,
+  the same impl init/clauses and the same statement count in every source
+  block. It runs only when the JS parser speaks the direct-call syntax;
+  otherwise it prints `SKIPPED`. Point `TELOS_INTERPRETER_ROOT` at another
+  checkout (for example `git archive <interpreter commit>` unpacked in a
+  temporary directory with `node_modules` linked) to compare against it;
 - compiles every query in `languages/telos/`;
 - checks the highlight assertions in `tree-sitter-telos/test/highlight/`
   with Zed's rule for overlapping captures (the later pattern wins), and
-  the outline, bracket and indent captures on `examples/approval.telos`.
+  the outline, bracket and indent captures on the fixtures.
 
 `editors/zed/verify-build.sh` repeats Zed's own build steps: it runs
 `setup.sh`, checks the grammar out with the same git commands Zed uses
@@ -77,32 +88,39 @@ fixture checks on a module built from that checkout.
 
 | Construct | Capture |
 | --- | --- |
-| `effect`, `impl`, `for`, `fn`, `let`, `mut`, `with` | `@keyword` |
-| `run`, `if`, `else` | `@keyword.control` |
+| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `with`, `as` | `@keyword` |
+| `if`, `else`, `match` | `@keyword.control` |
+| pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
+| `_` hole in an argument slot | `@variable.special` |
+| `as name` alias | `@variable.definition` |
+| state constructors (`state_case`, patterns) | `@constructor` |
+| machine and error names | `@function.definition` / `@type.definition` |
 | effect name in `effect Counter =` | `@type.definition` |
 | operation in `\| Next -> Int`, in a clause `Next =>`, impl and fn names | `@function.definition` |
 | `Counter.Next` | `@type` + `@function` |
 | continuation in `Next with resume =>`, and `resume` | `@variable.special` / `@function.special` |
-| parameters, closure parameters (`{ first =>`) | `@variable.parameter` |
-| `Int`, `String`, `Bool`, `Unit`, `Option`, `Effect`, `Result`, `Never`, `_` in types | `@type.builtin` |
+| parameters | `@variable.parameter` |
+| `Int`, `String`, `Bool`, `Unit`, `Option`, `Result`, `Never`, `List`, `_` in types | `@type.builtin` |
 | other type names | `@type` |
 | integers, strings, escapes, `true`/`false`, `()` | `@number`, `@string`, `@string.escape`, `@boolean`, `@constant.builtin` |
 | `// comments` | `@comment` |
 
 ## Limits
 
-- Grammar coverage is the prototype's subset. Spec syntax the prototype
-  rejects (type declarations, generics on fn/effect, `|>`, `!`/`?` suffixes,
-  `requires`, row spreads, `return`/`loop`) produces ERROR nodes and partial
-  highlighting.
-- The grammar is slightly more permissive than the prototype: it accepts `/`
-  and `%`, and `run a + b` (as
-  `(run a) + b`); it reports none of the prototype's semantic errors.
-- Newlines: like the prototype, `(` and `-` at the start of a line begin a new
-  statement (external scanner). A trailing-closure `{` on the line after a
-  call is still read as a trailing closure, and `.` or a binary operator at
-  the start of a line continues the previous expression; the prototype
-  rejects or splits those.
-- `if f(x) { a } { b }` is ambiguous without newline information; Tree-sitter
-  picks one reading.
+- Checking is not the grammar's job: machine coverage and reachability,
+  transition shapes, `with resume` in a machine, mixed inline and external
+  effects beyond what the syntax rules out, and `become` (which is simply not
+  syntax and parses as an ordinary call) are left to the compiler.
+- Not covered yet: `catch`, `return`/`loop`, string interpolation, records and
+  type declarations, row/record spreads other than `| ..Interface` and
+  `requires ..R`.
+- Legacy forms are no longer syntax: `run x` reads as an identifier `run`
+  followed by an expression, and a block after a call is a separate block
+  statement, never a trailing argument. The prototype rejects them too.
+- Newlines: `(` and `-` at the start of a line begin a new statement
+  (external scanner), as in the prototype. `.`, a binary operator, a pipe or
+  `with` at the start of a line continues the previous expression.
+- `with` takes a primary operand (identifier, selection, call, parenthesized
+  expression); the prototype also parses, then rejects, a lambda there, so the
+  grammar accepts one.
 - No language server: no diagnostics, go-to-definition or completion.

@@ -1,0 +1,115 @@
+// grammar-only
+// Machines (spec 6.5): the prototype interpreter does not implement them yet.
+error BankError
+error NotAuthenticated
+error IllegalMove(reason: String)
+error GameOver
+error InProgress
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => fail(NotAuthenticated)
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+fn main() { session() with atm() with bank(connection) }
+
+effect Game =
+    | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Winner -> Result<Player, InProgress>
+
+machine game() for Game {
+    state =
+        | Choosing(player: Player)
+        | Jumping(player: Player, piece: Square)
+        | Over(winner: Player)
+
+    initial Choosing(Black)
+
+    Choosing(player), Move(from, to) => {
+        check_move(player, None, from, to)!
+        match apply_move(player, from, to) {
+            Again(at) => Jumping(player, at)
+            Ended => Choosing(opponent(player))
+        }
+    }
+    Jumping(player, piece), Move(from, to) => {
+        check_move(player, Some(piece), from, to)!
+        match apply_move(player, from, to) {
+            Again(at) => Jumping(player, at)
+            Ended => Choosing(opponent(player))
+        }
+    }
+    Over(_), Move(_, _) => fail(GameOver)
+
+    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
+    Over(winner), Resign => Over(winner)
+
+    Over(winner), Winner => (Over(winner), winner)
+    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+}
+
+// Setup statements between `state` and `initial`, and a requires row.
+machine ledger(limit: Int) for Account requires Clock | Audit {
+    state = Int
+
+    let opening = Clock.Now
+    mut checks = 0
+    (opening, limit)
+
+    initial 0
+
+    balance, Deposit(amount) => balance + amount
+    balance, Balance => (balance, balance)
+}
+
+// Inline effect: the machine declares `Toggle` itself.
+machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// A live reference shared through `as`.
+fn shared() {
+    let a = ATM.Logout with atm() as machine_ref
+    ATM.Logout with machine_ref
+}
