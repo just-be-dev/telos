@@ -77,8 +77,10 @@ impl Checker<'_> {
         );
         let saved = std::mem::replace(&mut self.scope, Scope::root());
         self.push_req_frame(*req);
-        for (p, ty) in decl.params.iter().zip(params) {
-            self.scope.define(&p.name.name, ty.clone(), false);
+        let param_needs = self.decl_param_needs.get(&decl.name.name).cloned().unwrap_or_default();
+        for (i, (p, ty)) in decl.params.iter().zip(params).enumerate() {
+            let needs = param_needs.iter().find(|(k, _)| *k == i).map(|(_, n)| n.clone());
+            self.define_value(&p.name.name, ty.clone(), needs.map(super::canonical::Needs::Fixed));
         }
         let declared = decl.ret.as_ref().map(|_| (**ret).clone());
         let full = match declared.as_ref().map(|d| self.store.prune(d)) {
