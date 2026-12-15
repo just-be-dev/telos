@@ -7,6 +7,8 @@
 //!   bullets, feature selection, and pending programs that are not cases yet.
 //! - [`adapter`]: the seam an implementation plugs into, as a [`Parser`], a [`Checker`]
 //!   and a [`Runtime`]; any operation may answer [`Pending`].
+//! - [`syntax`]: the real parser adapter: `telos-syntax` as the syntax gate of loading,
+//!   with the semantic gate pending until declarations are built.
 //! - [`runner`]: one [`Verdict`] per expectation (load, check, signature, run), with its
 //!   tier, and a [`Summary`] that keeps legacy divergences apart from normative failures.
 //! - [`loc`]: the one conversion from byte spans to fixture locations (columns count
@@ -24,6 +26,7 @@ pub mod extensions;
 pub mod format;
 pub mod loc;
 pub mod runner;
+pub mod syntax;
 
 pub use adapter::{
     CheckDiagnostic, CheckReport, Checker, Component, Failed, Implementation, NoChecker, NoParser,
@@ -34,3 +37,4 @@ pub use runner::{
     CaseReport, Item, LoadLocations, Policy, Settings, Subject, Summary, Tally, Verdict, run_all,
     run_all_with, run_case, run_case_with,
 };
+pub use syntax::{NoSemanticLoad, SemanticLoad, SyntaxParser};

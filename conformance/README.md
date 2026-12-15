@@ -65,8 +65,50 @@ listed apart as *legacy divergences* and never fail the run. Exit status: 0 when
 the run passes, 1 for normative mismatches (or, with `--strict`, any pending
 normative item or an empty selection), 2 for bad arguments or a malformed corpus.
 
-Until the Rust parser exists every item is pending: the lenient run passes and
-`--strict` fails.
+The binary loads with the real parser (`src/syntax.rs`, `SyntaxParser` over
+`telos-syntax`). Loading has two gates, as in the reference's `load`
+(`parse`, then `buildGlobals`):
+
+1. **Syntax** is real: a lexical or syntax error is the load outcome, judged
+   with its location and message. All 11 core cases that expect a syntax
+   failure pass (8 normative, 3 legacy, also under `--informative`).
+2. **Semantics** (building declarations; load-time `runtime` rejections) does
+   not exist yet. A source that parses is **pending**
+   (`parser: semantic load (source parsed; declarations not built)`), never
+   loaded, so its signatures and runs stay pending too. This holds even when a
+   case expects a syntax failure, since the format lets building declarations
+   raise one (extension case `control/reserved-keyword`).
+
+Counts today (no checker or runtime): core 83 cases, items normative 8 pass /
+0 fail / 223 pending, legacy 3 / 0 / 32, pending by component parser 187,
+checker 68; the lenient run passes and `--strict` fails. The extension corpus
+(80 cases) loads 1 pass / 55 fail / 24 pending: the parser is at parity with
+the TypeScript prototype and rejects the unimplemented syntax, so
+`--extensions` exits 1.
+
+#### Next integration: the semantic gate
+
+1. In the crate that builds declarations, implement
+   `telos_conformance::SemanticLoad`: `load_parsed(&Source, ast::Program) ->
+   Step<Result<Program, Failed>>`. Return `Ok(Err(Failed { kind: Runtime, span,
+   message }))` for a load-time rejection, with the byte `Span` of the node the
+   reference locates (`decl.loc`, a pattern's binding, ...). Keep answering
+   `Err(Pending)` for constructs it does not build yet; never `Ok(Ok(_))` for a
+   program whose declarations were not all built.
+2. In `src/main.rs`, swap `SyntaxParser::new()` for
+   `SyntaxParser::new().with_semantics(YourLoad)`. The parser's `Program` becomes
+   your loaded program, which is what `Runtime<Program>` receives.
+3. A checker or runtime that needs the tree calls `syntax::parse(&source,
+   ParseOptions::default())`; convert any other `telos_core::Diagnostic` with
+   `syntax::failed_of`.
+4. Update the pinned counts in `tests/syntax.rs` and `tests/cli.rs`: core cases
+   that expect `runtime` load failures and `ok` loads move from pending to
+   pass/fail.
+
+Columns: report byte spans only. `Diagnostic::render` and
+`Diagnostic::js_location` count UTF-16 units (the TypeScript `col`), one more
+per character outside the BMP earlier on the line than the fixture's
+scalar-value column; `src/syntax.rs` pins this with a test.
 
 To plug in an implementation, implement the traits in `src/adapter.rs` and pass
 them to `cli::main` (in `src/main.rs`, or in a bin or test of your own crate):
