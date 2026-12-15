@@ -158,7 +158,7 @@ fn extension_loads_through_the_checker() {
             Verdict::Pending(_) => pending.push(id),
         }
     }
-    assert_eq!((pass.len(), fail.len()), (22, 58));
+    assert_eq!((pass.len(), fail.len()), (31, 49));
     assert!(pending.is_empty(), "{pending:?}");
     for id in [
         // The spec-derived load-time-checking feature passes whole.
@@ -169,12 +169,17 @@ fn extension_loads_through_the_checker() {
         "static/if-without-else-type",
         "static/operand-type-mismatch",
         "static/unknown-name",
+        // Control transfers and numerics (provisional: audit decisions P2, P6, P9).
+        "control/reserved-keyword",
+        "control/loops",
+        "control/break-type-mismatch",
+        "control/transfer-without-target",
+        "control/boundary-result-mismatch",
+        "numerics/division-operand-type",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }
     for id in [
-        // The parser takes `while` as a name; the checker finds nothing wrong.
-        "control/reserved-keyword",
         // Continuation ownership is not checked.
         "ownership/resume-twice",
         // `Task` is not a built-in yet.

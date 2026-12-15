@@ -125,8 +125,9 @@ fn the_extension_corpus_runs_by_feature() {
     let [cases, pass, fail, ..] = counts(&out, "  load-time-checking")[..] else { panic!("{out}") };
     assert!(cases > 0 && pass > 0 && fail == 0, "{out}");
 
+    // The negative case passes; pending programs alone do not fail a run.
     let o = run(&["--feature", "numerics", "--negative"]);
-    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
     assert!(out.contains("1 cases"), "{out}");
     assert!(out.contains("pending/numerics/"), "{out}");
