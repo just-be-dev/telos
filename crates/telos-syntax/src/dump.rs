@@ -146,6 +146,48 @@ impl Printer<'_> {
                 self.w(")");
             }
             Decl::Machine(d) => self.machine(d),
+            Decl::Type(d) => self.type_decl(d),
+        }
+    }
+
+    fn type_decl(&mut self, d: &TypeDecl) {
+        self.open("type ");
+        self.w(&d.name.name);
+        self.at(d.span);
+        self.sp();
+        self.list("tparams", &d.params, |p, t| p.w(&t.name));
+        self.sp();
+        match &d.body {
+            TypeBody::Alias(ty) => self.ty(ty),
+            TypeBody::Union(alts) => self.list("union", alts, |p, alt| match alt {
+                Alternative::Ctor { name, fields, span } => {
+                    p.open("alt ");
+                    p.w(&name.name);
+                    p.at(*span);
+                    for field in fields {
+                        p.sp();
+                        p.w("(");
+                        p.w(field.name.as_ref().map_or("_", |n| n.name.as_str()));
+                        p.sp();
+                        p.ty(&field.ty);
+                        p.w(")");
+                    }
+                    p.w(")");
+                }
+                Alternative::Spread(ty) => {
+                    p.open("spread ");
+                    p.ty(ty);
+                    p.w(")");
+                }
+            }),
+        }
+        self.w(")");
+    }
+
+    fn rest(&mut self, rest: Option<&Ident>) {
+        if let Some(rest) = rest {
+            self.w(" ..");
+            self.w(&rest.name);
         }
     }
 
@@ -251,6 +293,19 @@ impl Printer<'_> {
             TypeKind::Tuple(items) => self.list("tuple", items, Self::ty),
             TypeKind::Hole => self.w("_"),
             TypeKind::Union(items) => self.list("union", items, Self::ty),
+            TypeKind::Record { fields, rest } => {
+                self.open("record");
+                for field in fields {
+                    self.sp();
+                    self.w("(");
+                    self.w(&field.name.name);
+                    self.sp();
+                    self.ty(&field.ty);
+                    self.w(")");
+                }
+                self.rest(rest.as_ref());
+                self.w(")");
+            }
         }
     }
 
@@ -302,6 +357,19 @@ impl Printer<'_> {
                     self.sp();
                     self.pattern(alt);
                 }
+                self.w(")");
+            }
+            PatternKind::Record { fields, rest } => {
+                self.open("precord");
+                for field in fields {
+                    self.sp();
+                    self.w("(");
+                    self.w(&field.name.name);
+                    self.sp();
+                    self.opt(field.pattern.as_ref(), Self::pattern);
+                    self.w(")");
+                }
+                self.rest(rest.as_ref());
                 self.w(")");
             }
         }
@@ -462,6 +530,52 @@ impl Printer<'_> {
                 }
                 self.w(")");
             }
+            ExprKind::Record(entries) => {
+                self.open("record");
+                self.at(at);
+                for entry in entries {
+                    self.sp();
+                    match entry {
+                        RecordEntry::Field { name, value } => {
+                            self.w("(");
+                            self.w(&name.name);
+                            self.sp();
+                            self.expr(value);
+                            self.w(")");
+                        }
+                        RecordEntry::Spread(value) => {
+                            self.open(".. ");
+                            self.expr(value);
+                            self.w(")");
+                        }
+                    }
+                }
+                self.w(")");
+            }
+            ExprKind::Absent { operand, .. } => {
+                self.open("absent");
+                self.at(at);
+                self.sp();
+                self.expr(operand);
+                self.w(")");
+            }
+            ExprKind::OptionalMember { object, name, .. } => {
+                self.open("optmember ");
+                self.w(&name.name);
+                self.at(at);
+                self.sp();
+                self.expr(object);
+                self.w(")");
+            }
+            ExprKind::Coalesce { value, fallback, .. } => {
+                self.open("coalesce");
+                self.at(at);
+                self.sp();
+                self.expr(value);
+                self.sp();
+                self.expr(fallback);
+                self.w(")");
+            }
         }
     }
 
@@ -479,6 +593,25 @@ impl Printer<'_> {
             StmtKind::Assign { name, value } => {
                 self.open("assign ");
                 self.w(&name.name);
+                self.at(stmt.span);
+                self.sp();
+                self.expr(value);
+            }
+            StmtKind::LetPattern { pattern, init } => {
+                self.open("let-pattern");
+                self.at(stmt.span);
+                self.sp();
+                self.pattern(pattern);
+                self.sp();
+                self.expr(init);
+            }
+            StmtKind::SetField { root, path, value } => {
+                self.open("set ");
+                self.w(&root.name);
+                for name in path {
+                    self.w(".");
+                    self.w(&name.name);
+                }
                 self.at(stmt.span);
                 self.sp();
                 self.expr(value);

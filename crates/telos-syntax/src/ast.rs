@@ -90,6 +90,23 @@ pub enum TypeKind {
     Hole,
     /// `A | B` inside type arguments: error alternatives or a requirement row.
     Union(Vec<Type>),
+    /// `{ name: T, ..R }` (spec §2.3.2): a structural record type; `rest` names a row
+    /// variable standing for further fields.
+    Record {
+        /// The written fields, in source order.
+        fields: Vec<FieldType>,
+        /// `..R`, if written.
+        rest: Option<Ident>,
+    },
+}
+
+/// `name: T` in a record type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldType {
+    /// The field name.
+    pub name: Ident,
+    /// Its type.
+    pub ty: Type,
 }
 
 // --- patterns ----------------------------------------------------------------
@@ -143,6 +160,23 @@ pub enum PatternKind {
     },
     /// `P1 | P2`: the first alternative that matches; all bind the same names.
     Or(Vec<Pattern>),
+    /// `{ name, id: p, ..rest }` (spec §2.3.2): named fields, and optionally the
+    /// record of the remaining fields.
+    Record {
+        /// The named fields, in source order.
+        fields: Vec<FieldPattern>,
+        /// `..rest` (or `.._`), if written.
+        rest: Option<Ident>,
+    },
+}
+
+/// `name` or `name: pattern` in a record pattern.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldPattern {
+    /// The field name.
+    pub name: Ident,
+    /// The field's pattern; `None` binds the field to its own name.
+    pub pattern: Option<Pattern>,
 }
 
 impl Pattern {
@@ -373,6 +407,49 @@ pub enum ExprKind {
     With(Box<With>),
     /// `match scrutinee { arms }`.
     Match(Box<Match>),
+    /// `{ name: e, ..r }` (spec §2.3.2): a record, entries evaluated in source order.
+    Record(Vec<RecordEntry>),
+    /// Postfix `e?` (spec §2.3.1): the payload of `Some`, or leave the enclosing
+    /// function with absence.
+    Absent {
+        /// The operand.
+        operand: Box<Expr>,
+        /// The `?` (the reference-style `loc`).
+        question: Span,
+    },
+    /// `e?.name` (spec §2.3.1): `None` locally on absence, else the field, wrapped in
+    /// `Some` unless it is optional itself.
+    OptionalMember {
+        /// The object.
+        object: Box<Expr>,
+        /// The field name.
+        name: Ident,
+        /// The `?` of `?.`.
+        question: Span,
+    },
+    /// `value ?? fallback` (spec §2.3.1): the payload, or the fallback on absence.
+    Coalesce {
+        /// The optional value.
+        value: Box<Expr>,
+        /// Evaluated only on absence.
+        fallback: Box<Expr>,
+        /// The `??`.
+        op_span: Span,
+    },
+}
+
+/// One entry of a record expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordEntry {
+    /// `name: value`.
+    Field {
+        /// The field name.
+        name: Ident,
+        /// Its value.
+        value: Expr,
+    },
+    /// `..record`: the fields of an existing record.
+    Spread(Expr),
 }
 
 /// `body with implementation as alias`.
@@ -406,6 +483,9 @@ impl Expr {
             ExprKind::Binary { op_span, .. } => *op_span,
             ExprKind::Member { name, .. } => name.span,
             ExprKind::Propagate { bang, .. } => *bang,
+            ExprKind::Absent { question, .. } => *question,
+            ExprKind::OptionalMember { name, .. } => name.span,
+            ExprKind::Coalesce { op_span, .. } => *op_span,
             ExprKind::Call { open, .. } => *open,
             ExprKind::With(with) => with.with_span,
             _ => self.span,
@@ -447,6 +527,23 @@ pub enum StmtKind {
     },
     /// An expression evaluated for its value or effects.
     Expr(Expr),
+    /// `let { a, ..rest } = e` (spec §2.3.2): destructure a record.
+    LetPattern {
+        /// An irrefutable record pattern.
+        pattern: Pattern,
+        /// The value.
+        init: Expr,
+    },
+    /// `root.a.b = e` (spec §5.3): replace a field of the record in the `mut`
+    /// binding `root`; other copies of the record are unchanged.
+    SetField {
+        /// The updated binding.
+        root: Ident,
+        /// The field path, at least one name.
+        path: Vec<Ident>,
+        /// The new field value.
+        value: Expr,
+    },
 }
 
 // --- declarations ------------------------------------------------------------
@@ -613,6 +710,44 @@ pub struct MachineDecl {
     pub span: Span,
 }
 
+/// `type Name<T> = ...` (spec §2.3): a transparent alias or a tagged union.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeDecl {
+    /// The type name.
+    pub name: Ident,
+    /// The type parameters in `<...>`.
+    pub params: Vec<Ident>,
+    /// What it stands for.
+    pub body: TypeBody,
+    /// From `type` to the end of the body.
+    pub span: Span,
+}
+
+/// The right-hand side of a [`TypeDecl`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeBody {
+    /// `= T`: another name for `T`.
+    Alias(Type),
+    /// `= | A(T) | ..U<X>`: a tagged union, at least one alternative.
+    Union(Vec<Alternative>),
+}
+
+/// One `| ...` of a tagged union.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Alternative {
+    /// `| Name(T, ...)`: a constructor this declaration introduces.
+    Ctor {
+        /// The constructor name.
+        name: Ident,
+        /// Its payload: `T` or `name: T` per field.
+        fields: Vec<OpParam>,
+        /// From the name to the end of the payload.
+        span: Span,
+    },
+    /// `| ..U<X>`: the alternatives of another union, identities preserved.
+    Spread(Type),
+}
+
 /// A top-level declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decl {
@@ -626,6 +761,8 @@ pub enum Decl {
     Fn(FnDecl),
     /// `machine`.
     Machine(MachineDecl),
+    /// `type`.
+    Type(TypeDecl),
 }
 
 impl Decl {
@@ -638,6 +775,7 @@ impl Decl {
             Self::Impl(d) => &d.name,
             Self::Fn(d) => &d.name,
             Self::Machine(d) => &d.name,
+            Self::Type(d) => &d.name,
         }
     }
 
@@ -650,6 +788,7 @@ impl Decl {
             Self::Impl(d) => d.span,
             Self::Fn(d) => d.span,
             Self::Machine(d) => d.span,
+            Self::Type(d) => d.span,
         }
     }
 }

@@ -289,10 +289,8 @@ impl Parser<'_> {
                 Decl::Error(self.error_decl()?)
             } else if self.is_word("machine") {
                 Decl::Machine(self.machine_decl()?)
-            } else if self.is_word("type") {
-                return Err(
-                    self.error_here("Type declarations are not supported by this prototype")
-                );
+            } else if self.is_word("type") && self.is_upper_at(1) {
+                Decl::Type(self.type_decl()?)
             } else {
                 return Err(self.error_here(format!(
                     "Expected a declaration (effect, error, impl, machine or fn) but found {}",
@@ -370,6 +368,64 @@ impl Parser<'_> {
         let name = self.expect_upper()?;
         let fields = if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
         Ok(ErrorDecl { name, fields, span: self.span_from(start) })
+    }
+
+    // --- type declarations (spec §2.3) ---------------------------------------
+
+    /// `type Name<T, ...> = Type` or `type Name<T, ...> = | Ctor(T, ...) | ..Union<X>`.
+    fn type_decl(&mut self) -> PResult<TypeDecl> {
+        let start = self.next().span.start; // `type`
+        let name = self.expect_upper()?;
+        let mut params = Vec::new();
+        if self.is_sym(Symbol::Lt) {
+            self.next();
+            while !self.is_sym(Symbol::Gt) {
+                params.push(self.expect_upper()?);
+                if !self.is_sym(Symbol::Gt) {
+                    self.expect_sym(Symbol::Comma)?;
+                }
+            }
+            self.expect_sym(Symbol::Gt)?;
+        }
+        self.expect_sym(Symbol::Eq)?;
+        let body = if self.is_sym(Symbol::Bar) {
+            TypeBody::Union(self.alternatives()?)
+        } else {
+            TypeBody::Alias(self.ty()?)
+        };
+        Ok(TypeDecl { name, params, body, span: self.span_from(start) })
+    }
+
+    fn alternatives(&mut self) -> PResult<Vec<Alternative>> {
+        let mut alternatives = Vec::new();
+        while self.is_sym(Symbol::Bar) {
+            self.next();
+            if self.is_sym(Symbol::DotDot) {
+                self.next();
+                alternatives.push(Alternative::Spread(self.ty()?));
+                continue;
+            }
+            let name = self.expect_upper()?;
+            let fields = if self.at_same_line_paren() {
+                self.comma_list(|p| {
+                    let start = p.start();
+                    let name = if p.is_ident() && p.is_sym_at(Symbol::Colon, 1) {
+                        let name = p.expect_ident()?;
+                        p.next();
+                        Some(name)
+                    } else {
+                        None
+                    };
+                    let ty = p.ty()?;
+                    Ok(OpParam { name, ty, span: p.span_from(start) })
+                })?
+            } else {
+                Vec::new()
+            };
+            let span = self.span_from(name.span.start);
+            alternatives.push(Alternative::Ctor { name, fields, span });
+        }
+        Ok(alternatives)
     }
 
     // --- machines (spec §6.5) ------------------------------------------------
@@ -737,8 +793,44 @@ impl Parser<'_> {
         match self.peek().kind {
             TokenKind::Upper => self.ctor_pattern(),
             TokenKind::Symbol(Symbol::LParen) => self.tuple_pattern(),
+            TokenKind::Symbol(Symbol::LBrace) => self.record_pattern(),
             _ => self.atom_pattern(),
         }
+    }
+
+    /// `{ name, id: p, ..rest }` (spec §2.3.2).
+    #[inline(never)]
+    fn record_pattern(&mut self) -> PResult<Pattern> {
+        let start = self.next().span.start;
+        let mut fields = Vec::new();
+        let mut rest = None;
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_sym(Symbol::DotDot) {
+                self.next();
+                rest = Some(if self.is_sym(Symbol::Underscore) {
+                    Ident { name: "_".into(), span: self.next().span }
+                } else {
+                    self.expect_ident()?
+                });
+                break;
+            }
+            let name = self.expect_ident()?;
+            let pattern = if self.is_sym(Symbol::Colon) {
+                self.next();
+                Some(self.pattern()?)
+            } else {
+                None
+            };
+            fields.push(FieldPattern { name, pattern });
+            if !self.is_sym(Symbol::RBrace) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        if self.is_sym(Symbol::Comma) {
+            self.next();
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        Ok(Pattern { kind: PatternKind::Record { fields, rest }, span: self.span_from(start) })
     }
 
     fn ctor_pattern(&mut self) -> PResult<Pattern> {
@@ -863,6 +955,8 @@ impl Parser<'_> {
         let start = self.start();
         let ty = if self.is_sym(Symbol::LParen) {
             self.tuple_type()?
+        } else if self.is_sym(Symbol::LBrace) {
+            self.record_type()?
         } else if self.is_sym(Symbol::Underscore) {
             let span = self.next().span;
             Type { kind: TypeKind::Hole, span }
@@ -888,6 +982,33 @@ impl Parser<'_> {
             return Ok(items.remove(0));
         }
         Ok(Type { kind: TypeKind::Tuple(items), span: self.span_from(start) })
+    }
+
+    /// `{ name: T, ..R }` (spec §2.3.2).
+    #[inline(never)]
+    fn record_type(&mut self) -> PResult<Type> {
+        let start = self.next().span.start;
+        let mut fields = Vec::new();
+        let mut rest = None;
+        while !self.is_sym(Symbol::RBrace) {
+            if self.is_sym(Symbol::DotDot) {
+                self.next();
+                rest = Some(self.expect_upper()?);
+                if self.is_sym(Symbol::Comma) {
+                    self.next();
+                }
+                break;
+            }
+            let name = self.expect_ident()?;
+            self.expect_sym(Symbol::Colon)?;
+            let ty = self.ty()?;
+            fields.push(FieldType { name, ty });
+            if !self.is_sym(Symbol::RBrace) {
+                self.expect_sym(Symbol::Comma)?;
+            }
+        }
+        self.expect_sym(Symbol::RBrace)?;
+        Ok(Type { kind: TypeKind::Record { fields, rest }, span: self.span_from(start) })
     }
 
     fn named_type(&mut self) -> PResult<Type> {
@@ -950,6 +1071,91 @@ impl Parser<'_> {
         self.ty()
     }
 
+    // --- records and absence (spec §2.3.1, §2.3.2, §5.3) ----------------------
+
+    /// `{ name: ...` or `{ ..`: a record expression rather than a block.
+    fn at_record(&self) -> bool {
+        self.is_sym(Symbol::LBrace)
+            && (self.is_sym_at(Symbol::DotDot, 1)
+                || (self.peek_at(1).kind == TokenKind::Ident && self.is_sym_at(Symbol::Colon, 2)))
+    }
+
+    /// `{ name: e, ..r }`, entries in source order.
+    #[inline(never)]
+    fn record_expr(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let start = p.next().span.start;
+            let mut entries = Vec::new();
+            while !p.is_sym(Symbol::RBrace) {
+                if p.is_sym(Symbol::DotDot) {
+                    p.next();
+                    entries.push(RecordEntry::Spread(p.expression()?));
+                } else {
+                    let name = p.expect_ident()?;
+                    p.expect_sym(Symbol::Colon)?;
+                    entries.push(RecordEntry::Field { name, value: p.expression()? });
+                }
+                if !p.is_sym(Symbol::RBrace) {
+                    p.expect_sym(Symbol::Comma)?;
+                }
+            }
+            p.expect_sym(Symbol::RBrace)?;
+            Ok(Expr { kind: ExprKind::Record(entries), span: p.span_from(start) })
+        })
+    }
+
+    /// `name.field... =` at the start of a statement: a field update (§5.3).
+    fn at_field_update(&self) -> bool {
+        if !self.is_ident() || !self.is_sym_at(Symbol::Dot, 1) {
+            return false;
+        }
+        let mut i = 1;
+        while self.is_sym_at(Symbol::Dot, i) && self.peek_at(i + 1).kind == TokenKind::Ident {
+            i += 2;
+        }
+        i > 1 && self.is_sym_at(Symbol::Eq, i)
+    }
+
+    #[inline(never)]
+    fn field_update(&mut self) -> PResult<Stmt> {
+        let start = self.start();
+        let root = self.expect_ident()?;
+        let mut path = Vec::new();
+        while self.is_sym(Symbol::Dot) {
+            self.next();
+            path.push(self.expect_ident()?);
+        }
+        self.expect_sym(Symbol::Eq)?;
+        let value = self.expression()?;
+        Ok(Stmt { kind: StmtKind::SetField { root, path, value }, span: self.span_from(start) })
+    }
+
+    /// Two `?` with nothing between them: the `??` operator.
+    fn at_coalesce(&self) -> bool {
+        let (a, b) = (self.peek(), self.peek_at(1));
+        a.kind == TokenKind::Symbol(Symbol::Question)
+            && b.kind == TokenKind::Symbol(Symbol::Question)
+            && a.span.end == b.span.start
+            && !a.newline_before
+    }
+
+    /// `left ?? right ?? ...`, associating to the right.
+    #[inline(never)]
+    fn coalesce_tail(&mut self, start: u32, left: Expr) -> PResult<Expr> {
+        self.enter()?;
+        let first = self.next().span;
+        let second = self.next().span;
+        let op_span = Span::new(first.start, second.end);
+        let right_start = self.start();
+        let mut right = self.binary(0)?;
+        if self.at_coalesce() {
+            right = self.coalesce_tail(right_start, right)?;
+        }
+        self.depth -= 1;
+        let kind = ExprKind::Coalesce { value: Box::new(left), fallback: Box::new(right), op_span };
+        Ok(Expr { kind, span: self.span_from(start) })
+    }
+
     // --- statements and blocks -----------------------------------------------
 
     fn block(&mut self) -> PResult<Block> {
@@ -980,6 +1186,9 @@ impl Parser<'_> {
         if self.is_ident() && self.is_sym_at(Symbol::Eq, 1) {
             return self.assignment();
         }
+        if self.at_field_update() {
+            return self.field_update();
+        }
         if self.is_word("return") || self.is_word("break") || self.is_word("loop") {
             return Err(self.unsupported_word());
         }
@@ -992,6 +1201,13 @@ impl Parser<'_> {
     fn let_statement(&mut self) -> PResult<Stmt> {
         let start = self.start();
         let mutable = self.next().kind == TokenKind::Keyword(Keyword::Mut);
+        if !mutable && self.is_sym(Symbol::LBrace) {
+            let pattern = self.record_pattern()?;
+            self.expect_sym(Symbol::Eq)?;
+            let init = self.expression()?;
+            let kind = StmtKind::LetPattern { pattern, init };
+            return Ok(Stmt { kind, span: self.span_from(start) });
+        }
         let name = if self.is_sym(Symbol::Underscore) {
             if mutable {
                 return Err(self.error_here("mut requires a name"));
@@ -1039,6 +1255,9 @@ impl Parser<'_> {
         self.enter()?;
         let start = self.start();
         let mut left = self.binary(0)?;
+        if self.at_coalesce() {
+            left = self.coalesce_tail(start, left)?;
+        }
         if self.pipe_operator().is_some() || self.is_kw(Keyword::With) {
             left = self.expression_tail(start, left)?;
         }
@@ -1250,9 +1469,21 @@ impl Parser<'_> {
                     ExprKind::Propagate { operand: Box::new(expr), bang: span }
                 }
                 Symbol::Question => {
-                    return Err(
-                        self.error_here("The absence suffix ? is not supported by this prototype")
-                    );
+                    let next = self.peek_at(1);
+                    let adjacent = next.span.start == span.end;
+                    let next_kind = next.kind.clone();
+                    if adjacent && next_kind == TokenKind::Symbol(Symbol::Question) {
+                        break; // `??`
+                    }
+                    self.enter()?;
+                    self.next();
+                    if adjacent && next_kind == TokenKind::Symbol(Symbol::Dot) {
+                        self.next();
+                        let name = self.member_name()?;
+                        ExprKind::OptionalMember { object: Box::new(expr), name, question: span }
+                    } else {
+                        ExprKind::Absent { operand: Box::new(expr), question: span }
+                    }
                 }
                 _ => break,
             };
@@ -1287,6 +1518,7 @@ impl Parser<'_> {
     fn primary(&mut self) -> PResult<Expr> {
         match self.peek().kind {
             TokenKind::Symbol(Symbol::LParen) => self.parenthesized(),
+            TokenKind::Symbol(Symbol::LBrace) if self.at_record() => self.record_expr(),
             TokenKind::Symbol(Symbol::LBrace) => self.block_expr(),
             TokenKind::Keyword(Keyword::If) => self.if_expr_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),

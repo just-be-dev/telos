@@ -99,6 +99,26 @@ fn actual(case: &Case) -> Vec<String> {
     }
 }
 
+/// Reference rejections of constructs this parser implements beyond the reference
+/// (records, `type` declarations, tagged unions and absence, spec §2.3): for a case the
+/// reference rejects with one of these, the Rust parser must get past that point.
+const SUPERSEDED: &[&str] = &[
+    "\"Type declarations are not supported by this prototype\"",
+    "\"The absence suffix ? is not supported by this prototype\"",
+];
+
+/// Record literals (`{ count: 42 }`), which the reference reads as a block.
+const RECORD_LITERALS: &[&str] = &["spec/06b-handler-lifetimes-and-machines.md:99"];
+
+/// A case where the reference stops at a construct this parser implements: the Rust
+/// parser must not report the same error at the same place.
+fn superseded(case: &Case, got: &[String]) -> bool {
+    let [expected] = case.expected.as_slice() else { return false };
+    let applies = RECORD_LITERALS.contains(&case.name.as_str())
+        || SUPERSEDED.iter().any(|m| expected.starts_with("error ") && expected.ends_with(m));
+    applies && got.first() != Some(expected)
+}
+
 #[test]
 fn rust_parser_matches_the_reference_on_the_corpus() {
     let cases = cases();
@@ -106,7 +126,7 @@ fn rust_parser_matches_the_reference_on_the_corpus() {
     let mut failures = Vec::new();
     for case in &cases {
         let got = actual(case);
-        if got != case.expected {
+        if got != case.expected && !superseded(case, &got) {
             failures.push(format!(
                 "--- {}\nexpected:\n{}\nactual:\n{}",
                 case.name,

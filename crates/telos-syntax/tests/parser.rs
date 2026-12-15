@@ -247,8 +247,13 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
     let cases = [
         ("effect E<T> = | A", "Generic effects are not supported by this prototype", (1, 9)),
         ("fn f<T>() { 1 }", "Generic functions are not supported by this prototype", (1, 5)),
-        ("type T = Int", "Type declarations are not supported by this prototype", (1, 1)),
-        ("fn main() { x? }", "The absence suffix ? is not supported by this prototype", (1, 14)),
+        (
+            "type t = Int",
+            "Expected a declaration (effect, error, impl, machine or fn) but found 'type'",
+            (1, 1),
+        ),
+        ("type T = | ..", "Expected upper but found end of input", (1, 14)),
+        ("fn main() { { a: 1 b: 2 } }", "Expected , but found 'b'", (1, 20)),
         ("effect E = | A(..R)", "Expected upper but found '..'", (1, 16)),
         (
             "effect E = | A\neffect F = | B(x: List<..R>)",
@@ -389,4 +394,19 @@ fn the_limit_is_configurable() {
     assert_eq!(error.message, "Nesting is deeper than 4 levels");
     options.max_depth = 16;
     assert!(parse_with(&s, options).is_ok());
+}
+
+#[test]
+fn types_records_and_absence_parse() {
+    let text = "type User = { id: Int, name: String? }\ntype Shape<A> =\n    | Circle(r: Int)\n    | ..Other<A>\n    | Dot\n\nfn f(u: { name: String, ..R }) {\n    let { name, id: i, ..rest } = u\n    mut a = { ..u, id: 1 }\n    a.inner.x = 2\n    (u?, u?.name ?? \"x\" ?? \"y\", (u?)?, Some(u)!?)\n}\n";
+    let (s, program) = ok(text);
+    assert_eq!(
+        telos_syntax::dump::dump(&program, &s),
+        [
+            "(type User @1:1 (tparams) (record (id Int) (name (Option String))))",
+            "(type Shape @2:1 (tparams A) (union (alt Circle @3:7 (r Int)) (spread (Other A)) (alt Dot @5:7)))",
+            "(fn f @7:1 (params (u (record (name String) ..R))) - - (block @7:32 (let-pattern @8:5 (precord (name -) (id (bind i)) ..rest) (var u @8:35)) (let-mut a @9:5 - (record @9:13 (.. (var u @9:17)) (id (int 1 @9:24)))) (set a.inner.x @10:5 (int 2 @10:17)) (expr @11:5 (tuple @11:5 (absent @11:7 (var u @11:6)) (coalesce @11:18 (optmember name @11:13 (var u @11:10)) (coalesce @11:25 (str \"x\" @11:21) (str \"y\" @11:28))) (absent @11:37 (absent @11:35 (var u @11:34))) (absent @11:48 (prop @11:47 (call @11:44 (var Some @11:40) (var u @11:45))))))))",
+        ]
+        .join("\n")
+    );
 }
