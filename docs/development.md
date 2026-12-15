@@ -1,0 +1,111 @@
+# Development
+
+Every workflow runs through a [mise](https://mise.jdx.dev) task. mise installs the
+pinned toolchains from `mise.toml` (Rust 1.90.0 with rustfmt, clippy and the
+`wasm32-unknown-unknown` target; Node; Bun) the first time a task needs them, and
+the tasks install the JavaScript packages they use. You don't need Cargo, rustup,
+Bun or npm commands of your own. `mise tasks` lists every task with a description.
+
+```sh
+mise run setup    # optional: install everything up front (toolchains, packages, crates)
+mise run check    # before you push: everything below that CI should run
+```
+
+Arguments after a task name go to the underlying command, so
+`mise run conformance:rust --strict` and `mise run test:rust -p telos-journal` work
+as written.
+
+## Everyday
+
+| Task                     | What it does                                                             |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `build`                  | The native CLI (`target/debug/telos`) and the static site (`dist/`)      |
+| `test`                   | Rust tests and doctests, then the JavaScript/Wasm suites                 |
+| `check`                  | `check:js`, `check:rust`, `wasm:check` and `conformance`, in that order  |
+| `dev` (alias of `repl`)  | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change) |
+| `format`, `format:check` | oxfmt and rustfmt                                                        |
+| `lint`                   | oxlint and clippy (warnings denied)                                      |
+| `typecheck`              | The TypeScript sources                                                   |
+
+## The `telos` CLI
+
+```sh
+mise run telos:run examples/approval.telos
+mise run telos:check --types examples/atm.telos
+echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
+mise run telos help        # any subcommand
+mise run build:cli         # target/debug/telos; --release for target/release/telos
+```
+
+Paths are relative to the directory you run mise from; standard input and the exit
+status pass through. The [CLI guide](../crates/telos-cli/README.md) has the full
+interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` command.
+
+## Examples
+
+| Task                              | What it does                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `examples`                        | Check every example with the CLI, then run the JavaScript examples               |
+| `example`, `example:effect`       | `examples/approval.telos` through the plain JS and the Effect API                |
+| `example:recovery`, `example:atm` | `examples/recovery.telos` and `examples/atm.telos` through the JS API            |
+| `example:journal DIR`             | The journal recovery worker ([telos-journal](../crates/telos-journal/README.md)) |
+| `checkers`                        | Two-player checkers in the terminal                                              |
+
+## Tests and checks
+
+| Task                    | What it does                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `test:rust`             | `cargo test` for the workspace; pass `-p CRATE` and other test arguments              |
+| `test:js`, `test:watch` | Vitest and the `node --test` suites (they build `target/wasm/telos.wasm` first)       |
+| `check:js`              | Typecheck, lint, JS tests, formatting, `check:spec`, `conformance:format`, REPL build |
+| `check:rust`            | rustfmt, clippy, tests, rustdoc and a wasm32 build of the portable crates             |
+| `check:spec`            | `spec/` navigation, links, code fences and section order                              |
+| `docs:rust`             | Rust API docs in `target/doc` (`--open` to open them)                                 |
+
+## Conformance
+
+| Task                     | What it does                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `conformance`            | Spec-mode core corpus and the extension corpus, both `--strict` (must exit 0) |
+| `conformance:rust`       | The core corpus; `--spec`, `--both`, `--strict`, `--quiet`, id prefixes...    |
+| `conformance:extensions` | The extension corpus; `--feature ID`, `--list-features`, `--negative`...      |
+| `conformance:format`     | Decode the case files without running them; `--schema` regenerates the schema |
+| `conformance:index`      | The extension corpus's structure and `index.json`; `--readme`                 |
+
+Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design; see
+[implementation status](implementation.md#spec-versus-prototype) and the
+[conformance guide](../conformance/README.md).
+
+## WebAssembly
+
+| Task            | What it does                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| `build:wasm`    | `target/wasm/telos.wasm`, with its size and SHA-256                                                  |
+| `wasm:check`    | `artifacts/telos.wasm` matches its manifest and the Rust sources; `--rebuild` compares a fresh build |
+| `wasm:artifact` | Rebuild `artifacts/telos.wasm` and its manifest; commit both after a change under `crates/`          |
+| `wasm:bless`    | Re-record the Wasm protocol transcript after an intended change                                      |
+
+## Site and REPL
+
+| Task                 | What it does                                                            |
+| -------------------- | ----------------------------------------------------------------------- |
+| `repl`, `repl:build` | Serve, or only bundle, the REPL into `dist/repl`                        |
+| `build:site`         | The static site in `dist/`, what Projects deploys (no Rust needed)      |
+| `site:preview`       | The deployed Worker locally (`alchemy dev`, local state)                |
+| `site:plan`          | What a deploy would change (`alchemy plan`; needs a Cloudflare profile) |
+
+Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which runs
+`bun install` and `bun run build` and has no Cargo; see the
+[REPL guide](../repl/README.md#deployment).
+
+## Editor support
+
+| Task               | What it does                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `grammar:generate` | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
+| `grammar:wasm`     | Build the grammar as Wasm                                                                |
+| `grammar:check`    | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
+| `editor:zed`       | Write `editors/zed/extension.toml` for this checkout                                     |
+| `editor:verify`    | Build the grammar the way Zed does, without Zed                                          |
+
+See the [Zed guide](../editors/zed/README.md).

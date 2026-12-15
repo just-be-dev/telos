@@ -30,14 +30,14 @@ checker diagnostics).
 ## Running
 
 ```sh
-node conformance/run.ts                    # decode every case strictly against the format
-node conformance/run.ts machines/ calls/   # only ids starting with these prefixes
-node conformance/run.ts --schema           # regenerate case.schema.json
-node conformance/run.ts --spec             # the spec-mode split fixtures (spec/cases)
+mise run conformance:format                    # decode every case strictly against the format
+mise run conformance:format machines/ calls/   # only ids starting with these prefixes
+mise run conformance:format --schema           # regenerate case.schema.json
+mise run conformance:format --spec             # the spec-mode split fixtures (spec/cases)
 ```
 
-Node 24 runs the TypeScript directly (type stripping). Install the
-repository's dependencies first (`npm ci`). `run.ts` never runs a case: it
+The task runs `conformance/run.ts` on Node (type stripping) and installs the
+dependencies it needs. `run.ts` never runs a case: it
 checks that every case decodes and that its source exists, and exits 1
 otherwise. Until the reference was removed it also ran each case on the
 reference and could `--capture` expectations from it; both are gone.
@@ -48,14 +48,14 @@ reference and could `--capture` expectations from it; both are gone.
 them against the Rust crates through an adapter seam:
 
 ```sh
-cargo run -q -p telos-conformance --                 # lenient: fails only on normative mismatches
-cargo run -q -p telos-conformance -- --strict        # also fails while normative items are pending
-cargo run -q -p telos-conformance -- --quiet calls/  # id prefixes, failures and summary only
-cargo run -q -p telos-conformance -- --informative   # also compare message/display/types
-cargo run -q -p telos-conformance -- --cases DIR     # another corpus directory
-cargo run -q -p telos-conformance -- --spec          # spec mode: reviewed overrides + split fixtures
-cargo run -q -p telos-conformance -- --both          # reference mode, then spec mode
-mise run conformance:rust -- --strict
+mise run conformance:rust                    # lenient: fails only on normative mismatches
+mise run conformance:rust --strict           # also fails while normative items are pending
+mise run conformance:rust --quiet calls/     # id prefixes, failures and summary only
+mise run conformance:rust --informative      # also compare message/display/types
+mise run conformance:rust --cases DIR        # another corpus directory
+mise run conformance:rust --spec             # spec mode: reviewed overrides + split fixtures
+mise run conformance:rust --both             # reference mode, then spec mode
+mise run conformance                         # what `mise run check` runs: spec mode and extensions, strict
 ```
 
 `--extensions`, `--feature ID`, `--positive`/`--negative` and
@@ -209,7 +209,7 @@ checker report, `signatures: ["entry", ...]` to record entry contracts, and
 `request` and `expect` from the spec. There is no reference to capture them
 from any more, and the Rust runner is the implementation under test, so do
 not copy its output into a case without checking it against the spec. Run
-`node conformance/run.ts <id>` to check the format.
+`mise run conformance:format <id>` to check the format.
 
 ## Format (`telos-conformance/1`)
 

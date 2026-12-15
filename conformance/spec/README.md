@@ -6,9 +6,9 @@ when you want the canonical spec to take precedence wherever we know the
 two disagree:
 
 ```sh
-cargo run -p telos-conformance -- --spec      # spec mode
-cargo run -p telos-conformance -- --both      # reference mode, then spec mode
-node conformance/run.ts --spec                 # check the format of the split fixtures
+mise run conformance:rust --spec      # spec mode
+mise run conformance:rust --both      # reference mode, then spec mode
+mise run conformance:format --spec    # check the format of the split fixtures
 ```
 
 Spec mode leaves the original files alone. At run time the runner applies

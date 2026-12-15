@@ -112,6 +112,7 @@ const program = load(source); // before initTelos: throws TelosWasmNotInitialize
 the Rust sources; after changing anything in the module’s Rust dependencies, run `mise run wasm:artifact`
 and commit both files.
 
-`telos-js/check` also installs a `telos-check` command: `node src/check/cli.ts
+`telos-js/check` also installs a `telos-check` command: `telos-check
 [--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1
-rejected, 2 incomplete, 64 usage).
+rejected, 2 incomplete, 64 usage). In this repository, run it as
+`mise run telos-check ...`.

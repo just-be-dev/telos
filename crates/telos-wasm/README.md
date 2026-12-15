@@ -16,13 +16,13 @@ cancel). It never falls back to the TypeScript interpreter.
 ## Building
 
 ```sh
-mise run build:wasm          # or scripts/build-wasm.sh
+mise run build:wasm
 ```
 
-Writes `target/wasm/telos.wasm` and prints its size and SHA-256. The script uses the
-toolchain pinned in `rust-toolchain.toml` (installs the `wasm32-unknown-unknown`
-target if missing), `--locked`, and the `wasm-release` profile from the workspace
-`Cargo.toml` (`opt-level = "s"`, fat LTO, one codegen unit, debug info stripped;
+Writes `target/wasm/telos.wasm` and prints its size and SHA-256. It uses the pinned
+toolchain with the `wasm32-unknown-unknown` target (mise installs both), `--locked`,
+and the `wasm-release` profile from the workspace `Cargo.toml` (`opt-level = "s"`,
+fat LTO, one codegen unit, debug info stripped;
 a panic traps, as `wasm32-unknown-unknown` does not unwind). No `wasm-opt` or other
 post-processing.
 
@@ -158,7 +158,7 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 
 ## How it is tested
 
-- `cargo test -p telos-wasm`: the session natively (`tests/session.rs`), and the
+- `mise run test:rust -p telos-wasm`: the session natively (`tests/session.rs`), and the
   **protocol transcript** (`tests/protocol.rs`): 2,400+ requests with the native
   build's responses in `tests/fixtures/protocol.jsonl`. It covers the whole eval
   corpus (`crates/telos-runtime/tests/fixtures/eval.txt`: load, `main`, check),
@@ -167,7 +167,7 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
   cancellation, limits, exact integers, Unicode strings, malformed input, and tasks
   (several outstanding requests answered out of order, a `Wait` winner and a tie,
   withdrawals, late answers refused, cleanup across tasks). After a deliberate
-  change: `TELOS_BLESS=1 cargo test -p telos-wasm --test protocol`.
+  change: `mise run wasm:bless`.
   `tests/tasks.rs` drives the same task scenarios through the session directly.
 - `test/wasm.test.ts` (vitest): instantiates the real module, checks it imports
   nothing, **replays the transcript and requires every response byte for byte**,

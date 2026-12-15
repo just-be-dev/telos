@@ -5,11 +5,11 @@ Run Telos in your browser. A web worker runs the Rust interpreter from
 runs locally.
 
 ```sh
-mise run repl            # or: bun run repl
-# Telos REPL: http://127.0.0.1:4173/        (PORT=5000 mise run repl to change)
+mise run repl            # also: mise run dev
+# Telos: http://127.0.0.1:4173/  (REPL at /repl/; PORT=5000 mise run repl to change)
 ```
 
-Run `bun install` once. Then `mise run repl` bundles `repl/main.ts` and
+`mise run repl` installs the dependencies, bundles `repl/main.ts` and
 `repl/worker.ts` into `dist/repl/` (git-ignored) and serves that directory on
 **127.0.0.1 only**. To build without serving, use `mise run repl:build`
 (also part of `mise run check`).
@@ -83,7 +83,8 @@ The deployed site sends the same policy (plus `frame-ancestors 'none'`,
 
 The site is static: `dist/` served by Cloudflare Workers static assets, no
 server code and no API. `alchemy.run.ts` declares one assets-only Worker whose
-build command is `bun run build` (`bun site/build.ts`) with output `dist/`.
+build command is `bun run build` (`site/build.ts`, the same build as `mise run build:site`)
+with output `dist/`. The runner has Bun but no Cargo.
 `deploy/config.ts` reads the variables the [projects.just-be.dev](https://projects.just-be.dev)
 runner sets:
 
@@ -103,10 +104,10 @@ the platform learns where each stage serves.
 The runner does `bun install --frozen-lockfile` then
 `bunx alchemy deploy --stage <STAGE>`. Check the config without deploying:
 
-```
-mise run build                                   # dist/repl, with _headers
-bunx alchemy plan --stage check --no-input       # needs a Cloudflare profile
-bunx alchemy dev --stage check --no-input        # local workerd on :1337, local state
+```sh
+mise run build:site      # dist/, with _headers
+mise run site:plan       # alchemy plan; needs a Cloudflare profile
+mise run site:preview    # alchemy dev: local workerd on :1337, local state
 ```
 
 `repl/_headers` becomes `dist/_headers`. Workers assets apply every matching
@@ -122,13 +123,13 @@ The Projects runner has Bun but no Cargo, so the module is committed:
 toolchain, and a digest of every Rust input: the crates telos-wasm is built
 from, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `scripts/build-wasm.sh`).
 `repl/build.ts` refuses to build when the artifact does not match the manifest
-or the sources (`scripts/wasm-artifact.ts check`), then copies it to
+or the sources (the check behind `mise run wasm:check`), then copies it to
 `dist/repl/telos.<sha16>.wasm` (cached as immutable). Nothing else from
 `artifacts/` or `target/wasm/` is published.
 
-```
-mise run wasm:artifact          # after a change under crates/ (needs Cargo); commit artifacts/
-mise run wasm:check             # no Cargo needed; add -- --rebuild to compare a fresh build
+```sh
+mise run wasm:artifact          # after a change under crates/; commit artifacts/
+mise run wasm:check             # works without Rust; add --rebuild to compare a fresh build
 ```
 
 The build is reproducible (pinned toolchain, `--locked`, paths remapped), and
@@ -152,8 +153,8 @@ bun.d.ts     the few Bun types used, so no @types/bun dependency
 
 ## Site and structure
 
-`bun run build` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`, no script) to
-`dist/index.html` and bundles the REPL into `dist/repl/`, served at `/repl/`. `bun run repl` builds and
+`mise run build:site` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`, no script) to
+`dist/index.html` and bundles the REPL into `dist/repl/`, served at `/repl/`. `mise run repl` builds and
 serves both on loopback. Projects deploys `dist/` (see `alchemy.run.ts`); `/repl/` and `/` are plain static paths.
 
 The REPL page is an Effect UI component (`Page.ts`); the worker sits behind the `Interpreter` service

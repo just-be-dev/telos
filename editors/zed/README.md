@@ -24,7 +24,7 @@ grammar, for which it downloads its own wasi-sdk (or uses `WASI_SDK_PATH`).
 2. Generate the manifest for this checkout:
 
    ```sh
-   editors/zed/setup.sh
+   mise run editor:zed
    ```
 
    It writes `editors/zed/extension.toml` (ignored by git) with
@@ -37,8 +37,8 @@ grammar, for which it downloads its own wasi-sdk (or uses `WASI_SDK_PATH`).
 4. Open `examples/approval.telos` (or `tree-sitter-telos/test/fixtures/machines.telos`). The language picker in the status bar
    should say "Telos".
 
-After changing the grammar: regenerate (`npm run generate` in
-`tree-sitter-telos`), commit, rerun `editors/zed/setup.sh`, then use
+After changing the grammar: regenerate (`mise run grammar:generate`),
+commit, rerun `mise run editor:zed`, then use
 "Rebuild" on the Telos entry in Zed's extensions page. Query-only changes
 (`languages/telos/*.scm`, `config.toml`) need only the rebuild, no commit.
 
@@ -50,16 +50,15 @@ both are ignored by git.
 ## Verify without Zed
 
 ```sh
-cd tree-sitter-telos
-npm ci                  # tree-sitter-cli + web-tree-sitter, local to this folder
-npm run generate        # src/parser.c from grammar.js (committed)
-npm test                # corpus trees + highlight assertions (tree-sitter test)
-npm run wasm            # build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)
-npm run fixtures        # grammar vs. Rust parser, query compilation, captures (needs cargo)
-cd .. && editors/zed/verify-build.sh
+mise run grammar:generate   # src/parser.c from grammar.js (committed)
+mise run grammar:wasm       # build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)
+mise run grammar:check      # generate, corpus + highlight tests, Wasm build, then the fixture checks
+mise run editor:verify      # Zed's own build steps, without Zed
 ```
 
-`npm run fixtures` (scripts/check-fixtures.mjs):
+The tasks install tree-sitter-cli and web-tree-sitter into `tree-sitter-telos/`.
+The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last step of
+`grammar:check`):
 
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
@@ -67,7 +66,7 @@ cd .. && editors/zed/verify-build.sh
 - parser parity: for the other fixtures and the programs of the Rust parser's
   frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`, which the
   TypeScript prototype accepted), every program the Rust parser accepts
-  (through `cargo run -p telos-syntax --example dump`) needs a clean
+  (through the `telos-syntax` crate's `dump` example) needs a clean
   Tree-sitter parse, the same declarations, the same impl init/clauses and the
   same statement count in every source block;
 - grammar gaps: the current examples and conformance programs are parsed too,
@@ -78,8 +77,8 @@ cd .. && editors/zed/verify-build.sh
   with Zed's rule for overlapping captures (the later pattern wins), and
   the outline, bracket and indent captures on the fixtures.
 
-`editors/zed/verify-build.sh` repeats Zed's own build steps: it runs
-`setup.sh`, checks the grammar out with the same git commands Zed uses
+`mise run editor:verify` (`editors/zed/verify-build.sh`) repeats Zed's own build
+steps: it runs `setup.sh`, checks the grammar out with the same git commands Zed uses
 (`fetch --depth 1 origin <rev>` from the `file://` URL), compiles it with
 wasi-sdk clang and Zed's flags, checks the module's imports, and runs the
 fixture checks on a module built from that checkout.

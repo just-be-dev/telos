@@ -1,13 +1,17 @@
 # telos-cli
 
 `telos` checks and runs Telos programs from files or standard input. It needs
-native I/O, so `scripts/check-rust.sh` lists this crate under `native_only`.
+native I/O, so it is left out of the wasm32 build in `mise run check:rust`.
 
 ```sh
-cargo run -p telos-cli -- check examples/atm.telos
-cargo run -p telos-cli -- run --entry add script.telos 123456789012345678901234567890 -1
-echo 'fn main() -> Int { 6 * 7 }' | cargo run -p telos-cli -- run -
+mise run telos:check examples/atm.telos
+mise run telos:run --entry add script.telos 123456789012345678901234567890 -1
+echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
+mise run build:cli          # target/debug/telos (add --release for target/release/telos)
 ```
+
+`mise run telos ARGS...` passes any arguments to `telos`. Paths are relative to
+the directory you run mise from, and standard input is passed through.
 
 ## Interface
 

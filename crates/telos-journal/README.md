@@ -6,7 +6,7 @@ operations. `telos-journal` records those operations through the checked
 runtime (spec §10.1–10.5, P5).
 
 Replay **doesn't guarantee exactly-once external effects**. Read the crate
-docs (`src/lib.rs`; `cargo doc -p telos-journal --open`) for the guarantees
+docs (`src/lib.rs`; `mise run docs:rust --open`) for the guarantees
 and what your host must do.
 
 | Piece | What it does |
@@ -36,12 +36,12 @@ operation ID:
 
 ```sh
 D=$(mktemp -d)
-cargo run -p telos-journal --example recover -- $D                 # quotes, then waits for approval
-cargo run -p telos-journal --example recover -- $D --approve ada --crash-in-charge
-                                                                    # approves, charges, aborts before the receipt is journaled
-cargo run -p telos-journal --example recover -- $D                 # recovers: charge is MaybeDelivered, reconciled
-                                                                    # from the ledger by op ID, not charged again
-cargo run -p telos-journal --example recover -- $D                 # a finished run recovers to its committed outcome
+mise run example:journal $D                 # quotes, then waits for approval
+mise run example:journal $D --approve ada --crash-in-charge
+                                             # approves, charges, aborts before the receipt is journaled
+mise run example:journal $D                 # recovers: charge is MaybeDelivered, reconciled
+                                             # from the ledger by op ID, not charged again
+mise run example:journal $D                 # a finished run recovers to its committed outcome
 ```
 
 Add `--decline` to the charging worker to see the declared error come back. The worker
@@ -51,7 +51,7 @@ the process and send the op ID as the idempotency key; on `MaybeDelivered`, ask 
 provider about that ID before dispatching again; a wait is reattached under the same
 `Correlation`; an observation may be asked again.
 
-Tests: `cargo test -p telos-journal`. `tests/durability.rs` runs the pending
+Tests: `mise run test:rust -p telos-journal`. `tests/durability.rs` runs the pending
 extension examples `durability/replay` and `durability/collection-independence`,
 crash windows between every pair of commits, torn file appends at every byte, and
 worker processes aborted mid-run and recovered in the test process, and a journal

@@ -6,7 +6,7 @@ logic is written in Telos (`checkers.telos`). A small Node host
 the keyboard.
 
 ```sh
-node examples/checkers/checkers.js   # or: mise run checkers
+mise run checkers
 ```
 
 ```

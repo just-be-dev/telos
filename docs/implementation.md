@@ -88,8 +88,8 @@ the spec requires. The Rust implementation follows the spec, so the two differ, 
 the runner has two modes:
 
 ```sh
-mise run conformance:rust -- --quiet           # reference mode: exits 1, 39 cases differ
-mise run conformance:rust -- --spec --strict   # spec mode: reviewed overrides, exits 0
+mise run conformance:rust --quiet           # reference mode: exits 1, 39 cases differ
+mise run conformance:rust --spec --strict   # spec mode: reviewed overrides, exits 0
 ```
 
 Why does the first command exit with 1? In the 83 reference cases, 34
@@ -127,15 +127,14 @@ If you're moving code from the prototype, watch for these differences:
 
 Use these checks to compare the Rust implementation with [working draft 0.1](../spec/README.md) and the prototype:
 
-| Command                                           | What it checks                                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `mise run check:rust`                             | Rust formatting, lint, tests, docs and the Wasm build                                |
-| `mise run check`                                  | TypeScript, lint, JS tests, formatting, spec and REPL build                          |
-| `mise run wasm:check -- --rebuild`                | Whether a fresh build matches the [committed module](../crates/telos-wasm/README.md) |
-| `mise run conformance:rust -- --spec --strict`    | Spec cases with reviewed overrides                                                   |
-| `mise run conformance:extensions -- --strict`     | Extension cases and host checks                                                      |
-| `mise run conformance:extensions -- --feature ID` | One ledger row (see `--list-features`); add `--negative` or `--positive`             |
-| `node conformance/extensions/check.ts --readme`   | Whether the index quotes the original feature list at `41710c4`                      |
+| Command                                        | What it checks                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `mise run check`                               | Everything below except the feature filter, plus JS tests, lint and formatting       |
+| `mise run check:rust`                          | Rust formatting, lint, tests, docs and the Wasm build                                |
+| `mise run wasm:check --rebuild`                | Whether a fresh build matches the [committed module](../crates/telos-wasm/README.md) |
+| `mise run conformance`                         | Spec cases with reviewed overrides, then extension cases, both strict                |
+| `mise run conformance:extensions --feature ID` | One ledger row (see `--list-features`); add `--negative` or `--positive`             |
+| `mise run conformance:index --readme`          | Whether the index quotes the original feature list at `41710c4`                      |
 
 Without `--spec`, the core runner compares against the prototype and
 [exits 1 by design](#spec-versus-prototype). The [conformance guide](../conformance/README.md)
@@ -158,9 +157,10 @@ If you used it:
   visibly, `load` type-checks, so a program the prototype loaded and failed at run
   time may now be rejected at load.
 - `telos-check --reference` is gone; `telos-check` always runs the Rust checker.
-- `node conformance/run.ts` checks the corpus's format and no longer runs cases;
-  `--capture` is gone. Run the corpus with `cargo run -p telos-conformance`.
-- `node conformance/extensions/check.ts --reference` is gone.
+- `conformance/run.ts` (`mise run conformance:format`) checks the corpus's format and
+  no longer runs cases; `--capture` is gone. Run the corpus with
+  `mise run conformance:rust`.
+- `conformance/extensions/check.ts --reference` is gone.
 
 What the prototype did is still on record, frozen: the conformance corpus's
 expectations, the syntax and evaluation corpora the Rust parser and runtime are

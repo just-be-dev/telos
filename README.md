@@ -4,7 +4,7 @@ Telos is an embeddable language for scripts that need to ask the outside world
 for something and wait for an answer. The same script can ask a person for
 approval, use a test double, or let the application running it decide.
 
-**[Try Telos in the REPL](https://telos.just-be.dev/repl/)**
+**[Try Telos in the REPL](https://telos.just-be.dev/)**
 
 ## Values and expressions
 
@@ -62,12 +62,14 @@ and [embedding guide for Rust and JavaScript](docs/embedding.md). [MIT license](
 
 ## Development
 
-From a checkout with [mise](https://mise.jdx.dev):
+Every workflow is a [mise](https://mise.jdx.dev) task; mise installs Rust, Node and
+Bun and the dependencies. `mise tasks` lists the rest, and
+[docs/development.md](docs/development.md) describes them.
 
 ```sh
-mise install
-mise run repl        # local REPL
-mise run build       # static site and REPL
-mise run check       # JavaScript, TypeScript and spec checks
-mise run check:rust  # Rust tests and Wasm build
+mise run setup                              # toolchains and dependencies
+mise run telos:run examples/approval.telos  # the native CLI
+mise run dev                                # local REPL on http://127.0.0.1:4173/
+mise run test                               # Rust and JavaScript tests
+mise run check                              # everything CI runs
 ```

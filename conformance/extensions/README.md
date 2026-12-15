@@ -52,21 +52,20 @@ its own small file rather than a run of a positive case.
 ## Running
 
 ```sh
-node conformance/extensions/check.ts              # validate structure and index (exit 1 on problems)
-node conformance/extensions/check.ts --readme     # also compare the bullets with README.md at the index's rev
+mise run conformance:index             # validate structure and index (exit 1 on problems)
+mise run conformance:index --readme    # also compare the bullets with README.md at the index's rev
 ```
 
 The Rust runner runs them against the Rust crates, by feature (the `id` of
 an index entry):
 
 ```sh
-cargo run -q -p telos-conformance -- --list-features                 # features, case counts, spec sections
-cargo run -q -p telos-conformance -- --extensions --quiet            # every extension case
-cargo run -q -p telos-conformance -- --feature control-transfers     # one bullet (repeatable)
-cargo run -q -p telos-conformance -- --feature numerics --negative   # only its load rejections (or --positive)
-cargo run -q -p telos-conformance -- --feature data-and-errors errors/  # plus id prefixes
-cargo run -q -p telos-conformance -- --strict --feature numerics     # fail until the feature is complete
-mise run conformance:extensions -- --feature control-transfers
+mise run conformance:extensions --list-features                # features, case counts, spec sections
+mise run conformance:extensions --quiet                        # every extension case
+mise run conformance:extensions --feature control-transfers    # one bullet (repeatable)
+mise run conformance:extensions --feature numerics --negative  # only its load rejections (or --positive)
+mise run conformance:extensions --feature data-and-errors errors/  # plus id prefixes
+mise run conformance:extensions --strict --feature numerics    # fail until the feature is complete
 ```
 
 With `--extensions` (implied by the other flags here) the runner validates
@@ -130,9 +129,9 @@ passes, and programs without host checks still fail it. Select programs by id
 prefix and scenarios as `program#scenario`:
 
 ```sh
-cargo run -q -p telos-conformance -- --strict --feature concurrency-cleanup-durability durability/
-cargo run -q -p telos-conformance -- --extensions durability/replay#D2
-cargo run -q -p telos-conformance -- --extensions --json durability/   # machine-readable
+mise run conformance:extensions --strict --feature concurrency-cleanup-durability durability/
+mise run conformance:extensions durability/replay#D2
+mise run conformance:extensions --json durability/   # machine-readable
 ```
 
 `--json` prints `telos-conformance-extensions-report/1`: `verdict`, a
@@ -186,7 +185,7 @@ and the `check` report identifies the diagnostic and its location.
 
 A pending file describes its expected outcome in a header comment because
 the portable format cannot express it. The schema comes from
-`runner/fixture.ts` (`node conformance/run.ts --schema`).
+`runner/fixture.ts` (`mise run conformance:format --schema`).
 
 ## Known limits
 

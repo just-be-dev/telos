@@ -28,24 +28,24 @@ expectations. Nothing regenerates them.
 
 ## Toolchain
 
-`rust-toolchain.toml` pins Rust 1.90.0 with `rustfmt`, `clippy` and the
-`wasm32-unknown-unknown` target. mise sets `RUSTUP_TOOLCHAIN`, which overrides that
-file, so `scripts/check-rust.sh` exports the pinned channel itself and installs the
-missing components and target with `rustup` the first time (this needs the network once).
+mise installs the pinned Rust (1.90.0, from `mise.toml`, with `rustfmt`, `clippy` and the
+`wasm32-unknown-unknown` target) the first time a task needs it. `rust-toolchain.toml`
+pins the same release for editors; keep the two in step.
 
 ## Commands
 
 ```sh
-mise run check:rust          # everything CI should run; same as scripts/check-rust.sh
-cargo test --workspace       # tests only
-cargo build -p telos-core --target wasm32-unknown-unknown
+mise run check:rust                      # everything CI should run for the crates
+mise run test:rust                       # tests and doctests
+mise run test:rust -p telos-journal      # one crate; other cargo test arguments work too
+mise run docs:rust --open                # API docs
 ```
 
 `check:rust` runs, in order and with `--locked` so that `Cargo.lock` never changes
-silently: `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test`,
-`cargo doc` with warnings denied, and a `wasm32-unknown-unknown` build of every library
-crate except those listed in `native_only` in the script. `mise run check` (the
-TypeScript checks) needs the Wasm module, which it builds with Rust.
+silently: rustfmt, clippy with warnings denied, the tests, rustdoc with warnings
+denied, and a `wasm32-unknown-unknown` build of every library crate except those
+listed in `native_only` in `scripts/check-rust.sh`. `mise run test:js` and
+`mise run check` build the Wasm module from these crates as well.
 
 ## Conventions
 
