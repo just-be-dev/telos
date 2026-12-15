@@ -85,7 +85,6 @@ pub(crate) enum Node {
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     #[allow(dead_code, reason = "constructed once patterns are implemented")]

@@ -24,6 +24,7 @@ use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
 use crate::ir::{Code, Node, NodeId, StmtKind};
 use crate::lower::{Global, Globals};
 use crate::patterns::{self, PatternFrame};
+use crate::stack::Stack;
 use crate::value::{
     Closure, Family, Partial, Tuple, Value, Variant, format_value, is_comparable, values_equal,
 };
@@ -91,7 +92,6 @@ pub(crate) enum Frame {
     /// The body of `closure`: the completion boundary of a call.
     Return { closure: Rc<Closure>, capture: bool },
     /// Owned by [`handlers`].
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerFrame),
     /// Owned by [`patterns`].
     #[allow(dead_code, reason = "constructed once patterns are implemented")]
@@ -104,10 +104,12 @@ pub struct Machine {
     pub(crate) code: Rc<Code>,
     pub(crate) globals: Rc<Globals>,
     pub(crate) heap: Heap,
-    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames: Stack,
     /// `None` once the run has finished.
     pub(crate) control: Option<Control>,
     pub(crate) limits: Limits,
+    /// The registers of [`handlers`]: the handler context, prompts, a host request.
+    pub(crate) handlers: handlers::State,
 }
 
 /// The outcome of [`Machine::run`].
@@ -117,6 +119,8 @@ pub(crate) enum Outcome {
     Done(Value),
     /// The budget ran out; the run can continue.
     Paused,
+    /// An operation reached the host; answer it with [`handlers::answer`].
+    Suspended,
 }
 
 /// A runtime defect at `span`.
@@ -134,7 +138,15 @@ fn internal(message: &str) -> Diagnostic {
 
 impl Machine {
     pub(crate) fn new(code: Rc<Code>, globals: Rc<Globals>, limits: Limits) -> Self {
-        Self { code, globals, heap: Heap::default(), frames: Vec::new(), control: None, limits }
+        Self {
+            code,
+            globals,
+            heap: Heap::default(),
+            frames: Stack::default(),
+            control: None,
+            limits,
+            handlers: handlers::State::default(),
+        }
     }
 
     /// The run's heap, for inspection.
@@ -215,11 +227,19 @@ impl Machine {
     /// `None`) and is returned as `Err`.
     pub(crate) fn run(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
         let result = self.run_inner(budget);
-        if !matches!(result, Ok(Outcome::Paused)) {
-            self.control = None;
-            self.frames.clear();
+        if !matches!(result, Ok(Outcome::Paused | Outcome::Suspended)) {
+            self.stop();
         }
         result
+    }
+
+    /// End the run: drop its frames (deactivating the installations they own) and
+    /// its handler registers.
+    pub(crate) fn stop(&mut self) {
+        self.control = None;
+        // Frames go top first, so inner installations end before outer ones.
+        while self.frames.pop().is_some() {}
+        handlers::reset(self);
     }
 
     fn run_inner(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
@@ -232,6 +252,9 @@ impl Machine {
                     Some(frame) => self.resume(frame, value)?,
                 },
                 Some(Control::Fail(error)) => self.unwind(error)?,
+            }
+            if self.control.is_none() && handlers::is_suspended(self) {
+                return Ok(Outcome::Suspended);
             }
             if self.frames.len() > self.limits.max_frames {
                 return Err(defect(
@@ -262,7 +285,7 @@ impl Machine {
 
     /// Collect the heap. Roots: the control register, every frame and the globals.
     pub(crate) fn collect(&mut self) {
-        let Self { heap, frames, control, globals, .. } = self;
+        let Self { heap, frames, control, globals, handlers: state, .. } = self;
         heap.collect(|t| {
             match control {
                 Some(Control::Eval { env, .. }) => t.env(*env),
@@ -272,6 +295,7 @@ impl Machine {
             for frame in frames.iter() {
                 trace_frame(frame, t);
             }
+            handlers::trace_state(state, t);
             for global in globals.values() {
                 if let Global::Value(v) = global {
                     t.value(v);
@@ -339,7 +363,7 @@ impl Machine {
                 self.push(Frame::Callee { node: id, env, capture });
                 self.eval_next(*callee, env, false);
             }
-            Node::Handler(h) => handlers::eval(self, h, env, capture)?,
+            Node::Handler(h) => handlers::eval(self, h, id, env)?,
             Node::Pattern(p) => patterns::eval(self, p, env, capture)?,
             Node::Unsupported(feature) => {
                 return Err(defect(
@@ -804,7 +828,8 @@ fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, 
     }
 }
 
-fn trace_frame(frame: &Frame, t: &mut Tracer) {
+/// Report the scopes and values `frame` keeps alive.
+pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
     match frame {
         Frame::Block { env, .. } | Frame::If { env, .. } | Frame::BinaryLeft { env, .. } => {
             t.env(*env)

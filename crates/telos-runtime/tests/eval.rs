@@ -123,7 +123,7 @@ fn self_referential_closures_are_collected() {
                 assert_eq!(format_value(&v), "0");
                 break;
             }
-            Step::Failed(d) => panic!("{d:?}"),
+            other => panic!("{other:?}"),
         }
     }
     let heap = run.machine().heap();
@@ -188,10 +188,8 @@ fn programs_are_shared_by_independent_runs() {
 
 #[test]
 fn unsupported_constructs_fail_with_a_code_at_their_position() {
-    let p = program("effect Log = | Say(String)\nfn main() {\n  Log.Say(\"x\")\n}");
+    let p = program("fn main() {\n  match 1 { _ => 2 }\n}");
     let d = p.call("main", vec![]).expect_err("unsupported");
     assert_eq!(d.code, codes::UNSUPPORTED);
     assert!(d.span.is_some());
-    let p = program("fn main() { match 1 { _ => 2 } }");
-    assert_eq!(p.call("main", vec![]).expect_err("unsupported").code, codes::UNSUPPORTED);
 }

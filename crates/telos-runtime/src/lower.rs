@@ -20,6 +20,7 @@ pub(crate) enum Global {
     /// A value: a function, a constructor, and later effects and implementations.
     Value(Value),
     /// A declaration this runtime cannot run yet; using it fails naming `feature`.
+    #[allow(dead_code, reason = "no declaration is deferred this way since effects run")]
     Unsupported { feature: &'static str },
 }
 
@@ -69,15 +70,11 @@ pub(crate) fn load(program: &ast::Program) -> Result<(Code, Globals), Diagnostic
                 tag: name.clone(),
                 arity: e.fields.len(),
             }))),
-            Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
-                for (inline, global) in handlers::globals(&mut lw, decl)? {
-                    globals.insert(inline, global);
-                }
-                continue;
-            }
+            Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => continue,
         };
         globals.insert(name, global);
     }
+    globals.extend(handlers::globals(&mut lw, program)?);
     Ok((lw.code, globals))
 }
 

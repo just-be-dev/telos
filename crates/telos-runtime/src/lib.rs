@@ -19,15 +19,31 @@
 //! - `ir`, `lower`: the AST lowered to a node table that frames refer to by index.
 //! - `fallible`: when a function wraps its result in `Ok` (spec §8.3.1).
 //! - `machine`: the control register, frames and the transition loop.
-//! - `handlers`, `patterns`: seams for effects/handlers/machines and for `match`,
-//!   filled by later work. Their constructs fail at run time with
-//!   [`codes::UNSUPPORTED`] until then.
+//! - `stack`: the frame stack in segments, one per installation, so a request moves
+//!   and `resume` restores a continuation in O(installations), not O(frames).
+//! - `handlers`: effects, implementations, `with`, one-shot continuations and host
+//!   requests. Installations are delimiter frames on the machine's stack; a request
+//!   moves the frames above its handler's delimiter into a one-shot continuation.
+//! - `clause_patterns`: argument patterns of clauses (and later transitions), the
+//!   interface `handlers` uses and the `match` work owns.
+//! - `patterns`: the seam for `match`, which fails at run time with
+//!   [`codes::UNSUPPORTED`] until filled. Machine declarations fail to load.
 //!
-//! Not here yet: the load-time requirement analysis (`telos-check`), host requests and
-//! tokens (with `handlers`), and host value conversion (`telos`).
+//! # Host requests
+//!
+//! An operation no installation handles reaches the host: [`Run::step`] returns
+//! [`Step::Suspended`] with a one-shot [`Token`] and the [`HostRequest`]. The run keeps
+//! its frames (nothing stays on the native stack) until the host calls
+//! [`Run::complete`] with a checked answer or [`Run::cancel`], which unwinds the run
+//! and ends every installation in it. Each token is accepted once; a duplicate, stale
+//! or foreign token is rejected.
+//!
+//! Not here yet: the load-time requirement analysis (`telos-check`) with its
+//! capability check before a run starts, and host value conversion (`telos`).
 
 #![forbid(unsafe_code)]
 
+mod clause_patterns;
 pub mod codes;
 mod fallible;
 mod handlers;
@@ -37,16 +53,19 @@ mod ir;
 mod lower;
 mod machine;
 mod patterns;
+mod stack;
 pub mod value;
 
 use std::rc::Rc;
 
-use telos_core::{Diagnostic, Phase};
+use telos_core::{Diagnostic, Phase, TokenTable};
 use telos_syntax::ast;
 
+pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;
 pub use machine::{Limits, Machine};
+pub use telos_core::{Token, TokenError};
 pub use value::Value;
 
 use ir::Code;
@@ -70,6 +89,14 @@ pub enum Step {
     Failed(Diagnostic),
     /// The step budget ran out; call [`Run::step`] again to continue.
     Paused,
+    /// An operation reached the host. Answer it with [`Run::complete`] or end the run
+    /// with [`Run::cancel`], passing `token`.
+    Suspended {
+        /// The one-shot handle of this request.
+        token: Token,
+        /// The operation and its arguments.
+        request: HostRequest,
+    },
 }
 
 /// One execution of an entry function. Owns its frames and heap; dropping it frees
@@ -78,6 +105,10 @@ pub enum Step {
 pub struct Run {
     machine: Machine,
     finished: bool,
+    /// The pending host request's token; a table so that stale tokens are told apart
+    /// from foreign ones.
+    tokens: TokenTable<()>,
+    pending: Option<Token>,
 }
 
 impl Program {
@@ -134,7 +165,7 @@ impl Program {
         let mut machine = Machine::new(Rc::clone(&self.code), Rc::clone(&self.globals), limits);
         // The host receives an `error` result as a value, as `apply` does in `call()`.
         machine.apply(Value::Closure(Rc::clone(entry)), args, None, true)?;
-        Ok(Run { machine, finished: false })
+        Ok(Run { machine, finished: false, tokens: TokenTable::new(), pending: None })
     }
 
     /// Run `name(args...)` to completion (`Program.call` of the reference).
@@ -149,23 +180,44 @@ impl Program {
                 Step::Done(v) => return Ok(v),
                 Step::Failed(d) => return Err(d),
                 Step::Paused => {}
+                Step::Suspended { request, .. } => {
+                    return Err(host_error(format!(
+                        "Unhandled operation {}.{}: the host does not provide {}",
+                        request.effect, request.op, request.effect
+                    )));
+                }
             }
         }
     }
 }
 
+fn host_error(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::error(Phase::Host, codes::HOST_CALL, message)
+}
+
 impl Run {
-    /// Take up to `budget` evaluation steps.
+    /// Take up to `budget` evaluation steps. While a host request is pending this
+    /// returns it again without running.
     pub fn step(&mut self, budget: u64) -> Step {
         if self.finished {
-            return Step::Failed(Diagnostic::error(
-                Phase::Host,
-                codes::HOST_CALL,
-                "This run has already finished",
-            ));
+            return Step::Failed(host_error("This run has already finished"));
+        }
+        if let Some(token) = self.pending {
+            return match handlers::suspended(&self.machine) {
+                Some(request) => Step::Suspended { token, request },
+                None => Step::Failed(host_error("Internal error: lost the pending request")),
+            };
         }
         match self.machine.run(budget) {
             Ok(Outcome::Paused) => Step::Paused,
+            Ok(Outcome::Suspended) => match handlers::suspended(&self.machine) {
+                Some(request) => {
+                    let token = self.tokens.issue(());
+                    self.pending = Some(token);
+                    Step::Suspended { token, request }
+                }
+                None => Step::Failed(host_error("Internal error: suspended without a request")),
+            },
             Ok(Outcome::Done(v)) => {
                 self.finished = true;
                 Step::Done(v)
@@ -175,6 +227,55 @@ impl Run {
                 Step::Failed(d)
             }
         }
+    }
+
+    /// The request `token` names, if it is still pending.
+    #[must_use]
+    pub fn pending(&self, token: Token) -> Option<HostRequest> {
+        self.tokens.get(token)?;
+        handlers::suspended(&self.machine)
+    }
+
+    fn check_token(&mut self, token: Token) -> Result<(), Diagnostic> {
+        if self.tokens.get(token).is_some() {
+            return Ok(());
+        }
+        // Not pending, so `take` consumes nothing; it says why.
+        match self.tokens.take(token) {
+            Ok(()) => Err(host_error("Internal error: token table out of sync")),
+            Err(e) => Err(host_error(e.to_string())),
+        }
+    }
+
+    /// Answer the pending host request (spec §10, "Complete"). The answer is checked
+    /// against the operation's declared answer type before the token is consumed, so
+    /// a rejected answer leaves the request pending. Continue with [`Run::step`].
+    ///
+    /// # Errors
+    ///
+    /// A host [`Diagnostic`] for a token that is not pending (already completed or
+    /// cancelled, or never issued by this run) or an ill-typed answer.
+    pub fn complete(&mut self, token: Token, answer: Value) -> Result<(), Diagnostic> {
+        self.check_token(token)?;
+        handlers::check_answer(&self.machine, &answer)?;
+        self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+        self.pending = None;
+        handlers::answer(&mut self.machine, answer)
+    }
+
+    /// Cancel the pending host request and end the run (spec §10, "Cancel"). The
+    /// suspended computation is unwound: every installation in it ends.
+    ///
+    /// # Errors
+    ///
+    /// A host [`Diagnostic`] for a token that is not pending.
+    pub fn cancel(&mut self, token: Token) -> Result<(), Diagnostic> {
+        self.check_token(token)?;
+        self.tokens.take(token).map_err(|e| host_error(e.to_string()))?;
+        self.pending = None;
+        self.finished = true;
+        self.machine.stop();
+        Ok(())
     }
 
     /// The machine, for inspection (frame depth, heap size).

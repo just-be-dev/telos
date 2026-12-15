@@ -1,138 +1,1308 @@
-//! Extension seam for effects, operations, implementations, machines and `with`
-//! (spec §3.3–§3.4, §5–§7). **Not implemented yet**: every type here is uninhabited
-//! and every construct lowers to [`Node::Unsupported`], which fails at run time naming
-//! the feature. Declarations still occupy their names, so duplicates and shadowing
-//! behave as in the reference.
+//! Effects, operations, implementations, `with` and one-shot continuations
+//! (spec §3.3–§3.4, §6.1, §7, §10): the port of `install`, `drive`, `driveLoop`,
+//! `selectClause` and `dispatch` from `src/interpreter.ts`.
 //!
-//! The work that fills this module owns it alone; the core machine already routes
-//! to it:
+//! The core machine routes to this module through these hooks:
 //!
 //! | Hook | Called by | For |
 //! | --- | --- | --- |
 //! | [`globals`] | [`lower::load`](crate::lower) | the values of `effect`, `impl`, `machine` declarations |
 //! | [`lower_member`], [`lower_with`] | [`Lowerer::expr`] | `Effect.Op`, `body with impl as alias` |
 //! | [`eval`] | `Machine::eval` for [`Node::Handler`] | starting those nodes |
-//! | [`resume`] | `Machine::resume` for [`Frame::Handler`](crate::machine::Frame) | a value reaching a handler frame (an installation's body finishing, an answer) |
-//! | [`unwind`] | `Machine::unwind` | an expected error passing a handler frame (a clause is a completion boundary) |
-//! | [`apply`], [`arity`] | `Machine::apply`, partial application | calling handler values (`Effect.Op(x)`, `impl(args)`) |
-//! | [`format_value`], [`trace_value`], [`trace_frame`] | printing, the collector | the module's values and frames |
+//! | [`resume`] | `Machine::resume` for [`Frame::Handler`] | a value reaching a handler frame |
+//! | [`unwind`] | `Machine::unwind` | an expected error passing a handler frame |
+//! | [`apply`], [`arity`] | `Machine::apply`, partial application | calling handler values (`Effect.Op(x)`, `impl(args)`, `resume(v)`) |
+//! | [`suspended`], [`answer`] | `Machine::run`, [`Run`](crate::Run) | host requests |
+//! | [`format_value`], [`trace_value`], [`trace_frame`], [`trace_state`] | printing, the collector | the module's values, frames and registers |
 //!
-//! A handler installation is a frame (a delimiter) on the run's frame stack. To
-//! perform an operation, search the stack for the installation's frame; a one-shot
-//! continuation is `machine.frames.split_off(index)` (plus the control state), and
-//! resuming it extends the stack again. A request that reaches the host leaves the
-//! frames in place and returns a suspended step from `Run::step`, which already
-//! returns with no Rust frames left on the native or Wasm stack.
+//! # Installations are delimiters on the frame stack
+//!
+//! `body with impl(args)` runs the impl's setup, then pushes two frames and runs the
+//! body above them:
+//!
+//! ```text
+//! ... | Owner(I) | Prompt(I) | body frames ...
+//! ```
+//!
+//! [`Owner`] deactivates the installation when it is popped, unwound **or dropped**
+//! (a discarded continuation or a cancelled run), so cleanup runs exactly once on
+//! every exit. `Prompt(I)` is the delimiter that requests to `I` capture up to. The
+//! machine's handler context ([`State::ctx`], the reference's `Ctx`) is a register:
+//! the chain of installations a default request (`Counter.Next`) resolves against.
+//! Every frame that changes it restores it when popped or unwound.
+//!
+//! A request to `I` finds `I`'s nearest prompt (through [`State::prompts`], the
+//! prompt positions, not a scan of every frame) and moves the frames from it to the
+//! top into a one-shot [`Continuation`] with `machine.frames.split_off`. The clause
+//! then runs where the prompt was, in the context outside the installation
+//! (spec §6.1). An implicit clause ([`ClauseKind::Implicit`]) holds the continuation
+//! and puts it back with the clause's value as the answer; an explicit clause
+//! (`Op with resume => ...`) binds `resume` to a [`Resumption`] cell that hands the
+//! continuation out once, and the clause's value is the installation's answer. A
+//! continuation that is not resumed is dropped when its clause finishes, which
+//! deactivates every installation inside it.
+//!
+//! A request with no installation reaches the host: the frames stay where they are,
+//! [`State::pending`] holds the request, and the run returns
+//! [`Step::Suspended`](crate::Step) with nothing on the native or Wasm stack.
+//!
+//! # Seams
+//!
+//! - **Argument patterns** of clauses go through [`ArgPatterns`], the interface the
+//!   `match` work (`patterns`) owns; this module never matches patterns itself.
+//! - **Machines** (spec §6.5) are the next [`HandlerKind`]: a machine installation is
+//!   an [`Installation`] whose kind carries the state cell, its setup is followed by
+//!   `initial` (evaluated in the setup scope before [`HandlerNode::Installed`] runs),
+//!   and [`handle`] selects a transition (state pattern plus [`ArgPatterns`]) instead
+//!   of a clause. The request path ([`dispatch`]), prompts, continuations, cleanup and
+//!   the host boundary are shared. Until then a program declaring a machine fails to
+//!   load with [`codes::UNSUPPORTED`]: the reference validates machines at load time.
 
-use telos_core::Diagnostic;
-use telos_syntax::ast::{self, Decl};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use crate::heap::Tracer;
-use crate::ir::Node;
+use telos_core::{Diagnostic, Phase, Span};
+use telos_syntax::ast::{self, Decl, TypeKind};
+
+use crate::clause_patterns::ArgPatterns;
+use crate::codes;
+use crate::heap::{Binding, Tracer};
+use crate::ir::{Node, NodeId, Stmt, StmtKind};
 use crate::lower::{Global, Lowerer};
-use crate::machine::{Env, Machine};
-use crate::value::{Name, Value};
+use crate::machine::{Env, Frame, Machine, defect, trace_frame as trace_any_frame};
+use crate::stack::Segments;
+use crate::value::{Name, Value, format_value as show};
 
-/// A value owned by this module (an effect namespace, a configured implementation, an
-/// installation reference, an operation constructor). None exist yet.
-#[derive(Clone, Debug)]
-pub enum HandlerValue {}
+// --- declarations ---------------------------------------------------------------------
 
-/// A lowered handler construct. None exist yet.
+/// An `effect` declaration.
 #[derive(Debug)]
-pub(crate) enum HandlerNode {}
+pub(crate) struct EffectDef {
+    name: Name,
+    ops: Box<[OpDef]>,
+}
 
-/// A frame owned by this module (an installation's delimiter, a clause awaiting its
-/// body). None exist yet.
+/// One operation of an effect.
 #[derive(Debug)]
-pub(crate) enum HandlerFrame {}
+struct OpDef {
+    name: Name,
+    arity: usize,
+    /// The declared answer; `None` is `Unit`.
+    answer: Option<ast::Type>,
+    /// Whether the answer is a `Result`: an implicit clause's value is then wrapped in
+    /// `Ok`, and its expected errors become `Err` answers.
+    fallible: bool,
+}
 
-/// The globals a declaration introduces, in declaration order. Called only for
-/// `effect`, `impl` and `machine` declarations.
-pub(crate) fn globals(_lw: &mut Lowerer, decl: &Decl) -> Result<Vec<(Name, Global)>, Diagnostic> {
-    let name: Name = decl.name().as_str().into();
-    Ok(match decl {
-        Decl::Machine(m) => {
-            let mut out = Vec::new();
-            if let Some(effect) = &m.inline_effect {
-                out.push((effect.name.as_str().into(), Global::Unsupported { feature: "effects" }));
-            }
-            out.push((name, Global::Unsupported { feature: "machines" }));
-            out
+impl EffectDef {
+    fn new(decl: &ast::EffectDecl) -> Self {
+        let ops = decl
+            .cases
+            .iter()
+            .map(|c| OpDef {
+                name: c.name.as_str().into(),
+                arity: c.params.len(),
+                answer: c.answer.clone(),
+                fallible: c.answer.as_ref().is_some_and(
+                    |t| matches!(&t.kind, TypeKind::Name { name, .. } if name.as_str() == "Result"),
+                ),
+            })
+            .collect();
+        Self { name: decl.name.as_str().into(), ops }
+    }
+
+    fn op(&self, name: &str) -> Option<usize> {
+        self.ops.iter().position(|o| &*o.name == name)
+    }
+}
+
+/// An `impl` declaration (later also a `machine`).
+#[derive(Debug)]
+pub(crate) struct HandlerDef {
+    name: Name,
+    effect: Rc<EffectDef>,
+    params: Box<[Name]>,
+    /// A block of the setup statements ending in [`HandlerNode::Installed`].
+    setup: NodeId,
+    kind: HandlerKind,
+}
+
+/// What selects the response to a request.
+#[derive(Debug)]
+enum HandlerKind {
+    /// Operation clauses, tried in source order.
+    Impl { clauses: Box<[ClauseDef]> },
+}
+
+/// `Op(patterns) with resume => body`.
+#[derive(Debug)]
+struct ClauseDef {
+    op: usize,
+    patterns: ArgPatterns,
+    resume: Option<Name>,
+    body: NodeId,
+}
+
+impl HandlerDef {
+    fn describe(&self) -> String {
+        match self.kind {
+            HandlerKind::Impl { .. } => format!("impl {}", self.name),
         }
-        Decl::Impl(_) => vec![(name, Global::Unsupported { feature: "implementations" })],
-        _ => vec![(name, Global::Unsupported { feature: "effects" })],
-    })
+    }
+}
+
+// --- runtime objects ---------------------------------------------------------------------
+
+/// One installation of a handler: a fresh identity with its own setup scope.
+#[derive(Debug)]
+pub(crate) struct Installation {
+    def: Rc<HandlerDef>,
+    /// The setup scope; clauses run in a child of it.
+    env: Env,
+    /// The handler context outside the installation, where its clauses run.
+    outer: Ctx,
+    active: Cell<bool>,
+}
+
+impl Drop for Installation {
+    fn drop(&mut self) {
+        drop_ctx(self.outer.take());
+    }
+}
+
+/// The handler context: installations active at an execution site, innermost first.
+/// `None` is the root: a default request with no installation goes to the host.
+pub(crate) type Ctx = Option<Rc<CtxLink>>;
+
+/// One installation in a [`Ctx`].
+#[derive(Debug)]
+pub(crate) struct CtxLink {
+    inst: Rc<Installation>,
+    parent: Ctx,
+}
+
+impl Drop for CtxLink {
+    fn drop(&mut self) {
+        let mut work = Vec::new();
+        take_ctx_children(self, &mut work);
+        drain_ctx(work);
+    }
+}
+
+fn take_ctx_children(link: &mut CtxLink, work: &mut Vec<Rc<CtxLink>>) {
+    work.extend(link.parent.take());
+    if let Some(inst) = Rc::get_mut(&mut link.inst) {
+        work.extend(inst.outer.take());
+    }
+}
+
+/// Drop contexts without recursion: a context can be as deep as the recursion that
+/// installed it, and installations point at their outer contexts.
+fn drain_ctx(mut work: Vec<Rc<CtxLink>>) {
+    while let Some(rc) = work.pop() {
+        if let Ok(mut link) = Rc::try_unwrap(rc) {
+            take_ctx_children(&mut link, &mut work);
+        }
+    }
+}
+
+fn drop_ctx(ctx: Ctx) {
+    drain_ctx(ctx.into_iter().collect());
+}
+
+fn resolve_default(mut ctx: &Ctx, effect: &str) -> Option<Rc<Installation>> {
+    while let Some(link) = ctx {
+        if &*link.inst.def.effect.name == effect {
+            return Some(Rc::clone(&link.inst));
+        }
+        ctx = &link.parent;
+    }
+    None
+}
+
+/// The rest of a computation up to (and including) an installation's prompt: frames
+/// moved off the stack, the prompt positions among them, and the handler context and
+/// `capture` flag of the request that captured it. Moving it is the right to resume.
+#[derive(Debug, Default)]
+pub(crate) struct Continuation {
+    frames: Segments,
+    prompts: Vec<usize>,
+    ctx: Ctx,
+    capture: bool,
+}
+
+thread_local! {
+    /// Continuations being dropped, so that nested ones are freed by one loop.
+    static DROPPING: RefCell<Option<Vec<Segments>>> = const { RefCell::new(None) };
+}
+
+impl Drop for Continuation {
+    /// Continuations nest (a clause frame holds one, and is itself captured by an
+    /// outer request) as deeply as a program recurses, so dropping one must not
+    /// recurse: the first drop on the stack drains a queue the nested ones join.
+    fn drop(&mut self) {
+        let frames = std::mem::take(&mut self.frames);
+        if frames.is_empty() {
+            return;
+        }
+        let queued = DROPPING.with(|d| match d.borrow_mut().as_mut() {
+            Some(queue) => {
+                queue.push(frames);
+                None
+            }
+            None => Some(frames),
+        });
+        let Some(frames) = queued else { return };
+        DROPPING.with(|d| *d.borrow_mut() = Some(Vec::new()));
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                DROPPING.with(|d| *d.borrow_mut() = None);
+            }
+        }
+        let _reset = Reset;
+        drop(frames);
+        while let Some(next) = DROPPING.with(|d| d.borrow_mut().as_mut().and_then(Vec::pop)) {
+            drop(next);
+        }
+    }
+}
+
+/// The one-shot right to resume an explicit clause's continuation (spec §7).
+#[derive(Debug)]
+pub(crate) struct Resumption {
+    state: RefCell<ResumeState>,
+}
+
+#[derive(Debug)]
+enum ResumeState {
+    Live(Continuation),
+    Resumed,
+    /// The clause finished without resuming; the continuation was dropped.
+    Discarded,
+}
+
+impl Resumption {
+    /// The clause finished: drop the continuation if it was not resumed.
+    fn discard(&self) {
+        let old = {
+            let mut state = self.state.borrow_mut();
+            if !matches!(*state, ResumeState::Live(_)) {
+                return;
+            }
+            std::mem::replace(&mut *state, ResumeState::Discarded)
+        };
+        drop(old);
+    }
+}
+
+/// A configured implementation, `counting_from(10)`: inert until installed.
+#[derive(Debug)]
+pub(crate) struct Config {
+    def: Rc<HandlerDef>,
+    args: Box<[Value]>,
+}
+
+/// An operation with parameters before application, `Random.Int` or `rng.Int`.
+#[derive(Debug)]
+pub(crate) struct OpRef {
+    effect: Rc<EffectDef>,
+    op: usize,
+    /// The installation an explicit receiver selected; `None` resolves at invocation.
+    target: Option<Rc<Installation>>,
+}
+
+/// A value owned by this module.
+#[derive(Clone, Debug)]
+pub struct HandlerValue(Repr);
+
+#[derive(Clone, Debug)]
+enum Repr {
+    /// `Counter`.
+    Effect(Rc<EffectDef>),
+    /// `counting_from`.
+    Handler(Rc<HandlerDef>),
+    /// `counting_from(10)`.
+    Config(Rc<Config>),
+    /// The reference `as name` binds.
+    Installation(Rc<Installation>),
+    /// `Random.Int`.
+    Op(Rc<OpRef>),
+    /// `resume` in an explicit clause.
+    Resume(Rc<Resumption>),
+}
+
+fn handler_value(repr: Repr) -> Value {
+    Value::Handler(HandlerValue(repr))
+}
+
+// --- nodes, frames and registers --------------------------------------------------------
+
+/// A lowered handler construct.
+#[derive(Debug)]
+pub(crate) enum HandlerNode {
+    /// `object.name`.
+    Member { object: NodeId, name: Name },
+    /// `body with implementation as alias`.
+    With { body: NodeId, implementation: NodeId, alias: Option<Name> },
+    /// The tail of an impl's setup block: install with the setup scope.
+    Installed,
+}
+
+/// A frame owned by this module.
+#[derive(Debug)]
+pub(crate) enum HandlerFrame {
+    /// The object of member `node`.
+    Member { node: NodeId },
+    /// The implementation of `with` `node`, in the caller's `env`.
+    Operand { node: NodeId, env: Env },
+    /// The setup of `def` for `with` `node` is running; [`HandlerNode::Installed`]
+    /// pops this frame.
+    Setup { node: NodeId, env: Env, def: Rc<HandlerDef> },
+    /// `body with live_reference`: restore `ctx` after the body.
+    Rebind { ctx: Ctx },
+    /// The installation's lifetime.
+    Owner(Owner),
+    /// The delimiter of `inst`. `ctx` and `capture` say how its value continues:
+    /// outside the `with`, or at the `resume(v)` call that reinstated it.
+    Prompt { inst: Rc<Installation>, ctx: Ctx, capture: bool },
+    /// A clause of `inst` is running.
+    Clause(Box<ClauseFrame>),
+}
+
+/// Deactivates its installation when popped, unwound or dropped.
+#[derive(Debug)]
+pub(crate) struct Owner(Rc<Installation>);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.0.active.set(false);
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ClauseFrame {
+    inst: Rc<Installation>,
+    op: usize,
+    /// Where the request was made.
+    site: Option<Span>,
+    kind: ClauseKind,
+}
+
+#[derive(Debug)]
+enum ClauseKind {
+    /// The clause's value answers the request: resume `k` with it.
+    Implicit(Continuation),
+    /// The clause's value is the installation's: deliver it as the prompt would have.
+    Explicit { cell: Rc<Resumption>, ctx: Ctx, capture: bool },
+}
+
+/// This module's registers in the machine.
+#[derive(Debug, Default)]
+pub(crate) struct State {
+    /// The handler context of the running code.
+    pub(crate) ctx: Ctx,
+    /// The positions of `Prompt` frames on the stack, ascending.
+    prompts: Vec<usize>,
+    /// The host request the run is suspended on.
+    pending: Option<Pending>,
+}
+
+#[derive(Debug)]
+struct Pending {
+    effect: Rc<EffectDef>,
+    op: usize,
+    args: Vec<Value>,
+    capture: bool,
+}
+
+/// An operation that reached the host (spec §10: "Suspend").
+#[derive(Clone, Debug)]
+pub struct HostRequest {
+    /// The effect, e.g. `Approval`.
+    pub effect: Name,
+    /// The operation, e.g. `Wait`.
+    pub op: Name,
+    /// The arguments.
+    pub args: Vec<Value>,
+}
+
+// --- loading ----------------------------------------------------------------------------
+
+fn load_error(code: telos_core::Code, message: String, span: Span) -> Diagnostic {
+    Diagnostic::error(Phase::Runtime, code, message).with_span(span)
+}
+
+/// The globals of every `effect`, `impl` and `machine` declaration, checked in
+/// declaration order.
+pub(crate) fn globals(
+    lw: &mut Lowerer,
+    program: &ast::Program,
+) -> Result<Vec<(Name, Global)>, Diagnostic> {
+    let mut effects: HashMap<&str, Rc<EffectDef>> = HashMap::new();
+    for decl in &program.decls {
+        match decl {
+            Decl::Effect(e) => {
+                effects.insert(e.name.as_str(), Rc::new(EffectDef::new(e)));
+            }
+            Decl::Machine(ast::MachineDecl { inline_effect: Some(e), .. }) => {
+                effects.insert(e.name.as_str(), Rc::new(EffectDef::new(e)));
+            }
+            _ => {}
+        }
+    }
+    let effect_global = |name: &str| {
+        (Name::from(name), Global::Value(handler_value(Repr::Effect(Rc::clone(&effects[name])))))
+    };
+    let mut out = Vec::new();
+    for decl in &program.decls {
+        match decl {
+            Decl::Effect(e) => out.push(effect_global(e.name.as_str())),
+            Decl::Machine(m) => {
+                // The reference checks a machine's states and transitions when it
+                // loads, so a program with a machine cannot load faithfully yet.
+                return Err(load_error(
+                    codes::UNSUPPORTED,
+                    format!(
+                        "machine {} uses machines, which this runtime does not support yet",
+                        m.name.as_str()
+                    ),
+                    m.span,
+                ));
+            }
+            Decl::Impl(d) => {
+                let def = impl_def(lw, d, &effects)?;
+                out.push((
+                    d.name.as_str().into(),
+                    Global::Value(handler_value(Repr::Handler(def))),
+                ));
+            }
+            Decl::Fn(_) | Decl::Error(_) => {}
+        }
+    }
+    Ok(out)
+}
+
+fn impl_def(
+    lw: &mut Lowerer,
+    d: &ast::ImplDecl,
+    effects: &HashMap<&str, Rc<EffectDef>>,
+) -> Result<Rc<HandlerDef>, Diagnostic> {
+    let Some(effect) = effects.get(d.effect.as_str()) else {
+        return Err(load_error(
+            codes::UNKNOWN_EFFECT,
+            format!("impl {} is for unknown effect {}", d.name.as_str(), d.effect.as_str()),
+            d.span,
+        ));
+    };
+    let mut clauses = Vec::with_capacity(d.clauses.len());
+    for clause in &d.clauses {
+        let Some(op) = effect.op(clause.op.as_str()) else {
+            return Err(load_error(
+                codes::UNKNOWN_OPERATION,
+                format!("{} has no operation {}", effect.name, clause.op.as_str()),
+                clause.span,
+            ));
+        };
+        let patterns = ArgPatterns::lower(&clause.patterns);
+        if patterns.len() != effect.ops[op].arity {
+            return Err(load_error(
+                codes::ARITY_MISMATCH,
+                format!(
+                    "Clause {} has {} patterns but {}.{} takes {} arguments",
+                    clause.op.as_str(),
+                    patterns.len(),
+                    effect.name,
+                    clause.op.as_str(),
+                    effect.ops[op].arity
+                ),
+                clause.span,
+            ));
+        }
+        clauses.push(ClauseDef {
+            op,
+            patterns,
+            resume: clause.resume.as_ref().map(|r| r.as_str().into()),
+            body: lw.expr(&clause.body),
+        });
+    }
+    let setup = setup_block(lw, &d.init, d.span);
+    Ok(Rc::new(HandlerDef {
+        name: d.name.as_str().into(),
+        effect: Rc::clone(effect),
+        params: d.params.iter().map(|p| Name::from(p.name.as_str())).collect(),
+        setup,
+        kind: HandlerKind::Impl { clauses: clauses.into() },
+    }))
+}
+
+/// The setup statements as a block whose final statement, in tail position, is
+/// [`HandlerNode::Installed`]: it runs with the scope the statements built.
+fn setup_block(lw: &mut Lowerer, init: &[ast::Stmt], span: Span) -> NodeId {
+    let block = lw.stmts(init, span);
+    let installed = lw.code.add(Node::Handler(HandlerNode::Installed), span);
+    if let Node::Block(b) = &mut lw.code.nodes[block as usize] {
+        let mut stmts = std::mem::take(&mut b.stmts).into_vec();
+        stmts.push(Stmt { kind: StmtKind::Expr(installed), span });
+        b.stmts = stmts.into();
+    }
+    block
 }
 
 /// Lower `object.name`.
-pub(crate) fn lower_member(_lw: &mut Lowerer, _object: &ast::Expr, _name: &ast::Ident) -> Node {
-    Node::Unsupported("effect operations")
+pub(crate) fn lower_member(lw: &mut Lowerer, object: &ast::Expr, name: &ast::Ident) -> Node {
+    Node::Handler(HandlerNode::Member { object: lw.expr(object), name: name.as_str().into() })
 }
 
-/// Lower `body with implementation as alias`.
-pub(crate) fn lower_with(_lw: &mut Lowerer, _with: &ast::With) -> Node {
-    Node::Unsupported("with")
+/// Lower `body with implementation as alias`. The implementation is evaluated first.
+pub(crate) fn lower_with(lw: &mut Lowerer, with: &ast::With) -> Node {
+    let implementation = lw.expr(&with.implementation);
+    let body = lw.expr(&with.body);
+    Node::Handler(HandlerNode::With {
+        body,
+        implementation,
+        alias: with.alias.as_ref().map(|a| a.as_str().into()),
+    })
 }
 
-/// Start evaluating `node` in `env`: set the machine's control and push frames.
+// --- evaluation ----------------------------------------------------------------------------
+
+fn internal(message: &str) -> Diagnostic {
+    defect(codes::INTERNAL, format!("Internal error: {message}"), None)
+}
+
+/// Start evaluating `node` in `env`.
 pub(crate) fn eval(
-    _m: &mut Machine,
+    m: &mut Machine,
     node: &HandlerNode,
-    _env: Env,
-    _capture: bool,
+    id: NodeId,
+    env: Env,
 ) -> Result<(), Diagnostic> {
-    match *node {}
+    match node {
+        HandlerNode::Member { object, .. } => {
+            m.push(Frame::Handler(HandlerFrame::Member { node: id }));
+            m.eval_next(*object, env, false);
+        }
+        HandlerNode::With { implementation, .. } => {
+            m.push(Frame::Handler(HandlerFrame::Operand { node: id, env }));
+            m.eval_next(*implementation, env, false);
+        }
+        HandlerNode::Installed => {
+            let Some(Frame::Handler(HandlerFrame::Setup { node, env: caller, def })) =
+                m.frames.pop()
+            else {
+                return Err(internal("setup finished without its with"));
+            };
+            let inst = Rc::new(Installation {
+                def,
+                env,
+                outer: m.handlers.ctx.clone(),
+                active: Cell::new(true),
+            });
+            m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
+            let ctx = m.handlers.ctx.take();
+            push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
+            m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(&inst), parent: ctx }));
+            enter_body(m, node, caller, inst)?;
+        }
+    }
+    Ok(())
+}
+
+fn push_prompt(m: &mut Machine, inst: Rc<Installation>, ctx: Ctx, capture: bool) {
+    m.frames.push_segment();
+    m.handlers.prompts.push(m.frames.len());
+    m.push(Frame::Handler(HandlerFrame::Prompt { inst, ctx, capture }));
+}
+
+/// Run the body of `with` `node` in `env`, binding the alias to `inst`.
+fn enter_body(
+    m: &mut Machine,
+    node: NodeId,
+    env: Env,
+    inst: Rc<Installation>,
+) -> Result<(), Diagnostic> {
+    let code = Rc::clone(&m.code);
+    let Node::Handler(HandlerNode::With { body, alias, .. }) = code.node(node) else {
+        return Err(internal("not a with"));
+    };
+    let env = match alias {
+        Some(name) => {
+            let value = handler_value(Repr::Installation(inst));
+            Some(m.heap.alloc(env, vec![Binding { name: name.clone(), value, mutable: false }]))
+        }
+        None => env,
+    };
+    m.eval_next(*body, env, false);
+    Ok(())
 }
 
 /// Deliver `value` to `frame`, just popped from the stack.
-pub(crate) fn resume(
-    _m: &mut Machine,
-    frame: HandlerFrame,
-    _value: Value,
-) -> Result<(), Diagnostic> {
-    match frame {}
+pub(crate) fn resume(m: &mut Machine, frame: HandlerFrame, value: Value) -> Result<(), Diagnostic> {
+    match frame {
+        HandlerFrame::Member { node } => member(m, node, value),
+        HandlerFrame::Operand { node, env } => install(m, node, env, value),
+        HandlerFrame::Setup { .. } => Err(internal("setup produced a value")),
+        HandlerFrame::Rebind { ctx } => {
+            m.handlers.ctx = ctx;
+            m.give(value);
+            Ok(())
+        }
+        HandlerFrame::Owner(owner) => {
+            drop(owner);
+            m.give(value);
+            Ok(())
+        }
+        HandlerFrame::Prompt { ctx, capture, .. } => {
+            pop_prompt(m);
+            m.handlers.ctx = ctx;
+            m.give_checked(value, capture);
+            Ok(())
+        }
+        HandlerFrame::Clause(clause) => {
+            let ClauseFrame { inst, op, kind, .. } = *clause;
+            match kind {
+                ClauseKind::Implicit(k) => {
+                    let answer = if inst.def.effect.ops[op].fallible && !value.is_result() {
+                        Value::ok(value)
+                    } else {
+                        value
+                    };
+                    let capture = reinstate(m, k);
+                    m.give_checked(answer, capture);
+                }
+                ClauseKind::Explicit { cell, ctx, capture } => {
+                    cell.discard();
+                    m.handlers.ctx = ctx;
+                    m.give_checked(value, capture);
+                }
+            }
+            Ok(())
+        }
+    }
 }
 
-/// An expected error is unwinding through `frame`, just popped. Return `Ok(true)` if
-/// the frame is a completion boundary that took over (it set the control); `Ok(false)`
-/// lets the error continue outward.
+fn pop_prompt(m: &mut Machine) {
+    let popped = m.handlers.prompts.pop();
+    debug_assert_eq!(popped, Some(m.frames.len()), "prompt positions out of sync");
+}
+
+/// An expected error is unwinding through `frame`, just popped. `Ok(true)` if an
+/// implicit clause took it over as an `Err` answer.
 pub(crate) fn unwind(
-    _m: &mut Machine,
+    m: &mut Machine,
     frame: HandlerFrame,
-    _error: &Value,
+    error: &Value,
 ) -> Result<bool, Diagnostic> {
-    match frame {}
+    match frame {
+        HandlerFrame::Member { .. }
+        | HandlerFrame::Operand { .. }
+        | HandlerFrame::Setup { .. }
+        | HandlerFrame::Owner(_) => Ok(false),
+        HandlerFrame::Rebind { ctx } => {
+            m.handlers.ctx = ctx;
+            Ok(false)
+        }
+        HandlerFrame::Prompt { ctx, .. } => {
+            pop_prompt(m);
+            m.handlers.ctx = ctx;
+            Ok(false)
+        }
+        HandlerFrame::Clause(clause) => {
+            let ClauseFrame { inst, op, site, kind } = *clause;
+            match kind {
+                ClauseKind::Implicit(k) => {
+                    let decl = &inst.def.effect.ops[op];
+                    if !decl.fallible {
+                        return Err(defect(
+                            codes::UNDECLARED_ERROR,
+                            format!(
+                                "The {op} clause failed with {}, but {op} declares no error",
+                                show(error),
+                                op = decl.name
+                            ),
+                            site,
+                        ));
+                    }
+                    let capture = reinstate(m, k);
+                    m.give_checked(Value::err(error.clone()), capture);
+                    Ok(true)
+                }
+                ClauseKind::Explicit { cell, ctx, .. } => {
+                    cell.discard();
+                    m.handlers.ctx = ctx;
+                    Ok(false)
+                }
+            }
+        }
+    }
+}
+
+/// The object of a member is known.
+fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic> {
+    let code = Rc::clone(&m.code);
+    let Node::Handler(HandlerNode::Member { name, .. }) = code.node(node) else {
+        return Err(internal("not a member"));
+    };
+    let span = Some(code.span(node));
+    let (effect, target) = match &object {
+        Value::Handler(HandlerValue(Repr::Effect(e))) => (Rc::clone(e), None),
+        Value::Handler(HandlerValue(Repr::Installation(inst))) => {
+            if !inst.active.get() {
+                return Err(defect(
+                    codes::INACTIVE_INSTALLATION,
+                    "Installation is no longer active",
+                    span,
+                ));
+            }
+            (Rc::clone(&inst.def.effect), Some(Rc::clone(inst)))
+        }
+        other => {
+            return Err(defect(
+                codes::TYPE_MISMATCH,
+                format!("Cannot select .{name} from {}", show(other)),
+                span,
+            ));
+        }
+    };
+    let Some(op) = effect.op(name) else {
+        return Err(defect(
+            codes::UNKNOWN_OPERATION,
+            format!("{} has no operation {name}", effect.name),
+            span,
+        ));
+    };
+    if effect.ops[op].arity == 0 {
+        // A selected answer is a value even if it is an `error` (the reference
+        // checks only call results).
+        return dispatch(m, Request { effect, op, args: Vec::new(), target }, span, true);
+    }
+    m.give(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target }))));
+    Ok(())
+}
+
+/// The implementation of `with` `node` is known.
+fn install(m: &mut Machine, node: NodeId, env: Env, operand: Value) -> Result<(), Diagnostic> {
+    let span = Some(m.code.span(node));
+    let (def, args) = match &operand {
+        Value::Handler(HandlerValue(Repr::Installation(inst))) => {
+            if !inst.active.get() {
+                return Err(defect(
+                    codes::INACTIVE_INSTALLATION,
+                    "Installation is no longer active",
+                    span,
+                ));
+            }
+            // Rebinding changes the default, not the owner of the continuation.
+            let ctx = m.handlers.ctx.take();
+            m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
+            m.handlers.ctx = Some(Rc::new(CtxLink { inst: Rc::clone(inst), parent: ctx }));
+            return enter_body(m, node, env, Rc::clone(inst));
+        }
+        Value::Handler(HandlerValue(Repr::Handler(def))) if def.params.is_empty() => {
+            (Rc::clone(def), Vec::new())
+        }
+        Value::Handler(HandlerValue(Repr::Config(c))) => (Rc::clone(&c.def), c.args.to_vec()),
+        _ => {
+            return Err(defect(
+                codes::TYPE_MISMATCH,
+                "with expects a configured implementation or live reference",
+                span,
+            ));
+        }
+    };
+    // Setup runs once per installation, outside it, in a scope of its parameters.
+    let setup = def.setup;
+    let scope = (!args.is_empty()).then(|| {
+        let bindings = def
+            .params
+            .iter()
+            .zip(args)
+            .map(|(name, value)| Binding { name: name.clone(), value, mutable: false })
+            .collect();
+        m.heap.alloc(None, bindings)
+    });
+    m.push(Frame::Handler(HandlerFrame::Setup { node, env, def }));
+    m.start_block(setup, scope, scope.is_some())
+}
+
+// --- requests ----------------------------------------------------------------------------
+
+/// An operation request: `<op Effect.Op(args)>`.
+struct Request {
+    effect: Rc<EffectDef>,
+    op: usize,
+    args: Vec<Value>,
+    target: Option<Rc<Installation>>,
+}
+
+fn describe_request(effect: &EffectDef, op: usize, args: &[Value]) -> String {
+    let args: Vec<String> = args.iter().map(show).collect();
+    format!("<op {}.{}({})>", effect.name, effect.ops[op].name, args.join(", "))
+}
+
+/// Route a request (`dispatch`): to its explicit target, else the nearest
+/// installation of its effect in the handler context, else the host.
+fn dispatch(
+    m: &mut Machine,
+    req: Request,
+    site: Option<Span>,
+    capture: bool,
+) -> Result<(), Diagnostic> {
+    let selected = match &req.target {
+        Some(inst) => Some(Rc::clone(inst)),
+        None => resolve_default(&m.handlers.ctx, &req.effect.name),
+    };
+    let Some(inst) = selected else {
+        let Request { effect, op, args, .. } = req;
+        m.handlers.pending = Some(Pending { effect, op, args, capture });
+        return Ok(());
+    };
+    if !inst.active.get() {
+        return Err(defect(
+            codes::INACTIVE_INSTALLATION,
+            format!("Installation of {} is no longer active", inst.def.name),
+            site,
+        ));
+    }
+    let prompt = m.handlers.prompts.iter().rposition(|&at| {
+        matches!(m.frames.get(at), Some(Frame::Handler(HandlerFrame::Prompt { inst: p, .. })) if Rc::ptr_eq(p, &inst))
+    });
+    let Some(prompt) = prompt else {
+        // Its prompt is not on the stack: the request comes from inside one of its
+        // own clauses (spec §6.5, "Self calls").
+        return Err(defect(
+            codes::SELF_REQUEST,
+            format!(
+                "Defect: {} received {} from inside its own clause",
+                inst.def.describe(),
+                describe_request(&req.effect, req.op, &req.args)
+            ),
+            site,
+        ));
+    };
+    handle(m, inst, prompt, req, site, capture)
+}
+
+/// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`.
+fn handle(
+    m: &mut Machine,
+    inst: Rc<Installation>,
+    prompt: usize,
+    req: Request,
+    site: Option<Span>,
+    capture: bool,
+) -> Result<(), Diagnostic> {
+    let HandlerKind::Impl { clauses } = &inst.def.kind;
+    let selected = {
+        let globals = &m.globals;
+        let ctors = |name: &str| match globals.get(name) {
+            Some(Global::Value(Value::Constructor(c))) => Some(Rc::clone(c)),
+            _ => None,
+        };
+        let mut saw_op = false;
+        let mut selected = None;
+        for clause in clauses.iter().filter(|c| c.op == req.op) {
+            saw_op = true;
+            if let Some(bindings) = clause.patterns.bind(&req.args, &ctors) {
+                selected = Some((clause.body, clause.resume.clone(), bindings));
+                break;
+            }
+        }
+        match selected {
+            Some(s) => s,
+            None if !saw_op => {
+                return Err(defect(
+                    codes::NO_CLAUSE,
+                    format!(
+                        "impl {} has no clause for {}.{}",
+                        inst.def.name, req.effect.name, req.effect.ops[req.op].name
+                    ),
+                    site,
+                ));
+            }
+            None => {
+                return Err(defect(
+                    codes::NO_CLAUSE,
+                    format!(
+                        "No clause of impl {} matched {}",
+                        inst.def.name,
+                        describe_request(&req.effect, req.op, &req.args)
+                    ),
+                    site,
+                ));
+            }
+        }
+    };
+    let (body, resume, mut bindings) = selected;
+    let k = capture_continuation(m, prompt, capture);
+    let kind = match resume {
+        None => ClauseKind::Implicit(k),
+        Some(name) => {
+            let Some(Frame::Handler(HandlerFrame::Prompt { ctx, capture, .. })) =
+                k.frames.first().and_then(|s| s.first())
+            else {
+                return Err(internal("continuation without its prompt"));
+            };
+            let (ctx, capture) = (ctx.clone(), *capture);
+            let cell = Rc::new(Resumption { state: RefCell::new(ResumeState::Live(k)) });
+            let value = handler_value(Repr::Resume(Rc::clone(&cell)));
+            bindings.push(Binding { name, value, mutable: false });
+            ClauseKind::Explicit { cell, ctx, capture }
+        }
+    };
+    let env = if bindings.is_empty() { inst.env } else { Some(m.heap.alloc(inst.env, bindings)) };
+    // A clause runs in the context outside its installation (spec §6.1).
+    m.handlers.ctx = inst.outer.clone();
+    let op = req.op;
+    m.push(Frame::Handler(HandlerFrame::Clause(Box::new(ClauseFrame { inst, op, site, kind }))));
+    m.eval_next(body, env, false);
+    Ok(())
+}
+
+/// Move the frames from prompt `prompts[prompt]` to the top into a continuation.
+fn capture_continuation(m: &mut Machine, prompt: usize, capture: bool) -> Continuation {
+    let base = m.handlers.prompts[prompt];
+    let frames = m.frames.split_off(base);
+    let prompts = m.handlers.prompts.split_off(prompt).into_iter().map(|at| at - base).collect();
+    Continuation { frames, prompts, ctx: m.handlers.ctx.take(), capture }
+}
+
+/// Put `k` back on top of the stack; returns its `capture` flag.
+fn reinstate(m: &mut Machine, mut k: Continuation) -> bool {
+    let base = m.frames.len();
+    m.handlers.prompts.extend(k.prompts.iter().map(|at| at + base));
+    m.frames.append(std::mem::take(&mut k.frames));
+    m.handlers.ctx = k.ctx.take();
+    k.capture
 }
 
 /// Call a handler value.
 pub(crate) fn apply(
-    _m: &mut Machine,
+    m: &mut Machine,
     callee: &HandlerValue,
-    _args: Vec<Value>,
-    _site: Option<telos_core::Span>,
-    _capture: bool,
+    args: Vec<Value>,
+    site: Option<Span>,
+    capture: bool,
 ) -> Result<(), Diagnostic> {
-    match *callee {}
+    match &callee.0 {
+        Repr::Op(o) => {
+            let decl = &o.effect.ops[o.op];
+            if args.len() != decl.arity {
+                return Err(defect(
+                    codes::ARITY_MISMATCH,
+                    format!(
+                        "{}.{} expects {} argument(s), got {}",
+                        o.effect.name,
+                        decl.name,
+                        decl.arity,
+                        args.len()
+                    ),
+                    site,
+                ));
+            }
+            let req =
+                Request { effect: Rc::clone(&o.effect), op: o.op, args, target: o.target.clone() };
+            dispatch(m, req, site, capture)
+        }
+        Repr::Handler(def) => {
+            if args.len() != def.params.len() {
+                return Err(defect(
+                    codes::ARITY_MISMATCH,
+                    format!("{} expects {} configuration argument(s)", def.name, def.params.len()),
+                    site,
+                ));
+            }
+            m.give(handler_value(Repr::Config(Rc::new(Config {
+                def: Rc::clone(def),
+                args: args.into(),
+            }))));
+            Ok(())
+        }
+        Repr::Resume(cell) => {
+            if args.len() != 1 {
+                return Err(defect(
+                    codes::ARITY_MISMATCH,
+                    format!("resume expects 1 argument(s), got {}", args.len()),
+                    site,
+                ));
+            }
+            let mut k = {
+                let mut state = cell.state.borrow_mut();
+                match &*state {
+                    ResumeState::Live(_) => {}
+                    ResumeState::Resumed => {
+                        return Err(defect(
+                            codes::CONTINUATION_USED,
+                            "Continuation already resumed; a continuation is one-shot",
+                            site,
+                        ));
+                    }
+                    ResumeState::Discarded => {
+                        return Err(defect(
+                            codes::CONTINUATION_USED,
+                            "Continuation was discarded when its clause finished",
+                            site,
+                        ));
+                    }
+                }
+                match std::mem::replace(&mut *state, ResumeState::Resumed) {
+                    ResumeState::Live(k) => k,
+                    _ => return Err(internal("continuation state")),
+                }
+            };
+            // The resumed body's value returns here, to the `resume(v)` call.
+            if let Some(Frame::Handler(HandlerFrame::Prompt { ctx, capture: c, .. })) =
+                k.frames.first_mut().and_then(|s| s.first_mut())
+            {
+                *ctx = m.handlers.ctx.clone();
+                *c = capture;
+            }
+            let at_request = reinstate(m, k);
+            let answer = args.into_iter().next().unwrap_or(Value::Unit);
+            m.give_checked(answer, at_request);
+            Ok(())
+        }
+        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) => Err(defect(
+            codes::NOT_CALLABLE,
+            format!("{} is not callable", show(&Value::Handler(callee.clone()))),
+            site,
+        )),
+    }
 }
 
 /// The number of arguments a handler value takes, for partial application, or `None`
 /// if it is not callable.
 pub(crate) fn arity(value: &HandlerValue) -> Option<usize> {
-    match *value {}
+    match &value.0 {
+        Repr::Op(o) => Some(o.effect.ops[o.op].arity),
+        Repr::Handler(def) => Some(def.params.len()),
+        Repr::Resume(_) => Some(1),
+        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) => None,
+    }
 }
+
+// --- the host boundary ---------------------------------------------------------------------
+
+/// Whether the machine stopped on a host request.
+pub(crate) fn is_suspended(m: &Machine) -> bool {
+    m.handlers.pending.is_some()
+}
+
+/// The host request the machine stopped on, if it did.
+pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
+    m.handlers.pending.as_ref().map(|p| HostRequest {
+        effect: p.effect.name.clone(),
+        op: p.effect.ops[p.op].name.clone(),
+        args: p.args.clone(),
+    })
+}
+
+/// Check a host answer against the pending operation's declared answer (`checkValue`):
+/// `Int`, `Bool`, `String`, `Unit` and tuples of them; other types are accepted.
+/// Values that may refer to a run's scopes (functions, handler values) are rejected:
+/// they belong to the run that made them.
+pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
+    let Some(p) = &m.handlers.pending else {
+        return Err(host_error("This run is not waiting for a host answer"));
+    };
+    let decl = &p.effect.ops[p.op];
+    let what = format!("answer to {}.{}", p.effect.name, decl.name);
+    if value.may_hold_env() {
+        return Err(host_error(format!("Expected a data value for {what}, got {}", show(value))));
+    }
+    check_type(decl.answer.as_ref(), value, &what)
+}
+
+fn host_error(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::error(Phase::Host, codes::HOST_CALL, message)
+}
+
+fn check_type(ty: Option<&ast::Type>, value: &Value, what: &str) -> Result<(), Diagnostic> {
+    let mut work = vec![(ty, value)];
+    while let Some((ty, value)) = work.pop() {
+        let expected = match ty.map(|t| &t.kind) {
+            None => "Unit",
+            Some(TypeKind::Tuple(items)) if items.is_empty() => "Unit",
+            Some(TypeKind::Tuple(items)) => {
+                match value {
+                    Value::Tuple(t) if t.items().len() == items.len() => {
+                        work.extend(items.iter().map(Some).zip(t.items()));
+                    }
+                    _ => {
+                        return Err(host_error(format!(
+                            "Expected a {}-tuple for {what}, got {}",
+                            items.len(),
+                            show(value)
+                        )));
+                    }
+                }
+                continue;
+            }
+            Some(TypeKind::Name { name, .. }) => name.as_str(),
+            Some(_) => continue,
+        };
+        let ok = match expected {
+            "Int" => matches!(value, Value::Int(_)),
+            "Bool" => matches!(value, Value::Bool(_)),
+            "String" => matches!(value, Value::Str(_)),
+            "Unit" => matches!(value, Value::Unit),
+            _ => true,
+        };
+        if !ok {
+            return Err(host_error(format!("Expected {expected} for {what}, got {}", show(value))));
+        }
+    }
+    Ok(())
+}
+
+/// Answer the pending host request with a checked `value`.
+pub(crate) fn answer(m: &mut Machine, value: Value) -> Result<(), Diagnostic> {
+    let Some(p) = m.handlers.pending.take() else {
+        return Err(internal("answered a run that is not suspended"));
+    };
+    m.give_checked(value, p.capture);
+    Ok(())
+}
+
+/// Forget the run's handler state once it ended (its frames are already dropped).
+pub(crate) fn reset(m: &mut Machine) {
+    let state = std::mem::take(&mut m.handlers);
+    drop(state);
+}
+
+// --- printing and tracing ------------------------------------------------------------------
 
 /// `formatValue` of a handler value.
 pub(crate) fn format_value(value: &HandlerValue) -> String {
-    match *value {}
+    match &value.0 {
+        Repr::Effect(e) => format!("<effect {}>", e.name),
+        Repr::Handler(d) => format!("<impl {}>", d.name),
+        Repr::Config(c) => format!("<impl {}(...)>", c.def.name),
+        Repr::Installation(i) => format!("<installation {}>", i.def.name),
+        Repr::Op(o) => format!("<op constructor {}.{}>", o.effect.name, o.effect.ops[o.op].name),
+        Repr::Resume(_) => "<resume>".into(),
+    }
+}
+
+/// Whether the value may keep scopes alive (and must be traced).
+pub(crate) fn may_hold_env(value: &HandlerValue) -> bool {
+    !matches!(value.0, Repr::Effect(_) | Repr::Handler(_))
 }
 
 /// Report the scopes and values `value` keeps alive.
-pub(crate) fn trace_value(value: &HandlerValue, _tracer: &mut Tracer) {
-    match *value {}
+pub(crate) fn trace_value(value: &HandlerValue, t: &mut Tracer) {
+    match &value.0 {
+        Repr::Effect(_) | Repr::Handler(_) => {}
+        Repr::Config(c) => {
+            if t.first_visit(Rc::as_ptr(c)) {
+                c.args.iter().for_each(|v| t.value(v));
+            }
+        }
+        Repr::Installation(inst) => trace_installations(vec![Rc::clone(inst)], t),
+        Repr::Op(o) => {
+            if let Some(inst) = &o.target {
+                trace_installations(vec![Rc::clone(inst)], t);
+            }
+        }
+        Repr::Resume(cell) => {
+            if t.first_visit(Rc::as_ptr(cell))
+                && let ResumeState::Live(k) = &*cell.state.borrow()
+            {
+                trace_continuation(k, t);
+            }
+        }
+    }
+}
+
+/// Trace installations and the contexts they were installed in, without recursion.
+fn trace_installations(mut insts: Vec<Rc<Installation>>, t: &mut Tracer) {
+    while let Some(inst) = insts.pop() {
+        if !t.first_visit(Rc::as_ptr(&inst)) {
+            continue;
+        }
+        t.env(inst.env);
+        let mut ctx = inst.outer.clone();
+        while let Some(link) = ctx {
+            if !t.first_visit(Rc::as_ptr(&link)) {
+                break;
+            }
+            insts.push(Rc::clone(&link.inst));
+            ctx = link.parent.clone();
+        }
+    }
+}
+
+fn trace_ctx(ctx: &Ctx, t: &mut Tracer) {
+    if let Some(link) = ctx {
+        let mut insts = Vec::new();
+        let mut ctx = Some(Rc::clone(link));
+        while let Some(link) = ctx {
+            if !t.first_visit(Rc::as_ptr(&link)) {
+                break;
+            }
+            insts.push(Rc::clone(&link.inst));
+            ctx = link.parent.clone();
+        }
+        trace_installations(insts, t);
+    }
+}
+
+/// Trace a continuation's frames. Continuations held by clause frames inside it are
+/// traced by the same loop.
+fn trace_continuation(k: &Continuation, t: &mut Tracer) {
+    trace_ctx(&k.ctx, t);
+    let mut work: Vec<&Segments> = vec![&k.frames];
+    while let Some(segments) = work.pop() {
+        for frame in segments.iter().flatten() {
+            match frame {
+                Frame::Handler(HandlerFrame::Clause(c)) => {
+                    trace_clause(c, t);
+                    if let ClauseKind::Implicit(k) = &c.kind {
+                        trace_ctx(&k.ctx, t);
+                        work.push(&k.frames);
+                    }
+                }
+                other => trace_any_frame(other, t),
+            }
+        }
+    }
+}
+
+/// The parts of a clause frame other than an implicit clause's continuation.
+fn trace_clause(c: &ClauseFrame, t: &mut Tracer) {
+    trace_installations(vec![Rc::clone(&c.inst)], t);
+    if let ClauseKind::Explicit { cell, ctx, .. } = &c.kind {
+        trace_ctx(ctx, t);
+        t.value(&handler_value(Repr::Resume(Rc::clone(cell))));
+    }
 }
 
 /// Report the scopes and values `frame` keeps alive.
-pub(crate) fn trace_frame(frame: &HandlerFrame, _tracer: &mut Tracer) {
-    match *frame {}
+pub(crate) fn trace_frame(frame: &HandlerFrame, t: &mut Tracer) {
+    match frame {
+        HandlerFrame::Member { .. } => {}
+        HandlerFrame::Operand { env, .. } | HandlerFrame::Setup { env, .. } => t.env(*env),
+        HandlerFrame::Rebind { ctx } => trace_ctx(ctx, t),
+        HandlerFrame::Owner(owner) => trace_installations(vec![Rc::clone(&owner.0)], t),
+        HandlerFrame::Prompt { inst, ctx, .. } => {
+            trace_installations(vec![Rc::clone(inst)], t);
+            trace_ctx(ctx, t);
+        }
+        HandlerFrame::Clause(c) => {
+            trace_clause(c, t);
+            if let ClauseKind::Implicit(k) = &c.kind {
+                trace_continuation(k, t);
+            }
+        }
+    }
+}
+
+/// Report the registers' roots: the handler context and a pending request.
+pub(crate) fn trace_state(state: &State, t: &mut Tracer) {
+    trace_ctx(&state.ctx, t);
+    if let Some(p) = &state.pending {
+        p.args.iter().for_each(|v| t.value(v));
+    }
 }
