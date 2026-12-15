@@ -113,3 +113,55 @@ fn shared() {
     let a = ATM.Logout with atm() as machine_ref
     ATM.Logout with machine_ref
 }
+
+// Grouped clauses, aliases and mixed layouts.
+machine grouped() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => Authenticated(Bank.Authenticate(pin)!)
+    Authenticated(account) as s {
+        Withdraw(amount) => (s, Bank.Withdraw(account, amount)!)
+        Logout => Locked
+    }
+    (Locked | Authenticated(_)) as s, Authenticate(_) => s
+    Locked as s {
+        Withdraw(_) => fail(NotAuthenticated)
+        Logout => s
+    }
+    Over(winner) as s, Winner => (s, winner)
+    Choosing(p) | Jumping(p, _) as s, Resign => s
+}
+
+fn aliases(x) {
+    match x {
+        Some(Pair(a, b) as p) => p
+        1 | 2 as n => n
+        (1 | 2) as n => n
+        _ as other => other
+    }
+}
+
+impl handler() for ATM {
+    Withdraw(amount as a) => a
+    Logout => 1
+}
+
+effect G =
+    | Op(m: Int) -> Unit
+    | Winner -> Unit
+
+// Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
+machine wild() for G {
+    state = | A | B
+    initial A
+    A, Op(Money(n) as m) => A
+    A {
+        Op(_ as x) => A
+    }
+    (A | B) as e, Winner => e
+    A as e | B as e, Winner => e
+}

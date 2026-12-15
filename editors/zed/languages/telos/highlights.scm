@@ -207,6 +207,9 @@
 (or_pattern
   "|" @operator)
 
+(alias_pattern
+  alias: (identifier) @variable.definition)
+
 (operation_inclusion
   "|" @punctuation.special)
 

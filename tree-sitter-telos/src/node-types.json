@@ -120,6 +120,10 @@
     "named": true,
     "subtypes": [
       {
+        "type": "alias_pattern",
+        "named": true
+      },
+      {
         "type": "boolean",
         "named": true
       },
@@ -141,6 +145,10 @@
       },
       {
         "type": "or_pattern",
+        "named": true
+      },
+      {
+        "type": "parenthesized_pattern",
         "named": true
       },
       {
@@ -204,6 +212,32 @@
         "named": true
       }
     ]
+  },
+  {
+    "type": "alias_pattern",
+    "named": true,
+    "fields": {
+      "alias": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_pattern",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "arguments",
@@ -646,6 +680,42 @@
     }
   },
   {
+    "type": "group_clause",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      },
+      "operation": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "patterns": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "clause_patterns",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "hole",
     "named": true,
     "fields": {}
@@ -857,6 +927,10 @@
         {
           "type": "machine_clause",
           "named": true
+        },
+        {
+          "type": "machine_group",
+          "named": true
         }
       ]
     }
@@ -1008,6 +1082,10 @@
         {
           "type": "machine_clause",
           "named": true
+        },
+        {
+          "type": "machine_group",
+          "named": true
         }
       ]
     }
@@ -1120,6 +1198,32 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "machine_group",
+    "named": true,
+    "fields": {
+      "state": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_pattern",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "group_clause",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1421,6 +1525,21 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "parenthesized_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "_pattern",
           "named": true
         }
       ]

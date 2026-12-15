@@ -188,7 +188,7 @@ module.exports = grammar({
       field('state', $.state_declaration),
       repeat($._statement),
       field('initial', $.initial_declaration),
-      repeat1($.machine_clause),
+      repeat1(choice($.machine_clause, $.machine_group)),
     ),
 
     // state = | Locked | Authenticated(account: Account)
@@ -226,6 +226,25 @@ module.exports = grammar({
       field('body', $._expression),
     ),
 
+    // Grouped clauses: one state pattern, then newline-separated operations.
+    //   Authenticated(account) as s {
+    //     Withdraw(amount) => (s, receipt)
+    //     Logout => Locked
+    //   }
+    machine_group: ($) => seq(
+      field('state', $._pattern),
+      '{',
+      repeat1($.group_clause),
+      '}',
+    ),
+
+    group_clause: ($) => seq(
+      field('operation', $.type_identifier),
+      optional(field('patterns', $.clause_patterns)),
+      '=>',
+      field('body', $._expression),
+    ),
+
     // --- patterns -----------------------------------------------------------
 
     _pattern: ($) => choice(
@@ -238,6 +257,8 @@ module.exports = grammar({
       $.constructor_pattern,
       $.tuple_pattern,
       $.or_pattern,
+      $.alias_pattern,
+      $.parenthesized_pattern,
     ),
 
     wildcard_pattern: (_) => '_',
@@ -255,7 +276,18 @@ module.exports = grammar({
       ')',
     ),
 
-    or_pattern: ($) => prec.left(seq($._pattern, '|', $._pattern)),
+    // `|` binds loosest, `as` tighter: `A | B as s` is `A | (B as s)`.
+    or_pattern: ($) => prec.left(1, seq($._pattern, '|', $._pattern)),
+
+    // pattern as name   (distinct from `e with impl as name`)
+    alias_pattern: ($) => prec.left(2, seq(
+      field('pattern', $._pattern),
+      'as',
+      field('alias', $.identifier),
+    )),
+
+    // (A | B) as s
+    parenthesized_pattern: ($) => seq('(', $._pattern, ')'),
 
     // --- functions ----------------------------------------------------------
 

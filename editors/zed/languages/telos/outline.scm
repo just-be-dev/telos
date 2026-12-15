@@ -58,6 +58,12 @@
   state: (_) @name
   operation: (type_identifier) @name) @item
 
+(machine_group
+  state: (_) @name) @item
+
+(group_clause
+  operation: (type_identifier) @name) @item
+
 (function_declaration
   "fn" @context
   name: (identifier) @name
