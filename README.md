@@ -132,6 +132,32 @@ runtime interprets them with generators, so `call()` and `start()` stay
 synchronous. Effect is used only at the host boundary. `oxlint.config.ts`
 forbids `effect` imports in the core modules.
 
+## Static checker
+
+`telos-js/check` type-checks a script without running it. It is opt-in:
+`load` and the runtime are unchanged.
+
+```ts
+import * as Check from "telos-js/check";
+
+const report = yield* Check.check(source); // TelosSyntaxError only
+// report.status: "verified" | "incomplete" | "rejected"
+// report.diagnostics: { code, severity, message, loc }[]
+const program = yield* Check.loadChecked(source); // + TelosTypeError
+```
+
+`loadChecked` fails with `TelosTypeError` unless the report is `verified`
+(pass `{ allowIncomplete: true }` to accept `incomplete`). From the shell:
+
+```sh
+node src/check/cli.ts [--types] [--allow-incomplete] FILE.telos...
+# exit 0 verified, 1 rejected or syntax error, 2 incomplete, 64 usage
+```
+
+`incomplete` means some part could not be established statically; the
+checker never counts it as verified. What is and is not checked:
+[src/check/COVERAGE.md](src/check/COVERAGE.md).
+
 ## Supported subset
 
 | Area | Supported |
@@ -276,7 +302,8 @@ flow (§6.5.1) in a machine, installed once for the whole game.
 
 ## Not implemented
 
-- **No general type checker.** The load-time requirement analysis follows
+- **No type checking at load time.** The opt-in static checker
+  (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows
   nominal effects through calls, both branches, recursion, known callbacks,
   partial applications, and handler setup and clauses. Explicit rows are
   checked upper bounds and are advertised even if not fully used. This is
@@ -318,6 +345,7 @@ src/index.ts        public JS entry ("telos-js"); src/index.js re-exports it
 src/failures.ts     Effect tagged errors and TelosError -> failure mapping
 src/driver.ts       Effect driver behind Telos.run and Program#run
 src/effect.ts       Effect API ("telos-js/effect")
+src/check/          static checker ("telos-js/check"), its CLI and COVERAGE.md
 examples/           approval.telos, run.js, run-effect.ts; atm.telos, run-atm.js;
                     checkers/ (game with its turn machine + host)
 test/               node --test suites (*.test.js) and Vitest suites (*.test.ts)

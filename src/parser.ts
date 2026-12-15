@@ -670,13 +670,16 @@ class Parser {
       } else {
         name = this.expect("ident");
       }
+      let type: Ast.TypeNode | undefined;
       if (this.isSym(":")) {
         this.next();
-        this.type();
+        type = this.type();
       }
       this.expectSym("=");
       const init = this.expression();
-      return { kind: "Let", name, mutable, init, loc };
+      return type
+        ? { kind: "Let", name, mutable, type, init, loc }
+        : { kind: "Let", name, mutable, init, loc };
     }
     if (this.is("ident") && this.isSym("=", 1)) {
       const name = this.expect("ident");

@@ -136,6 +136,8 @@ export type Stmt =
       readonly kind: "Let";
       readonly name: string;
       readonly mutable: boolean;
+      /** `let x: T = ...`: not checked when running; the static checker checks it. */
+      readonly type?: TypeNode;
       readonly init: Expr;
       readonly loc: Loc;
     }
