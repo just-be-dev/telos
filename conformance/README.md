@@ -101,21 +101,22 @@ source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
 #### Counts (as of this writing; tests pin relations, not totals)
 
-Core, 83 cases: items normative 115 pass / 92 fail / 24 pending, legacy 9 / 26 /
-0; runs normative 12 / 39 / 22, legacy 1 / 21 / 0; pending by component parser 0,
-checker 2, runtime 22. The lenient run exits 1 (see below); `--informative`
-adds message drift (100 / 107 / 24). Check items: 66 of 68 pass. Every run
-that fails, fails because its load did (a static rejection).
+Core, 83 cases: items normative 137 pass / 92 fail / 2 pending, legacy 9 / 26 /
+0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0; pending by component parser 0,
+checker 2, runtime 0. The lenient run exits 1 (see below); `--informative`
+adds message drift (122 / 107 / 2). Every run that fails, fails because its load
+did (a static rejection).
 
-Spec mode (`--spec`), 96 cases: items normative 204 / 1 / 55, legacy 10 / 0 /
-0; runs normative 19 / 0 / 52, legacy 2 / 0 / 0; pending by component checker
-12 (incomplete checks), runtime 43 (runs that reach `with` or an effect
-operation).
+Spec mode (`--spec`), 96 cases: items normative 247 / 1 / 12, legacy 10 / 0 /
+0; runs normative 62 / 0 / 9, legacy 2 / 0 / 0; pending by component checker
+12 (incomplete checks), runtime 0. Effects, handlers and machines run, host
+requests included (`TelosRuntime` answers them through one-shot tokens). The
+one failure is `patterns/mixed-pattern-kinds`, whose diagnostic the checker
+locates at a different arm than the spec expects.
 
 Extensions, 80 cases: loads 22 pass / 58 fail / 0 pending; `--feature
-load-time-checking` passes all 7 loads and 8 of its 9 runs (the ninth reaches
-an effect the runtime does not implement yet). Most failures are still syntax
-the TS-parity parser rejects.
+load-time-checking` passes all 7 loads and all 9 runs. Most failures are still
+syntax the TS-parity parser rejects.
 
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails
 in a case whose load passes, and every pending one has a known reason.

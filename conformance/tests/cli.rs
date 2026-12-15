@@ -46,25 +46,27 @@ fn the_core_run_loads_through_the_checker() {
     let runs = counts(&out, "runs:");
     assert!(runs[0] > 0, "no normative run passes: {out}");
 
-    // Effects, handlers and machines are not implemented: their runs stay pending on
-    // the runtime, never fall back or fail.
+    // Effects, handlers and machines run through the façade: every run of these
+    // machine cases passes, with nothing failing; what stays pending is the checker's.
     let o = run(&["--quiet", "machines/door-complete", "machines/atm", "checker/incomplete"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    let pending = pending_by_component(&out);
-    assert!(pending[1] > 0 && pending[2] > 0, "{out}");
+    let runs = counts(&out, "runs:");
+    assert_eq!((runs[1], runs[2]), (0, 0), "{out}");
+    assert!(runs[0] >= 10, "{out}");
+    assert!(pending_by_component(&out)[1] > 0, "{out}");
 }
 
 #[test]
 fn strict_run_fails_on_pending_normative_items() {
-    let o = run(&["--strict", "machines/door-complete"]);
+    let o = run(&["--strict", "checker/incomplete"]);
     assert_eq!(o.status.code(), Some(1));
     let out = stdout(&o);
-    assert!(out.contains("pend machines/door-complete"), "{out}");
+    assert!(out.contains("pend checker/incomplete-ambiguous-operation"), "{out}");
     assert!(
         out.contains(
-            "pending normative run 0 (A complete door machine loads and runs): runtime: \
-             with is not supported by this runtime yet"
+            "pending normative load: checker: semantic load: check incomplete (Cannot tell \
+             which effect's Get this selects"
         ),
         "{out}"
     );

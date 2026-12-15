@@ -8,8 +8,7 @@
 //!   with the corpus, and a run that fails does so only because its load did (a static
 //!   rejection, judged by `tests/check.rs`);
 //! - whatever the façade cannot run is pending with a reason (an incomplete check, or
-//!   a run that reaches an effect, handler or machine the runtime does not implement),
-//!   never a failure and never a fallback to the TypeScript reference.
+//!   a run that reaches a construct the runtime does not implement), never a failure and never a fallback to the TypeScript reference.
 
 use telos_conformance::check::CHECK_INCOMPLETE;
 use telos_conformance::corpus::{self, LoadedCase};
@@ -22,7 +21,11 @@ use telos_conformance::{
 type Telos = Implementation<SyntaxParser<CheckedLoad>, TelosChecker, TelosRuntime>;
 
 fn imp() -> Telos {
-    Implementation { parser: checked_parser(), checker: TelosChecker, runtime: TelosRuntime }
+    Implementation {
+        parser: checked_parser(),
+        checker: TelosChecker,
+        runtime: TelosRuntime::default(),
+    }
 }
 
 const NORMATIVE: Settings =
@@ -91,11 +94,11 @@ fn run_verdict<'a>(report: &'a CaseReport, name: &str) -> &'a Verdict {
         .unwrap_or_else(|| panic!("{}: no run {name}", report.id))
 }
 
-/// `patterns/match` runs pure entries: literals, tuples, host-built `Ok` and `Err`
-/// arguments, nested error patterns, and a located run-time defect. Its entries that
-/// install handlers or use machines stay pending.
+/// `patterns/match` runs pure entries (literals, tuples, host-built `Ok` and `Err`
+/// arguments, nested error patterns, a located run-time defect) and entries that
+/// install handlers or use machines: all of them pass.
 #[test]
-fn pure_match_runs_pass_and_effectful_ones_stay_pending() {
+fn match_runs_pass_with_handlers_and_machines() {
     for reports in [core_reports(), spec_reports()] {
         let report = reports.iter().find(|r| r.id == "patterns/match").expect("case");
         for name in [
@@ -104,18 +107,25 @@ fn pure_match_runs_pass_and_effectful_ones_stay_pending() {
             "a host-built Ok matches",
             "a host-built Err of a declared error matches",
             "an unlisted error is a defect at run time",
-        ] {
-            assert_eq!(run_verdict(report, name), &Verdict::Pass, "{name}");
-        }
-        for name in [
             "the scrutinee is evaluated once, before any arm",
             "() in arms, impl arguments and machine states",
         ] {
-            let verdict = run_verdict(report, name);
-            assert!(
-                matches!(verdict, Verdict::Pending(p) if p.component == Component::Runtime),
-                "{name}: {verdict:?}"
-            );
+            assert_eq!(run_verdict(report, name), &Verdict::Pass, "{name}");
+        }
+    }
+}
+
+/// Machines run through the façade with the checker's completions, host effects
+/// included: every run of `machines/atm` passes in both corpora.
+#[test]
+fn machine_runs_pass() {
+    for reports in [core_reports(), spec_reports()] {
+        let report = reports.iter().find(|r| r.id == "machines/atm").expect("case");
+        let runs: Vec<_> =
+            report.items.iter().filter(|i| matches!(i.subject, Subject::Run { .. })).collect();
+        assert!(runs.len() >= 6);
+        for item in runs {
+            assert_eq!(item.verdict, Verdict::Pass, "{:?}", item.subject);
         }
     }
 }

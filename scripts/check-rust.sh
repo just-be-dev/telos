@@ -16,7 +16,7 @@ if ! rustup component list --toolchain "$toolchain" --installed 2>/dev/null | gr
 fi
 
 # Crates that cannot build for wasm32-unknown-unknown (the native CLI) go here.
-native_only=()
+native_only=(telos-cli)
 wasm_excludes=()
 for crate in "${native_only[@]+"${native_only[@]}"}"; do wasm_excludes+=(--exclude "$crate"); done
 

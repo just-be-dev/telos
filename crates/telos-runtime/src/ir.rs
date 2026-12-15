@@ -86,7 +86,6 @@ pub(crate) enum Node {
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),
@@ -105,9 +104,6 @@ pub(crate) enum Node {
     Continue,
     /// `return` or `return value`: complete the innermost function.
     Return(Option<NodeId>),
-    /// A construct this runtime does not run yet; evaluating it is a runtime failure
-    /// naming the feature.
-    Unsupported(&'static str),
 }
 
 /// A part of [`Node::Interp`].

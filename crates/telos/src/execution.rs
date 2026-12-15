@@ -1,0 +1,269 @@
+//! Executions: stepping, host requests, one-shot tokens, answers and cancellation
+//! (spec §10, "Start", "Suspend", "Complete", "Cancel").
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use telos_core::{Diagnostic, Phase};
+use telos_runtime::{Run, codes};
+
+use crate::error::CallError;
+use crate::value::{Declared, HostValue};
+
+/// Distinguishes executions, so a token from one is refused by another.
+static EXECUTIONS: AtomicU64 = AtomicU64::new(0);
+
+/// A one-shot handle to a suspended execution's pending request. Completing or
+/// cancelling consumes it; any later use, and any use on another execution, is a
+/// [`CallError::Host`]. Tokens are process-local, never durable operation IDs (§10.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Token {
+    execution: u64,
+    seq: u64,
+}
+
+/// An operation that reached the host (`HostRequest` of the reference).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    /// The effect, e.g. `Approval`.
+    pub effect: String,
+    /// The operation, e.g. `Wait`.
+    pub op: String,
+    /// The arguments, converted exactly; values that hold code (closures, handlers)
+    /// come out as [`HostValue::Opaque`].
+    pub args: Vec<HostValue>,
+}
+
+/// A pending request and the token that answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suspension {
+    /// The one-shot token: pass it to [`Execution::resume`], [`Execution::complete`]
+    /// or [`Execution::cancel`].
+    pub token: Token,
+    /// What the execution asks of the host.
+    pub request: Request,
+}
+
+/// What an [`Execution`] did in one [`Execution::step`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// The entry returned this value (an `Err` for an entry that failed).
+    Done(HostValue),
+    /// The budget ran out; step again to continue.
+    Paused,
+    /// The execution waits on the host. Stepping again returns the same suspension
+    /// until it is completed or cancelled.
+    Suspended(Suspension),
+}
+
+/// Where an execution stands after [`Execution::run`] or [`Execution::resume`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// The entry returned this value (an `Err` for an entry that failed).
+    Done(HostValue),
+    /// The execution waits on the host.
+    Suspended(Suspension),
+}
+
+/// An execution of an entry: heap data the host drives with [`Execution::step`] (or
+/// [`Execution::run`]), answering each [`Suspension`] once with
+/// [`Execution::resume`] or ending the execution with [`Execution::cancel`].
+#[derive(Debug)]
+pub struct Execution {
+    run: Run,
+    id: u64,
+    declared: Rc<Declared>,
+    granted: BTreeSet<String>,
+    /// The pending request: its façade token and the runtime's.
+    pending: Option<(Token, telos_core::Token)>,
+    /// Tokens issued so far; a token below this was consumed.
+    issued: u64,
+    /// The token that cancelled this execution, to say how a reused token was consumed.
+    cancelled: Option<Token>,
+    ended: bool,
+}
+
+impl Execution {
+    pub(crate) fn new(run: Run, declared: Rc<Declared>, capabilities: &[&str]) -> Self {
+        Self {
+            run,
+            id: EXECUTIONS.fetch_add(1, Ordering::Relaxed),
+            declared,
+            granted: capabilities.iter().map(|c| (*c).to_owned()).collect(),
+            pending: None,
+            issued: 0,
+            cancelled: None,
+            ended: false,
+        }
+    }
+
+    /// Take up to `budget` evaluation steps. While a request is pending this returns
+    /// it again without running.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Failed`] for a defect; [`CallError::Unsupported`] when the run
+    /// reaches a construct this runtime does not implement; [`CallError::Host`] for an
+    /// operation of an effect the host did not grant (the execution ends, unwinding
+    /// its installations) or a step after the execution ended.
+    pub fn step(&mut self, budget: u64) -> Result<Progress, CallError> {
+        if self.ended {
+            return Err(host("This execution has already finished".to_owned()));
+        }
+        match self.run.step(budget) {
+            telos_runtime::Step::Done(v) => {
+                self.ended = true;
+                Ok(Progress::Done(HostValue::from_runtime(&v)))
+            }
+            telos_runtime::Step::Paused => Ok(Progress::Paused),
+            telos_runtime::Step::Failed(d) => {
+                self.ended = true;
+                Err(classify(d))
+            }
+            telos_runtime::Step::Suspended { token: inner, request } => {
+                let request = Request {
+                    effect: request.effect.to_string(),
+                    op: request.op.to_string(),
+                    args: request.args.iter().map(HostValue::from_runtime).collect(),
+                };
+                if !self.granted.contains(&request.effect) {
+                    // As the reference's `Execution`: an ungranted operation ends the run.
+                    self.ended = true;
+                    self.run.cancel(inner).map_err(classify)?;
+                    return Err(host(format!(
+                        "Unhandled operation {}.{}: the host does not provide {}",
+                        request.effect, request.op, request.effect
+                    )));
+                }
+                let token = match self.pending {
+                    Some((token, _)) => token,
+                    None => {
+                        let token = Token { execution: self.id, seq: self.issued };
+                        self.issued += 1;
+                        self.pending = Some((token, inner));
+                        token
+                    }
+                };
+                Ok(Progress::Suspended(Suspension { token, request }))
+            }
+        }
+    }
+
+    /// Step until the execution ends or waits on the host.
+    ///
+    /// # Errors
+    ///
+    /// As [`Execution::step`].
+    pub fn run(&mut self) -> Result<State, CallError> {
+        loop {
+            match self.step(u64::MAX)? {
+                Progress::Done(v) => return Ok(State::Done(v)),
+                Progress::Suspended(s) => return Ok(State::Suspended(s)),
+                Progress::Paused => {}
+            }
+        }
+    }
+
+    /// Step until the execution ends; a host request is an error.
+    ///
+    /// # Errors
+    ///
+    /// As [`Execution::step`], and [`CallError::Host`] if the execution suspends (it
+    /// stays suspended).
+    pub fn finish(&mut self) -> Result<HostValue, CallError> {
+        match self.run()? {
+            State::Done(v) => Ok(v),
+            State::Suspended(s) => Err(host(format!(
+                "The execution waits on {}.{}; resume or cancel it",
+                s.request.effect, s.request.op
+            ))),
+        }
+    }
+
+    /// The pending request, if the execution is suspended.
+    #[must_use]
+    pub fn pending(&self) -> Option<Suspension> {
+        let (token, inner) = self.pending?;
+        let request = self.run.pending(inner)?;
+        Some(Suspension {
+            token,
+            request: Request {
+                effect: request.effect.to_string(),
+                op: request.op.to_string(),
+                args: request.args.iter().map(HostValue::from_runtime).collect(),
+            },
+        })
+    }
+
+    /// Answer the request `token` was issued for (spec §10, "Complete"), without
+    /// running. The answer is converted exactly and checked against the operation's
+    /// declared answer type before the token is consumed, so a refused answer leaves
+    /// the request pending.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Host`] for a token that is not pending (already resumed or
+    /// cancelled, or from another execution) or an answer that does not fit.
+    pub fn complete(&mut self, token: Token, answer: &HostValue) -> Result<(), CallError> {
+        let inner = self.take_check(token)?;
+        let value = answer.to_runtime(&self.declared).map_err(|r| host(r.0))?;
+        self.run.complete(inner, value).map_err(classify)?;
+        self.pending = None;
+        Ok(())
+    }
+
+    /// [`Execution::complete`], then [`Execution::run`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Execution::complete`] and [`Execution::step`].
+    pub fn resume(&mut self, token: Token, answer: &HostValue) -> Result<State, CallError> {
+        self.complete(token, answer)?;
+        self.run()
+    }
+
+    /// Cancel the request `token` was issued for and end the execution (spec §10,
+    /// "Cancel"): the suspended computation unwinds and every installation in it ends.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Host`] for a token that is not pending.
+    pub fn cancel(&mut self, token: Token) -> Result<(), CallError> {
+        let inner = self.take_check(token)?;
+        self.run.cancel(inner).map_err(classify)?;
+        self.pending = None;
+        self.cancelled = Some(token);
+        self.ended = true;
+        Ok(())
+    }
+
+    /// The runtime token of `token` if it is pending; otherwise why not.
+    fn take_check(&self, token: Token) -> Result<telos_core::Token, CallError> {
+        if token.execution != self.id {
+            return Err(host("This token belongs to another execution".to_owned()));
+        }
+        match self.pending {
+            Some((pending, inner)) if pending == token => Ok(inner),
+            _ if token.seq < self.issued => {
+                let how = if self.cancelled == Some(token) { "cancelled" } else { "resumed" };
+                Err(host(format!("This suspension token was already {how}; a token is one-shot")))
+            }
+            _ => Err(host("This token was not issued by this execution".to_owned())),
+        }
+    }
+}
+
+pub(crate) fn host(message: String) -> CallError {
+    CallError::Host(Diagnostic::error(Phase::Host, codes::HOST_CALL, message))
+}
+
+pub(crate) fn classify(d: Diagnostic) -> CallError {
+    if d.code == codes::UNSUPPORTED {
+        CallError::Unsupported(d)
+    } else if d.phase == Phase::Host {
+        CallError::Host(d)
+    } else {
+        CallError::Failed(d)
+    }
+}

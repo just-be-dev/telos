@@ -1,13 +1,16 @@
 //! Loading through the checker gate, and running entries.
 
+use std::rc::Rc;
+
 use telos_check::{CheckReport, LoadPolicy, Status};
-use telos_core::{Diagnostic, Phase, Source};
+use telos_core::Source;
 use telos_runtime::completion::{Insertion, Target, Wrap};
 use telos_runtime::{Limits, Value, codes};
 use telos_syntax::ast::{self, Decl, TypeKind};
 
 use crate::entries::{Entries, Entry};
 use crate::error::{CallError, LoadError, Unestablished};
+use crate::execution::{Execution, classify, host};
 use crate::value::{Declared, HostValue};
 
 /// An entry's contract, as `Program#signature` describes it (§10).
@@ -27,7 +30,7 @@ pub struct Program {
     runtime: telos_runtime::Program,
     report: CheckReport,
     entries: Entries,
-    declared: Declared,
+    declared: Rc<Declared>,
 }
 
 /// Parse, check and load `source`.
@@ -80,13 +83,19 @@ impl Program {
                 _ => None,
             })
             .collect();
-        Ok(Self { runtime, report, entries, declared: Declared { errors } })
+        Ok(Self { runtime, report, entries, declared: Rc::new(Declared { errors }) })
     }
 
     /// The checker's report: warnings, declaration types and the elaboration.
     #[must_use]
     pub const fn report(&self) -> &CheckReport {
         &self.report
+    }
+
+    /// The effects a host may grant: `effect` declarations and inline machine effects,
+    /// sorted.
+    pub fn effects(&self) -> impl Iterator<Item = &str> {
+        self.entries.effects.iter().map(String::as_str)
     }
 
     /// The effects `entry` requires of the host (as in [`Signature::requirements`]);
@@ -114,9 +123,10 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// [`CallError::Host`] for a missing entry, an entry with requirements, or
-    /// arguments that do not fit; [`CallError::Failed`] for a defect;
-    /// [`CallError::Unsupported`] for an entry this implementation cannot run yet.
+    /// [`CallError::Host`] for a missing entry, arguments that do not fit, or a run
+    /// that reaches the host with an operation (no capability is granted);
+    /// [`CallError::Failed`] for a defect; [`CallError::Unsupported`] for a construct
+    /// this implementation cannot run yet.
     pub fn call(&self, entry: &str, args: &[HostValue]) -> Result<HostValue, CallError> {
         let e = self.entry(entry)?;
         if !e.requirements.is_empty() {
@@ -125,19 +135,20 @@ impl Program {
             )));
         }
         let values = self.arguments(entry, e, args)?;
-        let mut execution = self.begin(entry, values, Limits::default())?;
+        let mut execution = self.begin(entry, values, &[], Limits::default())?;
         execution.finish()
     }
 
     /// Start an execution of `entry(args...)`, granting `capabilities` (`Program.start`).
-    /// It does not run until [`Execution::step`].
+    /// It does not run until [`Execution::step`] or [`Execution::run`]. An operation
+    /// that reaches the host suspends the execution with a one-shot token if its
+    /// effect is granted, and ends it with [`CallError::Host`] otherwise.
     ///
     /// # Errors
     ///
     /// [`CallError::Host`] for a missing entry, arguments that do not fit, or a
     /// capability that is not an effect the program declares, or a required effect
-    /// the host does not grant; [`CallError::Unsupported`] when the run reaches an
-    /// effect, handler or machine (not implemented by the runtime yet).
+    /// the host does not grant (the entry's checked requirement row, §10 "Start").
     pub fn start(
         &self,
         entry: &str,
@@ -180,7 +191,7 @@ impl Program {
                 missing.join(", ")
             )));
         }
-        self.begin(entry, values, limits)
+        self.begin(entry, values, capabilities, limits)
     }
 
     fn entry(&self, name: &str) -> Result<&Entry, CallError> {
@@ -213,68 +224,15 @@ impl Program {
         Ok(values)
     }
 
-    fn begin(&self, name: &str, args: Vec<Value>, limits: Limits) -> Result<Execution, CallError> {
+    fn begin(
+        &self,
+        name: &str,
+        args: Vec<Value>,
+        capabilities: &[&str],
+        limits: Limits,
+    ) -> Result<Execution, CallError> {
         let run = self.runtime.start_with(name, args, limits).map_err(classify)?;
-        Ok(Execution { run })
-    }
-}
-
-/// An execution of an entry: heap data the host drives with [`Execution::step`].
-#[derive(Debug)]
-pub struct Execution {
-    run: telos_runtime::Run,
-}
-
-/// What an [`Execution`] did in one [`Execution::step`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Progress {
-    /// The entry returned this value (an `Err` for an entry that failed).
-    Done(HostValue),
-    /// The budget ran out; step again to continue.
-    Paused,
-}
-
-impl Execution {
-    /// Take up to `budget` evaluation steps.
-    ///
-    /// # Errors
-    ///
-    /// [`CallError::Failed`] for a defect, [`CallError::Unsupported`] when the run
-    /// reaches a construct this runtime does not implement, [`CallError::Host`] when
-    /// stepped after it ended.
-    pub fn step(&mut self, budget: u64) -> Result<Progress, CallError> {
-        match self.run.step(budget) {
-            telos_runtime::Step::Done(v) => Ok(Progress::Done(HostValue::from_runtime(&v))),
-            telos_runtime::Step::Paused => Ok(Progress::Paused),
-            telos_runtime::Step::Failed(d) => Err(classify(d)),
-        }
-    }
-
-    /// Step until the execution ends.
-    ///
-    /// # Errors
-    ///
-    /// As [`Execution::step`].
-    pub fn finish(&mut self) -> Result<HostValue, CallError> {
-        loop {
-            if let Progress::Done(v) = self.step(u64::MAX)? {
-                return Ok(v);
-            }
-        }
-    }
-}
-
-fn host(message: String) -> CallError {
-    CallError::Host(Diagnostic::error(Phase::Host, codes::HOST_CALL, message))
-}
-
-fn classify(d: Diagnostic) -> CallError {
-    if d.code == codes::UNSUPPORTED {
-        CallError::Unsupported(d)
-    } else if d.phase == Phase::Host {
-        CallError::Host(d)
-    } else {
-        CallError::Failed(d)
+        Ok(Execution::new(run, self.declared.clone(), capabilities))
     }
 }
 

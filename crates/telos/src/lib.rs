@@ -31,29 +31,42 @@
 //! # Running
 //!
 //! [`Program::call`] runs an entry with no capabilities; [`Program::start`] returns an
-//! [`Execution`] the host steps with a budget. Arguments are checked against the
-//! entry's parameter annotations and converted exactly ([`HostValue`]); results come
-//! back as host values, an entry that fails as an `Err` value, and defects as
+//! [`Execution`] the host drives with [`Execution::step`] (a budget) or
+//! [`Execution::run`]. Arguments are checked against the entry's parameter
+//! annotations and converted exactly ([`HostValue`]); results come back as host
+//! values, an entry that fails as an `Err` value, and defects as
 //! [`CallError::Failed`] with the runtime's located diagnostic.
 //!
-//! # Not implemented yet
+//! # Host requests
 //!
-//! Each entry's [`Signature`] lists the effects its checked requirement row needs;
-//! [`Program::call`] refuses an entry with requirements and [`Program::start`] one
-//! whose requirements the host does not grant (§10, "Start"). The runtime does not
-//! implement effects, handlers and machines yet: a run that reaches one is
-//! [`CallError::Unsupported`]. There is no fallback to the TypeScript
-//! reference. Executions never suspend on a host request yet, so there are no tokens,
-//! `resume` or `cancel`.
+//! Each entry's [`Signature`] lists the effects its checked requirement row needs
+//! (`Heap` aside, a runtime operation). [`Program::call`] refuses an entry with
+//! requirements, and [`Program::start`] one whose requirements the host does not grant
+//! (§10, "Start").
+//!
+//! An operation no installation in the program handles reaches the host. If the host
+//! granted its effect, the execution suspends with a [`Suspension`]: the [`Request`]
+//! (arguments as host values) and a one-shot [`Token`]. The host answers once with
+//! [`Execution::resume`] (or [`Execution::complete`], then steps), or ends the
+//! execution with [`Execution::cancel`], which unwinds it and ends every installation
+//! in it. The answer is converted exactly and checked against the operation's
+//! declared answer type before the token is consumed, so a refused answer leaves the
+//! request pending. A consumed token, or one from another execution, is refused with
+//! [`CallError::Host`]. An operation whose effect was not granted ends the execution
+//! with [`CallError::Host`], as does any operation reaching the host from
+//! [`Program::call`]. Effects, handlers and machines run in `telos-runtime`; there is
+//! no fallback to the TypeScript reference.
 
 #![forbid(unsafe_code)]
 
 mod entries;
 mod error;
+mod execution;
 mod program;
 mod value;
 
 pub use error::{CallError, LoadError, Unestablished};
-pub use program::{Execution, Program, Progress, Signature, load};
+pub use execution::{Execution, Progress, Request, State, Suspension, Token};
+pub use program::{Program, Signature, load};
 pub use telos_runtime::Int;
 pub use value::{Family, HostValue};
