@@ -1,29 +1,25 @@
-/* One neutral palette, one accent. Structure comes from spacing, rules and
-   type, not from boxes; monospace is reserved for code and program output. */
+/* The REPL shares the site's terminal palette (site/site.css, loaded first). */
 :root {
-  color-scheme: light dark;
-  --bg: #fafafa;
-  --fg: #1a1a1a;
-  --muted: #666;
-  --rule: #e2e2e2;
-  --well: #f0f0f0;
-  --accent: #1d4ed8;
+  --muted: var(--fg2);
+  --rule: var(--fg2);
+  --well: var(--bg1);
   --on-accent: #fff;
-  --ok: #17663a;
-  --err: #b3261e;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ok: var(--green);
+  --err: #aa0000;
+  --selection: color-mix(in srgb, var(--accent) 30%, transparent);
+  --cm-keyword: var(--accent);
+  --cm-string: #00aa00;
+  --cm-number: #aa5500;
+  --cm-comment: var(--fg2);
+  --cm-type: #aa00aa;
+  --cm-operator: var(--fg1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161616;
-    --fg: #e8e8e8;
-    --muted: #9a9a9a;
-    --rule: #2c2c2c;
-    --well: #202020;
-    --accent: #8fb0ff;
-    --on-accent: #101010;
-    --ok: #6fd39a;
-    --err: #ff8a80;
+    --err: #ff5555;
+    --cm-string: #55ff55;
+    --cm-number: #ffff55;
+    --cm-type: #ff55ff;
   }
 }
 * {
@@ -39,11 +35,7 @@ body {
   flex-direction: column;
   background: var(--bg);
   color: var(--fg);
-  font:
-    15px/1.5 system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font: 1rem/1.5 var(--mono);
 }
 code,
 pre,
@@ -325,18 +317,48 @@ kbd {
 
 @media (max-width: 760px) {
   main {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
   aside {
     border-right: 0;
     border-bottom: 1px solid var(--rule);
-    max-height: 32vh;
-    padding: 0.75rem 1rem;
+    max-height: none;
+    overflow: visible;
+    padding: 0.25rem 1rem;
   }
-  header,
+  aside .list {
+    display: flex;
+    gap: 0.5ch;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+  aside .list li {
+    flex: none;
+  }
+  aside .list button {
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    margin: 0;
+    width: auto;
+    padding: 0.25rem 1ch;
+    white-space: nowrap;
+  }
+  .editor-row {
+    min-width: 0;
+  }
+  aside .list .b,
+  aside .muted,
+  aside .note,
+  aside h2 {
+    display: none;
+  }
+  .app .toolbar {
+    padding: 0.25rem 0;
+  }
+  .top,
   #transcript,
-  #editor-form {
+  .editor-block {
     padding-left: 1rem;
     padding-right: 1rem;
   }
@@ -350,4 +372,51 @@ kbd {
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.3;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.app > main {
+  flex: 1;
+  min-height: 0;
+}
+.top {
+  padding: 0 2ch;
+}
+.app .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1ch;
+  padding: 0.5rem 0;
+  align-items: center;
+}
+.link.current {
+  background: var(--fg);
+  color: var(--bg);
+}
+.editor {
+  flex: 1;
+  min-width: 0;
+}
+.editor-block {
+  padding: 0 1ch 0.5rem;
+}
+.answer-row {
+  display: flex;
+  gap: 1ch;
+  margin-top: 0.5rem;
+}
+.answer-row input {
+  flex: 1;
+  min-width: 0;
 }

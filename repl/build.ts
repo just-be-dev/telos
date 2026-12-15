@@ -22,6 +22,7 @@ export async function build(): Promise<string> {
   }
   await cp(`${here}index.html`, `${out}index.html`);
   await cp(`${here}style.css`, `${out}style.css`);
+  await cp(`${here}_headers`, `${out}_headers`);
   return out;
 }
 
