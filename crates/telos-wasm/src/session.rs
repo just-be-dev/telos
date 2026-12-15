@@ -13,6 +13,7 @@ use telos::{CallError, Execution, HostValue, LoadError, Progress, Suspension, To
 use telos_check::{DeclKind, Status};
 use telos_core::{Code, Diagnostic, Phase, Source};
 use telos_runtime::Limits;
+use telos_syntax::ast::Decl;
 
 use crate::encode::{diagnostic_json, read_value, read_values, value_json};
 use crate::json::{self, Json};
@@ -189,6 +190,7 @@ impl Session {
         match op {
             "load" => self.load(request),
             "check" => check(request),
+            "outline" => outline(request),
             "signature" => self.signature(request),
             "call" => self.call(request),
             "start" => self.start(request),
@@ -439,6 +441,59 @@ fn check(request: &Json) -> Answer {
         ),
         ("types", types),
     ]))
+}
+
+/// The declarations of `source` as written, without checking or loading it: what a
+/// REPL needs to split one input into definitions. A syntax error is a `syntax`
+/// failure, located like `load`'s.
+fn outline(request: &Json) -> Answer {
+    let source = source_of(request)?;
+    let program = match telos_syntax::parse(&source) {
+        Ok(p) => p,
+        Err(d) => {
+            return fail(Failure {
+                reason: "syntax",
+                limitation: false,
+                diagnostics: vec![d],
+                deciding: None,
+                source: Some(source),
+            });
+        }
+    };
+    let decls = program.decls.iter().map(|decl| {
+        let kind = match decl {
+            Decl::Effect(_) => "effect",
+            Decl::Error(_) => "error",
+            Decl::Impl(_) => "impl",
+            Decl::Fn(_) => "fn",
+            Decl::Machine(_) => "machine",
+        };
+        let span = decl.span();
+        let start = source.position(span.start);
+        let end = source.position(span.end);
+        Json::object([
+            ("kind", Json::str(kind)),
+            ("name", Json::str(decl.name().name.clone())),
+            (
+                "span",
+                Json::object([
+                    ("start", Json::uint(u64::from(span.start))),
+                    ("end", Json::uint(u64::from(span.end))),
+                ]),
+            ),
+            ("line", Json::uint(u64::from(start.line))),
+            ("col", Json::uint(u64::from(start.utf16_column))),
+            ("endLine", Json::uint(u64::from(end.line))),
+            (
+                "range",
+                Json::object([
+                    ("from", Json::uint(u64::from(start.utf16_offset))),
+                    ("to", Json::uint(u64::from(end.utf16_offset))),
+                ]),
+            ),
+        ])
+    });
+    Ok(Json::object([("decls", Json::Array(decls.collect()))]))
 }
 
 fn string_field<'a>(request: &'a Json, key: &str) -> Result<&'a str, Fail> {

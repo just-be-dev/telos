@@ -21,6 +21,7 @@ export {
   type HostFunctions,
   type HostRequest,
   type Limits,
+  type OutlineDecl,
   type Signature,
   type StartOptions,
   type State,

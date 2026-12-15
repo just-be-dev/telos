@@ -115,6 +115,7 @@ macro_rules! operations {
 operations! {
     telos_load => "load",
     telos_check => "check",
+    telos_outline => "outline",
     telos_signature => "signature",
     telos_call => "call",
     telos_start => "start",

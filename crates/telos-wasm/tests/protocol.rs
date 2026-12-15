@@ -446,6 +446,7 @@ fn values_limits_and_malformed_input(r: &mut Recorder) {
             r.ask("drop_program", &format!(r#"{{"program":{program}}}"#));
         }
         r.ask("check", &request);
+        r.ask("outline", &request);
     }
 }
 

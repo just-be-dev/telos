@@ -78,6 +78,7 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | --- | --- | --- |
 | `load` | `{source, name?}` | `{program, effects: [..], functions: [..], diagnostics: [..]}`: every load gate passed (syntax, checker, build). Warnings are in `diagnostics`. |
 | `check` | `{source, name?}` | `{status: "verified" \| "incomplete" \| "rejected", diagnostics, types: {name: type}}`: the checker without loading. |
+| `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written (`kind` is `effect`, `error`, `impl`, `fn` or `machine`), parsed but not checked or loaded; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |
 | `signature` | `{program, entry}` | `{params: [..], requirements: [..]}` |
 | `call` | `{program, entry, args?: [value]}` | `{value}`: an entry with no host requirements, run to completion. |
 | `start` | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. |

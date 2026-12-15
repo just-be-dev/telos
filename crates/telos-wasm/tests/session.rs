@@ -134,3 +134,28 @@ fn step_budget_pauses_and_cancel_cleans_up() {
     assert_eq!(ask(&mut s, "drop_execution", r#"{"execution":1}"#), r#"{"ok":{"dropped":true}}"#);
     assert_eq!(s.counts(), (1, 0));
 }
+
+#[test]
+fn outline_lists_declarations_without_loading() {
+    let mut s = Session::new();
+    // `é` is two UTF-8 bytes and one UTF-16 unit: `range` counts UTF-16 units.
+    let source = "// é\nfn a() { 1 }\n\neffect Ask =\n    | Name -> String\nfn b() { nope }";
+    let mut quoted = String::new();
+    telos_wasm::json::write_string(&mut quoted, source);
+    let outline = ask(&mut s, "outline", &format!(r#"{{"source":{quoted}}}"#));
+    assert_eq!(
+        outline,
+        concat!(
+            r#"{"ok":{"decls":["#,
+            r#"{"kind":"fn","name":"a","span":{"start":6,"end":18},"line":2,"col":1,"endLine":2,"range":{"from":5,"to":17}},"#,
+            r#"{"kind":"effect","name":"Ask","span":{"start":20,"end":53},"line":4,"col":1,"endLine":5,"range":{"from":19,"to":52}},"#,
+            r#"{"kind":"fn","name":"b","span":{"start":54,"end":69},"line":6,"col":1,"endLine":6,"range":{"from":53,"to":68}}"#,
+            r#"]}}"#
+        )
+    );
+    // Nothing was loaded: an unknown name is the checker's business, not outline's.
+    assert_eq!(s.counts(), (0, 0));
+    let bad = ask(&mut s, "outline", r#"{"source":"fn bad() { 1 +\n}"}"#);
+    assert!(bad.starts_with(r#"{"error":{"kind":"syntax","reason":"syntax""#), "{bad}");
+    assert!(bad.contains(r#""loc":{"line":2,"col":1}"#), "{bad}");
+}

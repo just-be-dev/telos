@@ -193,6 +193,7 @@ export const ABI_VERSION = 1;
 const OPERATIONS = [
   "load",
   "check",
+  "outline",
   "signature",
   "call",
   "start",
@@ -241,6 +242,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
     ops: {
       load: op("load"),
       check: op("check"),
+      outline: op("outline"),
       signature: op("signature"),
       call: op("call"),
       start: op("start"),
@@ -262,6 +264,20 @@ export interface CheckReport {
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /** Checked declaration types, by name. */
   readonly types: Readonly<Record<string, string>>;
+}
+
+/** One declaration as `outline` reports it. */
+export interface OutlineDecl {
+  readonly kind: "effect" | "error" | "impl" | "fn" | "machine";
+  readonly name: string;
+  /** Byte offsets into the UTF-8 source. */
+  readonly span: { readonly start: number; readonly end: number };
+  /** 1-based first and last line, and the UTF-16 column where it starts. */
+  readonly line: number;
+  readonly col: number;
+  readonly endLine: number;
+  /** UTF-16 offsets, as a JS string indexes the source. */
+  readonly range: { readonly from: number; readonly to: number };
 }
 
 export interface Signature {
@@ -396,6 +412,18 @@ export class TelosWasm {
       source,
       ...(options.name === undefined ? {} : { name: options.name }),
     });
+  }
+
+  /**
+   * The declarations of `source` as written, parsed but neither checked nor loaded.
+   * Throws `TelosWasmError` (kind "syntax") for a syntax error.
+   */
+  outline(source: string, options: { readonly name?: string } = {}): ReadonlyArray<OutlineDecl> {
+    const { decls } = this.request<{ decls: ReadonlyArray<OutlineDecl> }>("outline", {
+      source,
+      ...(options.name === undefined ? {} : { name: options.name }),
+    });
+    return decls;
   }
 
   /** Live programs and executions in this instance (for leak checks). */
