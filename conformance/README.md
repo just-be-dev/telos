@@ -157,12 +157,10 @@ differ here. None is an adapter error; they are listed in `tests/check.rs`.
 - **Incomplete checks**: no core case is left `incomplete`; `tests/check.rs`
   keeps the pending path covered with a receiver whose effect a later function
   of its group decides.
-- **Extensions**: 5 negatives pass for an unrelated reason (`Task`, `boundary`
-  and `fail` are not built-ins: `concurrency/child-outlives-capability`,
-  `child-reads-parent-mut`, `exit-from-child`, `control/boundary-result-mismatch`,
-  `errors/fail-call`); `ownership/resume-twice` loads (continuation ownership is
-  not checked); `control/reserved-keyword` loads (the parser takes `while` as a
-  name); `concurrency/task-scope` is rejected (`Task`).
+- **Extensions**: every negative case that parses pins the `check` report
+  `telos-check` gives it (codes and locations normative), so none passes
+  for an unrelated reason; `errors/fail-call` is rejected because `fail` is
+  not a name (§8: errors are raised bare).
 
 Retiering or splitting the core cases above is corpus work, not done here.
 
