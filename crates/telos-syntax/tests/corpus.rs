@@ -51,6 +51,7 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("spec/08-errors.md:192", "Expected a new line but found 'catch'"),
     ("spec/08-errors.md:209", "Expected a new line before the next declaration"),
     ("hand-written:44", "Match guards are not supported by this prototype"),
+    ("examples/recovery.telos", "Expected a new line before the next declaration"),
 ];
 
 struct Case {

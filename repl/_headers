@@ -1,0 +1,26 @@
+# Cloudflare Workers static-assets headers. site/build.ts copies this file into dist/.
+# Every matching rule applies, in file order: a header set by two rules is joined
+# with a comma (two CSPs would both be enforced), so a later rule detaches the
+# earlier value with `! Name` before setting its own (repl/headers.ts mirrors this
+# for the local server and the tests).
+#
+# The page may not fetch or compile anything. A dedicated worker enforces the CSP
+# of its own script response, so only worker.js gets what the Telos runtime needs:
+# connect-src 'self' to fetch telos.<sha>.wasm beside it, and 'wasm-unsafe-eval' to
+# compile it. Never 'unsafe-eval'.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+/repl/worker.js
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+# The module's name carries its hash, so it never changes under a URL.
+/repl/*.wasm
+  Cache-Control: public, max-age=31536000, immutable

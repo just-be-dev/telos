@@ -1,0 +1,339 @@
+=== errors/error-as-return-type.telos
+error NotFound(id: Int)
+
+fn f() -> NotFound {
+    NotFound(1)
+}
+=== errors/fail-call.telos
+// Public/site builds wrote fail(NotFound(1)). Local Telos raises bare errors.
+// A good diagnostic suggests writing `NotFound(1)`.
+error NotFound(id: Int)
+
+fn f() {
+    fail(NotFound(1))
+}
+=== errors/named-sets.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+error ServiceUnavailable
+
+error LookupError = NotFound | Unavailable
+error RequestError = ..LookupError | ServiceUnavailable
+
+error FileError {
+    FileNotFound(path: String)
+    PermissionDenied(path: String)
+}
+
+fn lookup(n: Int) -> Result<Int, RequestError> {
+    match n {
+        0 => NotFound(0)
+        1 => Unavailable("down")
+        2 => ServiceUnavailable
+        _ => n
+    }
+}
+
+fn open(path: String) -> Result<String, FileError> {
+    match path {
+        "missing" => FileNotFound(path)
+        "secret" => PermissionDenied(path)
+        _ => path
+    }
+}
+
+fn recover(path: String) -> Result<String, PermissionDenied> {
+    (open(path)) catch {
+        FileNotFound(_) => "default"
+    }!
+}
+=== errors/set-alias-not-constructible.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+error LookupError = NotFound | Unavailable
+
+fn f() -> Result<Int, LookupError> {
+    LookupError
+}
+=== recovery/catch.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
+    let user = (require_user(id)) catch {
+        NotFound(_) => return "Guest"
+    }!
+    user
+}
+
+error FileNotFound(path: String)
+error ParseError
+
+fn read(path: String) -> Result<String, FileNotFound> {
+    match path {
+        "a" => "1"
+        "b" => "x"
+        _ => FileNotFound(path)
+    }
+}
+
+fn parse(text: String) -> Result<Int, ParseError> {
+    match text {
+        "1" => 1
+        _ => ParseError
+    }
+}
+
+fn label(path: String) -> String {
+    {
+        let n = parse(read(path)!)!
+        if n == 1 { "one" } else { "other" }
+    } catch {
+        FileNotFound(_) => "Missing file"
+        _ => "Unparseable"
+    }
+}
+
+error A
+error B
+
+fn raised_in_arm() -> Result<Int, B> {
+    { A } catch {
+        A => B
+    }
+}
+
+fn outer_catches_arm_failure() -> Int {
+    {
+        { A } catch {
+            A => B
+        }
+    } catch {
+        B => 7
+    }
+}
+
+error ServiceUnavailable
+
+fn translated(id: Int) -> Result<String, NotFound | ServiceUnavailable> requires Users {
+    (require_user(id)) catch {
+        NotFound(_) as err => err
+        Unavailable(_) as err => ServiceUnavailable caused_by err
+    }
+}
+=== recovery/unhandled-alternative.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn f(id: Int) -> Result<String, Unavailable> requires Users {
+    (require_user(id)) catch {
+        Unavailable(_) => "offline"
+    }!
+}
+=== guards/guard-does-not-cover.telos
+fn f(x: Int) -> Int {
+    match x {
+        n if n > 0 => 1
+    }
+}
+=== guards/guard-on-impl-clause.telos
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+impl odd_only() for Counter {
+    Next if true => 1
+}
+=== guards/guarded-recovery-not-exhaustive.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn zero_is_guest(id: Int) -> Result<String, Unavailable> requires Users {
+    (require_user(id)) catch {
+        NotFound(n) if n == 0 => "Guest"
+    }!
+}
+=== guards/guarded-recovery.telos
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn zero_is_guest(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    (require_user(id)) catch {
+        NotFound(n) if n == 0 => "Guest"
+    }!
+}
+=== guards/guarded-some-does-not-cover.telos
+fn f(o: Int?) -> Int {
+    match o {
+        Some(n) if n > 0 => n
+        None => 0
+    }
+}
+=== guards/impure-guard.telos
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn f(x: Int) -> Int requires Counter {
+    match x {
+        n if n > Counter.Next => 1
+        _ => 0
+    }
+}
+=== guards/match-guards.telos
+fn size(x: Int) -> String {
+    match x {
+        n if n > 3 => "big"
+        _ => "small"
+    }
+}
+
+// Arms are tried in order; a false guard falls through.
+fn order(x: Int) -> Int {
+    match x {
+        n if n > 9 => 1
+        n if n > 3 => 2
+        _ => 3
+    }
+}
+
+// The alias is bound before the guard runs.
+fn keep_positive(o: Int?) -> Int? {
+    match o {
+        Some(n) as s if n > 0 => s
+        _ => None
+    }
+}
+
+fn aliases() {
+    (keep_positive(Some(2)), keep_positive(Some(0)))
+}
+
+type Ev =
+    | A(Int)
+    | B(Int)
+
+// The guard applies to both alternatives.
+fn either(event: Ev, c: Bool) -> Int {
+    match event {
+        A(n) | B(n) if c => n
+        _ => 0
+    }
+}
+
+fn alternatives() {
+    (either(A(4), true), either(B(5), true), either(A(4), false), either(B(5), false))
+}
+=== guards/unreachable-after-guard.telos
+fn f(x: Int) -> Int {
+    match x {
+        n if n > 0 => 1
+        n => 2
+        _ => 3
+    }
+}
+=== control/return-targets.telos
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+error NotFound(id: Int)
+
+fn callback_return() {
+    List.each([1], fn(x) {
+        return ()
+    })
+    7
+}
+
+fn take() -> Int requires Counter {
+    return Counter.Next
+}
+
+fn taken() {
+    take() with counting_from(5)
+}
+
+// return NotFound(1) fails before returning, so the catch recovers it.
+fn raised(flag: Bool) -> Result<Int, NotFound> {
+    let n = {
+        if flag { return NotFound(1) } else { NotFound(2) }
+    } catch {
+        NotFound(_) => 7
+    }
+    n + 1
+}
+
+// return Err(...) returns a value and bypasses the catch.
+fn returned(flag: Bool) -> Result<Int, NotFound> {
+    let n = {
+        if flag { return Err(NotFound(1)) } else { NotFound(2) }
+    } catch {
+        NotFound(_) => 7
+    }
+    n + 1
+}

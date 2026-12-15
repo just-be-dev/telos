@@ -1,4 +1,4 @@
-# telos-js
+# Telos
 
 A prototype tree-walking interpreter for a small slice of the Telos draft
 specification (working draft 0.1, direct effects and scoped implementations). Strict TypeScript, run
@@ -20,6 +20,7 @@ mise install                  # bun 1.4.3 + node 24.18.1, then bun install
 mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check
 mise run example              # examples/run.js, plain JS API
 mise run example:effect       # examples/run-effect.ts, Effect API
+mise run build                # dist/repl, the static site Projects deploys
 mise run repl                 # browser REPL at http://127.0.0.1:4173/ (see repl/README.md)
 ```
 
@@ -35,8 +36,12 @@ on Node 24). JavaScript code imports the package name `telos-js` (or
 ## Example
 
 `examples/approval.telos` is the complete script from spec §1 plus the
-`Approval` effect, left for the host to implement.
-`examples/run.js` prints:
+`Approval` effect, left for the host to implement. The example hosts
+(`examples/*.js`, `examples/run-effect.ts`, `examples/checkers/checkers.js`)
+run on the Rust runtime compiled to Wasm (`telos-js/wasm`,
+`telos-js/wasm/node`; the module is `target/wasm/telos.wasm` from
+`mise run build:wasm`, else the committed `artifacts/telos.wasm`), through the
+same API shape as the TypeScript reference below. `examples/run.js` prints:
 
 ```
 main() = ((10, 11), (12, 13))

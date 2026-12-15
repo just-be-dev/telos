@@ -1,0 +1,86 @@
+=== control/return-targets.json normative ['§2.2', '§7.1', '§8.3.2', '12.9']
+ load: "ok"
+ run: return in a callback ends only the callback call callback_return [] null null -> {"value": {"int": "7"}}
+ run: the operand is evaluated before the transfer call taken [] null null -> {"value": {"int": "5"}}
+ run: return NotFound(1) is recovered call raised [{"bool": true}] null null -> {"value": {"ok": {"int": "8"}}}
+ run: bare NotFound(2) is recovered call raised [{"bool": false}] null null -> {"value": {"ok": {"int": "8"}}}
+ run: return Err(..) skips recovery and the addition call returned [{"bool": true}] null null -> {"value": {"err": {"error": {"name": "NotFound", "fields": [{"int": "1"}]}}}}
+ run: the else branch is still recovered call returned [{"bool": false}] null null -> {"value": {"ok": {"int": "8"}}}
+=== errors/error-as-return-type.json normative ['§8.1', '12a']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== errors/fail-call.json normative ['§8.1']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== errors/named-sets.json normative ['§8.5']
+ load: "ok"
+ run: expanded alternative call lookup [{"int": "0"}] null null -> {"value": {"err": {"error": {"name": "NotFound", "fields": [{"int": "0"}]}}}}
+ run: second alternative call lookup [{"int": "1"}] null null -> {"value": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}
+ run: added alternative call lookup [{"int": "2"}] null null -> {"value": {"err": {"error": {"name": "ServiceUnavailable", "fields": []}}}}
+ run: success call lookup [{"int": "3"}] null null -> {"value": {"ok": {"int": "3"}}}
+ run: grouped member call open [{"string": "missing"}] null null -> {"value": {"err": {"error": {"name": "FileNotFound", "fields": [{"string": "missing"}]}}}}
+ run: exhaustive recovery of one member call recover [{"string": "missing"}] null null -> {"value": {"ok": {"string": "default"}}}
+ run: the other member remains call recover [{"string": "secret"}] null null -> {"value": {"err": {"error": {"name": "PermissionDenied", "fields": [{"string": "secret"}]}}}}
+=== errors/set-alias-not-constructible.json normative ['§8.5']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== guards/guard-does-not-cover.json normative ['§2.3.4', '12.13']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== guards/guard-on-impl-clause.json normative ['§2.3.6']
+ load: {"failure": {"kind": "syntax", "loc": null}}
+=== guards/guarded-recovery-not-exhaustive.json normative ['§8.4', '12a']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== guards/guarded-recovery.json normative ['§8.4', '12a']
+ load: "ok"
+ run: the guarded arm recovers start zero_is_guest [{"int": "0"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "0"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}] -> {"value": {"ok": {"string": "Guest"}}}
+ run: other NotFound occurrences propagate start zero_is_guest [{"int": "5"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "5"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}] -> {"value": {"err": {"error": {"name": "NotFound", "fields": [{"int": "5"}]}}}}
+=== guards/guarded-some-does-not-cover.json normative ['§2.3.4']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== guards/impure-guard.json normative ['§2.3.6']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== guards/match-guards.json normative ['§2.3.4', '§2.3.6', '12.13']
+ load: "ok"
+ run: guard true call size [{"int": "5"}] null null -> {"value": {"string": "big"}}
+ run: guard false call size [{"int": "2"}] null null -> {"value": {"string": "small"}}
+ run: first true guard wins call order [{"int": "5"}] null null -> {"value": {"int": "2"}}
+ run: alias visible in guard call aliases [] null null -> {"value": {"tuple": [{"variant": {"family": "Option", "tag": "Some", "fields": [{"int": "2"}]}}, {"variant": {"family": "Option", "tag": "None", "fields": []}}]}}
+ run: guard on an or-pattern call alternatives [] null null -> {"value": {"tuple": [{"int": "4"}, {"int": "5"}, {"int": "0"}, {"int": "0"}]}}
+=== guards/unreachable-after-guard.json normative ['§2.3.4']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== interpolation/basic.json normative ['§5', '§6.1.2', '§6.1.7', '§6.2']
+ load: "ok"
+ run: "Rolled {n} for {user.name}" call main [] null null -> {"value": {"string": "Rolled 6 for Ada"}}
+=== option/absence-type-mismatch.json normative ['§2.3.1', '§8.3.1']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== option/find-name.json normative ['§8.2.1', '§7.2', '12.8']
+ load: "ok"
+ run: present start find_name [{"int": "1"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "1"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "Some", "fields": [{"string": "Ada"}]}}}}] -> {"value": {"ok": {"variant": {"family": "Option", "tag": "Some", "fields": [{"string": "Ada"}]}}}}
+ run: absent start find_name [{"int": "2"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "2"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}] -> {"value": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}
+ run: failed keeps the original Err start find_name [{"int": "3"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "3"}]}, "resume": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}] -> {"value": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}
+=== option/propagation.json normative ['§2.3.1', '§7.2', '12.8']
+ load: "ok"
+ run: ? returns absence from the function call cases [] null null -> {"value": {"tuple": [{"variant": {"family": "Option", "tag": "Some", "fields": [{"string": "London"}]}}, {"variant": {"family": "Option", "tag": "None", "fields": []}}, {"variant": {"family": "Option", "tag": "None", "fields": []}}, {"string": "London"}, {"string": "Unknown"}]}}
+ run: a nested fn has its own target call nested_targets [] null null -> {"value": {"tuple": [{"int": "2"}, {"int": "0"}]}}
+ run: ?? skips the fallback when present start either [{"bool": true}] ["Log"] [] -> {"value": {"string": "x"}}
+ run: ?? evaluates the fallback once on absence start either [{"bool": false}] ["Log"] [{"request": {"effect": "Log", "op": "Ev", "args": [{"string": "fallback"}]}, "resume": "unit"}] -> {"value": {"string": "none"}}
+=== option/question-on-result.json normative ['§7.2', '§8.2.1']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== option/question-without-absence-target.json normative ['§2.3.1', '§7.2']
+ load: {"failure": {"kind": "runtime", "loc": null}}
+=== option/values.json normative ['§2.3', '§2.3.1', '12.8']
+ load: "ok"
+ run: a present user call present [] null null -> {"value": {"string": "Ada"}}
+ run: an absent user call absent [] null null -> {"value": {"string": "Guest"}}
+ run: Option<Int> spelling call wrapped [] null null -> {"value": {"variant": {"family": "Option", "tag": "Some", "fields": [{"int": "5"}]}}}
+ run: Some(None) keeps both layers call two_layers [] null null -> {"value": {"variant": {"family": "Option", "tag": "Some", "fields": [{"variant": {"family": "Option", "tag": "None", "fields": []}}]}}}
+=== recovery/catch.json normative ['§8.4', '§8.5', '12a', '12.9']
+ load: "ok"
+ run: found start display_name [{"int": "1"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "1"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "Some", "fields": [{"string": "Ada"}]}}}}] -> {"value": {"ok": {"string": "Ada"}}}
+ run: missing user recovers to Guest start display_name [{"int": "2"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "2"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}] -> {"value": {"ok": {"string": "Guest"}}}
+ run: Unavailable propagates through the final ! start display_name [{"int": "3"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "3"}]}, "resume": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}] -> {"value": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}
+ run: block catch: success call label [{"string": "a"}] null null -> {"value": {"string": "one"}}
+ run: block catch: ! failure inside the block call label [{"string": "b"}] null null -> {"value": {"string": "Unparseable"}}
+ run: block catch: first matching arm call label [{"string": "c"}] null null -> {"value": {"string": "Missing file"}}
+ run: a failure raised in an arm leaves the catch call raised_in_arm [] null null -> {"value": {"err": {"error": {"name": "B", "fields": []}}}}
+ run: an outer catch receives it call outer_catches_arm_failure [] null null -> {"value": {"int": "7"}}
+ run: as err re-raises the same occurrence start translated [{"int": "2"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "2"}]}, "resume": {"ok": {"variant": {"family": "Option", "tag": "None", "fields": []}}}}] -> {"value": {"err": {"error": {"name": "NotFound", "fields": [{"int": "2"}]}}}}
+ run: caused_by raises only the replacement start translated [{"int": "3"}] ["Users"] [{"request": {"effect": "Users", "op": "Find", "args": [{"int": "3"}]}, "resume": {"err": {"error": {"name": "Unavailable", "fields": [{"string": "down"}]}}}}] -> {"value": {"err": {"error": {"name": "ServiceUnavailable", "fields": []}}}}
+=== recovery/unhandled-alternative.json normative ['§8.1', '§8.4']
+ load: {"failure": {"kind": "runtime", "loc": null}}

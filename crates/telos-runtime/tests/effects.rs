@@ -103,6 +103,43 @@ fn an_ill_typed_answer_is_rejected_and_leaves_the_request_pending() {
 }
 
 #[test]
+fn a_record_answer_needs_its_fields_and_no_others() {
+    use std::rc::Rc;
+    use telos_runtime::value::Record;
+    let record = |fields: Vec<(&str, Value)>| {
+        Value::Record(Rc::new(Record::new(
+            fields.into_iter().map(|(n, v)| (n.into(), v)).collect(),
+        )))
+    };
+    let p = program(
+        "effect Ask =
+            | Who -> { name: String, age: Int }
+            | Any -> { name: String, ..R }
+         fn main() { (Ask.Who, Ask.Any) }",
+    );
+    let mut run = p.start("main", vec![]).expect("starts");
+    let (token, _) = suspended(&mut run);
+    let bad = run.complete(token, Value::int(1)).expect_err("not a record");
+    assert_eq!(bad.message, "Expected a record for answer to Ask.Who, got 1");
+    let bad = run.complete(token, record(vec![("name", Value::str("Ada"))])).expect_err("missing");
+    assert!(bad.message.starts_with("Expected field age in answer to Ask.Who"), "{}", bad.message);
+    let bad = run
+        .complete(token, record(vec![("name", Value::str("Ada")), ("age", Value::str("36"))]))
+        .expect_err("ill-typed field");
+    assert_eq!(bad.message, "Expected Int for answer to Ask.Who, got \"36\"");
+    let extra = vec![("name", Value::str("Ada")), ("age", Value::int(36)), ("x", Value::Unit)];
+    let bad = run.complete(token, record(extra)).expect_err("closed");
+    assert!(bad.message.starts_with("Unexpected field x in answer to Ask.Who"), "{}", bad.message);
+    run.complete(token, record(vec![("age", Value::int(36)), ("name", Value::str("Ada"))]))
+        .expect("accepted");
+    let (token, _) = suspended(&mut run);
+    // A row variable admits further fields.
+    run.complete(token, record(vec![("name", Value::str("Bo")), ("x", Value::Unit)]))
+        .expect("open record");
+    assert_eq!(done(&mut run), "({ age: 36, name: \"Ada\" }, { name: \"Bo\", x: () })");
+}
+
+#[test]
 fn each_suspension_gets_a_new_token_and_old_ones_stay_dead() {
     let p = program(
         "effect Ask =

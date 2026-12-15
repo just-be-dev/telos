@@ -1,4 +1,5 @@
-// Host for checkers.telos: a two-player terminal game, no dependencies.
+// Host for checkers.telos: a two-player terminal game, no dependencies. The
+// script runs on the Rust runtime compiled to Wasm (src/wasm).
 //   node examples/checkers/checkers.js
 //
 // The Telos script decides everything about the game, including whose turn
@@ -7,7 +8,8 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { load, UNIT } from "../../src/index.js";
+import { UNIT } from "../../src/wasm/index.ts";
+import { load } from "../../src/wasm/node.ts";
 
 export const source = readFileSync(new URL("./checkers.telos", import.meta.url), "utf8");
 
