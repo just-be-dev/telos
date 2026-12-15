@@ -112,6 +112,17 @@ enum CtorKind {
         fields: Vec<Ty>,
         state: Ty,
     },
+    /// A request pattern `Effect.Op(..)` over `Op<Effect, A>` (spec §5.9.1); its key
+    /// is `Effect.Op`, its family `Op/Effect`.
+    Request {
+        effect: String,
+        op: String,
+    },
+}
+
+/// The coverage family of the request descriptions of `effect`.
+pub(crate) fn request_family(effect: &str) -> String {
+    format!("Op/{effect}")
 }
 
 /// A constructor usable in patterns.
@@ -134,6 +145,9 @@ fn find_ctor<'a>(ctors: &'a Ctors, name: &str) -> Option<&'a CtorSig> {
 struct Tail {
     span: Span,
     ty: Ty,
+    /// The local type equations of the request-pattern arms the tail is in: it is
+    /// checked against the destination under them (spec §5.9.1).
+    equations: Vec<(crate::types::VarId, Ty)>,
     /// The tail `if`s and `match` arms it is a branch of, outermost first.
     sites: Vec<TailSite>,
 }
@@ -263,6 +277,13 @@ fn declarations_in_scope(program: &Program) -> Vec<(&str, Span, Global<'_>)> {
 pub(crate) struct Checker<'p> {
     program: &'p Program,
     store: Store,
+    /// Depth of or-pattern alternatives being typed: a request pattern inside one
+    /// does not refine the answer parameter.
+    in_alternatives: u32,
+    /// The written type parameters in scope (`fn f<A>`), as rigid variables.
+    type_params: Vec<(String, Ty)>,
+    /// The type parameters of each function of the group being checked.
+    fn_type_params: HashMap<String, Vec<(String, Ty)>>,
     diags: Vec<Diagnostic>,
     seen: HashSet<(Code, Severity, String, Option<Span>)>,
     decls: BTreeMap<String, Global<'p>>,
@@ -338,6 +359,9 @@ impl<'p> Checker<'p> {
     pub(crate) fn new(program: &'p Program) -> Self {
         Self {
             program,
+            in_alternatives: 0,
+            type_params: Vec::new(),
+            fn_type_params: HashMap::new(),
             store: Store::default(),
             diags: Vec::new(),
             seen: HashSet::new(),
@@ -540,6 +564,20 @@ impl<'p> Checker<'p> {
             self.base.retain(|(n, _)| *n != name);
             self.base.push((name.clone(), CtorSig { info, kind: CtorKind::Error(name) }));
         }
+        // Request patterns: one constructor per operation, so a match on `Op<F, A>`
+        // is exhaustive when it names every operation of F.
+        let requests: Vec<(String, CtorSig)> = self
+            .effects
+            .values()
+            .flat_map(|e| {
+                e.ops.iter().map(|o| {
+                    let info = CtorInfo { family: request_family(&e.name), arity: o.params.len() };
+                    let kind = CtorKind::Request { effect: e.name.clone(), op: o.name.clone() };
+                    (format!("{}.{}", e.name, o.name), CtorSig { info, kind })
+                })
+            })
+            .collect();
+        self.base.extend(requests);
         self.ctors = self.base.clone();
     }
 
@@ -634,7 +672,34 @@ impl<'p> Checker<'p> {
         if let Some(ty) = simple {
             return if arity(self, 0) { ty } else { Ty::Unknown };
         }
+        if let Some((_, t)) = self.type_params.iter().rev().find(|(n, _)| n == name) {
+            let t = t.clone();
+            return if arity(self, 0) { t } else { Ty::Unknown };
+        }
         match name {
+            // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
+            "Op" => {
+                if !arity(self, 2) {
+                    return Ty::Unknown;
+                }
+                let effect = match &args[0].kind {
+                    TypeKind::Name { name, args: inner }
+                        if inner.is_empty()
+                            && matches!(self.decls.get(&name.name), Some(Global::Effect(_))) =>
+                    {
+                        name.name.clone()
+                    }
+                    _ => {
+                        self.error(
+                            codes::UNKNOWN_TYPE,
+                            "The first argument of Op<F, A> must name a declared effect",
+                            span,
+                        );
+                        return Ty::Unknown;
+                    }
+                };
+                return Ty::Op(effect, Box::new(self.resolve(&args[1])));
+            }
             "Option" => {
                 if !arity(self, 1) {
                     return Ty::Unknown;
@@ -776,6 +841,12 @@ impl<'p> Checker<'p> {
         }
         self.check_deferred();
         self.report_violations();
+        // Type parameters are rigid only inside their declaration; generalized after.
+        for (_, written) in std::mem::take(&mut self.fn_type_params) {
+            for (_, t) in written {
+                self.store.release(&t);
+            }
+        }
         self.store.level = 0;
         for (decl, sig) in group.iter().zip(sigs) {
             self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
@@ -827,25 +898,44 @@ impl<'p> Checker<'p> {
     }
 
     fn signature_at(&mut self, decl: Checked<'p>) -> Ty {
+        if let Checked::Fn(d) = decl {
+            let mut written: Vec<(String, Ty)> = Vec::new();
+            for p in &d.type_params {
+                if written.iter().any(|(n, _)| *n == p.name) {
+                    let message =
+                        format!("{} declares type parameter {} twice", d.name.name, p.name);
+                    self.error(codes::DUPLICATE_DECLARATION, message, p.span);
+                    continue;
+                }
+                written.push((p.name.clone(), self.store.rigid(&p.name)));
+            }
+            self.fn_type_params.insert(d.name.name.clone(), written.clone());
+            self.type_params = written;
+        }
         let params = self.param_types(decl.params());
         match decl {
             Checked::Fn(d) => {
                 let ret = self.resolve_or_fresh(d.ret.as_ref());
                 let owner = d.name.name.clone();
                 let req = self.declared_row(d.requires.as_ref(), owner, d.span);
+                self.type_params.clear();
                 Ty::func(params, ret, req)
             }
             Checked::Impl(d) => {
                 let fails = self.store.open_row();
                 self.setup_fails.insert(d.name.name.clone(), fails);
                 let resumes = d.clauses.iter().any(|c| c.resume.is_some());
-                let answer = resumes.then(|| self.store.fresh());
+                // A completion clause gives the installation its own answer type,
+                // distinct from the handled expression's (spec §13.1 answer contracts).
+                let answer = (resumes || d.completion.is_some()).then(|| self.store.fresh());
+                let input = d.completion.as_ref().map(|_| self.store.fresh());
                 let deps = self.store.req();
                 Ty::Handler(Box::new(HandlerTy {
                     name: d.name.name.clone(),
                     effect: d.effect.name.clone(),
                     params,
                     answer,
+                    input,
                     deps,
                 }))
             }
@@ -859,6 +949,7 @@ impl<'p> Checker<'p> {
                     effect: d.effect.name.clone(),
                     params,
                     answer: None,
+                    input: None,
                     deps,
                 }))
             }
@@ -998,7 +1089,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             mention_expr(left, out);
             mention_expr(right, out);
         }
-        ExprKind::Member { object, .. } => mention_expr(object, out),
+        ExprKind::Member { object, .. } | ExprKind::Describe(object) => mention_expr(object, out),
         ExprKind::Call { callee, args, .. } => {
             mention_expr(callee, out);
             for a in args {

@@ -129,6 +129,16 @@ impl Printer<'_> {
                     self.expr(&c.body);
                     self.w(")");
                 }
+                if let Some(c) = &d.completion {
+                    self.sp();
+                    self.open("completion");
+                    self.at(c.span);
+                    self.sp();
+                    self.pattern(&c.pattern);
+                    self.sp();
+                    self.expr(&c.body);
+                    self.w(")");
+                }
                 self.w(")");
             }
             Decl::Fn(d) => {
@@ -286,6 +296,18 @@ impl Printer<'_> {
                 }
                 self.w(")");
             }
+            PatternKind::Request { effect, op, args } => {
+                self.open("request ");
+                self.w(&effect.name);
+                self.w(".");
+                self.w(&op.name);
+                self.at(pattern.anchor());
+                for arg in args {
+                    self.sp();
+                    self.pattern(arg);
+                }
+                self.w(")");
+            }
             PatternKind::Alias { pattern: inner, name, .. } => {
                 self.open("alias");
                 self.at(pattern.anchor());
@@ -407,6 +429,13 @@ impl Printer<'_> {
                     Some(value) => self.expr(value),
                     None => self.w("-"),
                 }
+                self.w(")");
+            }
+            ExprKind::Describe(operand) => {
+                self.open("describe");
+                self.at(at);
+                self.sp();
+                self.expr(operand);
                 self.w(")");
             }
             ExprKind::Continue => {

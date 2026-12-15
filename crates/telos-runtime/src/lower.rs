@@ -43,6 +43,8 @@ pub(crate) struct Lowerer {
     /// The first load-time error found while lowering (a pattern naming an unknown
     /// constructor, an incomplete `match`, ...).
     error: Option<Diagnostic>,
+    /// The program's effects, for `describe`.
+    effects: handlers::Effects,
 }
 
 /// Lower `program` and build its globals.
@@ -81,7 +83,14 @@ pub(crate) fn load(
         }
     }
     let effects = handlers::effects(program);
-    let mut lw = Lowerer { code: Code::default(), completions, ctors, error: None };
+    ctors.extend(effects.request_constructors(program));
+    let mut lw = Lowerer {
+        code: Code::default(),
+        completions,
+        ctors,
+        error: None,
+        effects: effects.clone(),
+    };
     for decl in &program.decls {
         let name: Name = decl.name().name.as_str().into();
         let global = match decl {
@@ -266,6 +275,11 @@ impl Lowerer {
     // --- constructors and load errors, for patterns and handlers ----------------------
 
     /// The constructor a pattern names, innermost scope first.
+    /// The declared effect `name`.
+    pub(crate) fn effect(&self, name: &str) -> Option<Rc<handlers::EffectDef>> {
+        self.effects.get(name)
+    }
+
     pub(crate) fn constructor(&self, name: &str) -> Option<&CtorInfo> {
         self.ctors.iter().rev().find(|(n, _)| &**n == name).map(|(_, info)| info)
     }
@@ -341,10 +355,16 @@ impl Lowerer {
                     (ExprKind::Var(list), Some(b)) if list == "List" => {
                         Node::Const(Value::Builtin(b))
                     }
+                    (ExprKind::Var(op), _)
+                        if op == "Op" && name.name == "invoke" && self.effect("Op").is_none() =>
+                    {
+                        Node::Const(Value::Builtin(Builtin::OpInvoke))
+                    }
                     _ => handlers::lower_member(self, object, name),
                 }
             }
             ExprKind::With(w) => handlers::lower_with(self, w),
+            ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
             ExprKind::Float(text) => match text.replace('_', "").parse::<f64>() {
                 Ok(x) if x.is_finite() => Node::Const(Value::Float(x)),

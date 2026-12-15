@@ -1,0 +1,13 @@
+// §13.1: a clause that discards its continuation answers (Int, Int) while the
+// completion clause yields Int, so the installation has no single answer type.
+effect Counter =
+    | Next -> Int
+
+impl collect() for Counter {
+    Next with resume => (0, 0)
+    return(result) => result
+}
+
+fn main() {
+    (Counter.Next + Counter.Next) with collect()
+}

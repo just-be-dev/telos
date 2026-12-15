@@ -14,10 +14,78 @@ impl Checker<'_> {
     /// Type a pattern against `ty` and bind its names in the current frame. False if
     /// it cannot match.
     pub(super) fn pattern(&mut self, p: &Pattern, ty: &Ty) -> bool {
+        let mark = self.store.assumptions();
+        let ok = self.pattern_refining(p, ty);
+        self.store.forget(mark);
+        ok
+    }
+
+    /// [`Self::pattern`], keeping the local equations a request pattern makes: a
+    /// `match` arm on `Op<F, A>` with a rigid `A` checks its body knowing `A` is the
+    /// matched operation's answer (spec §5.9.1, "indexed matching"). The caller drops
+    /// them with [`crate::types::Store::forget`].
+    pub(super) fn pattern_refining(&mut self, p: &Pattern, ty: &Ty) -> bool {
         let mut bound = Vec::new();
         let ok = self.pattern_into(p, ty, &mut bound);
         for (name, t) in bound {
             self.scope.define(&name, t, false);
+        }
+        ok
+    }
+
+    /// A request pattern `Effect.Op(args)` against `ty`, which must be
+    /// `Op<Effect, A>`. Matching inspects the description; it performs nothing.
+    fn request_pattern(
+        &mut self,
+        p: &Pattern,
+        (effect, op, args): (&str, &str, &[Pattern]),
+        ty: &Ty,
+        bound: &mut Vec<(String, Ty)>,
+    ) -> bool {
+        let Some(sig) = self.effects.get(effect).map(|e| e.op(op).cloned()) else {
+            let message = format!("Unknown effect {effect} in a request pattern");
+            self.error(codes::PATTERN, message, p.span);
+            return false;
+        };
+        let Some(sig) = sig else {
+            let message = format!("{effect} has no operation {op}");
+            self.error(codes::PATTERN, message, p.span);
+            return false;
+        };
+        if sig.params.len() != args.len() {
+            let message = format!(
+                "{effect}.{op} has {} argument(s) but the pattern gives {}",
+                sig.params.len(),
+                args.len()
+            );
+            self.error(codes::PATTERN, message, p.span);
+            return false;
+        }
+        match self.store.prune(ty) {
+            Ty::Op(e, answer) if e == effect => {
+                if let Some(v) = self.store.rigid_of(&answer) {
+                    // Indexed matching: only an arm's own request refines `A`; an
+                    // or-pattern could name operations with different answers.
+                    if self.in_alternatives == 0 {
+                        self.store.assume(v, sig.answer.clone());
+                    }
+                } else if !matches!(self.store.prune(&answer), Ty::Var(_)) {
+                    let context = format!("Pattern {} can never match", format_pattern(p));
+                    if !self.unify(codes::PATTERN, p.span, &context, &answer, &sig.answer) {
+                        return false;
+                    }
+                }
+            }
+            _ => {
+                let answer = self.store.fresh();
+                if !self.expect(p, ty, &Ty::Op(effect.to_owned(), Box::new(answer))) {
+                    return false;
+                }
+            }
+        }
+        let mut ok = true;
+        for (a, f) in args.iter().zip(&sig.params) {
+            ok &= self.pattern_into(a, f, bound);
         }
         ok
     }
@@ -58,14 +126,19 @@ impl Checker<'_> {
                 bound.push((name.name.clone(), ty.clone()));
                 ok
             }
+            PatternKind::Request { effect, op, args } => {
+                self.request_pattern(p, (&effect.name, &op.name, args), ty, bound)
+            }
             PatternKind::Or(alts) => {
                 let mut sets = Vec::new();
                 let mut ok = true;
+                self.in_alternatives += 1;
                 for alt in alts {
                     let mut own = Vec::new();
                     ok &= self.pattern_into(alt, ty, &mut own);
                     sets.push(own);
                 }
+                self.in_alternatives -= 1;
                 let mut sets = sets.into_iter();
                 let first = sets.next().unwrap_or_default();
                 let others: Vec<Vec<(String, Ty)>> = sets.collect();
@@ -144,6 +217,15 @@ impl Checker<'_> {
                 (fields, Ty::Error(self.store.row([name.clone()], false)))
             }
             CtorKind::State { fields, state } => (fields.clone(), state.clone()),
+            CtorKind::Request { effect, op } => {
+                let params = self
+                    .effects
+                    .get(effect)
+                    .and_then(|e| e.op(op))
+                    .map(|o| o.params.clone())
+                    .unwrap_or_default();
+                (params, Ty::Op(effect.clone(), Box::new(self.store.fresh())))
+            }
         }
     }
 
@@ -282,7 +364,9 @@ fn binders(p: &Pattern) -> Result<Vec<String>, String> {
             out.push(name.name.clone());
             out
         }
-        PatternKind::Tuple(items) | PatternKind::Ctor { args: items, .. } => {
+        PatternKind::Tuple(items)
+        | PatternKind::Ctor { args: items, .. }
+        | PatternKind::Request { args: items, .. } => {
             let mut out = Vec::new();
             for i in items {
                 out.append(&mut binders(i)?);

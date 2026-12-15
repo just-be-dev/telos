@@ -1,0 +1,72 @@
+// §6.1.4, §13.1: a completion clause `return(pattern) => body` (provisional
+// spelling) maps the handled expression's value to the installation's answer.
+// Clauses produce that answer: by resuming (the answer comes back from resume),
+// by discarding the continuation, or by transforming what resume returned.
+effect Counter =
+    | Next -> Int
+
+// Resumes: the answer pairs the request count with the body's result.
+impl collect() for Counter {
+    mut seen = 0
+    Next with resume => {
+        seen = seen + 1
+        resume(seen)
+    }
+    return(result) => (seen, result)
+}
+
+effect Ask =
+    | Question(n: Int) -> Int
+
+// Discards: an answer of the installation's type, the continuation dropped.
+impl refuse(limit: Int) for Ask {
+    Question(n) with resume => {
+        if n > limit { None } else { resume(n * 2) }
+    }
+    return(v) => Some(v)
+}
+
+// Transforms: the clause rewrites the answer resume returns.
+impl doubling() for Counter {
+    Next with resume => {
+        let rest = resume(1)
+        rest * 10
+    }
+    return(v) => v + 1
+}
+
+fn main() {
+    (Counter.Next + Counter.Next) with collect()
+}
+
+fn refused() {
+    (Ask.Question(1) + Ask.Question(5)) with refuse(3)
+}
+
+fn accepted() {
+    (Ask.Question(1) + Ask.Question(2)) with refuse(3)
+}
+
+fn transformed() {
+    Counter.Next with doubling()
+}
+
+// Without a completion clause the answer is the handled expression's value.
+fn identity() {
+    Counter.Next with counting()
+}
+
+impl counting() for Counter {
+    Next => 7
+}
+
+// The completion clause runs outside the installation: its Next reaches the
+// enclosing handler, not collect's own clause.
+impl tagging() for Counter {
+    Next => 1
+    return(v) => (v, Counter.Next)
+}
+
+fn outside() {
+    (Counter.Next with tagging()) with counting()
+}

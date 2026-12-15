@@ -128,6 +128,11 @@ impl Analysis {
                     self.pattern(arg, name.name == "Err");
                 }
             }
+            PatternKind::Request { args, .. } => {
+                for arg in args {
+                    self.pattern(arg, false);
+                }
+            }
             PatternKind::Tuple(items) => {
                 for item in items {
                     self.pattern(item, false);
@@ -184,6 +189,13 @@ impl Analysis {
             ExprKind::If(i) => self.if_(i),
             ExprKind::Negate(operand) => self.expr(operand),
             ExprKind::Member { object, .. } => self.expr(object),
+            ExprKind::Describe(operand) => {
+                // The described operation is not performed; only its arguments run.
+                match &operand.kind {
+                    ExprKind::Call { args, .. } => Fallible::any(self.args(args)),
+                    _ => Fallible::No,
+                }
+            }
             ExprKind::Binary { left, right, .. } => {
                 let items = vec![self.expr(left), self.expr(right)];
                 Fallible::any(items)

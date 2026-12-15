@@ -43,6 +43,11 @@ pub(crate) enum Ty {
     Handler(Box<HandlerTy>),
     /// A configured implementation, ready for `with`.
     Config(Box<ConfigTy>),
+    /// `Op<Effect, A>`: a request description of an operation of `Effect` answering
+    /// `A` (spec §5.9).
+    Op(String, Box<Ty>),
+    /// A type variable; a rigid one (a written type parameter) is a variable whose
+    /// slot says so ([`Store::rigid`]).
     Var(VarId),
     /// Not checked. Always introduced together with an `incomplete` or `error` diagnostic.
     Unknown,
@@ -54,8 +59,11 @@ pub(crate) struct HandlerTy {
     pub(crate) name: String,
     pub(crate) effect: String,
     pub(crate) params: Vec<Ty>,
-    /// The installation answer of `with resume` clauses.
+    /// The installation answer of `with resume` clauses and the completion clause.
     pub(crate) answer: Option<Ty>,
+    /// What the completion clause takes: the handled expression's value. `None`
+    /// without one (the answer is then the handled expression's type).
+    pub(crate) input: Option<Ty>,
     /// What setup and clauses require: due where the handler is installed.
     pub(crate) deps: ReqId,
 }
@@ -66,6 +74,7 @@ pub(crate) struct ConfigTy {
     pub(crate) name: String,
     pub(crate) effect: String,
     pub(crate) answer: Option<Ty>,
+    pub(crate) input: Option<Ty>,
     pub(crate) deps: ReqId,
 }
 
@@ -115,6 +124,9 @@ type Unify<T = ()> = Result<T, Mismatch>;
 struct VarSlot {
     bound: Option<Ty>,
     level: u32,
+    /// A written type parameter (`fn f<A>`): it never binds, and equals only itself
+    /// or what a local equation ([`Store::assume`]) makes it.
+    rigid: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -161,6 +173,9 @@ pub(crate) struct Store {
     pub(crate) reqs: Reqs,
     /// The level new variables are created at (1 while a declaration group is checked).
     pub(crate) level: u32,
+    /// Local type equations on rigid variables, innermost last: an arm matching a
+    /// request refines the answer parameter of `Op<F, A>` (spec §5.9.1).
+    equations: Vec<(VarId, Ty)>,
 }
 
 fn row_text<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
@@ -171,8 +186,68 @@ fn row_text<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
 
 impl Store {
     pub(crate) fn fresh(&mut self) -> Ty {
-        self.vars.push(VarSlot { bound: None, level: self.level });
+        self.vars.push(VarSlot { bound: None, level: self.level, rigid: None });
         Ty::Var(self.vars.len() - 1)
+    }
+
+    /// A rigid variable for the written type parameter `name`.
+    pub(crate) fn rigid(&mut self, name: &str) -> Ty {
+        self.vars.push(VarSlot { bound: None, level: self.level, rigid: Some(name.to_owned()) });
+        Ty::Var(self.vars.len() - 1)
+    }
+
+    /// The rigid variable `t` is, if any.
+    pub(crate) fn rigid_of(&self, t: &Ty) -> Option<VarId> {
+        match self.prune(t) {
+            Ty::Var(v) if self.vars[v].rigid.is_some() => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Make a rigid variable an ordinary one: its declaration group is checked and the
+    /// parameter is generalized like any variable.
+    pub(crate) fn release(&mut self, t: &Ty) {
+        if let Some(v) = self.rigid_of(t) {
+            self.vars[v].rigid = None;
+        }
+    }
+
+    /// Assume `v = t` until [`Store::forget`] drops the assumptions made after `mark`.
+    pub(crate) fn assume(&mut self, v: VarId, t: Ty) {
+        self.equations.push((v, t));
+    }
+
+    /// The number of assumptions in force.
+    pub(crate) fn assumptions(&self) -> usize {
+        self.equations.len()
+    }
+
+    pub(crate) fn forget(&mut self, mark: usize) {
+        self.equations.truncate(mark);
+    }
+
+    /// The assumptions in force, to re-establish where a deferred check runs.
+    pub(crate) fn in_force(&self) -> Vec<(VarId, Ty)> {
+        self.equations.clone()
+    }
+
+    /// Re-establish assumptions saved with [`Store::in_force`]; returns the mark to
+    /// [`Store::forget`] them with.
+    pub(crate) fn reassume(&mut self, saved: &[(VarId, Ty)]) -> usize {
+        let mark = self.equations.len();
+        self.equations.extend_from_slice(saved);
+        mark
+    }
+
+    fn equation(&self, v: VarId) -> Option<Ty> {
+        self.equations.iter().rev().find(|(w, _)| *w == v).map(|(_, t)| t.clone())
+    }
+
+    fn is_rigid(&self, t: &Ty) -> Option<VarId> {
+        match t {
+            Ty::Var(v) if self.vars[*v].rigid.is_some() => Some(*v),
+            _ => None,
+        }
     }
 
     /// A fresh inferred requirement row.
@@ -353,12 +428,19 @@ impl Store {
                 if let Some(answer) = &h.answer {
                     self.occurs_adjust(v, answer)?;
                 }
+                if let Some(input) = &h.input {
+                    self.occurs_adjust(v, input)?;
+                }
             }
             Ty::Config(c) => {
                 if let Some(answer) = &c.answer {
                     self.occurs_adjust(v, answer)?;
                 }
+                if let Some(input) = &c.input {
+                    self.occurs_adjust(v, input)?;
+                }
             }
+            Ty::Op(_, answer) => self.occurs_adjust(v, &answer)?,
             _ => {}
         }
         Ok(())
@@ -387,14 +469,26 @@ impl Store {
     fn relate(&mut self, actual: &Ty, expected: &Ty, mode: Mode) -> Unify {
         let a = self.prune(actual);
         let e = self.prune(expected);
+        let (ra, re) = (self.is_rigid(&a), self.is_rigid(&e));
         match (&a, &e) {
             (Ty::Unknown, _) | (_, Ty::Unknown) => return Ok(()),
             (Ty::Var(x), Ty::Var(y)) if x == y => return Ok(()),
-            (Ty::Var(x), _) => return self.bind_var(*x, &e),
+            (Ty::Var(x), _) if ra.is_none() => return self.bind_var(*x, &e),
             (Ty::Never, Ty::Var(_)) if mode == Mode::Flow => return Ok(()),
-            (_, Ty::Var(y)) => return self.bind_var(*y, &a),
+            (_, Ty::Var(y)) if re.is_none() => return self.bind_var(*y, &a),
             (Ty::Never, _) if mode == Mode::Flow => return Ok(()),
             _ => {}
+        }
+        // A rigid parameter equals only itself, or what a local equation makes it.
+        if let Some(x) = ra
+            && let Some(t) = self.equation(x)
+        {
+            return self.relate(&t, &e, mode);
+        }
+        if let Some(y) = re
+            && let Some(t) = self.equation(y)
+        {
+            return self.relate(&a, &t, mode);
         }
         let fail = |s: &Self| Err(s.mismatch(&a, &e));
         match (&a, &e) {
@@ -457,6 +551,7 @@ impl Store {
             }
             (Ty::State(x), Ty::State(y)) if x == y => Ok(()),
             (Ty::Effect(x) | Ty::Live(x), Ty::Effect(y) | Ty::Live(y)) if x == y => Ok(()),
+            (Ty::Op(x, p), Ty::Op(y, q)) if x == y => self.relate_in(p, q, Mode::Unify, &a, &e),
             (Ty::Handler(x), Ty::Handler(y)) if x.name == y.name => {
                 for (p, q) in x.params.iter().zip(&y.params) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
@@ -464,11 +559,17 @@ impl Store {
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
+                if let (Some(p), Some(q)) = (&x.input, &y.input) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
                 self.reqs.equate(x.deps, y.deps);
                 Ok(())
             }
             (Ty::Config(x), Ty::Config(y)) if x.name == y.name => {
                 if let (Some(p), Some(q)) = (&x.answer, &y.answer) {
+                    self.relate_in(p, q, Mode::Unify, &a, &e)?;
+                }
+                if let (Some(p), Some(q)) = (&x.input, &y.input) {
                     self.relate_in(p, q, Mode::Unify, &a, &e)?;
                 }
                 self.reqs.equate(x.deps, y.deps);
@@ -600,14 +701,17 @@ impl Store {
             Ty::Handler(h) => {
                 let params = h.params.iter().map(|p| self.copy(p, level, m)).collect();
                 let answer = h.answer.as_ref().map(|a| self.copy(a, level, m));
+                let input = h.input.as_ref().map(|a| self.copy(a, level, m));
                 let deps = self.reqs.copy(h.deps, level, self.level, m.qmap);
-                Ty::Handler(Box::new(HandlerTy { params, answer, deps, ..*h }))
+                Ty::Handler(Box::new(HandlerTy { params, answer, input, deps, ..*h }))
             }
             Ty::Config(c) => {
                 let answer = c.answer.as_ref().map(|a| self.copy(a, level, m));
+                let input = c.input.as_ref().map(|a| self.copy(a, level, m));
                 let deps = self.reqs.copy(c.deps, level, self.level, m.qmap);
-                Ty::Config(Box::new(ConfigTy { answer, deps, ..*c }))
+                Ty::Config(Box::new(ConfigTy { answer, input, deps, ..*c }))
             }
+            Ty::Op(effect, answer) => Ty::Op(effect, Box::new(self.copy(&answer, level, m))),
             other => other,
         }
     }
@@ -711,6 +815,13 @@ impl Store {
                 out.push_str(&effect);
             }
             Ty::Live(effect) => out.push_str(&effect),
+            Ty::Op(effect, answer) => {
+                out.push_str("Op<");
+                out.push_str(&effect);
+                out.push_str(", ");
+                self.write(&answer, names, out);
+                out.push('>');
+            }
             Ty::Handler(h) => {
                 out.push_str(&h.name);
                 out.push('(');
@@ -722,6 +833,9 @@ impl Store {
                 out.push_str(&c.name);
                 out.push_str("(…) for ");
                 out.push_str(&c.effect);
+            }
+            Ty::Var(v) if self.vars[v].rigid.is_some() => {
+                out.push_str(self.vars[v].rigid.as_deref().unwrap_or("?"));
             }
             Ty::Var(v) => {
                 let next = names.len();
@@ -752,6 +866,7 @@ impl Store {
                     || h.answer.as_ref().is_some_and(|a| self.has_unknown(a))
             }
             Ty::Config(c) => c.answer.as_ref().is_some_and(|a| self.has_unknown(a)),
+            Ty::Op(_, answer) => self.has_unknown(&answer),
             _ => false,
         }
     }
@@ -770,9 +885,12 @@ impl Store {
     /// The part of a type that cannot be compared with `==`, if any.
     pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
         match self.prune(t) {
-            p @ (Ty::Fn(..) | Ty::Handler(_) | Ty::Config(_) | Ty::Effect(_) | Ty::Live(_)) => {
-                Some(p)
-            }
+            p @ (Ty::Fn(..)
+            | Ty::Handler(_)
+            | Ty::Config(_)
+            | Ty::Effect(_)
+            | Ty::Live(_)
+            | Ty::Op(..)) => Some(p),
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
             Ty::Result(ok, _) => self.incomparable(&ok),
             Ty::Option(item) | Ty::List(item) => self.incomparable(&item),

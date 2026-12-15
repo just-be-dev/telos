@@ -2,7 +2,9 @@
 //! clause checks.
 
 use telos_core::{Severity, Span};
-use telos_syntax::ast::{FnDecl, ImplDecl, MachineDecl, MachineState, Pattern, PatternKind, Stmt};
+use telos_syntax::ast::{
+    Completion, FnDecl, ImplDecl, MachineDecl, MachineState, Pattern, PatternKind, Stmt,
+};
 
 use super::coverage::{self, CoverageResult, format_pattern};
 use super::{Boundary, Checker, CtorInfo, CtorKind, CtorSig, EffectSig, OpSig, Scope};
@@ -57,6 +59,7 @@ impl Checker<'_> {
 
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
         let Ty::Fn(params, ret, req) = sig else { return };
+        self.type_params = self.fn_type_params.get(&decl.name.name).cloned().unwrap_or_default();
         let saved = std::mem::replace(&mut self.scope, Scope::root());
         self.push_req_frame(*req);
         for (p, ty) in decl.params.iter().zip(params) {
@@ -75,6 +78,7 @@ impl Checker<'_> {
         }
         self.pop_req_frame(&[(**ret).clone()]);
         self.scope = saved;
+        self.type_params.clear();
     }
 
     // --- implementations -----------------------------------------------------------------------
@@ -159,8 +163,42 @@ impl Checker<'_> {
         if let Some(effect) = self.effect_of("impl", &name, &decl.effect.name, decl.span) {
             answers = self.impl_clauses(decl, sig, &effect);
         }
+        if let Some(completion) = &decl.completion {
+            answers.push(self.completion_clause(completion, sig, &name));
+        }
         self.pop_req_frame(&answers);
         self.scope = saved;
+    }
+
+    /// `return(pattern) => body`: the pattern takes the handled expression's value
+    /// (the handler's `input`) and must be irrefutable; the body is the installation's
+    /// answer. Runs once, after the handled expression completes normally and outside
+    /// the handler's own evidence, so a failure in it propagates to the installer.
+    fn completion_clause(&mut self, c: &Completion, sig: &Ty, name: &str) -> Ty {
+        let (input, answer) = match sig {
+            Ty::Handler(h) => (
+                h.input.clone().unwrap_or_else(|| self.store.fresh()),
+                h.answer.clone().unwrap_or_else(|| self.store.fresh()),
+            ),
+            _ => (self.store.fresh(), self.store.fresh()),
+        };
+        self.scope.push();
+        let ok = self.pattern(&c.pattern, &input);
+        if self.check_binders(std::slice::from_ref(&c.pattern), c.span) && ok {
+            self.irrefutable(&c.pattern, &input, &format!("The completion pattern of impl {name}"));
+        }
+        self.push_boundary(BoundaryOpts {
+            dynamic: Some(format!(
+                "A failure in the completion clause of {name} propagates to the function that installs it; that destination is not checked"
+            )),
+            ..BoundaryOpts::default()
+        });
+        let body = self.expr(&c.body);
+        self.pop_boundary();
+        let context = format!("The completion clause of {name}");
+        self.flow(codes::TYPE_MISMATCH, c.body.anchor(), &context, &body, &answer);
+        self.scope.pop();
+        body
     }
 
     /// Check the clauses; returns the types of the values they answer with.
@@ -250,6 +288,26 @@ impl Checker<'_> {
 
     /// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and
     /// `String` literals that leave values uncovered are a warning: they fail at dispatch.
+    /// Report `pattern` unless it matches every value of `ty`.
+    fn irrefutable(&mut self, pattern: &Pattern, ty: &Ty, place: &str) {
+        let rows = vec![vec![pattern]];
+        let known = self.known_rows(std::slice::from_ref(ty));
+        let ctors = self.typed_ctors(std::slice::from_ref(ty), &[pattern], pattern.span, &known);
+        match coverage::analyze(&rows, &ctors, false) {
+            Ok(r) => {
+                if let Some(missing) = r.missing {
+                    let message = format!(
+                        "{place} must be irrefutable, but {} does not match {}",
+                        format_pattern(pattern),
+                        missing.join(", ")
+                    );
+                    self.error(codes::PATTERN, message, pattern.span);
+                }
+            }
+            Err(reason) => self.error(codes::PATTERN, reason, pattern.span),
+        }
+    }
+
     fn impl_coverage(
         &mut self,
         rows: &[Vec<&Pattern>],
@@ -518,7 +576,7 @@ impl Checker<'_> {
             return;
         }
         self.flow(codes::MACHINE, at, &format!("{what}: the next state"), &next, state);
-        let tail = super::Tail { span, ty: reply, sites: Vec::new() };
+        let tail = super::Tail { span, ty: reply, sites: Vec::new(), equations: Vec::new() };
         self.complete_tail(&tail, &answer, &format!("{what}: the reply"), Target::Reply, at);
     }
 }

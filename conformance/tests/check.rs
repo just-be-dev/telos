@@ -177,7 +177,7 @@ fn extension_loads_through_the_checker() {
             Verdict::Pending(_) => pending.push(id),
         }
     }
-    assert_eq!((pass.len(), fail.len()), (31, 49));
+    assert_eq!((pass.len(), fail.len()), (39, 45));
     assert!(pending.is_empty(), "{pending:?}");
     for id in [
         // The spec-derived load-time-checking feature passes whole.
@@ -195,6 +195,16 @@ fn extension_loads_through_the_checker() {
         "control/transfer-without-target",
         "control/boundary-result-mismatch",
         "numerics/division-operand-type",
+        // Answer contracts and request descriptions (§5.9, §13.1; provisional
+        // completion clause spelling `return(pattern) => body`).
+        "contracts/answer-changing-handler",
+        "contracts/answer-mismatch",
+        "contracts/refutable-completion",
+        "descriptions/describe",
+        "descriptions/explicit-receiver",
+        "descriptions/hole",
+        "descriptions/match-coverage",
+        "generics/rigid-parameter",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }

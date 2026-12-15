@@ -45,6 +45,18 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("hand-written:24", "'return' is not supported by this prototype"),
     ("hand-written:25", "'loop' is not supported by this prototype"),
     ("hand-written:38", "Expected a new line but found '/'"),
+    // Type parameters on functions parse (answer contracts, §5.9, §13.1).
+    ("spec/02-values-blocks-types.md:116", "Generic functions are not supported by this prototype"),
+    (
+        "spec/05b-generic-effects-and-rows.md:212",
+        "Generic functions are not supported by this prototype",
+    ),
+    (
+        "spec/05b-generic-effects-and-rows.md:255",
+        "Generic functions are not supported by this prototype",
+    ),
+    ("spec/08-errors.md:144", "Generic functions are not supported by this prototype"),
+    ("hand-written:19", "Generic functions are not supported by this prototype"),
 ];
 
 struct Case {

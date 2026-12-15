@@ -27,11 +27,11 @@ const UNPINNED: Settings = Settings {
 fn the_index_agrees_with_the_files() {
     let (ext, cases) = open();
     assert_eq!(ext.validate(&cases), Vec::<String>::new());
-    assert_eq!(cases.len(), 80);
+    assert_eq!(cases.len(), 84);
     assert_eq!(ext.index.bullets.len(), 9);
-    assert_eq!(ext.pending_files.len(), 20);
+    assert_eq!(ext.pending_files.len(), 19);
     let positive = cases.iter().filter(|c| c.case.load == LoadOutcome::Ok).count();
-    assert_eq!((positive, cases.len() - positive), (30, 50));
+    assert_eq!((positive, cases.len() - positive), (31, 53));
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn pending_programs_say_what_they_need() {
     let (ext, _) = open();
     let all = ext.select(&[], Polarity::Both).expect("selects");
     let host = all.pending.iter().filter(|(_, p)| p.needs == Need::HostProtocol).count();
-    assert_eq!((host, all.pending.len() - host), (12, 8));
+    assert_eq!((host, all.pending.len() - host), (12, 7));
     assert!(all.pending.iter().all(|(_, p)| !p.gap.is_empty()));
 }
 

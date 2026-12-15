@@ -24,6 +24,8 @@ pub enum Builtin {
     ListMap,
     /// `boundary(f)`.
     Boundary,
+    /// `Op.invoke(request)` (spec §5.9).
+    OpInvoke,
     /// The exit function of the `boundary` frame with this id.
     Exit(u64),
 }
@@ -45,6 +47,7 @@ impl Builtin {
             Self::ListEach => "List.each",
             Self::ListMap => "List.map",
             Self::Boundary => "boundary",
+            Self::OpInvoke => "Op.invoke",
             Self::Exit(_) => "exit",
         }
     }
@@ -53,7 +56,7 @@ impl Builtin {
     pub(crate) fn arity(&self) -> usize {
         match self {
             Self::ListEach | Self::ListMap => 2,
-            Self::Boundary | Self::Exit(_) => 1,
+            Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
         }
     }
 }
@@ -74,6 +77,7 @@ pub(crate) fn apply(
     b: &Builtin,
     args: Vec<Value>,
     site: Option<Span>,
+    capture: bool,
 ) -> Result<(), Diagnostic> {
     if args.len() != b.arity() {
         return Err(defect(
@@ -104,6 +108,7 @@ pub(crate) fn apply(
             m.push(Frame::Builtin(Box::new(BuiltinFrame::Boundary { id })));
             m.apply(arg(), vec![Value::Builtin(Builtin::Exit(id))], site, false)
         }
+        Builtin::OpInvoke => crate::handlers::invoke(m, arg(), site, capture),
         Builtin::Exit(id) => {
             m.transfer(Transfer::Exit { id: *id, value: arg() });
             Ok(())

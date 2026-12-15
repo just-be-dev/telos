@@ -629,15 +629,32 @@ impl Parser<'_> {
         self.expect_sym(Symbol::LBrace)?;
         let mut init = Vec::new();
         let mut clauses = Vec::new();
+        let mut completion: Option<Completion> = None;
         while !self.is_sym(Symbol::RBrace) {
-            if self.at_clause_start() {
+            if self.at_completion_start() {
+                let clause_start = self.start();
+                if completion.is_some() {
+                    return Err(self.error_here(format!(
+                        "impl {} has more than one completion clause return(...) =>",
+                        name.name
+                    )));
+                }
+                self.next();
+                self.expect_sym(Symbol::LParen)?;
+                let pattern = self.pattern()?;
+                self.expect_sym(Symbol::RParen)?;
+                self.expect_sym(Symbol::FatArrow)?;
+                let body = self.expression()?;
+                let span = self.span_from(clause_start);
+                completion = Some(Completion { pattern, body, span });
+            } else if self.at_clause_start() {
                 let clause_start = self.start();
                 let (op, patterns, resume) = self.operation_head(true)?;
                 let body = self.expression()?;
                 let span = self.span_from(clause_start);
                 clauses.push(Clause { op, patterns, resume, body, span });
             } else {
-                if !clauses.is_empty() {
+                if !clauses.is_empty() || completion.is_some() {
                     return Err(self.error_here(
                         "Only operation clauses may follow the first clause of an impl",
                     ));
@@ -652,7 +669,39 @@ impl Parser<'_> {
             }
         }
         self.expect_sym(Symbol::RBrace)?;
-        Ok(ImplDecl { name, params, effect, init, clauses, span: self.span_from(start.start) })
+        Ok(ImplDecl {
+            name,
+            params,
+            effect,
+            init,
+            clauses,
+            completion,
+            span: self.span_from(start.start),
+        })
+    }
+
+    /// A completion clause starts with `return(...) =>` (provisional syntax, §13.1);
+    /// a `return` statement in setup is never followed by `=>`.
+    fn at_completion_start(&self) -> bool {
+        if !self.is_kw(Keyword::Return) || !self.is_sym_at(Symbol::LParen, 1) {
+            return false;
+        }
+        let mut depth = 0i32;
+        let mut k = 1;
+        loop {
+            match self.peek_at(k).kind {
+                TokenKind::Eof => return false,
+                TokenKind::Symbol(Symbol::LParen) => depth += 1,
+                TokenKind::Symbol(Symbol::RParen) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return self.is_sym_at(Symbol::FatArrow, k + 1);
+                    }
+                }
+                _ => {}
+            }
+            k += 1;
+        }
     }
 
     /// A clause starts with `Op =>`, `Op with`, `Op(...) =>` or `Op(...) with`.
@@ -744,12 +793,21 @@ impl Parser<'_> {
     fn ctor_pattern(&mut self) -> PResult<Pattern> {
         let token = self.next();
         let name = self.ident_of(&token);
+        // `Effect.Op(...)`: a request pattern (spec §5.9.1).
+        let request = self.is_sym(Symbol::Dot) && !self.peek().newline_before;
+        let op = if request {
+            self.next();
+            Some(self.expect_upper()?)
+        } else {
+            None
+        };
         let args =
             if self.at_same_line_paren() { self.comma_list(Self::pattern)? } else { Vec::new() };
-        Ok(Pattern {
-            kind: PatternKind::Ctor { name, args },
-            span: self.span_from(token.span.start),
-        })
+        let kind = match op {
+            Some(op) => PatternKind::Request { effect: name, op, args },
+            None => PatternKind::Ctor { name, args },
+        };
+        Ok(Pattern { kind, span: self.span_from(token.span.start) })
     }
 
     fn tuple_pattern(&mut self) -> PResult<Pattern> {
@@ -798,14 +856,39 @@ impl Parser<'_> {
     fn fn_decl(&mut self) -> PResult<FnDecl> {
         let start = self.expect_kw(Keyword::Fn)?;
         let name = self.expect_ident()?;
-        if self.is_sym(Symbol::Lt) {
-            return Err(self.error_here("Generic functions are not supported by this prototype"));
-        }
+        let type_params = self.type_params()?;
         let params = self.param_list()?;
         let ret = self.return_type()?;
         let requires = self.requirements()?;
         let body = self.block()?;
-        Ok(FnDecl { name, params, ret, requires, body, span: self.span_from(start.start) })
+        Ok(FnDecl {
+            name,
+            type_params,
+            params,
+            ret,
+            requires,
+            body,
+            span: self.span_from(start.start),
+        })
+    }
+
+    /// `<A, B>` after a function name: its type parameters (spec §5.9.1 writes
+    /// `fn answer<A>(request: Op<Directory, A>) -> A`). Each is an upper-case name.
+    fn type_params(&mut self) -> PResult<Vec<Ident>> {
+        if !self.is_sym(Symbol::Lt) {
+            return Ok(Vec::new());
+        }
+        self.next();
+        let mut out = Vec::new();
+        loop {
+            out.push(self.expect_upper()?);
+            if !self.is_sym(Symbol::Comma) {
+                break;
+            }
+            self.next();
+        }
+        self.expect_sym(Symbol::Gt)?;
+        Ok(out)
     }
 
     fn return_type(&mut self) -> PResult<Option<Type>> {
@@ -1216,10 +1299,34 @@ impl Parser<'_> {
 
     /// Prefix `-`s, counted rather than parsed recursively.
     fn unary(&mut self) -> PResult<Expr> {
+        if self.at_describe() {
+            return self.describe_expr();
+        }
         if !self.is_sym(Symbol::Minus) {
             return self.postfix();
         }
         self.negation()
+    }
+
+    /// `describe` followed on the same line by a name: the contextual keyword of
+    /// spec §5.9. A variable named `describe` is never followed by a name.
+    fn at_describe(&self) -> bool {
+        let token = self.peek();
+        if token.kind != TokenKind::Ident || self.text(token) != "describe" {
+            return false;
+        }
+        let next = self.peek_at(1);
+        !next.newline_before && matches!(next.kind, TokenKind::Upper | TokenKind::Ident)
+    }
+
+    /// `describe operand`, the operand a postfix expression.
+    #[inline(never)]
+    fn describe_expr(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let start = p.next().span.start;
+            let operand = p.postfix()?;
+            Ok(Expr { kind: ExprKind::Describe(Box::new(operand)), span: p.span_from(start) })
+        })
     }
 
     #[inline(never)]

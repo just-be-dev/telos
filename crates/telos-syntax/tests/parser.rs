@@ -284,7 +284,6 @@ fn control_flow_lists_floats_and_interpolation() {
 fn rejected_syntax_reports_a_syntax_diagnostic() {
     let cases = [
         ("effect E<T> = | A", "Generic effects are not supported by this prototype", (1, 9)),
-        ("fn f<T>() { 1 }", "Generic functions are not supported by this prototype", (1, 5)),
         ("type T = Int", "Type declarations are not supported by this prototype", (1, 1)),
         ("fn main() { x? }", "The absence suffix ? is not supported by this prototype", (1, 14)),
         ("effect E = | A(..R)", "Expected upper but found '..'", (1, 16)),
@@ -428,4 +427,24 @@ fn the_limit_is_configurable() {
     assert_eq!(error.message, "Nesting is deeper than 4 levels");
     options.max_depth = 16;
     assert!(parse_with(&s, options).is_ok());
+}
+
+#[test]
+fn answer_contracts_and_request_descriptions() {
+    // Completion clause, type parameters, `Op<F, A>`, request patterns and `describe`
+    // (§5.9, §13.1; provisional spellings).
+    let text = "effect D =\n    | Find(id: Int) -> Int\nimpl h() for D {\n    Find(id) => id\n    return(v) => (v, 1)\n}\nfn f<A>(r: Op<D, A>) -> A {\n    match r {\n        D.Find(x) => x\n    }\n}\nfn g() { describe D.Find(1) }\n";
+    let out = dumped(text);
+    assert!(out.contains("(completion"), "{out}");
+    assert!(out.contains("(request D.Find"), "{out}");
+    assert!(out.contains("(describe"), "{out}");
+    let (_, program) = ok(text);
+    let Decl::Fn(f) = &program.decls[2] else { panic!("fn") };
+    assert_eq!(f.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["A"]);
+    for (text, message) in [
+        ("effect E<T> = | A", "Generic effects are not supported by this prototype"),
+        ("fn f<a>() { 1 }", "Expected upper"),
+    ] {
+        assert!(rendered(text).contains(message), "{text}: {}", rendered(text));
+    }
 }

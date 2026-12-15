@@ -67,6 +67,9 @@ pub(crate) enum Pat {
     Tuple(Box<[Pat]>),
     /// `Name(p, ...)` or `Name`.
     Ctor { family: Family, tag: Name, args: Box<[Pat]> },
+    /// `Effect.Op(p, ...)`: a request description of that operation (spec §5.9.1),
+    /// its stored arguments matched in order. Matching never performs it.
+    Request { effect: Name, op: Name, args: Box<[Pat]> },
     /// `p as x`.
     Alias(Box<Pat>, Name),
     /// `p | q`.
@@ -219,7 +222,60 @@ pub(crate) fn lower_pattern(lw: &Lowerer, p: &ast::Pattern) -> Result<Pat, Diagn
             let args = args.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?;
             Pat::Ctor { family, tag: name.as_str().into(), args }
         }
+        PatternKind::Request { effect, op, args } => {
+            let Some(def) = lw.effect(effect.as_str()) else {
+                return Err(load_error(
+                    codes::PATTERN,
+                    format!("Unknown effect {} in a request pattern", effect.as_str()),
+                    p.span,
+                ));
+            };
+            let tag = format!("{}.{}", effect.as_str(), op.as_str());
+            let Some(info) = lw.constructor(&tag) else {
+                return Err(load_error(
+                    codes::PATTERN,
+                    format!("{} has no operation {}", effect.as_str(), op.as_str()),
+                    p.span,
+                ));
+            };
+            if info.arity != args.len() {
+                return Err(load_error(
+                    codes::PATTERN,
+                    format!(
+                        "{tag} takes {} argument(s) but the pattern gives {}",
+                        info.arity,
+                        args.len()
+                    ),
+                    p.span,
+                ));
+            }
+            drop(def);
+            let args = args.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?;
+            Pat::Request { effect: effect.as_str().into(), op: op.as_str().into(), args }
+        }
     })
+}
+
+/// Reject a pattern that can fail to match, where `owner`'s pattern must always match
+/// (a completion clause).
+pub(crate) fn check_irrefutable(
+    lw: &Lowerer,
+    p: &ast::Pattern,
+    owner: &str,
+) -> Result<(), Diagnostic> {
+    let result = coverage::analyze(&[vec![p]], lw.constructors(), false)
+        .map_err(|message| load_error(codes::PATTERN, message, p.span))?;
+    match result.missing {
+        Some(missing) => Err(load_error(
+            codes::NON_EXHAUSTIVE,
+            format!(
+                "The completion pattern of {owner} must always match; it does not cover {}",
+                missing.join(", ")
+            ),
+            p.span,
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The names one alternative of `p` binds, in order (`binders`), checking that the
@@ -232,7 +288,9 @@ fn binders(p: &ast::Pattern, at: Span, out: &mut Vec<String>) -> Result<(), Diag
             binders(pattern, at, out)?;
             out.push(name.name.clone());
         }
-        PatternKind::Tuple(items) | PatternKind::Ctor { args: items, .. } => {
+        PatternKind::Tuple(items)
+        | PatternKind::Ctor { args: items, .. }
+        | PatternKind::Request { args: items, .. } => {
             for item in items {
                 binders(item, at, out)?;
             }
@@ -344,6 +402,14 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
                             && x.fields().len() == args.len() =>
                     {
                         work.extend(args.iter().zip(x.fields()).rev());
+                    }
+                    _ => continue 'choice,
+                },
+                Pat::Request { effect, op, args } => match crate::handlers::request_parts(v) {
+                    Some((e, o, values))
+                        if e == &**effect && o == &**op && values.len() == args.len() =>
+                    {
+                        work.extend(args.iter().zip(values).rev());
                     }
                     _ => continue 'choice,
                 },
