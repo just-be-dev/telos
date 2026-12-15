@@ -1,0 +1,419 @@
+{
+  "format": "telos-conformance/1",
+  "title": "The ATM machine of §6.5: transitions, rollback, instances, host effects",
+  "source": "atm.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "note": "§6.5 is Proposed; 12.27 marks these cases provisional.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "atm": "atm() for ATM",
+      "session": "fn() -> Result<(Int, Int), BankError | NotAuthenticated> requires ATM",
+      "main": "fn() -> Result<(Int, Int), BankError | NotAuthenticated> requires Bank",
+      "wrong_pin": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
+      "attempt": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires Bank",
+      "test_bank": "test_bank(String) for Bank",
+      "offline": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))",
+      "audited_bank": "audited_bank(Int) for Bank",
+      "locked_flow": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
+      "withdraw_while_locked": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)",
+      "auth_failure_flow": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
+      "bank_fails_in_authenticate": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)",
+      "refused_flow": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated> requires ATM",
+      "bank_fails_in_withdraw": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>",
+      "nested_flow": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated> requires ATM | Bank",
+      "nested_installations": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>"
+    }
+  },
+  "signatures": {
+    "main": {
+      "params": [],
+      "requirements": ["Bank"]
+    },
+    "session": {
+      "params": [],
+      "requirements": ["ATM"]
+    },
+    "offline": {
+      "params": [],
+      "requirements": []
+    },
+    "attempt": {
+      "params": [],
+      "requirements": ["Bank"]
+    }
+  },
+  "runs": [
+    {
+      "name": "session with a working bank",
+      "mode": "call",
+      "entry": "offline",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "tuple": [
+                  {
+                    "int": "7"
+                  },
+                  {
+                    "int": "50"
+                  }
+                ]
+              }
+            },
+            {
+              "tuple": [
+                {
+                  "err": {
+                    "error": {
+                      "name": "BankError",
+                      "fields": []
+                    }
+                  }
+                },
+                {
+                  "err": {
+                    "error": {
+                      "name": "NotAuthenticated",
+                      "fields": []
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "display": "(Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))"
+      }
+    },
+    {
+      "name": "Withdraw while Locked fails and the state stays Locked",
+      "mode": "call",
+      "entry": "withdraw_while_locked",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "NotAuthenticated",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotAuthenticated",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "ok": "unit"
+            },
+            {
+              "ok": {
+                "tuple": [
+                  {
+                    "int": "7"
+                  },
+                  {
+                    "int": "7"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "display": "(Err(NotAuthenticated), Err(NotAuthenticated), Ok(()), Ok((7, 7)))"
+      }
+    },
+    {
+      "name": "a bank failure inside Authenticate leaves the machine Locked",
+      "mode": "call",
+      "entry": "bank_fails_in_authenticate",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "BankError",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotAuthenticated",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "ok": "unit"
+            },
+            {
+              "ok": {
+                "tuple": [
+                  {
+                    "int": "7"
+                  },
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "display": "(Err(BankError), Err(NotAuthenticated), Ok(()), Ok((7, 2)))"
+      }
+    },
+    {
+      "name": "a bank failure inside Withdraw keeps the state; performed effects stay",
+      "mode": "call",
+      "entry": "bank_fails_in_withdraw",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "err": {
+                  "error": {
+                    "name": "BankError",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "tuple": [
+                  {
+                    "int": "7"
+                  },
+                  {
+                    "int": "5"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "display": "Ok((Err(BankError), (7, 5)))"
+      }
+    },
+    {
+      "name": "each installation starts at its initial state",
+      "mode": "call",
+      "entry": "nested_installations",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "err": {
+                  "error": {
+                    "name": "NotAuthenticated",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "tuple": [
+                  {
+                    "int": "7"
+                  },
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "display": "Ok((Err(NotAuthenticated), (7, 2)))"
+      }
+    },
+    {
+      "name": "a clause suspends on a host effect and commits after the answer",
+      "mode": "start",
+      "entry": "main",
+      "args": [],
+      "capabilities": ["Bank"],
+      "script": [
+        {
+          "request": {
+            "effect": "Bank",
+            "op": "Authenticate",
+            "args": [
+              {
+                "string": "1234"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "int": "7"
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Bank",
+            "op": "Withdraw",
+            "args": [
+              {
+                "int": "7"
+              },
+              {
+                "int": "50"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "tuple": [
+                {
+                  "int": "7"
+                },
+                {
+                  "int": "50"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "int": "7"
+              },
+              {
+                "int": "50"
+              }
+            ]
+          }
+        },
+        "display": "Ok((7, 50))"
+      }
+    },
+    {
+      "name": "a failing host answer leaves the machine in its old state",
+      "mode": "start",
+      "entry": "attempt",
+      "args": [],
+      "capabilities": ["Bank"],
+      "script": [
+        {
+          "request": {
+            "effect": "Bank",
+            "op": "Authenticate",
+            "args": [
+              {
+                "string": "0000"
+              }
+            ]
+          },
+          "resume": {
+            "err": {
+              "error": {
+                "name": "BankError",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "BankError",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotAuthenticated",
+                  "fields": []
+                }
+              }
+            }
+          ]
+        },
+        "display": "(Err(BankError), Err(NotAuthenticated))"
+      }
+    },
+    {
+      "name": "cancelling inside a clause; the token stays one-shot",
+      "mode": "start",
+      "entry": "main",
+      "args": [],
+      "capabilities": ["Bank"],
+      "script": [
+        {
+          "request": {
+            "effect": "Bank",
+            "op": "Authenticate",
+            "args": [
+              {
+                "string": "1234"
+              }
+            ]
+          },
+          "cancel": true
+        },
+        {
+          "reuse": "resume",
+          "answer": {
+            "ok": {
+              "int": "7"
+            }
+          },
+          "expect": {
+            "kind": "host",
+            "loc": null,
+            "message": "This suspension token was already cancelled; a token is one-shot"
+          }
+        }
+      ],
+      "expect": {
+        "cancelled": true
+      }
+    },
+    {
+      "name": "missing Bank capability is rejected before any script code runs",
+      "mode": "start",
+      "entry": "main",
+      "args": [],
+      "capabilities": [],
+      "script": [],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null,
+          "message": "main requires Bank, which the host does not provide"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "format": "telos-conformance/1",
+  "title": "`A | B as e` aliases B only, so the alternatives bind different names",
+  "source": "or-alias-binds-different-names.telos",
+  "tier": "normative",
+  "spec": ["§2.3.6", "12.28"],
+  "note": "Loading rejects it (a runtime-kind failure while building declarations); the checker reports it too.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 9
+      },
+      "message": "The alternatives of a pattern must bind the same names: {} vs {e}"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 9
+        },
+        "message": "The alternatives of a pattern must bind the same names: {} vs {e}"
+      },
+      {
+        "code": "unknown-name",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 32
+        },
+        "message": "Unknown name e"
+      },
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 9
+        },
+        "message": "This match arm _ is unreachable; earlier arms match first"
+      }
+    ],
+    "types": {
+      "f": "fn(Result<'a, Never>) -> 'b"
+    }
+  },
+  "runs": []
+}

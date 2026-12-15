@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A clause shadowed by earlier clauses is rejected",
+  "source": "door-shadowed-clause.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 20,
+        "col": 5
+      },
+      "message": "machine door: this Close clause is unreachable; earlier clauses match first"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "unreachable",
+        "severity": "error",
+        "loc": {
+          "line": 20,
+          "col": 5
+        },
+        "message": "machine door: this Close clause is unreachable; earlier clauses match first"
+      }
+    ],
+    "types": {
+      "door": "door() for Door",
+      "main": "fn() -> Result<(), Nope>"
+    }
+  },
+  "runs": []
+}

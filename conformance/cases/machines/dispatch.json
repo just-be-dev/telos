@@ -1,0 +1,65 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Machine dispatch: invalid transitions and re-entrant requests",
+  "source": "dispatch.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "dial": "dial() for Dial",
+      "invalid_transition": "fn() -> (Int, Int)",
+      "echo": "echo(Int) for Echo",
+      "other": "fn() -> Int",
+      "own": "fn() -> Int"
+    }
+  },
+  "runs": [
+    {
+      "name": "a request without a matching clause is an invalid transition",
+      "mode": "call",
+      "entry": "invalid_transition",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 15,
+            "col": 51
+          },
+          "message": "machine dial has no transition for <op Dial.Turn(2)> in state 1"
+        }
+      }
+    },
+    {
+      "name": "a request to another instance from inside a clause is fine",
+      "mode": "call",
+      "entry": "other",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "1"
+        },
+        "display": "1"
+      }
+    },
+    {
+      "name": "a request to the running instance is a defect",
+      "mode": "call",
+      "entry": "own",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 26,
+            "col": 34
+          },
+          "message": "Defect: machine echo received <op Echo.Value()> from inside its own clause"
+        }
+      }
+    }
+  ]
+}

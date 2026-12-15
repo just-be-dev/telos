@@ -1,0 +1,25 @@
+// The host boundary (spec §§1, 9): one-shot tokens, cancellation, answer
+// checks, capabilities and entry kinds.
+
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Approval =
+    | Wait(text: String) -> Bool
+
+fn review(text: String) -> (Int, Bool) requires Approval {
+    {
+        let n = Counter.Next
+        let ok = Approval.Wait(text)
+        if ok { (n, true) } else { (0 - n, false) }
+    } with counting_from(1)
+}

@@ -1,0 +1,144 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Machine instances, live references, setup and commit on success",
+  "source": "instances.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "note": "§6.5 is Proposed; 12.27 marks these cases provisional.",
+  "load": "ok",
+  "signatures": {
+    "inline_effect": {
+      "params": [],
+      "requirements": []
+    },
+    "live_reference": {
+      "params": [],
+      "requirements": []
+    }
+  },
+  "runs": [
+    {
+      "name": "a live reference shares the instance; initialization runs once",
+      "mode": "call",
+      "entry": "live_reference",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "115"
+            },
+            {
+              "int": "116"
+            },
+            {
+              "int": "11"
+            }
+          ]
+        },
+        "display": "(115, 116, 11)"
+      }
+    },
+    {
+      "name": "initial and setup run once per installation, before the first request",
+      "mode": "call",
+      "entry": "setup_once_per_installation",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        },
+        "display": "(1, 2, 4)"
+      }
+    },
+    {
+      "name": "transitions commit only on success",
+      "mode": "call",
+      "entry": "commit_on_success",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "1"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "ok": {
+                "int": "2"
+              }
+            }
+          ]
+        },
+        "display": "(Ok(1), Err(Refused), Err(Refused), Ok(2))"
+      }
+    },
+    {
+      "name": "the inline form declares the effect named after the machine",
+      "mode": "call",
+      "entry": "inline_effect",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": false
+            },
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            }
+          ]
+        },
+        "display": "(false, true, false)"
+      }
+    },
+    {
+      "name": "state constructors are private to the machine",
+      "mode": "call",
+      "entry": "private_state",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 96,
+            "col": 22
+          },
+          "message": "Unknown name On"
+        }
+      },
+      "tier": "legacy",
+      "quirk": "The spec rejects the unknown name statically; the reference fails when the name is evaluated."
+    }
+  ]
+}

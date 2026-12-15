@@ -1,0 +1,156 @@
+# Telos conformance corpus
+
+Portable behaviour cases captured from the TypeScript reference
+(`src/`, snapshot `41710c4`). Each case is a Telos source file and a JSON
+file of expectations. Any implementation, including the Rust rewrite, can
+run the corpus without Node: read the JSON, load the source, drive the runs,
+and compare.
+
+```
+conformance/
+  case.schema.json      JSON Schema (2020-12) of a case, generated
+  cases/<area>/<name>.telos
+  cases/<area>/<name>.json
+  run.ts                reference runner (Node, Effect)
+  runner/               format schema, reference adapter, comparison
+```
+
+Areas: `calls` (direct calls, partial application, closures, pipes),
+`aliases`, `patterns`, `machines` (transitions, rollback, instances, host
+effects inside clauses), `failures` (intrinsic errors, propagation, runtime
+defects), `effects` (handlers, resume, host boundary), `checker` (static
+checker diagnostics).
+
+## Running
+
+```sh
+node conformance/run.ts                    # verify every case against the reference
+node conformance/run.ts machines/ calls/   # only ids starting with these prefixes
+node conformance/run.ts --capture aliases/ # fill or rewrite expectations from the reference
+node conformance/run.ts --schema           # regenerate case.schema.json
+```
+
+Node 24 runs the TypeScript directly (type stripping). Install the
+repository's dependencies first (`npm ci`). The runner prints `ok` or
+`FAIL` per case, every mismatch as a JSON path with expected and observed
+values, and exits 1 on any failure. For `start` runs whose script only
+resumes, the reference runner also drives the entry through the Effect
+driver (`Telos.runWith`) and requires the same outcome as the token API.
+
+### Authoring a case
+
+Write the `.telos` file and a draft JSON holding only the inputs: `title`,
+`source`, `tier`, optional `spec`/`quirk`/`note`, `check: true` to record a
+checker report, `signatures: ["entry", ...]` to record entry contracts, and
+`runs` without `expect`. For `start` runs, list host answers in `script` as
+`{ "resume": <value> }`, `{ "cancel": true }` or
+`{ "reuse": "resume" | "cancel", "answer"?: <value> }`; the capture fills in
+each `request` and `expect`. Then run `--capture <id>` and review the
+diff: a capture records what the reference does, so check it against the
+spec before committing.
+
+## Format (`telos-conformance/1`)
+
+The single definition is `runner/fixture.ts`; `case.schema.json` is
+generated from it. All variants are externally tagged (one key per object,
+serde's default enum encoding), so a Rust runner can derive `Deserialize`.
+
+### Case
+
+| field | meaning |
+|---|---|
+| `format` | `"telos-conformance/1"` |
+| `title` | what the case shows |
+| `source` | Telos file, relative to the JSON file |
+| `tier` | `normative` (the spec requires this outcome) or `legacy` (what the prototype does; see `quirk`) |
+| `spec` | spec sections or acceptance rows backing it (`§6.5`, `12.27`) |
+| `quirk` | for legacy: how a conforming implementation should differ |
+| `note` | anything else (e.g. "§6.5 is Proposed") |
+| `load` | `"ok"` or `{ "failure": Failure }`: parsing and building declarations |
+| `check` | optional static checker report (see below) |
+| `signatures` | optional `{ entry: { params, requirements } }` |
+| `runs` | executions, in order, against the one loaded program; each run is an independent call or execution (no state carries over) |
+
+A run may override `tier`, `spec`, `quirk` and `note`; otherwise it
+inherits the case's.
+
+### Run
+
+| field | meaning |
+|---|---|
+| `name` | what the run shows |
+| `mode` | `call`: eager synchronous call (no host capabilities). `start`: an execution the host drives |
+| `entry`, `args` | entry function and argument values |
+| `capabilities` | `start` only: effects the host grants |
+| `script` | `start` only: the host's side of the conversation |
+| `expect` | the outcome |
+
+Script steps, in order:
+
+- `{ "request": Request, "resume": Value }`: the execution must be
+  suspended on `request`; answer it.
+- `{ "request": Request, "cancel": true }`: suspended on `request`; cancel.
+- `{ "reuse": "resume" | "cancel", "answer"?: Value, "expect": Failure }`:
+  use the token consumed by the previous step again; it must fail with
+  `expect` (tokens are one-shot).
+
+After the script, the run's `expect` is checked. An `Outcome` is one of:
+
+- `{ "value": Value, "display"?: string }`: completed with a value;
+- `{ "failure": Failure }`: a Telos failure (a host error in a script step
+  also ends the run here);
+- `{ "cancelled": true }`;
+- `{ "pending": Request }`: the script ended while the execution still waits.
+
+`Request` is `{ "effect", "op", "args": [Value] }`.
+
+### Values
+
+| JSON | Telos |
+|---|---|
+| `{ "int": "-12" }` | `Int`, exact, as decimal text (never a float) |
+| `{ "bool": true }` | `Bool` |
+| `{ "string": "héllo" }` | `String` |
+| `"unit"` | `()` |
+| `{ "tuple": [v, ...] }` | tuple |
+| `{ "ok": v }` / `{ "err": v }` | `Ok(v)` / `Err(v)` |
+| `{ "error": { "name": "NotFound", "fields": [v] } }` | an error value |
+| `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type or machine state |
+| `{ "opaque": "<fn f>" }` | functions, handlers, operations: compared by kind text only |
+
+### Failures and locations
+
+`Failure` is `{ "kind": "syntax" | "runtime" | "host", "loc": Loc | null,
+"message"?: string }`. `Loc` is `{ "line", "col" }`, both 1-based; **the
+column counts Unicode scalar values**, not UTF-16 units or bytes. `host`
+failures come from the embedding API (missing capability, wrong answer
+type, reused token) and have no location.
+
+### Checker reports
+
+`check` is `{ "status": "verified" | "incomplete" | "rejected",
+"diagnostics": [{ "code", "severity", "loc", "message"? }] }`. `code`,
+`severity` and `loc` are normative for checker cases. Sources that do not
+parse have no `check`. The checker in this
+snapshot is an opt-in tool (`telos-js/check`), so `check` on a `legacy`
+case shows the static rejection a conforming implementation gives instead
+of the recorded runtime failure.
+
+### What is normative
+
+Compare `kind`, `loc`, values, requests, outcomes, signatures, and
+diagnostic `code`/`severity`/`loc`. `message`, `display` and `types` are
+informative: the reference runner compares them to catch drift, but another
+implementation should ignore them. Legacy-tier expectations document the
+prototype; a conforming implementation may differ as their `quirk` says.
+
+## Known gaps
+
+- No cases for features the snapshot does not implement: types and type
+  aliases (`type` is rejected; recorded as legacy), `catch`, concurrency,
+  durability, string interpolation, generic effects and rows beyond
+  `requires`.
+- Machine groups (`test/machine-groups.test.js`) and the checkers example
+  are not captured yet.
+- The `variant` and `opaque` value forms are defined but no case returns
+  one yet.

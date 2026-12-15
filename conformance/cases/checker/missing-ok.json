@@ -1,0 +1,26 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A declared Result never fails, so Ok is missing",
+  "source": "missing-ok.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "missing-ok",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 26
+        },
+        "message": "f returns Int where Result<Int, A> is declared; the body cannot fail, so write Ok(...) (this prototype inserts Ok only in bodies that can fail)"
+      }
+    ],
+    "types": {
+      "f": "fn() -> Result<Int, A>"
+    }
+  },
+  "runs": []
+}

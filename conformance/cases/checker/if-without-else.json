@@ -1,0 +1,26 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An if used as a value needs an else",
+  "source": "if-without-else.telos",
+  "tier": "normative",
+  "spec": ["§2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "if-without-else",
+        "severity": "error",
+        "loc": {
+          "line": 1,
+          "col": 17
+        },
+        "message": "An if without else yields () when the condition is false, so its branch must be (): expected (), found Int"
+      }
+    ],
+    "types": {
+      "f": "fn(Bool) -> ()"
+    }
+  },
+  "runs": []
+}
