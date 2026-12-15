@@ -4,7 +4,7 @@
   "source": "bracket.telos",
   "tier": "normative",
   "spec": ["§2.5", "§4.2", "§7", "§7.1", "§9", "12a", "12.2"],
-  "note": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order.",
+  "note": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order. Audit R4: `return` ends only its callback and `break` cannot cross one (P2), so `boundary` is the transfer that leaves the body.",
   "load": "ok",
   "runs": [
     {
@@ -71,6 +71,61 @@
             "args": [
               {
                 "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "rel"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Boom",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a failure after the last use releases once at scope exit",
+      "mode": "start",
+      "entry": "validated",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "acq"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "use"
               }
             ]
           },

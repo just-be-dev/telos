@@ -18,6 +18,14 @@ fn failing() requires Log {
     open("acq", "rel", fn(_) { Boom })!
 }
 
+// The last use comes before a validation that fails.
+fn validated() requires Log {
+    open("acq", "rel", fn(_) {
+        Log.Ev("use")
+        Boom
+    })!
+}
+
 fn failed_acquire() requires Log {
     bracket(fn() { Boom }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })!
 }

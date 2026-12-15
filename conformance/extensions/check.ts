@@ -4,9 +4,11 @@
 //
 //   node conformance/extensions/check.ts               validate cases, pending files and index.json
 //   node conformance/extensions/check.ts --reference   also report whether the TS reference loads each source today
+//   node conformance/extensions/check.ts --readme      also compare the bullets with README.md "Not implemented" at the index's rev (needs git)
 //
 // Exit status 1 when anything is malformed or the index disagrees with the files.
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +38,7 @@ const Bullet = Schema.Struct({
 
 const Index = Schema.Struct({
   format: Schema.Literal("telos-conformance-index/1"),
-  readme: Schema.String,
+  readme: Schema.Struct({ rev: Schema.String, path: Schema.String, section: Schema.String }),
   provisional: Schema.Record(Schema.String, Schema.String),
   bullets: Schema.Array(Bullet),
 });
@@ -58,6 +60,20 @@ const list = (dir: string, ext: string): Array<string> => {
 };
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+
+/** The top-level bullets of a markdown section, continuation lines joined with one space. */
+const sectionBullets = (markdown: string, section: string): Array<string> => {
+  const start = markdown.indexOf(`\n## ${section}\n`);
+  if (start < 0) return [];
+  const body = markdown.slice(start + section.length + 5);
+  const end = body.indexOf("\n## ");
+  const items: Array<string> = [];
+  for (const line of (end < 0 ? body : body.slice(0, end)).split("\n")) {
+    if (line.startsWith("- ")) items.push(line.slice(2));
+    else if (line.trim() !== "" && items.length > 0) items[items.length - 1] += ` ${line.trim()}`;
+  }
+  return items;
+};
 
 /** Problems in one decoded case that the schema cannot express. */
 const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
@@ -94,6 +110,7 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
 
 const program = Effect.gen(function* () {
   const probe = process.argv.includes("--reference");
+  const readme = process.argv.includes("--readme");
   const problems: Array<string> = [];
   const loads = new Map<string, boolean>();
   let runs = 0;
@@ -154,6 +171,21 @@ const program = Effect.gen(function* () {
   }
   for (const id of [...caseIds, ...pendingIds])
     if (!seen.has(id)) problems.push(`index: ${id} is not listed under any bullet`);
+
+  if (readme) {
+    const { rev, path, section } = index.readme;
+    const text = execFileSync("git", ["show", `${rev}:${path}`], { cwd: ROOT, encoding: "utf8" });
+    const bullets = sectionBullets(text, section);
+    if (bullets.length !== index.bullets.length)
+      problems.push(
+        `readme: ${path} at ${rev} has ${bullets.length} bullets under "${section}", the index ${index.bullets.length}`,
+      );
+    bullets.forEach((text, n) => {
+      if (index.bullets[n]?.readme !== text)
+        problems.push(`readme: bullet ${n + 1} differs from index entry ${index.bullets[n]?.id}`);
+    });
+    console.log(`readme: ${bullets.length} bullets under "${section}" in ${path} at ${rev}`);
+  }
 
   for (const p of problems) console.log(`FAIL ${p}`);
   console.log(

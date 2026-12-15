@@ -1,6 +1,10 @@
 {
   "format": "telos-conformance-index/1",
-  "readme": "README.md \"Not implemented\" at 41710c4",
+  "readme": {
+    "rev": "41710c4",
+    "path": "README.md",
+    "section": "Not implemented"
+  },
   "provisional": {
     "P1": "Provisional: audit decision P1 (guards in match and catch arms only; pure, infallible Bool).",
     "P2": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line).",
@@ -12,7 +16,7 @@
   "bullets": [
     {
       "id": "load-time-checking",
-      "readme": "No type checking at load time (opt-in checker separate from load; rows not polymorphic; result annotations unchecked).",
+      "readme": "**No type checking at load time.** The opt-in static checker (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows nominal effects through calls, both branches, recursion, known callbacks, partial applications, and handler setup and clauses. Explicit rows are checked upper bounds and are advertised even if not fully used. This is not row polymorphism: unknown callbacks, higher-order recursion, values passed through mutable cells or operation answers may hide dependencies. Use explicit bounds for such entries. Row errors are `TelosError`s of kind `runtime` at load time. Result annotations do not check Telos bodies.",
       "spec": ["§2", "§8.3", "§10"],
       "positive": ["static/completion-insertion", "static/well-typed-script"],
       "negative": [
@@ -26,7 +30,7 @@
     },
     {
       "id": "coverage-ownership",
-      "readme": "No exhaustiveness over types, capture, ownership, lifetime or affine checks; no automatic heap promotion effects; missing impl clauses fail at dispatch.",
+      "readme": "No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime, or affine checks; no automatic heap promotion effects. Missing `impl` clauses fail at dispatch.",
       "spec": ["§2.3.4", "§5.2", "§6.1.2", "§6.3", "§7"],
       "positive": [
         "coverage/option-covered",
@@ -52,7 +56,7 @@
     },
     {
       "id": "data-and-errors",
-      "readme": "Records, type declarations, tagged unions outside machine states, Option, match guards, ? propagation, catch, error unions as values.",
+      "readme": "Records, `type` declarations, tagged unions outside machine states, `Option`, match guards, `?` propagation, `catch`, error unions as values (`BankError | NotAuthenticated` is accepted in signatures and ignored).",
       "spec": ["§2.3", "§5.3", "§7.2", "§8"],
       "positive": [
         "data/records",
@@ -89,7 +93,7 @@
     },
     {
       "id": "control-transfers",
-      "readme": "return, break, continue, loop, for, while, boundary.",
+      "readme": "`return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`.",
       "spec": ["§2.2", "§7.1"],
       "positive": ["control/boundary", "control/loops", "control/return-targets"],
       "negative": [
@@ -110,7 +114,7 @@
     },
     {
       "id": "interpolation",
-      "readme": "String interpolation ({ in a string is a syntax error).",
+      "readme": "String interpolation (`{` in a string is a syntax error).",
       "spec": [],
       "positive": [],
       "negative": [],
@@ -169,7 +173,7 @@
     },
     {
       "id": "concurrency-cleanup-durability",
-      "readme": "Concurrency (Task, actors, selective waiting), cleanup obligations and resources (File.open), durability, journals and replay.",
+      "readme": "Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay.",
       "spec": ["§9", "§10", "12.1", "12.2"],
       "positive": [
         "cleanup/bracket",
@@ -231,12 +235,17 @@
           "id": "durability/replay",
           "needs": "host-protocol",
           "gap": "start_with_journal, op_id in requests, mismatch outcome (audit P5)."
+        },
+        {
+          "id": "durability/worker-loss",
+          "needs": "host-protocol",
+          "gap": "Worker loss and recovery while suspended (§10.4 Proposed)."
         }
       ]
     },
     {
       "id": "numerics",
-      "readme": "Float, /, %. Int is an unbounded BigInt in this interpreter.",
+      "readme": "Float, `/`, `%`. Int is an unbounded BigInt in this interpreter.",
       "spec": ["§1.1", "§2.4", "§13.8"],
       "positive": ["numerics/integer-division"],
       "negative": ["numerics/division-operand-type"],
