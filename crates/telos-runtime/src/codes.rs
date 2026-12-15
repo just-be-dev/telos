@@ -22,7 +22,16 @@ pub const ERR_OPERAND: Code = Code::new("err-operand");
 pub const NOT_CALLABLE: Code = Code::new("not-callable");
 /// A call or partial application with the wrong number of arguments.
 pub const ARITY_MISMATCH: Code = Code::new("arity-mismatch");
-/// A construct this runtime does not implement yet (effects, `with`, `match`).
+/// A pattern naming an unknown constructor or giving it the wrong number of fields,
+/// a name bound twice, alternatives binding different names, or one position mixing
+/// patterns of different kinds.
+pub const PATTERN: Code = Code::new("pattern");
+/// A `match` that does not cover every case (at load), or a value no arm covers (at
+/// run time, for values the load-time check cannot see: literals, open error sets).
+pub const NON_EXHAUSTIVE: Code = Code::new("non-exhaustive");
+/// A `match` arm that earlier arms always match first.
+pub const UNREACHABLE: Code = Code::new("unreachable");
+/// A construct this runtime does not implement yet (effects, `with`).
 pub const UNSUPPORTED: Code = Code::new("unsupported");
 /// The run's frame stack reached [`Limits::max_frames`](crate::Limits::max_frames):
 /// recursion too deep for the configured limit.

@@ -192,6 +192,6 @@ fn unsupported_constructs_fail_with_a_code_at_their_position() {
     let d = p.call("main", vec![]).expect_err("unsupported");
     assert_eq!(d.code, codes::UNSUPPORTED);
     assert!(d.span.is_some());
-    let p = program("fn main() { match 1 { _ => 2 } }");
+    let p = program("fn main() {\n  1 with h\n}");
     assert_eq!(p.call("main", vec![]).expect_err("unsupported").code, codes::UNSUPPORTED);
 }

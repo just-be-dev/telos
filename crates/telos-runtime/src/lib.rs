@@ -17,11 +17,14 @@
 //! - `heap`: lexical scopes in a per-run heap with a tracing collector, so closures
 //!   capturing their own scope (or each other) form no `Rc` cycles.
 //! - `ir`, `lower`: the AST lowered to a node table that frames refer to by index.
-//! - `fallible`: when a function wraps its result in `Ok` (spec §8.3.1).
+//! - `fallible`: when a function wraps its result in `Ok` without a checker (the
+//!   reference's run-time rule).
+//! - [`completion`]: the checker's completion decisions (spec §8.3.2), applied by
+//!   [`Program::load_elaborated`].
 //! - `machine`: the control register, frames and the transition loop.
-//! - `handlers`, `patterns`: seams for effects/handlers/machines and for `match`,
-//!   filled by later work. Their constructs fail at run time with
-//!   [`codes::UNSUPPORTED`] until then.
+//! - `patterns`: `match`, its load-time checks and the matcher handlers share.
+//! - `handlers`: the seam for effects, handlers and machines, filled by later work.
+//!   Its constructs fail at run time with [`codes::UNSUPPORTED`] until then.
 //!
 //! Not here yet: the load-time requirement analysis (`telos-check`), host requests and
 //! tokens (with `handlers`), and host value conversion (`telos`).
@@ -29,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod codes;
+pub mod completion;
 mod fallible;
 mod handlers;
 mod heap;
@@ -49,6 +53,7 @@ pub use int::Int;
 pub use machine::{Limits, Machine};
 pub use value::Value;
 
+use completion::{Completions, Insertion};
 use ir::Code;
 use lower::{Global, Globals};
 use machine::Outcome;
@@ -87,7 +92,22 @@ impl Program {
     ///
     /// A runtime [`Diagnostic`] for a duplicate declaration.
     pub fn load(program: &ast::Program) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program)?;
+        let (code, globals) = lower::load(program, Completions::Inferred)?;
+        Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
+    }
+
+    /// Build the globals of a program the checker accepted, completing its tails with
+    /// exactly the checker's `insertions` (spec §8.3.2; see [`completion`]) instead of
+    /// the reference's run-time rule.
+    ///
+    /// # Errors
+    ///
+    /// As [`Program::load`].
+    pub fn load_elaborated(
+        program: &ast::Program,
+        insertions: impl IntoIterator<Item = Insertion>,
+    ) -> Result<Self, Diagnostic> {
+        let (code, globals) = lower::load(program, Completions::elaborated(insertions))?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 

@@ -78,6 +78,8 @@ impl Tuple {
 pub enum Family {
     /// `Ok` and `Err`.
     Result,
+    /// `Some` and `None` (spec §8.2.1), which completions insert (§8.3.2).
+    Option,
     /// Values of `error` declarations.
     Error,
     /// A named family (a machine's states, a sum type), for the modules that add them.
@@ -211,6 +213,18 @@ impl Value {
     #[must_use]
     pub fn err(error: Self) -> Self {
         Self::Variant(Rc::new(Variant::new(Family::Result, "Err".into(), vec![error])))
+    }
+
+    /// `Some(value)`.
+    #[must_use]
+    pub fn some(value: Self) -> Self {
+        Self::Variant(Rc::new(Variant::new(Family::Option, "Some".into(), vec![value])))
+    }
+
+    /// `None`.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::Variant(Rc::new(Variant::new(Family::Option, "None".into(), vec![])))
     }
 
     /// An `error` value as a host builds it: `Value::error("NotFound", vec![])`.

@@ -7,11 +7,12 @@ use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
 use crate::codes;
-use crate::fallible;
+use crate::completion::{Completions, Target};
+use crate::fallible::{self, Fallible};
 use crate::handlers;
 use crate::int::Int;
 use crate::ir::{Block, Code, FnCode, FnId, Node, NodeId, Stmt, StmtKind as IrStmt};
-use crate::patterns;
+use crate::patterns::{self, CtorInfo};
 use crate::value::{Closure, Constructor, Family, Name, Value};
 
 /// A top-level name.
@@ -30,10 +31,21 @@ pub(crate) type Globals = HashMap<Name, Global>;
 /// lower their own constructs.
 pub(crate) struct Lowerer {
     pub(crate) code: Code,
+    /// How tails are completed (§8.3.2).
+    completions: Completions,
+    /// The constructors patterns can name, innermost last: the prelude's, the
+    /// program's errors, then any pushed by [`Lowerer::with_constructors`].
+    ctors: Vec<(Name, CtorInfo)>,
+    /// The first load-time error found while lowering (a pattern naming an unknown
+    /// constructor, an incomplete `match`, ...).
+    error: Option<Diagnostic>,
 }
 
 /// Lower `program` and build its globals.
-pub(crate) fn load(program: &ast::Program) -> Result<(Code, Globals), Diagnostic> {
+pub(crate) fn load(
+    program: &ast::Program,
+    completions: Completions,
+) -> Result<(Code, Globals), Diagnostic> {
     let mut names: HashMap<&str, ()> = HashMap::new();
     for decl in declarations_in_scope(program) {
         if names.insert(decl.0, ()).is_some() {
@@ -46,11 +58,37 @@ pub(crate) fn load(program: &ast::Program) -> Result<(Code, Globals), Diagnostic
         }
     }
     let mut globals: Globals = HashMap::new();
-    for tag in ["Ok", "Err"] {
-        let ctor = Constructor { family: Family::Result, tag: tag.into(), arity: 1 };
+    let mut ctors: Vec<(Name, CtorInfo)> = Vec::new();
+    for (tag, family) in [("Ok", Family::Result), ("Err", Family::Result), ("Some", Family::Option)]
+    {
+        let ctor = Constructor { family: family.clone(), tag: tag.into(), arity: 1 };
         globals.insert(tag.into(), Global::Value(Value::Constructor(Rc::new(ctor))));
+        ctors.push((tag.into(), CtorInfo { family, arity: 1 }));
     }
-    let mut lw = Lowerer { code: Code::default() };
+    globals.insert("None".into(), Global::Value(Value::none()));
+    ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0 }));
+    // Declarations are mutually visible: a pattern may name an error declared later.
+    for decl in &program.decls {
+        if let Decl::Error(e) = decl {
+            let name: Name = e.name.as_str().into();
+            ctors.retain(|(n, _)| *n != name);
+            ctors.push((name, CtorInfo { family: Family::Error, arity: e.fields.len() }));
+        }
+    }
+    let mut lw = Lowerer { code: Code::default(), completions, ctors, error: None };
+    // A declaration `handlers` cannot lower yet: its bodies went unchecked, so a later
+    // load error may not be the first the program has.
+    let mut unchecked: Option<&'static str> = None;
+    let first_error = |lw: &mut Lowerer, unchecked: Option<&'static str>| {
+        lw.error.take().map(|error| match unchecked {
+            Some(feature) => Diagnostic::error(
+                Phase::Runtime,
+                codes::UNSUPPORTED,
+                format!("{feature} are not checked at load by this runtime yet"),
+            ),
+            None => error,
+        })
+    };
     for decl in &program.decls {
         let name: Name = decl.name().name.as_str().into();
         let global = match decl {
@@ -71,12 +109,21 @@ pub(crate) fn load(program: &ast::Program) -> Result<(Code, Globals), Diagnostic
             }))),
             Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
                 for (inline, global) in handlers::globals(&mut lw, decl)? {
+                    if let Global::Unsupported { feature } = global {
+                        unchecked = unchecked.or(Some(feature));
+                    }
                     globals.insert(inline, global);
+                }
+                if let Some(error) = first_error(&mut lw, unchecked) {
+                    return Err(error);
                 }
                 continue;
             }
         };
         globals.insert(name, global);
+        if let Some(error) = first_error(&mut lw, unchecked) {
+            return Err(error);
+        }
     }
     Ok((lw.code, globals))
 }
@@ -97,12 +144,19 @@ fn declarations_in_scope(program: &ast::Program) -> Vec<(&str, Span)> {
 
 impl Lowerer {
     /// Lower a function or lambda body.
+    /// Its tails are completed as the checker decided (§8.3.2); without a checker, the
+    /// reference's run-time rule applies instead.
     pub(crate) fn function(&mut self, params: &[ast::Param], body: &ast::Block) -> FnId {
-        let body_id = self.block(body);
+        let body_id = self.tail_block(body, Target::Value);
+        let fallible = if self.completions.is_elaborated() {
+            Fallible::No
+        } else {
+            fallible::analyze(params, body)
+        };
         let fun = FnCode {
             params: params.iter().map(|p| Name::from(p.name.as_str())).collect(),
             body: body_id,
-            fallible: fallible::analyze(params, body),
+            fallible,
         };
         let id = FnId::try_from(self.code.fns.len()).unwrap_or(FnId::MAX);
         self.code.fns.push(fun);
@@ -111,24 +165,48 @@ impl Lowerer {
 
     /// Lower statements as a block node spanning `span`.
     pub(crate) fn stmts(&mut self, stmts: &[ast::Stmt], span: Span) -> NodeId {
+        self.lower_stmts(stmts, span, None)
+    }
+
+    /// Lower statements; with `tail`, the block is in return position for that target.
+    fn lower_stmts(&mut self, stmts: &[ast::Stmt], span: Span, tail: Option<Target>) -> NodeId {
+        let last = stmts.len().checked_sub(1);
         let lowered: Box<[Stmt]> = stmts
             .iter()
-            .map(|s| Stmt {
-                kind: match &s.kind {
-                    StmtKind::Let { name, mutable, init, .. } => IrStmt::Let {
-                        name: (name.name != "_").then(|| name.as_str().into()),
-                        mutable: *mutable,
-                        init: self.expr(init),
-                    },
-                    StmtKind::Assign { name, value } => {
-                        IrStmt::Assign { name: name.as_str().into(), value: self.expr(value) }
+            .enumerate()
+            .map(|(i, s)| Stmt {
+                kind: match (&s.kind, tail) {
+                    (StmtKind::Expr(e), Some(target)) if Some(i) == last => {
+                        IrStmt::Expr(self.tail_expr(e, target))
                     }
-                    StmtKind::Expr(e) => IrStmt::Expr(self.expr(e)),
+                    (kind, _) => self.stmt(kind),
                 },
                 span: s.span,
             })
             .collect();
-        self.code.add(Node::Block(Block { stmts: lowered }), span)
+        let id = self.code.add(Node::Block(Block { stmts: lowered }), span);
+        // A final `let` or assignment, or no statement at all, completes with `()`.
+        match (tail, stmts.last()) {
+            (Some(target), None) => self.complete(id, span, target),
+            (Some(target), Some(s)) if !matches!(s.kind, StmtKind::Expr(_)) => {
+                self.complete(id, s.span, target)
+            }
+            _ => id,
+        }
+    }
+
+    fn stmt(&mut self, kind: &StmtKind) -> IrStmt {
+        match kind {
+            StmtKind::Let { name, mutable, init, .. } => IrStmt::Let {
+                name: (name.name != "_").then(|| name.as_str().into()),
+                mutable: *mutable,
+                init: self.expr(init),
+            },
+            StmtKind::Assign { name, value } => {
+                IrStmt::Assign { name: name.as_str().into(), value: self.expr(value) }
+            }
+            StmtKind::Expr(e) => IrStmt::Expr(self.expr(e)),
+        }
     }
 
     /// Lower a block.
@@ -136,15 +214,99 @@ impl Lowerer {
         self.stmts(&block.stmts, block.span)
     }
 
-    fn if_(&mut self, i: &ast::If) -> NodeId {
+    /// Lower a function body: a block in return position for `target`.
+    pub(crate) fn tail_block(&mut self, block: &ast::Block, target: Target) -> NodeId {
+        self.lower_stmts(&block.stmts, block.span, Some(target))
+    }
+
+    /// Lower an expression in return position for `target` (§8.3.2): blocks and the
+    /// arms of an `if` with `else` and of a `match` pass the position on; any other
+    /// expression is a tail, completed if the checker decided so. Without a checker
+    /// this is [`Lowerer::expr`].
+    pub(crate) fn tail_expr(&mut self, e: &ast::Expr, target: Target) -> NodeId {
+        if !self.completions.is_elaborated() {
+            return self.expr(e);
+        }
+        match &e.kind {
+            ExprKind::Block(b) => self.lower_stmts(&b.stmts, b.span, Some(target)),
+            ExprKind::If(i) if i.otherwise.is_some() => self.if_(i, Some(target)),
+            ExprKind::Match(m) => {
+                let node = patterns::lower_match(self, m, e.anchor(), Some(target));
+                self.code.add(node, e.anchor())
+            }
+            _ => self.completed(e, target),
+        }
+    }
+
+    /// Lower `e` and complete its value as the checker decided for the tail `e` and
+    /// `target`. For a machine transition body, [`Target::Reply`].
+    pub(crate) fn completed(&mut self, e: &ast::Expr, target: Target) -> NodeId {
+        let id = self.expr(e);
+        self.complete(id, e.span, target)
+    }
+
+    /// Wrap node `inner` if the checker recorded an insertion at the tail `span`.
+    fn complete(&mut self, inner: NodeId, span: Span, target: Target) -> NodeId {
+        match self.completions.at(span, target) {
+            Some(wrap) => {
+                let at = self.code.span(inner);
+                self.code.add(Node::Complete { wrap, target, inner }, at)
+            }
+            None => inner,
+        }
+    }
+
+    fn if_(&mut self, i: &ast::If, tail: Option<Target>) -> NodeId {
         let cond = self.expr(&i.cond);
-        let then = self.block(&i.then);
-        let otherwise = match &i.otherwise {
-            Some(Else::Block(b)) => Some(self.block(b)),
-            Some(Else::If(inner)) => Some(self.if_(inner)),
-            None => None,
+        let block = |lw: &mut Self, b: &ast::Block| match tail {
+            Some(target) => lw.tail_block(b, target),
+            None => lw.block(b),
+        };
+        let then = block(self, &i.then);
+        let otherwise = match (&i.otherwise, tail) {
+            (Some(Else::Block(b)), _) => Some(block(self, b)),
+            (Some(Else::If(inner)), Some(target)) if inner.otherwise.is_none() => {
+                let id = self.if_(inner, None);
+                Some(self.complete(id, inner.span, target))
+            }
+            (Some(Else::If(inner)), _) => Some(self.if_(inner, tail)),
+            (None, _) => None,
         };
         self.code.add(Node::If { cond, then, otherwise }, i.span)
+    }
+
+    // --- constructors and load errors, for patterns and handlers ----------------------
+
+    /// The constructor a pattern names, innermost scope first.
+    pub(crate) fn constructor(&self, name: &str) -> Option<&CtorInfo> {
+        self.ctors.iter().rev().find(|(n, _)| &**n == name).map(|(_, info)| info)
+    }
+
+    /// Every constructor patterns can name, outermost first, a later entry hiding an
+    /// earlier one of the same name (the order coverage reports missing cases in).
+    pub(crate) fn constructors(&self) -> &[(Name, CtorInfo)] {
+        &self.ctors
+    }
+
+    /// Run `f` with `extra` constructors visible to patterns (a machine's states).
+    #[allow(dead_code, reason = "for machines, in handlers")]
+    pub(crate) fn with_constructors<R>(
+        &mut self,
+        extra: Vec<(Name, CtorInfo)>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let depth = self.ctors.len();
+        self.ctors.extend(extra);
+        let out = f(self);
+        self.ctors.truncate(depth);
+        out
+    }
+
+    /// Record a load-time error; the first one recorded fails the load.
+    pub(crate) fn reject(&mut self, error: Diagnostic) {
+        if self.error.is_none() {
+            self.error = Some(error);
+        }
     }
 
     /// Lower an expression. Recursion is bounded by the parser's nesting limit.
@@ -159,7 +321,7 @@ impl Lowerer {
             ExprKind::Var(name) => Node::Var(name.as_str().into()),
             ExprKind::Block(b) => return self.block(b),
             ExprKind::Lambda(l) => Node::Lambda(self.function(&l.params, &l.body)),
-            ExprKind::If(i) => return self.if_(i),
+            ExprKind::If(i) => return self.if_(i, None),
             ExprKind::Negate(operand) => Node::Negate(self.expr(operand)),
             ExprKind::Binary { op, left, right, .. } => {
                 let (left, right) = (self.expr(left), self.expr(right));
@@ -179,7 +341,7 @@ impl Lowerer {
             }
             ExprKind::Member { object, name } => handlers::lower_member(self, object, name),
             ExprKind::With(w) => handlers::lower_with(self, w),
-            ExprKind::Match(m) => patterns::lower_match(self, m),
+            ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
         };
         self.code.add(node, span)
     }

@@ -19,6 +19,7 @@ use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
 use telos_syntax::ast::BinaryOp;
 
 use crate::codes;
+use crate::completion::Insertion;
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
 use crate::ir::{Code, Node, NodeId, StmtKind};
@@ -96,6 +97,8 @@ pub(crate) enum Frame {
     /// Owned by [`patterns`].
     #[allow(dead_code, reason = "constructed once patterns are implemented")]
     Pattern(PatternFrame),
+    /// A completed tail waiting for its value (§8.3.2).
+    Complete { node: NodeId },
 }
 
 /// The state of one run.
@@ -340,7 +343,11 @@ impl Machine {
                 self.eval_next(*callee, env, false);
             }
             Node::Handler(h) => handlers::eval(self, h, env, capture)?,
-            Node::Pattern(p) => patterns::eval(self, p, env, capture)?,
+            Node::Pattern(p) => patterns::eval(self, id, p, env, capture)?,
+            Node::Complete { inner, .. } => {
+                self.push(Frame::Complete { node: id });
+                self.eval_next(*inner, env, false);
+            }
             Node::Unsupported(feature) => {
                 return Err(defect(
                     codes::UNSUPPORTED,
@@ -547,6 +554,22 @@ impl Machine {
             }
             Frame::Handler(frame) => handlers::resume(self, frame, value)?,
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
+            Frame::Complete { node } => {
+                let Node::Complete { wrap, target, .. } = code.node(node) else {
+                    return Err(internal("not a completion"));
+                };
+                let value = Insertion::complete(*wrap, *target, value).map_err(|other| {
+                    defect(
+                        codes::TYPE_MISMATCH,
+                        format!(
+                            "A transition must return (next state, reply), got {}",
+                            format_value(&other)
+                        ),
+                        Some(code.span(node)),
+                    )
+                })?;
+                self.give(value);
+            }
         }
         Ok(())
     }
@@ -748,7 +771,13 @@ impl Machine {
             (Some(self.heap.alloc(closure.env, bindings)), true)
         };
         self.push(Frame::Return { closure, capture });
-        self.start_block(fun.body, env, owned)
+        if matches!(code.node(fun.body), Node::Block(_)) {
+            self.start_block(fun.body, env, owned)
+        } else {
+            // A completed body ending in `let` or empty (§8.3.2): its own node.
+            self.eval_next(fun.body, env, false);
+            Ok(())
+        }
     }
 }
 
@@ -821,7 +850,7 @@ fn trace_frame(frame: &Frame, t: &mut Tracer) {
         }
         Frame::BinaryRight { left, .. } => t.value(left),
         Frame::Return { closure, .. } => t.env(closure.env),
-        Frame::Negate { .. } | Frame::Propagate { .. } => {}
+        Frame::Negate { .. } | Frame::Propagate { .. } | Frame::Complete { .. } => {}
         Frame::Handler(f) => handlers::trace_frame(f, t),
         Frame::Pattern(f) => patterns::trace_frame(f, t),
     }
