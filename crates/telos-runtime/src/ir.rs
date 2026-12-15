@@ -10,6 +10,7 @@
 use telos_core::Span;
 use telos_syntax::ast::BinaryOp;
 
+use crate::completion::{Target, Wrap};
 use crate::fallible::Fallible;
 use crate::handlers::HandlerNode;
 use crate::patterns::PatternNode;
@@ -87,11 +88,10 @@ pub(crate) enum Node {
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
-    #[allow(dead_code, reason = "constructed once patterns are implemented")]
     Pattern(PatternNode),
-    /// A construct this runtime does not run yet; evaluating it is a runtime failure
-    /// naming the feature.
-    Unsupported(&'static str),
+    /// A tail whose value the checker completes (spec §8.3.2): evaluate `inner`, then
+    /// add `wrap` around it (or around the reply of its `(state, reply)` pair).
+    Complete { wrap: Wrap, target: Target, inner: NodeId },
 }
 
 /// A block's statements.

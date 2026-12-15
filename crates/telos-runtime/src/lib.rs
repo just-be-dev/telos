@@ -17,17 +17,17 @@
 //! - `heap`: lexical scopes in a per-run heap with a tracing collector, so closures
 //!   capturing their own scope (or each other) form no `Rc` cycles.
 //! - `ir`, `lower`: the AST lowered to a node table that frames refer to by index.
-//! - `fallible`: when a function wraps its result in `Ok` (spec §8.3.1).
+//! - `fallible`: when a function wraps its result in `Ok` without a checker (the
+//!   reference's run-time rule).
+//! - [`completion`]: the checker's completion decisions (spec §8.3.2), applied by
+//!   [`Program::load_elaborated`].
 //! - `machine`: the control register, frames and the transition loop.
 //! - `stack`: the frame stack in segments, one per installation, so a request moves
 //!   and `resume` restores a continuation in O(installations), not O(frames).
 //! - `handlers`: effects, implementations, `with`, one-shot continuations and host
 //!   requests. Installations are delimiter frames on the machine's stack; a request
 //!   moves the frames above its handler's delimiter into a one-shot continuation.
-//! - `clause_patterns`: argument patterns of clauses (and later transitions), the
-//!   interface `handlers` uses and the `match` work owns.
-//! - `patterns`: the seam for `match`, which fails at run time with
-//!   [`codes::UNSUPPORTED`] until filled. Machine declarations fail to load.
+//! - `patterns`: `match`, its load-time checks and the matcher handlers share.
 //!
 //! # Host requests
 //!
@@ -43,8 +43,8 @@
 
 #![forbid(unsafe_code)]
 
-mod clause_patterns;
 pub mod codes;
+pub mod completion;
 mod fallible;
 mod handlers;
 mod heap;
@@ -68,6 +68,7 @@ pub use machine::{Limits, Machine};
 pub use telos_core::{Token, TokenError};
 pub use value::Value;
 
+use completion::{Completions, Insertion};
 use ir::Code;
 use lower::{Global, Globals};
 use machine::Outcome;
@@ -118,7 +119,22 @@ impl Program {
     ///
     /// A runtime [`Diagnostic`] for a duplicate declaration.
     pub fn load(program: &ast::Program) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program)?;
+        let (code, globals) = lower::load(program, Completions::Inferred)?;
+        Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
+    }
+
+    /// Build the globals of a program the checker accepted, completing its tails with
+    /// exactly the checker's `insertions` (spec §8.3.2; see [`completion`]) instead of
+    /// the reference's run-time rule.
+    ///
+    /// # Errors
+    ///
+    /// As [`Program::load`].
+    pub fn load_elaborated(
+        program: &ast::Program,
+        insertions: impl IntoIterator<Item = Insertion>,
+    ) -> Result<Self, Diagnostic> {
+        let (code, globals) = lower::load(program, Completions::elaborated(insertions))?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 

@@ -1,0 +1,449 @@
+//! Usefulness and exhaustiveness of pattern rows (spec §2.3.4, Maranget's
+//! "Warnings for pattern matching"): the coverage part of the reference's
+//! `src/patterns.ts`, as `telos-check` ports it, with the usefulness search on an
+//! explicit stack. Its depth grows with the number of columns, which a wide tuple
+//! pattern makes as large as the source allows.
+//!
+//! Used for `match` at load (the reference's `checkMatch`) and, by
+//! [`handlers`](crate::handlers), for operation clauses and machine transitions.
+
+use std::fmt::Write as _;
+use std::rc::Rc;
+
+use telos_syntax::ast::{Literal, Pattern, PatternKind};
+
+use super::CtorInfo;
+use crate::value::{Family, Name};
+
+#[derive(Clone, Debug)]
+struct Head {
+    /// What the head is a case of: `Bool`, `Int`, `tuple/2`, a constructor family.
+    family: Rc<str>,
+    key: Rc<str>,
+    label: Rc<str>,
+    arity: usize,
+}
+
+#[derive(Clone, Debug)]
+enum Norm {
+    Wild,
+    Ctor(Head, Vec<Norm>),
+    Or(Vec<Norm>),
+}
+
+type Row = Vec<Norm>;
+
+#[derive(Clone, Copy)]
+struct Mode {
+    /// Treat open families (errors) as complete over the cases written.
+    assume_open_complete: bool,
+    /// Treat `Int` and `String` as complete over the literals written.
+    assume_literals_complete: bool,
+}
+
+const ERROR_FAMILY: &str = "error";
+
+fn family_key(family: &Family) -> Rc<str> {
+    match family {
+        Family::Result => "Result".into(),
+        Family::Option => "Option".into(),
+        Family::Error => ERROR_FAMILY.into(),
+        Family::Named(n) => format!("named {n}").into(),
+    }
+}
+
+fn wilds(n: usize) -> Vec<Norm> {
+    vec![Norm::Wild; n]
+}
+
+fn is_infinite(family: &str) -> bool {
+    family == "Int" || family == "String"
+}
+
+/// `JSON.stringify` of a string, for messages.
+fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn literal_label(lit: &Literal) -> (String, &'static str) {
+    match lit {
+        Literal::Int(i) => (i.to_string(), "Int"),
+        Literal::Str(s) => (quote(s), "String"),
+        Literal::Bool(b) => (b.to_string(), "Bool"),
+    }
+}
+
+/// A pattern as written, for messages (`formatPattern`).
+pub(crate) fn format_pattern(p: &Pattern) -> String {
+    match &p.kind {
+        PatternKind::Wild => "_".into(),
+        PatternKind::Bind(name) => name.name.clone(),
+        PatternKind::Lit(lit) => literal_label(lit).0,
+        PatternKind::Alias { pattern, name, .. } => {
+            let inner = format_pattern(pattern);
+            if matches!(pattern.kind, PatternKind::Or(_)) {
+                format!("({inner}) as {}", name.name)
+            } else {
+                format!("{inner} as {}", name.name)
+            }
+        }
+        PatternKind::Or(alts) => alts.iter().map(format_pattern).collect::<Vec<_>>().join(" | "),
+        PatternKind::Tuple(items) => {
+            format!("({})", items.iter().map(format_pattern).collect::<Vec<_>>().join(", "))
+        }
+        PatternKind::Ctor { name, args } if args.is_empty() => name.name.clone(),
+        PatternKind::Ctor { name, args } => format!(
+            "{}({})",
+            name.name,
+            args.iter().map(format_pattern).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+struct Coverage<'a> {
+    /// Constructors in declaration order, a later entry hiding an earlier one.
+    ctors: &'a [(Name, CtorInfo)],
+}
+
+/// A pending step of the usefulness search: what to do with a sub-result.
+enum Frame {
+    /// Trying the alternatives of an or-pattern in `q`'s first column.
+    Alts { rows: Rc<[Row]>, alts: Vec<Norm>, rest: Vec<Norm>, next: usize },
+    /// Trying each constructor of a complete signature under a wildcard.
+    Sig { rows: Rc<[Row]>, sig: Vec<Head>, rest: Vec<Norm>, next: usize },
+    /// Put a constructor back around the first `arity` columns of the witness.
+    Rebuild(Head),
+    /// Put this pattern in front of the witness.
+    Prepend(Norm),
+}
+
+impl Coverage<'_> {
+    fn info(&self, name: &str) -> Option<&CtorInfo> {
+        self.ctors.iter().rev().find(|(n, _)| &**n == name).map(|(_, i)| i)
+    }
+
+    fn normalize(&self, p: &Pattern) -> Norm {
+        match &p.kind {
+            PatternKind::Wild | PatternKind::Bind(_) => Norm::Wild,
+            // Aliases do not change what a pattern matches.
+            PatternKind::Alias { pattern, .. } => self.normalize(pattern),
+            PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
+            PatternKind::Lit(lit) => {
+                let (label, family) = literal_label(lit);
+                let label: Rc<str> = label.into();
+                let head = Head { family: family.into(), key: label.clone(), label, arity: 0 };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) if items.is_empty() => {
+                let head =
+                    Head { family: "Unit".into(), key: "()".into(), label: "()".into(), arity: 0 };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) => {
+                let head = Head {
+                    family: format!("tuple/{}", items.len()).into(),
+                    key: "tuple".into(),
+                    label: "".into(),
+                    arity: items.len(),
+                };
+                Norm::Ctor(head, items.iter().map(|i| self.normalize(i)).collect())
+            }
+            PatternKind::Ctor { name, args } => {
+                let info = self.info(&name.name);
+                let head = Head {
+                    family: info.map_or_else(
+                        || format!("unknown {}", name.name).into(),
+                        |i| family_key(&i.family),
+                    ),
+                    key: name.name.as_str().into(),
+                    label: name.name.as_str().into(),
+                    arity: info.map_or(args.len(), |i| i.arity),
+                };
+                Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
+            }
+        }
+    }
+
+    /// The complete list of cases of a family, or `None` when open or infinite.
+    fn signature(&self, family: &str, mode: Mode, written: &[Head]) -> Option<Vec<Head>> {
+        if family == "Bool" {
+            let head =
+                |k: &str| Head { family: family.into(), key: k.into(), label: k.into(), arity: 0 };
+            return Some(vec![head("true"), head("false")]);
+        }
+        if family == "Unit" || family.starts_with("tuple/") {
+            return Some(written.iter().take(1).cloned().collect());
+        }
+        if family == ERROR_FAMILY || is_infinite(family) {
+            let assume = if is_infinite(family) {
+                mode.assume_literals_complete
+            } else {
+                mode.assume_open_complete
+            };
+            return assume.then(|| written.to_vec());
+        }
+        Some(
+            self.ctors
+                .iter()
+                .enumerate()
+                .filter(|(i, (name, info))| {
+                    *family_key(&info.family) == *family
+                        && !self.ctors[i + 1..].iter().any(|(n, _)| n == name)
+                })
+                .map(|(_, (name, info))| Head {
+                    family: family.into(),
+                    key: name.clone(),
+                    label: name.clone(),
+                    arity: info.arity,
+                })
+                .collect(),
+        )
+    }
+
+    /// The constructors heading the first column, checking they share one family.
+    fn heads(rows: &[Row], extra: Option<&Norm>) -> Result<Vec<Head>, String> {
+        let mut out: Vec<Head> = Vec::new();
+        // Visit in order: rows first, then `extra`, or-alternatives left to right.
+        let mut pending: Vec<&Norm> = rows.iter().filter_map(|r| r.first()).chain(extra).collect();
+        pending.reverse();
+        while let Some(p) = pending.pop() {
+            match p {
+                Norm::Wild => {}
+                Norm::Or(alts) => pending.extend(alts.iter().rev()),
+                Norm::Ctor(h, _) => {
+                    if let Some(other) = out.first()
+                        && other.family != h.family
+                    {
+                        let a = if other.label.is_empty() { "(…)" } else { &other.label };
+                        let b = if h.label.is_empty() { "(…)" } else { &h.label };
+                        return Err(format!(
+                            "Patterns of different kinds in one position: {a} and {b}"
+                        ));
+                    }
+                    if !out.iter().any(|x| x.key == h.key) {
+                        out.push(h.clone());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Rows with or-patterns in the first column split into one row per alternative.
+    fn expand(rows: &[Row]) -> Vec<Row> {
+        let mut out = Vec::new();
+        for row in rows {
+            let Some(Norm::Or(_)) = row.first() else {
+                out.push(row.clone());
+                continue;
+            };
+            let mut stack = vec![row.clone()];
+            while let Some(mut r) = stack.pop() {
+                match r.first_mut() {
+                    Some(Norm::Or(alts)) => {
+                        let alts = std::mem::take(alts);
+                        for alt in alts.into_iter().rev() {
+                            let mut next = r.clone();
+                            next[0] = alt;
+                            stack.push(next);
+                        }
+                    }
+                    _ => out.push(std::mem::take(&mut r)),
+                }
+            }
+        }
+        out
+    }
+
+    fn specialize(rows: &[Row], c: &Head) -> Vec<Row> {
+        let mut out = Vec::new();
+        for row in Self::expand(rows) {
+            let Some((h, rest)) = row.split_first() else { continue };
+            match h {
+                Norm::Wild => {
+                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect());
+                }
+                Norm::Ctor(head, args) if head.key == c.key => {
+                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn defaults(rows: &[Row]) -> Vec<Row> {
+        Self::expand(rows)
+            .into_iter()
+            .filter_map(|row| match row.split_first() {
+                Some((Norm::Wild, rest)) => Some(rest.to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rebuild(c: &Head, mut w: Vec<Norm>) -> Vec<Norm> {
+        let rest = w.split_off(c.arity.min(w.len()));
+        std::iter::once(Norm::Ctor(c.clone(), w)).chain(rest).collect()
+    }
+
+    /// A value vector `q` matches but no row does (usefulness), or `None`.
+    fn useful(&self, rows: &[Row], q: Vec<Norm>, mode: Mode) -> Result<Option<Vec<Norm>>, String> {
+        let mut stack: Vec<Frame> = Vec::new();
+        let mut call: Option<(Rc<[Row]>, Vec<Norm>)> = Some((rows.into(), q));
+        let mut ret: Option<Option<Vec<Norm>>> = None;
+        loop {
+            if let Some((rows, q)) = call.take() {
+                let Some((h, rest)) = q.split_first() else {
+                    ret = Some(rows.is_empty().then(Vec::new));
+                    continue;
+                };
+                let rest = rest.to_vec();
+                if let Norm::Or(alts) = h {
+                    let Some(first) = alts.first() else {
+                        ret = Some(None);
+                        continue;
+                    };
+                    let q2 = std::iter::once(first.clone()).chain(rest.iter().cloned()).collect();
+                    call = Some((Rc::clone(&rows), q2));
+                    stack.push(Frame::Alts { rows, alts: alts.clone(), rest, next: 1 });
+                    continue;
+                }
+                let heads = Self::heads(&rows, Some(h))?;
+                if let Norm::Ctor(c, args) = h {
+                    let q2 = args.iter().cloned().chain(rest).collect();
+                    call = Some((Self::specialize(&rows, c).into(), q2));
+                    stack.push(Frame::Rebuild(c.clone()));
+                    continue;
+                }
+                let sig =
+                    heads.first().and_then(|first| self.signature(&first.family, mode, &heads));
+                if let Some(sig) = &sig
+                    && sig.iter().all(|c| heads.iter().any(|x| x.key == c.key))
+                {
+                    let Some(c) = sig.first() else {
+                        ret = Some(None);
+                        continue;
+                    };
+                    let q2 = wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                    call = Some((Self::specialize(&rows, c).into(), q2));
+                    stack.push(Frame::Sig { rows, sig: sig.clone(), rest, next: 1 });
+                    continue;
+                }
+                let missing = sig.and_then(|sig| {
+                    sig.into_iter().find(|c| !heads.iter().any(|x| x.key == c.key))
+                });
+                let first = match missing {
+                    Some(m) => {
+                        let args = wilds(m.arity);
+                        Norm::Ctor(m, args)
+                    }
+                    None => Norm::Wild,
+                };
+                call = Some((Self::defaults(&rows).into(), rest));
+                stack.push(Frame::Prepend(first));
+                continue;
+            }
+            let result = ret.take().unwrap_or(None);
+            match stack.pop() {
+                None => return Ok(result),
+                Some(Frame::Rebuild(c)) => ret = Some(result.map(|w| Self::rebuild(&c, w))),
+                Some(Frame::Prepend(first)) => {
+                    ret = Some(result.map(|w| std::iter::once(first).chain(w).collect()));
+                }
+                Some(Frame::Alts { rows, alts, rest, next }) => {
+                    if result.is_some() || next == alts.len() {
+                        ret = Some(result);
+                    } else {
+                        let q2 = std::iter::once(alts[next].clone())
+                            .chain(rest.iter().cloned())
+                            .collect();
+                        call = Some((Rc::clone(&rows), q2));
+                        stack.push(Frame::Alts { rows, alts, rest, next: next + 1 });
+                    }
+                }
+                Some(Frame::Sig { rows, sig, rest, next }) => {
+                    if let Some(w) = result {
+                        ret = Some(Some(Self::rebuild(&sig[next - 1], w)));
+                    } else if next == sig.len() {
+                        ret = Some(None);
+                    } else {
+                        let c = &sig[next];
+                        let q2 = wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                        call = Some((Self::specialize(&rows, c).into(), q2));
+                        stack.push(Frame::Sig { rows, sig, rest, next: next + 1 });
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn format_norm(p: &Norm) -> String {
+    match p {
+        Norm::Wild => "_".into(),
+        Norm::Or(alts) => alts.iter().map(format_norm).collect::<Vec<_>>().join(" | "),
+        Norm::Ctor(h, args) if h.family.starts_with("tuple/") => {
+            format!("({})", args.iter().map(format_norm).collect::<Vec<_>>().join(", "))
+        }
+        Norm::Ctor(h, _) if h.arity == 0 => h.label.to_string(),
+        Norm::Ctor(h, args) => {
+            format!("{}({})", h.label, args.iter().map(format_norm).collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
+/// The outcome of [`analyze`].
+#[derive(Debug)]
+pub(crate) struct CoverageResult {
+    /// Indexes of rows that no value can reach, because earlier rows match first.
+    pub(crate) unreachable: Vec<usize>,
+    /// One uncovered value vector, formatted per column, or `None` when covered.
+    pub(crate) missing: Option<Vec<String>>,
+}
+
+/// Usefulness and exhaustiveness for rows of patterns (one row per arm or clause, one
+/// column per matched position), naming constructors from `ctors`.
+/// `literals_complete` leaves uncovered `Int` and `String` literals to dispatch.
+///
+/// # Errors
+///
+/// A message when one position mixes patterns of different kinds.
+pub(crate) fn analyze(
+    rows: &[Vec<&Pattern>],
+    ctors: &[(Name, CtorInfo)],
+    literals_complete: bool,
+) -> Result<CoverageResult, String> {
+    let cov = Coverage { ctors };
+    let width = rows.first().map_or(0, Vec::len);
+    let norm: Vec<Row> =
+        rows.iter().map(|r| r.iter().map(|p| cov.normalize(p)).collect()).collect();
+    let reach = Mode { assume_open_complete: false, assume_literals_complete: false };
+    let mut unreachable = Vec::new();
+    for (i, row) in norm.iter().enumerate() {
+        if cov.useful(&norm[..i], row.clone(), reach)?.is_none() {
+            unreachable.push(i);
+        }
+    }
+    let exhaust = Mode { assume_open_complete: true, assume_literals_complete: literals_complete };
+    let witness = cov.useful(&norm, wilds(width), exhaust)?;
+    Ok(CoverageResult {
+        unreachable,
+        missing: witness.map(|w| w.iter().map(format_norm).collect()),
+    })
+}

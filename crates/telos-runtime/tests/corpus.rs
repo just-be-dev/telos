@@ -7,15 +7,28 @@
 //! stale.
 //!
 //! Cases this runtime cannot run yet are counted, not compared: the Rust run fails
-//! with `unsupported` (effects, `with`, `match`), or the reference reports a host error
+//! with `unsupported` (effects, `with`, machines), or the reference reports a host error
 //! or a load-time requirement error (that analysis belongs to `telos-check`). Every other case must match
-//! exactly.
+//! exactly, except the [`SPEC_DELTAS`], where this runtime follows the specification
+//! and the reference prototype does not.
 
 use std::path::Path;
 
 use telos_core::Source;
 use telos_runtime::{Program, codes, value::format_value};
 use telos_syntax::{dump::json_string as encode, parse};
+
+/// Cases where the canonical specification and the reference disagree: the case name,
+/// the reference's result (to notice when the fixture changes) and this runtime's.
+const SPEC_DELTAS: &[(&str, &str, &str)] = &[
+    // §2.2, §8.2.1: `Option` is in the prelude, so `Some` is a known constructor; the
+    // pattern's next fault is that `Some(y as z) | None` binds different names (§2.3.6).
+    (
+        "hand-written:41",
+        r#"error runtime 5:5 "Unknown constructor Some in a pattern""#,
+        r#"error runtime 5:5 "The alternatives of a pattern must bind the same names: {y, z} vs {}""#,
+    ),
+];
 
 struct Case {
     name: String,
@@ -114,10 +127,17 @@ fn rust_runtime_matches_the_reference_on_the_corpus() {
             continue;
         };
         compared += 1;
-        if got != case.expected {
+        let expected = match SPEC_DELTAS.iter().find(|(name, _, _)| *name == case.name) {
+            Some((_, reference, ours)) => {
+                assert_eq!(case.expected, *reference, "{}: the reference changed", case.name);
+                (*ours).to_string()
+            }
+            None => case.expected.clone(),
+        };
+        if got != expected {
             failures.push(format!(
                 "--- {}\n{}\nexpected: {}\nactual:   {}",
-                case.name, case.source, case.expected, got
+                case.name, case.source, expected, got
             ));
         }
     }

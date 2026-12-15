@@ -48,8 +48,9 @@
 //!
 //! # Seams
 //!
-//! - **Argument patterns** of clauses go through [`ArgPatterns`], the interface the
-//!   `match` work (`patterns`) owns; this module never matches patterns itself.
+//! - **Argument patterns** of clauses are resolved and checked at load by
+//!   [`patterns::lower_pattern`] and [`patterns::check_binders`], and matched by
+//!   [`patterns::match_all`]; this module never matches patterns itself.
 //! - **Machines** (spec §6.5) are the next [`HandlerKind`]: a machine installation is
 //!   an [`Installation`] whose kind carries the state cell, its setup is followed by
 //!   `initial` (evaluated in the setup scope before [`HandlerNode::Installed`] runs),
@@ -65,12 +66,12 @@ use std::rc::Rc;
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Decl, TypeKind};
 
-use crate::clause_patterns::ArgPatterns;
 use crate::codes;
 use crate::heap::{Binding, Tracer};
 use crate::ir::{Node, NodeId, Stmt, StmtKind};
 use crate::lower::{Global, Lowerer};
 use crate::machine::{Env, Frame, Machine, defect, trace_frame as trace_any_frame};
+use crate::patterns::{self, Pat};
 use crate::stack::Segments;
 use crate::value::{Name, Value, format_value as show};
 
@@ -139,7 +140,7 @@ enum HandlerKind {
 #[derive(Debug)]
 struct ClauseDef {
     op: usize,
-    patterns: ArgPatterns,
+    patterns: Box<[Pat]>,
     resume: Option<Name>,
     body: NodeId,
 }
@@ -434,60 +435,60 @@ fn load_error(code: telos_core::Code, message: String, span: Span) -> Diagnostic
     Diagnostic::error(Phase::Runtime, code, message).with_span(span)
 }
 
-/// The globals of every `effect`, `impl` and `machine` declaration, checked in
-/// declaration order.
-pub(crate) fn globals(
-    lw: &mut Lowerer,
-    program: &ast::Program,
-) -> Result<Vec<(Name, Global)>, Diagnostic> {
-    let mut effects: HashMap<&str, Rc<EffectDef>> = HashMap::new();
+/// The effects a program declares, inline machine effects included, by name.
+pub(crate) struct Effects(HashMap<Name, Rc<EffectDef>>);
+
+/// Collect the program's effects; declarations are mutually visible.
+pub(crate) fn effects(program: &ast::Program) -> Effects {
+    let mut effects = HashMap::new();
     for decl in &program.decls {
         match decl {
-            Decl::Effect(e) => {
-                effects.insert(e.name.as_str(), Rc::new(EffectDef::new(e)));
-            }
-            Decl::Machine(ast::MachineDecl { inline_effect: Some(e), .. }) => {
-                effects.insert(e.name.as_str(), Rc::new(EffectDef::new(e)));
+            Decl::Effect(e) | Decl::Machine(ast::MachineDecl { inline_effect: Some(e), .. }) => {
+                effects.insert(Name::from(e.name.as_str()), Rc::new(EffectDef::new(e)));
             }
             _ => {}
         }
     }
+    Effects(effects)
+}
+
+/// The globals of an `effect`, `impl` or `machine` declaration, checked when the
+/// program loads in declaration order (as the reference's `buildGlobals`).
+pub(crate) fn declare(
+    lw: &mut Lowerer,
+    decl: &Decl,
+    effects: &Effects,
+) -> Result<Vec<(Name, Global)>, Diagnostic> {
     let effect_global = |name: &str| {
-        (Name::from(name), Global::Value(handler_value(Repr::Effect(Rc::clone(&effects[name])))))
+        let effect = Rc::clone(&effects.0[name]);
+        (Name::from(name), Global::Value(handler_value(Repr::Effect(effect))))
     };
-    let mut out = Vec::new();
-    for decl in &program.decls {
-        match decl {
-            Decl::Effect(e) => out.push(effect_global(e.name.as_str())),
-            Decl::Machine(m) => {
-                // The reference checks a machine's states and transitions when it
-                // loads, so a program with a machine cannot load faithfully yet.
-                return Err(load_error(
-                    codes::UNSUPPORTED,
-                    format!(
-                        "machine {} uses machines, which this runtime does not support yet",
-                        m.name.as_str()
-                    ),
-                    m.span,
-                ));
-            }
-            Decl::Impl(d) => {
-                let def = impl_def(lw, d, &effects)?;
-                out.push((
-                    d.name.as_str().into(),
-                    Global::Value(handler_value(Repr::Handler(def))),
-                ));
-            }
-            Decl::Fn(_) | Decl::Error(_) => {}
+    Ok(match decl {
+        Decl::Effect(e) => vec![effect_global(e.name.as_str())],
+        Decl::Machine(m) => {
+            // The reference checks a machine's states and transitions when it
+            // loads, so a program with a machine cannot load faithfully yet.
+            return Err(load_error(
+                codes::UNSUPPORTED,
+                format!(
+                    "machine {} uses machines, which this runtime does not support yet",
+                    m.name.as_str()
+                ),
+                m.span,
+            ));
         }
-    }
-    Ok(out)
+        Decl::Impl(d) => {
+            let def = impl_def(lw, d, &effects.0)?;
+            vec![(d.name.as_str().into(), Global::Value(handler_value(Repr::Handler(def))))]
+        }
+        Decl::Fn(_) | Decl::Error(_) => Vec::new(),
+    })
 }
 
 fn impl_def(
     lw: &mut Lowerer,
     d: &ast::ImplDecl,
-    effects: &HashMap<&str, Rc<EffectDef>>,
+    effects: &HashMap<Name, Rc<EffectDef>>,
 ) -> Result<Rc<HandlerDef>, Diagnostic> {
     let Some(effect) = effects.get(d.effect.as_str()) else {
         return Err(load_error(
@@ -505,14 +506,13 @@ fn impl_def(
                 clause.span,
             ));
         };
-        let patterns = ArgPatterns::lower(&clause.patterns);
-        if patterns.len() != effect.ops[op].arity {
+        if clause.patterns.len() != effect.ops[op].arity {
             return Err(load_error(
                 codes::ARITY_MISMATCH,
                 format!(
                     "Clause {} has {} patterns but {}.{} takes {} arguments",
                     clause.op.as_str(),
-                    patterns.len(),
+                    clause.patterns.len(),
                     effect.name,
                     clause.op.as_str(),
                     effect.ops[op].arity
@@ -520,11 +520,19 @@ fn impl_def(
                 clause.span,
             ));
         }
+        let patterns = clause
+            .patterns
+            .iter()
+            .map(|p| patterns::lower_pattern(lw, p))
+            .collect::<Result<Box<[Pat]>, _>>()?;
+        patterns::check_binders(&clause.patterns.iter().collect::<Vec<_>>(), clause.span)?;
+        let body = lw.expr(&clause.body);
+        lw.take_error()?;
         clauses.push(ClauseDef {
             op,
             patterns,
             resume: clause.resume.as_ref().map(|r| r.as_str().into()),
-            body: lw.expr(&clause.body),
+            body,
         });
     }
     let setup = setup_block(lw, &d.init, d.span);
@@ -896,16 +904,12 @@ fn handle(
 ) -> Result<(), Diagnostic> {
     let HandlerKind::Impl { clauses } = &inst.def.kind;
     let selected = {
-        let globals = &m.globals;
-        let ctors = |name: &str| match globals.get(name) {
-            Some(Global::Value(Value::Constructor(c))) => Some(Rc::clone(c)),
-            _ => None,
-        };
         let mut saw_op = false;
         let mut selected = None;
         for clause in clauses.iter().filter(|c| c.op == req.op) {
             saw_op = true;
-            if let Some(bindings) = clause.patterns.bind(&req.args, &ctors) {
+            let mut bindings = Vec::new();
+            if patterns::match_all(&clause.patterns, &req.args, &mut bindings) {
                 selected = Some((clause.body, clause.resume.clone(), bindings));
                 break;
             }
