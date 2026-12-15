@@ -62,7 +62,16 @@ fn expand_inclusions(out: &mut Lifted) {
         })
         .collect();
     let mut done: HashMap<String, Option<(Expanded, Vec<String>)>> = HashMap::new();
-    let names: Vec<String> = effects.keys().cloned().collect();
+    // Source order, so a cycle is reported from its first declaration.
+    let names: Vec<String> = out
+        .program
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Effect(e) => Some(e.name.name.clone()),
+            _ => None,
+        })
+        .collect();
     for name in names {
         let mut path = Vec::new();
         expand_effect(&name, &effects, &mut done, &mut path, &mut out.diagnostics);
