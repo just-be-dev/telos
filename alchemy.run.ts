@@ -22,7 +22,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const site = yield* Cloudflare.Website.StaticSite("Repl", {
       command: "bun run build",
-      outdir: "dist/repl",
+      outdir: "dist",
       compatibility: { date: "2026-10-04" },
       // Headers come from dist/repl/_headers (source: repl/_headers).
       ...placement,

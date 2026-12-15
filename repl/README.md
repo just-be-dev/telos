@@ -120,3 +120,15 @@ _headers     security headers for the deployed site
 serve.ts     loopback static server
 bun.d.ts     the few Bun types used, so no @types/bun dependency
 ```
+
+## Site and structure
+
+`bun run build` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`, no script) to
+`dist/index.html` and bundles the REPL into `dist/repl/`, served at `/repl/`. `bun run repl` builds and
+serves both on loopback. Projects deploys `dist/` (see `alchemy.run.ts`); `/repl/` and `/` are plain static paths.
+
+The REPL page is an Effect UI component (`Page.ts`); the worker sits behind the `Interpreter` service
+(`Interpreter.ts`: timeouts and crashes restart the worker, definitions kept). The editor is CodeMirror 6
+(`Editor.ts`), mounted in a shadow root so its styles are adopted stylesheets and the CSP keeps
+`style-src 'self'` (no `unsafe-inline`, no eval). Shortcuts: Ctrl/⌘+Enter run, Esc stop, Alt+↑/↓ history, Tab indent.
+Screenshots: `docs/screenshots/`.
