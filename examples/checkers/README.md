@@ -82,8 +82,19 @@ machine game(first: Int) for Game {
 
     Choosing(player), Move(from_row, from_col, to_row, to_col) => { ... }
     Jumping(player, row, col), Move(from_row, from_col, to_row, to_col) => { ... }
-    Over(_), Move(_, _, _, _) => fail(GameOver)
-    ...
+    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
+
+    Choosing(player) as s {
+        Winner => fail(InProgress)
+        Turn => (s, (player, 0, 0))
+    }
+    Jumping(player, row, col) as s { ... }
+    Over(winner) as s {
+        Move(_, _, _, _) => fail(GameOver)
+        Resign => s
+        Winner => (s, winner)
+        Turn => (s, (0, 0, 0))
+    }
 }
 ```
 
@@ -98,7 +109,7 @@ machine game(first: Int) for Game {
 - `Game.Turn` answers `(player, forced_row, forced_col)`, which `step` hands
   to `Input.Read` unopened so the host can word the prompt.
 
-`play` installs the machine once (`... with game(1) with report()`) and
+`play` installs the machine once (`... with game(1)`) and
 answers commands inside that one installation until the game is over.
 
 ## Why it is shaped this way
@@ -115,13 +126,17 @@ code:
   nests about `2 * log2(n)` calls. A test plays 2000 moves in one run; the
   same game with one recursion per command overflows. Inside one command,
   recursion is bounded: board scans walk 8 rows of 4 dark squares.
-- **No `match`, records or tuple access.** Functions can build tuples and
-  compare values with `==` (`Game.Winner == Err(InProgress)`), but only
-  impl and machine clause patterns take values apart. So the `report` impl
-  pulls the reason out of `Err(IllegalMove(reason))`, and the turn tuple
-  goes to the host unopened. The board lives in the host behind the `Board`
+- **`match`, but no records or tuple access.** `match` takes a `Result` apart
+  where `step` needs it: `Err(IllegalMove(reason))` yields the refusal text,
+  and `Ok(1)` picks the winner's message, so no helper effect is needed. A
+  tuple still cannot be opened in a function, so the turn tuple goes to the
+  host unopened. The board lives in the host behind the `Board`
   effect, and a typed move comes back one field at a time (`Input.FromRow`,
   `FromCol`, `ToRow`, `ToCol`) after `Input.Read` returns the command code.
+- **Grouped clauses.** Read-only replies (`Winner`, `Turn`) sit in groups
+  that share a state head and its `as s` alias, so each reply returns `s`
+  unchanged. The `Resign` clause stays paired because one alternative
+  pattern covers both live states.
 - **No string operations.** Telos chooses which message to print but
   cannot build strings, so the prompt that names a square (`jump again from
   e5`) is formatted by the host from the turn tuple.
