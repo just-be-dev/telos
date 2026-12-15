@@ -162,6 +162,8 @@ pub fn to_fixture(value: &HostValue) -> Value {
             tag: tag.clone(),
             fields: all(fields),
         },
+        // telos-conformance/1 has no record form: a record compares by its rendering.
+        HostValue::Record(_) => Value::Opaque(value.to_string()),
         HostValue::Opaque(text) => Value::Opaque(text.clone()),
     }
 }

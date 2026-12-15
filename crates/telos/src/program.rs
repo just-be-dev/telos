@@ -80,7 +80,8 @@ impl Program {
                 _ => None,
             })
             .collect();
-        Ok(Self { runtime, report, entries, declared: Declared { errors } })
+        let unions = crate::value::declared_unions(&program);
+        Ok(Self { runtime, report, entries, declared: Declared { errors, unions } })
     }
 
     /// The checker's report: warnings, declaration types and the elaboration.
@@ -279,7 +280,8 @@ fn classify(d: Diagnostic) -> CallError {
 }
 
 /// The reference's `checkValue`: `Int`, `Bool`, `String` and `Unit` (also written
-/// `()`) are checked, tuples item by item; other annotations accept any value.
+/// `()`) are checked, tuples item by item and records field by field; other
+/// annotations accept any value.
 fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), CallError> {
     let mut work = vec![(ty, value)];
     while let Some((ty, value)) = work.pop() {
@@ -313,6 +315,27 @@ fn check_value(ty: &ast::Type, value: &HostValue, what: &str) -> Result<(), Call
                         "Expected {} for {what}, got {value}",
                         name.as_str()
                     )));
+                }
+            }
+            // A record needs its written fields; without `..R`, no others (§2.3.2).
+            TypeKind::Record { fields, rest } => {
+                let HostValue::Record(values) = value else {
+                    return Err(host(format!("Expected a record for {what}, got {value}")));
+                };
+                for field in fields {
+                    let Some(v) = values.get(field.name.as_str()) else {
+                        return Err(host(format!(
+                            "Expected field {} in {what}, got {value}",
+                            field.name.as_str()
+                        )));
+                    };
+                    work.push((&field.ty, v));
+                }
+                if rest.is_none()
+                    && let Some(extra) =
+                        values.keys().find(|k| !fields.iter().any(|f| f.name.as_str() == *k))
+                {
+                    return Err(host(format!("Unexpected field {extra} in {what}, got {value}")));
                 }
             }
             TypeKind::Hole | TypeKind::Union(_) => {}

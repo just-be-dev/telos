@@ -55,7 +55,7 @@ impl Entries {
                         Entry { params: f.params.clone(), requirements },
                     );
                 }
-                Decl::Impl(_) | Decl::Error(_) => {}
+                Decl::Impl(_) | Decl::Error(_) | Decl::Type(_) => {}
             }
         }
         Self { functions, effects }

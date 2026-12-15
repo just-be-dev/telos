@@ -5,16 +5,18 @@
 //! [`Int`] is unbounded both ways, strings are passed through unchanged, and every
 //! runtime value has exactly one host form. Values a host cannot build (functions,
 //! partial applications, constructors, handlers) come out as [`HostValue::Opaque`] with
-//! the runtime's rendering and are refused going in.
+//! the runtime's rendering and are refused going in. Records keep their field names
+//! and union values their declaring union (their nominal identity, spec §2.3.3), so
+//! both survive a round trip.
 //!
 //! Both directions use an explicit work stack, so a deeply nested value (a long chain
 //! of tuples) does not recurse on the native or Wasm stack while it is converted.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::rc::Rc;
 
-use telos_runtime::value::{self as rt, Variant};
+use telos_runtime::value::{self as rt, Record, Variant};
 use telos_runtime::{Int, Value};
 
 /// The nominal family of a [`HostValue::Variant`].
@@ -26,7 +28,8 @@ pub enum Family {
     Option,
     /// Values of `error` declarations, e.g. `NotFound("x")`.
     Error,
-    /// A sum type or a machine's states, by type or machine name.
+    /// A tagged union (by the name of the `type` that declares the constructor) or a
+    /// machine's states.
     Named(String),
 }
 
@@ -52,6 +55,8 @@ pub enum HostValue {
         /// The fields, in order.
         fields: Vec<HostValue>,
     },
+    /// A record (spec §2.3.2): its fields by name.
+    Record(BTreeMap<String, HostValue>),
     /// A function, partial application, constructor or handler: the host may look at
     /// its rendering (`<fn f>`, `<closure>`) but cannot pass it back.
     Opaque(String),
@@ -119,23 +124,27 @@ impl fmt::Display for HostValue {
 pub(crate) struct Refused(pub(crate) String);
 
 /// What a program declares that host values may name: its `error` declarations and
-/// their field counts.
+/// tagged unions, with their constructors' field counts.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Declared {
     pub(crate) errors: HashMap<String, usize>,
+    /// For each union, the constructors it declares itself (not those it spreads in:
+    /// their values belong to the union that declares them).
+    pub(crate) unions: HashMap<String, HashMap<String, usize>>,
 }
 
 enum Build<'a> {
     Visit(&'a HostValue),
     Tuple(usize),
     Variant(rt::Family, &'a str, usize),
+    Record(Vec<&'a str>),
 }
 
 impl HostValue {
     /// The runtime value, checking every constructor against `declared`: `Ok`, `Err`
     /// and `Some` take one field, `None` none; `Err` carries an `error` value
-    /// (§8.2); an error must be declared with that many fields. Named families are
-    /// refused: the runtime has no sum types yet.
+    /// (§8.2); an error or union constructor must be declared with that many fields.
+    /// Machine states are refused.
     pub(crate) fn to_runtime(&self, declared: &Declared) -> Result<Value, Refused> {
         convert_in(self, Some(declared))
     }
@@ -152,6 +161,7 @@ impl HostValue {
             Visit(&'a Value),
             Tuple(usize),
             Variant(&'a Variant),
+            Record(&'a Record),
         }
         let mut work = vec![Out::Visit(value)];
         let mut done: Vec<Self> = Vec::new();
@@ -170,6 +180,10 @@ impl HostValue {
                         work.push(Out::Variant(x));
                         work.extend(x.fields().iter().rev().map(Out::Visit));
                     }
+                    Value::Record(r) => {
+                        work.push(Out::Record(r));
+                        work.extend(r.fields().iter().rev().map(|(_, v)| Out::Visit(v)));
+                    }
                     Value::Constructor(_)
                     | Value::Closure(_)
                     | Value::Partial(_)
@@ -178,6 +192,11 @@ impl HostValue {
                 Out::Tuple(n) => {
                     let items = done.split_off(done.len() - n);
                     done.push(Self::Tuple(items));
+                }
+                Out::Record(r) => {
+                    let values = done.split_off(done.len() - r.fields().len());
+                    let names = r.fields().iter().map(|(n, _)| n.to_string());
+                    done.push(Self::Record(names.zip(values).collect()));
                 }
                 Out::Variant(x) => {
                     let fields = done.split_off(done.len() - x.fields().len());
@@ -214,6 +233,10 @@ fn convert_in(value: &HostValue, declared: Option<&Declared>) -> Result<Value, R
                     work.push(Build::Variant(rt_family, tag, fields.len()));
                     work.extend(fields.iter().rev().map(Build::Visit));
                 }
+                HostValue::Record(fields) => {
+                    work.push(Build::Record(fields.keys().map(String::as_str).collect()));
+                    work.extend(fields.values().rev().map(Build::Visit));
+                }
                 HostValue::Opaque(text) => {
                     return Err(Refused(format!(
                         "An opaque value cannot be passed to a Telos program: {text}"
@@ -223,6 +246,11 @@ fn convert_in(value: &HostValue, declared: Option<&Declared>) -> Result<Value, R
             Build::Tuple(n) => {
                 let items = done.split_off(done.len() - n);
                 done.push(Value::tuple(items));
+            }
+            Build::Record(names) => {
+                let values = done.split_off(done.len() - names.len());
+                let fields = names.into_iter().map(rt::Name::from).zip(values).collect();
+                done.push(Value::Record(Rc::new(Record::new(fields))));
             }
             Build::Variant(family, tag, n) => {
                 let fields = done.split_off(done.len() - n);
@@ -262,12 +290,16 @@ fn check_constructor(
             (rt::Family::Error, declared.map_or(Some(fields.len()), |d| d.errors.get(tag).copied()))
         }
         Family::Named(name) => {
-            if declared.is_some() {
-                return Err(Refused(format!(
-                    "No sum type or machine named {name} takes host values"
-                )));
-            }
-            (rt::Family::Named(name.as_str().into()), Some(fields.len()))
+            let arity = match declared {
+                None => Some(fields.len()),
+                Some(d) => {
+                    let Some(ctors) = d.unions.get(name) else {
+                        return Err(Refused(format!("No union named {name} takes host values")));
+                    };
+                    ctors.get(tag).copied()
+                }
+            };
+            (rt::Family::Named(name.as_str().into()), arity)
         }
     };
     match arity {
@@ -278,6 +310,24 @@ fn check_constructor(
         }
         Some(_) => Ok(rt_family),
     }
+}
+
+/// The constructors each union of `program` declares, for [`Declared::unions`].
+pub(crate) fn declared_unions(
+    program: &telos_syntax::ast::Program,
+) -> HashMap<String, HashMap<String, usize>> {
+    use telos_syntax::ast::{Alternative, Decl, TypeBody};
+    let mut out: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for decl in &program.decls {
+        let Decl::Type(t) = decl else { continue };
+        let TypeBody::Union(alts) = &t.body else { continue };
+        let ctors = alts.iter().filter_map(|a| match a {
+            Alternative::Ctor { name, fields, .. } => Some((name.name.clone(), fields.len())),
+            Alternative::Spread(_) => None,
+        });
+        out.entry(t.name.name.clone()).or_default().extend(ctors);
+    }
+    out
 }
 
 fn family_name(family: &Family) -> &str {
@@ -294,7 +344,11 @@ mod tests {
     use super::*;
 
     fn declared() -> Declared {
-        Declared { errors: HashMap::from([("NotFound".to_owned(), 1)]) }
+        let shape = HashMap::from([("Circle".to_owned(), 1), ("Empty".to_owned(), 0)]);
+        Declared {
+            errors: HashMap::from([("NotFound".to_owned(), 1)]),
+            unions: HashMap::from([("Shape".to_owned(), shape)]),
+        }
     }
 
     #[test]
@@ -364,7 +418,30 @@ mod tests {
                 tag: "Open".into(),
                 fields: vec![]
             })
-            .starts_with("No sum type")
+            .starts_with("No union named Door")
         );
+        let circle = |fields| HostValue::Variant {
+            family: Family::Named("Shape".into()),
+            tag: "Circle".into(),
+            fields,
+        };
+        assert_eq!(refused(circle(vec![])), "Circle takes 1 field(s), got 0");
+    }
+
+    #[test]
+    fn record_fields_and_union_tags_round_trip() {
+        let circle = HostValue::Variant {
+            family: Family::Named("Shape".into()),
+            tag: "Circle".into(),
+            fields: vec![HostValue::int(2)],
+        };
+        let v = HostValue::Record(BTreeMap::from([
+            ("shape".to_owned(), circle),
+            ("name".to_owned(), HostValue::string("c")),
+            ("tags".to_owned(), HostValue::Record(BTreeMap::new())),
+        ]));
+        let rt = v.to_runtime(&declared()).expect("converts");
+        assert_eq!(HostValue::from_runtime(&rt), v);
+        assert_eq!(v.to_string(), "{ name: \"c\", shape: Circle(2), tags: {} }");
     }
 }
