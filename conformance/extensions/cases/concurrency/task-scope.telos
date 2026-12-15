@@ -1,0 +1,21 @@
+fn multiply(a: Int, b: Int) -> Int requires _ {
+    a * b
+}
+
+fn snapshot() -> Int {
+    mut factor = 2
+    let snap = factor
+    Task.scope(fn(tasks) {
+        let child = tasks.Fork(fn() { multiply(snap, 10) })
+        factor = 3
+        child.Join
+    })!
+}
+
+fn default_scope() -> (Int, Int) {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() { 1 })
+        let b = Task.Fork(fn() { 2 })
+        (a.Join, b.Join)
+    })!
+}

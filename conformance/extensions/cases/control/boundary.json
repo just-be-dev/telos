@@ -1,0 +1,87 @@
+{
+  "format": "telos-conformance/1",
+  "title": "boundary exits early with the exit value",
+  "source": "boundary.telos",
+  "tier": "normative",
+  "spec": ["§7.1", "12a"],
+  "note": "Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only). boundary is a library function (§7.1), not a keyword.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "first negative or None",
+      "mode": "call",
+      "entry": "results",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "-3"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "-4 is never visited",
+      "mode": "start",
+      "entry": "traced",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Visit",
+            "args": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Visit",
+            "args": [
+              {
+                "int": "-3"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "-3"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

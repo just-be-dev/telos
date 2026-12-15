@@ -1,0 +1,9 @@
+// audit R9: the release suspends on Log.Ev("rel") and the host cancels the run
+// at that point. Expected: the release is masked from cancellation, completes
+// once, and the run then reports cancellation.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+}

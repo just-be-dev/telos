@@ -1,0 +1,29 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+impl fixed(value: Int) for Counter {
+    Next with resume => {
+        resume(value)
+    }
+}
+
+impl abort() for Counter {
+    Next with resume => 0
+}
+
+fn resumed() {
+    (Counter.Next, Counter.Next) with fixed(4)
+}
+
+fn discarded() {
+    (Counter.Next + 100) with abort()
+}

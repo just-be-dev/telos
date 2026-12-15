@@ -1,0 +1,11 @@
+// Spec examples use "{expr}" in strings (§5, §6.1.2, §6.1.7, §6.2) but no section
+// defines interpolation. Audit P7 (not adopted): "{expr}" with \{ as escape,
+// identifiers or field paths only, a fixed display rule for base types.
+// Under P7: main() returns "Rolled 6 for Ada".
+type User = { name: String }
+
+fn main() {
+    let n = 6
+    let user = { name: "Ada" }
+    "Rolled {n} for {user.name}"
+}

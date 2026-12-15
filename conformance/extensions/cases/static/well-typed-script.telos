@@ -1,0 +1,23 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn pair() -> (Int, Int) {
+    (Counter.Next, Counter.Next)
+}
+
+fn two_pairs() {
+    (pair(), pair())
+}
+
+fn main() {
+    two_pairs() with counting_from(10)
+}

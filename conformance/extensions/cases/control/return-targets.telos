@@ -1,0 +1,48 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+error NotFound(id: Int)
+
+fn callback_return() {
+    List.each([1], fn(x) {
+        return ()
+    })
+    7
+}
+
+fn take() -> Int requires Counter {
+    return Counter.Next
+}
+
+fn taken() {
+    take() with counting_from(5)
+}
+
+// return NotFound(1) fails before returning, so the catch recovers it.
+fn raised(flag: Bool) -> Result<Int, NotFound> {
+    let n = {
+        if flag { return NotFound(1) } else { NotFound(2) }
+    } catch {
+        NotFound(_) => 7
+    }
+    n + 1
+}
+
+// return Err(...) returns a value and bypasses the catch.
+fn returned(flag: Bool) -> Result<Int, NotFound> {
+    let n = {
+        if flag { return Err(NotFound(1)) } else { NotFound(2) }
+    } catch {
+        NotFound(_) => 7
+    }
+    n + 1
+}

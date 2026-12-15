@@ -1,0 +1,45 @@
+effect Catalog =
+    | Price(product: String) -> Int
+
+effect Payments =
+    | Charge(amount: Int) -> Bool
+
+fn subtotal() -> Int {
+    Catalog.Price("coffee") + Catalog.Price("muffin")
+}
+
+fn checkout(member: Bool) {
+    let total = subtotal()
+    let amount = if member { total * 90 / 100 } else { total }
+    Payments.Charge(amount)
+}
+
+impl cafe() for Catalog {
+    Price("coffee") => 500
+    Price("muffin") => 300
+    Price(_) => 0
+}
+
+impl wallet(balance: Int) for Payments {
+    mut remaining = balance
+    Charge(amount) => {
+        if remaining >= amount {
+            remaining = remaining - amount
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl expect_charge(expected: Int) for Payments {
+    Charge(amount) => amount == expected
+}
+
+fn main() {
+    checkout(true) with cafe() with wallet(1000)
+}
+
+fn test_member_discount() {
+    checkout(true) with cafe() with expect_charge(720)
+}

@@ -1,0 +1,62 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Spreading explicit and outer evidence into an implementation",
+  "source": "forwarding.telos",
+  "tier": "normative",
+  "spec": ["§6.1.2", "12.14"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "..base routes Read to the base; Write logs once",
+      "mode": "start",
+      "entry": "explicit_base",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Info",
+            "args": [
+              {
+                "string": "a"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "..Kv resolves the outer default",
+      "mode": "start",
+      "entry": "outer_default",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Info",
+            "args": [
+              {
+                "string": "b"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "6"
+        }
+      }
+    }
+  ]
+}

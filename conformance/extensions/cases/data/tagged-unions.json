@@ -1,0 +1,94 @@
+{
+  "format": "telos-conformance/1",
+  "title": "type declarations, constructors, union expansion and recursive unions",
+  "source": "tagged-unions.telos",
+  "tier": "normative",
+  "spec": ["§2.3", "§2.3.3", "§2.3.5"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "match each constructor",
+      "mode": "call",
+      "entry": "areas",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "12"
+            },
+            {
+              "int": "9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a constructor value",
+      "mode": "call",
+      "entry": "make",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Shape",
+            "tag": "Square",
+            "fields": [
+              {
+                "int": "4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "expanded constructors keep their identity",
+      "mode": "call",
+      "entry": "widened",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "click"
+            },
+            {
+              "string": "move"
+            },
+            {
+              "string": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a recursive expansion",
+      "mode": "call",
+      "entry": "evaluated",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "6"
+        }
+      }
+    },
+    {
+      "name": "a qualified constructor",
+      "mode": "call",
+      "entry": "qualified",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "DoorState",
+            "tag": "Open",
+            "fields": []
+          }
+        }
+      }
+    }
+  ]
+}

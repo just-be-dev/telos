@@ -1,0 +1,34 @@
+error ModelError(reason: String)
+error PublishError(reason: String)
+
+effect Model =
+    | Draft(topic: String) -> Result<String, ModelError>
+
+effect Approval =
+    | Wait(text: String) -> Bool
+
+effect Reports =
+    | Publish(text: String) -> Result<String, PublishError>
+
+fn publish_report(topic: String)
+    -> Result<String?, ModelError | PublishError> requires Model | Approval | Reports
+{
+    let text = Model.Draft(topic)!
+    if (Approval.Wait(text)) {
+        let url = Reports.Publish(text)!
+        Some(url)
+    } else {
+        None
+    }
+}
+
+// §10.1–10.3, 12.1, audit D2–D5 (P5): record the answers up to Approval.Wait,
+// discard the execution and replay with the journal. Expected:
+// - D2: no second Model.Draft dispatch; the replay suspends at the same
+//   Approval.Wait with the same stable op_id (run, task path, sequence);
+// - D3: two requests from one source line get distinct, deterministic op_ids;
+// - D4: replaying against a changed program or a changed request argument stops
+//   with a mismatch before dispatching;
+// - D5: a journal round-trip of Ok(Err(ModelError("x"))) keeps both layers and
+//   the nominal identity.
+// Needs start_with_journal(entry, args, journal) and op_id in requests.

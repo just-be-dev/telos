@@ -149,7 +149,8 @@ prototype; a conforming implementation may differ as their `quirk` says.
 - No cases for features the snapshot does not implement: types and type
   aliases (`type` is rejected; recorded as legacy), `catch`, concurrency,
   durability, string interpolation, generic effects and rows beyond
-  `requires`.
+  `requires`. Spec-derived acceptance cases for these live in
+  `extensions/` (see `extensions/README.md`); `run.ts` does not run them.
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
 - The `variant` and `opaque` value forms are defined but no case returns

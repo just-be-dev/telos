@@ -1,0 +1,24 @@
+effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+effect Log =
+    | Info(message: String) -> Unit
+
+impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+impl selfish() for Kv {
+    ..Kv
+
+    Write(key, value) => ()
+}
+
+fn main() -> Int requires {} {
+    Kv.Read("a") with selfish()
+}

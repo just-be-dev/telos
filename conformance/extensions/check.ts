@@ -1,0 +1,185 @@
+// Structural check of the extension corpus (acceptance cases for features the
+// reference does not implement yet). It never runs a case: the expectations
+// come from the spec, not from an implementation.
+//
+//   node conformance/extensions/check.ts               validate cases, pending files and index.json
+//   node conformance/extensions/check.ts --reference   also report whether the TS reference loads each source today
+//
+// Exit status 1 when anything is malformed or the index disagrees with the files.
+
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as Telos from "telos-js/effect";
+import * as Fixture from "../runner/fixture.ts";
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const CASES = join(ROOT, "cases");
+const PENDING = join(ROOT, "pending");
+
+const PendingEntry = Schema.Struct({
+  id: Schema.String,
+  needs: Schema.Literals(["host-protocol", "spec-decision"]),
+  gap: Schema.String,
+});
+
+const Bullet = Schema.Struct({
+  id: Schema.String,
+  readme: Schema.String,
+  spec: Schema.Array(Schema.String),
+  positive: Schema.Array(Schema.String),
+  negative: Schema.Array(Schema.String),
+  pending: Schema.Array(PendingEntry),
+});
+
+const Index = Schema.Struct({
+  format: Schema.Literal("telos-conformance-index/1"),
+  readme: Schema.String,
+  provisional: Schema.Record(Schema.String, Schema.String),
+  bullets: Schema.Array(Bullet),
+});
+
+const strict = { onExcessProperty: "error" } as const;
+
+/** Ids (paths without extension) of the files below `dir` ending in `ext`. */
+const list = (dir: string, ext: string): Array<string> => {
+  const out: Array<string> = [];
+  const walk = (d: string): void => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const path = join(d, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(ext)) out.push(relative(dir, path).slice(0, -ext.length));
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out.sort();
+};
+
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+
+/** Problems in one decoded case that the schema cannot express. */
+const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
+  const out: Array<string> = [];
+  if (c.source !== `${id.split("/").at(-1)}.telos`)
+    out.push(`source should be ${id.split("/").at(-1)}.telos`);
+  if (!existsSync(join(CASES, dirname(id), c.source))) out.push(`missing source ${c.source}`);
+  if (c.tier !== "normative") out.push("extension cases are normative");
+  if ((c.spec ?? []).length === 0) out.push("no spec reference");
+  if (c.check !== undefined)
+    out.push("check reports (codes, locations) are not pinned for extensions");
+  if (c.load !== "ok") {
+    if (c.runs.length > 0) out.push("a program that fails to load has no runs");
+    if (c.load.failure.loc !== null)
+      out.push("load failure locations are not pinned for extensions");
+    if (c.load.failure.message !== undefined)
+      out.push("load failure messages are not pinned for extensions");
+  } else if (c.runs.length === 0) out.push("a positive case needs at least one run");
+  for (const run of c.runs) {
+    const at = `run "${run.name}"`;
+    if (run.mode === "call" && (run.capabilities !== undefined || run.script !== undefined))
+      out.push(`${at}: call runs take no capabilities or script`);
+    if (run.mode === "start") {
+      const caps = new Set(run.capabilities ?? []);
+      if (run.script === undefined) out.push(`${at}: start runs need a script`);
+      for (const step of run.script ?? []) {
+        if ("request" in step && !caps.has(step.request.effect))
+          out.push(`${at}: request to ${step.request.effect}, which is not granted`);
+      }
+    }
+  }
+  return out;
+};
+
+const program = Effect.gen(function* () {
+  const probe = process.argv.includes("--reference");
+  const problems: Array<string> = [];
+  const loads = new Map<string, boolean>();
+  let runs = 0;
+
+  const caseIds = list(CASES, ".json");
+  for (const id of caseIds) {
+    const decoded = yield* Schema.decodeUnknownEffect(
+      Fixture.Case,
+      strict,
+    )(readJson(join(CASES, `${id}.json`))).pipe(
+      Effect.map((c) => ({ ok: c }) as const),
+      Effect.catch((e) => Effect.succeed({ error: e.message } as const)),
+    );
+    if ("error" in decoded) {
+      problems.push(`${id}: ${decoded.error}`);
+      continue;
+    }
+    problems.push(...caseProblems(id, decoded.ok).map((p) => `${id}: ${p}`));
+    loads.set(id, decoded.ok.load === "ok");
+    runs += decoded.ok.runs.length;
+  }
+  const strayTelos = list(CASES, ".telos").filter((id) => !caseIds.includes(id));
+  problems.push(...strayTelos.map((id) => `cases/${id}.telos has no JSON`));
+
+  const pendingIds = list(PENDING, ".telos");
+  const index = yield* Schema.decodeUnknownEffect(
+    Index,
+    strict,
+  )(readJson(join(ROOT, "index.json")));
+  const seen = new Map<string, string>();
+  const claim = (id: string, bullet: string): void => {
+    const prior = seen.get(id);
+    if (prior !== undefined) problems.push(`index: ${id} listed under ${prior} and ${bullet}`);
+    seen.set(id, bullet);
+  };
+  for (const b of index.bullets) {
+    if (b.positive.length + b.negative.length + b.pending.length === 0)
+      problems.push(`index: bullet ${b.id} has no cases`);
+    if (
+      b.positive.length + b.negative.length > 0 &&
+      (b.positive.length === 0 || b.negative.length === 0)
+    )
+      problems.push(`index: bullet ${b.id} needs both positive and negative cases`);
+    for (const id of b.positive) {
+      claim(id, b.id);
+      if (loads.get(id) !== true)
+        problems.push(`index: ${id} is not a loadable case (listed positive)`);
+    }
+    for (const id of b.negative) {
+      claim(id, b.id);
+      if (loads.get(id) !== false)
+        problems.push(`index: ${id} is not a load rejection (listed negative)`);
+    }
+    for (const p of b.pending) {
+      claim(p.id, b.id);
+      if (!pendingIds.includes(p.id)) problems.push(`index: missing pending/${p.id}.telos`);
+    }
+  }
+  for (const id of [...caseIds, ...pendingIds])
+    if (!seen.has(id)) problems.push(`index: ${id} is not listed under any bullet`);
+
+  for (const p of problems) console.log(`FAIL ${p}`);
+  console.log(
+    `${caseIds.length} cases (${runs} runs), ${pendingIds.length} pending, ${index.bullets.length} bullets: ${
+      problems.length === 0 ? "ok" : `${problems.length} problems`
+    }`,
+  );
+
+  if (probe) {
+    // Informational: the reference prototype is expected to fail most of these.
+    let agree = 0;
+    for (const id of caseIds) {
+      const source = readFileSync(join(CASES, `${id}.telos`), "utf8");
+      const loaded = yield* Telos.load(source).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      const wanted = loads.get(id);
+      if (loaded === wanted) agree++;
+      console.log(
+        `${loaded === wanted ? "same" : "diff"} ${id}: reference ${loaded ? "loads" : "rejects"}`,
+      );
+    }
+    console.log(`reference load outcome matches ${agree}/${caseIds.length} (runs not attempted)`);
+  }
+  return problems.length === 0 ? 0 : 1;
+});
+
+process.exitCode = await Effect.runPromise(program);

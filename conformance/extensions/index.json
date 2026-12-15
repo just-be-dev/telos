@@ -1,0 +1,267 @@
+{
+  "format": "telos-conformance-index/1",
+  "readme": "README.md \"Not implemented\" at 41710c4",
+  "provisional": {
+    "P1": "Provisional: audit decision P1 (guards in match and catch arms only; pure, infallible Bool).",
+    "P2": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line).",
+    "P3": "Provisional: audit decision P3 (type-directed completion of §8.3.2; replaces the prototype's value-based Ok wrapping).",
+    "P4": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order.",
+    "P6": "Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only).",
+    "P5": "Provisional: audit decision P5 (journal entries keyed by stable op_id; replay compares before dispatch)."
+  },
+  "bullets": [
+    {
+      "id": "load-time-checking",
+      "readme": "No type checking at load time (opt-in checker separate from load; rows not polymorphic; result annotations unchecked).",
+      "spec": ["§2", "§8.3", "§10"],
+      "positive": ["static/completion-insertion", "static/well-typed-script"],
+      "negative": [
+        "static/completion-no-insertion-inside-constructor",
+        "static/completion-not-in-initializers",
+        "static/if-without-else-type",
+        "static/operand-type-mismatch",
+        "static/unknown-name"
+      ],
+      "pending": []
+    },
+    {
+      "id": "coverage-ownership",
+      "readme": "No exhaustiveness over types, capture, ownership, lifetime or affine checks; no automatic heap promotion effects; missing impl clauses fail at dispatch.",
+      "spec": ["§2.3.4", "§5.2", "§6.1.2", "§6.3", "§7"],
+      "positive": [
+        "coverage/option-covered",
+        "handlers/complete-clauses",
+        "ownership/continuations",
+        "ownership/heap-snapshot"
+      ],
+      "negative": [
+        "coverage/option-missing-none",
+        "coverage/union-missing-constructor",
+        "handlers/missing-clause",
+        "ownership/heap-empty-row",
+        "ownership/resume-twice",
+        "ownership/view-lifetime-escape"
+      ],
+      "pending": [
+        {
+          "id": "ownership/heap-counter-aliases",
+          "needs": "host-protocol",
+          "gap": "How a host grants the Heap capability to an entry."
+        }
+      ]
+    },
+    {
+      "id": "data-and-errors",
+      "readme": "Records, type declarations, tagged unions outside machine states, Option, match guards, ? propagation, catch, error unions as values.",
+      "spec": ["§2.3", "§5.3", "§7.2", "§8"],
+      "positive": [
+        "data/records",
+        "data/tagged-unions",
+        "errors/named-sets",
+        "guards/guarded-recovery",
+        "guards/match-guards",
+        "option/find-name",
+        "option/propagation",
+        "option/values",
+        "recovery/catch"
+      ],
+      "negative": [
+        "data/ambiguous-constructor",
+        "data/record-duplicate-field",
+        "data/record-missing-field",
+        "data/record-update-through-let",
+        "data/union-spread-cycle",
+        "errors/error-as-return-type",
+        "errors/fail-call",
+        "errors/set-alias-not-constructible",
+        "guards/guard-does-not-cover",
+        "guards/guard-on-impl-clause",
+        "guards/guarded-recovery-not-exhaustive",
+        "guards/guarded-some-does-not-cover",
+        "guards/impure-guard",
+        "guards/unreachable-after-guard",
+        "option/absence-type-mismatch",
+        "option/question-on-result",
+        "option/question-without-absence-target",
+        "recovery/unhandled-alternative"
+      ],
+      "pending": []
+    },
+    {
+      "id": "control-transfers",
+      "readme": "return, break, continue, loop, for, while, boundary.",
+      "spec": ["§2.2", "§7.1"],
+      "positive": ["control/boundary", "control/loops", "control/return-targets"],
+      "negative": [
+        "control/boundary-result-mismatch",
+        "control/break-across-callback",
+        "control/break-type-mismatch",
+        "control/reserved-keyword",
+        "control/transfer-without-target",
+        "control/value-break-in-for"
+      ],
+      "pending": [
+        {
+          "id": "control/recursion-limit",
+          "needs": "host-protocol",
+          "gap": "A limit-exceeded outcome (12a budgets)."
+        }
+      ]
+    },
+    {
+      "id": "interpolation",
+      "readme": "String interpolation ({ in a string is a syntax error).",
+      "spec": [],
+      "positive": [],
+      "negative": [],
+      "pending": [
+        {
+          "id": "interpolation/basic",
+          "needs": "spec-decision",
+          "gap": "Interpolation is used in examples but never specified (audit P7)."
+        },
+        {
+          "id": "interpolation/escape-and-rejection",
+          "needs": "spec-decision",
+          "gap": "Escape and allowed-expression rules (audit P7)."
+        }
+      ]
+    },
+    {
+      "id": "generics-rows-impls",
+      "readme": "Generics, row spreads, callable type annotations, forwarding, projections, interface inclusion, inline/anonymous implementations, canonical implementations, generic implementation selection (§5.6).",
+      "spec": ["§5.6", "§5.7", "§5.8", "§6.1"],
+      "positive": [
+        "callables/type-annotations",
+        "generics/canonical-implementations",
+        "generics/functions",
+        "implementations/expressions",
+        "implementations/forwarding",
+        "implementations/projections",
+        "rows/spreads"
+      ],
+      "negative": [
+        "callables/argument-mismatch",
+        "generics/concrete-cannot-solve-generic",
+        "generics/overlapping-canonical",
+        "generics/rigid-parameter",
+        "implementations/callback-is-not-an-implementation",
+        "implementations/inclusion-cycle",
+        "implementations/projection-hides-operations",
+        "implementations/self-forwarding",
+        "rows/undeclared-requirement"
+      ],
+      "pending": []
+    },
+    {
+      "id": "contracts-descriptions",
+      "readme": "Static answer contracts for handlers and explicit request descriptions.",
+      "spec": ["§5.9", "§6.1.4", "§13.1"],
+      "positive": ["descriptions/describe"],
+      "negative": ["descriptions/explicit-receiver", "descriptions/match-coverage"],
+      "pending": [
+        {
+          "id": "contracts/answer-changing-handler",
+          "needs": "spec-decision",
+          "gap": "Surface syntax of the completion/answer rule (§13.1)."
+        }
+      ]
+    },
+    {
+      "id": "concurrency-cleanup-durability",
+      "readme": "Concurrency (Task, actors, selective waiting), cleanup obligations and resources (File.open), durability, journals and replay.",
+      "spec": ["§9", "§10", "12.1", "12.2"],
+      "positive": [
+        "cleanup/bracket",
+        "concurrency/task-scope",
+        "durability/deterministic-requests"
+      ],
+      "negative": [
+        "concurrency/child-outlives-capability",
+        "concurrency/child-reads-parent-mut",
+        "concurrency/exit-from-child"
+      ],
+      "pending": [
+        {
+          "id": "cleanup/cancel-while-suspended",
+          "needs": "host-protocol",
+          "gap": "Requests issued by cleanup after a cancel."
+        },
+        {
+          "id": "cleanup/file-open",
+          "needs": "host-protocol",
+          "gap": "A File capability and its host protocol."
+        },
+        {
+          "id": "cleanup/masked-release",
+          "needs": "host-protocol",
+          "gap": "Cancelling during a masked release."
+        },
+        {
+          "id": "cleanup/release-failure",
+          "needs": "host-protocol",
+          "gap": "An exit report with secondary causes (§13.4 open)."
+        },
+        {
+          "id": "concurrency/actor",
+          "needs": "spec-decision",
+          "gap": "actor's result shape (§9.4)."
+        },
+        {
+          "id": "concurrency/fail-fast",
+          "needs": "host-protocol",
+          "gap": "Runtime-initiated cancellation of a pending request."
+        },
+        {
+          "id": "concurrency/scheduling-order",
+          "needs": "host-protocol",
+          "gap": "Several outstanding requests with task identity."
+        },
+        {
+          "id": "concurrency/selective-waiting",
+          "needs": "host-protocol",
+          "gap": "Wait provider, logical time and event order."
+        },
+        {
+          "id": "durability/collection-independence",
+          "needs": "host-protocol",
+          "gap": "A host control that forces collection."
+        },
+        {
+          "id": "durability/replay",
+          "needs": "host-protocol",
+          "gap": "start_with_journal, op_id in requests, mismatch outcome (audit P5)."
+        }
+      ]
+    },
+    {
+      "id": "numerics",
+      "readme": "Float, /, %. Int is an unbounded BigInt in this interpreter.",
+      "spec": ["§1.1", "§2.4", "§13.8"],
+      "positive": ["numerics/integer-division"],
+      "negative": ["numerics/division-operand-type"],
+      "pending": [
+        {
+          "id": "numerics/division-by-zero",
+          "needs": "spec-decision",
+          "gap": "Division by zero: typed failure or defect (audit P9)."
+        },
+        {
+          "id": "numerics/float",
+          "needs": "spec-decision",
+          "gap": "Float semantics and a float value form."
+        },
+        {
+          "id": "numerics/int-width",
+          "needs": "spec-decision",
+          "gap": "Int width and overflow (audit P9)."
+        },
+        {
+          "id": "numerics/remainder-and-negatives",
+          "needs": "spec-decision",
+          "gap": "% and negative rounding (audit P9)."
+        }
+      ]
+    }
+  ]
+}

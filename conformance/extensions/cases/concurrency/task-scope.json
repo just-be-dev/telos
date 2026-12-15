@@ -1,0 +1,40 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Task.scope with zero- and one-parameter callbacks",
+  "source": "task-scope.telos",
+  "tier": "normative",
+  "spec": ["§9", "§9.1", "§9.2", "12a"],
+  "note": "The declared `-> Int` assumes a scope whose children cannot fail has an empty error set (Result<A, Never>, §8.2); the Task result API is not final (§9.1).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a child reads a snapshot taken before the fork",
+      "mode": "call",
+      "entry": "snapshot",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "20"
+        }
+      }
+    },
+    {
+      "name": "the default scope and explicit joins",
+      "mode": "call",
+      "entry": "default_scope",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

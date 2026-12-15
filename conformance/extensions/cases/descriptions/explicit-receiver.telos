@@ -1,0 +1,18 @@
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn f() {
+    {
+        let request = describe c.Next
+        Op.invoke(request)
+    } with counting_from(1) as c
+}

@@ -1,0 +1,14 @@
+// 12.2, audit D8: running with a collection at every safe point and with no
+// collection gives identical request traces and results. Needs a host control
+// for forcing collection; the program itself is ordinary.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut items = 0
+    for label in ["a", "b", "c"] {
+        Log.Ev(label)
+        items += 1
+    }
+    items
+}

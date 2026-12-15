@@ -1,0 +1,52 @@
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn open(acquired: String, released: String, body) {
+    bracket(fn() { Log.Ev(acquired) }, fn(_) { Log.Ev(released) }, body)
+}
+
+fn normal() requires Log {
+    open("acq", "rel", fn(_) {
+        Log.Ev("use")
+        1
+    })
+}
+
+fn failing() requires Log {
+    open("acq", "rel", fn(_) { Boom })!
+}
+
+fn failed_acquire() requires Log {
+    bracket(fn() { Boom }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })!
+}
+
+fn exited() requires Log {
+    boundary(fn(exit) {
+        open("acq", "rel", fn(_) {
+            Log.Ev("use")
+            exit(5)
+        })
+        0
+    })
+}
+
+fn nested() requires Log {
+    open("acq a", "rel a", fn(_) {
+        open("acq b", "rel b", fn(_) {
+            Log.Ev("use")
+        })
+    })
+}
+
+effect Ask =
+    | Question -> Int
+
+impl abort() for Ask {
+    Question with resume => 0
+}
+
+fn discarded() requires Log {
+    open("acq", "rel", fn(_) { Ask.Question + 1 }) with abort()
+}

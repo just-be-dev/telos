@@ -1,0 +1,13 @@
+// audit R8, §9.1: the body fails with First and the release fails with Second.
+// Expected: main's primary failure is Err(First); Second is kept as a secondary
+// cause in the host exit report (primary selection is still open in §13.4).
+// Needs an exit-report form in the host protocol.
+effect Log =
+    | Ev(label: String) -> Unit
+
+error First
+error Second
+
+fn main() requires Log {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Second }, fn(_) { First })!
+}

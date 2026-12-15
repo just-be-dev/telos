@@ -1,0 +1,18 @@
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<String?, Unavailable>
+
+fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
+    match (Users.Find(id)!) {
+        Some(user) => user
+        None => NotFound(id)
+    }
+}
+
+fn f(id: Int) -> Result<String, Unavailable> requires Users {
+    (require_user(id)) catch {
+        Unavailable(_) => "offline"
+    }!
+}

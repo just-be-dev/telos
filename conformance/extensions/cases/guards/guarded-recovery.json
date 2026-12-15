@@ -1,0 +1,98 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A guarded recovery arm keeps the error alternative",
+  "source": "guarded-recovery.telos",
+  "tier": "normative",
+  "spec": ["§8.4", "12a"],
+  "note": "Provisional: audit decision P1 (guards in match and catch arms only; pure, infallible Bool).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "the guarded arm recovers",
+      "mode": "start",
+      "entry": "zero_is_guest",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "Guest"
+          }
+        }
+      }
+    },
+    {
+      "name": "other NotFound occurrences propagate",
+      "mode": "start",
+      "entry": "zero_is_guest",
+      "args": [
+        {
+          "int": "5"
+        }
+      ],
+      "capabilities": ["Users"],
+      "script": [
+        {
+          "request": {
+            "effect": "Users",
+            "op": "Find",
+            "args": [
+              {
+                "int": "5"
+              }
+            ]
+          },
+          "resume": {
+            "ok": {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "NotFound",
+              "fields": [
+                {
+                  "int": "5"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
