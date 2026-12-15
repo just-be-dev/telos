@@ -85,6 +85,8 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
   if ((c.spec ?? []).length === 0) out.push("no spec reference");
   if (c.check !== undefined && c.load === "ok")
     out.push("check reports are pinned only for negative extension cases");
+  if (c.check !== undefined && c.load !== "ok" && c.load.failure.kind === "syntax")
+    out.push("a syntax rejection has no check report (it does not parse)");
   if (c.check !== undefined && c.check.status !== "rejected")
     out.push("a negative case's check report is rejected");
   if (c.load !== "ok") {

@@ -35,8 +35,9 @@ directories with the same types. Extension cases add three conventions:
   static check fired is pinned by the case's `check` report instead, with
   the `code`, `severity` and `loc` of every diagnostic in order (normative)
   and its `message` (informative). Review each location against the spec
-  before pinning it. A case without a `check` report compares only that
-  loading fails and its `kind`.
+  before pinning it. A `syntax` rejection has no `check` report (the
+  program does not parse). A case without one compares only that loading
+  fails and its `kind`.
 - **Pending** files are plain Telos with a header comment stating the
   intended outcome and what is missing. They are not cases: either
   `telos-conformance/1` cannot express the host side (several outstanding
