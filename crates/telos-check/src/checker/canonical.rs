@@ -434,7 +434,7 @@ impl Checker<'_> {
         }
         let names = generic.into_iter().collect::<Vec<_>>().join(", ");
         let message = format!(
-            "{what} requires the generic effect {names}; this prototype tracks which instance a requirement needs only for direct calls and requests, so it cannot route it through a function value (spec §5.6.1)"
+            "{what} requires the generic effect {names}; this prototype passes its evidence only to direct calls, calls of an immutable local binding and parameters whose type declares the instance, so it cannot route it through this use (spec §5.6.1)"
         );
         self.error(codes::CANONICAL, message, span);
     }
