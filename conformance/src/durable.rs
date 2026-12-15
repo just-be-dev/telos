@@ -11,7 +11,8 @@
 //! leaves a request of a running release pending) and [`Hook::ExitReport`]
 //! ([`telos::Execution::secondary_causes`]). A frame or heap limit ends a run as a
 //! defect with code `frame-limit` or `heap-limit` after its cleanup ran
-//! ([`Hook::LimitOutcome`]; the limits are [`Limits`]).
+//! ([`Hook::LimitOutcome`]; the limits are [`Limits`]). `File` requests of
+//! `File.open` go to [`NativeFiles`] over a temporary directory ([`Hook::FileSystem`]).
 
 use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
@@ -20,6 +21,7 @@ use telos_journal::{
     Outcome, PendingOperation, RunId, Status, Store, codec,
 };
 
+use crate::files::{NativeFiles, TempDir};
 use crate::host::{Hook, HostAdapter, Observed, ScenarioInput};
 
 /// The `telos-journal` host adapter.
@@ -36,6 +38,7 @@ impl HostAdapter for JournalHost {
                 | Hook::MaskedCancel
                 | Hook::ExitReport
                 | Hook::LimitOutcome
+                | Hook::FileSystem
         )
     }
 
@@ -56,6 +59,11 @@ impl HostAdapter for JournalHost {
             ("cleanup/cancel-while-suspended", "journaled") => cancel_journaled(input.source),
             ("cleanup/masked-release", "masked") => masked_release(input.source),
             ("cleanup/release-failure", "secondary-cause") => secondary_cause(input.source),
+            ("cleanup/file-open", "writes-and-closes") => file_writes(input.source),
+            ("cleanup/file-open", "open-fails") => file_open_fails(input.source),
+            ("cleanup/file-open", "outside-grant") => file_outside_grant(input.source),
+            ("cleanup/file-open", "cancel-closes") => file_cancel_closes(input.source),
+            ("cleanup/file-open", "journaled") => file_journaled(input.source),
             ("control/recursion-limit", "limit-outcome") => limit_outcome(input.source),
             ("control/recursion-limit", "limit-releases") => limit_releases(input.source),
             ("durability/collection-independence", "baseline") => collection_baseline(input.source),
@@ -903,5 +911,155 @@ fn limit_releases(text: &str) -> Check {
     ensure!(verified == Status::Finished(out.clone()), "verification gave {verified:?}");
     Ok(format!(
         "in memory and journaled: Log.Ev(\"acq\"), Log.Ev(\"rel\") once, then {out:?} (verified)"
+    ))
+}
+
+// ------------------------------------------------------------- cleanup/file-open
+
+const LOG_FILE: &str = "dashboard.log";
+
+/// A granted directory, holding `dashboard.log` (empty) when `with_log`.
+fn file_root(with_log: bool) -> Result<TempDir, String> {
+    let dir = TempDir::new("file-open").map_err(|e| format!("temp dir: {e}"))?;
+    if with_log {
+        std::fs::write(dir.path().join(LOG_FILE), "").map_err(|e| format!("create: {e}"))?;
+    }
+    Ok(dir)
+}
+
+/// Run `main` of `p` in memory against `files`, cancelling at the first request
+/// `cancel_at` accepts. The requests come from `files.log`; the end state is returned.
+fn run_files(
+    p: &DurableProgram,
+    files: &mut NativeFiles,
+    cancel_at: impl Fn(&telos::Request) -> bool,
+) -> Result<telos::State, String> {
+    let mut exec = p.program().start("main", &[], &["File"]).map_err(|e| format!("start: {e}"))?;
+    let mut state = exec.run().map_err(|e| format!("run: {e}"))?;
+    let mut cancelled = false;
+    for _ in 0..16 {
+        let telos::State::Suspended(s) = state else { return Ok(state) };
+        if !cancelled && cancel_at(&s.request) {
+            cancelled = true;
+            files.log.push(format!("<cancel at {}>", s.request.op));
+            state = exec.cancel(s.token).map_err(|e| format!("cancel: {e}"))?;
+            continue;
+        }
+        let answer = files.answer(&s.request)?;
+        state = exec.resume(s.token, &answer).map_err(|e| format!("resume: {e}"))?;
+    }
+    Err(format!("no end after {:?}", files.log))
+}
+
+fn read(dir: &TempDir, name: &str) -> Result<String, String> {
+    std::fs::read_to_string(dir.path().join(name)).map_err(|e| format!("read {name}: {e}"))
+}
+
+fn file_writes(text: &str) -> Check {
+    let p = load("cleanup/file-open.telos", text)?;
+    let dir = file_root(true)?;
+    let mut files = NativeFiles::new(dir.path());
+    let state = run_files(&p, &mut files, |_| false)?;
+    let expected =
+        ["Open(\"dashboard.log\")", "Write(1, \"one\")", "Write(1, \"two\")", "Close(1)"];
+    ensure!(files.log == expected, "requests {:?}", files.log);
+    ensure!(format!("{state:?}").contains("Ok"), "main ended {state:?}");
+    ensure!(files.open_handles().is_empty(), "left open: {:?}", files.open_handles());
+    let content = read(&dir, LOG_FILE)?;
+    ensure!(content == "onetwo", "dashboard.log holds {content:?}");
+    Ok(format!("requests {}; file holds {content:?}; main ended {state:?}", files.log.join(", ")))
+}
+
+fn file_open_fails(text: &str) -> Check {
+    let p = load("cleanup/file-open.telos", text)?;
+    let dir = file_root(false)?;
+    let mut files = NativeFiles::new(dir.path());
+    let state = run_files(&p, &mut files, |_| false)?;
+    ensure!(files.log == ["Open(\"dashboard.log\")"], "requests {:?}", files.log);
+    let ended = format!("{state:?}");
+    ensure!(
+        ended.contains("Err") && ended.contains("FileNotFound"),
+        "main ended {ended}, not Err(FileNotFound)"
+    );
+    ensure!(!dir.path().join(LOG_FILE).exists(), "opening created the file");
+    Ok(format!("only Open asked; main ended {ended}"))
+}
+
+fn file_outside_grant(text: &str) -> Check {
+    let outer = file_root(false)?;
+    let granted = outer.path().join("granted");
+    std::fs::create_dir(&granted).map_err(|e| format!("mkdir: {e}"))?;
+    std::fs::write(outer.path().join(LOG_FILE), "outside").map_err(|e| format!("write: {e}"))?;
+    let absolute = outer.path().join(LOG_FILE).display().to_string();
+    let mut seen = Vec::new();
+    for path in ["../dashboard.log".to_owned(), absolute] {
+        let quoted = format!("\"{}\"", path.replace('\\', "\\\\"));
+        let p = load("cleanup/file-open.telos", &text.replace("\"dashboard.log\"", &quoted))?;
+        let mut files = NativeFiles::new(&granted);
+        let state = run_files(&p, &mut files, |_| false)?;
+        ensure!(files.log.len() == 1, "{path}: requests {:?}", files.log);
+        let ended = format!("{state:?}");
+        ensure!(ended.contains("PermissionDenied"), "{path}: main ended {ended}");
+        seen.push(format!("{path}: {ended}"));
+    }
+    let content = read(&outer, LOG_FILE)?;
+    ensure!(content == "outside", "the file outside the grant changed: {content:?}");
+    Ok(seen.join("; "))
+}
+
+fn file_cancel_closes(text: &str) -> Check {
+    let p = load("cleanup/file-open.telos", text)?;
+    let dir = file_root(true)?;
+    let mut files = NativeFiles::new(dir.path());
+    let state = run_files(&p, &mut files, |r| r.op == "Write")?;
+    let expected = ["Open(\"dashboard.log\")", "<cancel at Write>", "Close(1)"];
+    ensure!(files.log == expected, "requests {:?}", files.log);
+    ensure!(state == telos::State::Cancelled, "run ended {state:?}");
+    ensure!(files.open_handles().is_empty(), "left open: {:?}", files.open_handles());
+    let content = read(&dir, LOG_FILE)?;
+    ensure!(content.is_empty(), "the cancelled write happened: {content:?}");
+    Ok(format!("requests {}; run cancelled; no handle open", files.log.join(", ")))
+}
+
+fn file_journaled(text: &str) -> Check {
+    let p = load("cleanup/file-open.telos", text)?;
+    let memory_dir = file_root(true)?;
+    let mut memory = NativeFiles::new(memory_dir.path());
+    let in_memory = run_files(&p, &mut memory, |_| false)?;
+    let dir = file_root(true)?;
+    let mut files = NativeFiles::new(dir.path());
+    let store = MemoryStore::new();
+    let bindings = [Binding::new("File", "native-files-v1", OperationClass::Command)];
+    let (mut live, mut status) =
+        j("start", DurableRun::start(&p, store.clone(), run_id("fo")?, "main", &[], &bindings))?;
+    let out = loop {
+        match status {
+            Status::Waiting(op) => {
+                ensure!(files.log.len() < 8, "journaled requests {:?}", files.log);
+                let request = telos::Request {
+                    effect: op.effect.clone(),
+                    op: op.operation.clone(),
+                    args: op.args.clone(),
+                };
+                let answer = files.answer(&request)?;
+                status = j("answer", live.answer(&op.correlation, &answer))?;
+            }
+            Status::Finished(o) => break o,
+        }
+    };
+    ensure!(files.log == memory.log, "journaled {:?} vs in memory {:?}", files.log, memory.log);
+    ensure!(files.open_handles().is_empty(), "left open: {:?}", files.open_handles());
+    let telos::State::Done(value) = in_memory else {
+        return Err(format!("in memory ended {in_memory:?}"));
+    };
+    ensure!(out == Outcome::Done(value.clone()), "journaled {out:?} vs in memory {value:?}");
+    let before = read(&dir, LOG_FILE)?;
+    let (_, verified) = j("verify", DurableRun::verify(&p, store, &bindings))?;
+    ensure!(verified == Status::Finished(out.clone()), "verification gave {verified:?}");
+    let after = read(&dir, LOG_FILE)?;
+    ensure!(before == "onetwo" && after == before, "file {before:?} then {after:?}");
+    Ok(format!(
+        "journaled = in memory ({} requests, {out:?}); verified; file unchanged",
+        files.log.len()
     ))
 }

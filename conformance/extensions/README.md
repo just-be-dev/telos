@@ -113,6 +113,7 @@ other defect (hook `limit-outcome`).
 | `cleanup/cancel-while-suspended` | `release-after-cancel` (in memory: the release is a new request after the cancel; old token dead); `journaled` (cancel committed before the release request; lost during the release, recovered maybe-delivered; verifies) |
 | `cleanup/masked-release` | `masked` (hooks `cleanup-requests`, `masked-cancel`; in memory and journaled) |
 | `cleanup/release-failure` | `secondary-cause` (hook `exit-report`: primary `Err(First)`, secondary `Second`) |
+| `cleanup/file-open` | hook `file-system`, real files in a temporary granted directory: `writes-and-closes` (Open, two Writes, Close once; the file holds `onetwo`); `open-fails` (`FileNotFound`, body skipped, no Close); `outside-grant` (`../` and absolute paths are `PermissionDenied`, the outside file untouched); `cancel-closes` (hook `cleanup-requests`: cancel at the first Write, Close once, cancelled, no handle open); `journaled` (same requests and result as in memory; verification does not touch the file) |
 | `control/recursion-limit` | `limit-outcome` (hook `limit-outcome`: `main` ends with the `frame-limit` defect under the default and a lowered limit, not a value, `Err` or crash); `limit-releases` (`guarded`: the open scope releases once before the limit outcome, in memory and journaled with verification) |
 | `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
 
@@ -134,9 +135,15 @@ cargo run -q -p telos-conformance -- --extensions --json durability/   # machine
 scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 `state` and `detail`.
 
-`cleanup/file-open` has no host checks: the `File` capability (`File.open`,
-capability values such as `file.Write`) and its host protocol are not
-specified. To add checks for another pending program (concurrency), add a
+`File.open(path, use)` is not specified; the provisional library
+(`crates/telos-syntax/src/library.rs`, linked by the load gate) lowers it to
+`bracket` over a host effect `File` (`Open(path) -> Result<Int, FileError>`,
+`ReadLine`, `ReadAll`, `Write`, `Close` by handle) and passes `use` an
+`OpenFile` installation (`file.ReadLine`, `file.ReadAll`, `file.Write`). The
+host grants `File` like any capability; the conformance host
+(`../src/files.rs`, `NativeFiles`) grants one directory and refuses every
+other path. The program installs a named `to_file` instead of §6b's inline
+`impl Logger { ... }` expression (audit B6). To add checks for another pending program (concurrency), add a
 `HostCheck` to `host::catalogue()` naming the hooks each scenario needs
 (`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`, ...);
 scenarios stay `pending` until an adapter `supports` those hooks and runs
