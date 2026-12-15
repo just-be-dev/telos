@@ -34,7 +34,7 @@ byte-identical modules with rustc 1.90.0 on macOS arm64:
 
 | Built from | Size | SHA-256 |
 | --- | --- | --- |
-| this branch's tip, rustc 1.90.0 | 994,216 bytes | `d78797eb66256e62b4e9799b311f1938e8bada9cb12128f679e3ca6d853f9143` |
+| sources digest `52ad5f73286d…` (`artifacts/telos.wasm.json`), rustc 1.90.0; built in the worktree and in a `git archive` export under `/private/tmp` | 2,261,282 bytes | `5d0381f300627b40a3d88ea6752472dc43303874b13c96f5d8e324212684b7ff` |
 
 Any change to the crates, `Cargo.lock` or the toolchain changes the hash; record a
 new one with the commit when it matters. Not yet checked: a Linux host building

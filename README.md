@@ -14,10 +14,11 @@ part of it, and the feature ledger below says exactly which part, measured on th
 commit.
 
 > **What this README describes.** It was written on `f51e945` and updated when
-> `Task`, actors and selective waiting were merged in (the measurements below are
-> from that merge). Features on other branches (notably the journaled JS API) are
-> listed as pending here, not as done. Update the [ledger](#feature-ledger) when they
-> land.
+> `Task`, actors, selective waiting, journal format 2 and the checker fixes of the
+> semantic-rejection audit were merged in (the measurements below are from that
+> integration, see [Evidence](#evidence-commands-and-tests)). Features on other
+> branches (notably a journaled JS API) are listed as pending here, not as done.
+> Update the [ledger](#feature-ledger) when they land.
 
 ## Contents
 
@@ -306,23 +307,23 @@ Status words, applied to the Rust implementation:
 
 | id | Original item (`41710c4`) | Status | Evidence on this commit |
 | --- | --- | --- | --- |
-| `load-time-checking` | **No type checking at load time.** The opt-in static checker (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows nominal effects through calls, both branches, recursion, known callbacks, partial applications, and handler setup and clauses. Explicit rows are checked upper bounds and are advertised even if not fully used. This is not row polymorphism: unknown callbacks, higher-order recursion, values passed through mutable cells or operation answers may hide dependencies. Use explicit bounds for such entries. Row errors are `TelosError`s of kind `runtime` at load time. Result annotations do not check Telos bodies. | **checked** | 2 positive and 5 negative cases, 16 items pass. `telos::load` runs the checker as a gate, refusing rejected and incomplete programs. What the checker cannot establish is reported `incomplete` ([`COVERAGE.md`](crates/telos-check/COVERAGE.md)). |
-| `coverage-ownership` | No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime, or affine checks; no automatic heap promotion effects. Missing `impl` clauses fail at dispatch. | **partial** | 10 cases, 15 items pass: coverage over `Option`, unions and impl clauses, one-shot continuations, instance lifetimes, `Heap` rows. One pending program, `ownership/heap-counter-aliases`: how a host grants `Heap` to an entry is unspecified in `telos-conformance/1`; it runs as host checks (the runtime discharges `Heap`, the host grants nothing, `(1, 2, 1)` also under forced collection and journaled): 2 pass. `Heap` escape is decided per frame without alias analysis. |
-| `data-and-errors` | Records, `type` declarations, tagged unions outside machine states, `Option`, match guards, `?` propagation, `catch`, error unions as values (`BankError \| NotAuthenticated` is accepted in signatures and ignored). | **checked** | 27 cases (9 positive, 18 negative), 72 items pass: records, `type` unions, `Option`, guards (P1), `!`/`?`, `catch`, named and grouped error sets. |
-| `control-transfers` | `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. | **partial** | 9 cases, 31 items pass: `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. The pending program `control/recursion-limit` needs a limit outcome that `telos-conformance/1` cannot express. It runs instead as host checks (`frame-limit` outcome, cleanup on limit): 2 pass. |
-| `interpolation` | String interpolation (`{` in a string is a syntax error). | **checked** | 4 cases, 10 items pass. `"{name}"` and `"{a.b}"` only (P7). |
-| `generics-rows-impls` | Generics, row spreads, callable type annotations, forwarding, projections, interface inclusion, inline/anonymous implementations, canonical implementations, generic implementation selection (§5.6). | **checked** | 16 cases, 33 items pass: generics, callable annotations, row spreads, canonical implementations, implementation expressions, forwarding, projections, interface inclusion. `docs/generics-and-rows.md` still has a "Not supported" list that predates the last three; the runner is the evidence. |
-| `contracts-descriptions` | Static answer contracts for handlers and explicit request descriptions. | **checked** | 7 cases, 16 items pass. The surface syntax (`return(pattern) =>`, `describe`) is provisional: [`docs/answer-contracts.md`](docs/answer-contracts.md). |
-| `concurrency-cleanup-durability` | Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay. | **partial** | 7 cases, 24 items pass; 10 pending programs, all host-checked. Sub-rows below. |
-| `numerics` | Float, `/`, `%`. Int is an unbounded BigInt in this interpreter. | **checked** | 6 cases, 32 items pass: `Float`, `/`, `%`, arbitrary-precision `Int` (P9). |
+| `load-time-checking` | **No type checking at load time.** The opt-in static checker (`telos-js/check`, above) is separate from `load`. The load-time requirement analysis follows nominal effects through calls, both branches, recursion, known callbacks, partial applications, and handler setup and clauses. Explicit rows are checked upper bounds and are advertised even if not fully used. This is not row polymorphism: unknown callbacks, higher-order recursion, values passed through mutable cells or operation answers may hide dependencies. Use explicit bounds for such entries. Row errors are `TelosError`s of kind `runtime` at load time. Result annotations do not check Telos bodies. | **checked** | 2 positive and 5 negative cases, 21 items pass. `telos::load` runs the checker as a gate, refusing rejected and incomplete programs. What the checker cannot establish is reported `incomplete` ([`COVERAGE.md`](crates/telos-check/COVERAGE.md)). |
+| `coverage-ownership` | No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime, or affine checks; no automatic heap promotion effects. Missing `impl` clauses fail at dispatch. | **partial** | 4 positive and 6 negative cases, 21 items pass: coverage over `Option`, unions and impl clauses, one-shot continuations, instance lifetimes, `Heap` rows (a captured `mut`'s `Heap` is reported at the capture, naming the cell). One pending program, `ownership/heap-counter-aliases`: how a host grants `Heap` to an entry is unspecified in `telos-conformance/1`; it runs as host checks (the runtime discharges `Heap`, the host grants nothing, `(1, 2, 1)` also under forced collection and journaled): 2 pass. `Heap` escape is decided per frame without alias analysis; `List.each`/`List.map` callbacks count as finishing locally. |
+| `data-and-errors` | Records, `type` declarations, tagged unions outside machine states, `Option`, match guards, `?` propagation, `catch`, error unions as values (`BankError \| NotAuthenticated` is accepted in signatures and ignored). | **checked** | 27 cases (9 positive, 18 negative), 89 items pass: records, `type` unions, `Option`, guards (P1), `!`/`?`, `catch`, named and grouped error sets. |
+| `control-transfers` | `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. | **partial** | 9 cases (3 positive, 6 negative), 36 items pass: `return`, `break`, `continue`, `loop`, `for`, `while`, `boundary`. The pending program `control/recursion-limit` needs a limit outcome that `telos-conformance/1` cannot express. It runs instead as host checks (`frame-limit` outcome, cleanup on limit): 2 pass. |
+| `interpolation` | String interpolation (`{` in a string is a syntax error). | **checked** | 4 cases (2 positive, 2 negative), 11 items pass. `"{name}"` and `"{a.b}"` only (P7). |
+| `generics-rows-impls` | Generics, row spreads, callable type annotations, forwarding, projections, interface inclusion, inline/anonymous implementations, canonical implementations, generic implementation selection (§5.6). | **checked** | 17 cases (8 positive, 9 negative), 44 items pass: generics, callable annotations, row spreads, canonical implementations (a generic request resolves at the call under `requires {}`), implementation expressions, forwarding, projections, interface inclusion (a cycle is reported at its first declaration). `docs/generics-and-rows.md` still has a "Not supported" list that predates the last three; the runner is the evidence. |
+| `contracts-descriptions` | Static answer contracts for handlers and explicit request descriptions. | **checked** | 7 cases (2 positive, 5 negative), 21 items pass. The surface syntax (`return(pattern) =>`, `describe`) is provisional: [`docs/answer-contracts.md`](docs/answer-contracts.md). |
+| `concurrency-cleanup-durability` | Concurrency (`Task`, actors, selective waiting), cleanup obligations and resources (`File.open`), durability, journals and replay. | **partial** | 12 cases (5 positive, 7 negative), 40 items pass; 10 pending programs, all host-checked (29 scenarios pass). Sub-rows below. |
+| `numerics` | Float, `/`, `%`. Int is an unbounded BigInt in this interpreter. | **checked** | 6 cases (5 positive, 1 negative), 33 items pass: `Float`, `/`, `%`, arbitrary-precision `Int` (P9). |
 
 Sub-rows of `concurrency-cleanup-durability`, which mixes three features:
 
 | Part | Status | Detail |
 | --- | --- | --- |
-| Concurrency: `Task`, actors, selective waiting | **partial** | `Task.scope`, `Task.Fork`, `Join`, actors and `Wait.Choose` run on one deterministic scheduler (`docs/rust-design.md`). `concurrency/task-scope`, `concurrency/actor` and the three capture cases pass. The pending programs `fail-fast`, `scheduling-order` and `selective-waiting` need a multi-request host protocol that `telos-conformance/1` cannot express; they run as host checks (6 scenarios, all pass), and the Wasm module exposes that protocol provisionally (outstanding requests with task paths, withdrawals, answers delivered together). Not modelled: the wait-cycle check, fairness for CPU-bound loops, typed sources for `Wait`. |
-| Cleanup obligations and resources | **partial** | `bracket` (provisional, P4) is implemented and `cleanup/bracket` passes; `File.open` is a provisional library over `bracket` and a granted `File` effect. The four cleanup pending programs run as host checks on `telos-journal` and pass (release after cancel, masked release, secondary cause, `File.open` open/close/fail/cancel). They are not portable `telos-conformance/1` cases. |
-| Durability, journals, replay | **partial** | `telos-journal` (native only) implements journals, operation IDs, strict replay and recovery (P5). The three durability pending programs run as host checks and pass (D1–D5, command in doubt, worker loss, collection independence), and `durability/deterministic-requests` passes as a case. Not in the WebAssembly module: `FileStore` is native only, and the JS adapter has no journal API. |
+| Concurrency: `Task`, actors, selective waiting | **partial** | `Task.scope`, `Task.Fork`, `Join`, actors and `Wait.Choose` run on one deterministic scheduler (`docs/rust-design.md`). `concurrency/task-scope`, `concurrency/actor` and `concurrency/per-task-handlers` pass, and so do seven negatives, each pinned to the diagnostic it must give: a child capturing a parent `mut`, outliving a capability or exiting through a parent `boundary`; a task handle or the scope escaping `Task.scope` (escape through a joined result is a checker test, not a case); a handler with `mut` state shared across tasks, inherited or `as c` (§9.2). The pending programs `fail-fast`, `scheduling-order` and `selective-waiting` need a multi-request host protocol that `telos-conformance/1` cannot express; they run as host checks (9 scenarios, all pass), and the Wasm module exposes that protocol provisionally (outstanding requests with task paths, withdrawals, answers delivered together). Not modelled: the wait-cycle check, fairness for CPU-bound loops, typed sources for `Wait`. |
+| Cleanup obligations and resources | **partial** | `bracket` (provisional, P4) is implemented and `cleanup/bracket` passes; `File.open` is a provisional library over `bracket` and a granted `File` effect. The four cleanup pending programs run as host checks on `telos-journal` and pass (9 scenarios: release after cancel, masked release, secondary cause, `File.open` open/close/fail/cancel). They are not portable `telos-conformance/1` cases. |
+| Durability, journals, replay | **partial** | `telos-journal` (native only) implements journals, operation IDs, strict replay and recovery (P5). Journal format 2 records task IDs, answers delivered together and withdrawals. The three durability pending programs run as host checks and pass (11 scenarios: D1–D5, command in doubt, worker loss, collection independence), and `durability/deterministic-requests` passes as a case. Not in the WebAssembly module: `FileStore` is native only, and the JS adapter has no journal API. |
 
 ## Provisional decisions
 
@@ -351,13 +352,16 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
   not part of `telos-conformance/1`, and `Wait` has no logical clock or typed sources.
 - **Pending host-protocol programs.** The portable case format
   (`telos-conformance/1`) has one outstanding request per execution and no
-  exit report, so 12 extension programs are "pending" and never count as passing,
-  even where host checks cover them. `--strict` fails while any exists.
+  exit report, so 12 extension programs are "pending" and never count as passing
+  cases. Each runs as Rust host checks instead (33 scenarios); `--extensions --strict`
+  passes only because every one of those scenarios passes, and the host checks are
+  not portable to another implementation.
 - **Heap grant** to an entry is unspecified in the case format (`ownership/heap-counter-aliases`); the Rust host checks pin the runtime-discharged reading.
 - **Checker limits.** Some programs report `incomplete` and are refused (generic
   `==`, `with` over a generic value, mixed error sets in one `match`, failures in
-  setup); rows are not tracked through records or user generics; `Heap` escape is
-  conservative. Full lists: [`COVERAGE.md`](crates/telos-check/COVERAGE.md).
+  setup); `Heap` escape is conservative (per frame, no alias analysis). Full lists:
+  [`COVERAGE.md`](crates/telos-check/COVERAGE.md). `telos check --types` prints
+  callable types without their rows, which hides `Heap`.
 - **Not in the JS module:** journals and recovery.
 - **CLI:** no flag for execution limits; `run` refuses `incomplete` programs.
 - **REPL:** re-loads the whole session each input; host answers are limited to `Int`,
@@ -365,9 +369,12 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
 - **Documentation drift, not yet fixed:** `docs/rust-design.md` still says only
   `telos-core` exists; `crates/README.md` lists only some crates;
   `docs/generics-and-rows.md` "Not supported" is stale (above);
-  `crates/telos-wasm/README.md` records a build hash for an older tip. Trust the code
-  and `mise run wasm:check`.
-- **Unverified:** a Linux host reproducing the same Wasm bytes; the Tree-sitter grammar
+  `crates/telos-check/COVERAGE.md` still says most extension fixtures stop at the
+  parser and that answer contracts are not ported, and claims rows are not tracked
+  through records or user generics (an audit found no counterexample). Trust the
+  code, the runner and `mise run wasm:check`.
+- **Unverified:** a Linux host reproducing the same Wasm bytes (two macOS arm64
+  checkouts at different paths do); the Tree-sitter grammar
   (`tree-sitter-telos/`) and the Zed extension (`editors/zed/`) were not exercised for
   this README.
 
@@ -382,8 +389,15 @@ cargo run -q -p telos-conformance -- --quiet           # reference mode: exits 1
 cargo run -q -p telos-conformance -- --spec --strict   # spec mode: reviewed overrides, exits 0
 ```
 
-The differences are deliberate and listed per case in `spec/overrides.json` and
-`conformance/README.md` ("Static rejection versus the prototype"):
+The differences are deliberate and listed per case in
+`conformance/spec/overrides.json` and `conformance/README.md` ("Static rejection
+versus the prototype"). In reference mode 83 cases run: normative runs 34 pass and
+39 fail, legacy runs 1 pass and 21 fail. Every one of the 39 failing cases has a
+reviewed override (load-time typing 33; completion, discarded result, ambiguity,
+installation failure, static ownership and generic completion 1 each), so none is
+an unexplained regression. Spec mode runs 98 cases (the mixed ones split into
+fixtures) with 69 normative runs and 262 normative items passing, 0 failing.
+In short:
 
 - **Programs are type-checked when they load.** The prototype's `load` did not check
   types; ill-typed functions failed only when called, and the checker was opt-in.
@@ -406,29 +420,33 @@ The differences are deliberate and listed per case in `spec/overrides.json` and
 
 ## Evidence: commands and tests
 
-Run on the merge of `Task`/actors/selective waiting into `f51e945`'s line, Rust 1.90.0, macOS arm64, Node 24:
+Run on the final integration of the Rust rewrite (the `Task`, Wasm ABI 3, journal
+format 2 and host-check work of `cdcf9aa`, plus the semantic-rejection audit's checker
+fixes), Rust 1.90.0, Node 24.18.1, Bun 1.4.3, macOS arm64:
 
 | Command | Result |
 | --- | --- |
-| `cargo test --locked --workspace` | 482 passed, 0 failed |
-| `bun run test` (Vitest, then `node --test`) | 13 Vitest files, 157 tests; 131 `node --test` tests; 0 failed |
-| `cargo run -q -p telos-conformance -- --spec --strict --quiet` | exit 0 |
-| `cargo run -q -p telos-conformance -- --extensions --quiet` | exit 0: 249 items pass, 0 fail; 12 pending programs (host-protocol), 28 host checks pass. With `--strict`: exit 1 while those pending programs exist |
+| `scripts/check-rust.sh` (`mise run check:rust`) | exit 0: `fmt`, `clippy -D warnings`, tests (506 passed, 0 failed, 1 ignored), docs, `wasm32` build |
+| `cargo run -q -p telos-conformance -- --spec --strict` | exit 0: 98 cases; runs: normative 69 pass, legacy 2 pass; items: normative 262 pass, 0 fail, 0 pending, legacy 7 pass, 3 fail (allowed divergences); 55 overrides applied |
+| `cargo run -q -p telos-conformance -- --extensions --strict` | exit 0: 99 cases; runs: normative 161 pass, 0 fail; items: normative 316 pass, 0 fail, 0 pending; 12 pending programs (host-protocol), 33 host checks pass, 0 fail |
+| `cargo run -q -p telos-conformance --` (reference mode) | exit 1 by design: 39 cases differ, each with a reviewed override ([above](#spec-versus-prototype)) |
 | `cargo run -q -p telos-conformance -- --extensions --feature ID` | one ledger row (see `--list-features`); add `--negative` or `--positive` |
-| `node conformance/extensions/check.ts --readme` | 93 cases, 12 pending, 9 bullets: ok |
-| `node scripts/check-spec.js` | spec ok: 25 chapters, 13 sections |
-| `node scripts/wasm-artifact.ts check` | `artifacts/telos.wasm` current |
-| `bun run repl:build` | builds `dist/repl` |
+| `mise run check` | exit 0: typecheck, lint, 13 Vitest files with 157 tests, 131 `node --test` tests, format, spec check, REPL build |
+| `node conformance/extensions/check.ts --readme` | 99 cases (161 runs), 12 pending, 9 bullets: ok |
+| `node scripts/wasm-artifact.ts check --rebuild` | `artifacts/telos.wasm` current: 2,261,282 bytes, sha256 `5d0381f3...84b7ff`, sources digest `52ad5f73286d...` |
+| `scripts/build-wasm.sh` from a `git archive` export in `/tmp` | the same sha256 |
+| `bun run build` in that export, without Cargo or rustc on `PATH` | exit 0: `dist/` with `repl/telos.5d0381f300627b40.wasm` |
 
-The code samples above were run: the CLI examples with `target/debug/telos`, the Rust
-snippet is the `telos` crate's doctest, the JavaScript and Effect samples against
-`examples/approval.telos` through `telos-js`. The browser `initTelos` sample is
-exercised by `test/default-entry.test.ts` and `test/fixtures/browser-default.ts`.
-
-`mise run check` runs the TypeScript checks (typecheck, lint, tests, format, spec check,
-REPL build); `mise run check:rust` runs the Rust ones (`fmt`, `clippy -D warnings`,
-tests, docs, a `wasm32` build). Both were not run as a whole for this README; the pieces
-above were.
+The code samples above were run: the CLI examples with `target/debug/telos` (output as
+shown, exit 0; `telos check` verifies all four example programs), the Rust snippet is
+the `telos` crate's doctest, `telos-journal`'s `recover` example, and
+`examples/run.js`, `run-effect.ts`, `run-recovery.js`, `run-atm.js`, the checkers game
+(a scripted game ending in a resignation) and `node src/check/cli.ts` on the
+examples. The browser `initTelos` sample is exercised by
+`test/default-entry.test.ts` and `test/fixtures/browser-default.ts`. The REPL built
+in the Rust-free export was driven in headless Chromium (Chrome via
+`playwright-core`): `1 + 2`, an effect definition, two forked tasks answered out of
+order, and a `Wait.Choose` between a receive and a sleep, with no console errors.
 
 The ledger table's ids and the original items are checked by `conformance/extensions/check.ts
 --readme`, which reads `README.md` **at revision `41710c4`** from git, so this
