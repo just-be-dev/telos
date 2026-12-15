@@ -230,7 +230,7 @@ impl Tracer {
             }
             match &v {
                 Value::Closure(c) => self.env(c.env),
-                Value::Tuple(t) => {
+                Value::Tuple(t) | Value::List(t) => {
                     if self.seen.insert(std::rc::Rc::as_ptr(t) as usize) {
                         stack.extend(t.items().iter().cloned());
                     }
@@ -250,8 +250,10 @@ impl Tracer {
                 Value::Unit
                 | Value::Bool(_)
                 | Value::Int(_)
+                | Value::Float(_)
                 | Value::Str(_)
-                | Value::Constructor(_) => {}
+                | Value::Constructor(_)
+                | Value::Builtin(_) => {}
             }
         }
     }

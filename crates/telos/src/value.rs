@@ -4,7 +4,7 @@
 //! change its value layout without changing the host API. Conversion is exact: an
 //! [`Int`] is unbounded both ways, strings are passed through unchanged, and every
 //! runtime value has exactly one host form. Values a host cannot build (functions,
-//! partial applications, constructors, handlers) come out as [`HostValue::Opaque`] with
+//! partial applications, constructors, handlers, and for now lists and floats) come out as [`HostValue::Opaque`] with
 //! the runtime's rendering and are refused going in.
 //!
 //! Both directions use an explicit work stack, so a deeply nested value (a long chain
@@ -173,7 +173,13 @@ impl HostValue {
                     Value::Constructor(_)
                     | Value::Closure(_)
                     | Value::Partial(_)
-                    | Value::Handler(_) => done.push(Self::Opaque(rt::format_value(v))),
+                    | Value::Handler(_)
+                    | Value::Builtin(_) => done.push(Self::Opaque(rt::format_value(v))),
+                    // No host form yet (telos-conformance/1 has none; provisional:
+                    // audit decisions P6, P9): the host sees the rendering.
+                    Value::Float(_) | Value::List(_) => {
+                        done.push(Self::Opaque(rt::format_value(v)));
+                    }
                 },
                 Out::Tuple(n) => {
                     let items = done.split_off(done.len() - n);

@@ -43,3 +43,10 @@ pub const HEAP_LIMIT: Code = Code::new("heap-limit");
 pub const INTERNAL: Code = Code::new("internal");
 /// A host called a function that does not exist or passed the wrong arguments.
 pub const HOST_CALL: Code = Code::new("host-call");
+/// `/` or `%` with a zero divisor (provisional: audit decision P9 leaves open whether
+/// this is a typed failure instead of a defect).
+pub const DIVISION_BY_ZERO: Code = Code::new("division-by-zero");
+/// A Float operation whose result is not finite (provisional: audit decision P9).
+pub const FLOAT_OVERFLOW: Code = Code::new("float-overflow");
+/// An exit function called after its `boundary` completed (§7.1).
+pub const CONTROL: Code = Code::new("control");
