@@ -108,6 +108,16 @@ pub(crate) enum Transfer {
     Cancel,
 }
 
+/// Report the values a control register keeps alive.
+pub(crate) fn trace_control(control: Option<&Control>, t: &mut Tracer) {
+    match control {
+        Some(Control::Eval { env, .. }) => t.env(*env),
+        Some(Control::Return(v) | Control::Fail(v)) => t.value(v),
+        Some(Control::Transfer(tr)) => trace_transfer(tr, t),
+        None => {}
+    }
+}
+
 /// Report the values `t` keeps alive.
 pub(crate) fn trace_transfer(t: &Transfer, tr: &mut Tracer) {
     match t {
@@ -207,6 +217,9 @@ pub struct Machine {
     /// Secondary causes for the exit report: failures of releases whose scope was
     /// already failing or being left another way (§9.1).
     pub(crate) causes: Vec<Value>,
+    /// The run's tasks, once it forked (§9); the registers above are the current
+    /// task's.
+    pub(crate) tasks: Option<Box<crate::tasks::Tasks>>,
 }
 
 /// The outcome of [`Machine::run`].
@@ -249,6 +262,7 @@ impl Machine {
             cancel_requested: false,
             cancelled: false,
             causes: Vec::new(),
+            tasks: None,
         }
     }
 
@@ -362,10 +376,14 @@ impl Machine {
         // Frames go top first, so inner installations end before outer ones.
         while self.frames.pop().is_some() {}
         handlers::reset(self);
+        self.tasks = None;
     }
 
     fn run_inner(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
         for _ in 0..budget {
+            if crate::tasks::between_turns(self) && !crate::tasks::switch(self)? {
+                return self.no_task_runs();
+            }
             match self.control.take() {
                 None => return Err(internal("the run has ended")),
                 Some(Control::Eval { node, env, capture }) => self.eval(node, env, capture)?,
@@ -377,7 +395,10 @@ impl Machine {
                 Some(Control::Fail(error)) => self.unwind(error)?,
                 Some(Control::Transfer(t)) => self.leave(t)?,
             }
-            if self.control.is_none() && handlers::is_suspended(self) {
+            if self.control.is_none() && handlers::is_suspended(self) && self.tasks.is_some() {
+                // A task waits on the host; the others run meanwhile.
+                crate::tasks::suspend(self)?;
+            } else if self.control.is_none() && handlers::is_suspended(self) {
                 if self.limits.collection == Collection::EverySafePoint {
                     self.collect();
                 }
@@ -416,16 +437,30 @@ impl Machine {
         Ok(Outcome::Paused)
     }
 
-    /// Collect the heap. Roots: the control register, every frame and the globals.
-    pub(crate) fn collect(&mut self) {
-        let Self { heap, frames, control, globals, handlers: state, causes, .. } = self;
-        heap.collect(|t| {
-            match control {
-                Some(Control::Eval { env, .. }) => t.env(*env),
-                Some(Control::Return(v) | Control::Fail(v)) => t.value(v),
-                Some(Control::Transfer(tr)) => trace_transfer(tr, t),
-                None => {}
+    /// No task can run: the tasks wait on the host, or are deadlocked.
+    fn no_task_runs(&mut self) -> Result<Outcome, Diagnostic> {
+        if !crate::tasks::requests(self).is_empty() {
+            if self.limits.collection == Collection::EverySafePoint {
+                self.collect();
             }
+            return Ok(Outcome::Suspended);
+        }
+        Err(defect(
+            codes::CONTROL,
+            "Deadlock: every task waits, and none waits on the host",
+            None,
+        ))
+    }
+
+    /// Collect the heap. Roots: the control register, every frame, the parked tasks
+    /// and the globals.
+    pub(crate) fn collect(&mut self) {
+        let Self { heap, frames, control, globals, handlers: state, causes, tasks, .. } = self;
+        heap.collect(|t| {
+            if let Some(tasks) = tasks {
+                crate::tasks::trace(tasks, t);
+            }
+            trace_control(control.as_ref(), t);
             for v in causes.iter() {
                 t.value(v);
             }
@@ -632,6 +667,22 @@ impl Machine {
                         unreachable!()
                     };
                     return builtins::release(self, release, resource, wrap, Next::Transfer(t));
+                }
+                // Leaving a task scope cancels its children and waits for them; a
+                // cancellation supersedes where a closing scope was going.
+                (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskScope { .. }) => {
+                    let BuiltinFrame::TaskScope { scope, .. } = *b else { unreachable!() };
+                    return crate::tasks::close(self, scope, Next::Transfer(t));
+                }
+                (Transfer::Cancel, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskBase) => {
+                    return crate::tasks::exit(self, Err(()));
+                }
+                (_, Frame::Builtin(b)) if matches!(*b, BuiltinFrame::TaskBase) => {
+                    return Err(defect(
+                        codes::CONTROL,
+                        "A control transfer left a forked task: its target is in another task",
+                        None,
+                    ));
                 }
                 // A transfer out of a release supersedes where the release was going,
                 // except a cancellation, which still happens.
@@ -1027,6 +1078,8 @@ impl Machine {
 
     /// Unwind an expected error to the nearest completion boundary.
     fn unwind(&mut self, error: Value) -> Result<(), Diagnostic> {
+        // A completion boundary always lies between a task scope or a task's base and
+        // the failing code (the callback's own frame), so neither is reached here.
         while let Some(frame) = self.frames.pop() {
             match frame {
                 Frame::Return { .. } => {

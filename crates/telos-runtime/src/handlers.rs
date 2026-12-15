@@ -1449,6 +1449,11 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
     };
     let describe = *describe;
     let span = Some(code.span(node));
+    if let Value::Builtin(b) = &object
+        && let Some(done) = crate::tasks::member(m, b, name, span)
+    {
+        return done;
+    }
     let (effect, target) = match &object {
         Value::Handler(HandlerValue(Repr::Effect(e))) => (Rc::clone(e), None),
         Value::Handler(HandlerValue(Repr::Installation(inst))) => {
@@ -1580,6 +1585,11 @@ fn dispatch(
         matches!(m.frames.get(at), Some(Frame::Handler(HandlerFrame::Prompt { inst: p, .. })) if Rc::ptr_eq(p, &inst))
     });
     let Some(prompt) = prompt else {
+        // A forked task's stack holds no prompt of the installations it inherited
+        // (§9 rule 2): their clauses run on the requesting task's stack, in place.
+        if m.tasks.is_some() && !in_own_clause(m, &inst) {
+            return handle(m, inst, None, req, site, capture);
+        }
         // Its prompt is not on the stack: the request comes from inside one of its
         // own clauses (spec §6.5, "Self calls").
         return Err(defect(
@@ -1592,14 +1602,22 @@ fn dispatch(
             site,
         ));
     };
-    handle(m, inst, prompt, req, site, capture)
+    handle(m, inst, Some(prompt), req, site, capture)
 }
 
-/// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`.
+/// Whether a clause of `inst` is running on the current stack.
+fn in_own_clause(m: &Machine, inst: &Rc<Installation>) -> bool {
+    m.frames.iter().any(|f| {
+        matches!(f, Frame::Handler(HandlerFrame::Clause(c)) if Rc::ptr_eq(&c.inst, inst))
+    })
+}
+
+/// Run the response of `inst` to `req`, whose prompt is `prompts[prompt]`; `None`:
+/// the prompt is on another task's stack and the clause runs in place.
 fn handle(
     m: &mut Machine,
     inst: Rc<Installation>,
-    prompt: usize,
+    prompt: Option<usize>,
     req: Request,
     site: Option<Span>,
     capture: bool,
@@ -1647,6 +1665,17 @@ fn handle(
         }
     };
     let (body, resume, mut bindings) = selected;
+    if prompt.is_none() && resume.is_some() {
+        return Err(defect(
+            codes::UNSUPPORTED,
+            format!(
+                "{} resumes explicitly; a forked task cannot use it, since its continuation \
+                 would cross tasks (provisional)",
+                inst.def.describe()
+            ),
+            site,
+        ));
+    }
     let k = capture_continuation(m, prompt, capture);
     let kind = match resume {
         None => ClauseKind::Implicit(k),
@@ -1678,7 +1707,7 @@ fn handle_transition(
     m: &mut Machine,
     inst: &Rc<Installation>,
     machine: &MachineDef,
-    prompt: usize,
+    prompt: Option<usize>,
     req: Request,
     site: Option<Span>,
     capture: bool,
@@ -1759,8 +1788,17 @@ fn transition(
     Ok((next, if decl.fallible { Value::ok(reply) } else { reply }))
 }
 
-/// Move the frames from prompt `prompts[prompt]` to the top into a continuation.
-fn capture_continuation(m: &mut Machine, prompt: usize, capture: bool) -> Continuation {
+/// Move the frames from prompt `prompts[prompt]` to the top into a continuation;
+/// `None`: an empty one, for a clause running in place on a forked task.
+fn capture_continuation(m: &mut Machine, prompt: Option<usize>, capture: bool) -> Continuation {
+    let Some(prompt) = prompt else {
+        return Continuation {
+            frames: Segments::new(),
+            prompts: Vec::new(),
+            ctx: m.handlers.ctx.clone(),
+            capture,
+        };
+    };
     let base = m.handlers.prompts[prompt];
     let frames = m.frames.split_off(base);
     let prompts = m.handlers.prompts.split_off(prompt).into_iter().map(|at| at - base).collect();
@@ -1923,6 +1961,27 @@ pub(crate) fn arity(value: &HandlerValue) -> Option<usize> {
 
 // --- the host boundary ---------------------------------------------------------------------
 
+impl State {
+    /// The registers of a task forked with handler context `ctx` (§9 rule 2).
+    pub(crate) fn forked(ctx: Ctx) -> Self {
+        Self { ctx, prompts: Vec::new(), pending: None }
+    }
+
+    /// The host request these registers are suspended on.
+    pub(crate) fn request(&self) -> Option<HostRequest> {
+        self.pending.as_ref().map(|p| HostRequest {
+            effect: p.effect.name.clone(),
+            op: p.effect.ops[p.op].name.clone(),
+            args: p.args.clone(),
+        })
+    }
+
+    /// Withdraw the pending host request (the task was cancelled).
+    pub(crate) fn withdraw(&mut self) {
+        self.pending = None;
+    }
+}
+
 /// Whether the machine stopped on a host request.
 pub(crate) fn is_suspended(m: &Machine) -> bool {
     m.handlers.pending.is_some()
@@ -1930,11 +1989,7 @@ pub(crate) fn is_suspended(m: &Machine) -> bool {
 
 /// The host request the machine stopped on, if it did.
 pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
-    m.handlers.pending.as_ref().map(|p| HostRequest {
-        effect: p.effect.name.clone(),
-        op: p.effect.ops[p.op].name.clone(),
-        args: p.args.clone(),
-    })
+    m.handlers.request()
 }
 
 /// Check a host answer against the pending operation's declared answer (`checkValue`):
@@ -1943,7 +1998,12 @@ pub(crate) fn suspended(m: &Machine) -> Option<HostRequest> {
 /// Values that may refer to a run's scopes (functions, handler values) are rejected:
 /// they belong to the run that made them.
 pub(crate) fn check_answer(m: &Machine, value: &Value) -> Result<(), Diagnostic> {
-    let Some(p) = &m.handlers.pending else {
+    check_answer_in(&m.handlers, value)
+}
+
+/// [`check_answer`] for the registers of a parked task.
+pub(crate) fn check_answer_in(state: &State, value: &Value) -> Result<(), Diagnostic> {
+    let Some(p) = &state.pending else {
         return Err(host_error("This run is not waiting for a host answer"));
     };
     let decl = &p.effect.ops[p.op];

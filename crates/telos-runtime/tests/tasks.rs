@@ -1,0 +1,252 @@
+//! Structured concurrency (spec §9; provisional API `Task.scope`, `Task.Fork`,
+//! `tasks.Fork`, `handle.Join`) on the reference scheduler (§9.3): deterministic
+//! turn order, several outstanding host requests with task identity, fail-fast
+//! cancellation with cleanup, inherited handlers, host cancellation of the whole run
+//! and collection with parked tasks.
+
+use telos_core::Source;
+use telos_runtime::{Cancel, Collection, Limits, Program, Run, Step, Token, value::format_value};
+
+const PRELUDE: &str = "
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_) with resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+";
+
+fn program(text: &str) -> Program {
+    let source = Source::new("test", format!("{PRELUDE}{text}")).expect("small");
+    let ast = telos_syntax::parse(&source).expect("parses");
+    Program::load(&ast).expect("loads")
+}
+
+fn start(text: &str, every_safe_point: bool) -> Run {
+    let limits = if every_safe_point {
+        Limits { collection: Collection::EverySafePoint, ..Limits::default() }
+    } else {
+        Limits::default()
+    };
+    program(text).start_with("main", vec![], limits).expect("starts")
+}
+
+fn call(text: &str) -> String {
+    match program(text).call("main", vec![]) {
+        Ok(v) => format_value(&v),
+        Err(d) => format!("{}: {}", d.code, d.message),
+    }
+}
+
+fn advance(run: &mut Run) -> Step {
+    loop {
+        match run.step(u64::MAX) {
+            Step::Paused => {}
+            other => return other,
+        }
+    }
+}
+
+/// Run until no task can run; the outstanding requests as `path Effect.Op(args)`.
+fn outstanding(run: &mut Run) -> Vec<(Token, String)> {
+    match advance(run) {
+        Step::Suspended { .. } => {}
+        other => panic!("expected a suspension, got {other:?}"),
+    }
+    run.requests()
+        .into_iter()
+        .map(|r| {
+            let args: Vec<String> = r.request.args.iter().map(format_value).collect();
+            (r.token, format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")))
+        })
+        .collect()
+}
+
+fn shown(requests: &[(Token, String)]) -> Vec<&str> {
+    requests.iter().map(|(_, s)| s.as_str()).collect()
+}
+
+fn done(run: &mut Run) -> String {
+    match advance(run) {
+        Step::Done(v) => format_value(&v),
+        Step::Failed(d) => format!("{}: {}", d.code, d.message),
+        Step::Cancelled => "cancelled".into(),
+        other => panic!("expected an outcome, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_scope_joins_its_children_and_wraps_its_value() {
+    let src = "
+fn main() {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn() { 1 })
+        let b = Task.Fork(fn() { 2 })
+        a.Join + b.Join
+    })
+}
+";
+    assert_eq!(call(src), "Ok(3)");
+}
+
+#[test]
+fn children_run_in_fork_order_and_requests_carry_task_paths() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() { Ask.Get(\"a\") })
+        let b = Task.Fork(fn() { Ask.Get(\"b\") })
+        a.Join * 10 + b.Join
+    })
+}
+";
+    let mut run = start(src, true);
+    let reqs = outstanding(&mut run);
+    assert_eq!(shown(&reqs), ["0.0 Ask.Get(\"a\")", "0.1 Ask.Get(\"b\")"]);
+    // Answer out of order: the second child first.
+    run.complete(reqs[1].0, telos_runtime::Value::int(2)).expect("answers");
+    let reqs2 = outstanding(&mut run);
+    assert_eq!(shown(&reqs2), ["0.0 Ask.Get(\"a\")"]);
+    assert_eq!(reqs2[0].0, reqs[0].0, "a request keeps its token");
+    run.complete(reqs[0].0, telos_runtime::Value::int(1)).expect("answers");
+    assert_eq!(done(&mut run), "Ok(12)");
+}
+
+#[test]
+fn a_failing_child_cancels_its_siblings_and_their_cleanup_runs() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        let b = Task.Fork(fn() {
+            bracket(fn() { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Log.Ev(\"b\") })
+        })
+        let a = Task.Fork(fn() { Log.Ev(\"a\")
+            Boom })
+        (a.Join!, b.Join)
+    })
+}
+";
+    let mut run = start(src, true);
+    let reqs = outstanding(&mut run);
+    assert_eq!(shown(&reqs), ["0.0 Log.Ev(\"b\")", "0.1 Log.Ev(\"a\")"]);
+    run.complete(reqs[1].0, telos_runtime::Value::Unit).expect("answers");
+    // `a` fails: `b` is cancelled at its request, which the runtime withdraws, and
+    // its release runs.
+    let reqs2 = outstanding(&mut run);
+    assert_eq!(run.take_withdrawn(), vec![reqs[0].0]);
+    assert_eq!(shown(&reqs2), ["0.0 Log.Ev(\"released\")"]);
+    run.complete(reqs2[0].0, telos_runtime::Value::Unit).expect("answers");
+    assert_eq!(done(&mut run), "Err(Boom)");
+}
+
+#[test]
+fn a_child_uses_the_handlers_installed_around_its_scope() {
+    let src = "
+fn main() {
+    {
+        Task.scope(fn() {
+            let a = Task.Fork(fn() { Counter.Next })
+            let b = Task.Fork(fn() { Counter.Next })
+            (a.Join, b.Join)
+        })
+    } with counting_from(10)
+}
+";
+    assert_eq!(call(src), "Ok((10, 11))");
+}
+
+#[test]
+fn a_child_that_resumes_an_inherited_handler_explicitly_is_a_defect() {
+    let src = "
+fn kid() {
+    Task.scope(fn() { Task.Fork(fn() { Ask.Get(\"y\") }).Join })
+}
+fn run_kid() {
+    kid() with resuming()
+}
+";
+    let p = program(src);
+    let out = match p.call("run_kid", vec![]) {
+        Ok(v) => format_value(&v),
+        Err(d) => format!("{}: {}", d.code, d.message),
+    };
+    assert!(out.contains("resume"), "{out}");
+}
+
+#[test]
+fn host_cancellation_unwinds_every_task() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        let a = Task.Fork(fn() {
+            bracket(fn() { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })
+        })
+        bracket(fn() { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })
+        a.Join
+    })
+}
+";
+    let mut run = start(src, true);
+    let reqs = outstanding(&mut run);
+    assert_eq!(shown(&reqs), ["0 Log.Ev(\"root\")", "0.0 Log.Ev(\"a\")"]);
+    assert_eq!(run.cancel(reqs[0].0).expect("cancels"), Cancel::Unwinding);
+    let mut released = Vec::new();
+    loop {
+        match advance(&mut run) {
+            Step::Suspended { .. } => {
+                for (token, label) in outstanding_now(&run) {
+                    released.push(label);
+                    run.complete(token, telos_runtime::Value::Unit).expect("answers");
+                }
+            }
+            Step::Cancelled => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    released.sort();
+    assert_eq!(released, ["0 Log.Ev(\"root released\")", "0.0 Log.Ev(\"a released\")"]);
+}
+
+fn outstanding_now(run: &Run) -> Vec<(Token, String)> {
+    run.requests()
+        .into_iter()
+        .map(|r| {
+            let args: Vec<String> = r.request.args.iter().map(format_value).collect();
+            (r.token, format!("{} {}.{}({})", r.task, r.request.effect, r.request.op, args.join(", ")))
+        })
+        .collect()
+}
+
+#[test]
+fn fork_outside_a_scope_is_a_defect() {
+    assert!(call("fn main() { Task.Fork(fn() { 1 }) }").contains("outside a Task.scope"));
+}
+
+#[test]
+fn a_scope_waits_for_children_it_did_not_join() {
+    let src = "
+fn main() {
+    Task.scope(fn() {
+        Task.Fork(fn() { Ask.Get(\"a\") })
+        7
+    })
+}
+";
+    let mut run = start(src, false);
+    let reqs = outstanding(&mut run);
+    assert_eq!(shown(&reqs), ["0.0 Ask.Get(\"a\")"]);
+    run.complete(reqs[0].0, telos_runtime::Value::int(1)).expect("answers");
+    assert_eq!(done(&mut run), "Ok(7)");
+}

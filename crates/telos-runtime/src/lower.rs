@@ -431,6 +431,17 @@ impl Lowerer {
                     {
                         Node::Const(Value::Builtin(Builtin::OpInvoke))
                     }
+                    (ExprKind::Var(task), _)
+                        if task == "Task"
+                            && matches!(name.name.as_str(), "scope" | "Fork")
+                            && self.effect("Task").is_none() =>
+                    {
+                        Node::Const(Value::Builtin(if name.name == "scope" {
+                            Builtin::TaskScope
+                        } else {
+                            Builtin::TaskFork(None)
+                        }))
+                    }
                     _ => data::lower_member(self, object, name),
                 }
             }

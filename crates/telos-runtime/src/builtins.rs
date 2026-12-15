@@ -22,6 +22,7 @@ use crate::codes;
 use crate::handlers::{self, Ctx};
 use crate::heap::Tracer;
 use crate::machine::{Frame, Machine, Transfer, defect};
+use crate::scheduler::{ScopeId, TaskId};
 use crate::value::{Tuple, Value, format_value};
 
 /// A prelude function value.
@@ -42,6 +43,14 @@ pub enum Builtin {
     /// `error caused_by cause` (§8.5): yields `error`; the cause is diagnostic only.
     /// Produced by lowering, never named by a program.
     CausedBy,
+    /// `Task.scope(f)` (§9.1, provisional API).
+    TaskScope,
+    /// `Task.Fork(f)` (`None`: the current task's innermost scope) or `tasks.Fork(f)`.
+    TaskFork(Option<ScopeId>),
+    /// A task handle, `Task<T>`; `handle.Join` waits for it.
+    TaskHandle(TaskId),
+    /// The scope value a one-parameter `Task.scope` callback receives.
+    TaskScopeValue(ScopeId),
 }
 
 impl Builtin {
@@ -65,6 +74,10 @@ impl Builtin {
             Self::Bracket => "bracket",
             Self::Exit(_) => "exit",
             Self::CausedBy => "caused_by",
+            Self::TaskScope => "Task.scope",
+            Self::TaskFork(_) => "Task.Fork",
+            Self::TaskHandle(_) => "task",
+            Self::TaskScopeValue(_) => "task scope",
         }
     }
 
@@ -73,6 +86,8 @@ impl Builtin {
         match self {
             Self::ListEach | Self::ListMap => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke => 1,
+            Self::TaskScope | Self::TaskFork(_) => 1,
+            Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
             Self::CausedBy => 2,
             Self::Bracket => 3,
         }
@@ -95,6 +110,13 @@ pub(crate) enum BuiltinFrame {
     Bracket { release: Value, resource: Value, wrap: bool },
     /// A release is running (masked from cancellation); `next` continues after it.
     Release { next: Next, wrap: bool },
+    /// The callback of `Task.scope` is running; `closing`: it finished with this and
+    /// the scope waits for its children (§9 rule 3).
+    TaskScope { scope: ScopeId, closing: Option<Next> },
+    /// The bottom of a forked task's stack: its callback's value is its exit.
+    TaskBase,
+    /// A forked task that has not started: calls `f` when first resumed.
+    TaskStart { f: Value },
     /// The bottom of a discarded continuation put back on the stack to unwind its
     /// cleanup ([`Transfer::Discard`] stops here); `next` continues after it.
     Unwound { next: Next },
@@ -140,7 +162,7 @@ impl Next {
 }
 
 /// The payload of `Err(e)`, if `v` is one.
-fn err_payload(v: &Value) -> Option<&Value> {
+pub(crate) fn err_payload(v: &Value) -> Option<&Value> {
     match v {
         Value::Variant(var) if v.is_result() && var.tag() == "Err" => var.fields().first(),
         _ => None,
@@ -218,6 +240,13 @@ pub(crate) fn apply(
             m.give_checked(arg(), capture);
             Ok(())
         }
+        Builtin::TaskScope => crate::tasks::scope(m, arg(), site),
+        Builtin::TaskFork(scope) => crate::tasks::fork(m, *scope, arg(), site),
+        Builtin::TaskHandle(_) | Builtin::TaskScopeValue(_) => Err(defect(
+            codes::NOT_CALLABLE,
+            format!("{} is not callable", b.name()),
+            site,
+        )),
     }
 }
 
@@ -307,6 +336,11 @@ pub(crate) fn resume(m: &mut Machine, frame: BuiltinFrame, value: Value) -> Resu
             next.proceed(m);
             Ok(())
         }
+        BuiltinFrame::TaskScope { scope, closing } => {
+            crate::tasks::close(m, scope, closing.unwrap_or(Next::Value(value)))
+        }
+        BuiltinFrame::TaskBase => crate::tasks::exit(m, Ok(value)),
+        BuiltinFrame::TaskStart { f } => m.apply(f, vec![], None, true),
     }
 }
 
@@ -328,5 +362,8 @@ pub(crate) fn trace_frame(frame: &BuiltinFrame, t: &mut Tracer) {
             t.value(resource);
         }
         BuiltinFrame::Release { next, .. } | BuiltinFrame::Unwound { next } => next.trace(t),
+        BuiltinFrame::TaskScope { closing, .. } => closing.iter().for_each(|n| n.trace(t)),
+        BuiltinFrame::TaskBase => {}
+        BuiltinFrame::TaskStart { f } => t.value(f),
     }
 }
