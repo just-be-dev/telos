@@ -25,7 +25,7 @@ Parenthesis on a new line starts a new statement
 ============================================================
 
 fn main() {
-    let second = run work
+    let second = work()
     (first, second)
 }
 
@@ -38,21 +38,21 @@ fn main() {
     (block
       (let_declaration
         (identifier)
-        (run_expression
-          (identifier)))
+        (call_expression
+          (identifier)
+          (arguments)))
       (expression_statement
         (tuple_expression
           (identifier)
           (identifier))))))
 
 ============================================================
-Trailing closure with parameters
+A block after a call is not an argument
 ============================================================
 
 fn main() {
-    run counting_from(10) { first =>
-        run first.Next
-    }
+    f(x)
+    { a }
 }
 
 ------------------------------------------------------------
@@ -63,22 +63,51 @@ fn main() {
     (parameters)
     (block
       (expression_statement
-        (run_expression
-          (call_expression
-            (identifier)
-            (arguments
-              (integer))
-            (trailing_closure
-              (closure_parameters
-                (parameter))
-              (expression_statement
-                (run_expression
-                  (member_expression
-                    (identifier)
-                    (type_identifier)))))))))))
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))
+      (expression_statement
+        (block
+          (expression_statement
+            (identifier)))))))
 
 ============================================================
-If with a call condition is not a trailing closure
+Direct call chain with delayed work
+============================================================
+
+fn later() {
+    let again = die_roll
+    let delayed = fn() { die_roll() }
+    delayed()
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (identifier))
+      (let_declaration
+        (identifier)
+        (lambda_expression
+          (parameters)
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments))))))
+
+============================================================
+If with a call condition
 ============================================================
 
 fn main() {
@@ -106,13 +135,14 @@ fn main() {
               (integer))))))))
 
 ============================================================
-Effect with operations
+Effect with operations and inclusion
 ============================================================
 
-effect Approval =
-    | Wait(text: String) -> Bool
+effect Reader =
+    | Read -> String
+    | ..Base
     | Pair(Int, String)
-    | Done
+    | Find(id: Int) -> Result<User?, NotFound | Offline>
 
 ------------------------------------------------------------
 
@@ -121,10 +151,8 @@ effect Approval =
     (type_identifier)
     (operation_declaration
       (type_identifier)
-      (operation_parameters
-        (parameter
-          (identifier)
-          (type_identifier)))
+      (type_identifier))
+    (operation_inclusion
       (type_identifier))
     (operation_declaration
       (type_identifier)
@@ -132,7 +160,38 @@ effect Approval =
         (type_identifier)
         (type_identifier)))
     (operation_declaration
-      (type_identifier))))
+      (type_identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (generic_type
+        (type_identifier)
+        (type_arguments
+          (optional_type
+            (type_identifier))
+          (union_type
+            (type_identifier)
+            (type_identifier)))))))
+
+============================================================
+Error declarations
+============================================================
+
+error GameOver
+error IllegalMove(reason: String)
+
+------------------------------------------------------------
+
+(source_file
+  (error_declaration
+    (type_identifier))
+  (error_declaration
+    (type_identifier)
+    (fields
+      (parameter
+        (identifier)
+        (type_identifier)))))
 
 ============================================================
 Impl with state and clauses
@@ -178,10 +237,42 @@ impl fixed(value: Int) for Counter {
         (unit)))))
 
 ============================================================
+Impl with a requires row
+============================================================
+
+impl logged() for Logger requires Console | Clock {
+    Info(m) => Console.Print(m)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (requires_clause
+      (requirement
+        (type_identifier))
+      (requirement
+        (type_identifier)))
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (clause_patterns
+          (identifier))
+        (call_expression
+          (member_expression
+            (type_identifier)
+            (type_identifier))
+          (arguments
+            (identifier)))))))
+
+============================================================
 Types
 ============================================================
 
-fn t(a: Int?, b: Effect<(Int, Int), Counter | Logger>, c: _) -> () {
+fn t(a: Int?, b: Result<(Int, Int), Counter | Logger>, c: _) -> () {
     ()
 }
 
@@ -215,6 +306,141 @@ fn t(a: Int?, b: Effect<(Int, Int), Counter | Logger>, c: _) -> () {
         (unit)))))
 
 ============================================================
+Requires clauses
+============================================================
+
+fn draw() { Random.Int(1, 6) }
+fn typed() -> Int requires Random | Logger { draw() }
+fn pure(n: Int) -> Int requires {} { n * 2 }
+fn open() requires _ { 1 }
+fn twice<A, E, R>(work: fn() -> Result<A, E> requires R) -> Result<(A, A), E> requires R {
+    (work()!, work()!)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (member_expression
+            (type_identifier)
+            (type_identifier))
+          (arguments
+            (integer)
+            (integer))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (requires_clause
+      (requirement
+        (type_identifier))
+      (requirement
+        (type_identifier)))
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments)))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (requires_clause
+      (empty_requirements)
+      (empty_requirements))
+    (block
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (integer)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (requires_clause
+      (requirement
+        (type_hole)))
+    (block
+      (expression_statement
+        (integer))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (function_type
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier)
+              (type_identifier)))
+          (requires_clause
+            (requirement
+              (type_identifier))))))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (tuple_type
+          (type_identifier)
+          (type_identifier))
+        (type_identifier)))
+    (requires_clause
+      (requirement
+        (type_identifier)))
+    (block
+      (expression_statement
+        (tuple_expression
+          (postfix_expression
+            (call_expression
+              (identifier)
+              (arguments)))
+          (postfix_expression
+            (call_expression
+              (identifier)
+              (arguments))))))))
+
+============================================================
+Lambda with requires
+============================================================
+
+fn p() {
+    let f = fn(x: Int) -> Int requires Clock { x }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (lambda_expression
+          (parameters
+            (parameter
+              (identifier)
+              (type_identifier)))
+          (type_identifier)
+          (requires_clause
+            (requirement
+              (type_identifier)))
+          (block
+            (expression_statement
+              (identifier))))))))
+
+============================================================
 Operator precedence; a minus on a new line starts a statement
 ============================================================
 
@@ -245,3 +471,782 @@ fn p() {
       (expression_statement
         (unary_expression
           (identifier))))))
+
+============================================================
+Partial application holes
+============================================================
+
+fn p() {
+    let inc = add(1, _)
+    List.map(_, add(1, _))
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (call_expression
+          (identifier)
+          (arguments
+            (integer)
+            (hole))))
+      (expression_statement
+        (call_expression
+          (member_expression
+            (type_identifier)
+            (identifier))
+          (arguments
+            (hole)
+            (call_expression
+              (identifier)
+              (arguments
+                (integer)
+                (hole)))))))))
+
+============================================================
+Four pipe operators
+============================================================
+
+fn p() {
+    x |> f(a, b)
+    x <| f(a, b)
+    x -> f(a, b)
+    x <- f(a, b)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier)))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier)))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier)))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier))))))))
+
+============================================================
+Pipes continue on the next line and bind loosely
+============================================================
+
+fn p() {
+    total = a + b |> double
+    let outcome = Http.Get(url)
+        <- timeout(5)
+        <- retry(3)
+    xs
+        |> List.map(double)
+        |> List.map(add(1, _))
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment
+        (identifier)
+        (pipe_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (let_declaration
+        (identifier)
+        (pipe_expression
+          (pipe_expression
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (type_identifier))
+              (arguments
+                (identifier)))
+            (call_expression
+              (identifier)
+              (arguments
+                (integer))))
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))))
+      (expression_statement
+        (pipe_expression
+          (pipe_expression
+            (identifier)
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (identifier))
+              (arguments
+                (identifier))))
+          (call_expression
+            (member_expression
+              (type_identifier)
+              (identifier))
+            (arguments
+              (call_expression
+                (identifier)
+                (arguments
+                  (integer)
+                  (hole))))))))))
+
+============================================================
+A minus is not a pipe
+============================================================
+
+fn p() {
+    x < -y
+    a - b
+    f(x -> g)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (unary_expression
+            (identifier))))
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (pipe_expression
+              (identifier)
+              (identifier))))))))
+
+============================================================
+Postfix propagation
+============================================================
+
+fn p() {
+    let a = Directory.Find(id)!
+    let b = Directory.Find(id)?
+    let c = (id |> Directory.Find)!?
+    let d = x ?? y
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (postfix_expression
+          (call_expression
+            (member_expression
+              (type_identifier)
+              (type_identifier))
+            (arguments
+              (identifier)))))
+      (let_declaration
+        (identifier)
+        (postfix_expression
+          (call_expression
+            (member_expression
+              (type_identifier)
+              (type_identifier))
+            (arguments
+              (identifier)))))
+      (let_declaration
+        (identifier)
+        (postfix_expression
+          (parenthesized_expression
+            (pipe_expression
+              (identifier)
+              (member_expression
+                (type_identifier)
+                (type_identifier))))))
+      (let_declaration
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier))))))
+
+============================================================
+With installs an implementation
+============================================================
+
+fn main() {
+    two_pairs() with counting_from(10)
+    Counter.Next with counter
+    fetch() with client
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (with_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))))
+      (expression_statement
+        (with_expression
+          (member_expression
+            (type_identifier)
+            (type_identifier))
+          (identifier)))
+      (expression_statement
+        (with_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (identifier))))))
+
+============================================================
+With chains group left and take an alias
+============================================================
+
+fn main() {
+    migrate(old, new_db)
+        with postgres(old_url) as old
+        with postgres(new_url) as new_db
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (with_expression
+          (with_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)
+                (identifier)))
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))
+            (identifier))
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))
+          (identifier))))))
+
+============================================================
+With binds below pipes
+============================================================
+
+fn main() {
+    fetch() <- retry(3) with client(config)
+    (fetch() with client(config)) <- retry(3)
+    {
+        let first = Counter.Next
+        (first, Counter.Next)
+    } with counting_from(10)
+    work() with Pool.Shared(config).Primary as p
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (with_expression
+          (pipe_expression
+            (call_expression
+              (identifier)
+              (arguments))
+            (call_expression
+              (identifier)
+              (arguments
+                (integer))))
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))
+      (expression_statement
+        (pipe_expression
+          (parenthesized_expression
+            (with_expression
+              (call_expression
+                (identifier)
+                (arguments))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))))
+      (expression_statement
+        (with_expression
+          (block
+            (let_declaration
+              (identifier)
+              (member_expression
+                (type_identifier)
+                (type_identifier)))
+            (expression_statement
+              (tuple_expression
+                (identifier)
+                (member_expression
+                  (type_identifier)
+                  (type_identifier)))))
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))))
+      (expression_statement
+        (with_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (member_expression
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (type_identifier))
+              (arguments
+                (identifier)))
+            (type_identifier))
+          (identifier))))))
+
+============================================================
+Match with constructor patterns
+============================================================
+
+fn p() {
+    match apply_move(player, from, to) {
+        Again(at) => Jumping(player, at)
+        Ended | Done => Choosing(opponent(player))
+        (a, 0) => 1
+        _ => 2
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (match_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier)
+              (identifier)))
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (call_expression
+              (type_identifier)
+              (arguments
+                (identifier)
+                (identifier))))
+          (match_arm
+            (or_pattern
+              (constructor_pattern
+                (type_identifier))
+              (constructor_pattern
+                (type_identifier)))
+            (call_expression
+              (type_identifier)
+              (arguments
+                (call_expression
+                  (identifier)
+                  (arguments
+                    (identifier))))))
+          (match_arm
+            (tuple_pattern
+              (identifier)
+              (integer))
+            (integer))
+          (match_arm
+            (wildcard_pattern)
+            (integer)))))))
+
+============================================================
+External machine
+============================================================
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => fail(NotAuthenticated)
+    _, Logout => Locked
+}
+
+------------------------------------------------------------
+
+(source_file
+  (machine_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (machine_body
+      (state_declaration
+        (state_case
+          (type_identifier))
+        (state_case
+          (type_identifier)
+          (fields
+            (parameter
+              (identifier)
+              (type_identifier)))))
+      (initial_declaration
+        (type_identifier))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier))
+        (type_identifier)
+        (clause_patterns
+          (identifier))
+        (block
+          (let_declaration
+            (identifier)
+            (postfix_expression
+              (call_expression
+                (member_expression
+                  (type_identifier)
+                  (type_identifier))
+                (arguments
+                  (identifier)))))
+          (expression_statement
+            (call_expression
+              (type_identifier)
+              (arguments
+                (identifier))))))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier)
+          (identifier))
+        (type_identifier)
+        (clause_patterns
+          (identifier))
+        (block
+          (let_declaration
+            (identifier)
+            (postfix_expression
+              (call_expression
+                (member_expression
+                  (type_identifier)
+                  (type_identifier))
+                (arguments
+                  (identifier)
+                  (identifier)))))
+          (expression_statement
+            (tuple_expression
+              (call_expression
+                (type_identifier)
+                (arguments
+                  (identifier)))
+              (identifier)))))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier))
+        (type_identifier)
+        (clause_patterns
+          (wildcard_pattern))
+        (call_expression
+          (identifier)
+          (arguments
+            (type_identifier))))
+      (machine_clause
+        (wildcard_pattern)
+        (type_identifier)
+        (type_identifier)))))
+
+============================================================
+Machine with setup, alternatives and a requires row
+============================================================
+
+machine game(start: Player) for Game requires Board {
+    state =
+        | Choosing(player: Player)
+        | Jumping(player: Player, piece: Square)
+        | Over(winner: Player)
+
+    let first = opponent(start)
+    mut calls = 0
+    (first, start)
+
+    initial Choosing(first)
+
+    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
+    Over(winner), Winner => (Over(winner), winner)
+    Choosing(_) | Jumping(_, _), Winner => fail(InProgress)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (machine_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (requires_clause
+      (requirement
+        (type_identifier)))
+    (machine_body
+      (state_declaration
+        (state_case
+          (type_identifier)
+          (fields
+            (parameter
+              (identifier)
+              (type_identifier))))
+        (state_case
+          (type_identifier)
+          (fields
+            (parameter
+              (identifier)
+              (type_identifier))
+            (parameter
+              (identifier)
+              (type_identifier))))
+        (state_case
+          (type_identifier)
+          (fields
+            (parameter
+              (identifier)
+              (type_identifier)))))
+      (let_declaration
+        (identifier)
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))
+      (let_declaration
+        (mutable_specifier)
+        (identifier)
+        (integer))
+      (expression_statement
+        (tuple_expression
+          (identifier)
+          (identifier)))
+      (initial_declaration
+        (call_expression
+          (type_identifier)
+          (arguments
+            (identifier))))
+      (machine_clause
+        (or_pattern
+          (constructor_pattern
+            (type_identifier)
+            (identifier))
+          (constructor_pattern
+            (type_identifier)
+            (identifier)
+            (wildcard_pattern)))
+        (type_identifier)
+        (call_expression
+          (type_identifier)
+          (arguments
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))))))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier)
+          (identifier))
+        (type_identifier)
+        (tuple_expression
+          (call_expression
+            (type_identifier)
+            (arguments
+              (identifier)))
+          (identifier)))
+      (machine_clause
+        (or_pattern
+          (constructor_pattern
+            (type_identifier)
+            (wildcard_pattern))
+          (constructor_pattern
+            (type_identifier)
+            (wildcard_pattern)
+            (wildcard_pattern)))
+        (type_identifier)
+        (call_expression
+          (identifier)
+          (arguments
+            (type_identifier)))))))
+
+============================================================
+Machine with an inline effect and an existing state type
+============================================================
+
+machine counter(start: Int) {
+    effect =
+        | Bump(by: Int) -> Int
+        | Reset
+
+    state = Int
+
+    initial start
+
+    n, Bump(by) => (n + by, n + by)
+    _, Reset => 0
+}
+
+------------------------------------------------------------
+
+(source_file
+  (machine_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (inline_machine_body
+      (inline_effect
+        (operation_declaration
+          (type_identifier)
+          (operation_parameters
+            (parameter
+              (identifier)
+              (type_identifier)))
+          (type_identifier))
+        (operation_declaration
+          (type_identifier)))
+      (state_declaration
+        (type_identifier))
+      (initial_declaration
+        (identifier))
+      (machine_clause
+        (identifier)
+        (type_identifier)
+        (clause_patterns
+          (identifier))
+        (tuple_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (binary_expression
+            (identifier)
+            (identifier))))
+      (machine_clause
+        (wildcard_pattern)
+        (type_identifier)
+        (integer)))))
+
+============================================================
+Machine without become
+============================================================
+
+machine toggle() {
+    effect =
+        | Flip
+    state =
+        | Off
+        | On
+    initial Off
+    Off, Flip => On
+    On, Flip => Off
+}
+
+------------------------------------------------------------
+
+(source_file
+  (machine_declaration
+    (identifier)
+    (parameters)
+    (inline_machine_body
+      (inline_effect
+        (operation_declaration
+          (type_identifier)))
+      (state_declaration
+        (state_case
+          (type_identifier))
+        (state_case
+          (type_identifier)))
+      (initial_declaration
+        (type_identifier))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier))
+        (type_identifier)
+        (type_identifier))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier))
+        (type_identifier)
+        (type_identifier)))))

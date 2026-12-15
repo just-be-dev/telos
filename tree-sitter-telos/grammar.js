@@ -1,12 +1,16 @@
 /**
  * Tree-sitter grammar for the Telos JS prototype.
  *
- * It follows the subset accepted by ../src/lexer.js and ../src/parser.js:
- * effect / impl / fn declarations, let / mut / assignment statements, run,
- * operation clauses with `with <continuation>`, trailing closures, if/else,
- * lambdas, tuples, and the prototype's type syntax. It is an editor grammar:
- * it accepts a little more than the prototype (for example `/` and `%`) and
- * does not report the prototype's "not supported" errors.
+ * It follows the canonical Telos specification (spec.md in the Telos vault
+ * notes): direct calls (no `run`, no trailing closures), `requires` rows,
+ * scoped `with ... as ...`, delayed work through `fn() { ... }` and the four
+ * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
+ * `!?`, `match`, `error` declarations and `machine` declarations (spec 6.5:
+ * external or inline effect, `state`, `initial`, paired `state, Op` clause
+ * patterns; there is no `become`). It is an editor grammar: it accepts more
+ * than the interpreter prototype (for example `/`, `%`, `match` and tagged
+ * state constructors) and leaves checking (coverage, reachability, commit
+ * shapes) to the compiler.
  *
  * Newlines: the JS parser ends an expression at a line break. Tree-sitter
  * treats newlines as whitespace, so the tokens that can both continue an
@@ -26,20 +30,27 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
+// `with` binds below the four pipes, which bind below every binary operator
+// (spec 3.2.2, 3.4.1).
 const PREC = {
-  or: 1,
-  and: 2,
-  equality: 3,
-  comparison: 4,
-  additive: 5,
-  multiplicative: 6,
-  unary: 7,
-  call: 9,
-  member: 10,
+  with: 1,
+  pipe: 2,
+  coalesce: 3,
+  or: 4,
+  and: 5,
+  equality: 6,
+  comparison: 7,
+  additive: 8,
+  multiplicative: 9,
+  unary: 10,
+  postfix: 11,
+  call: 12,
+  member: 13,
 };
 
 const commaSep1 = (rule) => seq(rule, repeat(seq(',', rule)));
 const commaSep = (rule) => optional(commaSep1(rule));
+const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 
 module.exports = grammar({
   name: 'telos',
@@ -55,8 +66,6 @@ module.exports = grammar({
   conflicts: ($) => [
     // `Op(` in an impl body: an operation clause head or a call statement.
     [$._expression, $.operation_clause],
-    // `if f(x) {`: the brace may start a trailing closure or the `if` body.
-    [$.call_expression],
   ],
 
   rules: {
@@ -64,7 +73,9 @@ module.exports = grammar({
 
     _declaration: ($) => choice(
       $.effect_declaration,
+      $.error_declaration,
       $.impl_declaration,
+      $.machine_declaration,
       $.function_declaration,
     ),
 
@@ -75,14 +86,19 @@ module.exports = grammar({
     identifier: (_) => /[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+/,
     type_identifier: (_) => /[A-Z][A-Za-z0-9_]*/,
 
-    // --- effect declarations ------------------------------------------------
+    // --- effect and error declarations --------------------------------------
 
     effect_declaration: ($) => seq(
       'effect',
       field('name', $.type_identifier),
       '=',
-      repeat1(field('operation', $.operation_declaration)),
+      $._operation_cases,
     ),
+
+    _operation_cases: ($) => repeat1(choice(
+      field('operation', $.operation_declaration),
+      field('inclusion', $.operation_inclusion),
+    )),
 
     operation_declaration: ($) => seq(
       '|',
@@ -91,12 +107,24 @@ module.exports = grammar({
       optional(seq('->', field('result', $._type))),
     ),
 
+    // `| ..Reader` includes another interface (spec 5.6.5).
+    operation_inclusion: ($) => seq('|', '..', field('interface', $._effect_type)),
+
     operation_parameters: ($) => seq(
       '(',
       commaSep(choice($.parameter, $._type)),
       optional(','),
       ')',
     ),
+
+    // error IllegalMove(reason: String)
+    error_declaration: ($) => seq(
+      'error',
+      field('name', $.type_identifier),
+      optional(field('fields', $.fields)),
+    ),
+
+    fields: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
 
     // --- impl declarations --------------------------------------------------
 
@@ -105,7 +133,8 @@ module.exports = grammar({
       field('name', $.identifier),
       field('parameters', $.parameters),
       'for',
-      field('effect', $.type_identifier),
+      field('effect', $._effect_type),
+      optional(field('requires', $.requires_clause)),
       field('body', $.impl_body),
     ),
 
@@ -130,6 +159,75 @@ module.exports = grammar({
       ')',
     ),
 
+    // --- machine declarations (spec 6.5) ------------------------------------
+
+    // machine atm() for ATM { state = ... initial ... clauses }
+    // machine counter() { effect = | ... state = ... initial ... clauses }
+    machine_declaration: ($) => seq(
+      'machine',
+      field('name', $.identifier),
+      field('parameters', $.parameters),
+      choice(
+        seq(
+          'for',
+          field('effect', $._effect_type),
+          optional(field('requires', $.requires_clause)),
+          field('body', $.machine_body),
+        ),
+        field('body', $.inline_machine_body),
+      ),
+    ),
+
+    machine_body: ($) => seq('{', $._machine_items, '}'),
+
+    inline_machine_body: ($) => seq('{', field('effect', $.inline_effect), $._machine_items, '}'),
+
+    inline_effect: ($) => seq('effect', '=', $._operation_cases),
+
+    _machine_items: ($) => seq(
+      field('state', $.state_declaration),
+      repeat($._statement),
+      field('initial', $.initial_declaration),
+      repeat1($.machine_clause),
+    ),
+
+    // state = | Locked | Authenticated(account: Account)
+    // state = Board
+    state_declaration: ($) => seq(
+      'state',
+      '=',
+      choice(repeat1($.state_case), field('type', $._type)),
+    ),
+
+    state_case: ($) => seq(
+      '|',
+      field('name', $.type_identifier),
+      optional(field('fields', alias($._state_fields, $.fields))),
+    ),
+
+    // Same-line `(` only: a setup statement may start with `(` on the next line.
+    _state_fields: ($) => seq(
+      alias($._call_open, '('),
+      commaSep($.parameter),
+      optional(','),
+      ')',
+    ),
+
+    initial_declaration: ($) => seq('initial', field('value', $._expression)),
+
+    // Authenticated(a), Withdraw(amount) => ...
+    // Choosing(p) | Jumping(p, _), Resign => ...
+    machine_clause: ($) => seq(
+      field('state', $._pattern),
+      ',',
+      field('operation', $.type_identifier),
+      optional(field('patterns', $.clause_patterns)),
+      '=>',
+      field('body', $._expression),
+    ),
+
+    // --- patterns -----------------------------------------------------------
+
     _pattern: ($) => choice(
       $.wildcard_pattern,
       $.identifier,
@@ -137,20 +235,41 @@ module.exports = grammar({
       $.negative_integer,
       $.string,
       $.boolean,
+      $.constructor_pattern,
+      $.tuple_pattern,
+      $.or_pattern,
     ),
 
     wildcard_pattern: (_) => '_',
     negative_integer: ($) => seq('-', $.integer),
+
+    constructor_pattern: ($) => seq(
+      field('name', $.type_identifier),
+      optional(seq('(', commaSep($._pattern), optional(','), ')')),
+    ),
+
+    tuple_pattern: ($) => seq(
+      '(',
+      $._pattern,
+      repeat1(seq(',', $._pattern)),
+      ')',
+    ),
+
+    or_pattern: ($) => prec.left(seq($._pattern, '|', $._pattern)),
 
     // --- functions ----------------------------------------------------------
 
     function_declaration: ($) => seq(
       'fn',
       field('name', $.identifier),
+      optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
+      optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
+
+    type_parameters: ($) => seq('<', commaSep1($.type_identifier), optional(','), '>'),
 
     parameters: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
 
@@ -159,6 +278,19 @@ module.exports = grammar({
       optional(seq(':', field('type', $._type))),
     ),
 
+    // requires Random | Logger     requires {}     requires _     requires ..R
+    requires_clause: ($) => prec.right(seq(
+      'requires',
+      choice(
+        alias(seq('{', '}'), $.empty_requirements),
+        commaSepBar($.requirement),
+      ),
+    )),
+
+    requirement: ($) => choice($._effect_type, $.type_hole, seq('..', $._effect_type)),
+
+    _effect_type: ($) => choice($.type_identifier, $.generic_type),
+
     // --- types --------------------------------------------------------------
 
     _type: ($) => choice(
@@ -166,6 +298,7 @@ module.exports = grammar({
       $.generic_type,
       $.tuple_type,
       $.optional_type,
+      $.function_type,
       $.type_hole,
     ),
 
@@ -186,6 +319,17 @@ module.exports = grammar({
     tuple_type: ($) => seq('(', commaSep($._type), optional(','), ')'),
 
     optional_type: ($) => seq($._type, '?'),
+
+    // fn(Int) -> Result<A, E> requires R
+    function_type: ($) => prec.right(seq(
+      'fn',
+      '(',
+      commaSep(choice($.parameter, $._type)),
+      optional(','),
+      ')',
+      optional(seq('->', field('return_type', $._type))),
+      optional(field('requires', $.requires_clause)),
+    )),
 
     type_hole: (_) => '_',
 
@@ -220,21 +364,29 @@ module.exports = grammar({
     _expression: ($) => choice(
       $.identifier,
       $.type_identifier,
+      $.hole,
       $.integer,
       $.string,
       $.boolean,
       $.unit,
       $.parenthesized_expression,
       $.tuple_expression,
+      $.list_expression,
       $.block,
       $.if_expression,
+      $.match_expression,
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
-      $.run_expression,
+      $.postfix_expression,
       $.unary_expression,
       $.binary_expression,
+      $.pipe_expression,
+      $.with_expression,
     ),
+
+    // `_` in an argument slot leaves a parameter open (spec 3.1).
+    hole: (_) => '_',
 
     integer: (_) => /[0-9]+/,
 
@@ -259,6 +411,8 @@ module.exports = grammar({
       ')',
     ),
 
+    list_expression: ($) => seq('[', commaSep($._expression), optional(','), ']'),
+
     if_expression: ($) => prec.right(seq(
       'if',
       field('condition', $._expression),
@@ -266,10 +420,25 @@ module.exports = grammar({
       optional(seq('else', field('alternative', choice($.block, $.if_expression)))),
     )),
 
+    match_expression: ($) => seq(
+      'match',
+      field('scrutinee', $._expression),
+      '{',
+      repeat($.match_arm),
+      '}',
+    ),
+
+    match_arm: ($) => seq(
+      field('pattern', $._pattern),
+      '=>',
+      field('value', $._expression),
+    ),
+
     lambda_expression: ($) => seq(
       'fn',
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $._type))),
+      optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
 
@@ -279,10 +448,11 @@ module.exports = grammar({
       field('member', choice($.identifier, $.type_identifier)),
     )),
 
+    // Direct call (spec 3): evaluating it performs the work. A following block
+    // never supplies an argument.
     call_expression: ($) => prec(PREC.call, seq(
       field('function', $._expression),
       field('arguments', $.arguments),
-      optional(field('trailing', $.trailing_closure)),
     )),
 
     arguments: ($) => seq(
@@ -292,18 +462,11 @@ module.exports = grammar({
       ')',
     ),
 
-    trailing_closure: ($) => seq(
-      '{',
-      optional(seq(field('parameters', $.closure_parameters), '=>')),
-      repeat($._statement),
-      '}',
-    ),
-
-    closure_parameters: ($) => commaSep1(alias($.identifier, $.parameter)),
-
-    // `run` takes a postfix operand (spec §3.3); `run a + b` parses as
-    // `(run a) + b`, which the prototype rejects anyway.
-    run_expression: ($) => prec(PREC.unary, seq('run', field('operand', $._expression))),
+    // x!  x?  x!?  propagate failure, absence or both (spec 8).
+    postfix_expression: ($) => prec(PREC.postfix, seq(
+      field('operand', $._expression),
+      field('operator', choice('!', '?', '!?')),
+    )),
 
     unary_expression: ($) => prec(PREC.unary, seq(
       field('operator', '-'),
@@ -312,6 +475,7 @@ module.exports = grammar({
 
     binary_expression: ($) => {
       const table = [
+        [PREC.coalesce, '??'],
         [PREC.or, '||'],
         [PREC.and, '&&'],
         [PREC.equality, choice('==', '!=')],
@@ -326,5 +490,46 @@ module.exports = grammar({
         field('right', $._expression),
       ))));
     },
+
+    // x |> f(a)   f(x, a)         x <| f(a)   f(a, x)
+    // x -> f(a)   f(fn() { x }, a)   x <- f(a)   f(a, fn() { x })
+    pipe_expression: ($) => prec.left(PREC.pipe, seq(
+      field('left', $._expression),
+      field('operator', choice('|>', '<|', '->', '<-')),
+      field('right', $._expression),
+    )),
+
+    // e with impl      e with impl(config) as name
+    with_expression: ($) => prec.left(PREC.with, seq(
+      field('body', $._expression),
+      'with',
+      field('implementation', $._implementation_operand),
+      optional(seq('as', field('alias', $.identifier))),
+    )),
+
+    // The right operand is a primary with selections and arguments (spec
+    // 3.4.1). It is built from its own rules, so no pipe or operator can start
+    // inside it; they are aliased to the ordinary node names.
+    _implementation_operand: ($) => choice(
+      $.identifier,
+      $.type_identifier,
+      $.parenthesized_expression,
+      // Not a valid implementation, but the prototype parses (and then
+      // rejects) any primary here.
+      $.lambda_expression,
+      alias($._operand_member, $.member_expression),
+      alias($._operand_call, $.call_expression),
+    ),
+
+    _operand_member: ($) => prec(PREC.member, seq(
+      field('object', $._implementation_operand),
+      '.',
+      field('member', choice($.identifier, $.type_identifier)),
+    )),
+
+    _operand_call: ($) => prec(PREC.call, seq(
+      field('function', $._implementation_operand),
+      field('arguments', $.arguments),
+    )),
   },
 });

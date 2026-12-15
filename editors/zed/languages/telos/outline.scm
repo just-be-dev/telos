@@ -22,6 +22,42 @@
 (operation_clause
   operation: (type_identifier) @name) @item
 
+(operation_inclusion
+  "|" @context
+  interface: (_) @name) @item
+
+(error_declaration
+  "error" @context
+  name: (type_identifier) @name) @item
+
+; machine atm() for ATM { ... }
+(machine_declaration
+  "machine" @context
+  name: (identifier) @name
+  parameters: (parameters) @context.extra
+  body: (machine_body
+    .
+    "{" @open
+    "}" @close .)) @item
+
+; machine counter() { effect = ... }
+(machine_declaration
+  "machine" @context
+  name: (identifier) @name
+  parameters: (parameters) @context.extra
+  body: (inline_machine_body
+    .
+    "{" @open
+    "}" @close .)) @item
+
+(state_case
+  "|" @context
+  name: (type_identifier) @name) @item
+
+(machine_clause
+  state: (_) @name
+  operation: (type_identifier) @name) @item
+
 (function_declaration
   "fn" @context
   name: (identifier) @name

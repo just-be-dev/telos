@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 // Checks the Telos grammar and the Zed queries against real programs.
 //
-//   node scripts/check-fixtures.mjs [path/to/telos.wasm]
+//   [TELOS_INTERPRETER_ROOT=/path/to/telos] node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
 // 1. Records every Telos source the interpreter test suite parses (by running
 //    `node --test` with a hook around src/parser.ts), and adds
 //    examples/*.telos and test/fixtures/*.telos.
-// 2. For every source the JS prototype parser accepts, the Tree-sitter parse
-//    must have no ERROR or MISSING nodes, and every block must contain the
-//    same number of statements at the same position as in the JS AST. This
-//    catches newline mistakes such as `run work` + `(a, b)` parsed as a call.
-// 3. Every query file in editors/zed/languages/telos compiles.
-// 4. Highlight assertions in test/highlight/*.telos hold, resolving overlapping
+// 2. Every test/fixtures/*.telos file is grammar-owned and must parse without
+//    ERROR or MISSING nodes, whatever the interpreter supports. (Files whose
+//    first line is `// grammar-only` use syntax the prototype interpreter does
+//    not implement yet, such as `machine`; they are exempt from step 3.)
+// 3. Parity with the interpreter: for every other source the JS prototype
+//    parser accepts, the Tree-sitter parse must have no ERROR or MISSING
+//    nodes, and every block must contain the same number of statements at the
+//    same position as in the JS AST. This catches newline mistakes such as
+//    `let x = f()` + `(a, b)` parsed as a call. It runs only when the
+//    interpreter speaks the direct-call syntax (see `interpreterIsDirect`);
+//    an interpreter that still needs `run` and trailing closures is reported
+//    and skipped, since this grammar deliberately no longer accepts them.
+// 4. Every query file in editors/zed/languages/telos compiles.
+// 5. Highlight assertions in test/highlight/*.telos hold, resolving overlapping
 //    captures the way Zed does (the later pattern wins).
 //
 // Uses the WASM build (default: build/tree-sitter-telos.wasm), i.e. the same
@@ -28,6 +36,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const grammarDir = resolve(here, "..");
 const repoRoot = resolve(grammarDir, "..");
 const queryDir = join(repoRoot, "editors/zed/languages/telos");
+// The interpreter checkout to compare with: this repository unless
+// TELOS_INTERPRETER_ROOT points at another one (for example a git archive of
+// the interpreter migration commit).
+const interpreterRoot = resolve(process.env.TELOS_INTERPRETER_ROOT ?? repoRoot);
 const wasmPath = resolve(process.argv[2] ?? join(grammarDir, "build/tree-sitter-telos.wasm"));
 
 const failures = [];
@@ -46,7 +58,7 @@ function recordTestSources() {
   const run = spawnSync(
     process.execPath,
     ["--import", pathToFileURL(join(here, "record-hook.mjs")).href, "--test", "test/**/*.test.js"],
-    { cwd: repoRoot, env: { ...process.env, TELOS_RECORD_FILE: file }, encoding: "utf8" },
+    { cwd: interpreterRoot, env: { ...process.env, TELOS_RECORD_FILE: file, TELOS_INTERPRETER_ROOT: interpreterRoot }, encoding: "utf8" },
   );
   if (run.status !== 0) fail(`interpreter tests failed under the recording hook:\n${run.stdout}\n${run.stderr}`);
   const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
@@ -57,11 +69,18 @@ function recordTestSources() {
 const telosFiles = (dir) =>
   existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".telos")).map((f) => join(dir, f)) : [];
 
-const sources = [
-  ...[...telosFiles(join(repoRoot, "examples")), ...telosFiles(join(grammarDir, "test/fixtures"))].map((f) => ({
+const fixtureDir = join(grammarDir, "test/fixtures");
+const fileSource = (f) => {
+  const text = readFileSync(f, "utf8");
+  return {
     name: relative(repoRoot, f),
-    text: readFileSync(f, "utf8"),
-  })),
+    text,
+    fixture: f.startsWith(fixtureDir),
+    grammarOnly: /^\/\/ grammar-only\b/.test(text),
+  };
+};
+const sources = [
+  ...[...telosFiles(join(interpreterRoot, "examples")), ...telosFiles(fixtureDir)].map(fileSource),
   ...recordTestSources().map((text, i) => ({ name: `test/interpreter.test.js source #${i + 1}`, text })),
 ];
 
@@ -71,19 +90,33 @@ await Parser.init();
 const language = await Language.load(wasmPath);
 const parser = new Parser();
 parser.setLanguage(language);
-const { parse: jsParse } = await import(pathToFileURL(join(repoRoot, "src/parser.ts")).href);
+const { parse: jsParse } = await import(pathToFileURL(join(interpreterRoot, "src/parser.ts")).href);
+
+// The grammar follows the direct-call spec. Parity with the interpreter only
+// makes sense once the interpreter parses that syntax too: probe it with a
+// program that needs a requires clause, a pipe, a hole and `with ... as`.
+const interpreterIsDirect = (() => {
+  try {
+    jsParse("fn f() requires Log { 1 |> g(_, 2) with h() as x }");
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 // --- structural comparison -------------------------------------------------
 
-// JS AST: every Block (and impl body) as "line:col=count", count = statements.
-function jsBlocks(ast) {
+// JS AST: every source Block as "line:col=count", count = statements.
+function jsBlocks(ast, text) {
+  const lines = text.split("\n");
   const out = [];
   const seen = new Set();
   const walk = (node) => {
     if (!node || typeof node !== "object" || seen.has(node)) return;
     seen.add(node);
     if (Array.isArray(node)) return node.forEach(walk);
-    if (node.kind === "Block") out.push(`${node.loc.line}:${node.loc.col}=${node.stmts.length}`);
+    // Blocks the parser synthesises (a lowered pipe) do not start at a `{`.
+    if (node.kind === "Block" && lines[node.loc.line - 1]?.[node.loc.col - 1] === "{") out.push(`${node.loc.line}:${node.loc.col}=${node.stmts.length}`);
     for (const value of Object.values(node)) walk(value);
   };
   walk(ast);
@@ -102,7 +135,7 @@ const STATEMENTS = new Set(["let_declaration", "assignment", "expression_stateme
 function tsBlocks(root) {
   const out = [];
   const walk = (node) => {
-    if (node.type === "block" || node.type === "trailing_closure") {
+    if (node.type === "block") {
       const count = node.namedChildren.filter((c) => STATEMENTS.has(c.type)).length;
       out.push(`${node.startPosition.row + 1}:${node.startPosition.column + 1}=${count}`);
     }
@@ -139,26 +172,41 @@ const sameList = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...
 let accepted = 0;
 let rejected = 0;
 let rejectedClean = 0;
-for (const { name, text } of sources) {
+let fixtures = 0;
+let skipped = 0;
+for (const { name, text, fixture, grammarOnly } of sources) {
+  const tree = parser.parse(text);
+  const err = firstError(tree.rootNode);
+  if (fixture) {
+    fixtures++;
+    if (err) {
+      const p = err.startPosition;
+      fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
+    }
+  }
+  if (!interpreterIsDirect || grammarOnly) {
+    skipped++;
+    continue;
+  }
   let ast = null;
   try {
     ast = jsParse(text);
   } catch {
     rejected++;
   }
-  const tree = parser.parse(text);
-  const err = firstError(tree.rootNode);
   if (!ast) {
     if (!err) rejectedClean++;
     continue;
   }
   accepted++;
   if (err) {
-    const p = err.startPosition;
-    fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
+    if (!fixture) {
+      const p = err.startPosition;
+      fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
+    }
     continue;
   }
-  const [jb, tb] = [jsBlocks(ast), tsBlocks(tree.rootNode)];
+  const [jb, tb] = [jsBlocks(ast, text), tsBlocks(tree.rootNode)];
   if (!sameList(jb, tb)) fail(`${name}: block statements differ\n  js: ${jb.join(" ")}\n  ts: ${tb.join(" ")}`);
   const [ji, ti] = [jsImpls(ast), tsImpls(tree.rootNode)];
   if (!sameList(ji, ti)) fail(`${name}: impl bodies differ\n  js: ${ji.join(" | ")}\n  ts: ${ti.join(" | ")}`);
@@ -241,16 +289,58 @@ if (queries.highlights) {
   }
 }
 
-// --- outline, brackets and indents on the real example ----------------------
+// --- outline, brackets and indents on the machines fixture -------------------
 
-const example = readFileSync(join(repoRoot, "examples/approval.telos"), "utf8");
+const example = readFileSync(join(fixtureDir, "machines.telos"), "utf8");
 const exampleTree = parser.parse(example);
 const EXPECTED_OUTLINE = [
-  "effect Counter", "| Next",
-  "impl counting_from for Counter", "Next",
-  "fn pair", "fn main",
-  "effect Approval", "| Wait",
-  "fn ticket_review",
+  "error BankError",
+  "error NotAuthenticated",
+  "error IllegalMove",
+  "error GameOver",
+  "error InProgress",
+  "effect ATM",
+  "| Authenticate",
+  "| Withdraw",
+  "| Logout",
+  "machine atm",
+  "| Locked",
+  "| Authenticated",
+  "Locked Authenticate",
+  "Authenticated(account) Withdraw",
+  "Locked Withdraw",
+  "Authenticated(account) Authenticate",
+  "_ Logout",
+  "fn session",
+  "fn main",
+  "effect Game",
+  "| Move",
+  "| Resign",
+  "| Winner",
+  "machine game",
+  "| Choosing",
+  "| Jumping",
+  "| Over",
+  "Choosing(player) Move",
+  "Jumping(player, piece) Move",
+  "Over(_) Move",
+  "Choosing(player) | Jumping(player, _) Resign",
+  "Over(winner) Resign",
+  "Over(winner) Winner",
+  "Choosing(_) | Jumping(_, _) Winner",
+  "machine ledger",
+  "balance Deposit",
+  "balance Balance",
+  "machine toggle",
+  "| Flip",
+  "| Peek",
+  "| Off",
+  "| On",
+  "Off Flip",
+  "On Flip",
+  "Off Peek",
+  "On Peek",
+  "fn shared",
 ];
 if (queries.outline) {
   const items = queries.outline.matches(exampleTree.rootNode)
@@ -258,12 +348,12 @@ if (queries.outline) {
     .sort((a, b) => a.captures.find((c) => c.name === "item").node.startIndex - b.captures.find((c) => c.name === "item").node.startIndex)
     .map((m) => m.captures.filter((c) => c.name === "context" || c.name === "name").map((c) => c.node.text).join(" "));
   if (JSON.stringify(items) !== JSON.stringify(EXPECTED_OUTLINE)) {
-    fail(`outline of examples/approval.telos:\n  expected ${JSON.stringify(EXPECTED_OUTLINE)}\n  got      ${JSON.stringify(items)}`);
+    fail(`outline of test/fixtures/machines.telos:\n  expected ${JSON.stringify(EXPECTED_OUTLINE)}\n  got      ${JSON.stringify(items)}`);
   }
 }
 if (queries.brackets) {
   const pairs = queries.brackets.matches(exampleTree.rootNode).map((m) => m.captures.map((c) => c.node.text).join(""));
-  const bad = pairs.filter((p) => !["()", "{}", "<>", '""'].includes(p));
+  const bad = pairs.filter((p) => !["()", "{}", "[]", "<>", '""'].includes(p));
   if (bad.length || pairs.length === 0) fail(`brackets: unexpected pairs ${JSON.stringify(bad)} (of ${pairs.length})`);
 }
 if (queries.indents) {
@@ -271,12 +361,23 @@ if (queries.indents) {
   const effectIndent = indents.some((c) => c.node.type === "effect_declaration");
   const blockIndent = indents.some((c) => c.node.type === "block");
   if (!effectIndent || !blockIndent) fail("indents: expected @indent on effect declarations and blocks");
+  const wanted = ["inline_effect", "state_declaration", "machine_body", "inline_machine_body", "match_expression"];
+  const direct = parser.parse(readFileSync(join(fixtureDir, "direct.telos"), "utf8"));
+  const found = new Set([...indents, ...queries.indents.captures(direct.rootNode).filter((c) => c.name === "indent")].map((c) => c.node.type));
+  for (const kind of [...wanted, "pipe_expression", "with_expression"]) {
+    if (!found.has(kind)) fail(`indents: expected @indent on ${kind}`);
+  }
 }
 
 // --- report ----------------------------------------------------------------
 
 console.log(`wasm: ${relative(process.cwd(), wasmPath) || wasmPath}`);
-console.log(`sources: ${sources.length} (${accepted} accepted by the JS parser, checked; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter)`);
+console.log(`sources: ${sources.length}; grammar fixtures parsed cleanly: ${fixtures}`);
+console.log(
+  interpreterIsDirect
+    ? `interpreter parity: ${accepted} accepted by the JS parser and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`
+    : `interpreter parity: SKIPPED, ${skipped} sources; the JS parser does not speak the direct-call syntax yet`,
+);
 console.log(`queries compiled: ${Object.keys(queries).sort().join(", ")}`);
 console.log(`highlight assertions: ${assertions}`);
 if (failures.length) {

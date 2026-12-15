@@ -1,0 +1,73 @@
+// grammar-only
+// Direct calls, requirements, delayed work, pipes and scoped `with` from
+// spec sections 1 to 5 that the prototype interpreter does not implement.
+effect Random =
+    | Int(min: Int, max: Int) -> Int
+
+effect Reader =
+    | Read -> String
+    | ..Base
+
+fn die_roll() -> Int { Random.Int(1, 6) }
+
+fn delayed() {
+    let n = die_roll()
+    let again = die_roll
+    let later = fn() { die_roll() }
+    let a = again()
+    let b = later()
+    (n, a, b)
+}
+
+fn later() { fn() { die_roll() } }
+
+fn twice<A, E, R>(work: fn() -> Result<A, E> requires R)
+    -> Result<(A, A), E> requires R {
+    (work()!, work()!)
+}
+
+fn tolerant(url) requires _ {
+    let outcome = Http.Get(url)
+        <- timeout(5.seconds)
+        <- retry(3)
+    outcome ?? 0
+}
+
+fn partial(xs) {
+    List.map(xs, add(1, _))
+    List.map(_, add(1, _))
+    [1, 2, 3]
+        |> List.map(double)
+        |> List.map(add(1, _))
+}
+
+fn lookups(id) {
+    let answer = id |> Directory.Find
+    let user = (id |> Directory.Find)!?
+    Logger.Info(user.name)
+    x < -y
+}
+
+fn clients(config) {
+    fetch() <- retry(3) with client(config)
+    (fetch() with client(config)) <- retry(3)
+    {
+        let first = Counter.Next
+        (first, Counter.Next)
+    } with counting_from(10)
+}
+
+fn migrate(source: Database, destination: Database) {
+    let rows = get_users() with source
+    save_users(rows) with destination
+}
+
+fn main() {
+    migrate(old, new_db)
+        with postgres(old_url) as old
+        with postgres(new_url) as new_db
+}
+
+fn typed_rows() -> Int requires Counter | Logger {
+    Task.Fork(fn() { fetch() })
+}

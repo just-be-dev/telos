@@ -14,6 +14,15 @@ effect Counter =
 //             ^ punctuation.delimiter
 //               ^ type.builtin
 //                                ^ punctuation.bracket
+    | ..Reader
+//  ^ punctuation.special
+//    ^ operator
+
+error GameOver
+// <- keyword
+//    ^ type.definition
+error IllegalMove(reason: String)
+//                ^ property
 
 impl counting_from(start: Int) for Counter {
 // <- keyword
@@ -43,34 +52,81 @@ impl counting_from(start: Int) for Counter {
 //                                ^ boolean
 }
 
-fn pair(f: Effect<_, Counter>) -> (Int, Int) {
+fn draw(f: fn() -> Int requires Clock) -> Int requires Random | Logger {
 // <- keyword
 // ^ function.definition
-//         ^ type.builtin
-//                ^ type.builtin
-//                   ^ type
-    let first = run Counter.Next
+//                     ^ keyword
+//                              ^ type
+//                                            ^ keyword
+//                                                            ^ operator
+    let first = Counter.Next
 //  ^ keyword
 //      ^ variable.definition
-//              ^ keyword.control
-//                  ^ type
-//                         ^ punctuation.delimiter
-//                          ^ function
+//              ^ type
+//                     ^ punctuation.delimiter
+//                      ^ function
     let text = "a\n"
 //             ^ string
 //               ^ string.escape
-    let r = run counting_from(10) { c =>
-//              ^ function
-//                            ^ number
-//                                  ^ variable.parameter
-        c.next(())
-//        ^ function.method
-//             ^ constant.builtin
-    }
+    let r = counting_from(10)
+//          ^ function
+//                        ^ number
+    let g = add(1, _)
+//                 ^ variable.special
+    let p = Directory.Find(id)!?
+//                            ^ operator
     if first == 1 { first } else { -2 }
 //  ^ keyword.control
 //                          ^ keyword.control
 //                                 ^ operator
     (first, first)
 //  ^ punctuation.bracket
+}
+
+fn flows() requires {} {
+//          ^ keyword
+    x |> f(a, b)
+//    ^ operator
+    x <| f(a, b)
+//    ^ operator
+    x -> f(a, b)
+//    ^ operator
+    x <- f(a, b)
+//    ^ operator
+    migrate(old, new_db) with postgres(url) as old
+//                       ^ keyword
+//                            ^ function
+//                                          ^ keyword
+//                                             ^ variable.definition
+    match step() {
+//  ^ keyword.control
+        Again(at) => at
+//      ^ constructor
+//                ^ operator
+        _ => 0
+//      ^ variable.special
+    }
+}
+
+machine atm() for ATM {
+// <- keyword
+//      ^ function.definition
+//                ^ type
+    state =
+//  ^ keyword
+        | Locked
+//      ^ punctuation.special
+//        ^ constructor
+        | Authenticated(account: Account)
+//                       ^ property
+
+    initial Locked
+//  ^ keyword
+    Locked, Authenticate(pin) => {
+//  ^ constructor
+//          ^ function.definition
+        Authenticated(account)
+    }
+    Authenticated(a) | Locked, Logout => Locked
+//                   ^ operator
 }
