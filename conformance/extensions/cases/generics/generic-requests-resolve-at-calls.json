@@ -1,0 +1,34 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Generic requests are written or exported and resolved at each call",
+  "source": "generic-requests-resolve-at-calls.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.3"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "concrete, written, inferred and reduced requests resolve with the caller's types",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "decimal"
+            },
+            {
+              "string": "some decimal"
+            },
+            {
+              "string": "some decimal"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

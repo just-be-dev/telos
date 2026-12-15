@@ -1,0 +1,37 @@
+// §5.6.3: the positive side of concrete-cannot-solve-generic. A concrete request
+// is solved by the canonical Display<Int> even under `requires {}`. A generic body
+// does not solve Display<T> itself: it writes the requirement, or exports it
+// inferred, and each call resolves it with the caller's type. Matching may
+// instantiate an implementation's parameters: Display<Int?> reduces to Display<Int>.
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl Display<Int> {
+    Show(value) => "decimal"
+}
+
+impl<T> Display<T?> requires Display<T> {
+    Show(value) => match value {
+        Some(v) => {
+            let shown = Display.Show(v)
+            "some {shown}"
+        }
+        None => "none"
+    }
+}
+
+fn concrete(value: Int) -> String requires {} {
+    Display.Show(value)
+}
+
+fn written<T>(value: T) -> String requires Display<T> {
+    Display.Show(value)
+}
+
+fn inferred<T>(value: T?) -> String {
+    Display.Show(value)
+}
+
+fn main() {
+    (concrete(1), written(2), inferred(Some(3)), written(Some(4)))
+}
