@@ -418,8 +418,12 @@ pub(crate) struct CoverageResult {
 /// # Errors
 ///
 /// A message when one position mixes patterns of different kinds.
+///
+/// A row marked in `guarded` (an arm with `if`, §2.3.4) may itself be unreachable but
+/// never covers anything: later rows and exhaustiveness see only the unguarded rows.
 pub(crate) fn analyze(
     rows: &[Vec<&Pattern>],
+    guarded: &[bool],
     ctors: &Constructors,
     literals_complete: bool,
 ) -> Result<CoverageResult, String> {
@@ -429,13 +433,17 @@ pub(crate) fn analyze(
         rows.iter().map(|r| r.iter().map(|p| cov.normalize(p)).collect()).collect();
     let reach = Mode { assume_open_complete: false, assume_literals_complete: false };
     let mut unreachable = Vec::new();
+    let mut covering: Vec<Vec<Norm>> = Vec::new();
     for (i, row) in norm.iter().enumerate() {
-        if cov.useful(&norm[..i], row, reach)?.is_none() {
+        if cov.useful(&covering, row, reach)?.is_none() {
             unreachable.push(i);
+        }
+        if !guarded.get(i).copied().unwrap_or(false) {
+            covering.push(row.clone());
         }
     }
     let exhaust = Mode { assume_open_complete: true, assume_literals_complete: literals_complete };
-    let witness = cov.useful(&norm, &wilds(width), exhaust)?;
+    let witness = cov.useful(&covering, &wilds(width), exhaust)?;
     Ok(CoverageResult {
         unreachable,
         missing: witness.map(|w| w.iter().map(format_norm).collect()),

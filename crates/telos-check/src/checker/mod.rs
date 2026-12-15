@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use telos_core::{Code, Diagnostic, Phase, Severity, Span};
 use telos_syntax::ast::{
-    Decl, EffectDecl, ErrorDecl, Expr, ExprKind, FnDecl, ImplDecl, MachineDecl, OpCase, Param,
-    Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
+    Decl, EffectDecl, ErrorDecl, ErrorSetDecl, Expr, ExprKind, FnDecl, ImplDecl, MachineDecl,
+    OpCase, Param, Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
 };
 
 use crate::codes;
@@ -242,6 +242,8 @@ impl<'p> Checked<'p> {
 enum Global<'p> {
     Effect(&'p EffectDecl),
     Error(&'p ErrorDecl),
+    /// A named error set (§8.5): a transparent alias, neither a value nor a pattern.
+    ErrorSet(&'p ErrorSetDecl),
     Checked(Checked<'p>),
 }
 
@@ -253,6 +255,7 @@ fn declarations_in_scope(program: &Program) -> Vec<(&str, Span, Global<'_>)> {
         let global = match decl {
             Decl::Effect(d) => Global::Effect(d),
             Decl::Error(d) => Global::Error(d),
+            Decl::ErrorSet(d) => Global::ErrorSet(d),
             Decl::Fn(d) => Global::Checked(Checked::Fn(d)),
             Decl::Impl(d) => Global::Checked(Checked::Impl(d)),
             // Types live in their own namespace ([`Checker::declare_types`]).
@@ -302,6 +305,12 @@ pub(crate) struct Checker<'p> {
     /// declaration is in the same group); re-checked at the end of the group.
     deferred_setup: Vec<DeferredSetup>,
     insertions: Vec<Insertion>,
+    /// Named error sets (§8.5), expanded to their member errors.
+    error_sets: BTreeMap<String, Vec<String>>,
+    /// The failure rows of the block `catch`es being checked, innermost last, with the
+    /// number of boundaries outside each: a failure goes to the innermost one inside
+    /// the current boundary (§8.4).
+    catches: Vec<(usize, RowId)>,
     /// The requirement frames of the bodies being checked, innermost last.
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
@@ -373,6 +382,8 @@ impl<'p> Checker<'p> {
             setup_fails: HashMap::new(),
             deferred_setup: Vec::new(),
             insertions: Vec::new(),
+            error_sets: BTreeMap::new(),
+            catches: Vec::new(),
             req_frames: Vec::new(),
             cells: 0,
             type_site: None,
@@ -522,6 +533,7 @@ impl<'p> Checker<'p> {
             }
             self.errors.insert(decl.name.name.clone(), fields);
         }
+        self.declare_error_sets();
         let effect_decls: Vec<&EffectDecl> = self
             .order
             .iter()
@@ -695,7 +707,7 @@ impl<'p> Checker<'p> {
         }
         match self.decls.get(name) {
             Some(Global::Effect(_)) if args.is_empty() => Ty::Live(name.to_owned()),
-            Some(Global::Error(_)) => {
+            Some(Global::Error(_) | Global::ErrorSet(_)) => {
                 let message = format!(
                     "{name} is an error; it can only appear in the error set of a Result (§8.1)"
                 );
@@ -731,6 +743,18 @@ impl<'p> Checker<'p> {
             {
                 names.push(name.name.clone());
             }
+            TypeKind::Name { name, args } if args.is_empty() => {
+                if let Some(members) = self.error_sets.get(&name.name) {
+                    names.extend(members.iter().cloned());
+                } else {
+                    let message = format!(
+                        "The error set of a Result names declared errors; {} is not an error",
+                        name.name
+                    );
+                    let at = self.type_at(t.span);
+                    self.error(codes::ERROR_TYPE_POSITION, message, at);
+                }
+            }
             kind => {
                 let what = match kind {
                     TypeKind::Name { name, .. } => name.name.as_str(),
@@ -741,6 +765,69 @@ impl<'p> Checker<'p> {
                 );
                 let at = self.type_at(t.span);
                 self.error(codes::ERROR_TYPE_POSITION, message, at);
+            }
+        }
+    }
+
+    /// Expand each named error set (§8.5) into its member errors: `..Name` expands
+    /// another set, repeated identities merge. A member must be a declared error or,
+    /// spread, a set; sets may not expand themselves.
+    fn declare_error_sets(&mut self) {
+        let sets: Vec<&'p ErrorSetDecl> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::ErrorSet(d)) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        for set in &sets {
+            let mut members = Vec::new();
+            let mut visiting = vec![set.name.name.clone()];
+            self.expand_error_set(set, &mut visiting, &mut members);
+            self.error_sets.insert(set.name.name.clone(), members);
+        }
+    }
+
+    fn expand_error_set(
+        &mut self,
+        set: &'p ErrorSetDecl,
+        visiting: &mut Vec<String>,
+        out: &mut Vec<String>,
+    ) {
+        for member in &set.members {
+            let name = &member.name.name;
+            match (member.spread, self.decls.get(name).copied()) {
+                (false, Some(Global::Error(_))) => {
+                    if !out.contains(name) {
+                        out.push(name.clone());
+                    }
+                }
+                (true, Some(Global::ErrorSet(inner))) => {
+                    if visiting.contains(name) {
+                        let message = format!("The error set {name} expands itself");
+                        self.error(codes::ERROR_TYPE_POSITION, message, member.name.span);
+                        continue;
+                    }
+                    visiting.push(name.clone());
+                    self.expand_error_set(inner, visiting, out);
+                    visiting.pop();
+                }
+                (false, Some(Global::ErrorSet(_))) => {
+                    let message = format!("{name} is an error set; expand it with ..{name}");
+                    self.error(codes::ERROR_TYPE_POSITION, message, member.name.span);
+                }
+                (true, Some(Global::Error(_))) => {
+                    let message = format!("{name} is an error, not a set; write it without ..");
+                    self.error(codes::ERROR_TYPE_POSITION, message, member.name.span);
+                }
+                _ => {
+                    let message = format!(
+                        "The error set {} names {name}, which is not a declared error",
+                        set.name.name
+                    );
+                    self.error(codes::ERROR_TYPE_POSITION, message, member.name.span);
+                }
             }
         }
     }
@@ -1048,8 +1135,20 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         ExprKind::Match(m) => {
             mention_expr(&m.scrutinee, out);
             for arm in &m.arms {
+                arm.guard.iter().for_each(|g| mention_expr(g, out));
                 mention_expr(&arm.body, out);
             }
+        }
+        ExprKind::Catch { operand, arms, .. } => {
+            mention_expr(operand, out);
+            for arm in arms {
+                arm.guard.iter().for_each(|g| mention_expr(g, out));
+                mention_expr(&arm.body, out);
+            }
+        }
+        ExprKind::CausedBy { error, cause, .. } => {
+            mention_expr(error, out);
+            mention_expr(cause, out);
         }
         ExprKind::Record(entries) => {
             for entry in entries {

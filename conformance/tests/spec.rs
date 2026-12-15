@@ -386,10 +386,10 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
         (169, 0, 91)
     );
-    // Legacy aliases/type-alias-declaration expects the prototype's rejection of every
-    // `type` declaration; telos-check accepts it, as its quirk says a conforming
-    // implementation should.
-    assert_eq!((summary.legacy.pass, summary.legacy.fail, summary.legacy.pending), (7, 1, 2));
+    // Legacy aliases/type-alias-declaration, failures/catch-block and patterns/guard
+    // expect the prototype's rejection of `type` declarations, `catch` and match guards;
+    // telos-check accepts them, as their quirks say a conforming implementation should.
+    assert_eq!((summary.legacy.pass, summary.legacy.fail, summary.legacy.pending), (5, 3, 2));
     // Nothing runs, so no run passes in either mode.
     assert_eq!(summary.normative_runs.pass + summary.legacy_runs.pass, 0);
 

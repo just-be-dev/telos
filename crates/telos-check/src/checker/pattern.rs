@@ -60,7 +60,16 @@ impl Checker<'_> {
             }
             PatternKind::Alias { pattern, name, .. } => {
                 let ok = self.pattern_into(pattern, ty, bound);
-                bound.push((name.name.clone(), ty.clone()));
+                // An alias of error constructors binds just those errors (§8.5).
+                let narrowed = match (self.store.prune(ty), self.error_names(pattern)) {
+                    (Ty::Error(_), Some(names)) => {
+                        let row = self.store.open_row();
+                        let _ = self.store.add_to_row(row, &names);
+                        Ty::Error(row)
+                    }
+                    _ => ty.clone(),
+                };
+                bound.push((name.name.clone(), narrowed));
                 ok
             }
             PatternKind::Or(alts) => {
@@ -150,6 +159,28 @@ impl Checker<'_> {
                 }
                 ok
             }
+        }
+    }
+
+    /// The errors a pattern of error constructors can match; `None` when it can match
+    /// other values too (a binder, a wildcard).
+    fn error_names(&self, p: &Pattern) -> Option<BTreeSet<String>> {
+        match &p.kind {
+            PatternKind::Ctor { name, .. } => match find_ctor(&self.ctors, &name.name) {
+                Some(s) if matches!(s.kind, CtorKind::Error(_)) => {
+                    Some(BTreeSet::from([name.name.clone()]))
+                }
+                _ => None,
+            },
+            PatternKind::Alias { pattern, .. } => self.error_names(pattern),
+            PatternKind::Or(alts) => {
+                let mut out = BTreeSet::new();
+                for alt in alts {
+                    out.extend(self.error_names(alt)?);
+                }
+                Some(out)
+            }
+            _ => None,
         }
     }
 

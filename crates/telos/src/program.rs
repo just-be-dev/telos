@@ -320,6 +320,7 @@ fn insertion(i: &telos_check::Insertion) -> Insertion {
         target: match i.target {
             telos_check::Target::Value => Target::Value,
             telos_check::Target::Reply => Target::Reply,
+            telos_check::Target::Recovery => Target::Recovery,
         },
     }
 }

@@ -275,6 +275,10 @@ pub enum Else {
 pub struct MatchArm {
     /// The pattern.
     pub pattern: Pattern,
+    /// `if cond` after the pattern (provisional: audit decision P1): a pure,
+    /// infallible `Bool` run after the pattern matched, with its names bound. A
+    /// guarded arm never counts toward coverage (§2.3.4).
+    pub guard: Option<Expr>,
     /// The body.
     pub body: Expr,
     /// From the pattern to the end of the body.
@@ -402,6 +406,27 @@ pub enum ExprKind {
         object: Box<Expr>,
         /// The member name (its span is the reference's `loc`).
         name: Ident,
+    },
+    /// Postfix `catch { arms }` (§8.4): recover the error occurrences of `operand`.
+    /// A block operand is a failure boundary; any other operand is a `Result` whose
+    /// `Err` is inspected.
+    Catch {
+        /// The recovered expression.
+        operand: Box<Expr>,
+        /// The recovery arms, tried in order; patterns match error occurrences.
+        arms: Vec<MatchArm>,
+        /// The `catch` keyword.
+        keyword: Span,
+    },
+    /// `NewError(args) caused_by err` (§8.5, Proposed): construct `error` with `cause`
+    /// attached as a diagnostic cause. Only `error` is raised or captured.
+    CausedBy {
+        /// The new error occurrence.
+        error: Box<Expr>,
+        /// The bound occurrence it replaces.
+        cause: Box<Expr>,
+        /// The `caused_by` keyword.
+        keyword: Span,
     },
     /// Postfix `!`: unwrap `Ok(v)` or leave the enclosing completion with `Err(e)`.
     Propagate {
@@ -542,6 +567,7 @@ impl Expr {
             ExprKind::Binary { op_span, .. } => *op_span,
             ExprKind::Member { name, .. } => name.span,
             ExprKind::Propagate { bang, .. } => *bang,
+            ExprKind::Catch { keyword, .. } | ExprKind::CausedBy { keyword, .. } => *keyword,
             ExprKind::Absent { question, .. } => *question,
             ExprKind::OptionalMember { name, .. } => name.span,
             ExprKind::Coalesce { op_span, .. } => *op_span,
@@ -651,6 +677,30 @@ pub struct ErrorDecl {
     pub fields: Vec<Param>,
     /// From `error` to the end of the fields.
     pub span: Span,
+}
+
+/// `error Name = A | ..Set` or `error Name { A(..) B }` (§8.5): a named error set, a
+/// transparent alias for a union of errors. The grouped form also declares each
+/// member as an [`ErrorDecl`] (the parser emits those before the set).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorSetDecl {
+    /// The set's name.
+    pub name: Ident,
+    /// Its members, in source order.
+    pub members: Vec<ErrorSetMember>,
+    /// Whether it was written as a group (`error Name { ... }`).
+    pub grouped: bool,
+    /// From `error` to the end of the members.
+    pub span: Span,
+}
+
+/// One member of an [`ErrorSetDecl`]: an error, or `..Set` expanding another set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorSetMember {
+    /// The named error or set.
+    pub name: Ident,
+    /// `..Name`: expands a named set.
+    pub spread: bool,
 }
 
 /// `Op(patterns) with resume => body`: one clause of an impl.
@@ -814,6 +864,8 @@ pub enum Decl {
     Effect(EffectDecl),
     /// `error`.
     Error(ErrorDecl),
+    /// `error Name = ...` or `error Name { ... }`: a named error set.
+    ErrorSet(ErrorSetDecl),
     /// `impl`.
     Impl(ImplDecl),
     /// `fn`.
@@ -831,6 +883,7 @@ impl Decl {
         match self {
             Self::Effect(d) => &d.name,
             Self::Error(d) => &d.name,
+            Self::ErrorSet(d) => &d.name,
             Self::Impl(d) => &d.name,
             Self::Fn(d) => &d.name,
             Self::Machine(d) => &d.name,
@@ -844,6 +897,7 @@ impl Decl {
         match self {
             Self::Effect(d) => d.span,
             Self::Error(d) => d.span,
+            Self::ErrorSet(d) => d.span,
             Self::Impl(d) => d.span,
             Self::Fn(d) => d.span,
             Self::Machine(d) => d.span,

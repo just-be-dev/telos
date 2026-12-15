@@ -38,9 +38,14 @@ fn the_core_corpus_passes_every_syntax_case_and_leaves_the_rest_pending() {
     let (mut pass, mut pending) = ((0, 0), 0);
     for c in &cases {
         let item = load_item(c, settings);
-        // Legacy: the prototype rejects every `type` declaration; this parser follows
-        // the spec (§8.2) and parses it, so its load waits on the semantic gate.
-        if expects_syntax(c) && c.id != "aliases/type-alias-declaration" {
+        // Legacy: the prototype rejects every `type` declaration, `catch` and match
+        // guards; this parser follows the spec (§8.2, §8.4, §2.3.4) and parses them, so
+        // their loads wait on the semantic gate.
+        let parsed_by_spec = matches!(
+            c.id.as_str(),
+            "aliases/type-alias-declaration" | "failures/catch-block" | "patterns/guard"
+        );
+        if expects_syntax(c) && !parsed_by_spec {
             assert_eq!(item.verdict, Verdict::Pass, "{}", c.id);
             match item.tier {
                 Tier::Normative => pass.0 += 1,
@@ -51,7 +56,7 @@ fn the_core_corpus_passes_every_syntax_case_and_leaves_the_rest_pending() {
             pending += 1;
         }
     }
-    assert_eq!((pass, pending), ((8, 2), 73));
+    assert_eq!((pass, pending), ((8, 0), 75));
 }
 
 /// The extension corpus is spec-derived syntax the TS-parity parser mostly rejects: those

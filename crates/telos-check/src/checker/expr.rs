@@ -2,15 +2,16 @@
 
 use telos_core::Span;
 use telos_syntax::ast::{
-    Arg, BinaryOp, Block, Else, Expr, ExprKind, If, InterpPart, Lambda, Loop, LoopKind, Match,
-    Stmt, StmtKind, With,
+    Arg, BinaryOp, Block, Else, Expr, ExprKind, Ident, If, InterpPart, Lambda, Loop, LoopKind,
+    Match, MatchArm, Pattern, PatternKind, Stmt, StmtKind, With,
 };
 
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
 use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, SiteKind, Tail, TailSite};
 use crate::codes;
-use crate::report::Target;
+use crate::report::{Insertion, Target, Wrap};
+use crate::requirements::Origin;
 use crate::types::{ConfigTy, RowId, Ty};
 
 impl Checker<'_> {
@@ -153,6 +154,14 @@ impl Checker<'_> {
 
     /// Record a failure at the nearest boundary (§8.1).
     fn fail(&mut self, row: RowId, span: Span) {
+        // A block `catch` inside the current boundary receives it first (§8.4).
+        if let Some(&(depth, target)) = self.catches.last()
+            && depth == self.boundaries.len()
+        {
+            let r = self.store.flow_row(row, target);
+            self.check(codes::UNDECLARED_ERROR, span, "This failure", r);
+            return;
+        }
         let Some(b) = self.boundaries.last_mut() else { return };
         b.fallible = true;
         if let Some(dynamic) = b.dynamic.clone() {
@@ -223,6 +232,11 @@ impl Checker<'_> {
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
             ExprKind::With(w) => self.with(w),
             ExprKind::Match(m) => self.match_(m, e.span, false),
+            ExprKind::Catch { operand, arms, .. } => self.catch(operand, arms, e.span),
+            ExprKind::CausedBy { error, cause, .. } => {
+                let t = self.caused_by(error, cause);
+                self.raise_if_error(t, e.anchor(), capture)
+            }
             ExprKind::Record(entries) => self.record(entries, e.anchor()),
             ExprKind::Absent { operand, .. } => self.absent(operand, e.span, e.anchor()),
             ExprKind::OptionalMember { object, name, .. } => {
@@ -386,6 +400,13 @@ impl Checker<'_> {
                 } else {
                     self.store.pure_fn(fields, occurrence)
                 };
+            }
+            Some(Global::ErrorSet(_)) => {
+                let message = format!(
+                    "{name} is a named error set, a type; it cannot be constructed or raised (§8.5)"
+                );
+                self.error(codes::ERROR_TYPE_POSITION, message, span);
+                return Ty::Unknown;
             }
             Some(Global::Checked(_)) => {
                 // Groups follow dependencies, so this does not happen for mentioned names.
@@ -949,6 +970,9 @@ impl Checker<'_> {
             self.scope.push();
             patterns_ok &= self.pattern(&arm.pattern, &scrutinee);
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
+            if let Some(guard) = &arm.guard {
+                self.guard(guard);
+            }
             if tail {
                 let at = arm.body.anchor();
                 self.tail_sites.push(TailSite { key: span, at, kind: SiteKind::Arm });
@@ -971,7 +995,8 @@ impl Checker<'_> {
                 m.arms.iter().map(|a| vec![&a.pattern]).collect();
             let all: Vec<&telos_syntax::ast::Pattern> = m.arms.iter().map(|a| &a.pattern).collect();
             let ctors = self.typed_ctors(std::slice::from_ref(&scrutinee), &all, span, &known);
-            match coverage::analyze(&rows, &ctors, false) {
+            let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
+            match coverage::analyze(&rows, &guarded, &ctors, false) {
                 Err(reason) => self.error(codes::PATTERN, reason, span),
                 Ok(r) => {
                     if let Some(&first) = r.unreachable.first() {
@@ -993,5 +1018,211 @@ impl Checker<'_> {
             }
         }
         if tail { Ty::Never } else { result }
+    }
+
+    // --- guards and recovery ------------------------------------------------------------------------
+
+    /// `if guard` on an arm (provisional: audit decision P1, §2.3.4): a pure, infallible
+    /// `Bool`. It requires nothing (a bounded empty requirement row) and may not fail.
+    fn guard(&mut self, guard: &Expr) {
+        let origin = Origin { span: guard.span, owner: "This guard".to_owned() };
+        let t = self.pure_req(origin, |this| {
+            let no_layer = "A guard must be a pure, infallible Bool; it cannot fail".to_owned();
+            this.push_boundary(BoundaryOpts {
+                no_layer: Some(no_layer),
+                ..BoundaryOpts::default()
+            });
+            let t = this.expr(guard);
+            this.pop_boundary();
+            t
+        });
+        self.unify(codes::TYPE_MISMATCH, guard.anchor(), "A guard must be a Bool", &t, &Ty::Bool);
+    }
+
+    /// `error caused_by cause` (§8.5, Proposed): constructs `error`; the cause, a bound
+    /// occurrence, is diagnostic only and enters no error set.
+    fn caused_by(&mut self, error: &Expr, cause: &Expr) -> Ty {
+        let t = self.expr_in(error, true);
+        let c = self.expr_in(cause, true);
+        if !matches!(self.store.prune(&c), Ty::Error(_) | Ty::Unknown | Ty::Never) {
+            let message = format!("caused_by takes an error occurrence, got {}", self.fmt(&c));
+            self.error(codes::TYPE_MISMATCH, message, cause.anchor());
+        }
+        match self.store.prune(&t) {
+            t @ (Ty::Error(_) | Ty::Unknown | Ty::Never) => t,
+            other => {
+                let message = format!("caused_by constructs an error, got {}", self.fmt(&other));
+                self.error(codes::TYPE_MISMATCH, message, error.anchor());
+                Ty::Unknown
+            }
+        }
+    }
+
+    /// `operand catch { arms }` (§8.4). A block operand is a failure boundary: its
+    /// failures (and the errors of a result-valued tail) are recovered. Any other
+    /// operand is a `Result` whose `Err` is inspected. An error whose arms all match
+    /// without a guard is removed; the others remain, so a partial recovery is
+    /// `Result<T, residual>` (recorded as a [`Target::Recovery`] insertion at `span`).
+    fn catch(&mut self, operand: &Expr, arms: &[MatchArm], span: Span) -> Ty {
+        let (success, row) = if let ExprKind::Block(b) = &operand.kind {
+            let row = self.store.open_row();
+            self.catches.push((self.boundaries.len(), row));
+            let t = self.block(b, false);
+            self.catches.pop();
+            match self.store.prune(&t) {
+                Ty::Result(ok, r) => {
+                    let flowed = self.store.flow_row(r, row);
+                    self.check(codes::UNDECLARED_ERROR, b.span, "This result", flowed);
+                    (*ok, row)
+                }
+                t => (t, row),
+            }
+        } else {
+            let t = self.expr(operand);
+            match self.store.prune(&t) {
+                Ty::Result(ok, row) => (*ok, row),
+                Ty::Var(_) => {
+                    let ok = self.store.fresh();
+                    let row = self.store.open_row();
+                    let expected = Ty::result(ok.clone(), row);
+                    self.unify(codes::TYPE_MISMATCH, operand.anchor(), "", &t, &expected);
+                    (ok, row)
+                }
+                t @ (Ty::Never | Ty::Unknown) => (t, self.store.open_row()),
+                other => {
+                    let message = format!("catch expects a Result, got {}", self.fmt(&other));
+                    self.error(codes::PROPAGATE_NON_RESULT, message, operand.anchor());
+                    (Ty::Unknown, self.store.open_row())
+                }
+            }
+        };
+        // The errors the operand raises, before the patterns name any.
+        let raised: Vec<String> = self.store.row_names(row).iter().cloned().collect();
+        let known = self.store.row_fixed(row) || !raised.is_empty();
+        let matched = self.store.row(raised.iter().cloned(), false);
+        let occurrence = Ty::Error(matched);
+        let mut result = success;
+        let mut patterns_ok = true;
+        for arm in arms {
+            self.scope.push();
+            patterns_ok &= self.pattern(&arm.pattern, &occurrence);
+            self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
+            if let Some(guard) = &arm.guard {
+                self.guard(guard);
+            }
+            let body = self.expr(&arm.body);
+            match self.store.join(&result, &body) {
+                Ok(t) => result = t,
+                Err(mm) => {
+                    let context = "This recovery arm disagrees with the success value";
+                    self.check(codes::TYPE_MISMATCH, arm.body.anchor(), context, Err(mm));
+                }
+            }
+            self.scope.pop();
+        }
+        if !patterns_ok {
+            return Ty::Unknown;
+        }
+        if known {
+            let named: Vec<String> = self
+                .store
+                .row_names(matched)
+                .iter()
+                .filter(|n| !raised.contains(n))
+                .cloned()
+                .collect();
+            if let Some(name) = named.first() {
+                let message = format!(
+                    "This catch recovers {name}, which its operand does not raise ({})",
+                    if raised.is_empty() {
+                        "it raises nothing".to_owned()
+                    } else {
+                        raised.join(" | ")
+                    }
+                );
+                self.error(codes::UNREACHABLE, message, span);
+                return Ty::Unknown;
+            }
+        }
+        let Some((residual, open)) =
+            self.recovery_residual(arms, &occurrence, &raised, known, span)
+        else {
+            return Ty::Unknown;
+        };
+        if residual.is_empty() && !open {
+            return result;
+        }
+        let residual_row =
+            if open { self.store.open_row() } else { self.store.row(residual, true) };
+        self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: Target::Recovery });
+        Ty::result(result, residual_row)
+    }
+
+    /// The raised errors no unguarded arm fully recovers, in order, and whether an
+    /// unknown error set (`known` false) stays open (no unguarded arm catches
+    /// everything); `None` after a reported coverage error.
+    fn recovery_residual(
+        &mut self,
+        arms: &[MatchArm],
+        occurrence: &Ty,
+        raised: &[String],
+        known: bool,
+        span: Span,
+    ) -> Option<(Vec<String>, bool)> {
+        let matched = match self.store.prune(occurrence) {
+            Ty::Error(r) => r,
+            _ => return Some((Vec::new(), false)),
+        };
+        let all: Vec<&Pattern> = arms.iter().map(|a| &a.pattern).collect();
+        let columns = [occurrence.clone()];
+        let ctors = self.typed_ctors(&columns, &all, span, &[(matched, known)]);
+        let guarded: Vec<bool> = arms.iter().map(|a| a.guard.is_some()).collect();
+        // Each raised error, and for an unknown set any error at all.
+        let mut probes: Vec<(Option<String>, Pattern)> = raised
+            .iter()
+            .map(|name| {
+                let arity = self.errors.get(name).map_or(0, Vec::len);
+                let wild = Pattern { kind: PatternKind::Wild, span };
+                let ident = Ident { name: name.clone(), span };
+                let kind = PatternKind::Ctor { name: ident, args: vec![wild; arity] };
+                (Some(name.clone()), Pattern { kind, span })
+            })
+            .collect();
+        if !known {
+            probes.push((None, Pattern { kind: PatternKind::Wild, span }));
+        }
+        let mut residual = Vec::new();
+        let mut open = false;
+        let mut first = true;
+        for (name, probe) in &probes {
+            let mut rows: Vec<Vec<&Pattern>> = all.iter().map(|p| vec![*p]).collect();
+            rows.push(vec![probe]);
+            match coverage::analyze(&rows, &guarded, &ctors, false) {
+                Err(reason) => {
+                    self.error(codes::PATTERN, reason, span);
+                    return None;
+                }
+                Ok(r) => {
+                    if first {
+                        first = false;
+                        if let Some(&i) = r.unreachable.iter().find(|&&i| i < arms.len()) {
+                            let message = format!(
+                                "This recovery arm {} is unreachable; earlier arms match first",
+                                format_pattern(&arms[i].pattern)
+                            );
+                            self.error(codes::UNREACHABLE, message, arms[i].pattern.span);
+                            return None;
+                        }
+                    }
+                    if !r.unreachable.contains(&arms.len()) {
+                        match name {
+                            Some(n) => residual.push(n.clone()),
+                            None => open = true,
+                        }
+                    }
+                }
+            }
+        }
+        Some((residual, open))
     }
 }

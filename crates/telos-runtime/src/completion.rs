@@ -70,7 +70,7 @@ impl Insertion {
                 items.push(wrap.apply(reply));
                 Ok(Value::tuple(items))
             }
-            (Target::Reply, other) => Err(other),
+            (Target::Reply | Target::Recovery, other) => Err(other),
         }
     }
 }
@@ -83,6 +83,10 @@ pub enum Target {
     /// The reply of a machine transition: the expression yields `(next state, reply)`
     /// and the reply is wrapped.
     Reply,
+    /// A partial `catch` (§8.4), at the span of the whole `catch` expression: its
+    /// success value and recovery arm values are wrapped in `Ok` and an uncovered
+    /// occurrence becomes `Err`. The wrap is always [`Wrap::Ok`].
+    Recovery,
 }
 
 /// One completion decided by the checker.

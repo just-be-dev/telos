@@ -188,6 +188,22 @@ impl Analysis {
     fn expr(&mut self, e: &ast::Expr) -> Fallible {
         match &e.kind {
             ExprKind::Propagate { .. } => Fallible::Yes,
+            // Whether a recovery is partial is the checker's decision; without it a
+            // `catch` neither adds nor removes the function's result layer.
+            ExprKind::Catch { operand, arms, .. } => {
+                let mut items = vec![self.expr(operand)];
+                for arm in arms {
+                    items.push(self.scoped(|a| {
+                        a.pattern(&arm.pattern, false);
+                        a.expr(&arm.body)
+                    }));
+                }
+                Fallible::any(items)
+            }
+            ExprKind::CausedBy { error, cause, .. } => {
+                let items = vec![self.expr(error), self.expr(cause)];
+                Fallible::any(items)
+            }
             ExprKind::Var(name) => match self.local(name) {
                 Some(true) => Fallible::Yes,
                 Some(false) => Fallible::No,
@@ -232,7 +248,8 @@ impl Analysis {
                 for arm in &m.arms {
                     items.push(self.scoped(|a| {
                         a.pattern(&arm.pattern, false);
-                        a.expr(&arm.body)
+                        let guard = arm.guard.as_ref().map(|g| a.expr(g));
+                        Fallible::any(guard.into_iter().chain([a.expr(&arm.body)]).collect())
                     }));
                 }
                 Fallible::any(items)

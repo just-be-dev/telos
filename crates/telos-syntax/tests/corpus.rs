@@ -11,7 +11,8 @@ use telos_core::Source;
 use telos_syntax::{dump::dump, parse};
 
 /// Cases the reference rejects for a construct it does not support and this parser
-/// accepts (lists, floats, `/` and `%`, loops and transfers, interpolation): the
+/// accepts (lists, floats, `/` and `%`, loops and transfers, interpolation,
+/// `catch`, named error sets and match guards): the
 /// case name and the reference's error, to notice when the fixture changes. Past
 /// that error this parser may accept the program or stop at a later one.
 const EXTENSIONS: &[(&str, &str)] = &[
@@ -45,6 +46,11 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("hand-written:24", "'return' is not supported by this prototype"),
     ("hand-written:25", "'loop' is not supported by this prototype"),
     ("hand-written:38", "Expected a new line but found '/'"),
+    // Recovery, named error sets and match guards (§8.4, §8.5, §2.3.4).
+    ("spec/08-errors.md:160", "Expected a new line but found 'catch'"),
+    ("spec/08-errors.md:192", "Expected a new line but found 'catch'"),
+    ("spec/08-errors.md:209", "Expected a new line before the next declaration"),
+    ("hand-written:44", "Match guards are not supported by this prototype"),
 ];
 
 struct Case {

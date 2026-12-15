@@ -266,7 +266,7 @@ impl Checker<'_> {
         let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
         let known = self.known_rows(columns);
         let ctors = self.typed_ctors(columns, &all, span, &known);
-        let strict = match coverage::analyze(rows, &ctors, false) {
+        let strict = match coverage::analyze(rows, &[], &ctors, false) {
             Ok(r) => r,
             Err(reason) => return self.error(codes::PATTERN, reason, span),
         };
@@ -278,7 +278,7 @@ impl Checker<'_> {
         let Some(missing) = strict.missing else { return };
         let args =
             if missing.is_empty() { String::new() } else { format!("({})", missing.join(", ")) };
-        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &ctors, true);
+        let lenient: Result<CoverageResult, String> = coverage::analyze(rows, &[], &ctors, true);
         if lenient.is_ok_and(|r| r.missing.is_some()) {
             self.error(
                 codes::NON_EXHAUSTIVE,
@@ -427,7 +427,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let ctors = self.ctor_infos(&self.ctors.clone());
-            let result = match coverage::analyze(&rows, &ctors, true) {
+            let result = match coverage::analyze(&rows, &[], &ctors, true) {
                 Ok(r) => r,
                 Err(reason) => {
                     self.error(codes::PATTERN, reason, decl.clauses[clauses[0]].span);

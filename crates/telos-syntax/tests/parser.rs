@@ -304,9 +304,9 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (1, 17),
         ),
         (
-            "fn main() { match x { y if y => 1 } }",
-            "Match guards are not supported by this prototype",
-            (1, 25),
+            "impl h() for E {\n  A if true => 1\n}",
+            "Guards are allowed on match and catch arms only, not on operation clauses",
+            (2, 5),
         ),
         ("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", (2, 7)),
         ("fn main() { for 1 in xs { } }", "Expected ident but found '1'", (1, 17)),
@@ -328,6 +328,22 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
         assert_eq!(error.code, SYNTAX, "{text}");
         assert_eq!((error.message.as_str(), error.js_location(&s)), (message, Some(at)), "{text}");
     }
+}
+
+// --- guards and recovery ------------------------------------------------------
+
+#[test]
+fn match_and_catch_arms_take_guards() {
+    let (s, program) = ok("fn main() { match x { y if y > 0 => 1\n _ => 0 } }");
+    let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
+    let guard = m.arms[0].guard.as_ref().expect("a guard");
+    assert_eq!(slice(&s, guard.span), "y > 0");
+    assert!(m.arms[1].guard.is_none());
+    let (s, program) = ok("fn main() { (f()) catch { E(n) if n == 0 => 1\n E(_) => 2 } }");
+    let ExprKind::Catch { operand, arms, .. } = &last_expr(&program).kind else { panic!("catch") };
+    assert_eq!(slice(&s, operand.span), "f()");
+    assert_eq!(arms.len(), 2);
+    assert_eq!(slice(&s, arms[0].guard.as_ref().expect("a guard").span), "n == 0");
 }
 
 // --- nesting limit -------------------------------------------------------------

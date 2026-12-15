@@ -26,6 +26,9 @@ pub enum Builtin {
     Boundary,
     /// The exit function of the `boundary` frame with this id.
     Exit(u64),
+    /// `error caused_by cause` (§8.5): yields `error`; the cause is diagnostic only.
+    /// Produced by lowering, never named by a program.
+    CausedBy,
 }
 
 impl Builtin {
@@ -46,6 +49,7 @@ impl Builtin {
             Self::ListMap => "List.map",
             Self::Boundary => "boundary",
             Self::Exit(_) => "exit",
+            Self::CausedBy => "caused_by",
         }
     }
 
@@ -54,6 +58,7 @@ impl Builtin {
         match self {
             Self::ListEach | Self::ListMap => 2,
             Self::Boundary | Self::Exit(_) => 1,
+            Self::CausedBy => 2,
         }
     }
 }
@@ -74,6 +79,7 @@ pub(crate) fn apply(
     b: &Builtin,
     args: Vec<Value>,
     site: Option<Span>,
+    capture: bool,
 ) -> Result<(), Diagnostic> {
     if args.len() != b.arity() {
         return Err(defect(
@@ -106,6 +112,10 @@ pub(crate) fn apply(
         }
         Builtin::Exit(id) => {
             m.transfer(Transfer::Exit { id: *id, value: arg() });
+            Ok(())
+        }
+        Builtin::CausedBy => {
+            m.give_checked(arg(), capture);
             Ok(())
         }
     }

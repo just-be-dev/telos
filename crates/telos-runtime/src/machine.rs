@@ -917,6 +917,11 @@ impl Machine {
                         return Ok(());
                     }
                 }
+                Frame::Pattern(frame) => {
+                    if patterns::unwind(self, frame, &error)? {
+                        return Ok(());
+                    }
+                }
                 _ => {}
             }
         }
@@ -964,7 +969,9 @@ impl Machine {
             match slot {
                 None => args.push(None),
                 Some(arg) => {
-                    let arg_capture = callee.is_err_constructor();
+                    // `Err(e)` and `e caused_by cause` take error values as data.
+                    let arg_capture = callee.is_err_constructor()
+                        || matches!(callee, Value::Builtin(builtins::Builtin::CausedBy));
                     self.push(Frame::Args { node, env, capture, callee, args });
                     self.eval_next(*arg, env, arg_capture);
                     return Ok(());
@@ -1058,7 +1065,7 @@ impl Machine {
                     return Ok(());
                 }
                 Value::Handler(h) => return handlers::apply(self, &h, args, site, capture),
-                Value::Builtin(b) => return builtins::apply(self, &b, args, site),
+                Value::Builtin(b) => return builtins::apply(self, &b, args, site, capture),
                 other => {
                     return Err(defect(
                         codes::NOT_CALLABLE,
