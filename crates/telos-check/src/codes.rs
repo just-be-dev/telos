@@ -50,5 +50,8 @@ pub const HANDLER: Code = Code::new("handler");
 pub const MACHINE: Code = Code::new("machine");
 /// A `requires` clause names something that is not an effect.
 pub const REQUIREMENTS: Code = Code::new("requirements");
+/// `break`, `continue` or `return` without a target, or a `break` value a loop cannot
+/// carry (§2.2).
+pub const CONTROL: Code = Code::new("control");
 /// Something the checker did not establish; always [`Severity::Incomplete`](telos_core::Severity).
 pub const UNCHECKED: Code = Code::new("unchecked");

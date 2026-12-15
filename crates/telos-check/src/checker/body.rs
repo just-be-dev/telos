@@ -16,6 +16,7 @@ pub(super) struct BoundaryOpts {
     pub(super) no_layer: Option<String>,
     pub(super) dynamic: Option<String>,
     pub(super) row: Option<RowId>,
+    pub(super) returns: bool,
 }
 
 impl Checker<'_> {
@@ -28,6 +29,7 @@ impl Checker<'_> {
             dynamic: opts.dynamic,
             reported_dynamic: false,
             tails: Vec::new(),
+            returns: opts.returns,
         });
     }
 
@@ -62,7 +64,7 @@ impl Checker<'_> {
         }
         let declared = decl.ret.as_ref().map(|_| (**ret).clone());
         let opts = self.fn_boundary_opts(&decl.name.name, declared.as_ref());
-        self.push_boundary(opts);
+        self.push_boundary(BoundaryOpts { returns: true, ..opts });
         self.block(&decl.body, true);
         let boundary = self.pop_boundary();
         let name = decl.name.name.clone();

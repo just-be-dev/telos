@@ -168,6 +168,9 @@ struct Boundary {
     reported_dynamic: bool,
     /// The tails collected for completion; only destinations collect them.
     tails: Vec<Tail>,
+    /// A `return` here completes the body like a tail: a function, closure or
+    /// returning clause body.
+    returns: bool,
 }
 
 // --- signatures ----------------------------------------------------------------------------------
@@ -287,6 +290,20 @@ pub(crate) struct Checker<'p> {
     type_site: Option<Span>,
     /// The tail sites around the expression being checked in return position.
     tail_sites: Vec<TailSite>,
+    /// The loops around the expression being checked, innermost last; a closure body
+    /// starts with none (§2.2: a transfer does not cross a function).
+    loops: Vec<LoopCtx>,
+    /// The expected type of the lambda about to be checked, from the parameter of the
+    /// function it is passed to: its unannotated parameters take theirs.
+    lambda_hint: Option<Ty>,
+}
+
+/// A loop a `break` or `continue` can target.
+struct LoopCtx {
+    /// `loop`, whose `break` may carry a value; `while` and `for` complete with `()`.
+    carries_value: bool,
+    /// The join of the break values so far, `Never` before the first.
+    ty: Ty,
 }
 
 impl<'p> Checker<'p> {
@@ -311,6 +328,8 @@ impl<'p> Checker<'p> {
             cells: 0,
             type_site: None,
             tail_sites: Vec::new(),
+            loops: Vec::new(),
+            lambda_hint: None,
         }
     }
 
@@ -573,6 +592,7 @@ impl<'p> Checker<'p> {
         };
         let simple = match name {
             "Int" => Some(Ty::Int),
+            "Float" => Some(Ty::Float),
             "String" => Some(Ty::Str),
             "Bool" => Some(Ty::Bool),
             "Unit" => Some(Ty::Unit),
@@ -588,6 +608,12 @@ impl<'p> Checker<'p> {
                     return Ty::Unknown;
                 }
                 return Ty::option(self.resolve(&args[0]));
+            }
+            "List" => {
+                if !arity(self, 1) {
+                    return Ty::Unknown;
+                }
+                return Ty::list(self.resolve(&args[0]));
             }
             "Result" => {
                 if args.is_empty() || args.len() > 2 {
@@ -877,7 +903,7 @@ fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
 }
 
 fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
-    use telos_syntax::ast::{Arg, Else};
+    use telos_syntax::ast::{Arg, Else, LoopKind};
     match &e.kind {
         ExprKind::Var(name) => {
             out.insert(name.clone());
@@ -922,7 +948,33 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
                 mention_expr(&arm.body, out);
             }
         }
-        ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Unit => {}
+        ExprKind::List(items) => items.iter().for_each(|i| mention_expr(i, out)),
+        ExprKind::Interp(parts) => {
+            for part in parts {
+                if let telos_syntax::ast::InterpPart::Expr(e) = part {
+                    mention_expr(e, out);
+                }
+            }
+        }
+        ExprKind::Loop(l) => {
+            match &l.kind {
+                LoopKind::Loop => {}
+                LoopKind::While(cond) => mention_expr(cond, out),
+                LoopKind::For { items, .. } => mention_expr(items, out),
+            }
+            mention_stmts(&l.body.stmts, out);
+        }
+        ExprKind::Break(value) | ExprKind::Return(value) => {
+            if let Some(value) = value {
+                mention_expr(value, out);
+            }
+        }
+        ExprKind::Int(_)
+        | ExprKind::Float(_)
+        | ExprKind::Str(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Unit
+        | ExprKind::Continue => {}
     }
 }
 
