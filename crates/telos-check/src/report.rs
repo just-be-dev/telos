@@ -195,6 +195,9 @@ pub struct CheckReport {
     pub signatures: BTreeMap<String, Signature>,
     /// The completions the runtime must apply.
     pub elaboration: Elaboration,
+    /// `mut` cells promoted to persistent cells (spec §5.2), by the span of the
+    /// binding's name: a hook for cleanup and concurrency checks.
+    pub promoted: BTreeMap<telos_core::Span, crate::capture::Promotion>,
 }
 
 impl CheckReport {

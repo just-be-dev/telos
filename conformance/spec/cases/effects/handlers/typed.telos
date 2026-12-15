@@ -53,14 +53,14 @@ impl fixed(value: Int) for Counter {
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next) with fixed(7) }
 
-impl twice() for Counter {
-    Next with resume => {
-        let a = resume(1)
-        let b = resume(2)
-        a + b
-    }
-}
-fn second_resume() -> Int { Counter.Next with twice() }
+
+
+
+
+
+
+
+
 
 impl stop() for Counter {
     Next with resume => {
@@ -98,10 +98,10 @@ effect Two =
 
 
 
-fn escaped_reference() -> Int {
-    let escaped = fn() { c.Next } with counting_from(0) as c
-    escaped() with counting_from(5)
-}
+
+
+
+
 
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }

@@ -58,7 +58,7 @@ fn core_check_reports() {
             v => panic!("{}: every source with a check parses: {v:?}", c.id),
         }
     }
-    assert_eq!(pass, 63);
+    assert_eq!(pass, 62);
     assert_eq!(
         fail,
         [
@@ -72,6 +72,9 @@ fn core_check_reports() {
             "checker/missing-ok",
             // §8.2: a discarded Result is an error (the prototype warns).
             "checker/unused-result-warning",
+            // §6.3, §7: a second resume and an instance escaping its installation are
+            // load-time errors (the prototype fails at run time).
+            "effects/handlers",
             // §8.3.3: a generic payload's completion is decided at its definition (the
             // prototype decides it at run time and reports it incomplete).
             "failures/intrinsic-errors",
@@ -240,15 +243,11 @@ fn extension_loads_through_the_checker() {
         "interpolation/display",
         "interpolation/escape-and-rejection",
         "interpolation/not-displayable",
+        // §7: a second resume is a load-time error.
+        "ownership/resume-twice",
     ] {
         assert!(pass.iter().any(|p| p == id), "{id}");
     }
-    for id in [
-        // Continuation ownership is not checked.
-        "ownership/resume-twice",
-        // `Task` is not a built-in yet.
-        "concurrency/task-scope",
-    ] {
-        assert!(fail.iter().any(|f| f == id), "{id}");
-    }
+    // `Task` is not a built-in yet.
+    assert!(fail.iter().any(|f| f == "concurrency/task-scope"));
 }

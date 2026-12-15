@@ -30,8 +30,10 @@ the basis fixes its shape:
 | `ambiguity` (1) | §5 "Inference and interfaces" 3: a genuinely ambiguous constraint is reported at its source | `incomplete` (`Cannot tell which effect's …`) | that report becomes an `ambiguous` error in place; `load` fails there (`checker/incomplete-ambiguous-operation`) |
 | `installation-failure` (1) | §6.1.8, §6.2, §6.5: a setup or `initial` failure goes to the function that installs the implementation | `incomplete` (`… propagates to the function that installs it`) | that report is dropped; nothing else changes (`checker/incomplete-failing-setup`) |
 | `generic-completion` (3) | §8.3.3: completion is decided at the generic definition with rigid parameters | `incomplete` (`… has a generic type here`) | that report is dropped; nothing else changes (`failures/intrinsic-errors` and its two splits) |
+| `static-ownership` (3) | §6.3: an instance reference is valid only inside its installation; §7: a continuation is one-shot | tracks neither; fails at run time | a split whose runs all fail at run time: `load` fails at one place and `check` adds one `capture` or `affine` error there (`effects/handlers/resume-twice`, `effects/handlers/escaped-reference`); the core case keeps its load-time-typing load (rejected at the earliest error, ownership or type) and its `check` adds those errors where its splits are rejected (`effects/handlers`) |
 
-The last three decide what the reference leaves `incomplete`. They may only
+`ambiguity`, `installation-failure` and `generic-completion` decide what the
+reference leaves `incomplete`. They may only
 change the reference's incomplete reports of their own kind, recognized by the
 reference's message (the only place the reference names what it could not
 establish), in place; every other report stays, and the status follows the
@@ -48,7 +50,9 @@ under the spec, which would hide every run of its well-typed part. Five cases do
 (`calls/direct-calls`, `calls/pipes`, `effects/handlers`,
 `failures/intrinsic-errors`, `machines/instances`). Each is split, line for line
 (lines are only blanked, so locations do not move), into `cases/<case>/typed`
-(the ill-typed functions blanked) and one fixture per ill-typed function. The
+(the ill-typed functions blanked) and one fixture per ill-typed function.
+`effects/handlers` also splits out the two functions the spec rejects for
+ownership (a second `resume`, an instance reference escaping its `with`). The
 splits are ordinary corpus cases captured from the reference, so their runs and
 signatures are reference observations too.
 

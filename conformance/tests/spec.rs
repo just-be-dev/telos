@@ -90,10 +90,11 @@ fn the_overrides_are_valid_and_narrow() {
             (Basis::DiscardedResult, 1),
             (Basis::Ambiguity, 1),
             (Basis::InstallationFailure, 1),
-            (Basis::GenericCompletion, 3)
+            (Basis::GenericCompletion, 3),
+            (Basis::StaticOwnership, 3),
         ])
     );
-    assert_eq!(i.splits.len(), 13);
+    assert_eq!(i.splits.len(), 15);
     // Nothing but load and check can be overridden: runtime expectations stay the
     // reference's (or move unchanged to a split).
     let sneaky = r#"{"format":"telos-spec-overrides/1","overrides":[{"case":"calls/pipes",
@@ -341,7 +342,7 @@ fn spec_mode_changes_only_what_it_declares() {
     // Every load or check an override declares is judged against it (changed or not).
     let declared: usize =
         corpus.applied.values().map(|a| usize::from(a.load) + usize::from(a.check)).sum();
-    assert_eq!(declared, 57);
+    assert_eq!(declared, 62);
     let unchanged: Vec<&(String, String)> = before
         .keys()
         .filter(|(id, s)| {
@@ -352,10 +353,10 @@ fn spec_mode_changes_only_what_it_declares() {
         })
         .filter(|k| !changed.contains(*k))
         .collect();
-    // 10 of the 57 belong to split fixtures, which reference mode does not run; each of
-    // the other 47 changes its verdict.
+    // 14 of the 62 belong to split fixtures, which reference mode does not run; each of
+    // the other 48 changes its verdict.
     assert!(unchanged.is_empty(), "{unchanged:#?}");
-    assert_eq!(changed.len(), 47);
+    assert_eq!(changed.len(), 48);
 }
 
 /// The discrepancies spec mode leaves visible, by case and item. Fixing one changes
@@ -381,10 +382,10 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
     }
     // None is left: every normative item of the checker passes or is pending.
     assert_eq!(failing, BTreeMap::new());
-    assert_eq!(summary.cases, 96);
+    assert_eq!(summary.cases, 98);
     assert_eq!(
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
-        (169, 0, 91)
+        (173, 0, 89)
     );
     // Legacy aliases/type-alias-declaration, failures/catch-block and patterns/guard
     // expect the prototype's rejection of `type` declarations, `catch` and match guards;
@@ -393,15 +394,24 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
     // Nothing runs, so no run passes in either mode.
     assert_eq!(summary.normative_runs.pass + summary.legacy_runs.pass, 0);
 
-    // Two normative runs expect a runtime failure of an ill-typed function; under the
-    // spec the program never loads, and their split's load item checks that instead.
+    // Four normative runs expect a runtime failure of an ill-typed function, a second
+    // resume or an escaped instance reference; under the spec the program never loads,
+    // and their split's load item checks that instead.
     let rejected: Vec<&str> = corpus
         .displaced
         .iter()
         .filter(|d| d.to == Displacement::Rejected && d.tier == Tier::Normative)
         .map(|d| d.case.as_str())
         .collect();
-    assert_eq!(rejected, ["calls/direct-calls/invalid-partial", "calls/pipes/overfull"]);
+    assert_eq!(
+        rejected,
+        [
+            "calls/direct-calls/invalid-partial",
+            "calls/pipes/overfull",
+            "effects/handlers/escaped-reference",
+            "effects/handlers/resume-twice",
+        ]
+    );
     for id in rejected {
         let r = reports.iter().find(|r| r.id == id).expect("test input");
         assert_eq!(r.items[0].subject, Subject::Load);

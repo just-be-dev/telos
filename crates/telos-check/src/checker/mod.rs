@@ -488,6 +488,11 @@ impl<'p> Checker<'p> {
             types.insert(name, formatted);
         }
         let mut diagnostics = self.diags;
+        // The ownership pass reads only the syntax tree, so it runs on ill-typed
+        // programs too: a load is rejected at the first error of either kind.
+        let ownership = crate::capture::analyze(self.program);
+        diagnostics.extend(ownership.diagnostics);
+        let promoted = ownership.promoted;
         diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
         let mut insertions = self.insertions;
         insertions.sort_by_key(|i| (i.span.start, i.span.end));
@@ -506,6 +511,7 @@ impl<'p> Checker<'p> {
             types,
             signatures,
             elaboration: Elaboration { insertions, row_functions, evidence, row_tails },
+            promoted,
         }
     }
 
