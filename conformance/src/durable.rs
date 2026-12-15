@@ -189,6 +189,7 @@ fn in_memory_with(
     loop {
         match state {
             telos::State::Done(v) => return Ok((trace, v, exec.collections())),
+            telos::State::Cancelled => return Err("cancelled".into()),
             telos::State::Suspended(s) => {
                 trace.push(format!("{}.{}{:?}", s.request.effect, s.request.op, s.request.args));
                 let value = answer(&s.request.effect, &s.request.op)?;

@@ -474,33 +474,44 @@ impl<S: Store> DurableRun<S> {
         self.advance(&mut Replay { records: VecDeque::new(), next: self.committed })
     }
 
-    /// Cancel the pending operation, ending the run: the cancellation is committed,
-    /// the program unwinds, then the terminal outcome is committed. Cancellation cannot
-    /// retract a command already delivered (§10.3).
+    /// Cancel the run at the pending operation: the cancellation is committed, then
+    /// the program unwinds. Its cleanup (releases of `bracket` scopes) is ordinary
+    /// work: the requests it makes are journaled and answered like any other, and the
+    /// terminal outcome is committed once it completes. While a release runs the
+    /// cancellation is masked: the operation stays pending and the run unwinds after
+    /// it is answered. Cancellation cannot retract a command already delivered
+    /// (§10.3).
     ///
     /// # Errors
     ///
     /// As [`DurableRun::answer`].
     pub fn cancel(&mut self, correlation: &Correlation) -> Result<Status, JournalError> {
         self.check_writable()?;
-        let (token, _) = self.pending_for(correlation)?;
+        let (token, pending) = self.pending_for(correlation)?;
+        let pending = pending.clone();
         self.pending = None;
         self.commit(&Record::Cancelled { op: correlation.op.clone() })?;
         let mut replay = Replay { records: VecDeque::new(), next: self.committed };
-        self.cancel_execution(token, &mut replay)
+        match self.cancel_execution(token)? {
+            Cancelling::Deferred => {
+                self.pending = Some((token, pending.clone()));
+                self.status = Status::Waiting(pending.clone());
+                Ok(Status::Waiting(pending))
+            }
+            Cancelling::Unwinding => self.advance(&mut replay),
+            Cancelling::Ended(outcome) => self.finish(outcome, &mut replay),
+        }
     }
 
-    fn cancel_execution(
-        &mut self,
-        token: Token,
-        replay: &mut Replay,
-    ) -> Result<Status, JournalError> {
+    fn cancel_execution(&mut self, token: Token) -> Result<Cancelling, JournalError> {
         let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
-        let outcome = match execution.cancel(token) {
-            Ok(()) => Outcome::Cancelled,
-            Err(e) => failed(&e),
-        };
-        self.finish(outcome, replay)
+        Ok(match execution.cancel(token) {
+            Ok(State::Suspended(s)) if s.token == token => Cancelling::Deferred,
+            Ok(State::Suspended(_)) => Cancelling::Unwinding,
+            Ok(State::Cancelled) => Cancelling::Ended(Outcome::Cancelled),
+            Ok(State::Done(value)) => Cancelling::Ended(Outcome::Done(value)),
+            Err(e) => Cancelling::Ended(failed(&e)),
+        })
     }
 
     fn check_writable(&self) -> Result<(), JournalError> {
@@ -578,6 +589,7 @@ impl<S: Store> DurableRun<S> {
             let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
             let suspension = match execution.run() {
                 Ok(State::Done(value)) => return self.finish(Outcome::Done(value), replay),
+                Ok(State::Cancelled) => return self.finish(Outcome::Cancelled, replay),
                 Ok(State::Suspended(s)) => s,
                 Err(e) => return self.finish(failed(&e), replay),
             };
@@ -621,29 +633,38 @@ impl<S: Store> DurableRun<S> {
                 pending.delivery = Delivery::MaybeDelivered(*attempt);
                 replay.pop();
             }
-            match replay.pop() {
-                None => {
-                    self.pending = Some((suspension.token, pending.clone()));
-                    return Ok(Status::Waiting(pending));
-                }
-                Some(Record::Answered { op, value }) if op == pending.correlation.op => {
-                    let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
-                    if let Err(e) = execution.complete(suspension.token, &value) {
-                        return Err(JournalError::Divergence {
-                            record: replay.next - 1,
-                            recorded: Record::Answered { op, value }.describe(),
-                            replayed: format!("a request whose answer type refuses it ({e:?})"),
-                        });
+            // A cancellation masked by a running release leaves the operation pending,
+            // so its outcome may follow its cancellation.
+            loop {
+                match replay.pop() {
+                    None => {
+                        self.pending = Some((suspension.token, pending.clone()));
+                        return Ok(Status::Waiting(pending));
                     }
-                }
-                Some(Record::Cancelled { op }) if op == pending.correlation.op => {
-                    return self.cancel_execution(suspension.token, replay);
-                }
-                Some(other) => {
-                    return Err(replay.diverge(
-                        Some(&other),
-                        format!("the outcome of {}", pending.correlation.op),
-                    ));
+                    Some(Record::Answered { op, value }) if op == pending.correlation.op => {
+                        let execution = self.execution.as_mut().ok_or(JournalError::Poisoned)?;
+                        if let Err(e) = execution.complete(suspension.token, &value) {
+                            return Err(JournalError::Divergence {
+                                record: replay.next - 1,
+                                recorded: Record::Answered { op, value }.describe(),
+                                replayed: format!("a request whose answer type refuses it ({e:?})"),
+                            });
+                        }
+                        break;
+                    }
+                    Some(Record::Cancelled { op }) if op == pending.correlation.op => {
+                        match self.cancel_execution(suspension.token)? {
+                            Cancelling::Deferred => {}
+                            Cancelling::Unwinding => break,
+                            Cancelling::Ended(outcome) => return self.finish(outcome, replay),
+                        }
+                    }
+                    Some(other) => {
+                        return Err(replay.diverge(
+                            Some(&other),
+                            format!("the outcome of {}", pending.correlation.op),
+                        ));
+                    }
                 }
             }
         }
@@ -782,4 +803,14 @@ impl OperationClass {
     pub const fn redeliverable(self) -> bool {
         !matches!(self, Self::Command)
     }
+}
+
+/// What cancelling the execution did.
+enum Cancelling {
+    /// A release is running: the operation stays pending (masking).
+    Deferred,
+    /// The run unwinds; its cleanup continues as ordinary work.
+    Unwinding,
+    /// The run ended.
+    Ended(Outcome),
 }

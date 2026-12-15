@@ -51,6 +51,7 @@ impl TelosRuntime {
     ) -> Step<Result<State<Token>, Failed>> {
         Ok(match state {
             Ok(telos::State::Done(value)) => Ok(State::Done(returned(&value))),
+            Ok(telos::State::Cancelled) => Err(Failed::host("the execution was cancelled")),
             Ok(telos::State::Suspended(s)) => {
                 self.tokens.insert(s.token, index);
                 Ok(State::Suspended { request: request(&s.request), token: s.token })
@@ -144,7 +145,19 @@ impl Runtime<telos::Program> for TelosRuntime {
             Err(f) => return Ok(Err(f)),
         };
         Ok(match execution.cancel(*token) {
-            Ok(()) => Ok(()),
+            Ok(telos::State::Cancelled) => Ok(()),
+            // The case format has no steps after a cancel; cleanup that waits on the
+            // host is exercised by the host scenarios (`host.rs`) instead.
+            Ok(telos::State::Suspended(s)) => {
+                execution.abandon();
+                Err(Failed::host(format!(
+                    "cleanup after the cancel waits on {}.{}, which a case cannot answer",
+                    s.request.effect, s.request.op
+                )))
+            }
+            Ok(telos::State::Done(_)) => {
+                Err(Failed::host("the execution returned after being cancelled"))
+            }
             Err(e) => Err(failed(e)?),
         })
     }

@@ -79,6 +79,7 @@ pub(crate) fn load(
     }
     globals.insert("None".into(), Global::Value(Value::none()));
     globals.insert("boundary".into(), Global::Value(Value::Builtin(Builtin::Boundary)));
+    globals.insert("bracket".into(), Global::Value(Value::Builtin(Builtin::Bracket)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {

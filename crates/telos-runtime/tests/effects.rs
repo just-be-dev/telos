@@ -3,7 +3,7 @@
 //! collector seeing scopes that only continuations and installations keep alive.
 
 use telos_core::{Phase, Source};
-use telos_runtime::{Limits, Program, Run, Step, Token, Value, codes, value::format_value};
+use telos_runtime::{Cancel, Limits, Program, Run, Step, Token, Value, codes, value::format_value};
 
 const COUNTER: &str = "
 effect Counter =
@@ -130,7 +130,8 @@ fn cancelling_unwinds_the_run_and_consumes_the_token() {
     let mut run = p.start("review", vec![Value::str("draft")]).expect("starts");
     let (token, _) = suspended(&mut run);
     assert!(run.machine().depth() > 0);
-    run.cancel(token).expect("cancelled");
+    assert_eq!(run.cancel(token).expect("cancelled"), Cancel::Unwinding);
+    assert!(matches!(run.step(u64::MAX), Step::Cancelled), "nothing to clean up");
     assert_eq!(run.machine().depth(), 0, "the suspended frames are dropped");
     let late = run.complete(token, Value::Bool(true)).expect_err("late completion");
     assert!(late.message.contains("already completed or cancelled"));

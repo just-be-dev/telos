@@ -7,7 +7,9 @@ use std::collections::VecDeque;
 
 use telos_core::{Phase, Source, Span};
 use telos_runtime::completion::{Insertion, Target, Wrap};
-use telos_runtime::{HostRequest, Program, Run, Step, Token, Value, codes, value::format_value};
+use telos_runtime::{
+    Cancel, HostRequest, Program, Run, Step, Token, Value, codes, value::format_value,
+};
 
 fn parse(text: &str) -> telos_syntax::ast::Program {
     let source = Source::new("test", text).expect("small");
@@ -567,8 +569,9 @@ fn checkers_a_refused_answer_keeps_the_transition_waiting_and_cancel_unwinds_it(
             assert_eq!((bad.phase, bad.code), (Phase::Host, codes::HOST_CALL));
             assert_eq!(bad.message, "Expected Int for answer to Board.At, got \"b\"");
             assert!(run.pending(token).is_some(), "still waiting");
-            run.cancel(token).expect("cancelled");
+            assert_eq!(run.cancel(token).expect("cancelled"), Cancel::Unwinding);
             assert!(run.complete(token, Value::int(0)).is_err(), "one-shot");
+            assert!(matches!(run.step(u64::MAX), Step::Cancelled));
             break;
         }
         let answer = host.answer(&request);

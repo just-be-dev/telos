@@ -1,0 +1,175 @@
+//! `bracket(acquire, release, use)` (provisional: audit decision P4) beyond the
+//! conformance cases: cleanup that the host must answer after a cancel, masking,
+//! secondary causes of a failing release, and discarded continuations holding
+//! scopes, nested far beyond any native stack.
+
+use telos_core::Source;
+use telos_runtime::{Cancel, Program, Run, Step, Token, Value, value::format_value};
+
+const PRELUDE: &str = r#"
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Question -> Int
+error Boom
+error Closing
+
+fn open(acq: String, rel: String, body) {
+    bracket(fn() { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
+}
+
+impl abort() for Ask {
+    Question with resume => 0
+}
+
+fn waiting() {
+    open("acq a", "rel a", fn(_) { open("acq b", "rel b", fn(_) { Ask.Question }) })
+}
+
+fn releasing() {
+    open("acq a", "rel a", fn(_) { 1 })
+}
+
+fn release_fails_after_failure() {
+    bracket(fn() { 0 }, fn(_) { Closing }, fn(_) { Boom })
+}
+
+fn release_fails_after_success() {
+    bracket(fn() { 0 }, fn(_) { Closing }, fn(_) { 7 })
+}
+
+fn nest(n: Int) {
+    if n == 0 { Ask.Question } else { bracket(fn() { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
+}
+
+fn deep_discard(n: Int) {
+    nest(n) with abort()
+}
+
+fn go(k: Int, on_release) {
+    if k == 0 { Ask.Question } else {
+        bracket(fn() { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
+    }
+}
+
+fn count_releases(n: Int) {
+    mut released = 0
+    let r = go(n, fn() { released = released + 1 }) with abort()
+    (r, released)
+}
+"#;
+
+fn program() -> Program {
+    let source = Source::new("test", PRELUDE.to_owned()).expect("small");
+    let ast = telos_syntax::parse(&source).expect("parses");
+    Program::load(&ast).expect("loads")
+}
+
+fn step(run: &mut Run) -> Step {
+    loop {
+        match run.step(u64::MAX) {
+            Step::Paused => {}
+            other => return other,
+        }
+    }
+}
+
+fn request(run: &mut Run) -> (Token, String) {
+    match step(run) {
+        Step::Suspended { token, request } => {
+            let args: Vec<String> = request.args.iter().map(format_value).collect();
+            (token, format!("{}.{}({})", request.effect, request.op, args.join(", ")))
+        }
+        other => panic!("expected a request, got {other:?}"),
+    }
+}
+
+/// Answer `Log.Ev` requests with unit until another request; the labels logged.
+fn log_until_other(run: &mut Run) -> (Vec<String>, Option<(Token, String)>) {
+    let mut logged = Vec::new();
+    loop {
+        match step(run) {
+            Step::Suspended { token, request } if &*request.op == "Ev" => {
+                logged.push(format_value(&request.args[0]));
+                run.complete(token, Value::Unit).expect("accepted");
+            }
+            Step::Suspended { token, request } => {
+                return (logged, Some((token, format!("{}.{}", request.effect, request.op))));
+            }
+            Step::Cancelled => return (logged, None),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn cancelling_releases_every_open_scope_once_innermost_first() {
+    let p = program();
+    let mut run = p.start("waiting", vec![]).expect("starts");
+    let (logged, waiting) = log_until_other(&mut run);
+    assert_eq!(logged, ["\"acq a\"", "\"acq b\""]);
+    let (token, req) = waiting.expect("waits");
+    assert_eq!(req, "Ask.Question");
+    assert_eq!(run.cancel(token).expect("cancels"), Cancel::Unwinding);
+    // The releases are requests the host answers after the cancel.
+    let (logged, waiting) = log_until_other(&mut run);
+    assert_eq!(logged, ["\"rel b\"", "\"rel a\""]);
+    assert!(waiting.is_none(), "the run ended cancelled");
+    assert_eq!(run.machine().depth(), 0);
+    assert!(run.complete(token, Value::int(0)).is_err(), "the token is consumed");
+}
+
+#[test]
+fn a_cancel_during_a_release_waits_for_it() {
+    let p = program();
+    let mut run = p.start("releasing", vec![]).expect("starts");
+    let (acq, _) = request(&mut run);
+    run.complete(acq, Value::Unit).expect("accepted");
+    let (rel, req) = request(&mut run);
+    assert_eq!(req, "Log.Ev(\"rel a\")");
+    // Masked: the request stays pending under the same token.
+    assert_eq!(run.cancel(rel).expect("deferred"), Cancel::Deferred);
+    assert!(run.pending(rel).is_some(), "the release still waits");
+    run.complete(rel, Value::Unit).expect("the release completes");
+    // Then the cancellation takes effect instead of returning 1.
+    assert!(matches!(step(&mut run), Step::Cancelled));
+}
+
+#[test]
+fn a_release_failure_is_secondary_to_the_use_failure() {
+    let p = program();
+    let mut run = p.start("release_fails_after_failure", vec![]).expect("starts");
+    match step(&mut run) {
+        Step::Done(v) => assert_eq!(format_value(&v), "Err(Boom)"),
+        other => panic!("unexpected {other:?}"),
+    }
+    let causes: Vec<String> = run.secondary_causes().iter().map(format_value).collect();
+    assert_eq!(causes, ["Closing"]);
+}
+
+#[test]
+fn a_release_failure_after_success_is_the_result() {
+    let p = program();
+    let mut run = p.start("release_fails_after_success", vec![]).expect("starts");
+    match step(&mut run) {
+        Step::Done(v) => assert_eq!(format_value(&v), "Err(Closing)"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(run.secondary_causes().is_empty());
+}
+
+#[test]
+fn a_discarded_continuation_releases_each_scope_it_holds_once() {
+    let p = program();
+    let v = p.call("count_releases", vec![Value::int(3)]).expect("runs");
+    assert_eq!(format_value(&v), "(0, 3)");
+}
+
+#[test]
+fn discarding_a_hundred_thousand_open_scopes() {
+    let p = program();
+    let v = p.call("count_releases", vec![Value::int(100_000)]).expect("runs");
+    assert_eq!(format_value(&v), "(0, 100000)");
+    let v = p.call("deep_discard", vec![Value::int(100_000)]).expect("runs");
+    assert_eq!(format_value(&v), "0");
+}
