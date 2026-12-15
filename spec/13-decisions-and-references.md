@@ -1,0 +1,42 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+<!-- spec-nav:end -->
+
+## 13. Decisions for the next revision
+
+1. **Handler answers.** Specify general answer-changing handler syntax and generic callback inference when the outer result shape is unknown.
+2. **Ownership.** How are affine callbacks, suspended scopes and cancellation rights represented in source types?
+3. **State and inference.** Specify the conservative escape analysis and generalization rules for mutable bindings. Explicit state regions and separate read/write rows are deferred.
+4. **Concurrency.** How should handlers declare shareability, how can providers bound registration and cleanup costs under `coordinate` (§9.5.3), and how should the primary failure be selected for mixed causes?
+5. **Surface syntax.** Finalize error patterns, diagnostic metadata, standalone closure shorthand, multi-effect handlers and standalone identity creation.
+6. **Embedding.** Define the smallest host API that can register operations, inspect requirements, suspend, resume and cancel a script.
+7. **Durability.** Specify the optional host journal, operation registration contracts, recovery tests and history compatibility policy in §§10.1–10.5.
+8. **Determinism and memory.** Fix portable numeric semantics, collection traversal rules, logical scheduling points, native root APIs and memory accounting.
+9. **Backends.** Prototype the shared suspension protocol on native bytecode and direct Wasm (§10.6). Direct ahead-of-time native machine code generation remains open.
+10. **Semantic core.** Formalize the prompt typing rules in §10.9. Test scoped operation arguments, closure capture and row polymorphism in a static checker. Extend the sequential probe to suspension during cleanup and fiber-local prompts.
+11. **Capture inference.** Specify recursive summary inference, generalization, native retention contracts and module encoding. Defer capture annotations, general lifetime syntax, explicit boxes and flow-sensitive mutation analysis.
+12. **Optimization and portability.** Specify how transformations preserve diagnostic occurrences and logical metering. Explore explicit library memoization and host validation of portable snapshots. Automatic memoization remains deferred.
+13. **Foundational operations.** Decide which built-in arithmetic, equality, ordering and hashing operations admit local overrides. Specify how library APIs enforce pure, reusable strategies and document laws that the checker cannot prove.
+14. **Completion polymorphism.** Finalize newline handling for postfix `*` and investigate adding absence to an unknown computation row. General row arithmetic and explicit subtraction remain deferred. User-defined propagation and dedicated local absence boundaries remain deferred.
+15. **Variant rows.** Defer variant-row group patterns (unrelated to the clause groups of §6.5), open variant-row canonical implementations and additional ownership rules for structural unions.
+16. **Effect interfaces.** Defer open operation rows and independent operation-level requirements. Test projected and forwarded operations with answer-changing handlers and asynchronous cleanup.
+17. **Installer types.** Finalize argument lists and installation contracts inside `Impl<…>`. Explore explicit generic binders and restricted or answer-changing contracts.
+18. **Operation descriptions.** Investigate instance-bound requests, generic interception and scoped stepwise inspection of a whole computation. Specify cancellation during inspection before exposing suspended work.
+19. **Machines.** Settled for §6.5: grouped clauses and alias patterns. Decide machine expressions and canonical forms, transitions that change the reply or answer type, whether state patterns may be exported for testing, and the static check for reentrant self calls (§6.5).
+
+### Design references
+
+The [Effect UI testing guide](https://github.com/Effect-TS/ui/blob/main/ai-docs/src/10_ui/50_testing.ts), [Steps](https://effect.website/docs/v4/api/effect/ui/testing/Steps) and [Story](https://effect.website/docs/v4/api/effect/ui/testing/Story) inform §§11.1–11.3.
+
+[Effect's computation type](https://effect.website/docs/v3/getting-started/the-effect-type) and [layers](https://effect.website/docs/v3/requirements-management/layers) inspired the tracking of results, failures and requirements, and the composition of scoped implementations.
+
+
+Richard Kelsey’s [A Correspondence between Continuation Passing Style and Static Single Assignment Form](https://bernsteinbear.com/assets/img/kelsey-ssa-cps.pdf) provides background on restricted CPS and SSA. The delimited capture and ownership rules above are language-specific proposals.
+
+Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf), provides background on separating capability selection from multi-prompt control. The affine and resource rules in §10.9 are specific to this design.
+
+[Effekt on captures](https://effekt-lang.org/tour/captures) and [Scala tracked capabilities](https://docs.scala-lang.org/scala3/reference/experimental/capture-checking/overview.html) offer related designs. Section 6.4 retains first-class closures and infers summaries.
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+<!-- spec-nav:end -->

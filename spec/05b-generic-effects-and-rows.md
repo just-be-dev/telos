@@ -1,0 +1,279 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [5. Effect declarations and requirements (5.1–5.5)](05a-effect-declarations.md) · Next: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md)
+<!-- spec-nav:end -->
+
+### 5.6 Generic effects and implementation selection
+
+**Core.** Only an unnamed module-level implementation declaration registers a canonical implementation. A named declaration or an implementation expression defines an installer (§6). Both forms can coexist with a canonical implementation of the same effect. The effect declaration needs no resolution mode. A function expresses both kinds of dependency in its `requires` clause.
+
+```text
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl Display<Int> {
+    Show(value) => intrinsic.int_to_string(value)
+}
+
+impl hexadecimal() for Display<Int> {
+    Show(value) => intrinsic.int_to_hex(value)
+}
+
+fn render<T>(value: T) -> String requires Display<T> {
+    Display.Show(value)
+}
+
+fn decimal(value: Int) -> String {
+    render(value)
+}
+
+fn configurable(value: Int) -> String requires Display<Int> {
+    render(value)
+}
+```
+
+Assume the two pure intrinsics render `42` as `"42"` and `"0x2A"` respectively. With no installation, all three calls below use decimal formatting. Inside this block the result is `("0x2A", "42", "0x2A")`.
+
+```text
+(render(42), decimal(42), configurable(42)) with hexadecimal
+```
+
+The eager body of `decimal` resolves its own execution of the call to `render` using the canonical implementation. The declared requirement of `configurable` reserves a slot for its caller to fill. Both choices survive inlining.
+
+#### 5.6.1 Resolving a request
+
+**Core.** Evidence is the implementation supplied for a requirement. Check ordinary argument and expected types first. Match the requested interface and all type arguments, including declared projections where permitted (§5.6.5). Resolve each operation or required slot of a call in the following order within its current function body.
+
+| Order | Source | Rule |
+| --- | --- | --- |
+| 1 | Explicit receiver such as `fmt.Show(x)` | Use that identity exclusively. Reject an invalid reference. |
+| 2 | Matching `with` in this body | Select the innermost eligible fresh installation or rebound view. |
+| 3 | Declared incoming requirement | Forward the implementation supplied at invocation, including when a canonical match exists. |
+| 4 | Unique matching canonical implementation | Select it and recursively resolve its prerequisites in the same environment. |
+| 5 | Unresolved requirement | Include it in the inferred row or reject it if the declared row excludes it. |
+
+An explicit identity requirement always follows its reference. Canonical resolution applies only to unqualified interface requirements. The host supplies any remaining entry requirements. No lookup inspects undeclared dependencies of callers.
+
+At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed. Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
+
+Constructing `describe Storage.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
+
+#### 5.6.2 Conditional implementations
+
+```text
+impl<T> Display<List<T>> requires Display<T> {
+    Show(items) => {
+        let parts = List.traverse(items, Display.Show)
+        "[" + String.join(parts, ", ") + "]"
+    }
+}
+```
+
+**Core.** The header declares what the implementation needs. Its methods receive those prerequisites. For `render([10, 11])`, the compiler first resolves `Display<List<Int>>`. The list implementation needs `Display<Int>`. Inside `hexadecimal(fn() { ... })` this yields `"[0xA, 0xB]"`. An installation for the entire list takes precedence before any element prerequisite is sought.
+
+A canonical implementation has no constructor arguments, installation state, fresh identity, prompt or resumption of its own. Its methods are ordinary functions checked against the operation signatures and declared prerequisites. They may invoke dependencies that suspend or transfer control. Constructing evidence runs no user initialization code. Its dependencies retain their own lifetimes, effects and sharing restrictions.
+
+A selected implementation replaces the original requirement with the union of its unresolved prerequisites. Keep any independent operation requirements. For example, given `impl Display<Money> requires Locale`, an inferred function formatting a concrete `Money` requires `Locale`. If it explicitly declares `String requires Display<Money>`, it forwards that requirement instead. Apply §5.4 to the residual row after resolution and handling. Automatic selection alone proves no purity property.
+
+#### 5.6.3 Generic inference and coherence
+
+**Core.** A generic body is checked once with rigid type parameters. Matching can instantiate an implementation's parameters. It cannot choose a type for the caller merely to obtain a match. Thus `Display<Int>` cannot solve `Display<T>` for arbitrary `T`, while the list implementation can reduce `Display<List<T>>` to `Display<T>`. A local installation for `Display<Int>` likewise cannot satisfy a request for arbitrary `T`.
+
+An inferred function body with an unresolved `Display<T>` requirement exports it with the generic signature. At each call, substitute actual types into the exported requirements and resolve them at that call site. Never reopen choices inside the body. The inference holes of §5 permit inference in their respective positions. Only written requirements reserve specific incoming slots. A type annotation that makes an inferred request concrete can change the inferred row.
+
+- Permit multiple named alternatives. Importing one never installs it.
+- Require the canonical implementation's module to own the effect or the outer nominal type of its target. Expand transparent aliases before checking ownership and overlap.
+- Reject canonical heads that can match the same concrete request, even if their prerequisites differ. Import order and relative specificity give no priority.
+- Require structural decrease along recursive prerequisite paths. Reject cyclic resolution and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
+- Preserve selected evidence and exported requirements across separate compilation. Check coherence when combining modules. A new implementation that changes inferred public behavior on recompilation is a potential breaking change.
+
+#### 5.6.4 Retaining an implementation
+
+**Core.** A collection whose invariants depend on a strategy must use consistent evidence throughout its lifetime. For example, a hash map can retain a single implementation of `HashKey<K>` providing both equality and hashing. Looking up a key under another installation must still use the original strategy. Equal keys must hash alike and behavior must remain stable while keys are stored.
+
+Apply §6.4 transitively to stored evidence, including prerequisites of canonical implementations. Reject a map escaping the lifetime of a retained scoped instance. Recheck reusability and sharing when required. A pure lookup API must establish pure, reusable behavior and account for any retained authority. Merely storing a handler establishes none of these guarantees. Stability and the equality/hash law remain semantic obligations.
+
+#### 5.6.5 Interface expansion and projection
+
+**Core.** An effect can include another declared interface with `..Name`. Inclusion is transitive. Expand after substituting interface type arguments. Keep the identity of each original operation, its complete signature and its control and retention contract. Only declared inclusions establish projections. Equal method names and types alone establish no relationship.
+
+```text
+effect Reader =
+    | Read(key: String) -> String?
+
+effect Writer =
+    | Write(key: String, value: String) -> Unit
+
+effect Storage =
+    | ..Reader
+    | ..Writer
+    | Delete(key: String) -> Unit
+
+fn get_name() -> String? requires Reader {
+    Reader.Read("name")
+}
+
+fn inspect(reader: Reader) -> String? {
+    reader.Read("name")
+}
+```
+
+A single `Storage` installation supplies views of `Reader` and `Writer`. A function with `A requires Reader | Writer` may receive independent capabilities. The checker cannot assemble a `Storage` identity from those requirements. This remains true even if an interface adds no operations of its own.
+
+A projection restricts the available operations while preserving the selected instance's identity, scope, state and control destinations. Passing a store to `inspect` permits only `Reader` operations through that parameter. It grants no way to recover the larger interface. Keep capture, ownership and sharing checks on the reachable evidence (§6.4). A projection never creates a fresh installation or extends a lifetime.
+
+Deduplicate a diamond when both paths contribute the same nominal operation with the same instantiated contract. Reject incompatible contracts for the same identity and cyclic interface expansion. Distinct operations sharing a short name remain separate. Qualify ambiguous clauses with the declaring interface, for example `FileReader.Read(key) => { ... }`. Use the corresponding projected receiver or qualified interface request at a call site.
+
+**Resolution.** Select the requested interface first, then look up the operation on that view. Apply §5.6.1 in order.
+
+- Each `with` offers its operand’s visible interface and declared projections. Rebinding a projected reference never recovers the wider interface. The nearest eligible binding wins. Installing a narrower default leaves requests through a larger interface and all explicit references unchanged.
+- Among incoming requirements, prefer an exact interface. Otherwise require a unique eligible projection after accounting for proven aliases. Diagnose ambiguity between independent sources. Do not choose by order or fall back to a canonical implementation.
+- Search canonical implementations only by the exact requested head. A canonical `Storage` implementation does not register a second canonical `Reader`. Once supplied, its evidence can be projected just like other evidence. Apply §5.6.3 to any explicit reuse of canonical evidence.
+
+### 5.7 Unified computation rows
+
+**Core.** The checker uses one row system for completion modes and capability requirements. A computation contract pairs a successful payload type with a row. Its **completion projection** determines the outer value structure of §8.3. Its **requirement projection** determines the capabilities needed to execute it. Source signatures retain the notation of §5. The following labels are internal compiler notation.
+
+| Source return signature | Payload | Completion projection | Requirement projection |
+| --- | --- | --- | --- |
+| `-> Int` | `Int` | `{}` | Inferred |
+| `-> Result<Int, Never>` | `Int` | `{ Fail<Never> }` | Inferred |
+| `-> Int??` | `Int?` | `{ Absent }` | Inferred |
+| `-> Result<User?, DbError> requires Database` | `User` | `{ Absent, Fail<DbError> }` | `{ Database }` |
+| `-> Result<User, DbError>? requires Database` | `Result<User, DbError>` | `{ Absent }` | `{ Database }` |
+
+`Absent` and `Fail<E>` specify supported outcomes. Only the compiler introduces or consumes these labels. They cannot be implemented, installed, supplied by a host or written as capabilities in a requirement row. A non-resumable operation of a user-defined effect remains a capability request. Resumability alone cannot classify a row entry.
+
+#### 5.7.1 Contracts, transfers and values
+
+Keep three facts distinct.
+
+1. **Declared contract.** Preserve the advertised outcome shape and requirements even if a particular body never exercises them. In particular, `Fail<Never>` records a result layer with no possible failure payload. It is distinct from an omitted failure label.
+2. **Body behavior.** Track performed operations and transfers with their actual destinations. Calls contribute their invocation requirements along with those of callee and argument evaluation. Its returned `None` or `Err` is data until a construct consumes it. Propagation checks the outer layer and targets the appropriate boundary (§7.2). Keep a forwarded value distinct from a raised failure.
+3. **Materialized outcome.** On ordinary completion, apply §8.3 to the payload and the declared completion projection. Preserve this value contract even when an optimized backend uses several destinations (§10.7.2).
+
+For a function `find(id) -> Result<User?, DbError> requires Database`, all three expressions below request `Database`. Assume no local implementation discharges it yet.
+
+| Expression | Value on the continuing path | Transfers introduced by propagation |
+| --- | --- | --- |
+| `find(id)` | `Result<Option<User>, DbError>` | None |
+| `find(id)!` | `Option<User>` | Failure to the active failure boundary |
+| `find(id)!?` | `User` | Failure to that boundary or absence to the lexical return target |
+
+In §7.2 the callback captures failures as errors and returns absence as a successful optional result. Group transfers by destination before union or discharge. Check the lifetime and fiber owner of each target. Local returns, loop exits, cancellation and panic do not become public completion labels.
+
+#### 5.7.2 Row operations and polymorphism
+
+Apply these rules when combining compatible row contributions at the same boundary. Union describes possible outcomes and requirements. It neither sequences operations nor authorizes reordering.
+
+- Keep one `Absent` if either contribution includes it. If either includes a failure layer, keep one `Fail` with the union of the contributed nominal error sets, even when that union is empty.
+- Merge equal capability requests using the entire interface and type arguments. Keep distinct explicit identities and default slots separate until identity or selection proves them equal (§6.1.1).
+- Resolve capability entries under §5.6. Replace a selected canonical implementation's requirement with its unresolved prerequisites. Preserve unrelated entries. Apply the ordinary scope rules to any control transfers introduced by executing code.
+- Bound row variables by their allowed categories. The solver supports requirement-only, completion-only and full rows. Preserve these bounds on open tails and through substitution. Retain unresolved unions as constraints when a decomposition is undetermined. The row `R` in `A requires R` ranges over requirements only.
+- Fix the distinction between abstract payload data and recognized completion layers when checking a generic definition. Preserve it through specialization and separate compilation. For example, a callback checked as returning opaque `B` in an ordinary map still contributes a single element of type `B` when instantiated at `Int?`.
+
+At a checked boundary, purity requires a closed, empty residual requirement projection (§5.4). Completion labels alone cannot make a function impure. Capture, multiplicity and lifetime checks remain independent. Export the contract and necessary summaries. Backends receive evidence and control destinations without a runtime row solver.
+
+### 5.8 Row expansion and generic propagation
+
+**Core.** `..` expands a compatible row at the point where it appears. Infer its category from its position and check it consistently across the declaration. Declare generic variables explicitly in annotated signatures. An inferred signature generalizes eligible variables. In the table, the same letter illustrates different declarations.
+
+| Position | Expansion | Combination |
+| --- | --- | --- |
+| Record type | `{ name: String, ..R }` | Additional disjoint fields (§2.3.2) |
+| Variant declaration | `\| ..R` | Remaining nominal constructors (§2.3.3) |
+| Error set | `Result<A, Timeout \| ..R>` | Union of nominal error alternatives |
+| Requirement row | `A requires Logger \| ..R` | Union of capability requirements |
+| Return signature | `-> B ..R` | Preserve the full computation contract around payload `B` |
+
+Solve an input remainder by matching the known portion and preserving the remainder. For an exact decomposition the remainder excludes the matched entries. In a constructed error or requirement row, repeated entries merge under §5.7.2. A default slot and an explicit identity remain distinct as in §6.1.1. Never infer an arbitrary partition between unknown spreads. Keep symbolic constraints when possible and request an annotation if the public contract or evidence selection remains ambiguous.
+
+#### 5.8.1 Full computation rows
+
+```text
+fn map<A, B, R>(items: List<A>, f: fn(A) -> B requires R) -> List<B> requires R
+
+fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R)
+    -> List<B> ..R {
+    mut results = []
+    for item in items {
+        let value = f(item)*
+        results = List.append(results, value)
+    }
+    results
+}
+```
+
+For a concrete callback matched against `fn(A) -> B ..R`, use the maximal outer decomposition of §8.3.1. Bind the successful payload to `B` and both projections to `R`. Preserve opaque parameters and symbolic rows. In `fn(A) -> B requires R`, `B` denotes the entire answer and `R` covers only requirements.
+
+`List.map` calls the callback once per item in order and collects whole answers. For a callback returning `Result<User?, Offline>` and requiring `Http`, the result is `List<Result<User?, Offline>>`. The map call requires `Http`. With a pure callback the inferred row is empty. `traverse` propagates the designated completion layers and stops at the first failure or absence, returning `Result<List<User>?, Offline>`. Both combinators perform their loops at the call site. To build a list of delayed calls, write `List.map(ids, fn(id) { fn() { lookup(id) } })`.
+
+A full spread preserves the payload to its left as data. Thus `B? ..R` retains the optional payload even if `R` supplies another absence layer. Check forwarding and insertion against this symbolic contract before specialization. An explicit `requires` clause extends the inherited requirements by union. Repeated full spreads such as `-> C ..R1 ..R2` combine already constrained rows. Row order does not determine execution order.
+
+```text
+fn logged<A, R>(work: fn() -> A ..R, message: String)
+    -> A ..R requires Logger {
+    Logger.Info(message)
+    work()*
+}
+```
+
+#### 5.8.2 Generic propagation
+
+Postfix `*` on an execution checked against a full-row variable evaluates it once. Consume exactly its designated completion projection, preserving the payload. For an ordinary shape this yields the value unchanged. For absence, failure or both, use the transfers of `?`, `!` or `!?` respectively (§7.2). Each transfer keeps its own target. Check the destination for every shape admitted by the row. Requirements flow as usual. The operator cannot handle an ambient capability.
+
+Restrict this form to executions with a symbolic full-row contract. For concrete calls use explicit propagation. A stored value alone does not establish the split between payload and completion. Never rediscover that split from a specialized payload.
+
+**Proposed parsing rule.** Prefer multiplication when a right operand can begin in the same expression. Write `(work()*) - 1` to subtract from the propagated result, since `(work())*-1` multiplies by negative one. Parenthesize ambiguous continuations across line breaks pending the final expression grammar.
+
+### 5.9 Typed operation descriptions
+
+**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. Preserve `Op<F, A>` for that purpose. It records the nominal operation and evaluated arguments, with no implementation or continuation attached.
+
+**Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Op.invoke(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
+
+```text
+effect Directory =
+    | Find(id: Int) -> Result<User?, DbError>
+    | Count -> Result<Int, DbError>
+
+fn lookup(id: Int) { Directory.Find(id) }
+
+let request = describe Directory.Find(next_id())
+let answer = Op.invoke(request)
+let answers = List.map(ids, Directory.Find)
+```
+
+The first binding evaluates `next_id()` once. Only the second binding dispatches that request. The last line performs one lookup per ID and retains each complete result. A closure can instead recompute the ID on every invocation.
+
+#### 5.9.1 Derivation and matching
+
+1. Expand the interface using §5.6.5. Substitute its type arguments and retain each declaration's nominal identity, argument types, result contract, visibility and control and retention rules. Derive one operation pattern per distinct visible operation after diamond deduplication. Require qualification for ambiguous names.
+2. Evaluate supplied arguments once at each application in source order (§3.1). Their evaluation contributes its ordinary effects. Packing already evaluated arguments is pure. Carry all reachable captures, borrows and ownership obligations into the value (§6.4). Reuse requires reusable contents.
+3. Resolve the requested interface at execution using §5.6.1. For example, `describe Storage.Read("name")` retains the `Storage` requirement and the original `Reader.Read` identity. It cannot be executed with only a `Reader`. Dispatch through the selected route with the same control and cleanup behavior as a direct call.
+4. In pattern position, a payload case `F.Name(patterns)` or a nullary case `F.Name` tests the operation identity and matches stored arguments in declaration order without invoking the operation. A successful match establishes a branch-local equality between the abstract index and the operation's answer. Check the branch under that equality. Reject impossible cases and require coverage of all possible operations. Where inaccessible cases remain possible, require a fallback. Ordinary code cannot forge an index or expose private arguments.
+
+```text
+fn empty_answer<A>(request: Op<Directory, A>) -> A {
+    match request {
+        Directory.Find(_) => Ok(None)
+        Directory.Count => Ok(0)
+    }
+}
+```
+
+The second branch must return a `Result<Int, DbError>`. The refinement ends at the branch boundary. Neither a runtime string comparison nor an unchecked cast establishes this equality. This restricted form of indexed matching introduces no general indexed union declaration syntax.
+
+#### 5.9.2 Scope, representation and persistence
+
+**Core.** Initially derive unbound requests. An argument may itself contain a live capability. It retains its original lifetime even when the request's interface is unbound. Inspection grants no execution authority. The host must check permissions when executing, importing or exporting a description.
+
+Immediate request execution may lower directly to the operation and continuation in §10.7. An explicit description can use a tag and argument payload with shared signature metadata. Preserve references for GC while a request is live. Elide construction only when argument evaluation, dispatch, metering and ownership are preserved. No per-call description allocation is required.
+
+Inspectability implies neither equality nor portability. Matching arguments requires equality evidence or an explicit predicate. Persistence requires approved codecs for arguments and outcomes, stable versioned identities, compatible captures and the host's replay policy (§10.1–§10.3). Validate decoded values against the selected signature. Never serialize a live settlement right as an operation. Redact sensitive payloads in diagnostic traces.
+
+**Open.** How should an instance-bound description expose the chosen generative identity and enforce its lifetime? How should a generic interceptor forward a request to an outer implementation while preserving continuation ownership and cleanup? Defer both features and public syntax for generalized algebraic data types and existentials. Keep control over continuation resumption in `impl` clauses and the runtime.
+
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [5. Effect declarations and requirements (5.1–5.5)](05a-effect-declarations.md) · Next: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md)
+<!-- spec-nav:end -->

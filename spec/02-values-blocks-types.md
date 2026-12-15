@@ -1,0 +1,293 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [1. A complete script](01-complete-script.md) · Next: [3. Direct calls and delayed work](03-direct-calls.md)
+<!-- spec-nav:end -->
+
+## 2. Values, blocks, and types
+
+**Core.** The language is statically typed. Functions and handlers are first-class values. The compiler infers types and effect requirements from usage. A host boundary must have a checkable signature.
+
+### 2.1 Expressions and bindings
+
+**Core.** Every executable construct is an expression. Normal completion produces a value, including `Unit` (written `()`). An expression that cannot complete normally has type `Never`. Named functions, handlers, types and effects are declarations.
+
+A block evaluates expressions in order and yields its final result. Intermediate expressions are subject to the unused-result check (§8.2). An empty block yields `()`. Braces in expression position enclose an immediately evaluated block. Use an explicit `fn` to delay execution (§3).
+
+`let` and `mut` take the remainder of the nearest enclosing block as their body. Their lexical scope ends at that block’s closing brace.
+
+| Form before body `B` | Evaluation | Result |
+| --- | --- | --- |
+| `let x = e` | Evaluate `e` once, bind its value to immutable `x`, then evaluate `B`. | Result of `B` |
+| `mut x = e` | Evaluate `e` once, allocate a fresh mutable location for `x`, then evaluate `B`. Closures can share the location. | Result of `B` |
+
+A new binding is invisible in its own initializer. A final `let` or `mut` has an empty body and yields `()`. Assignment updates a mutable location and yields `()`. Sections 5.1–5.3 define private state, automatic promotion and aggregate updates.
+
+```text
+let result = {
+    let start = 10
+    {
+        let first = Counter.Next
+        first + (Counter.Next)
+    } with counting_from(start)
+}
+```
+
+The block yields `21`. The initializer for `start` runs before handler installation. The initializer for `first` runs inside the handled expression. If a combinator repeats its callback, each invocation re-evaluates bindings inside it. Bindings outside retain their values or locations.
+
+### 2.2 Control flow
+
+**Core.** An `if` with an `else` and an exhaustive `match` yield the selected branch’s value. Normally completing branches must agree on a result type. `Never` is compatible with any expected result type. An `if` without `else` has an implicit `else { () }`, so its body must be compatible with `Unit`.
+
+```text
+let n = loop {
+    let candidate = read_number()
+    if candidate > 0 {
+        break candidate
+    }
+}
+```
+
+A `loop` yields the value supplied by `break`. All reachable breaks targeting that loop must agree on a type. A bare `break` supplies `()`. A loop with no reachable break has type `Never`. Ordinary `for` and `while` loops yield `Unit` and only admit bare breaks. The transfer `break candidate` itself has type `Never` even though the enclosing loop produces a number.
+
+**Core.** `return value` targets the nearest enclosing source-level `fn`. A bare `return` supplies `()`. `break` and `continue` target the nearest enclosing loop within that function. `continue` advances to the next iteration. All three transfers have type `Never`. Reject a transfer with no target.
+
+Each `fn` establishes a fresh return target and hides outer loop targets. Section 7.1 defines scope and cleanup rules. The surface syntax for panic remains open.
+
+### 2.3 Data and evaluation order
+
+**Core.** Calls evaluate the callee first, then arguments from left to right.
+
+```text
+type User = { id: Int, name: String }
+
+type Option<T> =
+    | Some(T)
+    | None
+
+fn display(user: User?) -> String {
+    match user {
+        Some(u) => u.name
+        None => "Guest"
+    }
+}
+```
+
+Records have named fields and structural types. A function that only reads `u.name` can accept extra fields. A row variable represents those fields in the inferred input type, for example `{ name: String, ..r }`. Tagged unions support exhaustive pattern matching. Absence is explicit through `Option<T>`. Opaque nominal types allow a host to expose values while retaining control of their representation.
+
+The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `List<T>`. Exact numeric widths and overflow rules, module syntax and the full inference algorithm remain open. Numeric behavior must satisfy §2.4.
+
+#### 2.3.1 Optional values
+
+**Core.** `T?` is exactly `Option<T>`. The constructors remain `Some(value)` and `None`. An ordinary call preserves the option. Exhaustive matching works with either spelling. A missing value carries no error occurrence.
+
+| Type | Expansion | Meaning |
+| --- | --- | --- |
+| `List<User?>` | `List<Option<User>>` | Individual entries may be absent. |
+| `List<User>?` | `Option<List<User>>` | The entire list may be absent. |
+| `User??` | `Option<Option<User>>` | `None` and `Some(None)` remain distinguishable. |
+| `Result<User?, E>` | `Result<Option<User>, E>` | A successful lookup may find no user. |
+| `Result<User, E>?` | `Option<Result<User, E>>` | The result itself may be absent. |
+
+**Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. Reject propagation when the target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
+
+```text
+fn city(user: User?) -> String? {
+    let found = user?
+    let address = found.address?
+    Some(address.city)
+}
+```
+
+**Proposed conveniences.** Assume `User.address` is optional and `address.city` is a string. The following expression supplies a local fallback even in a function returning a plain string.
+
+```text
+fn city_label(user: User?) -> String {
+    user?.address?.city ?? "Unknown"
+}
+```
+
+- `value?.field` evaluates the receiver once. On absence it yields `None` locally. On presence it reads the field, passing through an optional field or wrapping a plain field in `Some`. Decide from the checked field type and preserve that decision through specialization. The expression `(value?).field` explicitly propagates absence to the enclosing function.
+- `value ?? fallback` yields the present payload or evaluates the fallback once on absence. Check the fallback's possible effects and errors even when it may be skipped. The operator associates to the right and binds less tightly than postfix operators.
+- In expressions, adjacent `?.` and `??` are distinct operators. Write `(nested?)?` to propagate two option layers. In types, each trailing `?` adds a layer.
+
+#### 2.3.2 Record expansion and patterns
+
+**Core.** In a record type, `..R` stands for additional fields. In a value, `..record` contributes the fields of an existing value. In a record pattern, `..rest` binds the fields left after the named fields have been extracted. A row variable is a type-level remainder. A pattern binding is an ordinary record value.
+
+```text
+fn parse_age<R>(user: { age: String, ..R })
+    -> Result<{ age: Int, ..R }, ParseError> {
+    { ..user, age: parse_int(user.age)! }
+}
+
+fn without_name<R>(user: { name: String, ..R }) -> { ..R } {
+    let { name, ..rest } = user
+    rest
+}
+```
+
+The checker infers that `R` excludes the explicit field in each input type. For a user with fields `age: String` and `id: Int`, the first function preserves `id` and changes only the type of `age` on success. The second function preserves the types and capture summaries of every field except `name`.
+
+Evaluate record entries once in source order. A later explicit field can replace a spread field, including its type, in the new immutable record. Reject duplicate explicit fields and require distinct spreads to have provably disjoint field sets. A spread cannot overwrite an earlier explicit field. A pattern can bind one remainder. Account for ownership when copying or moving fields, preserve sharing restrictions and track the roots of each retained field under §6.4. Record expansion never duplicates an affine right.
+
+#### 2.3.3 Tagged unions and variant rows
+
+**Core.** A constructor declaration introduces a nominal identity and a payload type. A transparent tagged union describes a set of those identities with their instantiated payloads. Expand `| ..U` to include the alternatives of `U` directly. The expansion preserves each identity and payload. It creates no extra case or wrapper. Extending a union defines a new set and leaves previously checked matches against the original set intact.
+
+```text
+type MouseEvent =
+    | Click(Position)
+    | Move(Position)
+
+type KeyboardEvent =
+    | KeyDown(Key)
+    | KeyUp(Key)
+
+type InputEvent =
+    | ..MouseEvent
+    | ..KeyboardEvent
+
+type EditorEvent =
+    | ..InputEvent
+    | Save
+```
+
+A `Click(p)` can inhabit all three unions containing that constructor. Two declarations named `Open` in `DoorState` and `ConnectionState` remain distinct even with identical payloads. Use `DoorState.Open` when the short name is ambiguous. Repeated expansion of the same identity with the same payload contributes one case. Reject incompatible instantiations of one identity in the same row. Opaque types preserve their abstraction boundary.
+
+An open declaration can require known variants and preserve an unknown remainder. In `WithMouse<R>` below, `R` ranges over variant rows. In value type position, `R` denotes the union of the remaining alternatives. Instantiate it with a union such as `KeyboardEvent`. The exact remainder excludes the known constructors. The empty variant row denotes `Never`.
+
+```text
+type WithMouse<R> =
+    | ..MouseEvent
+    | ..R
+
+fn handle_mouse<R, E>(
+    event: WithMouse<R>,
+    next: fn(R) -> Unit requires E,
+) -> Unit requires Canvas | ..E {
+    match event {
+        Click(p) => Canvas.Select(p)
+        Move(p) => Canvas.MoveCursor(p)
+        ..rest => next(rest)
+    }
+}
+
+fn dispatch(event: EditorEvent) -> Unit requires Canvas | Keyboard | Editor {
+    handle_mouse(event, fn(remaining) {
+        match remaining {
+            KeyDown(k) => Keyboard.Press(k)
+            KeyUp(k) => Keyboard.Release(k)
+            Save => Editor.Save
+        }
+    })
+}
+```
+
+The illustrative capabilities above have infallible operations returning `Unit`. Infer the remainder from the actual input before any widening. For `EditorEvent` it contains precisely `KeyDown`, `KeyUp` and `Save`. On either mouse case, the callback is skipped. On another case, it receives the original value with its narrower type. Apply ordinary ownership and capture checks to both paths.
+
+#### 2.3.4 Coverage and widening
+
+**Core.** Every match must cover all possible values. A final `..rest` pattern binds the remaining alternatives. A wildcard discards them. A generic match must also account for any unknown tail unless the checker proves it empty. Remove a constructor from the remainder only after all its possible payloads have been covered. A guard alone cannot establish coverage. After matching only `Number(0)`, the remainder still admits `Number(Int)`. Preserve the capture summaries of the remaining payloads (§6.4).
+
+Allow widening when every possible source constructor belongs to the expected union with the same instantiated payload. Check inclusion at function arguments, returns, explicitly typed bindings and compatible branch joins. For a join, take the union of the known alternatives when compatible. Widening preserves the tag, payload, ownership and lifetime. It cannot manufacture an unknown tail, establish variance through arbitrary containers or grant a narrower type without proof. Use a match to narrow.
+
+Only the recognized `Option` and `Result` shapes have the completion behavior of §8.3. Adding a third constructor to an expanded option yields an ordinary variant union. Error sets remain a distinct kind (§8.1). Resolve canonical implementations against the checked type under §5.6. A larger union does not inherit an implementation for a subset. Equal structural unions share a coherence key. A transparent alias confers no additional implementation ownership. Open variant-row implementation heads are deferred.
+
+#### 2.3.5 Recursive expansion and representation
+
+```text
+type Arithmetic<A> =
+    | Number(Int)
+    | Add(A, A)
+
+type Expr =
+    | ..Arithmetic<Expr>
+
+type ExtendedExpr =
+    | ..Arithmetic<ExtendedExpr>
+    | Negate(ExtendedExpr)
+```
+
+**Core.** Recursive expansion must be regular and guarded by a constructor. The example explicitly instantiates the children of `Add` with the desired recursive type. Spreading `..Expr` instead would preserve the original `Expr` children. Reject cycles made solely of spreads or aliases and instantiations that require infinite expansion.
+
+Use stable logical constructor identities across modules and durable schemas. A linker may assign compact runtime tags. Reuse the original identity in expansions and remainder matches on both backends. Keep transient ordinals out of durable encodings unless a pinned schema maps them back to stable identities. Preserve specialized representations for closed types only where conversions and observations remain correct.
+
+#### 2.3.6 Alias patterns
+
+**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns: `match` arms, `catch` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
+
+```ebnf
+pattern       = alternatives
+alternatives  = aliased { "|" aliased }
+aliased       = base_pattern [ "as" identifier ]
+base_pattern  = existing_pattern | "(" pattern ")"
+```
+
+**Precedence.** `as` binds tighter than `|` and looser than constructor application, so `as` names the nearest alternative or component to its left. `Click(p) | Move(p) as e` means `Click(p) | (Move(p) as e)`. The alternatives then bind different names, which §6.5 and §2.3.4 already reject. Write one of the following instead.
+
+```text
+Click(p) as e | Move(p) as e      // alias each alternative
+(Click(p) | Move(p)) as e          // parenthesize the whole or-pattern
+```
+
+Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B as e)` aliases only `B`, and `Some((A | B) as e)` aliases the payload. `as` is not an operator on expressions. The only other `as` is the instance name after a `with` operand (§3.4.1), which occurs in expression position and never inside a pattern. A pattern cannot contain `with`, so the two never meet.
+
+**Binding.** The alias is an immutable local with the scope of the pattern's other bindings: the guard, if any, and the arm or clause body. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the `Authenticated` case type, and it widens to the full state type where a union is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
+
+**Alternatives.** Every alternative of an or-pattern must bind the same set of names with the same types, now including aliases. An alias in one alternative alone is therefore an error. An alias on a wildcard `_ as x` and on a binder `y as x` is accepted and binds `x` to the same value.
+
+**Duplicates.** Within one match arm, or one `impl` or `machine` clause taken as a whole (all its state and operation patterns), a name may be bound at most once per alternative. Reject `(P as x, Q as x)`, `Some(x) as x` and an alias that repeats a binder. Names in different alternatives are the same binding. A name may shadow an outer binding in the ordinary way. `..rest` is itself a binder and cannot take an alias. The operation pattern of an `impl` or `machine` clause as a whole cannot take `as` either. Only its argument patterns can.
+
+**Coverage.** Aliases do not change what a pattern matches. Usefulness, exhaustiveness, remainder narrowing and the unreachable-clause check (§2.3.4) treat `P as x` exactly as `P`.
+
+```text
+match event {
+    Click(p) as e => log(e, p)
+    (Move(_) | KeyDown(_)) as e => log(e)
+    ..rest => next(rest)
+}
+```
+
+### 2.4 Deterministic execution
+
+**Core.** Given the same program and dependency versions, language semantics, initial values and ordered sequence of host inputs at the same logical delivery points, execution must produce the same observable trace. The trace includes the order and arguments of external requests, script-visible state changes, scope cleanup and the eventual result, failure or suspension. Compare fresh identities by their creation and alias relationships. Physical addresses, elapsed time, allocation counts and collector activity are outside the trace.
+
+The guarantee applies to every run, including a host that keeps no history. It is conditional on the inputs. A fresh clock reading or a different order of network replies can change a result. The host supplies observations through explicit effects and runtime events. Recording and replaying them is optional (§10.1).
+
+| Source of variation | Language rule |
+| --- | --- |
+| Evaluation | Evaluate the callee, arguments, tuple elements and record initializers in source order. Evaluate only the selected conditional branch. |
+| Collections | Lists iterate by index. Other iterable collections must define a stable traversal order independent of hash seeds, addresses and internal resizing. |
+| Numbers | The active semantics version fixes rounding, overflow, exceptional values and observable conversions. A target must implement those rules or reject incompatible execution. |
+| Identity | Preserve equality and alias relationships. Physical layout, address-derived hashes and recycled handle numbers cannot affect script behavior. |
+| Scheduling | Given the same ordered host inputs, choose the same logical task transitions (§9.3). |
+| External observations | Time, entropy, environment, native I/O, model output and process statistics require explicit host capabilities. |
+
+Determinism and purity answer different questions. A counter backed by a promoted cell can be deterministic and still require `Heap`. A script that sends a report can issue the same request on every replay. The durable host is responsible for preventing duplicate dispatch.
+
+### 2.5 Garbage collection and observable lifetimes
+
+**Core.** Garbage collection manages storage. The language defines resource lifetime through scopes and control transfers. A host may collect at different times, compact objects or run collection incrementally. Given the same host inputs and sufficient resources, those choices must preserve the trace in §2.4.
+
+```text
+fn read_header(path) {
+    File.open(path, fn(file) {
+        let header = file.ReadLine!
+        validate(header)!
+        header
+    })!
+}
+```
+
+Even if the last read makes `file` unreachable from the remaining user code, the scope retains its cleanup obligation. Close the file on scope exit, including failure or cancellation. A collector may reclaim dead storage earlier only if it preserves that obligation and all observable behavior.
+
+- **Cleanup.** The collector cannot run script finalizers, issue effects, select a cancellation winner, resume a continuation or determine when a resource is released. A host may reclaim private backing storage silently. Observable cleanup belongs to the scope owner.
+- **Suspension.** Retain live values reachable from running and suspended fibers, pending one-shot continuations, closures, handler environments, cleanup records and registered host roots. Ownership transfer updates the live roots. Dropping a continuation is an explicit control operation (§7). Losing the last ordinary script reference does not cancel a pending task.
+- **Observability.** Ordinary scripts have no reachability queries, weak-reference reads, finalization callbacks or raw addresses. A host that exposes memory telemetry must do so as an external observation. Such a reading can vary across runs and must be supplied from history during replay.
+- **Budgets.** Physical memory exhaustion is a host execution limit. It cannot silently become a catchable expected error at a collector-dependent expression. A host that wants script-visible, repeatable budget decisions must use specified logical accounting or inject a host event at a defined delivery point.
+
+**Proposed implementation.** Start with a precise tracing collector that can reclaim cycles involving closures, cells and handler environments. Use rooted handles for native references and release them explicitly. A host may request a collection slice between VM calls. Collector work consumes no logical scheduler turns. The choice of tracing algorithm, pause targets and native handle API remains open.
+
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [1. A complete script](01-complete-script.md) · Next: [3. Direct calls and delayed work](03-direct-calls.md)
+<!-- spec-nav:end -->

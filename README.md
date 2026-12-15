@@ -12,6 +12,9 @@ one operation, and enforcing one-shot resumption. It is not a reference
 implementation, and choices that are not in the spec are prototype choices,
 not proposals.
 
+The draft specification itself lives in [`spec/`](spec/README.md), split into chapter
+files with an index.
+
 ```sh
 mise install                  # bun 1.4.3 + node 24.18.1, then bun install
 mise run check                # typecheck (tsrs + Effect diagnostics), lint, tests, format check

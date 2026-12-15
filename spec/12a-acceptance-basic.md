@@ -1,0 +1,73 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+<!-- spec-nav:end -->
+
+## 12. Acceptance examples
+
+These are expected outcomes for a future implementation. Cases involving proposed rules are provisional.
+
+| Case | Expected outcome |
+| --- | --- |
+| End a block with `n = 2` after `mut n = 1` | The assignment and block yield `()`. |
+| Evaluate the mixed binding block in §2.1 | Returns `21`. Neither local name escapes. |
+| Check `if true { 42 }` | Reject because `Int` and `Unit` disagree. |
+| Use `break 1` and `break "done"` on reachable paths of one loop | Reject incompatible result types. |
+| Evaluate `List.map([1, 2], fn(x) { x + 1 })` | Return `[2, 3]` through ordinary application. |
+| Check `sum` in §5.1 against `-> Int` | Accept. The private cell stays local. |
+| Introduce a private `mut` under a default state handler | Default operation lookup is unchanged. |
+| Initialize a local variable from `Clock.Now` | Retain `Clock` unless separately handled. |
+| Invoke the counter aliases in §5.2 | Obtain `(1, 2, 1)`. Creation and calls require `Heap`. |
+| Return a closure that only reads a captured `mut` | Promote the cell. Reject an empty invocation row. |
+| Return a closure over an owned integer snapshot instead | No `Heap` effect from the original location. |
+| Return a closure retaining a scoped database through a promoted cell | Reject the lifetime escape. |
+| Update `a.x` in §5.3 | Obtain `(2, 1)`. Reject the assignment if `a` is immutable. |
+| Read a parent variable via a promoted closure in a child | Reject the fiber-local capture. |
+| Run the snapshot and atomic examples in §9.2 | Obtain `20` and `2` respectively on success. |
+| Check `require_user` against `-> Result<User, _> requires _` | Infer `NotFound` and `Unavailable` as alternatives and require `Users`. |
+| Check the same body against `-> User requires _` | Reject unhandled expected failures. |
+| Check the same body against `-> Result<User, _>` | Reject the missing `Users` requirement. |
+| Use `String` or an ordinary record as the error argument of `Result` | Reject the error kind mismatch. |
+| Use `Fail<NotFound>` in the capability row | Reject and suggest `Result<A, NotFound>`. |
+| Bind `let x = NotFound(1)` under §8.1 | Reject a bare error in an ordinary value position. |
+| Match two distinct error declarations with identical fields | Dispatch by nominal identity. |
+| Run `display_name` for a missing user | Return `"Guest"`. An unavailable service still propagates `Unavailable`. |
+| Cancel a computation inside a fallible function | Propagate cancellation without constructing `Err`. |
+| Bind `let r = (require_user(id))` for a missing user | Store `Err(NotFound(id))` and continue. |
+| Evaluate `(require_user(id))!` for the same input | Skip subsequent work and preserve the occurrence. |
+| Return a matching result directly from a fallible function | No duplicate `Ok` wrapper. |
+| Evaluate a fallible installation with or without an explicit receiver | Retain the same full result. |
+| Return `Err` before invoking the callback | Skip the callback and return the failure. |
+| Apply `!` to a wrapper outcome of `Ok(Err(inner))` | Yield `Err(inner)` as data. |
+| Pass a result as the callback argument of an infallible wrapper | The binding retains the result. |
+| Compare `work()` and `work()!` for a fallible callback | Retain the outcome or propagate failure respectively. |
+| Evaluate `retry(3, fetch)!` | Retry failed attempts and propagate a final failure. |
+| Discard a fallible statement under §8.2 | Require explicit discard or handling. |
+| Guard a single recovery arm without covering its complement | Retain the corresponding error alternative. |
+| Re-raise a bound error with `fail(err)` | Preserve the occurrence and its source. |
+| Drop a failed child handle | The owning scope still accounts for failure. |
+| Invoke `main` from §1 twice | Both calls return `((10, 11), (12, 13))`. |
+| Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
+| Bind `let f = pair` and evaluate `f() with counting_from(5)` | Return `(5, 6)`. |
+| Evaluate `roll() with seeded_random(42)` | Supply `Random` and retain `Logger`. |
+| Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
+| Supply an ordinary callback as the right operand of `with` | Reject the missing implementation contract. |
+| Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |
+| Remove an unused binding from a handler installation | Default routing and initialization count stay unchanged. |
+| Return the closures in §6.3 | Accept `snapshot` and reject `invalid`. |
+| Store a local instance in a longer-lived mutable cell | Reject the write, including through an alias. |
+| Run `first_negative([2, -3, -4])` in §7.1 | Yield `Some(-3)` and stop before visiting `-4`. |
+| Target an outer loop with `continue` or `break` inside a file callback | Reject the transfer across the function boundary. |
+| Invoke an enclosing boundary exit through `retry` and a resource manager | Release once and skip further attempts. |
+| Invoke a parent boundary exit in a forked child | Reject the cross-fiber transfer. |
+| Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
+| Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |
+| Resume once on each of two mutually exclusive branches | Accept if neither branch otherwise consumes the continuation. |
+| Resume twice on one reachable path | Reject the second use. |
+| Return a child handle from its scope | Reject the escaping handle. |
+| Cancel a task waiting on native work, then deliver completion | Run cleanup once and reject the stale token. |
+| Start an entry point requiring an unavailable host effect | Reject before the first script action. |
+
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+<!-- spec-nav:end -->

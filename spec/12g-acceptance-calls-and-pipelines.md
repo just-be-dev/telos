@@ -1,0 +1,50 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.16–12.20 Scoped implementations, testing contracts, operation descriptions](12f-acceptance-implementations-and-testing.md) · Next: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md)
+<!-- spec-nav:end -->
+
+### 12.21 Partial application and callable refinements
+
+| Case | Required outcome |
+| --- | --- |
+| For ternary `f`, invoke `f(_, next(), _)(a, _)(c)` | Evaluate `next()` once before `a`, then evaluate `c`. Invoke `f` once with the stored value in the middle. |
+| For binary `add`, compare `add(1)`, `add(1, _)` and `add(1, 2)` | Reject the missing argument. The second form produces a unary function and the third returns the sum. |
+| Invoke `fn() { lookup(next_id()) }` twice | Evaluate the ID generator and perform the lookup once per call. |
+| Evaluate `List.map(xs, add(1, _))` | Invoke the outer map immediately. |
+| Invoke `fn() { Clock.Now }` twice | Observe the clock twice. |
+| Match `describe Random.Int(1, 6)` against `Random.Int(lo, hi)` | Bind both limits without drawing. |
+| Select an operation where a canonical implementation exists, then invoke under a matching local installation | Use the local installation. |
+| Match an ordinary closure as an operation description | Reject. Only explicit descriptions support operation patterns. |
+| Supply `store.Read("name")` as `Op<Storage, String?>` | Reject loss of the explicit receiver. |
+| Configure `seeded_random(42)` and use it with `with` | Check only the declared configuration argument. |
+
+### 12.22 Pipelines
+
+| Case | Required outcome |
+| --- | --- |
+| Compare `10 \|> subtract(3)` and `10 <\| subtract(3)` | Yield `7` and `-7` respectively. |
+| Evaluate `read() <\| combine(prefix())` | Evaluate `read` once before `prefix`, then call with the prefix first. |
+| Expand `x <\| f(a, _, b)` | Supply `x` in the middle. |
+| Expand `add(_, 10) -> consume(tag)` | Pass a zero-argument closure returning a unary partial application as the first argument. |
+| Expand `x -> f(a) <- g(b)` | Produce `g(b, fn() { f(fn() { x }, a) })`. |
+| Pass `read() <- skip(config())` to a helper that ignores its body | Evaluate configuration once and never call `read`. |
+| Expand `x <- f(a) <- g(b)` | Produce `g(b, fn() { f(a, fn() { x }) })`. |
+| Evaluate `read() \|> parse <- twice()` with two body calls | Read and parse twice. |
+| Capture an owned one-shot continuation in a body passed to a repeating helper | Reject as for an explicit closure. |
+| Parse `x < -y` and `x<-y` | Compare in the first case and form a closure pipe in the second. |
+| Chain two value stages across lines | Pass the first result to the second. Evaluate the input and each stage once. |
+| Pipe `read()` into `combine(suffix())` with pure helpers | Evaluate `read` before `suffix`, then `combine`. |
+| Pipe a list into `List.map(double)` or `List.map(fn(x) { double(x) })` | Pass the list first and the callback last in both forms. |
+| Pipe a list into `List.map(add(1, _))` | Prepend the list. The hole belongs only to `add`. |
+| Compare `10 \|> subtract(3)` and `3 \|> subtract(10, _)` | Both call `subtract(10, 3)` and yield `7`. |
+| Pipe an integer into binary `add` or `add(_, _)` | Reject both. Accept `add(1)` and `add(_, 1)` as equivalent stages. |
+| Evaluate `fetch() <- timeout(d) <- retry(n)` | Establish a new timeout around each attempted fetch. |
+| Write `List.map(xs) { x => x + 1 }` | Reject the missing argument. Suggest `List.map(xs, fn(x) { x + 1 })`. |
+| Compare `x \|> f()` and `x \|> (f())` | Check `f(x)` and `f()(x)` respectively. Never switch forms on an arity error. |
+| Pipe an ID into `Directory.Find` | Dispatch once with current evidence and retain the whole answer. |
+| Pass `None` to a stage accepting an option | Invoke the stage with `None`. An explicit `?` on the input instead exits before evaluating the stage. |
+| Execute `(x \|> f)*` | Require the call to have a symbolic full row. Preserve its opaque payload. |
+
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.16–12.20 Scoped implementations, testing contracts, operation descriptions](12f-acceptance-implementations-and-testing.md) · Next: [12.23–12.24 Scoped actors, selective waiting](12h-acceptance-concurrency.md)
+<!-- spec-nav:end -->
