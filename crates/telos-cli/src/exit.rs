@@ -16,11 +16,14 @@ pub(crate) enum Exit {
     ErrValue,
     /// A defect ended the run (§8: a located runtime diagnostic).
     Defect,
+    /// The host's answers ended (standard input reached its end) while the entry
+    /// waited on a request, so `run` cancelled the execution.
+    Cancelled,
     /// Bad command line: unknown command or flag, a malformed argument, no such entry,
     /// or arguments that do not fit the entry's parameters (`EX_USAGE`).
     Usage,
     /// This implementation cannot run the program or entry yet: an unimplemented
-    /// construct, or an entry whose requirement row is not proven empty
+    /// construct, or a signature whose requirement row is not established
     /// (`EX_UNAVAILABLE`).
     Unsupported,
     /// The runtime refused a program the checker admitted: a bug in `telos`
@@ -39,6 +42,7 @@ impl Exit {
             Self::Incomplete => 2,
             Self::ErrValue => 3,
             Self::Defect => 4,
+            Self::Cancelled => 5,
             Self::Usage => 64,
             Self::Unsupported => 69,
             Self::Internal => 70,

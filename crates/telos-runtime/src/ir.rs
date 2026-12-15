@@ -86,16 +86,12 @@ pub(crate) enum Node {
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
-    #[allow(dead_code, reason = "constructed once handlers are implemented")]
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),
     /// A tail whose value the checker completes (spec §8.3.2): evaluate `inner`, then
     /// add `wrap` around it (or around the reply of its `(state, reply)` pair).
     Complete { wrap: Wrap, target: Target, inner: NodeId },
-    /// A construct this runtime does not run yet; evaluating it is a runtime failure
-    /// naming the feature.
-    Unsupported(&'static str),
 }
 
 /// A block's statements.

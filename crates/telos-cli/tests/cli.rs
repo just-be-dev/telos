@@ -190,11 +190,56 @@ fn host_contract_errors_exit_64() {
 }
 
 #[test]
-fn effectful_entries_are_not_supported_yet() {
+fn granted_effects_reach_the_host_and_are_answered_from_stdin() {
     expect(&telos(&["run", "effects.telos"]), 0, "1\n", "");
-    let ask = telos(&["run", "--entry", "ask", "effects.telos"]);
-    assert_eq!((ask.code, ask.out.as_str()), (69, ""));
-    assert!(ask.err.starts_with("effects.telos: error[requirements-unknown]: "), "{}", ask.err);
+    expect(
+        &telos_with(&["run", "--grant", "Ask", "--entry", "ask", "effects.telos"], "41\n"),
+        0,
+        "? Ask.Question()\n41\n",
+        "",
+    );
+    // A machine counts inside the run; Console goes to the host, answers are typed.
+    let host =
+        telos_with(&["run", "--grant=Console", "host.telos", "2"], "40\n\"x\"\nnope\n2\n()\n");
+    expect(
+        &host,
+        0,
+        "? Console.Read(\"number\")\n? Console.Read(\"number\")\n? Console.Read(\"number\")\n\
+         ? Console.Read(\"number\")\n? Console.Show(\"done\")\n42\n",
+        "telos: answer refused: Expected Int for answer to Console.Read, got \"x\"\n\
+         telos: answer refused: answer `nope`: `nope` is not a literal; write a String in \
+         double quotes, e.g. '\"nope\"'\n",
+    );
+}
+
+#[test]
+fn the_end_of_input_cancels_a_pending_request() {
+    expect(
+        &telos_with(&["run", "--grant", "Console", "host.telos", "2"], "40\n"),
+        5,
+        "? Console.Read(\"number\")\n? Console.Read(\"number\")\n",
+        "host.telos: cancelled: standard input ended while a request was pending\n",
+    );
+}
+
+#[test]
+fn ungranted_and_undeclared_capabilities_are_host_errors() {
+    expect(
+        &telos(&["run", "--entry", "ask", "effects.telos"]),
+        64,
+        "",
+        "effects.telos: error[host-call]: Unhandled operation Ask.Question: the host does not \
+         provide Ask\n",
+    );
+    expect(
+        &telos(&["run", "--grant", "Nope", "host.telos", "1"]),
+        64,
+        "",
+        "host.telos: error[host-call]: Capability Nope is not an effect declared by the script\n",
+    );
+    let stdin = telos(&["run", "--grant", "Ask", "-"]);
+    assert_eq!(stdin.code, 64);
+    assert!(stdin.err.starts_with("telos: standard input (-) cannot be both"), "{}", stdin.err);
 }
 
 #[test]

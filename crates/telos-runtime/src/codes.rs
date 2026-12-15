@@ -31,7 +31,7 @@ pub const PATTERN: Code = Code::new("pattern");
 pub const NON_EXHAUSTIVE: Code = Code::new("non-exhaustive");
 /// A `match` arm that earlier arms always match first.
 pub const UNREACHABLE: Code = Code::new("unreachable");
-/// A construct this runtime does not implement yet (effects, `with`).
+/// A construct this runtime does not implement yet (machines).
 pub const UNSUPPORTED: Code = Code::new("unsupported");
 /// The run's frame stack reached [`Limits::max_frames`](crate::Limits::max_frames):
 /// recursion too deep for the configured limit.
@@ -43,3 +43,18 @@ pub const HEAP_LIMIT: Code = Code::new("heap-limit");
 pub const INTERNAL: Code = Code::new("internal");
 /// A host called a function that does not exist or passed the wrong arguments.
 pub const HOST_CALL: Code = Code::new("host-call");
+/// An `impl` for an effect that is not declared.
+pub const UNKNOWN_EFFECT: Code = Code::new("unknown-effect");
+/// A member or clause naming an operation the effect does not declare.
+pub const UNKNOWN_OPERATION: Code = Code::new("unknown-operation");
+/// A request through, or a rebinding of, an installation whose `with` has ended.
+pub const INACTIVE_INSTALLATION: Code = Code::new("inactive-installation");
+/// A request to an installation from inside its own clause, or from code its prompt
+/// does not enclose (spec §6.5, "Self calls").
+pub const SELF_REQUEST: Code = Code::new("self-request");
+/// A request no clause of the selected implementation handles or matches.
+pub const NO_CLAUSE: Code = Code::new("no-clause");
+/// An implicit clause failed for an operation whose answer is not a `Result`.
+pub const UNDECLARED_ERROR: Code = Code::new("undeclared-error");
+/// `resume` called a second time, or after its clause finished (spec §7).
+pub const CONTINUATION_USED: Code = Code::new("continuation-used");

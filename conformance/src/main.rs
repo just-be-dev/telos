@@ -12,7 +12,10 @@ use std::process::ExitCode;
 use telos_conformance::{Implementation, TelosChecker, TelosRuntime, checked_parser, cli};
 
 fn main() -> ExitCode {
-    let imp =
-        Implementation { parser: checked_parser(), checker: TelosChecker, runtime: TelosRuntime };
+    let imp = Implementation {
+        parser: checked_parser(),
+        checker: TelosChecker,
+        runtime: TelosRuntime::default(),
+    };
     cli::main(imp, std::env::args().skip(1))
 }

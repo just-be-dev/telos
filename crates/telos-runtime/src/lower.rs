@@ -21,6 +21,7 @@ pub(crate) enum Global {
     /// A value: a function, a constructor, and later effects and implementations.
     Value(Value),
     /// A declaration this runtime cannot run yet; using it fails naming `feature`.
+    #[allow(dead_code, reason = "no declaration is deferred this way since effects run")]
     Unsupported { feature: &'static str },
 }
 
@@ -75,20 +76,8 @@ pub(crate) fn load(
             ctors.push((name, CtorInfo { family: Family::Error, arity: e.fields.len() }));
         }
     }
+    let effects = handlers::effects(program);
     let mut lw = Lowerer { code: Code::default(), completions, ctors, error: None };
-    // A declaration `handlers` cannot lower yet: its bodies went unchecked, so a later
-    // load error may not be the first the program has.
-    let mut unchecked: Option<&'static str> = None;
-    let first_error = |lw: &mut Lowerer, unchecked: Option<&'static str>| {
-        lw.error.take().map(|error| match unchecked {
-            Some(feature) => Diagnostic::error(
-                Phase::Runtime,
-                codes::UNSUPPORTED,
-                format!("{feature} are not checked at load by this runtime yet"),
-            ),
-            None => error,
-        })
-    };
     for decl in &program.decls {
         let name: Name = decl.name().name.as_str().into();
         let global = match decl {
@@ -108,20 +97,15 @@ pub(crate) fn load(
                 arity: e.fields.len(),
             }))),
             Decl::Effect(_) | Decl::Impl(_) | Decl::Machine(_) => {
-                for (inline, global) in handlers::globals(&mut lw, decl)? {
-                    if let Global::Unsupported { feature } = global {
-                        unchecked = unchecked.or(Some(feature));
-                    }
-                    globals.insert(inline, global);
-                }
-                if let Some(error) = first_error(&mut lw, unchecked) {
+                globals.extend(handlers::declare(&mut lw, decl, &effects)?);
+                if let Some(error) = lw.error.take() {
                     return Err(error);
                 }
                 continue;
             }
         };
         globals.insert(name, global);
-        if let Some(error) = first_error(&mut lw, unchecked) {
+        if let Some(error) = lw.error.take() {
             return Err(error);
         }
     }
@@ -289,7 +273,6 @@ impl Lowerer {
     }
 
     /// Run `f` with `extra` constructors visible to patterns (a machine's states).
-    #[allow(dead_code, reason = "for machines, in handlers")]
     pub(crate) fn with_constructors<R>(
         &mut self,
         extra: Vec<(Name, CtorInfo)>,
@@ -300,6 +283,16 @@ impl Lowerer {
         let out = f(self);
         self.ctors.truncate(depth);
         out
+    }
+
+    /// Whether the checker decided completions (§8.3.2).
+    pub(crate) const fn is_elaborated(&self) -> bool {
+        self.completions.is_elaborated()
+    }
+
+    /// The load-time error recorded so far, if any, as an `Err`.
+    pub(crate) fn take_error(&mut self) -> Result<(), Diagnostic> {
+        self.error.take().map_or(Ok(()), Err)
     }
 
     /// Record a load-time error; the first one recorded fails the load.

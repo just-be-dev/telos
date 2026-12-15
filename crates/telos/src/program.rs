@@ -1,5 +1,7 @@
 //! Loading through the checker gate, and running entries.
 
+use std::rc::Rc;
+
 use telos_check::{CheckReport, LoadPolicy, Status};
 use telos_core::{Code, Diagnostic, Phase, Source};
 use telos_runtime::completion::{Insertion, Target, Wrap};
@@ -7,8 +9,9 @@ use telos_runtime::{Limits, Value, codes};
 use telos_syntax::ast::{self, Decl, TypeKind};
 use telos_syntax::lexer::{Keyword, Token, TokenKind, tokenize};
 
-use crate::entries::{Entries, Entry, Requirements};
+use crate::entries::{Entries, Entry};
 use crate::error::{CallError, LoadError, Unestablished};
+use crate::execution::{Execution, classify, host};
 use crate::value::{Declared, HostValue};
 
 /// An entry's contract, as `Program#signature` describes it (§10).
@@ -16,8 +19,8 @@ use crate::value::{Declared, HostValue};
 pub struct Signature {
     /// Parameter names, in order.
     pub params: Vec<String>,
-    /// The effects the host must grant, sorted. Only entries whose row is proven empty
-    /// have a signature yet (see [`Requirements`]).
+    /// The effects the host must grant, sorted. Until the checker infers requirement
+    /// rows, only entries of a program that declares no effect have a signature.
     pub requirements: Vec<String>,
 }
 
@@ -28,7 +31,7 @@ pub struct Program {
     runtime: telos_runtime::Program,
     report: CheckReport,
     entries: Entries,
-    declared: Declared,
+    declared: Rc<Declared>,
 }
 
 /// Parse, check and load `source`.
@@ -63,7 +66,7 @@ impl Program {
                 report: Box::new(report),
             });
         }
-        let entries = Entries::of(source, &tokens, &program);
+        let entries = Entries::of(&program);
         if !entries.effects.is_empty()
             && let Some(span) = explicit_row(source, &tokens)
         {
@@ -90,7 +93,7 @@ impl Program {
                 _ => None,
             })
             .collect();
-        Ok(Self { runtime, report, entries, declared: Declared { errors } })
+        Ok(Self { runtime, report, entries, declared: Rc::new(Declared { errors }) })
     }
 
     /// The checker's report: warnings, declaration types and the elaboration.
@@ -99,11 +102,10 @@ impl Program {
         &self.report
     }
 
-    /// What is known about `entry`'s requirement row; `None` if there is no such
-    /// function.
-    #[must_use]
-    pub fn requirements(&self, entry: &str) -> Option<Requirements> {
-        self.entries.functions.get(entry).map(|e| e.requirements)
+    /// The effects a host may grant: `effect` declarations and inline machine effects,
+    /// sorted.
+    pub fn effects(&self) -> impl Iterator<Item = &str> {
+        self.entries.effects.iter().map(String::as_str)
     }
 
     /// The contract of `entry`.
@@ -111,10 +113,20 @@ impl Program {
     /// # Errors
     ///
     /// [`CallError::Host`] if there is no such function, [`CallError::Unsupported`]
-    /// if its requirements are not established.
+    /// if its requirements are not established: the checker does not infer
+    /// requirement rows yet, so only a program that declares no effect has them.
     pub fn signature(&self, entry: &str) -> Result<Signature, CallError> {
         let e = self.entry(entry)?;
-        pure(entry, e)?;
+        if !self.entries.effects.is_empty() {
+            return Err(CallError::Unsupported(Diagnostic::error(
+                Phase::Host,
+                REQUIREMENTS_UNKNOWN,
+                format!(
+                    "The requirements of {entry} are not established: the checker does not \
+                     infer requirement rows yet"
+                ),
+            )));
+        }
         Ok(Signature {
             params: e.params.iter().map(|p| p.name.name.clone()).collect(),
             requirements: Vec::new(),
@@ -126,26 +138,26 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// [`CallError::Host`] for a missing entry, an entry with requirements, or
-    /// arguments that do not fit; [`CallError::Failed`] for a defect;
-    /// [`CallError::Unsupported`] for an entry this implementation cannot run yet.
+    /// [`CallError::Host`] for a missing entry, arguments that do not fit, or a run
+    /// that reaches the host with an operation (no capability is granted);
+    /// [`CallError::Failed`] for a defect; [`CallError::Unsupported`] for a construct
+    /// this implementation cannot run yet.
     pub fn call(&self, entry: &str, args: &[HostValue]) -> Result<HostValue, CallError> {
         let e = self.entry(entry)?;
-        pure(entry, e)?;
         let values = self.arguments(entry, e, args)?;
-        let mut execution = self.begin(entry, values, Limits::default())?;
+        let mut execution = self.begin(entry, values, &[], Limits::default())?;
         execution.finish()
     }
 
     /// Start an execution of `entry(args...)`, granting `capabilities` (`Program.start`).
-    /// It does not run until [`Execution::step`].
+    /// It does not run until [`Execution::step`] or [`Execution::run`]. An operation
+    /// that reaches the host suspends the execution with a one-shot token if its
+    /// effect is granted, and ends it with [`CallError::Host`] otherwise.
     ///
     /// # Errors
     ///
     /// [`CallError::Host`] for a missing entry, arguments that do not fit, or a
-    /// capability that is not an effect the program declares;
-    /// [`CallError::Unsupported`] if the entry's requirements are not established
-    /// (effects, handlers and machines are not implemented yet).
+    /// capability that is not an effect the program declares.
     pub fn start(
         &self,
         entry: &str,
@@ -176,8 +188,7 @@ impl Program {
                 )));
             }
         }
-        pure(entry, e)?;
-        self.begin(entry, values, limits)
+        self.begin(entry, values, capabilities, limits)
     }
 
     fn entry(&self, name: &str) -> Result<&Entry, CallError> {
@@ -210,83 +221,15 @@ impl Program {
         Ok(values)
     }
 
-    fn begin(&self, name: &str, args: Vec<Value>, limits: Limits) -> Result<Execution, CallError> {
+    fn begin(
+        &self,
+        name: &str,
+        args: Vec<Value>,
+        capabilities: &[&str],
+        limits: Limits,
+    ) -> Result<Execution, CallError> {
         let run = self.runtime.start_with(name, args, limits).map_err(classify)?;
-        Ok(Execution { run })
-    }
-}
-
-/// An execution of an entry: heap data the host drives with [`Execution::step`].
-#[derive(Debug)]
-pub struct Execution {
-    run: telos_runtime::Run,
-}
-
-/// What an [`Execution`] did in one [`Execution::step`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Progress {
-    /// The entry returned this value (an `Err` for an entry that failed).
-    Done(HostValue),
-    /// The budget ran out; step again to continue.
-    Paused,
-}
-
-impl Execution {
-    /// Take up to `budget` evaluation steps.
-    ///
-    /// # Errors
-    ///
-    /// [`CallError::Failed`] for a defect, [`CallError::Unsupported`] when the run
-    /// reaches a construct this runtime does not implement, [`CallError::Host`] when
-    /// stepped after it ended.
-    pub fn step(&mut self, budget: u64) -> Result<Progress, CallError> {
-        match self.run.step(budget) {
-            telos_runtime::Step::Done(v) => Ok(Progress::Done(HostValue::from_runtime(&v))),
-            telos_runtime::Step::Paused => Ok(Progress::Paused),
-            telos_runtime::Step::Failed(d) => Err(classify(d)),
-        }
-    }
-
-    /// Step until the execution ends.
-    ///
-    /// # Errors
-    ///
-    /// As [`Execution::step`].
-    pub fn finish(&mut self) -> Result<HostValue, CallError> {
-        loop {
-            if let Progress::Done(v) = self.step(u64::MAX)? {
-                return Ok(v);
-            }
-        }
-    }
-}
-
-fn host(message: String) -> CallError {
-    CallError::Host(Diagnostic::error(Phase::Host, codes::HOST_CALL, message))
-}
-
-fn classify(d: Diagnostic) -> CallError {
-    if d.code == codes::UNSUPPORTED {
-        CallError::Unsupported(d)
-    } else if d.phase == Phase::Host {
-        CallError::Host(d)
-    } else {
-        CallError::Failed(d)
-    }
-}
-
-/// `Ok` if `entry`'s requirement row is proven empty.
-fn pure(name: &str, entry: &Entry) -> Result<(), CallError> {
-    match entry.requirements {
-        Requirements::None => Ok(()),
-        Requirements::Unknown => Err(CallError::Unsupported(Diagnostic::error(
-            Phase::Host,
-            REQUIREMENTS_UNKNOWN,
-            format!(
-                "The requirements of {name} are not established: requirement rows, effects, \
-                 handlers and machines are not implemented yet"
-            ),
-        ))),
+        Ok(Execution::new(run, self.declared.clone(), capabilities))
     }
 }
 

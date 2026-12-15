@@ -8,7 +8,7 @@ use crate::{check, run};
 
 pub(crate) const USAGE: &str = "\
 usage: telos check [--types] [--allow-incomplete] FILE...
-       telos run [--entry NAME] FILE [ARG...]
+       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
        telos help | --version
 
 FILE is a Telos script, or - for standard input.
@@ -20,7 +20,11 @@ run    Load FILE through the checker (only a verified program runs) and call its
        entry (default main) with the ARGs. Prints the result to stdout and
        diagnostics to stderr. Each ARG is one Telos literal: 42, -7,
        123456789012345678901234567890, true, \"text\", (), (1, \"a\"), Some(1),
-       None, Ok(1), Err(NotFound(\"x\")). Only pure entries run so far.
+       None, Ok(1), Err(NotFound(\"x\")).
+       --grant EFFECT lets operations of EFFECT reach the host: each request is
+       printed to stdout as `? Effect.Op(ARG, ...)` and answered by one line of
+       standard input, a Telos literal like an ARG (a refused answer is reported
+       and asked again). End of input cancels the run.
 
 exit status:
    0  verified (check) or a value returned (run)
@@ -28,7 +32,9 @@ exit status:
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run: the entry returned Err(...)
    4  run: a defect ended the run
-  64  bad usage, no such entry, or arguments that do not fit
+   5  run: standard input ended while a request was pending; the run was cancelled
+  64  bad usage, no such entry, arguments that do not fit, or an operation of
+      an effect that was not granted
   69  not supported by this implementation yet
   70  internal error: the runtime refused a checked program
   74  output could not be written";
@@ -62,6 +68,8 @@ pub(crate) struct CheckOptions {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct RunOptions {
     pub(crate) entry: String,
+    /// The effects granted with `--grant`, in order.
+    pub(crate) grants: Vec<String>,
     pub(crate) file: String,
     /// The entry arguments, as written; [`crate::args`] parses them.
     pub(crate) args: Vec<String>,
@@ -139,6 +147,7 @@ fn parse_check(rest: &[String]) -> Result<CheckOptions, String> {
 /// no `--`.
 fn parse_run(rest: &[String]) -> Result<RunOptions, String> {
     let mut entry = None;
+    let mut grants = Vec::new();
     let mut iter = rest.iter();
     let mut flags = true;
     let file = loop {
@@ -154,6 +163,14 @@ fn parse_run(rest: &[String]) -> Result<RunOptions, String> {
             flag if flags && flag.starts_with("--entry=") => {
                 entry = Some(flag["--entry=".len()..].to_owned());
             }
+            "--grant" if flags => match iter.next() {
+                Some(effect) if !effect.is_empty() => grants.push(effect.clone()),
+                _ => return Err("--grant needs an EFFECT".into()),
+            },
+            flag if flags && flag.starts_with("--grant=") => match &flag["--grant=".len()..] {
+                "" => return Err("--grant needs an EFFECT".into()),
+                effect => grants.push(effect.to_owned()),
+            },
             flag if flags && flag.starts_with('-') && flag != STDIN => {
                 return Err(format!("unknown flag `{flag}` for run"));
             }
@@ -164,7 +181,10 @@ fn parse_run(rest: &[String]) -> Result<RunOptions, String> {
     if entry.is_empty() {
         return Err("--entry needs a NAME".into());
     }
-    Ok(RunOptions { entry, file, args: iter.cloned().collect() })
+    if file == STDIN && !grants.is_empty() {
+        return Err("standard input (-) cannot be both the script and the host's answers".into());
+    }
+    Ok(RunOptions { entry, grants, file, args: iter.cloned().collect() })
 }
 
 #[cfg(test)]
@@ -193,16 +213,18 @@ mod tests {
             parse(&argv(&["run", "--entry", "add", "-", "-7", "--entry"])),
             Ok(Command::Run(RunOptions {
                 entry: "add".into(),
+                grants: vec![],
                 file: "-".into(),
                 args: argv(&["-7", "--entry"]),
             }))
         );
         assert_eq!(
-            parse(&argv(&["run", "--entry=f", "x.telos"])),
+            parse(&argv(&["run", "--entry=f", "--grant", "A", "--grant=B", "x.telos", "--grant"])),
             Ok(Command::Run(RunOptions {
                 entry: "f".into(),
+                grants: argv(&["A", "B"]),
                 file: "x.telos".into(),
-                args: vec![]
+                args: argv(&["--grant"]),
             }))
         );
     }
@@ -218,6 +240,12 @@ mod tests {
             (&["run"][..], "run needs a FILE"),
             (&["run", "--entry"][..], "--entry needs a NAME"),
             (&["run", "--entry=", "a"][..], "--entry needs a NAME"),
+            (&["run", "--grant"][..], "--grant needs an EFFECT"),
+            (&["run", "--grant=", "a"][..], "--grant needs an EFFECT"),
+            (
+                &["run", "--grant", "A", "-"][..],
+                "standard input (-) cannot be both the script and the host's answers",
+            ),
             (&["run", "-x", "a"][..], "unknown flag `-x` for run"),
         ] {
             assert_eq!(parse(&argv(args)), Err(expected.to_owned()), "{args:?}");

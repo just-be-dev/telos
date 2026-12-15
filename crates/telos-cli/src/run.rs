@@ -1,23 +1,26 @@
 //! `telos run`: load a script through the `telos` façade (syntax, then the checker
 //! gate, then the runtime's load) and drive one entry to completion.
 //!
-//! The host loop is [`drive`]: it steps an [`Execution`] with a budget until it ends.
-//! Executions cannot suspend on a host request yet, so every run here is pure. When
-//! the façade's [`Progress`] gains a suspended state, [`drive`] stops compiling until
-//! that state is handled there, by a host that answers requests (the capabilities
-//! `run` grants would be passed to [`telos::Program::start`] in [`run`]).
+//! The host loop is [`drive`]: it steps an [`Execution`] with a budget. When an
+//! operation of a granted effect (`--grant`) reaches the host, it prints the request
+//! to stdout as `? Effect.Op(ARG, ...)` and reads the answer, one Telos literal per
+//! line, from standard input; a refused answer (malformed, or not of the declared
+//! answer type) is reported on stderr and the same request is asked again, since the
+//! token stays pending. End of input cancels the execution.
 
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 
-use telos::{CallError, Execution, Family, HostValue, LoadError, Program, Progress, Unestablished};
+use telos::{
+    CallError, Execution, Family, HostValue, LoadError, Progress, Suspension, Unestablished,
+};
 use telos_core::{Code, Diagnostic, Phase, Severity, Source};
 
 use crate::cli::{Io, RunOptions, usage};
 use crate::exit::Exit;
 use crate::{args, input};
 
-/// Evaluation steps per [`Execution::step`]. Pure runs need no interleaving; the
-/// slice only bounds how long the host goes without control.
+/// Evaluation steps per [`Execution::step`]; the slice only bounds how long the host
+/// goes without control.
 const BUDGET: u64 = 1 << 20;
 
 /// The code of the diagnostic `run` prints for an explicit `requires` row, which the
@@ -46,12 +49,27 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
     for d in &program.report().diagnostics {
         writeln!(io.err, "{}", d.render(&source))?;
     }
-    match call(&program, &options.entry, &values) {
-        Ok(value) => {
+    let grants: Vec<&str> = options.grants.iter().map(String::as_str).collect();
+    let mut answers = BufReader::new(&mut *io.stdin);
+    let ended = program
+        .start(&options.entry, &values, &grants)
+        .map_err(Driven::Call)
+        .and_then(|execution| drive(execution, &mut answers, io.out, io.err));
+    match ended {
+        Ok(Some(value)) => {
             writeln!(io.out, "{value}")?;
             Ok(if is_err(&value) { Exit::ErrValue } else { Exit::Ok })
         }
-        Err(error) => {
+        Ok(None) => {
+            writeln!(
+                io.err,
+                "{}: cancelled: standard input ended while a request was pending",
+                source.name()
+            )?;
+            Ok(Exit::Cancelled)
+        }
+        Err(Driven::Io(e)) => Err(e),
+        Err(Driven::Call(error)) => {
             writeln!(io.err, "{}", error.diagnostic().render(&source))?;
             Ok(match error {
                 CallError::Host(_) => Exit::Usage,
@@ -62,18 +80,74 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
     }
 }
 
-/// Start `entry(args...)` with no capabilities and drive it.
-fn call(program: &Program, entry: &str, args: &[HostValue]) -> Result<HostValue, CallError> {
-    drive(program.start(entry, args, &[])?)
+/// Why [`drive`] stopped without a value.
+enum Driven {
+    Call(CallError),
+    Io(io::Error),
 }
 
-/// The host loop: step until the execution returns or fails.
-fn drive(mut execution: Execution) -> Result<HostValue, CallError> {
+impl From<CallError> for Driven {
+    fn from(e: CallError) -> Self {
+        Self::Call(e)
+    }
+}
+
+impl From<io::Error> for Driven {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// The host loop: step until the execution returns (`Some`) or fails, answering each
+/// request from `answers`; `None` if `answers` ended and the execution was cancelled.
+fn drive(
+    mut execution: Execution,
+    answers: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Option<HostValue>, Driven> {
     loop {
         match execution.step(BUDGET)? {
-            Progress::Done(value) => return Ok(value),
+            Progress::Done(value) => return Ok(Some(value)),
             Progress::Paused => {}
+            Progress::Suspended(suspension) => {
+                if !answer(&mut execution, &suspension, answers, out, err)? {
+                    execution.cancel(suspension.token)?;
+                    return Ok(None);
+                }
+            }
         }
+    }
+}
+
+/// Ask for an answer to `suspension` until one is accepted (`true`) or input ends.
+fn answer(
+    execution: &mut Execution,
+    suspension: &Suspension,
+    answers: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Driven> {
+    let request = &suspension.request;
+    let args: Vec<String> = request.args.iter().map(ToString::to_string).collect();
+    let mut line = String::new();
+    loop {
+        writeln!(out, "? {}.{}({})", request.effect, request.op, args.join(", "))?;
+        out.flush()?;
+        line.clear();
+        if answers.read_line(&mut line)? == 0 {
+            return Ok(false);
+        }
+        let text = line.trim_end_matches(['\n', '\r']);
+        let refusal = match args::parse_answer(text) {
+            Ok(value) => match execution.complete(suspension.token, &value) {
+                Ok(()) => return Ok(true),
+                Err(CallError::Host(d)) => d.message,
+                Err(other) => return Err(other.into()),
+            },
+            Err(message) => message,
+        };
+        writeln!(err, "telos: answer refused: {refusal}")?;
     }
 }
 

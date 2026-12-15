@@ -255,7 +255,8 @@ impl Value {
     #[must_use]
     pub fn may_hold_env(&self) -> bool {
         match self {
-            Self::Closure(_) | Self::Handler(_) => true,
+            Self::Closure(_) => true,
+            Self::Handler(h) => crate::handlers::may_hold_env(h),
             Self::Tuple(t) => t.has_env,
             Self::Variant(v) => v.has_env,
             Self::Partial(p) => p.has_env,

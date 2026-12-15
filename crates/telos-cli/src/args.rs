@@ -25,9 +25,21 @@ const MAX_DEPTH: usize = 64;
 ///
 /// A one-line message naming the argument.
 pub(crate) fn parse(index: usize, text: &str) -> Result<HostValue, String> {
-    let fail = |message: &str| format!("argument {index} `{text}`: {message}");
-    let source =
-        Source::new(format!("argument {index}"), text).map_err(|e| fail(&e.to_string()))?;
+    literal(&format!("argument {index}"), text)
+}
+
+/// Parse `text`, one line the host answered a request with.
+///
+/// # Errors
+///
+/// A one-line message quoting the answer.
+pub(crate) fn parse_answer(text: &str) -> Result<HostValue, String> {
+    literal("answer", text)
+}
+
+fn literal(what: &str, text: &str) -> Result<HostValue, String> {
+    let fail = |message: &str| format!("{what} `{text}`: {message}");
+    let source = Source::new(what, text).map_err(|e| fail(&e.to_string()))?;
     let tokens = tokenize(&source).map_err(|d| fail(&d.message))?;
     let mut parser = Parser { source: &source, tokens: &tokens, pos: 0 };
     let value = parser.value(0).map_err(|m| fail(&m))?;
