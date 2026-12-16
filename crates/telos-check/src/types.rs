@@ -23,9 +23,6 @@ pub(crate) type RowId = usize;
 pub(crate) enum ViewTy {
     /// `Stepped`: what `Range.by(range, step)` returns.
     Stepped,
-    /// `Reversed<Range>` (`false`) or `Reversed<Stepped>` (`true`): what `reversed`
-    /// returns.
-    Reversed { stepped: bool },
     /// `Scalars`: what `String.scalars(text)` returns.
     Scalars,
 }
@@ -35,8 +32,6 @@ impl ViewTy {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Stepped => "Stepped",
-            Self::Reversed { stepped: false } => "Reversed<Range>",
-            Self::Reversed { stepped: true } => "Reversed<Stepped>",
             Self::Scalars => "Scalars",
         }
     }
@@ -45,7 +40,7 @@ impl ViewTy {
     pub(crate) fn item(self) -> Ty {
         match self {
             Self::Scalars => Ty::Str,
-            Self::Stepped | Self::Reversed { .. } => Ty::Int,
+            Self::Stepped => Ty::Int,
         }
     }
 }

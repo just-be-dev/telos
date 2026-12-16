@@ -1,6 +1,9 @@
-// The consumers never shadow a program's names. A program that declares count
-// keeps its own; a local named find hides the library's like any outer name; the
-// consumers it does not declare are still available.
+// The consumers are an ordinary module: a program sees the ones it imports. A
+// program that declares count keeps its own (it does not import it); a local named
+// find is just a local; an implementation named any is the program's, and the
+// imported fold uses it.
+import std/iterate.{all, fold}
+
 fn count(label: String) -> String {
     "count {label}"
 }

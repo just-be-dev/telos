@@ -145,8 +145,8 @@ the `division-by-zero` defect, as for the operators.
 
 ### `std/string`
 
-Strings cannot be taken apart yet (no length, slicing or scalar view; `String.scalars`
-belongs to the iteration work), so this module only builds strings and passes
+Strings cannot be taken apart yet (no length or slicing; `String.scalars(s)` traverses
+the scalar values, see `std/iterate`), so this module only builds strings and passes
 Unicode through untouched.
 
 | Function | Type | Notes |
@@ -155,6 +155,37 @@ Unicode through untouched.
 | `join(parts, separator)` | `fn(List<String>, String) -> String` | `""` for no parts |
 | `concat(parts)` | `fn(List<String>) -> String` | |
 | `repeat(s, count)` | `fn(String, Int) -> String` | negative count: `negative-count` defect |
+
+### `std/iterate`
+
+Generic consumers and pure views over any source `S` with `Iterate` evidence (spec
+§2.2, §2.3.8): lists, ranges, `Range.by` and `String.scalars` views, `reversed(...)`,
+user types with an `impl Iterate`, and the views below. `T` is the item type the
+source's evidence determines.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `count(source)` | `fn(S) -> Int` | |
+| `any(source, test)`, `all(source, test)` | `fn(S, fn(T) -> Bool requires R) -> Bool` | stop at the first item that decides |
+| `find(source, wanted)` | `fn(S, fn(T) -> Bool requires R) -> T?` | stops at the first match |
+| `fold(source, initial, step)` | `fn(S, A, fn(A, T) -> A requires R) -> A` | |
+| `collect(source)` | `fn(S) -> List<T>` | in traversal order |
+| `enumerate(source)` | `fn(S) -> Enumerated<S>` | items `(Int, T)`, from 0 |
+| `take(source, count)` | `fn(S, Int) -> Taken<S>` | count ≤ 0 takes nothing |
+| `drop(source, count)` | `fn(S, Int) -> Dropped<S>` | count ≤ 0 skips nothing |
+| `zip(first, second)` | `fn(A, B) -> Zipped<A, B>` | items `(T, U)`; ends with the shorter |
+| `map(source, transform)` | `fn(S, fn(T) -> B requires {}) -> Mapped<S, T, B>` | |
+| `filter(source, keep)` | `fn(S, fn(T) -> Bool requires {}) -> Filtered<S, T>` | |
+
+A consumer traverses its source once, now; its callback's effects are the call's.
+A view is an opaque value that holds its source and traverses nothing until a `for`
+or a consumer runs it; it can be stored and traversed again, from the start each
+time. So a view's function must be pure: effectful work goes in a consumer, a loop
+body or `List.map`. Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
+and stop asking their source once they end, so a view of an infinite source ends
+when the view does. `zip` requires `Iterate<A> | Alongside<B>`; `Alongside` is
+`Iterate` under a second name (a declaration tracks one instance of a generic
+effect), implemented for every source with `Iterate`.
 
 ## How the modules load
 
@@ -166,6 +197,8 @@ Unicode through untouched.
   selective (`import std/list.{sort_by}`) imports; functions passed as values across
   modules (`List.map(pairs, pair.swap)`).
 - One std module imports none of the others today; the layout allows it (no cycles).
+- An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
+  the module is imported.
 - Private helpers (`list.size`, `option.item_count`) are unreachable from importers
   (`private-member`).
 - Inferred rows and error sets survive the module boundary: `std/result` is
@@ -181,5 +214,6 @@ Unicode through untouched.
   (`unchecked`), so there is no `list.contains`, `index_of`, `dedup` or generic
   `sort`/`maximum`. They need an `Eq`/`Ord`-style interface.
 - `Float` helpers, string inspection and parsing (need primitives first).
-- `List.length`, ranges and the iteration consumers and views (separate work);
-  `size`/`item_count` helpers stand in privately.
+- `size`/`item_count` helpers predate `List.length` and stand in privately.
+- Effectful views (a `map` whose function has effects, run at the consuming loop):
+  they need a row variable as an implementation prerequisite (iteration design N6).

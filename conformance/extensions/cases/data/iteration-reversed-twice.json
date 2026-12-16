@@ -3,8 +3,8 @@
   "title": "a Reversed view cannot be reversed again",
   "source": "iteration-reversed-twice.telos",
   "tier": "normative",
-  "spec": ["\u00a72.3.8"],
-  "note": "\u00a72.3.8 (proposed) specifies traversal views and the for operands they add; the checker rejects the program at the location given.",
+  "spec": ["§2.3.8"],
+  "note": "§2.3.8 (proposed): reversed requires Reverse of its source, and Reversed<S> has no Reverse implementation. Both the loop's Iterate request (through the prelude implementation for Reversed<S>, whose prerequisite is Reverse<Reversed<Range>>) and the call of reversed are rejected where they are made.",
   "load": {
     "failure": {
       "kind": "runtime",
@@ -19,7 +19,15 @@
         "severity": "error",
         "loc": {
           "line": 4,
-          "col": 31
+          "col": 5
+        }
+      },
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 22
         }
       }
     ]

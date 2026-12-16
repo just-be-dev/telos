@@ -1,0 +1,385 @@
+{
+  "format": "telos-conformance/1",
+  "title": "pure views build values that are traversed lazily, composed and reused",
+  "source": "views.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§2.2", "§2.3.8", "§5.6.6"],
+  "note": "Proposed, iteration design phase 5: the bundled module std/iterate provides the pure views enumerate, take, drop, zip, map and filter (§2.3.8, §11.5). Each builds an opaque view value holding its source; its Iterate implementation requests Iterate of that source, so nothing runs until the view is traversed.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "enumerate pairs each item with its position",
+      "mode": "call",
+      "entry": "labels",
+      "args": [
+        {
+          "list": [
+            {
+              "string": "x"
+            },
+            {
+              "string": "y"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "0=x;1=y;"
+        }
+      }
+    },
+    {
+      "name": "filter, map and take over an infinite source end",
+      "mode": "call",
+      "entry": "squares_of_evens",
+      "args": [
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "4"
+            },
+            {
+              "int": "16"
+            },
+            {
+              "int": "36"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "take and drop past either end",
+      "mode": "call",
+      "entry": "windows",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "4"
+                },
+                {
+                  "int": "5"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "list": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "counts of 0 or less take and drop nothing",
+      "mode": "call",
+      "entry": "counts",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "zip ends with the shorter source",
+      "mode": "call",
+      "entry": "pairs",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "tuple": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "string": "a"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "string": "b"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "2"
+                    },
+                    {
+                      "string": "c"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "tuple": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "int": "2"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "2"
+                    },
+                    {
+                      "int": "3"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a stored view is traversed afresh, nested and zipped with itself",
+      "mode": "call",
+      "entry": "reuse",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "9"
+            },
+            {
+              "list": [
+                {
+                  "tuple": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "int": "1"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "2"
+                    },
+                    {
+                      "int": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "views over reversed lists, scalars and Range.by views",
+      "mode": "call",
+      "entry": "composed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "tuple": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "30"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "int": "20"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "2"
+                    },
+                    {
+                      "int": "10"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "a!"
+                },
+                {
+                  "string": "b!"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "tuple": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "5"
+                    }
+                  ]
+                },
+                {
+                  "tuple": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "int": "10"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the loop body's effects run per item the filtered view yields",
+      "mode": "start",
+      "entry": "logged",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "-1"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      ],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "0:3"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "1:4"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    }
+  ]
+}

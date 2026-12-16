@@ -40,6 +40,11 @@ impl Entries {
         let mut functions = HashMap::new();
         for decl in &program.decls {
             match decl {
+                // The prelude's traversal effects (`Iterate`, `Reverse`, §2.2, §2.3.8)
+                // are answered by evidence, never by a host.
+                Decl::Effect(e)
+                    if [telos_syntax::library::ITERATE, telos_syntax::library::REVERSE]
+                        .contains(&e.name.name.as_str()) => {}
                 Decl::Effect(e) => {
                     effects.insert(e.name.name.clone());
                 }

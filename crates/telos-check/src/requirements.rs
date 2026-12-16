@@ -137,6 +137,32 @@ impl Reqs {
         set.into_iter().map(str::to_owned).collect()
     }
 
+    /// The number of violations recorded so far.
+    pub(crate) fn violation_count(&self) -> usize {
+        self.violations.len()
+    }
+
+    /// Report the violations recorded after the first `from` against `origin`
+    /// instead of the bound they exceeded, when that bound is a callable type's: an
+    /// argument that needs more than its parameter's callable type allows is
+    /// reported where it is passed, not where the parameter was declared (which may
+    /// be in another module).
+    pub(crate) fn relocate_since(&mut self, from: usize, origin: &Origin) {
+        for v in self.violations.iter_mut().skip(from) {
+            if v.origin.owner == "callable type" {
+                v.origin = origin.clone();
+            }
+        }
+        let mut seen = Vec::new();
+        self.violations.retain(|v| {
+            let fresh = !seen.contains(v);
+            if fresh {
+                seen.push(v.clone());
+            }
+            fresh
+        });
+    }
+
     /// Take the violations recorded so far.
     pub(crate) fn take_violations(&mut self) -> Vec<Violation> {
         std::mem::take(&mut self.violations)

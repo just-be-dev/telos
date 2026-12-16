@@ -252,10 +252,17 @@ impl Checker<'_> {
                 self.error(codes::REQUIREMENTS, message, captured);
                 continue;
             }
-            let message = format!(
-                "{} requires {} outside its declared requirements",
-                v.origin.owner, v.effect
-            );
+            let message = if v.origin.owner.starts_with("Argument ") {
+                format!(
+                    "{} requires {}, outside the requirements its parameter's callable type declares",
+                    v.origin.owner, v.effect
+                )
+            } else {
+                format!(
+                    "{} requires {} outside its declared requirements",
+                    v.origin.owner, v.effect
+                )
+            };
             self.error(codes::REQUIREMENTS, message, v.origin.span);
         }
     }

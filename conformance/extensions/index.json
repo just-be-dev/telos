@@ -345,13 +345,12 @@
     },
     {
       "id": "iteration-views",
-      "readme": "Traversal views: `Range.by(range, step)`, `reversed` of a range or a `Range.by` view, `String.scalars(text)` by Unicode scalar value, the bare-String `for` rejection, and `List.length`.",
+      "readme": "Traversal views: `Range.by(range, step)`, `reversed` of a list, a range or a `Range.by` view (through the prelude effect `Reverse`), `String.scalars(text)` by Unicode scalar value, the bare-String `for` rejection, and `List.length`.",
       "added": "5ba79ab",
       "spec": ["§2.3.8", "§2.3.7", "§5.3.1"],
-      "positive": ["data/iteration-views"],
+      "positive": ["data/iteration-views", "data/iteration-reversed-list"],
       "negative": [
         "data/iteration-by-type",
-        "data/iteration-reversed-list",
         "data/iteration-reversed-twice",
         "data/iteration-scalars-int",
         "data/iteration-string-for",
@@ -361,7 +360,7 @@
     },
     {
       "id": "iteration-evidence",
-      "readme": "`for` over `Iterate` evidence: user-defined sources through canonical or scoped implementations, early exits, suspension in `Next`, irrefutable pattern binders, the generic consumers `count`, `any`, `all`, `find`, `fold` and `collect` (pure and effectful callbacks, short-circuiting, optional items, no shadowing of program names), and the missing-implementation, overlap and unknown-source rejections.",
+      "readme": "`for` over `Iterate` evidence: user-defined sources through canonical or scoped implementations, early exits, suspension in `Next`, irrefutable pattern binders, the generic consumers `count`, `any`, `all`, `find`, `fold` and `collect` of `std/iterate` (pure and effectful callbacks, short-circuiting, optional items, no shadowing of program names), its pure views `enumerate`, `take`, `drop`, `zip`, `map` and `filter` (lazy, composable, reusable, pure functions only), and the missing-implementation, overlap and unknown-source rejections.",
       "added": "4599d93",
       "spec": ["§2.2", "§5.6.1", "§5.6.3", "§5.6.6"],
       "positive": [
@@ -370,7 +369,8 @@
         "iteration/effectful-consumers",
         "iteration/scoped-alternative",
         "iteration/suspending-traversal",
-        "iteration/user-sources"
+        "iteration/user-sources",
+        "iteration/views"
       ],
       "negative": [
         "iteration/consumer-item-mismatch",
@@ -379,7 +379,9 @@
         "iteration/no-implementation",
         "iteration/overlapping-implementations",
         "iteration/refutable-binder",
-        "iteration/unknown-source"
+        "iteration/unknown-source",
+        "iteration/view-impure-callback",
+        "iteration/view-no-implementation"
       ],
       "pending": []
     }

@@ -391,34 +391,43 @@ impl Checker<'_> {
         }
     }
 
-    /// Structural decrease along recursive prerequisite paths (§5.6.3). A
-    /// prerequisite whose effect can lead back to the implementation's own effect must
-    /// be smaller than the head: fewer type constructors and variables in total, and
-    /// no variable more often (the Paterson conditions). Every step of a cyclic path
-    /// then shrinks a finite measure and resolution terminates; a step leaving the
-    /// cycle cannot return to it.
+    /// Structural decrease along recursive prerequisite paths (§5.6.3). Each
+    /// prerequisite is compared with the head on their keys, by the number of type
+    /// constructors and variables and the occurrences of each variable (the Paterson
+    /// measure): *smaller* (fewer in total, no variable more often), *no larger* (no
+    /// more in total, no variable more often), or neither. A prerequisite whose
+    /// effect can lead back to the implementation's own effect must be no larger, and
+    /// every such cycle must take at least one smaller step: a cycle of
+    /// no-larger steps alone is rejected. Along any resolution path the measure then
+    /// never grows and shrinks infinitely often, so resolution terminates; a step
+    /// leaving every cycle cannot return to it. (An adapter effect that forwards to
+    /// `Iterate` at the same source, `impl Second<S, T, St> requires Iterate<S, T,
+    /// St>`, is a no-larger step; the cycle through it closes with a smaller one.)
     fn check_decrease(&mut self) {
-        let mut graph: HashMap<&str, BTreeSet<&str>> = HashMap::new();
-        for c in &self.canonicals {
-            graph
-                .entry(c.effect.as_str())
-                .or_default()
-                .extend(c.prereqs.iter().map(String::as_str));
+        #[derive(PartialEq)]
+        enum Step {
+            Smaller,
+            NoLarger,
+            Larger,
         }
-        let reaches = |from: &str, to: &str| {
+        let mut graph: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for c in &self.canonicals {
+            graph.entry(c.effect.clone()).or_default().extend(c.prereqs.iter().cloned());
+        }
+        let reaches = |graph: &HashMap<String, BTreeSet<String>>, from: &str, to: &str| {
             let mut seen = HashSet::new();
-            let mut work = vec![from];
+            let mut work = vec![from.to_owned()];
             while let Some(e) = work.pop() {
                 if e == to {
                     return true;
                 }
-                if seen.insert(e) {
-                    work.extend(graph.get(e).into_iter().flatten().copied());
+                if seen.insert(e.clone()) {
+                    work.extend(graph.get(&e).into_iter().flatten().cloned());
                 }
             }
             false
         };
-        let mut bad = Vec::new();
+        let mut steps = Vec::new();
         for c in &self.canonicals {
             let mut trial = self.store.clone();
             let parts = parts(trial.instantiate(&c.scheme));
@@ -427,16 +436,36 @@ impl Checker<'_> {
             let head = self.key_part(&c.effect, head);
             let (head_size, head_occ) = measure(&trial, &head);
             for (prereq, args) in c.prereqs.iter().zip(parts.iter().skip(1)) {
-                if !reaches(prereq, &c.effect) {
+                if !reaches(&graph, prereq, &c.effect) {
                     continue;
                 }
                 let args = self.key_part(prereq, args);
                 let (size, occ) = measure(&trial, &args);
-                let smaller = size < head_size
-                    && occ.iter().all(|(v, n)| head_occ.get(v).is_some_and(|m| n <= m));
-                if !smaller {
-                    bad.push((c.effect.clone(), prereq.clone(), c.span));
-                }
+                let bounded = occ.iter().all(|(v, n)| head_occ.get(v).is_some_and(|m| n <= m));
+                let step = match (bounded, size.cmp(&head_size)) {
+                    (true, std::cmp::Ordering::Less) => Step::Smaller,
+                    (true, std::cmp::Ordering::Equal) => Step::NoLarger,
+                    _ => Step::Larger,
+                };
+                steps.push((c.effect.clone(), prereq.clone(), step, c.span));
+            }
+        }
+        // The cycles of no-larger steps alone.
+        let mut flat: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for (effect, prereq, step, _) in &steps {
+            if *step == Step::NoLarger {
+                flat.entry(effect.clone()).or_default().insert(prereq.clone());
+            }
+        }
+        let mut bad = Vec::new();
+        for (effect, prereq, step, span) in steps {
+            let wrong = match step {
+                Step::Smaller => false,
+                Step::NoLarger => reaches(&flat, &prereq, &effect),
+                Step::Larger => true,
+            };
+            if wrong {
+                bad.push((effect, prereq, span));
             }
         }
         for (effect, prereq, span) in bad {
@@ -1202,6 +1231,23 @@ impl Checker<'_> {
                 "for expects a source with an Iterate implementation, found {shown}: no implementation of Iterate<{shown}, _, _> is in scope (spec §2.2)"
             );
             self.error(codes::TYPE_MISMATCH, message, source);
+            leftover.push((effect.to_owned(), None));
+            return;
+        }
+        // The traversal effects are the language's: no host provides them, so a
+        // request whose key is known and that no evidence answers is an error here,
+        // wherever it came from (a consumer called with `5`, a view's prerequisite),
+        // rather than a requirement left to the host (iteration design D.4 step 5).
+        if telos_syntax::library::TRAVERSAL_EFFECTS.contains(&effect)
+            && args.first().is_some_and(|key| self.known_type(key))
+        {
+            let shown = self.store.format(&args[0]);
+            let message = format!(
+                "No implementation of {effect}<{shown}> is in scope: {shown} cannot be {} (spec {})",
+                if effect == telos_syntax::library::ITERATE { "traversed" } else { "reversed" },
+                if effect == telos_syntax::library::ITERATE { "\u{a7}2.2" } else { "\u{a7}2.3.8" },
+            );
+            self.error(codes::TYPE_MISMATCH, message, span);
             leftover.push((effect.to_owned(), None));
             return;
         }

@@ -490,7 +490,8 @@ pub(crate) struct Checker<'p> {
     /// The `Task.scope` callbacks around the expression being checked, innermost
     /// last: the error rows of the children forked into each (§9.1).
     task_scopes: Vec<Vec<RowId>>,
-    /// The library functions [`crate::lift`] linked (the `std/iterate` consumers):
+    /// The prelude declarations [`crate::lift`] linked (`reversed`, the standard
+    /// implementations):
     /// checked like the program's, but their types are not the program's to report.
     library: HashSet<String>,
 }
@@ -1344,22 +1345,6 @@ impl<'p> Checker<'p> {
         }
         match name {
             "Impl" => return self.resolve_installer(args, span),
-            // `Reversed<Range>` or `Reversed<Stepped>` (spec §2.3.8).
-            "Reversed" => {
-                if !arity(self, 1) {
-                    return Ty::Unknown;
-                }
-                return match self.resolve(&args[0]) {
-                    Ty::Range => Ty::View(ViewTy::Reversed { stepped: false }),
-                    Ty::View(ViewTy::Stepped) => Ty::View(ViewTy::Reversed { stepped: true }),
-                    Ty::Unknown => Ty::Unknown,
-                    _ => {
-                        let message = "Reversed takes Range or Stepped: only ranges and Range.by views can be reversed";
-                        self.error(codes::UNKNOWN_TYPE, message, span);
-                        Ty::Unknown
-                    }
-                };
-            }
             // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
             "Op" => {
                 if !arity(self, 2) {

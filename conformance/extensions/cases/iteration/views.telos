@@ -1,0 +1,71 @@
+// std/iterate pure views: enumerate, take, drop, zip, map and filter build view
+// values that hold their source; nothing is traversed until a loop or a consumer
+// runs the view, and each traversal starts afresh. A view of a view is traversed
+// in one pass, and a view of an infinite source ends when the view does.
+import std/iterate.{enumerate, take, drop, zip, map, filter, collect, count, fold}
+
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+fn labels(names: List<String>) -> String {
+    mut out = ""
+    for (i, name) in enumerate(names) {
+        out = "{out}{i}={name};"
+    }
+    out
+}
+
+fn squares_of_evens(n: Int) -> List<Int> {
+    Naturals
+        |> filter(fn(k: Int) { k % 2 == 0 })
+        |> map(fn(k: Int) { k * k })
+        |> take(n)
+        |> collect
+}
+
+fn windows() -> (List<Int>, List<Int>, List<Int>, List<Int>) {
+    (collect(take(1..5, 2)), collect(drop(1..5, 2)), collect(take([1, 2], 9)), collect(drop([1, 2], 9)))
+}
+
+fn counts() -> (Int, Int, Int) {
+    (count(take(Naturals, 0)), count(take(Naturals, -1)), count(drop([1, 2, 3], -1)))
+}
+
+fn pairs() -> (List<(Int, String)>, List<(Int, Int)>) {
+    (collect(zip(Naturals, ["a", "b", "c"])), collect(zip([1, 2, 3], drop([1, 2, 3], 1))))
+}
+
+// A view is a value: stored once, traversed twice, and nested over itself.
+fn reuse() -> (Int, Int, List<(Int, Int)>) {
+    let firsts = take(Naturals, 3)
+    mut product = 0
+    for a in firsts {
+        for b in firsts {
+            product = product + a * b
+        }
+    }
+    (fold(firsts, 0, fn(t, x) { t + x }), product, collect(zip(firsts, firsts)))
+}
+
+fn composed() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>) {
+    let backwards = collect(enumerate(reversed([10, 20, 30])))
+    let marked = collect(map(String.scalars("ab"), fn(s: String) { "{s}!" }))
+    (backwards, marked, collect(enumerate(drop(Range.by(0..10, 5), 1))))
+}
+
+// Effects stay in consumers: the views' functions are pure, the loop body is not.
+effect Log =
+    | Note(text: String) -> Unit
+
+fn logged(xs: List<Int>) -> Int requires Log {
+    mut total = 0
+    for (i, x) in enumerate(filter(xs, fn(x: Int) { x > 0 })) {
+        Log.Note("{i}:{x}")
+        total = total + x
+    }
+    total
+}

@@ -93,14 +93,6 @@ pub enum View {
         /// The distance between items.
         step: Int,
     },
-    /// `reversed(range)` (`step` `None`) or `reversed(Range.by(range, step))`: the same
-    /// items in descending order.
-    Reversed {
-        /// The range of the source.
-        range: IntRange,
-        /// The source's step, when it is a `Range.by` view.
-        step: Option<Int>,
-    },
     /// `String.scalars(text)`: the Unicode scalar values of `text`, in order, each as a
     /// one-scalar `String`.
     Scalars(Rc<str>),
@@ -115,18 +107,6 @@ impl View {
         match self {
             Self::Stepped { range, step } => {
                 Some((range.first.clone(), range.last.clone(), step.clone()))
-            }
-            Self::Reversed { range, step } => {
-                let step = step.clone().unwrap_or_else(|| Int::from(1));
-                // The last item of the ascending view: first + ⌊(last - first) / step⌋ * step.
-                let start = if range.first > range.last {
-                    range.last.clone()
-                } else {
-                    let span = range.last.sub(&range.first);
-                    let count = span.div(&step).unwrap_or_else(|| Int::from(0));
-                    range.first.add(&count.mul(&step))
-                };
-                Some((start, range.first.clone(), step.neg()))
             }
             Self::Scalars(_) => None,
         }
@@ -612,7 +592,11 @@ enum Piece<'a> {
 /// A declaration's name as its module wrote it: a module graph links the names of
 /// imported modules as `name@module` (crate `telos-modules`), and values print
 /// without the suffix.
+/// A name as written: without its module (`map@std/iterate`), and without the `#`
+/// of a prelude constructor no program can write (`#reversed` prints as the call
+/// that builds it, `reversed(1..8)`).
 fn source_name(name: &str) -> &str {
+    let name = name.strip_prefix('#').unwrap_or(name);
     name.split_once('@').map_or(name, |(written, _)| written)
 }
 
@@ -713,14 +697,6 @@ fn format_view(out: &mut String, view: &View) {
     };
     match view {
         View::Stepped { range, step } => stepped(out, range, step),
-        View::Reversed { range, step } => {
-            out.push_str("reversed(");
-            match step {
-                Some(step) => stepped(out, range, step),
-                None => push_range(out, range),
-            }
-            out.push(')');
-        }
         View::Scalars(text) => {
             out.push_str("String.scalars(");
             write_json_string(out, text);

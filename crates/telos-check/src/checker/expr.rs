@@ -567,11 +567,6 @@ impl Checker<'_> {
             "None" => Ty::option(self.store.fresh()),
             // Provisional (§9.5): a duration in whole seconds of the host's time.
             "seconds" => self.store.pure_fn(vec![Ty::Int], Ty::Int),
-            // Spec §2.3.8. Called directly it also takes a `Range.by` view
-            // ([`Self::reversed`]); as a value it is the function on ranges.
-            "reversed" => {
-                self.store.pure_fn(vec![Ty::Range], Ty::View(ViewTy::Reversed { stepped: false }))
-            }
             "actor" => {
                 let message = "actor must be called directly: actor(implementation, fn() { ... })";
                 self.error(codes::NOT_CALLABLE, message, span);
@@ -1171,40 +1166,11 @@ impl Checker<'_> {
     /// `use` nor `release` runs); `release(r)` gives `()` or `Result<(), E2>`;
     /// `use(r)` gives `B`. The call gives `B`, or a result whose error set adds `E1`
     /// and `E2` when either can fail. The callbacks' requirements are the call's.
-    /// `reversed(source)` (spec §2.3.8): a range or a `Range.by` view, in descending
-    /// order. A source of unknown type is taken to be a `Range`, as a `for` operand of
-    /// unknown type is taken to be a `List`.
-    fn reversed(&mut self, source: &Expr) -> Ty {
-        let t = self.expr(source);
-        match self.store.prune(&t) {
-            Ty::Range => Ty::View(ViewTy::Reversed { stepped: false }),
-            Ty::View(ViewTy::Stepped) => Ty::View(ViewTy::Reversed { stepped: true }),
-            t @ (Ty::Never | Ty::Unknown) => t,
-            Ty::Var(_) => {
-                self.flow(
-                    codes::TYPE_MISMATCH,
-                    source.anchor(),
-                    "Argument 1 of reversed",
-                    &t,
-                    &Ty::Range,
-                );
-                Ty::View(ViewTy::Reversed { stepped: false })
-            }
-            other => {
-                let message = format!(
-                    "reversed expects a Range or a Range.by(range, step) view, found {}",
-                    self.fmt(&other)
-                );
-                self.error(codes::TYPE_MISMATCH, message, source.anchor());
-                Ty::Unknown
-            }
-        }
-    }
-
     /// The built-in start (`#iterate_start(source) -> Int`) or step
-    /// (`#iterate_step(source, state) -> (Item, Int)?`) of a standard traversal,
-    /// reachable only from the `std/iterate` implementations: the source is a list, a
-    /// range or a traversal view, and the state an `Int`.
+    /// (`#iterate_step(source, state) -> (Item, Int)?`) of a standard traversal, and
+    /// their reverse counterparts (`#reverse_start`, `#reverse_step`), reachable only
+    /// from the standard implementations of the traversal prelude: the source is a
+    /// list, a range or a traversal view, and the state an `Int`.
     fn standard_traversal(&mut self, step: bool, args: &[Arg], at: Span) -> Ty {
         let exprs: Vec<&Expr> =
             args.iter().filter_map(|a| if let Arg::Expr(x) = a { Some(x) } else { None }).collect();
@@ -1333,17 +1299,10 @@ impl Checker<'_> {
         {
             return self.bracket(args, at);
         }
-        if let [Arg::Expr(source)] = args
-            && matches!(&callee.kind, ExprKind::Var(n) if n == "reversed")
-            && self.is_prelude("reversed")
-        {
-            return self.reversed(source);
-        }
         if let ExprKind::Var(n) = &callee.kind
-            && (n == telos_syntax::library::ITERATE_START
-                || n == telos_syntax::library::ITERATE_STEP)
+            && let Some(step) = standard_native(n)
         {
-            return self.standard_traversal(n == telos_syntax::library::ITERATE_STEP, args, at);
+            return self.standard_traversal(step, args, at);
         }
         let direct = matches!(&callee.kind, ExprKind::Var(n)
             if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());
@@ -1469,7 +1428,10 @@ impl Checker<'_> {
                 diverges = true;
             }
             let context = format!("Argument {} of {what}", i + 1);
+            let before = self.store.reqs.violation_count();
             self.flow(codes::TYPE_MISMATCH, *span, &context, ty, param);
+            let origin = crate::requirements::Origin { span: *span, owner: context };
+            self.store.reqs.relocate_since(before, &origin);
         }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
@@ -2083,5 +2045,16 @@ impl Checker<'_> {
             }
         }
         Some((residual, open))
+    }
+}
+
+/// Whether `name` is a built-in of the standard traversals: `Some(true)` for a step,
+/// `Some(false)` for a start.
+fn standard_native(name: &str) -> Option<bool> {
+    use telos_syntax::library::{ITERATE_START, ITERATE_STEP, REVERSE_START, REVERSE_STEP};
+    match name {
+        n if n == ITERATE_START || n == REVERSE_START => Some(false),
+        n if n == ITERATE_STEP || n == REVERSE_STEP => Some(true),
+        _ => None,
     }
 }

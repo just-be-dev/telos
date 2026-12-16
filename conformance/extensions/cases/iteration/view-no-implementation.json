@@ -1,0 +1,37 @@
+{
+  "format": "telos-conformance/1",
+  "title": "a view of a source without Iterate is rejected where it is built",
+  "source": "view-no-implementation.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§2.2", "§2.3.8"],
+  "note": "Proposed, iteration design phase 5: the bundled module std/iterate provides the pure views enumerate, take, drop, zip, map and filter (§2.3.8, §11.5). Each builds an opaque view value holding its source; its Iterate implementation requests Iterate of that source, so nothing runs until the view is traversed. take requires Iterate<S> of its source; Int has none.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "runs": [],
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 5
+        }
+      },
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 18
+        }
+      }
+    ]
+  }
+}

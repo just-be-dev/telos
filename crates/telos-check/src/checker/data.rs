@@ -782,8 +782,5 @@ fn irrefutable(p: &Pattern) -> bool {
 }
 
 fn is_builtin_type(name: &str) -> bool {
-    matches!(
-        name,
-        "Int" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Reversed" | "Scalars"
-    )
+    matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars")
 }

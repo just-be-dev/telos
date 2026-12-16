@@ -1,0 +1,17 @@
+// The functions a view stores run when the view is traversed, so map and filter
+// take pure functions (requires {}): an effectful one is rejected.
+import std/iterate.{map}
+
+effect Log =
+    | Note(text: String) -> Unit
+
+fn noisy(xs: List<Int>) -> Int requires Log {
+    mut total = 0
+    for y in map(xs, fn(x: Int) {
+        Log.Note("saw {x}")
+        x
+    }) {
+        total = total + y
+    }
+    total
+}

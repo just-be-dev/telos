@@ -1,0 +1,11 @@
+// A view stores its function and runs it when traversed: map takes a pure one.
+// expect-rejected: requirements
+
+import std/iterate
+
+effect Counter =
+    | Next -> Int
+
+fn shifted(xs: List<Int>) -> Int requires Counter {
+    iterate.count(iterate.map(xs, fn(n: Int) { n + Counter.Next }))
+}

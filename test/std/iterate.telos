@@ -1,0 +1,77 @@
+// Tests for std/iterate: `mise run std:test iterate`.
+
+import std/iterate
+
+effect Counter =
+    | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+// expect: (5, 0, 3, 4, 2)
+fn test_count() {
+    (iterate.count(1..5), iterate.count([]), iterate.count(String.scalars("abc")), iterate.count(Range.by(1..7, 2)), iterate.count(reversed([1, 2])))
+}
+
+// expect: (true, false, false, true)
+fn test_any_all() {
+    let positive = fn(n: Int) { n > 0 }
+    (iterate.any([-1, 2], positive), iterate.any([], positive), iterate.all([1, -2], positive), iterate.all([], positive))
+}
+
+// find stops at the first match, even in an infinite source.
+// expect: (Some(4), None)
+fn test_find() {
+    (iterate.find(Naturals, fn(n: Int) { n * n > 10 }), iterate.find(1..3, fn(n: Int) { n > 9 }))
+}
+
+// expect: (10, "cba")
+fn test_fold() {
+    (iterate.fold(1..4, 0, fn(t: Int, n: Int) { t + n }), iterate.fold(String.scalars("abc"), "", fn(t: String, s: String) { "{s}{t}" }))
+}
+
+// The callback's effects are the call's: one Counter request per item visited
+// (5, then 6), then the next is 7.
+// expect: (14, 7)
+fn test_fold_keeps_callback_effects() {
+    {
+        let total = iterate.fold([1, 2], 0, fn(t: Int, n: Int) { t + n + Counter.Next })
+        (total, Counter.Next)
+    } given counting(5)
+}
+
+// expect: ([3, 2, 1], [], ["a", "b"])
+fn test_collect() {
+    (iterate.collect(reversed(1..3)), iterate.collect([]), iterate.collect(String.scalars("ab")))
+}
+
+// expect: ([(0, "a"), (1, "b")], [0, 1, 2], [3, 4], [(1, "x"), (2, "y")])
+fn test_views() {
+    let e = iterate.collect(iterate.enumerate(["a", "b"]))
+    let t = iterate.collect(iterate.take(Naturals, 3))
+    let d = iterate.collect(iterate.drop(1..4, 2))
+    (e, t, d, iterate.collect(iterate.zip(Naturals |> iterate.drop(1), ["x", "y"])))
+}
+
+// expect: ([1, 9, 25], 3)
+fn test_map_filter() {
+    let odd_squares = Naturals
+        |> iterate.filter(fn(n: Int) { n % 2 == 1 })
+        |> iterate.map(fn(n: Int) { n * n })
+        |> iterate.take(3)
+    (iterate.collect(odd_squares), iterate.count(odd_squares))
+}

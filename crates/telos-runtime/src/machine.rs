@@ -1347,6 +1347,14 @@ impl Machine {
                             let (first, last) = (r.first.clone(), r.last.clone());
                             self.count(node, env, first, last, Int::from(1))?;
                         }
+                        Value::Variant(v) if v.tag() == telos_syntax::library::REVERSED_VIEW => {
+                            let Some((start, bound, step)) =
+                                v.fields().first().and_then(crate::views::descending)
+                            else {
+                                return Err(internal("a reversed view of an unknown source"));
+                            };
+                            self.count(node, env, start, bound, step)?;
+                        }
                         Value::View(view) => match view.progression() {
                             Some((start, bound, step)) => {
                                 self.count(node, env, start, bound, step)?;

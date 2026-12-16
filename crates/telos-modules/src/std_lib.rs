@@ -53,6 +53,7 @@ const fn library(path: &'static str, source: &'static str) -> StdModule {
 /// Every standard module, in path order.
 pub const MODULES: &[StdModule] = &[
     library("std/int", include_str!("../../../std/int.telos")),
+    library("std/iterate", include_str!("../../../std/iterate.telos")),
     library("std/list", include_str!("../../../std/list.telos")),
     StdModule { path: "std/module", source: MODULE, language: true },
     library("std/option", include_str!("../../../std/option.telos")),

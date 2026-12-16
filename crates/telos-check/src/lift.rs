@@ -30,7 +30,7 @@ pub(crate) struct Lifted {
     pub(crate) diagnostics: Vec<Diagnostic>,
     /// Each effect's transitively included interfaces (§5.6.5), in expansion order.
     pub(crate) includes: BTreeMap<String, Vec<String>>,
-    /// The library functions linked into the program (`std/iterate` consumers).
+    /// The declarations of the traversal prelude linked into the program.
     pub(crate) library: Vec<String>,
 }
 
@@ -830,9 +830,7 @@ pub(crate) fn install_canonical(
             && let LoopKind::For { traversal, .. } = &mut l.kind
             && let Some(t) = traversal
         {
-            if let Some([EvidenceLayer::Canonical(name)]) = by_span.get(&t.anchor).copied()
-                && name.starts_with(telos_syntax::library::STANDARD_ITERATE)
-            {
+            if by_span.get(&t.anchor).copied().is_some_and(builtin_traversal) {
                 *traversal = None;
             }
             return;
@@ -1081,4 +1079,22 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         }
     }
     f(e);
+}
+
+/// Whether a loop whose evidence is `layers` runs the runtime's built-in traversal:
+/// the standard implementation for a list, a range, a `Range.by` view or the scalars
+/// of a string, or the reversal of a range or a `Range.by` view (iteration design
+/// D.9). Its trace is the same as through the evidence: none of these makes a request.
+fn builtin_traversal(layers: &[crate::EvidenceLayer]) -> bool {
+    use crate::EvidenceLayer;
+    use telos_syntax::library::{STANDARD_ITERATE, STANDARD_REVERSE};
+    match layers {
+        [EvidenceLayer::Canonical(name)] => name.starts_with(STANDARD_ITERATE),
+        [EvidenceLayer::Canonical(outer), EvidenceLayer::Canonical(inner)] => {
+            *outer == format!("{STANDARD_ITERATE}Reversed")
+                && (*inner == format!("{STANDARD_REVERSE}Range")
+                    || *inner == format!("{STANDARD_REVERSE}Stepped"))
+        }
+        _ => false,
+    }
 }

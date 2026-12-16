@@ -1,0 +1,246 @@
+// std/iterate: generic consumers and pure views over any source with `Iterate`
+// evidence (spec §2.2, §2.3.8, §5.6.6).
+//
+// `for` traverses a source through the prelude effect `Iterate<S, T>` (one `Start`,
+// then `Next` until `None`). These functions are ordinary Telos over that effect:
+// each consumer traverses its source at most once, calls its callback once per item
+// it visits, in order, and stops as soon as the answer is known. A callback keeps its
+// effects: the call requires whatever the callback requires (`requires R`).
+
+pub fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    for _ in source {
+        n += 1
+    }
+    n
+}
+
+pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+    for item in source {
+        if test(item) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+    for item in source {
+        if test(item) == false {
+            return false
+        }
+    }
+    true
+}
+
+pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R {
+    for item in source {
+        if wanted(item) {
+            return Some(item)
+        }
+    }
+    None
+}
+
+pub fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
+    requires Iterate<S, T> | R {
+    mut acc = initial
+    for item in source {
+        acc = step(acc, item)
+    }
+    acc
+}
+
+pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
+    mut n = 0
+    mut buffer = []
+    for item in source {
+        if n == List.length(buffer) {
+            mut grown = List.filled(2 * n + 1, item)
+            mut i = 0
+            while i < n {
+                grown[i] = buffer[i]
+                i += 1
+            }
+            buffer = grown
+        }
+        buffer[n] = item
+        n += 1
+    }
+    match List.get(buffer, 0) {
+        None => []
+        Some(first) => {
+            mut out = List.filled(n, first)
+            mut i = 0
+            while i < n {
+                out[i] = buffer[i]
+                i += 1
+            }
+            out
+        }
+    }
+}
+
+// Pure views. Each function below builds a view value that holds its source (and
+// its count or function); nothing is traversed until a `for` or a consumer runs it.
+// The view is an ordinary value: it can be stored, returned and traversed more than
+// once, each traversal starting afresh. Its `Iterate` implementation requests
+// `Iterate` of the source it wraps, so a view of a view is traversed in one pass.
+// The functions given to `map` and `filter` are pure (`requires {}`): effectful work
+// belongs in a consumer (`fold`, `any`, a `for` loop) or `List.map`, which run it
+// immediately.
+
+// Each item of `source` paired with its position from 0: `(0, a), (1, b), ...`.
+pub opaque type Enumerated<S> = | Enumerated(S)
+
+pub fn enumerate<S>(source: S) -> Enumerated<S> requires Iterate<S> {
+    Enumerated(source)
+}
+
+impl<S, T, St> Iterate<Enumerated<S>, (Int, T), (Int, St)> requires Iterate<S, T, St> {
+    Start(Enumerated(inner)) => (0, Iterate.Start(inner))
+    Next(Enumerated(inner), (i, state)) => match Iterate.Next(inner, state) {
+        Some((item, next)) => ((i, item), (i + 1, next))
+        None => None
+    }
+}
+
+// The first `count` items of `source`, or all of them when it has fewer. A count
+// of 0 or less takes nothing. The source is not asked for an item past the last
+// one taken, so `take(naturals, 3)` ends.
+pub opaque type Taken<S> = | Taken(S, Int)
+
+pub fn take<S>(source: S, count: Int) -> Taken<S> requires Iterate<S> {
+    Taken(source, count)
+}
+
+impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
+    Start(Taken(inner, count)) => (count, Iterate.Start(inner))
+    Next(Taken(inner, _), (left, state)) => {
+        if left <= 0 {
+            None
+        } else {
+            match Iterate.Next(inner, state) {
+                Some((item, next)) => (item, (left - 1, next))
+                None => None
+            }
+        }
+    }
+}
+
+// The items of `source` after its first `count`, which are visited and skipped
+// when the traversal asks for its first item. A count of 0 or less skips nothing.
+pub opaque type Dropped<S> = | Dropped(S, Int)
+
+pub fn drop<S>(source: S, count: Int) -> Dropped<S> requires Iterate<S> {
+    Dropped(source, count)
+}
+
+impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
+    Start(Dropped(inner, count)) => (count, Iterate.Start(inner))
+    Next(Dropped(inner, _), (left, state)) => {
+        mut skip = left
+        mut current = state
+        mut answer = None
+        mut searching = true
+        while searching {
+            match Iterate.Next(inner, current) {
+                Some((item, next)) => {
+                    if skip > 0 {
+                        skip -= 1
+                        current = next
+                    } else {
+                        answer = Some((item, (0, next)))
+                        searching = false
+                    }
+                }
+                None => {
+                    searching = false
+                }
+            }
+        }
+        answer
+    }
+}
+
+// The pairs of the items of `first` and `second` in step: `(a1, b1), (a2, b2), ...`,
+// ending with the shorter source. Each step asks `first` for its next item, then
+// `second`; once `first` has ended, `second` is not asked again.
+pub opaque type Zipped<A, B> = | Zipped(A, B)
+
+pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires Iterate<A> | Alongside<B> {
+    Zipped(first, second)
+}
+
+// `Iterate` under another name, so that `Zipped`'s implementation can require the
+// traversals of its two sources as two effects: a declaration tracks one instance
+// of a generic effect, and `Iterate<A> | Iterate<B>` would be two.
+pub effect Alongside<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+impl<S, T, St> Alongside<S, T, St> requires Iterate<S, T, St> {
+    Start(source) => Iterate.Start(source)
+    Next(source, state) => Iterate.Next(source, state)
+}
+
+impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
+    requires Iterate<A, T, SA> | Alongside<B, U, SB> {
+    Start(Zipped(first, second)) => (Iterate.Start(first), Alongside.Start(second))
+    Next(Zipped(first, second), (sa, sb)) => match Iterate.Next(first, sa) {
+        Some((a, na)) => match Alongside.Next(second, sb) {
+            Some((b, nb)) => ((a, b), (na, nb))
+            None => None
+        }
+        None => None
+    }
+}
+
+// `transform` applied to each item of `source`, when the traversal reaches it.
+pub opaque type Mapped<S, A, B> = | Mapped(S, fn(A) -> B requires {})
+
+pub fn map<S, A, B>(source: S, transform: fn(A) -> B requires {}) -> Mapped<S, A, B>
+    requires Iterate<S, A> {
+    Mapped(source, transform)
+}
+
+impl<S, A, B, St> Iterate<Mapped<S, A, B>, B, St> requires Iterate<S, A, St> {
+    Start(Mapped(inner, _)) => Iterate.Start(inner)
+    Next(Mapped(inner, transform), state) => match Iterate.Next(inner, state) {
+        Some((item, next)) => (transform(item), next)
+        None => None
+    }
+}
+
+// The items of `source` for which `keep` answers true, in order. `keep` is called
+// once per item the traversal visits.
+pub opaque type Filtered<S, T> = | Filtered(S, fn(T) -> Bool requires {})
+
+pub fn filter<S, T>(source: S, keep: fn(T) -> Bool requires {}) -> Filtered<S, T> requires Iterate<S, T> {
+    Filtered(source, keep)
+}
+
+impl<S, T, St> Iterate<Filtered<S, T>, T, St> requires Iterate<S, T, St> {
+    Start(Filtered(inner, _)) => Iterate.Start(inner)
+    Next(Filtered(inner, keep), state) => {
+        mut current = state
+        mut answer = None
+        mut searching = true
+        while searching {
+            match Iterate.Next(inner, current) {
+                Some((item, next)) => {
+                    if keep(item) {
+                        answer = Some((item, next))
+                        searching = false
+                    } else {
+                        current = next
+                    }
+                }
+                None => {
+                    searching = false
+                }
+            }
+        }
+        answer
+    }
+}

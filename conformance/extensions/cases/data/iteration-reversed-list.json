@@ -1,28 +1,51 @@
 {
   "format": "telos-conformance/1",
-  "title": "reversed takes a Range or a Range.by view, not a List",
+  "title": "reversed traverses a list from its last item",
   "source": "iteration-reversed-list.telos",
   "tier": "normative",
-  "spec": ["\u00a72.3.8"],
-  "note": "\u00a72.3.8 (proposed) specifies traversal views and the for operands they add; the checker rejects the program at the location given.",
-  "load": {
-    "failure": {
-      "kind": "runtime",
-      "loc": null
-    }
-  },
-  "check": {
-    "status": "rejected",
-    "diagnostics": [
-      {
-        "code": "type-mismatch",
-        "severity": "error",
-        "loc": {
-          "line": 4,
-          "col": 23
+  "spec": ["§2.3.8"],
+  "note": "§2.3.8 (proposed): the prelude implements Reverse for List<T>, Range and Stepped; reversed(xs) is a Reversed<List<T>> view whose traversal requests Reverse.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "three items",
+      "mode": "call",
+      "entry": "last_first",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "321"
         }
       }
-    ]
-  },
-  "runs": []
+    },
+    {
+      "name": "empty list",
+      "mode": "call",
+      "entry": "last_first",
+      "args": [
+        {
+          "list": []
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    }
+  ]
 }

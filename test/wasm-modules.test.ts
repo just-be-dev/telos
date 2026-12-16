@@ -693,6 +693,7 @@ describe("the bundled standard library", () => {
     const paths = library.modules.map((m) => m.path);
     assert.deepStrictEqual(paths, [
       "std/int",
+      "std/iterate",
       "std/list",
       "std/module",
       "std/option",

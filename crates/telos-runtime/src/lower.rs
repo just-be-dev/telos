@@ -83,7 +83,6 @@ pub(crate) fn load(
     globals.insert("bracket".into(), Global::Value(Value::Builtin(Builtin::Bracket)));
     globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
     globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
-    globals.insert("reversed".into(), Global::Value(Value::Builtin(Builtin::Reversed)));
     globals.insert(
         telos_syntax::library::ITERATE_START.into(),
         Global::Value(Value::Builtin(Builtin::TraversalStart)),
@@ -91,6 +90,14 @@ pub(crate) fn load(
     globals.insert(
         telos_syntax::library::ITERATE_STEP.into(),
         Global::Value(Value::Builtin(Builtin::TraversalStep)),
+    );
+    globals.insert(
+        telos_syntax::library::REVERSE_START.into(),
+        Global::Value(Value::Builtin(Builtin::ReverseStart)),
+    );
+    globals.insert(
+        telos_syntax::library::REVERSE_STEP.into(),
+        Global::Value(Value::Builtin(Builtin::ReverseStep)),
     );
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.

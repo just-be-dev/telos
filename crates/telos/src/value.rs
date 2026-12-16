@@ -206,6 +206,11 @@ impl HostValue {
                         work.push(Out::List(t.items().len()));
                         work.extend(t.items().iter().rev().map(Out::Visit));
                     }
+                    // A prelude view built from a constructor no program can write
+                    // (`reversed(xs)`) crosses like the other views.
+                    Value::Variant(x) if x.tag().starts_with('#') => {
+                        done.push(Self::Opaque(rt::format_value(v)));
+                    }
                     Value::Variant(x) => {
                         work.push(Out::Variant(x));
                         work.extend(x.fields().iter().rev().map(Out::Visit));

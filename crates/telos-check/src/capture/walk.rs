@@ -1594,7 +1594,6 @@ impl<'p> Analyzer<'p> {
             TypeKind::Name { name, args } => match name.name.as_str() {
                 "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" | "Range" | "Stepped"
                 | "Scalars" => true,
-                "Reversed" => args.iter().all(|t| self.plain(t, depth + 1)),
                 "List" | "Option" | "Result" => args.iter().all(|t| self.plain(t, depth + 1)),
                 n => {
                     if let Some(fields) = self.errors.get(n) {
