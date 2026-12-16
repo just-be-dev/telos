@@ -78,10 +78,14 @@ Black lands on c3, the white man on d4 disappears, and White quits.
 
 ## Inside [checkers.telos](checkers.telos)
 
-- **Board.** `play` installs `board()` for the game. Its private `rows` holds
-  eight rows of eight integers. A man is `1` for Black or `-1` for White,
-  a king is twice that, and `0` means empty. `Board.Put` replaces one cell
-  in one row. `render` reads the same board as the move checks.
+- **Board.** `play` installs `board()` for the game. Its private `rows` is
+  `List.filled(8, List.filled(8, 0))`: eight rows of eight integers. A man
+  is `1` for Black or `-1` for White, a king is twice that, and `0` means
+  empty. `Board` counts rows and columns from 1 and lists index from 0, so
+  `Board.At` reads `rows[row - 1][col - 1]` and `Board.Put` assigns to the
+  same place, which replaces one cell and leaves the other rows alone
+  ([indexed lists](../../docs/indexed-lists.md)). `render` reads the same
+  board as the move checks.
 - **Commands.** `parse` matches characters as they arrive. For instance,
   `h` alone means help, but `h6` starts a move. Spaces or tabs can surround
   a move or separate squares. `step` matches the result: `Help`, `Quit`,

@@ -110,8 +110,8 @@ component 0; 55 overrides applied. Effects, handlers and machines run, host requ
 included (`TelosRuntime` answers them through one-shot tokens). `--spec --strict`
 passes.
 
-Extensions (`--extensions`), 100 cases: items normative 330 / 0 / 0; runs normative
-174 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
+Extensions (`--extensions`), 115 cases: items normative 390 / 0 / 0; runs normative
+213 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
 `--extensions --strict` passes.
 
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails

@@ -1,0 +1,144 @@
+{
+  "format": "telos-conformance/1",
+  "title": "List.get yields Some in range and None for every other index; it never fails",
+  "source": "indexed-get.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "index 0",
+      "mode": "call",
+      "entry": "get",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "10"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the last index",
+      "mode": "call",
+      "entry": "get",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "30"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the length",
+      "mode": "call",
+      "entry": "get",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative index",
+      "mode": "call",
+      "entry": "get",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "an empty list",
+      "mode": "call",
+      "entry": "get_empty",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "piped, also with a negative index",
+      "mode": "call",
+      "entry": "piped",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "5"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

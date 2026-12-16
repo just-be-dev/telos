@@ -3,7 +3,8 @@
 // come from the spec, not from an implementation.
 //
 //   node conformance/extensions/check.ts               validate cases, pending files and index.json
-//   node conformance/extensions/check.ts --readme      also compare the bullets with README.md "Not implemented" at the index's rev (needs git)
+//   node conformance/extensions/check.ts --readme      also compare the bullets with README.md "Not implemented" at the index's rev (needs git);
+//                                                      entries marked `added` come after them and are not compared
 //
 // Exit status 1 when anything is malformed or the index disagrees with the files.
 
@@ -28,6 +29,8 @@ const PendingEntry = Schema.Struct({
 const Bullet = Schema.Struct({
   id: Schema.String,
   readme: Schema.String,
+  /** A feature added after the README's rev: the commit that specified it. */
+  added: Schema.optionalKey(Schema.String),
   spec: Schema.Array(Schema.String),
   positive: Schema.Array(Schema.String),
   negative: Schema.Array(Schema.String),
@@ -147,6 +150,9 @@ const program = Effect.gen(function* () {
     if (prior !== undefined) problems.push(`index: ${id} listed under ${prior} and ${bullet}`);
     seen.set(id, bullet);
   };
+  const firstAdded = index.bullets.findIndex((b) => b.added !== undefined);
+  if (firstAdded >= 0 && index.bullets.slice(firstAdded).some((b) => b.added === undefined))
+    problems.push("index: README bullets must come before added features");
   for (const b of index.bullets) {
     if (b.positive.length + b.negative.length + b.pending.length === 0)
       problems.push(`index: bullet ${b.id} has no cases`);
@@ -177,13 +183,14 @@ const program = Effect.gen(function* () {
     const { rev, path, section } = index.readme;
     const text = execFileSync("git", ["show", `${rev}:${path}`], { cwd: ROOT, encoding: "utf8" });
     const bullets = sectionBullets(text, section);
-    if (bullets.length !== index.bullets.length)
+    const listed = index.bullets.filter((b) => b.added === undefined);
+    if (bullets.length !== listed.length)
       problems.push(
-        `readme: ${path} at ${rev} has ${bullets.length} bullets under "${section}", the index ${index.bullets.length}`,
+        `readme: ${path} at ${rev} has ${bullets.length} bullets under "${section}", the index ${listed.length}`,
       );
     bullets.forEach((text, n) => {
-      if (index.bullets[n]?.readme !== text)
-        problems.push(`readme: bullet ${n + 1} differs from index entry ${index.bullets[n]?.id}`);
+      if (listed[n]?.readme !== text)
+        problems.push(`readme: bullet ${n + 1} differs from index entry ${listed[n]?.id}`);
     });
     console.log(`readme: ${bullets.length} bullets under "${section}" in ${path} at ${rev}`);
   }

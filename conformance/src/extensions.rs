@@ -44,7 +44,8 @@ pub struct Index {
     pub readme: ReadmeRef,
     /// Provisional decisions the cases cite (`P1` ...), by key.
     pub provisional: BTreeMap<String, String>,
-    /// One entry per README bullet, in README order.
+    /// One entry per README bullet, in README order, then the features added
+    /// since (`added`).
     pub bullets: Vec<Bullet>,
 }
 
@@ -66,8 +67,12 @@ pub struct ReadmeRef {
 pub struct Bullet {
     /// Short id, the `--feature` name (e.g. `control-transfers`).
     pub id: String,
-    /// The bullet's text, verbatim.
+    /// The bullet's text, verbatim; for an added feature, a summary.
     pub readme: String,
+    /// Set for a feature added after the README's revision: the commit that
+    /// specified it. Such entries follow the README bullets.
+    #[serde(default)]
+    pub added: Option<String>,
     /// Spec sections behind it.
     pub spec: Vec<String>,
     /// Cases that load and run.

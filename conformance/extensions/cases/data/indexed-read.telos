@@ -1,0 +1,61 @@
+// §5.3.1 Reading. Postfix `e[i]` reads from any list-valued expression,
+// counting from zero. An index outside 0 <= i < length is a defect at the
+// `[`: a negative index never counts from the end, and every index of an
+// empty list is out of range.
+error Boom
+
+fn read(i: Int) -> Int {
+    let xs = [10, 20, 30]
+    xs[i]
+}
+
+fn read_empty(i: Int) -> Int {
+    let xs: List<Int> = []
+    xs[i]
+}
+
+fn row(r: Int, c: Int) -> Int {
+    let grid = [[1, 2], [3, 4]]
+    grid[r][c]
+}
+
+fn make() -> List<Int> {
+    [4, 5, 6]
+}
+
+fn first<T>(xs: List<T>) -> T {
+    xs[0]
+}
+
+fn generic() -> (Int, String, List<Int>) {
+    (first([3, 4]), first(["a"]), first([[1, 2]]))
+}
+
+// Computed indices, and the list from a call, a field and a literal.
+fn computed() -> (Int, Int, Int, Int) {
+    let xs = [10, 20, 30]
+    let h = { items: [7, 8, 9] }
+    let i = 1
+    (xs[i + 1], make()[0], h.items[2], [1, 2, 3][xs[0] / 10])
+}
+
+fn load() -> Result<List<Int>, Boom> {
+    Ok([3, 4])
+}
+
+// Postfix operators apply left to right; prefix `-` binds less tightly.
+fn postfix() -> Result<(Int, Int, Int, Int), Boom> {
+    let xs = [10, 20]
+    let fs = [fn(n: Int) -> Int { n + 1 }, fn(n: Int) -> Int { n * 2 }]
+    let ps = [{ x: 1 }, { x: 2 }]
+    (-xs[0], fs[1](4), ps[1].x, load()![1])
+}
+
+fn absent(xs: List<Int?>) -> Int? {
+    let v = xs[0]?
+    Some(v + 1)
+}
+
+fn optional() -> (Int?, Int?) {
+    (absent([Some(1)]), absent([None]))
+}

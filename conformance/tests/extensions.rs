@@ -27,11 +27,11 @@ const UNPINNED: Settings = Settings {
 fn the_index_agrees_with_the_files() {
     let (ext, cases) = open();
     assert_eq!(ext.validate(&cases), Vec::<String>::new());
-    assert_eq!(cases.len(), 100);
-    assert_eq!(ext.index.bullets.len(), 9);
+    assert_eq!(cases.len(), 115);
+    assert_eq!(ext.index.bullets.len(), 10);
     assert_eq!(ext.pending_files.len(), 12);
     let positive = cases.iter().filter(|c| c.case.load == LoadOutcome::Ok).count();
-    assert_eq!((positive, cases.len() - positive), (41, 59));
+    assert_eq!((positive, cases.len() - positive), (46, 69));
 }
 
 #[test]

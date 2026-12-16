@@ -26,47 +26,16 @@ effect Board =
     | At(row: Int, col: Int) -> Int
     | Put(row: Int, col: Int, piece: Int) -> Unit
 
-// A fixed-size row, reused for the eight rows themselves. Both indices are
-// 1..8: check_squares and the move searches test the bounds before looking up.
-type Eight<T> = { a: T, b: T, c: T, d: T, e: T, f: T, g: T, h: T }
-
-fn filled<T>(v: T) -> Eight<T> {
-    { a: v, b: v, c: v, d: v, e: v, f: v, g: v, h: v }
-}
-
-fn at<T>(cells: Eight<T>, i: Int) -> T {
-    match i {
-        1 => cells.a
-        2 => cells.b
-        3 => cells.c
-        4 => cells.d
-        5 => cells.e
-        6 => cells.f
-        7 => cells.g
-        _ => cells.h
-    }
-}
-
-fn replace<T>(cells: Eight<T>, i: Int, v: T) -> Eight<T> {
-    match i {
-        1 => { ..cells, a: v }
-        2 => { ..cells, b: v }
-        3 => { ..cells, c: v }
-        4 => { ..cells, d: v }
-        5 => { ..cells, e: v }
-        6 => { ..cells, f: v }
-        7 => { ..cells, g: v }
-        _ => { ..cells, h: v }
-    }
-}
-
+// Eight rows of eight squares (spec §5.3.1). Lists index from zero and the
+// Board effect counts from one, so each clause subtracts 1. Both indices are
+// 1..8: check_squares and the move searches test the bounds before looking
+// up, so an index out of range here is a bug and fails the run.
 impl board() for Board {
-    mut rows = filled(filled(0))
+    mut rows = List.filled(8, List.filled(8, 0))
 
-    At(row, col) => at(at(rows, row), col)
+    At(row, col) => rows[row - 1][col - 1]
     Put(row, col, piece) => {
-        let next = replace(at(rows, row), col, piece)
-        rows = replace(rows, row, next)
+        rows[row - 1][col - 1] = piece
     }
 }
 
@@ -342,7 +311,7 @@ fn prompt(turn: (Int, Int, Int)) -> String {
         (_, 0, _) => "White to move (e.g. c3-d4; ? help, q quit): "
         (player, row, col) => {
             let name = if player == 1 { "Black" } else { "White" }
-            let file = at({ a: "a", b: "b", c: "c", d: "d", e: "e", f: "f", g: "g", h: "h" }, col)
+            let file = ["a", "b", "c", "d", "e", "f", "g", "h"][col - 1]
             "{name}, jump again from {file}{row}: "
         }
     }
