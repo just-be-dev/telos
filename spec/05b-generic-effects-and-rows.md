@@ -129,6 +129,51 @@ Deduplicate a diamond when both paths contribute the same nominal operation with
 - Among incoming requirements, prefer an exact interface. Otherwise require a unique eligible projection after accounting for proven aliases. Diagnose ambiguity between independent sources. Do not choose by order or fall back to a canonical implementation.
 - Search canonical implementations only by the exact requested head. A canonical `Storage` implementation does not register a second canonical `Reader`. Once supplied, its evidence can be projected just like other evidence. Apply §5.6.3 to any explicit reuse of canonical evidence.
 
+#### 5.6.6 Determined parameters
+
+**Core.** An effect declaration may separate its type parameters with `->`. The parameters before the arrow are its _key_; those after are _determined_. Both sides are non-empty. An effect without an arrow has only key parameters.
+
+```telos
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+}
+
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    mut state = Iterate.Start(source)
+    mut going = true
+    while going {
+        match Iterate.Next(source, state) {
+            None => { going = false }
+            Some((_, next)) => {
+                n += 1
+                state = next
+            }
+        }
+    }
+    n
+}
+```
+
+Wherever §5.6.1 to §5.6.5 match, compare or order the type arguments of an interface, use the key arguments only. This covers matching a `given`, matching a declared requirement, matching a canonical head, overlap and structural decrease. Canonical heads overlap when their keys can match the same request, whatever their determined arguments. Ownership is decided by the first key argument.
+
+After evidence is selected for a request, unify the determined arguments of the request with those of the evidence (_improvement_). If they differ, reject the request with a type error at the request. Never select other evidence because of a difference in determined arguments, and never make a key more specific to obtain a match: §5.6.3's rule that the checker cannot choose a type for the caller is unchanged for keys. When the evidence for a request is already certain where it is made, the improved types flow into the rest of the body, so `Iterate.Next(Countdown(3), state)` answers `(Int, Int)?`.
+
+In an implementation head, each type variable in a determined argument must occur in a key argument, or be a determined argument of a declared prerequisite whose key arguments satisfy this rule (_coverage_). Reject other heads. `impl<T> Iterate<List<T>, T, Int>` and `impl<S, T, St> Iterate<Reversed<S>, T, St> requires Backward<S, T, St>` are accepted; `impl<T> Iterate<Countdown, T, Int>` is rejected. An implementation head writes every type argument.
+
+In a requirement, a prerequisite or a callable type, trailing determined arguments may be omitted. An omitted argument denotes a distinct type fixed by the evidence. Within a declaration that declares the requirement it is abstract: `count` above cannot use an item as an `Int`, and a caller cannot choose it. A requirement may name a determined argument, as in `requires Iterate<S, Int>`; selection still uses the key, and a call whose evidence determines another item type is rejected by improvement. Requirements of one declaration with equal keys denote one requirement; their determined arguments are unified. Diagnostics print a requirement with the determined arguments its signature omitted left out, so `count` reads `requires Iterate<S>`.
+
+The dependency holds per evidence value, not globally. A named implementation or a `given` may determine other types for a key than the canonical implementation does, because the evidence in force at each site is statically known. Among canonical implementations a key has at most one implementation, so it has at most one set of determined arguments. Write a second traversal of a type as a named implementation or over a wrapper type.
+
+Determined arguments add no run-time representation: evidence is selected and passed exactly as for key-only effects.
+
 ### 5.7 Unified computation rows
 
 **Core.** The checker uses one row system for completion modes and capability requirements. A computation contract pairs a successful payload type with a row. Its **completion projection** determines the outer value structure of §8.3. Its **requirement projection** determines the capabilities needed to execute it. Source signatures retain the notation of §5. The following labels are internal compiler notation.

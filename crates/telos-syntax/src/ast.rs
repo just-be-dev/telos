@@ -749,8 +749,12 @@ pub struct OpCase {
 pub struct EffectDecl {
     /// The effect name.
     pub name: Ident,
-    /// `<T, ...>`: the effect's type parameters (spec §5.6).
+    /// `<T, ...>`: the effect's type parameters (spec §5.6), key parameters first.
     pub type_params: Vec<Ident>,
+    /// How many of `type_params` are key parameters: those before `->` in
+    /// `effect Iterate<Source -> Item, State>` (spec §5.6.6). The rest are
+    /// determined by the key. Equal to `type_params.len()` without an arrow.
+    pub keys: usize,
     /// Its own operations, names unique. With no inclusion, at least one.
     pub cases: Vec<OpCase>,
     /// `| ..Name`: the interfaces it includes (spec §5.6.5), in source order.

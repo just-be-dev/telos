@@ -1,0 +1,114 @@
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+effect Backward<Source -> Item, State> =
+    | Last(source: Source) -> State
+    | Prev(source: Source, state: State) -> (Item, State)?
+
+type Countdown = | Countdown(Int)
+type Reversed<S> = | Reversed(S)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+}
+
+impl<T> Iterate<List<T>, T, Int> {
+    Start(_) => 0
+    Next(xs, i) => match List.get(xs, i) {
+        Some(x) => Some((x, i + 1))
+        None => None
+    }
+}
+
+impl<T> Backward<List<T>, T, Int> {
+    Last(xs) => {
+        mut i = 0
+        while List.get(xs, i) != None {
+            i += 1
+        }
+        i - 1
+    }
+    Prev(xs, i) => match List.get(xs, i) {
+        Some(x) => Some((x, i - 1))
+        None => None
+    }
+}
+
+impl<S, T, St> Iterate<Reversed<S>, T, St> requires Backward<S, T, St> {
+    Start(Reversed(s)) => Backward.Last(s)
+    Next(Reversed(s), st) => Backward.Prev(s, st)
+}
+
+impl evens() for Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n * 2
+    Next(_, n) => if n <= 0 { None } else { Some((n, n - 2)) }
+}
+
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    mut state = Iterate.Start(source)
+    mut going = true
+    while going {
+        match Iterate.Next(source, state) {
+            None => { going = false }
+            Some((_, next)) => {
+                n += 1
+                state = next
+            }
+        }
+    }
+    n
+}
+
+fn sum<S>(source: S) -> Int requires Iterate<S, Int> {
+    mut total = 0
+    mut state = Iterate.Start(source)
+    mut going = true
+    while going {
+        match Iterate.Next(source, state) {
+            None => { going = false }
+            Some((item, next)) => {
+                total = total * 10 + item
+                state = next
+            }
+        }
+    }
+    total
+}
+
+fn first<S, T>(source: S) -> T? requires Iterate<S, T> {
+    match Iterate.Next(source, Iterate.Start(source)) {
+        None => None
+        Some((item, _)) => Some(item)
+    }
+}
+
+// Forwarding through two generic functions.
+fn count_twice<S>(source: S) -> Int requires Iterate<S> {
+    count(source) + count(source)
+}
+
+fn forward<S>(source: S) -> Int requires Iterate<S> {
+    count_twice(source)
+}
+
+// Inferred: exported with its key.
+fn opening(source) {
+    Iterate.Start(source)
+}
+
+fn all() {
+    (
+        count(Countdown(4)),
+        sum(Countdown(3)),
+        sum([1, 2, 3]),
+        sum(Reversed([1, 2, 3])),
+        first(["a", "b"]),
+        forward([1, 2, 3]),
+        { sum(Countdown(3)) } given evens,
+        opening(Countdown(7)),
+        first(Reversed([true, false]))
+    )
+}

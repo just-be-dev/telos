@@ -135,6 +135,44 @@ fn main() {
               (integer))))))))
 
 ============================================================
+Generic effect with determined parameters
+============================================================
+
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+
+effect Display<T> =
+    | Show(value: T) -> String
+
+------------------------------------------------------------
+
+(source_file
+  (effect_declaration
+    (type_identifier)
+    (effect_type_parameters
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))
+    (operation_declaration
+      (type_identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)))
+  (effect_declaration
+    (type_identifier)
+    (effect_type_parameters
+      (type_identifier))
+    (operation_declaration
+      (type_identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier))))
+
+============================================================
 Effect with operations and inclusion
 ============================================================
 

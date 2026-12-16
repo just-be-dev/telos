@@ -62,6 +62,10 @@
 (type_parameters
   (type_identifier) @type.parameter)
 
+; effect Iterate<Source -> Item, State>
+(effect_type_parameters
+  (type_identifier) @type.parameter)
+
 ; fn main() -> Int { ... }
 (function_declaration
   name: (identifier) @function.definition)
