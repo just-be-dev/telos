@@ -1,0 +1,9 @@
+effect Log =
+    | Note(text: String) -> Unit
+
+fn noisy() -> Bool requires {} {
+    any([1, 2], fn(x: Int) {
+        Log.Note("saw {x}")
+        x > 1
+    })
+}

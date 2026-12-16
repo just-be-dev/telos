@@ -66,6 +66,19 @@ Evaluate `e` once. Request `Start(source)` once. Before each iteration request `
 
 The prelude implements `Iterate` for `List<T>` (by index), `Range` (§2.3.7) and the views of §2.3.8, and for no other type; `String` has none. An implementation may run a loop whose evidence is one of these standard implementations by any means with the same observable trace (§2.4).
 
+The prelude also provides generic consumers, ordinary functions over any source with `Iterate` evidence:
+
+```text
+fn count<S>(source: S) -> Int requires Iterate<S>
+fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R
+fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R
+fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires Iterate<S, T> | R
+fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
+```
+
+Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. A program that declares a name of its own with one of these names keeps it: the consumer is not visible there, and nothing is reported as a duplicate.
+
 ```text
 type Countdown = | Countdown(Int)
 

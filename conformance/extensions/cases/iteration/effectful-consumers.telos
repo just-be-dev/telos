@@ -1,0 +1,69 @@
+// A consumer keeps the effects of its callback and of its source's evidence. The
+// callback's requests and the traversal's Next requests interleave in program
+// order, and a consumer that knows its answer requests no further item.
+effect Mail =
+    | Receive(box: String) -> String?
+
+effect Log =
+    | Note(text: String) -> Unit
+
+type Inbox = | Inbox(String)
+
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+// find stops at the first urgent message: no Receive after it.
+fn first_urgent(box: String) -> String? requires Mail {
+    find(Inbox(box), fn(m) { m == "urgent" })
+}
+
+// The callback's Note comes after the Receive that produced its item.
+fn any_logged(xs: List<Int>) -> Bool requires Log {
+    any(xs, fn(x: Int) {
+        Log.Note("saw {x}")
+        x > 1
+    })
+}
+
+// all stops at the first failing item; the step of fold sees every item.
+fn all_logged() -> Bool requires Log {
+    all(1..5, fn(x: Int) {
+        Log.Note("check {x}")
+        x < 2
+    })
+}
+
+fn tally(box: String) -> Int requires Mail | Log {
+    fold(Inbox(box), 0, fn(n: Int, m: String) {
+        Log.Note(m)
+        n + 1
+    })
+}
+
+fn drain(box: String) -> List<String> requires Mail {
+    collect(Inbox(box))
+}
+
+fn size(box: String) -> Int requires Mail {
+    count(Inbox(box))
+}
+
+// A scoped alternative around the call is the evidence the consumer uses.
+impl backwards<T>() for Iterate<List<T>, T, Int> {
+    Start(xs) => List.length(xs) - 1
+    Next(xs, i) => {
+        if i < 0 { None } else { (xs[i], i - 1) }
+    }
+}
+
+fn scoped() -> (List<Int>, Int?, List<Int>) {
+    let xs = [1, 2, 3]
+    let reversed = { collect(xs) } given backwards()
+    let last_odd = { find(xs, fn(x) { x % 2 == 1 }) } given backwards()
+    (reversed, last_odd, collect(xs))
+}

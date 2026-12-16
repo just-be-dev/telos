@@ -1,0 +1,99 @@
+// The generic consumers count, any, all, find, fold and collect take any source
+// with Iterate evidence. The evidence is resolved at the call, so the source alone
+// fixes the item type and a closure's parameter needs no annotation. any, all and
+// find stop at the first item that decides the answer and request no further Next.
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        if n <= 0 { None } else { (n, n - 1) }
+    }
+}
+
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+type Square = { row: Int, col: Int }
+type DarkSquares = | DarkSquares
+
+impl Iterate<DarkSquares, Square, Int> {
+    Start(_) => 0
+    Next(_, i) => {
+        if i >= 16 { None } else { ({ row: i / 4, col: i % 4 }, i + 1) }
+    }
+}
+
+fn counts() -> (Int, Int, Int, Int, Int) {
+    (count([4, 5, 6]), count(1..10), count(Countdown(4)), count(String.scalars("héllo")), count([]))
+}
+
+fn sums() -> (Int, Int, Int, String) {
+    let add = fn(total, n) { total + n }
+    (
+        fold([1, 2, 3], 0, add),
+        fold(1..4, 0, add),
+        fold(Countdown(3), 0, fn(digits, d) { digits * 10 + d }),
+        fold(String.scalars("abc"), "", fn(reversed: String, ch: String) { "{ch}{reversed}" })
+    )
+}
+
+// An infinite source: any, all and find return at the first deciding item.
+fn short_circuit() -> (Bool, Bool, Int?) {
+    (
+        any(Naturals, fn(n) { n * n > 50 }),
+        all(Naturals, fn(n) { n < 3 }),
+        find(Naturals, fn(n) { n % 7 == 6 })
+    )
+}
+
+fn empty() -> (Bool, Bool, Int?, List<Int>) {
+    (any([], fn(n: Int) { true }), all([], fn(n: Int) { false }), find(Countdown(0), fn(n) { true }), collect(1..0))
+}
+
+// The closure parameter is a Square: the evidence for DarkSquares determines it.
+fn third_row() -> (Int, Int)? {
+    match find(DarkSquares, fn(sq) { sq.row == 2 && sq.col == 1 }) {
+        Some(sq) => Some((sq.row, sq.col))
+        None => None
+    }
+}
+
+fn collected() -> (List<Int>, List<Int>, List<String>) {
+    (collect(Countdown(3)), collect([7, 8]), collect(String.scalars("añb")))
+}
+
+// Optional items are items: find answers Some(None) when the item it found is None.
+fn optional_items() -> (Int??, Int??, Int, List<Int?>, Bool) {
+    let xs = [Some(1), None, Some(3)]
+    (
+        find(xs, fn(x) { x == None }),
+        find([Some(1)], fn(x) { x == None }),
+        count(xs),
+        collect(xs),
+        all(xs, fn(x) {
+            match x {
+                Some(n) => n > 0
+                None => true
+            }
+        })
+    )
+}
+
+// Evidence forwarded through two generic functions.
+fn average<S>(source: S) -> Int requires Iterate<S, Int> {
+    let n = count(source)
+    if n == 0 { 0 } else { total(source) / n }
+}
+
+fn total<S>(source: S) -> Int requires Iterate<S, Int> {
+    fold(source, 0, fn(t, x) { t + x })
+}
+
+fn forwarded() -> (Int, Int, Int) {
+    (average([2, 4, 9]), average(Countdown(5)), average(1..0))
+}

@@ -30,13 +30,19 @@ pub(crate) struct Lifted {
     pub(crate) diagnostics: Vec<Diagnostic>,
     /// Each effect's transitively included interfaces (§5.6.5), in expansion order.
     pub(crate) includes: BTreeMap<String, Vec<String>>,
+    /// The library functions linked into the program (`std/iterate` consumers).
+    pub(crate) library: Vec<String>,
 }
 
 /// Desugar `program` (see the module documentation). Idempotent.
 pub(crate) fn lift(program: &Program) -> Lifted {
-    let mut out =
-        Lifted { program: program.clone(), diagnostics: Vec::new(), includes: BTreeMap::new() };
-    telos_syntax::library::link_iterate(&mut out.program);
+    let mut out = Lifted {
+        program: program.clone(),
+        diagnostics: Vec::new(),
+        includes: BTreeMap::new(),
+        library: Vec::new(),
+    };
+    out.library = telos_syntax::library::link_iterate(&mut out.program);
     expand_inclusions(&mut out);
     lift_expressions(&mut out);
     expand_spreads(&mut out);

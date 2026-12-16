@@ -1,0 +1,79 @@
+// Generic consumers (iteration design phase 4): count, any, all, find, fold and
+// collect take any source with Iterate evidence: lists, ranges, string scalars
+// and your own types.
+//   telos run examples/consumers.telos
+
+// A user-defined source: the dark squares of a small board, row by row.
+type Square = { row: Int, col: Int }
+type DarkSquares = | DarkSquares(Int)
+
+impl Iterate<DarkSquares, Square, Int> {
+    Start(_) => 0
+    Next(DarkSquares(size), i) => {
+        if i >= size * size {
+            None
+        } else if (i / size + i % size) % 2 == 1 {
+            ({ row: i / size, col: i % size }, i + 1)
+        } else {
+            Iterate.Next(DarkSquares(size), i + 1)
+        }
+    }
+}
+
+// An infinite source: only consumers that stop early may traverse it.
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+// A generic function of your own forwards the evidence to the consumers it calls.
+fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
+    let n = count(source)
+    if n == 0 { 0 } else { fold(source, 0, fn(total, x) { total + x }) / n }
+}
+
+// Callbacks keep their effects: a price lookup the caller decides how to answer.
+effect Prices =
+    | Of(item: String) -> Int?
+
+fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
+    all(items, fn(item: String) {
+        match Prices.Of(item) {
+            Some(price) => price <= budget
+            None => false
+        }
+    })
+}
+
+fn priced(item: String) -> Int? {
+    match item {
+        "tea" => Some(3)
+        "cake" => Some(5)
+        _ => None
+    }
+}
+
+fn main() -> String {
+    let board = DarkSquares(4)
+    let dark = count(board)
+    let third_col = match find(board, fn(sq) { sq.row == 2 }) {
+        Some(sq) => sq.col
+        None => -1
+    }
+    let root = match find(Naturals, fn(n) { n * n >= 50 }) {
+        Some(n) => n
+        None => -1
+    }
+    let letters = List.length(collect(String.scalars("añb")))
+    let average = mean([2, 4, 9])
+    let digits = fold(reversed(1..5), 0, fn(acc, d) { acc * 10 + d })
+    let gap = any([Some(1), None, Some(3)], fn(x) { x == None })
+    let prices = impl Prices {
+        Of(item) => priced(item)
+    }
+    let fits = { affordable(["tea", "cake"], 5) } given prices
+    let unknown = { affordable(["tea", "bread"], 5) } given prices
+    "dark={dark} third-row-col={third_col} root={root} letters={letters} mean={average} digits={digits} gap={gap} fits={fits} unknown={unknown}"
+}

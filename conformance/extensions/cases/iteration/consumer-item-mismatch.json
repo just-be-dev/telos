@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "the source's evidence fixes a consumer's item type; a callback that needs another is rejected",
+  "source": "consumer-item-mismatch.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.6"],
+  "note": "Proposed, iteration design phase 4: the prelude's generic consumers count, any, all, find, fold and collect are ordinary functions over Iterate evidence (§2.2, §5.6.6); a program that declares one of these names keeps its own. Scalars determines Item = String, so the closure's Int parameter does not match.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "runs": [],
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 1,
+          "col": 29
+        }
+      },
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 9
+        }
+      }
+    ]
+  }
+}

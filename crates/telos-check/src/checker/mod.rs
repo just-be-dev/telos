@@ -490,6 +490,9 @@ pub(crate) struct Checker<'p> {
     /// The `Task.scope` callbacks around the expression being checked, innermost
     /// last: the error rows of the children forked into each (§9.1).
     task_scopes: Vec<Vec<RowId>>,
+    /// The library functions [`crate::lift`] linked (the `std/iterate` consumers):
+    /// checked like the program's, but their types are not the program's to report.
+    library: HashSet<String>,
 }
 
 /// A decision taken while a type variable was undetermined, re-examined when its
@@ -590,6 +593,7 @@ impl<'p> Checker<'p> {
             loops: Vec::new(),
             lambda_hint: None,
             task_scopes: Vec::new(),
+            library: HashSet::new(),
         }
     }
 
@@ -598,7 +602,9 @@ impl<'p> Checker<'p> {
         mut self,
         diagnostics: Vec<Diagnostic>,
         includes: BTreeMap<String, Vec<String>>,
+        library: Vec<String>,
     ) -> Self {
+        self.library = library.into_iter().collect();
         for d in diagnostics {
             if let Some(span) = d.span {
                 self.error(d.code, d.message, span);
@@ -621,7 +627,9 @@ impl<'p> Checker<'p> {
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
             // The standard `Iterate` implementations are the library's, not the program's.
-            if name.starts_with(telos_syntax::library::STANDARD_ITERATE) {
+            if name.starts_with(telos_syntax::library::STANDARD_ITERATE)
+                || self.library.contains(&name)
+            {
                 continue;
             }
             let Some(Global::Checked(decl)) = self.decls.get(&name).copied() else { continue };

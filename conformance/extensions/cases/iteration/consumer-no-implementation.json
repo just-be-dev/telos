@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "a consumer called on a source no evidence traverses passes Iterate on to its caller, which rejects it here",
+  "source": "consumer-no-implementation.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.3"],
+  "note": "Proposed, iteration design phase 4: the prelude's generic consumers count, any, all, find, fold and collect are ordinary functions over Iterate evidence (§2.2, §5.6.6); a program that declares one of these names keeps its own. Iterate<Int> has no implementation, so the call's requirement stays unresolved and is a requirement of sizes (§5.6.3), outside its declared requirements {}.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "runs": [],
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "requirements",
+        "severity": "error",
+        "loc": {
+          "line": 1,
+          "col": 1
+        },
+        "message": "sizes requires Iterate outside its declared requirements"
+      }
+    ]
+  }
+}

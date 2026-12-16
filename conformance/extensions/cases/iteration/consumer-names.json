@@ -1,0 +1,46 @@
+{
+  "format": "telos-conformance/1",
+  "title": "the consumers never shadow a program's own declarations or locals",
+  "source": "consumer-names.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.1"],
+  "note": "Proposed, iteration design phase 4: the prelude's generic consumers count, any, all, find, fold and collect are ordinary functions over Iterate evidence (§2.2, §5.6.6); a program that declares one of these names keeps its own.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "the program's count and a local find win; fold and all come from the library",
+      "mode": "call",
+      "entry": "names",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "count ours"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an implementation named any is the program's, and the consumer fold uses it",
+      "mode": "call",
+      "entry": "named_evidence",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    }
+  ]
+}
