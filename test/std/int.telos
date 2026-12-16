@@ -1,0 +1,83 @@
+// Tests for std/int: `mise run std:test int`.
+
+import std/int
+
+// expect: (5, 5, 0, 123456789012345678901234567890)
+fn test_abs() {
+    (int.abs(5), int.abs(-5), int.abs(0), int.abs(-123456789012345678901234567890))
+}
+
+// expect: (-1, 0, 1)
+fn test_sign() {
+    (int.sign(-12), int.sign(0), int.sign(3))
+}
+
+// expect: (-2, 7, 4, 4, 0, 10, 5, 3)
+fn test_min_max_clamp() {
+    (int.min(-2, 7), int.max(-2, 7), int.min(4, 4), int.max(4, 4), int.clamp(-5, 0, 10), int.clamp(15, 0, 10), int.clamp(5, 0, 10), int.clamp(5, 3, 1))
+}
+
+// expect: (true, false, true, true, true, false)
+fn test_parity() {
+    (int.is_even(0), int.is_even(-3), int.is_even(-4), int.is_odd(-3), int.is_odd(7), int.is_odd(10))
+}
+
+// Compared with the truncating operators on all four sign combinations.
+// expect: ((3, -4, -4, 3), (3, -3, -3, 3), (1, 2, -2, -1), (1, -1, 1, -1))
+fn test_div_mod_floor() {
+    let floor_div = (int.div_floor(7, 2), int.div_floor(-7, 2), int.div_floor(7, -2), int.div_floor(-7, -2))
+    let trunc_div = (7 / 2, -7 / 2, 7 / -2, -7 / -2)
+    let floor_mod = (int.mod_floor(7, 3), int.mod_floor(-7, 3), int.mod_floor(7, -3), int.mod_floor(-7, -3))
+    let trunc_mod = (7 % 3, -7 % 3, 7 % -3, -7 % -3)
+    (floor_div, trunc_div, floor_mod, trunc_mod)
+}
+
+// Exact multiples divide without adjustment.
+// expect: (-3, 0, 0, 0)
+fn test_div_mod_floor_exact() {
+    (int.div_floor(-6, 2), int.mod_floor(-6, 2), int.mod_floor(0, -5), int.div_floor(0, 3))
+}
+
+// A wrapping index stays in range for any step.
+// expect: [4, 0, 1, 2, 3, 4, 0]
+fn test_mod_floor_wraps() {
+    List.map([-6, -5, -4, -3, -2, -1, 0], fn(i: Int) { int.mod_floor(i + 5, 5) })
+}
+
+// expect-defect: division-by-zero
+fn test_div_floor_by_zero() {
+    int.div_floor(1, 0)
+}
+
+// expect-defect: division-by-zero
+fn test_mod_floor_by_zero() {
+    int.mod_floor(1, 0)
+}
+
+// expect: (6, 6, 0, 5, 1, 36, 0, 0)
+fn test_gcd_lcm() {
+    (int.gcd(12, 18), int.gcd(-12, 18), int.gcd(0, 0), int.gcd(0, -5), int.gcd(17, 5), int.lcm(-12, 18), int.lcm(0, 4), int.lcm(4, 0))
+}
+
+// expect: (Ok(1024), Ok(1), Ok(1), Ok(-27), Ok(0), Ok(1267650600228229401496703205376))
+fn test_pow() {
+    (int.pow(2, 10), int.pow(0, 0), int.pow(-5, 0), int.pow(-3, 3), int.pow(0, 3), int.pow(2, 100))
+}
+
+// expect: Err(NegativeExponent(-1))
+fn test_pow_negative_exponent() {
+    int.pow(2, -1)
+}
+
+// A caller with its own error set forwards the failure with `!`.
+fn area_of_square(side: Int) -> Result<Int, NegativeExponent> {
+    int.pow(side, 2)!
+}
+
+// expect: (Ok(49), -2)
+fn test_pow_propagates() {
+    let recovered = (int.pow(7, -2)) catch {
+        NegativeExponent(e) => e
+    }
+    (area_of_square(7), recovered)
+}

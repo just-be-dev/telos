@@ -1,0 +1,36 @@
+// Tests for std/string: `mise run std:test string`.
+
+import std/string
+
+// A space or a zero-width space (U+200B) is not empty.
+// expect: (true, false, false)
+fn test_is_empty() {
+    (string.is_empty(""), string.is_empty(" "), string.is_empty("​"))
+}
+
+// expect: ("a, b, c", "", "solo", ",,", "a", "αβγ")
+fn test_join() {
+    (string.join(["a", "b", "c"], ", "), string.join([], ", "), string.join(["solo"], ", "), string.join(["", "", ""], ","), string.join(["", "a", ""], ""), string.join(["α", "β", "γ"], ""))
+}
+
+// Unicode passes through as given: multi-byte, combining marks and emoji sequences
+// are not split or normalized.
+// expect: ("日本 → 語", "é·é", "👩‍💻👩‍💻")
+fn test_join_unicode() {
+    (string.join(["日本", "語"], " → "), string.join(["é", "é"], "·"), string.concat(["👩‍💻", "👩‍💻"]))
+}
+
+// expect: ("abc", "", "x")
+fn test_concat() {
+    (string.concat(["a", "b", "c"]), string.concat([]), string.concat(["", "x", ""]))
+}
+
+// expect: ("ababab", "", "", "🙂🙂")
+fn test_repeat() {
+    (string.repeat("ab", 3), string.repeat("ab", 0), string.repeat("", 5), string.repeat("🙂", 2))
+}
+
+// expect-defect: negative-count
+fn test_repeat_negative() {
+    string.repeat("ab", -1)
+}

@@ -1,0 +1,161 @@
+// Tests for std/option: `mise run std:test option`.
+
+import std/option
+
+effect Counter =
+    | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+error Negative(n: Int)
+
+fn checked(n: Int) -> Result<Int, Negative> {
+    if n < 0 {
+        Err(Negative(n))
+    } else {
+        Ok(n)
+    }
+}
+
+// expect: (true, false, false, true)
+fn test_is_some_is_none() {
+    (option.is_some(Some(1)), option.is_some(None), option.is_none(Some("x")), option.is_none(None))
+}
+
+// expect: (3, 7, "λ")
+fn test_unwrap_or() {
+    (option.unwrap_or(Some(3), 7), option.unwrap_or(None, 7), option.unwrap_or(None, "λ"))
+}
+
+// The fallback runs only for None: one Counter request, not two.
+// expect: (5, 10, 11)
+fn test_unwrap_or_else_runs_only_for_none() {
+    let present = option.unwrap_or_else(Some(5), fn() { Counter.Next }) given counting(10)
+    let absent = option.unwrap_or_else(None, fn() { Counter.Next }) given counting(10)
+    let after = { option.unwrap_or_else(None, fn() { Counter.Next }) } given counting(11)
+    (present, absent, after)
+}
+
+// Generic inference: Int to String, and String to a pair.
+// expect: (Some("n=4"), None, Some(("ü", "ü")))
+fn test_map() {
+    let shown = option.map(Some(4), fn(n: Int) { "n={n}" })
+    let none = option.map(None, fn(n: Int) { n + 1 })
+    let doubled = option.map(Some("ü"), fn(s: String) { (s, s) })
+    (shown, none, doubled)
+}
+
+// The callback's effect is the call's: map requires Counter, and None asks nothing.
+// expect: (Some(101), None, 101)
+fn test_map_callback_effect() {
+    {
+        let a = option.map(Some(1), fn(n: Int) { n + Counter.Next })
+        let b = option.map(None, fn(n: Int) { n + Counter.Next })
+        (a, b, Counter.Next)
+    } given counting(100)
+}
+
+// A failing callback's whole answer is the payload; nothing propagates.
+// expect: (Some(Err(Negative(-1))), Some(Ok(2)))
+fn test_map_failing_callback() {
+    (option.map(Some(-1), checked), option.map(Some(2), checked))
+}
+
+// expect: (Some(2), None, None)
+fn test_and_then() {
+    let half = fn(n: Int) {
+        if n % 2 == 0 {
+            Some(n / 2)
+        } else {
+            None
+        }
+    }
+    (option.and_then(Some(4), half), option.and_then(Some(3), half), option.and_then(None, half))
+}
+
+// expect: (Some(4), None, None)
+fn test_filter() {
+    let even = fn(n: Int) { n % 2 == 0 }
+    (option.filter(Some(4), even), option.filter(Some(3), even), option.filter(None, even))
+}
+
+// expect: (Some(1), Some(2), None, Some(1))
+fn test_or() {
+    let none: Int? = None
+    (option.or(Some(1), Some(2)), option.or(None, Some(2)), option.or(none, None), option.or(Some(1), None))
+}
+
+// `other` runs only when needed.
+// expect: (Some(1), Some(0), 1)
+fn test_or_else_lazy() {
+    {
+        let kept = option.or_else(Some(1), fn() { Some(Counter.Next) })
+        let filled = option.or_else(None, fn() { Some(Counter.Next) })
+        (kept, filled, Counter.Next)
+    } given counting(0)
+}
+
+// expect: (Some(2), None, None)
+fn test_flatten() {
+    let nested: Int?? = Some(None)
+    let missing: Int?? = None
+    (option.flatten(Some(Some(2))), option.flatten(nested), option.flatten(missing))
+}
+
+// expect: (Some((1, "a")), None, None)
+fn test_zip() {
+    let no_int: Int? = None
+    let no_text: String? = None
+    (option.zip(Some(1), Some("a")), option.zip(no_int, Some("a")), option.zip(Some(1), no_text))
+}
+
+// expect: ([7], [])
+fn test_to_list() {
+    let none: Int? = None
+    (option.to_list(Some(7)), option.to_list(none))
+}
+
+// expect: ([1, 3], [], [], ["é"])
+fn test_values() {
+    let empty: List<Int?> = []
+    let all_absent: List<Int?> = [None, None]
+    (option.values([Some(1), None, Some(3)]), option.values(empty), option.values(all_absent), option.values([None, Some("é")]))
+}
+
+// expect: (Some([2, 4, 6]), None, Some([]))
+fn test_traverse() {
+    let double_positive = fn(n: Int) {
+        if n > 0 {
+            Some(n * 2)
+        } else {
+            None
+        }
+    }
+    let empty: List<Int> = []
+    (option.traverse([1, 2, 3], double_positive), option.traverse([1, -2, 3], double_positive), option.traverse(empty, double_positive))
+}
+
+// traverse stops at the first None: the third item is never visited, so the counter
+// has advanced twice.
+// expect: (None, 2)
+fn test_traverse_stops_early() {
+    {
+        let r = option.traverse([1, 0, 5], fn(n: Int) {
+            let ticket = Counter.Next
+            if n == 0 {
+                None
+            } else {
+                Some(ticket)
+            }
+        })
+        (r, Counter.Next)
+    } given counting(0)
+}

@@ -1,0 +1,208 @@
+// std/list: building and summarizing lists, `List<T>` (spec §5.3.1).
+//
+// Every function returns a new list; its arguments are values and never change.
+// Traversals that only consume or view a list (`count`, `any`, `all`, `find`,
+// `fold`, `map`, `filter`, `zip`, `take`, `drop`, `enumerate`, `reversed`) and
+// `List.length` belong to the iteration work (`docs/iteration-design.md`), not here;
+// `List.map`, `List.each`, `List.get` and `List.filled` are prelude functions.
+
+// Whether `items` has no items.
+pub fn is_empty<T>(items: List<T>) -> Bool {
+    for _ in items {
+        return false
+    }
+    true
+}
+
+// The first item, or `None` for an empty list.
+pub fn first<T>(items: List<T>) -> T? {
+    List.get(items, 0)
+}
+
+// The last item, or `None` for an empty list.
+pub fn last<T>(items: List<T>) -> T? {
+    List.get(items, size(items) - 1)
+}
+
+// `items` followed by `item`.
+pub fn append<T>(items: List<T>, item: T) -> List<T> {
+    concat(items, [item])
+}
+
+// `item` followed by `items`.
+pub fn prepend<T>(item: T, items: List<T>) -> List<T> {
+    concat([item], items)
+}
+
+// The items of `front`, then those of `back`.
+pub fn concat<T>(front: List<T>, back: List<T>) -> List<T> {
+    flatten([front, back])
+}
+
+// The items of each list in `lists`, in order.
+pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
+    mut total = 0
+    mut seed = None
+    for inner in lists {
+        for item in inner {
+            if total == 0 {
+                seed = Some(item)
+            }
+            total += 1
+        }
+    }
+    match seed {
+        None => []
+        Some(item) => {
+            mut out = List.filled(total, item)
+            mut i = 0
+            for inner in lists {
+                for item in inner {
+                    out[i] = item
+                    i += 1
+                }
+            }
+            out
+        }
+    }
+}
+
+// The sum of `numbers`; `0` for an empty list.
+pub fn sum(numbers: List<Int>) -> Int {
+    mut total = 0
+    for n in numbers {
+        total += n
+    }
+    total
+}
+
+// The product of `numbers`; `1` for an empty list.
+pub fn product(numbers: List<Int>) -> Int {
+    mut total = 1
+    for n in numbers {
+        total = total * n
+    }
+    total
+}
+
+// The largest number, or `None` for an empty list.
+pub fn maximum(numbers: List<Int>) -> Int? {
+    mut best = List.get(numbers, 0)
+    for n in numbers {
+        match best {
+            Some(b) => if n > b {
+                best = Some(n)
+            }
+            None => ()
+        }
+    }
+    best
+}
+
+// The smallest number, or `None` for an empty list.
+pub fn minimum(numbers: List<Int>) -> Int? {
+    mut best = List.get(numbers, 0)
+    for n in numbers {
+        match best {
+            Some(b) => if n < b {
+                best = Some(n)
+            }
+            None => ()
+        }
+    }
+    best
+}
+
+// `numbers` in ascending order.
+pub fn sort(numbers: List<Int>) -> List<Int> {
+    sort_by(numbers, fn(a: Int, b: Int) { a < b })
+}
+
+// `items` ordered by `less`, which says whether its first argument goes before its
+// second. The sort is stable: items neither goes before keep their order. `less`
+// is called O(n log n) times in an order that depends only on `items` and its
+// answers. (Bottom-up merge sort.)
+pub fn sort_by<T, R>(items: List<T>, less: fn(T, T) -> Bool requires R) -> List<T> requires R {
+    let n = size(items)
+    mut source = items
+    mut width = 1
+    while width < n {
+        mut target = source
+        mut low = 0
+        while low < n {
+            let middle = smaller(low + width, n)
+            let high = smaller(low + 2 * width, n)
+            mut i = low
+            mut j = middle
+            mut k = low
+            while k < high {
+                // Take from the right run only when its head goes strictly before
+                // the left run's head: that keeps equal items in order.
+                mut take_left = i < middle
+                if take_left && j < high {
+                    take_left = less(source[j], source[i]) == false
+                }
+                if take_left {
+                    target[k] = source[i]
+                    i += 1
+                } else {
+                    target[k] = source[j]
+                    j += 1
+                }
+                k += 1
+            }
+            low = high
+        }
+        source = target
+        width = width * 2
+    }
+    source
+}
+
+// The items for which `keep` holds, then the others, each in their original order.
+// `keep` is called once per item, in order.
+pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<T>, List<T>) requires R {
+    let verdicts = List.map(items, keep)
+    mut kept = 0
+    for verdict in verdicts {
+        if verdict {
+            kept += 1
+        }
+    }
+    match List.get(items, 0) {
+        None => ([], [])
+        Some(seed) => {
+            mut yes = List.filled(kept, seed)
+            mut no = List.filled(size(items) - kept, seed)
+            mut y = 0
+            mut i = 0
+            for item in items {
+                if verdicts[i] {
+                    yes[y] = item
+                    y += 1
+                } else {
+                    no[i - y] = item
+                }
+                i += 1
+            }
+            (yes, no)
+        }
+    }
+}
+
+// The number of items (until `List.length` lands with the iteration work).
+fn size<T>(items: List<T>) -> Int {
+    mut n = 0
+    for _ in items {
+        n += 1
+    }
+    n
+}
+
+fn smaller(a: Int, b: Int) -> Int {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}

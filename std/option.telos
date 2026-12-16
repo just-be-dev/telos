@@ -1,0 +1,171 @@
+// std/option: working with optional values, `A?` (`Option<A>`, spec §2.2).
+//
+// Prefer `?` and `match` in ordinary code: `user?.name` or a `match` with both arms
+// says what happens to absence. These functions cover what is awkward to say
+// that way: a fallback, a choice between two options, a list of options.
+//
+// Callbacks run at most once, only when the docs say so, and the call requires
+// whatever the callback requires (`requires R`). A callback's whole answer is the
+// payload: `map(Some(1), f)` where `f` fails yields `Some(Err(...))`.
+
+// Whether `o` holds a value.
+pub fn is_some<A>(o: A?) -> Bool {
+    match o {
+        Some(_) => true
+        None => false
+    }
+}
+
+// Whether `o` is `None`.
+pub fn is_none<A>(o: A?) -> Bool {
+    match o {
+        Some(_) => false
+        None => true
+    }
+}
+
+// The value of `o`, or `fallback` when it is `None`.
+pub fn unwrap_or<A>(o: A?, fallback: A) -> A {
+    match o {
+        Some(value) => value
+        None => fallback
+    }
+}
+
+// The value of `o`, or the result of calling `fallback` when it is `None`. `fallback`
+// runs only for `None`.
+pub fn unwrap_or_else<A, R>(o: A?, fallback: fn() -> A requires R) -> A requires R {
+    match o {
+        Some(value) => value
+        None => fallback()
+    }
+}
+
+// `Some(f(value))`, or `None` without calling `f`.
+pub fn map<A, B, R>(o: A?, f: fn(A) -> B requires R) -> B? requires R {
+    match o {
+        Some(value) => Some(f(value))
+        None => None
+    }
+}
+
+// `f(value)` for an optional result, or `None` without calling `f`.
+pub fn and_then<A, B, R>(o: A?, f: fn(A) -> B? requires R) -> B? requires R {
+    match o {
+        Some(value) => f(value)
+        None => None
+    }
+}
+
+// `o` when its value satisfies `keep`, otherwise `None`. `keep` runs only for `Some`.
+pub fn filter<A, R>(o: A?, keep: fn(A) -> Bool requires R) -> A? requires R {
+    match o {
+        Some(value) => if keep(value) { o } else { None }
+        None => None
+    }
+}
+
+// `o` if it holds a value, otherwise `other`.
+pub fn or<A>(o: A?, other: A?) -> A? {
+    match o {
+        Some(_) => o
+        None => other
+    }
+}
+
+// `o` if it holds a value, otherwise the result of `other`, which runs only for `None`.
+pub fn or_else<A, R>(o: A?, other: fn() -> A? requires R) -> A? requires R {
+    match o {
+        Some(_) => o
+        None => other()
+    }
+}
+
+// Removes one layer of absence: `Some(Some(x))` is `Some(x)`; `Some(None)` and `None`
+// are `None`.
+pub fn flatten<A>(o: A??) -> A? {
+    match o {
+        Some(inner) => inner
+        None => None
+    }
+}
+
+// Both values as a pair, or `None` if either is absent.
+pub fn zip<A, B>(a: A?, b: B?) -> (A, B)? {
+    match (a, b) {
+        (Some(x), Some(y)) => Some((x, y))
+        _ => None
+    }
+}
+
+// `[value]` or `[]`.
+pub fn to_list<A>(o: A?) -> List<A> {
+    match o {
+        Some(value) => [value]
+        None => []
+    }
+}
+
+// The present values of `items`, in order.
+pub fn values<A>(items: List<A?>) -> List<A> {
+    mut count = 0
+    mut seed = None
+    for item in items {
+        match item {
+            Some(value) => {
+                count += 1
+                if is_none(seed) {
+                    seed = Some(value)
+                }
+            }
+            None => ()
+        }
+    }
+    match seed {
+        None => []
+        Some(first) => {
+            mut out = List.filled(count, first)
+            mut i = 0
+            for item in items {
+                match item {
+                    Some(value) => {
+                        out[i] = value
+                        i += 1
+                    }
+                    None => ()
+                }
+            }
+            out
+        }
+    }
+}
+
+// Calls `f` on each item in order and collects the values, or stops at the first
+// `None` and returns `None` (the remaining items are not visited).
+pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? requires R {
+    mut out = []
+    mut i = 0
+    for item in items {
+        match f(item) {
+            None => return None
+            Some(value) => {
+                if i == 0 {
+                    out = List.filled(item_count(items), value)
+                } else {
+                    out[i] = value
+                }
+                i += 1
+            }
+        }
+    }
+    Some(out)
+}
+
+// The number of items (until `List.length` lands with the iteration work).
+fn item_count<A>(items: List<A>) -> Int {
+    mut n = 0
+    for _ in items {
+        n += 1
+    }
+    n
+}

@@ -1,0 +1,130 @@
+// std/result: working with results, `Result<A, E>` (spec §8.2).
+//
+// Prefer the language for errors: `r!` propagates, `catch` recovers, and a function
+// that may fail just says so in its result type. These functions are for results
+// held as values: asking which case it is, converting to an option, transforming
+// the success without touching the error.
+//
+// The error set `E` passes through unchanged; `and_then` unions the two sets. An
+// error occurrence is never passed to a callback (an occurrence used alone re-raises
+// it, §8.4), so there is no `map_err` here: write `r catch { NotFound(id) => ... }`.
+//
+// Signatures are not annotated because a generic error-set parameter cannot be
+// written in this revision (`error-type-position`); the inferred types are the
+// ones in the comments.
+
+// Whether `r` is `Ok`.
+// is_ok: fn(Result<A, E>) -> Bool
+pub fn is_ok(r) {
+    match r {
+        Ok(_) => true
+        Err(_) => false
+    }
+}
+
+// Whether `r` is `Err`.
+// is_err: fn(Result<A, E>) -> Bool
+pub fn is_err(r) {
+    match r {
+        Ok(_) => false
+        Err(_) => true
+    }
+}
+
+// The success value, or `None` (the error is dropped).
+// ok: fn(Result<A, E>) -> A?
+pub fn ok(r) {
+    match r {
+        Ok(value) => Some(value)
+        Err(_) => None
+    }
+}
+
+// The success value, or `fallback` for any error. Same as `r catch { _ => fallback }`.
+// unwrap_or: fn(Result<A, E>, A) -> A
+pub fn unwrap_or(r, fallback) {
+    match r {
+        Ok(value) => value
+        Err(_) => fallback
+    }
+}
+
+// `Ok(f(value))`, or the same error without calling `f`.
+// map: fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R
+pub fn map(r, f) {
+    match r {
+        Ok(value) => Ok(f(value))
+        Err(err) => Err(err)
+    }
+}
+
+// `f(value)` for a fallible step, or the same error without calling `f`.
+// and_then: fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E | F> requires R
+pub fn and_then(r, f) {
+    match r {
+        Ok(value) => f(value)
+        Err(err) => Err(err)
+    }
+}
+
+// The success values of `results`, in order; errors are skipped.
+// values: fn(List<Result<A, E>>) -> List<A>
+pub fn values(results) {
+    mut count = 0
+    mut seed = None
+    for r in results {
+        match r {
+            Ok(value) => {
+                if count == 0 {
+                    seed = Some(value)
+                }
+                count += 1
+            }
+            Err(_) => ()
+        }
+    }
+    match seed {
+        None => []
+        Some(value) => {
+            mut out = List.filled(count, value)
+            mut i = 0
+            for r in results {
+                match r {
+                    Ok(v) => {
+                        out[i] = v
+                        i += 1
+                    }
+                    Err(_) => ()
+                }
+            }
+            out
+        }
+    }
+}
+
+// Calls `f` on each item in order and collects the values, or stops at the first
+// error and returns it (the remaining items are not visited).
+// traverse: fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R
+pub fn traverse(items, f) {
+    mut out = []
+    mut i = 0
+    for item in items {
+        let value = f(item)!
+        if i == 0 {
+            out = List.filled(item_count(items), value)
+        } else {
+            out[i] = value
+        }
+        i += 1
+    }
+    Ok(out)
+}
+
+// The number of items (until `List.length` lands with the iteration work).
+fn item_count<A>(items: List<A>) -> Int {
+    mut n = 0
+    for _ in items {
+        n += 1
+    }
+    n
+}
