@@ -380,6 +380,126 @@
           "int": "7"
         }
       }
+    },
+    {
+      "name": "take of an endless inbox requests no message past the last",
+      "mode": "start",
+      "entry": "first_two",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "a"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "string": "a"
+            },
+            {
+              "string": "b"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "zip ends with the shorter first source without asking the second again",
+      "mode": "start",
+      "entry": "numbered",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "a"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "a"
+                }
+              ]
+            }
+          ]
+        }
+      }
     }
   ]
 }

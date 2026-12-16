@@ -69,3 +69,26 @@ fn logged(xs: List<Int>) -> Int requires Log {
     }
     total
 }
+
+// A view asks its source for no item it does not need: take stops after its last
+// item, and zip asks the second source only after the first has given one.
+effect Mail =
+    | Receive(box: String) -> String?
+
+type Inbox = | Inbox(String)
+
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn first_two(box: String) -> List<String> requires Mail {
+    collect(take(Inbox(box), 2))
+}
+
+fn numbered(box: String) -> List<(Int, String)> requires Mail {
+    collect(zip([1], Inbox(box)))
+}
