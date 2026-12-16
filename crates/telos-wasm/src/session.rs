@@ -8,14 +8,16 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use telos::{CallError, Cancel, Execution, HostValue, LoadError, Outstanding, Progress, Token};
 use telos_check::{DeclKind, Status};
 use telos_core::{Code, Diagnostic, Phase, Source};
+use telos_modules::{AnswerError, Limits as GraphLimits, ModuleGraph, ModuleId, Request, Ticket};
 use telos_runtime::Limits;
 use telos_syntax::ast::{Alternative, Decl, ErrorSetDecl, ImplKind, TypeBody, TypeDecl};
 
-use crate::encode::{diagnostic_json, read_value, read_values, value_json};
+use crate::encode::{Located, located_json, read_value, read_values, value_json};
 use crate::json::{self, Json};
 
 /// A request that is not well-formed: not UTF-8, not JSON, a missing or ill-typed
@@ -27,15 +29,20 @@ pub const UNKNOWN_HANDLE: Code = Code::new("unknown-handle");
 /// The default name of a loaded source, in rendered diagnostics.
 const DEFAULT_NAME: &str = "<input>";
 
+/// A host answer to a module graph's request that does not fit it: an unknown or
+/// repeated ticket, or the wrong kind of answer.
+pub const BAD_MODULE_ANSWER: Code = Code::new("bad-module-answer");
+
 struct Loaded {
     program: telos::Program,
-    source: Source,
+    /// The program's source (or module graph), to locate diagnostics.
+    located: Located,
 }
 
 struct Live {
     execution: Execution,
-    /// The program's source, to locate runtime diagnostics.
-    source: Source,
+    /// The program's source (or module graph), to locate runtime diagnostics.
+    located: Located,
 }
 
 /// Loaded programs and live executions, by handle. Handles count up from 1 and are
@@ -44,8 +51,10 @@ struct Live {
 pub struct Session {
     programs: BTreeMap<u32, Loaded>,
     executions: BTreeMap<u32, Live>,
+    graphs: BTreeMap<u32, ModuleGraph>,
     next_program: u32,
     next_execution: u32,
+    next_graph: u32,
 }
 
 /// A failed operation: its kind (`syntax`, `check`, `runtime` or `host`, the phase of
@@ -56,8 +65,8 @@ struct Failure {
     diagnostics: Vec<Diagnostic>,
     /// The diagnostic that decided the failure, if not the first.
     deciding: Option<Diagnostic>,
-    /// The source the diagnostics are about, to locate them.
-    source: Option<Source>,
+    /// The source (or module graph) the diagnostics are about, to locate them.
+    source: Option<Located>,
 }
 
 impl Failure {
@@ -91,7 +100,7 @@ impl Failure {
         }
     }
 
-    fn load(e: LoadError, source: Source) -> Self {
+    fn load(e: LoadError, source: Located) -> Self {
         let limitation = e.is_limitation();
         let deciding = e.diagnostic().cloned();
         let (reason, diagnostics) = match e {
@@ -105,7 +114,7 @@ impl Failure {
     }
 
     /// The same failure about `source`.
-    fn at(mut self, source: &Source) -> Box<Self> {
+    fn at(mut self, source: &Located) -> Box<Self> {
         self.source = Some(source.clone());
         Box::new(self)
     }
@@ -120,8 +129,15 @@ impl Failure {
         ];
         if let Some(d) = first {
             fields.push(("code".to_owned(), Json::str(d.code.as_str())));
-            fields.push(("message".to_owned(), Json::str(d.message.clone())));
-            if let Some((line, col)) = source.and_then(|s| d.js_location(s)) {
+            let message = source.map_or_else(|| d.message.clone(), |l| l.message(d));
+            fields.push(("message".to_owned(), Json::str(message)));
+            let place = d.span.zip(source).and_then(|(span, l)| Some((l.locate(span)?, l)));
+            if let Some(((module, span), located)) = place {
+                let p = module.position(span.start);
+                let (line, col) = (p.line, p.utf16_column);
+                if located.names_origin() {
+                    fields.push(("origin".to_owned(), Json::str(module.name())));
+                }
                 fields.push((
                     "loc".to_owned(),
                     Json::object([
@@ -133,7 +149,7 @@ impl Failure {
         }
         fields.push((
             "diagnostics".to_owned(),
-            Json::Array(self.diagnostics.iter().map(|d| diagnostic_json(d, source)).collect()),
+            Json::Array(self.diagnostics.iter().map(|d| located_json(d, source)).collect()),
         ));
         Json::Object(fields)
     }
@@ -218,9 +234,17 @@ impl Session {
                     ("abandoned", Json::Bool(abandoned)),
                 ]))
             }
+            "graph_begin" => self.graph_begin(request),
+            "graph_answer" => self.graph_answer(request),
+            "graph_link" => self.graph_link(request),
+            "graph_drop" => {
+                let id = handle(request, "graph")?;
+                Ok(Json::object([("dropped", Json::Bool(self.graphs.remove(&id).is_some()))]))
+            }
             "stats" => Ok(Json::object([
                 ("programs", Json::uint(self.programs.len() as u64)),
                 ("executions", Json::uint(self.executions.len() as u64)),
+                ("graphs", Json::uint(self.graphs.len() as u64)),
             ])),
             _ => fail(Failure::malformed(format!("Unknown operation {op:?}"))),
         }
@@ -230,11 +254,16 @@ impl Session {
         let source = source_of(request)?;
         let program = match telos::load(&source) {
             Ok(p) => p,
-            Err(e) => return Err(Box::new(Failure::load(e, source))),
+            Err(e) => return Err(Box::new(Failure::load(e, Located::One(source)))),
         };
+        Ok(Json::Object(self.loaded(program, Located::One(source))))
+    }
+
+    /// Keep a loaded `program`; the fields of its `load` answer.
+    fn loaded(&mut self, program: telos::Program, located: Located) -> Vec<(String, Json)> {
         let report = program.report();
         let warnings: Vec<Json> =
-            report.diagnostics.iter().map(|d| diagnostic_json(d, Some(&source))).collect();
+            report.diagnostics.iter().map(|d| located_json(d, Some(&located))).collect();
         let functions = report
             .signatures
             .iter()
@@ -242,14 +271,132 @@ impl Session {
             .map(|(name, _)| name.as_str());
         self.next_program += 1;
         let id = self.next_program;
-        let answer = Json::object([
+        let answer = fields([
             ("program", Json::uint(u64::from(id))),
             ("effects", Json::strings(program.effects())),
             ("functions", Json::strings(functions)),
             ("diagnostics", Json::Array(warnings)),
         ]);
-        self.programs.insert(id, Loaded { program, source });
-        Ok(answer)
+        self.programs.insert(id, Loaded { program, located });
+        answer
+    }
+
+    // --- module graphs (spec §11.5; docs/module-loading.md) -----------------------
+
+    fn graph_begin(&mut self, request: &Json) -> Answer {
+        let entry = string_field(request, "entry")?;
+        let mut limits = GraphLimits::default();
+        match request.get("maxModules") {
+            None => {}
+            Some(Json::Number(n)) => {
+                limits.max_modules = n.parse::<usize>().or_else(|_| {
+                    fail(Failure::malformed("maxModules must be a non-negative integer"))
+                })?;
+            }
+            Some(_) => {
+                return fail(Failure::malformed("maxModules must be a non-negative integer"));
+            }
+        }
+        let graph = ModuleGraph::with_limits(entry, limits);
+        self.next_graph += 1;
+        let id = self.next_graph;
+        let pending = pending_json(&graph);
+        self.graphs.insert(id, graph);
+        Ok(Json::object([("graph", Json::uint(u64::from(id))), ("pending", pending)]))
+    }
+
+    fn graph(&mut self, request: &Json) -> Result<(u32, &mut ModuleGraph), Fail> {
+        let id = handle(request, "graph")?;
+        match self.graphs.get_mut(&id) {
+            Some(graph) => Ok((id, graph)),
+            None => fail(Failure::host(
+                UNKNOWN_HANDLE,
+                format!("No module graph {id}; it was linked, dropped or never begun"),
+            )),
+        }
+    }
+
+    /// Apply a batch of answers, all or none: each must name a distinct outstanding
+    /// request and be the kind of answer it asks for.
+    fn graph_answer(&mut self, request: &Json) -> Answer {
+        let Some(Json::Array(items)) = request.get("answers") else {
+            return fail(Failure::malformed("answers must be an array"));
+        };
+        let answers = items.iter().map(module_answer).collect::<Result<Vec<_>, _>>()?;
+        let (_, graph) = self.graph(request)?;
+        let outstanding: BTreeMap<Ticket, bool> = graph
+            .pending()
+            .iter()
+            .map(|r| (r.ticket(), matches!(r, Request::Resolve { .. })))
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        for (ticket, answer) in &answers {
+            let refusal = match outstanding.get(ticket) {
+                _ if !seen.insert(*ticket) => {
+                    Some(format!("request {} is answered twice", ticket.get()))
+                }
+                None => Some(AnswerError::UnknownTicket(*ticket).to_string()),
+                Some(&resolve) => match answer {
+                    ModuleAnswer::Resolved(_) if !resolve => {
+                        Some(AnswerError::WrongKind(*ticket).to_string())
+                    }
+                    ModuleAnswer::Loaded { .. } if resolve => {
+                        Some(AnswerError::WrongKind(*ticket).to_string())
+                    }
+                    _ => None,
+                },
+            };
+            if let Some(message) = refusal {
+                return fail(Failure::host(BAD_MODULE_ANSWER, message));
+            }
+        }
+        for (ticket, answer) in answers {
+            let applied = match answer {
+                ModuleAnswer::Resolved(id) => graph.resolved(ticket, id),
+                ModuleAnswer::Loaded { origin, text } => graph.loaded(ticket, origin, text),
+                ModuleAnswer::Failed(reason) => graph.failed(ticket, reason),
+                ModuleAnswer::Denied(reason) => graph.denied(ticket, reason),
+            };
+            if let Err(e) = applied {
+                // Checked above; a refusal here would be a bug in the check.
+                return fail(Failure::host(BAD_MODULE_ANSWER, e.to_string()));
+            }
+        }
+        Ok(Json::object([("pending", pending_json(graph))]))
+    }
+
+    /// Link a complete graph and load the program, as `load` does one source. The
+    /// graph is consumed whatever the outcome.
+    fn graph_link(&mut self, request: &Json) -> Answer {
+        let (id, _) = self.graph(request)?;
+        let Some(graph) = self.graphs.remove(&id) else { unreachable!("found above") };
+        let mut linked = match graph.link() {
+            Ok(linked) => linked,
+            Err(rejected) => {
+                return fail(Failure {
+                    reason: "module",
+                    limitation: false,
+                    diagnostics: rejected.diagnostics,
+                    deciding: None,
+                    source: Some(Located::Sources(Rc::new(rejected.sources))),
+                });
+            }
+        };
+        let decls = std::mem::take(&mut linked.program.decls);
+        let modules = Json::strings(linked.modules.iter().map(ModuleId::as_str));
+        let Some(entry) = linked.sources.iter().next().map(|(_, s)| s.clone()) else {
+            unreachable!("a linked graph has its entry")
+        };
+        let located = Located::Linked(Rc::new(linked));
+        let program = telos_syntax::ast::Program { decls };
+        match telos::Program::from_parsed(&entry, program) {
+            Ok(program) => {
+                let mut answer = self.loaded(program, located);
+                answer.push(("modules".to_owned(), modules));
+                Ok(Json::Object(answer))
+            }
+            Err(e) => Err(Box::new(Failure::load(e, located))),
+        }
     }
 
     fn program(&self, request: &Json) -> Result<&Loaded, Fail> {
@@ -269,7 +416,7 @@ impl Session {
         let loaded = self.program(request)?;
         let entry = string_field(request, "entry")?;
         let sig =
-            loaded.program.signature(entry).map_err(|e| Failure::call(e).at(&loaded.source))?;
+            loaded.program.signature(entry).map_err(|e| Failure::call(e).at(&loaded.located))?;
         Ok(Json::object([
             ("params", Json::strings(sig.params.iter().map(String::as_str))),
             ("requirements", Json::strings(sig.requirements.iter().map(String::as_str))),
@@ -281,7 +428,7 @@ impl Session {
         let entry = string_field(request, "entry")?;
         let args = args_of(request)?;
         let value =
-            loaded.program.call(entry, &args).map_err(|e| Failure::call(e).at(&loaded.source))?;
+            loaded.program.call(entry, &args).map_err(|e| Failure::call(e).at(&loaded.located))?;
         Ok(Json::object([("value", value_json(&value))]))
     }
 
@@ -304,11 +451,11 @@ impl Session {
         let execution = loaded
             .program
             .start_with(entry, &args, &capabilities, limits)
-            .map_err(|e| Failure::call(e).at(&loaded.source))?;
-        let source = loaded.source.clone();
+            .map_err(|e| Failure::call(e).at(&loaded.located))?;
+        let located = loaded.located.clone();
         self.next_execution += 1;
         let id = self.next_execution;
-        self.executions.insert(id, Live { execution, source });
+        self.executions.insert(id, Live { execution, located });
         Ok(Json::object([("execution", Json::uint(u64::from(id)))]))
     }
 
@@ -347,7 +494,7 @@ impl Session {
                     .map_or_else(|| "0".to_owned(), |o| o.task);
                 suspended_fields(id, &Outstanding { task, suspension: s })
             }
-            Err(e) => return Err(Failure::call(e).at(&live.source)),
+            Err(e) => return Err(Failure::call(e).at(&live.located)),
         };
         push_withdrawn(id, &mut live.execution, &mut fields);
         Ok(Json::Object(fields))
@@ -394,7 +541,7 @@ impl Session {
         let Some(live) = self.executions.get_mut(&id) else {
             return fail(unknown_execution(id));
         };
-        live.execution.complete(token, &answer).map_err(|e| Failure::call(e).at(&live.source))?;
+        live.execution.complete(token, &answer).map_err(|e| Failure::call(e).at(&live.located))?;
         // An answer that settles a choice (§9.5) withdraws its other alternatives.
         let mut fields = Vec::new();
         push_withdrawn(id, &mut live.execution, &mut fields);
@@ -428,7 +575,7 @@ impl Session {
         let delivered = live
             .execution
             .complete_together(&answers)
-            .map_err(|e| Failure::call(e).at(&live.source))?;
+            .map_err(|e| Failure::call(e).at(&live.located))?;
         let delivered = delivered.iter().map(|t| Json::str(token_text(id, *t))).collect();
         let mut fields = fields([("delivered", Json::Array(delivered))]);
         push_withdrawn(id, &mut live.execution, &mut fields);
@@ -444,7 +591,7 @@ impl Session {
             return fail(unknown_execution(id));
         };
         let cancel =
-            live.execution.begin_cancel(token).map_err(|e| Failure::call(e).at(&live.source))?;
+            live.execution.begin_cancel(token).map_err(|e| Failure::call(e).at(&live.located))?;
         let status = match cancel {
             Cancel::Unwinding => "unwinding",
             Cancel::Deferred => "deferred",
@@ -476,7 +623,7 @@ fn token_of(id: u32, live: &Live, text: &str) -> Result<Token, Fail> {
     if execution != id {
         // Worded and located as the façade's own refusals.
         let message = "This token belongs to another execution";
-        return Err(Failure::host(telos_runtime::codes::HOST_CALL, message).at(&live.source));
+        return Err(Failure::host(telos_runtime::codes::HOST_CALL, message).at(&live.located));
     }
     Ok(live.execution.token(index))
 }
@@ -534,11 +681,12 @@ fn check(request: &Json) -> Answer {
             (report.status, report.diagnostics, types)
         }
     };
+    let located = Located::One(source);
     Ok(Json::object([
         ("status", Json::str(status.as_str())),
         (
             "diagnostics",
-            Json::Array(diagnostics.iter().map(|d| diagnostic_json(d, Some(&source))).collect()),
+            Json::Array(diagnostics.iter().map(|d| located_json(d, Some(&located))).collect()),
         ),
         ("types", types),
     ]))
@@ -557,7 +705,7 @@ fn outline(request: &Json) -> Answer {
                 limitation: false,
                 diagnostics: vec![d],
                 deciding: None,
-                source: Some(source),
+                source: Some(Located::One(source)),
             });
         }
     };
@@ -706,6 +854,83 @@ fn outline_name(decl: &Decl, source: &Source) -> String {
         }
         _ => decl.name().name.clone(),
     }
+}
+
+/// One answer of `graph_answer`.
+enum ModuleAnswer {
+    Resolved(ModuleId),
+    Loaded { origin: String, text: String },
+    Failed(String),
+    Denied(String),
+}
+
+fn module_answer(item: &Json) -> Result<(Ticket, ModuleAnswer), Fail> {
+    let malformed = || {
+        fail(Failure::malformed(
+            "each answer is {ticket, module}, {ticket, origin, text}, {ticket, failed} or {ticket, denied}",
+        ))
+    };
+    let ticket = match item.get("ticket") {
+        Some(Json::Number(n)) => match n.parse::<u32>() {
+            Ok(n) => Ticket::from_u32(n),
+            Err(_) => return malformed(),
+        },
+        _ => return malformed(),
+    };
+    let field = |key: &str| match item.get(key) {
+        Some(Json::String(s)) => Some(Ok(s.clone())),
+        Some(_) => Some(Err(())),
+        None => None,
+    };
+    let answer =
+        match (field("module"), field("origin"), field("text"), field("failed"), field("denied")) {
+            (Some(Ok(id)), None, None, None, None) if !id.is_empty() => {
+                ModuleAnswer::Resolved(ModuleId::new(id))
+            }
+            (None, Some(Ok(origin)), Some(Ok(text)), None, None) => {
+                ModuleAnswer::Loaded { origin, text }
+            }
+            (None, None, None, Some(Ok(reason)), None) => ModuleAnswer::Failed(reason),
+            (None, None, None, None, Some(Ok(reason))) => ModuleAnswer::Denied(reason),
+            _ => return malformed(),
+        };
+    Ok((ticket, answer))
+}
+
+/// A graph's outstanding requests: `{ticket, kind: "resolve", importer, specifier,
+/// at?}` and `{ticket, kind: "load", module}`. `at` locates the import in the
+/// importer's own source.
+fn pending_json(graph: &ModuleGraph) -> Json {
+    let requests = graph.pending().into_iter().map(|request| match request {
+        Request::Resolve { ticket, importer, specifier, at } => {
+            let mut out = fields([
+                ("ticket", Json::uint(u64::from(ticket.get()))),
+                ("kind", Json::str("resolve")),
+                ("importer", importer.as_ref().map_or(Json::Null, |m| Json::str(m.as_str()))),
+                ("specifier", Json::str(specifier)),
+            ]);
+            let source = importer.as_ref().and_then(|m| graph.source(m));
+            if let (Some(span), Some(source)) = (at, source) {
+                let start = source.position(span.start);
+                out.push((
+                    "at".to_owned(),
+                    Json::object([
+                        ("start", Json::uint(u64::from(span.start))),
+                        ("end", Json::uint(u64::from(span.end))),
+                        ("line", Json::uint(u64::from(start.line))),
+                        ("col", Json::uint(u64::from(start.utf16_column))),
+                    ]),
+                ));
+            }
+            Json::Object(out)
+        }
+        Request::Load { ticket, module } => Json::object([
+            ("ticket", Json::uint(u64::from(ticket.get()))),
+            ("kind", Json::str("load")),
+            ("module", Json::str(module.as_str())),
+        ]),
+    });
+    Json::Array(requests.collect())
 }
 
 fn string_field<'a>(request: &'a Json, key: &str) -> Result<&'a str, Fail> {

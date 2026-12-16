@@ -47,7 +47,7 @@ module instead.
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `memory` | memory | The module's linear memory. |
-| `telos_abi_version` | `() -> i32` | The protocol version, currently `3` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`). The adapter refuses any other. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `4` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`; 4 added module graphs: `graph_*`, `origin`). The adapter refuses any other. |
 | `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
 | `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
 | `telos_output` | `() -> ptr` | The address of the last response. |
@@ -91,7 +91,11 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | `abandon` | `{execution}` | `{abandoned: bool}`: the run ends without cleanup, as when the worker running it is lost (§10.4); `false` if it had already ended. |
 | `drop_program` | `{program}` | `{dropped: bool}`. Executions already started keep running. |
 | `drop_execution` | `{execution}` | `{dropped: bool, abandoned: bool}`. Dropping an execution that has not ended abandons it (`abandoned: true`): its releases do not run. The adapter cancels and steps first, and abandons only a cleanup that waits on the host. |
-| `stats` | `{}` | `{programs, executions}`: live handles, for leak checks. |
+| `graph_begin` | `{entry, maxModules?}` | `{graph, pending}`: begin loading the module graph of the specifier `entry` (§11.5; [docs/module-loading.md](../../docs/module-loading.md)). `pending` lists the outstanding requests, oldest first: `{ticket, kind: "resolve", importer, specifier, at?}` (`importer` is the importing module's id, `null` for the entry; `at` the import's `{start, end, line, col}` in the importer) and `{ticket, kind: "load", module}`. `maxModules` (default 4096) bounds the distinct modules. |
+| `graph_answer` | `{graph, answers: [..]}` | `{pending}`: answer outstanding requests, in any order: `{ticket, module}` (a resolve), `{ticket, origin, text}` (a load), `{ticket, failed}` or `{ticket, denied}` (a refusal, either kind). All or none: each answer must name a distinct outstanding ticket and fit its kind, else `bad-module-answer` and nothing changes. |
+| `graph_link` | `{graph}` | As `load`, plus `modules: [id]` (dependencies first, entry last). The graph is consumed either way. Graph errors (`unresolved-module`, `module-denied`, `module-load-failed`, `import-cycle`, `too-many-modules`, a module's syntax or name error, or requests still unanswered) are `reason: "module"`; checker errors are `rejected` as for `load`. |
+| `graph_drop` | `{graph}` | `{dropped: bool}`: give up on a graph. |
+| `stats` | `{}` | `{programs, executions, graphs}`: live handles, for leak checks. |
 
 **Tokens** are strings `"<execution>:<n>"`. They are one-shot: a token that was
 resumed or cancelled is refused (`This suspension token was already resumed; a token
@@ -139,12 +143,13 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 ```json
 {"error": {
   "kind": "syntax" | "check" | "runtime" | "host",
-  "reason": "syntax" | "rejected" | "incomplete" | "runtime" | "failed" | "unsupported" | "host",
+  "reason": "syntax" | "rejected" | "incomplete" | "runtime" | "failed" | "unsupported" | "module" | "host",
   "limitation": false,
   "code": "type-mismatch",
   "message": "...",
   "loc": {"line": 1, "col": 5},
-  "diagnostics": [{"phase", "severity", "code", "message", "span"?, "line"?, "col"?, "range"?, "rendered"?}]
+  "origin": "src/util/lib.telos",
+  "diagnostics": [{"phase", "severity", "code", "message", "span"?, "line"?, "col"?, "range"?, "rendered"?, "origin"?}]
 }}
 ```
 
@@ -153,6 +158,8 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
   `unsupported`, or `incomplete` when the checker cannot verify it).
 - `loc` and `line`/`col` are 1-based, columns in UTF-16 units as in `TelosError#loc`;
   `span` is UTF-8 byte offsets and `range` UTF-16 offsets into the source.
+- In a module graph, `origin` names the module (as its loader gave it) that `loc`
+  and a diagnostic's span are in; `rendered` starts with it.
 - Codes of the protocol itself: `malformed-request` and `unknown-handle`. Host
   contract refusals (missing capability, wrong argument type, refused answer, spent
   token) are `host-call`.

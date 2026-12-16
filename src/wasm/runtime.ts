@@ -24,6 +24,16 @@
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
 import { Tuple, UNIT, Variant, formatValue as formatReference, type Value } from "../values.ts";
+import {
+  ModuleGraph,
+  driveAsync,
+  driveSync,
+  type LoadModulesOptions,
+  type ModuleGraphOptions,
+  type ModuleLoader,
+  type ModuleRequest,
+  type SyncModuleLoader,
+} from "./modules.ts";
 
 // --- values ----------------------------------------------------------------------
 
@@ -253,6 +263,11 @@ export interface Diagnostic {
   readonly range?: { readonly from: number; readonly to: number };
   /** The diagnostic rendered with its source line. */
   readonly rendered?: string;
+  /**
+   * In a module graph: the origin (path or URL) of the module the span is in, as
+   * the loader gave it. `span`, `line`, `col` and `range` are within that module.
+   */
+  readonly origin?: string;
 }
 
 type Response<A> =
@@ -266,6 +281,7 @@ interface JsonFailure {
   readonly code?: string;
   readonly message?: string;
   readonly loc?: Loc;
+  readonly origin?: string;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
 }
 
@@ -279,8 +295,13 @@ export class TelosWasmError extends TelosError {
   readonly phase: string;
   /** The deciding diagnostic's code, e.g. "type-mismatch" or "malformed-request". */
   readonly code: string;
-  /** Why the façade refused: "syntax", "rejected", "incomplete", "failed", "host"... */
+  /**
+   * Why the façade refused: "syntax", "rejected", "incomplete", "failed", "host",
+   * or "module" when a module graph did not load or link.
+   */
   readonly failure: string;
+  /** In a module graph: the origin of the module `loc` is in. */
+  readonly origin?: string;
   /** True when the program is valid Telos the Rust runtime does not run yet. */
   readonly limitation: boolean;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
@@ -295,6 +316,7 @@ export class TelosWasmError extends TelosError {
     this.failure = f.reason;
     this.limitation = f.limitation;
     this.diagnostics = Object.freeze([...f.diagnostics]);
+    if (f.origin !== undefined) this.origin = f.origin;
   }
 }
 
@@ -309,7 +331,7 @@ export class TelosWasmTrap extends Error {
 // --- the module ---------------------------------------------------------------------
 
 /** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
-export const ABI_VERSION = 3;
+export const ABI_VERSION = 4;
 
 const OPERATIONS = [
   "load",
@@ -327,6 +349,10 @@ const OPERATIONS = [
   "abandon",
   "drop_program",
   "drop_execution",
+  "graph_begin",
+  "graph_answer",
+  "graph_link",
+  "graph_drop",
   "stats",
 ] as const;
 type Operation = (typeof OPERATIONS)[number];
@@ -379,6 +405,10 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
       abandon: op("abandon"),
       drop_program: op("drop_program"),
       drop_execution: op("drop_execution"),
+      graph_begin: op("graph_begin"),
+      graph_answer: op("graph_answer"),
+      graph_link: op("graph_link"),
+      graph_drop: op("graph_drop"),
       stats: op("stats"),
     },
   };
@@ -570,8 +600,66 @@ export class TelosWasm {
     return decls;
   }
 
-  /** Live programs and executions in this instance (for leak checks). */
-  stats(): { readonly programs: number; readonly executions: number } {
+  /**
+   * Begin loading the module graph of `entry` (spec §11.5): the low-level protocol.
+   * Its first request resolves `entry` itself (importer `null`).
+   */
+  beginModules(entry: string, options: ModuleGraphOptions = {}): ModuleGraph {
+    const begun = this.request<{ graph: number; pending: ReadonlyArray<ModuleRequest> }>(
+      "graph_begin",
+      { entry, ...(options.maxModules === undefined ? {} : { maxModules: options.maxModules }) },
+    );
+    return new ModuleGraph(this, begun.graph, begun.pending);
+  }
+
+  /**
+   * Load the program whose entry module is `entry`, asking `loader` to resolve and
+   * read each module, synchronously (`memoryModules` for sources in memory). Throws
+   * `TelosWasmError` (failure "module") for a module that cannot be resolved,
+   * denied, unreadable, or does not parse or link, else as `load`; a loader's throw
+   * is rethrown as is. Nothing is fetched or read except by the loader.
+   */
+  loadModulesSync(
+    entry: string,
+    loader: SyncModuleLoader,
+    options: ModuleGraphOptions = {},
+  ): Program {
+    return driveSync(this.beginModules(entry, options), loader);
+  }
+
+  /**
+   * `loadModulesSync` with a loader that may answer later; its requests run
+   * concurrently. `options.signal` cancels the load: the loader's calls see their
+   * signal aborted, the graph is freed and the promise rejects with the reason.
+   */
+  async loadModules(
+    entry: string,
+    loader: ModuleLoader,
+    options: LoadModulesOptions = {},
+  ): Promise<Program> {
+    options.signal?.throwIfAborted();
+    return driveAsync(this.beginModules(entry, options), loader, options);
+  }
+
+  /** @internal A program the module loaded under handle `id`. */
+  adopt(
+    id: number,
+    info: {
+      effects: ReadonlyArray<string>;
+      functions: ReadonlyArray<string>;
+      diagnostics: ReadonlyArray<Diagnostic>;
+      modules?: ReadonlyArray<string>;
+    },
+  ): Program {
+    return new Program(this, id, info);
+  }
+
+  /** Live programs, executions and module graphs in this instance (for leak checks). */
+  stats(): {
+    readonly programs: number;
+    readonly executions: number;
+    readonly graphs: number;
+  } {
     return this.request("stats", {});
   }
 }
@@ -615,6 +703,11 @@ export class Program {
   readonly functions: ReadonlyArray<string>;
   /** Warnings and notes from the checker; errors would have refused the load. */
   readonly diagnostics: ReadonlyArray<Diagnostic>;
+  /**
+   * For a program loaded as a module graph: its modules' ids, dependencies first,
+   * the entry last. Empty for a program of one source.
+   */
+  readonly modules: ReadonlyArray<string>;
 
   /** @internal */
   constructor(
@@ -624,6 +717,7 @@ export class Program {
       effects: ReadonlyArray<string>;
       functions: ReadonlyArray<string>;
       diagnostics: ReadonlyArray<Diagnostic>;
+      modules?: ReadonlyArray<string>;
     },
   ) {
     this.#telos = telos;
@@ -631,6 +725,7 @@ export class Program {
     this.effects = Object.freeze([...info.effects]);
     this.functions = Object.freeze([...info.functions]);
     this.diagnostics = Object.freeze([...info.diagnostics]);
+    this.modules = Object.freeze([...(info.modules ?? [])]);
     telos.track(this, "drop_program", "program", id);
   }
 

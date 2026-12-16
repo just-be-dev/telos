@@ -32,6 +32,9 @@ pub use link::{Linked, Rejected};
 pub const UNRESOLVED_MODULE: Code = Code::new("unresolved-module");
 /// The host resolved a module but could not supply its source.
 pub const MODULE_LOAD_FAILED: Code = Code::new("module-load-failed");
+/// The host refused to let the program import a module (a policy, not a missing
+/// file): [`ModuleGraph::denied`].
+pub const MODULE_DENIED: Code = Code::new("module-denied");
 /// Imports form a cycle (rejected in this revision, §11.5).
 pub const IMPORT_CYCLE: Code = Code::new("import-cycle");
 /// The graph exceeds [`Limits`].

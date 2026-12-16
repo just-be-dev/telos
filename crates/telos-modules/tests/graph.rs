@@ -540,3 +540,139 @@ fn linked_names_read_as_their_modules_spell_them() {
     );
     assert_eq!(linked.source_names("a @ b, x@", entry), "a @ b, x@");
 }
+
+/// A host made of two callbacks, as an embedder writes one.
+struct Callbacks<R, L> {
+    resolve: R,
+    load: L,
+}
+
+impl<R, L> telos_modules::ModuleHost for Callbacks<R, L>
+where
+    R: FnMut(Option<&ModuleId>, &str) -> Result<ModuleId, String>,
+    L: FnMut(&ModuleId) -> Result<telos_modules::Loaded, String>,
+{
+    fn resolve(
+        &mut self,
+        importer: Option<&ModuleId>,
+        specifier: &str,
+    ) -> Result<ModuleId, String> {
+        (self.resolve)(importer, specifier)
+    }
+
+    fn load(&mut self, module: &ModuleId) -> Result<telos_modules::Loaded, String> {
+        (self.load)(module)
+    }
+}
+
+/// Link, check and call `main` of a linked graph.
+fn call_main(mut linked: telos_modules::Linked) -> String {
+    let entry = linked.sources.iter().next().expect("the entry").1.clone();
+    let decls = std::mem::take(&mut linked.program.decls);
+    let program = telos::Program::from_parsed(&entry, telos_syntax::ast::Program { decls })
+        .unwrap_or_else(|e| panic!("{:?}", e.diagnostic().map(|d| linked.render(d))));
+    program.call("main", &[]).expect("main runs").to_string()
+}
+
+#[test]
+fn the_examples_load_through_loader_callbacks() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/modules");
+    for (dir, expected) in [("counter", "(10, 11)"), ("shapes", "(Ok(7), 3, 3, -2)")] {
+        let dir = root.join(dir);
+        let mut asked = Vec::new();
+        let mut host = Callbacks {
+            resolve: |importer: Option<&ModuleId>, specifier: &str| {
+                asked.push((importer.map(ToString::to_string), specifier.to_owned()));
+                Ok(ModuleId::new(specifier))
+            },
+            load: |module: &ModuleId| {
+                let path = dir.join(format!("{module}.telos"));
+                let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                Ok(telos_modules::Loaded { origin: path.display().to_string(), text })
+            },
+        };
+        let linked = load_graph(&mut host, "main").unwrap_or_else(|r| panic!("{r:?}"));
+        assert_eq!(call_main(linked), expected);
+        // Each (importer, specifier) is asked once, the entry with no importer.
+        assert_eq!(asked[0], (None, "main".to_owned()));
+        let mut unique = asked.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), asked.len(), "{asked:?}");
+    }
+}
+
+#[test]
+fn importer_contexts_resolve_one_specifier_to_different_modules() {
+    let files = [
+        (
+            "main",
+            "import a/entry\nimport b/entry as other\nimport b/helper as same\nfn main() { (entry.go(), other.go(), same.tag()) }\n",
+        ),
+        ("a/entry", "import helper\npub fn go() { helper.tag() }\n"),
+        ("b/entry", "import helper\npub fn go() { helper.tag() }\n"),
+        ("a/helper", "pub fn tag() { \"a\" }\n"),
+        ("b/helper", "pub fn tag() { \"b\" }\n"),
+    ];
+    let mut loads = Vec::new();
+    let mut host = Callbacks {
+        // `helper` is relative to the importer's directory; `b/helper` from `main`
+        // and `helper` from `b/entry` are one module.
+        resolve: |importer: Option<&ModuleId>, specifier: &str| {
+            let dir = importer.and_then(|i| i.as_str().rsplit_once('/')).map(|(d, _)| d);
+            Ok(ModuleId::new(match dir {
+                Some(dir) if !specifier.contains('/') => format!("{dir}/{specifier}"),
+                _ => specifier.to_owned(),
+            }))
+        },
+        load: |module: &ModuleId| {
+            loads.push(module.to_string());
+            let (_, text) =
+                files.iter().find(|(id, _)| *id == module.as_str()).ok_or("not found")?;
+            Ok(telos_modules::Loaded { origin: format!("mem:{module}"), text: (*text).to_owned() })
+        },
+    };
+    let linked = load_graph(&mut host, "main").unwrap_or_else(|r| panic!("{r:?}"));
+    assert_eq!(call_main(linked), r#"("a", "b", "b")"#);
+    loads.sort();
+    assert_eq!(loads, ["a/entry", "a/helper", "b/entry", "b/helper", "main"]);
+}
+
+#[test]
+fn a_host_denies_a_module_at_resolve_or_load() {
+    let mut graph = ModuleGraph::new("main");
+    let mut denied = 0;
+    while !graph.is_complete() {
+        for request in graph.pending() {
+            match request {
+                Request::Resolve { ticket, specifier, .. } if specifier == "secrets" => {
+                    denied += 1;
+                    graph.denied(ticket, "outside the sandbox").expect("outstanding");
+                }
+                Request::Resolve { ticket, specifier, .. } => {
+                    graph.resolved(ticket, ModuleId::new(specifier)).expect("outstanding");
+                }
+                Request::Load { ticket, module } if module.as_str() == "keys" => {
+                    denied += 1;
+                    graph.denied(ticket, "keys may not be read").expect("outstanding");
+                }
+                Request::Load { ticket, module } => {
+                    assert_eq!(module.as_str(), "main");
+                    let text = "import secrets\nimport keys\nfn main() { 1 }\n";
+                    graph.loaded(ticket, "main.telos", text).expect("outstanding");
+                }
+            }
+        }
+    }
+    assert_eq!(denied, 2);
+    let rejected = graph.link().expect_err("denied");
+    let rendered: Vec<String> =
+        rejected.diagnostics.iter().map(|d| rejected.sources.render(d)).collect();
+    assert_eq!(
+        rendered,
+        [
+            "main.telos:1:8: error[module-denied]: cannot resolve module secrets: outside the sandbox",
+            "main.telos:2:8: error[module-denied]: cannot load module keys: keys may not be read",
+        ]
+    );
+}

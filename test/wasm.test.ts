@@ -95,6 +95,10 @@ describe("the module", () => {
       "abandon",
       "drop_program",
       "drop_execution",
+      "graph_begin",
+      "graph_answer",
+      "graph_link",
+      "graph_drop",
       "stats",
     ]) {
       assert.isTrue(names.has(`telos_${op}`), op);
@@ -124,7 +128,7 @@ describe("the module", () => {
     assert.deepStrictEqual(mismatches, []);
     assert.strictEqual(replayed, transcript.length - 1);
     // The transcript frees everything it made.
-    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
   it("the transcript covers the eval corpus and the examples", () => {
@@ -165,8 +169,8 @@ describe("the module", () => {
     const a = await fresh();
     const b = TelosWasm.instantiateSync(bytes);
     a.load(APPROVAL);
-    assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0 });
-    assert.strictEqual(ABI_VERSION, 3);
+    assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0, graphs: 0 });
+    assert.strictEqual(ABI_VERSION, 4);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
       /mise run build:wasm/,
     );
@@ -189,7 +193,7 @@ describe("the JS adapter", () => {
     });
     program.dispose();
     assert.throws(() => program.call("main"), /disposed/);
-    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
   it("passes values exactly: BigInt, strings, tuples, variants", async () => {
@@ -283,7 +287,7 @@ describe("the JS adapter", () => {
     for (const x of [Number.NaN, Infinity, -Infinity]) {
       assert.throws(() => program.call("same", x), /A Float must be finite/);
     }
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("formats Floats as the runtime does", () => {
@@ -340,7 +344,7 @@ describe("the JS adapter", () => {
     assert.strictEqual(report.status, "rejected");
     assert.isAbove(report.diagnostics.length, 0);
     assert.strictEqual(telos.check("fn main() -> Int { 1 }").status, "verified");
-    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
   it("start, suspend and resume with one-shot tokens", async () => {
@@ -359,7 +363,7 @@ describe("the JS adapter", () => {
     if (done.status === "done") assert.strictEqual(formatValue(done.value), "((100, 101), true)");
     assert.throws(() => s.resume(true), /one-shot/);
     assert.throws(() => s.cancel(), /one-shot/);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("cancel ends the run and spends the token", async () => {
@@ -369,7 +373,7 @@ describe("the JS adapter", () => {
     if (s.status !== "suspended") throw new Error("expected a suspension");
     assert.deepStrictEqual(s.cancel(), { status: "cancelled" });
     assert.throws(() => s.resume(true), /already cancelled; a token is one-shot/);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("cancel runs the cleanup; a release that asks the host suspends it", async () => {
@@ -386,7 +390,7 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual([cleanup.request.op, ...cleanup.request.args], ["Ev", "rel"]);
     assert.deepStrictEqual(cleanup.resume(UNIT), { status: "cancelled" });
     assert.throws(() => s.resume(1n), /already cancelled; a token is one-shot/);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("run answers the cleanup's requests when a handler throws", async () => {
@@ -410,7 +414,7 @@ describe("the JS adapter", () => {
       }),
     ).rejects.toBe(boom);
     assert.deepStrictEqual(logged, ["acq", "rel"]);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("beginCancel lets a budgeted host step the cleanup", async () => {
@@ -429,7 +433,7 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(next.request.args, ["rel"]);
     execution.complete(next.token, UNIT);
     assert.deepStrictEqual(execution.run(), { status: "cancelled" });
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("abandon skips cleanup; dispose abandons a cleanup that needs the host", async () => {
@@ -447,7 +451,7 @@ describe("the JS adapter", () => {
     assert.isTrue(a.abandon());
     assert.isFalse(a.abandon());
     assert.isTrue(open().dispose(), "the release asks the host: nobody answers in dispose");
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("outline names canonical impls and lists type parameters", async () => {
@@ -500,7 +504,7 @@ describe("the JS adapter", () => {
     const done = execution.run();
     assert.strictEqual(done.status, "done");
     assert.throws(() => execution.step(), /disposed/);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("a runtime error ends the run with a runtime TelosWasmError", async () => {
@@ -520,7 +524,7 @@ describe("the JS adapter", () => {
     })();
     assert.instanceOf(error, TelosWasmError);
     assert.strictEqual(error.kind, "runtime");
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("limits.maxListItems bounds List.filled with a list-limit runtime error", async () => {
@@ -539,7 +543,7 @@ describe("the JS adapter", () => {
     assert.instanceOf(error, TelosWasmError);
     assert.strictEqual(error.kind, "runtime");
     assert.strictEqual(error.code, "list-limit");
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("run answers host operations with async JS functions", async () => {
@@ -560,7 +564,7 @@ describe("the JS adapter", () => {
     });
     assert.strictEqual(formatValue(answer), "Ok((7, 50))");
     assert.strictEqual(calls.length, 2);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("a throwing host function cancels the run and is rethrown unchanged", async () => {
@@ -579,7 +583,7 @@ describe("the JS adapter", () => {
     await expect(program.run("ticket_review", ["x"], { Approval: {} })).rejects.toThrow(
       /no function for Approval.Wait/,
     );
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("a checkers game against the host, as examples/checkers/checkers.js plays it", async () => {
@@ -605,7 +609,7 @@ describe("the JS adapter", () => {
     assert.include(output, "5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   w    3");
     assert.strictEqual(formatValue(outcome), "Won(Black, Resignation)");
     assert.isEmpty(lines);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("dispose of a suspended execution cancels it once and frees it", async () => {
@@ -614,12 +618,12 @@ describe("the JS adapter", () => {
     {
       using execution = program.open("ticket_review", ["x"], { capabilities: ["Approval"] });
       assert.strictEqual(execution.run().status, "suspended");
-      assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1 });
+      assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1, graphs: 0 });
     }
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
     program.dispose();
     program.dispose();
-    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
   it("one run through twenty thousand suspensions", async () => {
@@ -667,10 +671,10 @@ describe("the Effect API", () => {
           });
           assert.strictEqual(formatValue(answer), "((100, 101), true)");
           assert.deepStrictEqual(seen, ['"ship it"']);
-          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
         }),
       );
-      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     }).pipe(provide),
   );
 
@@ -711,7 +715,7 @@ describe("the Effect API", () => {
         }),
       );
       assert.isTrue(Exit.isFailure(exit));
-      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     }).pipe(provide),
   );
 
@@ -727,9 +731,9 @@ describe("the Effect API", () => {
             }),
           );
           yield* Effect.yieldNow;
-          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1 });
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 1, graphs: 0 });
           yield* Fiber.interrupt(fiber);
-          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+          assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
         }),
       );
     }).pipe(provide),
@@ -759,7 +763,7 @@ describe("the Effect API", () => {
         }),
       );
       assert.deepStrictEqual(logged, ["acq", "rel"]);
-      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     }).pipe(provide),
   );
 

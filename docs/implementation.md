@@ -64,7 +64,7 @@ in its `note`. The IDs come from `conformance/extensions/index.json`:
 
 The index defines no P8. Also provisional, outside that list: the spellings in
 [`docs/answer-contracts.md`](answer-contracts.md) (completion clause, `describe`,
-request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
+request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `4`).
 
 ## Known gaps
 

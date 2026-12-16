@@ -137,7 +137,7 @@ describe("tasks through the JS adapter", () => {
     });
     assert.strictEqual(formatValue(value), "((), ())");
     assert.deepStrictEqual(asked, ["a", "b"]);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("run: the timer wins over a receive that never comes", async () => {
@@ -160,7 +160,7 @@ describe("tasks through the JS adapter", () => {
     const telos = await fresh();
     const value = await telos.load(FAIL_FAST).run("main", [], { Log: { Ev: never } });
     assert.strictEqual(formatValue(value), "Err(Boom)");
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("run: a throwing handler cancels every task; each task's release asks the host", async () => {
@@ -179,7 +179,7 @@ describe("tasks through the JS adapter", () => {
       }),
     ).rejects.toBe(boom);
     assert.deepStrictEqual(logged, ["root", "a", "root released", "a released"]);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("cancel withdraws the other tasks' requests and runs their releases", async () => {
@@ -253,7 +253,7 @@ describe("tasks through the Effect API", () => {
       );
       assert.strictEqual(formatValue(value), "TimedOut");
       assert.isTrue(interrupted);
-      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     }).pipe(provide),
   );
 
@@ -297,7 +297,7 @@ describe("tasks through the Effect API", () => {
       );
       assert.isTrue(Exit.isFailure(exit));
       assert.deepStrictEqual(logged, ["root", "a", "root released", "a released"]);
-      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
+      assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     }).pipe(provide),
   );
 });

@@ -18,8 +18,11 @@
 
 #![forbid(unsafe_code)]
 
+use std::rc::Rc;
+
 use telos::{Family, HostValue, Int};
-use telos_core::{Diagnostic, Source};
+use telos_core::{Diagnostic, Source, SourceMap, Span};
+use telos_modules::Linked;
 
 use crate::json::{Json, write_string};
 
@@ -254,13 +257,77 @@ fn is_float_text(text: &str) -> bool {
 /// editor uses; `rendered` is `Diagnostic::render`.
 #[must_use]
 pub fn diagnostic_json(d: &Diagnostic, source: Option<&Source>) -> Json {
+    located_json(d, source.cloned().map(Located::One).as_ref())
+}
+
+/// What the spans of a program's diagnostics point into: one source, or the
+/// modules of a linked (or rejected) graph.
+#[derive(Clone, Debug)]
+pub enum Located {
+    /// A program of one source; spans are offsets into it.
+    One(Source),
+    /// A linked module graph: spans fall in one module's source, and linked names
+    /// (`f@util`) are written as that module spells them.
+    Linked(Rc<Linked>),
+    /// The sources of a graph that did not link.
+    Sources(Rc<SourceMap>),
+}
+
+impl Located {
+    /// The source `span` falls in, and the span within it.
+    #[must_use]
+    pub fn locate(&self, span: Span) -> Option<(&Source, Span)> {
+        match self {
+            Self::One(source) => Some((source, span)),
+            Self::Linked(linked) => linked.sources.local(span),
+            Self::Sources(sources) => sources.local(span),
+        }
+    }
+
+    /// `d`'s message for a reader of the module it points into.
+    #[must_use]
+    pub fn message(&self, d: &Diagnostic) -> String {
+        match self {
+            Self::Linked(linked) => linked.source_names(&d.message, d.span.map(|s| s.start)),
+            Self::One(_) | Self::Sources(_) => d.message.clone(),
+        }
+    }
+
+    /// `d` rendered as `origin:line:col: severity[code]: message`.
+    #[must_use]
+    pub fn render(&self, d: &Diagnostic) -> String {
+        match self {
+            Self::One(source) => d.render(source),
+            Self::Linked(linked) => linked.render(d),
+            Self::Sources(sources) => sources.render(d),
+        }
+    }
+
+    /// Whether diagnostics name their module's origin (graphs do; one source does
+    /// not, so single-source answers are unchanged).
+    #[must_use]
+    pub const fn names_origin(&self) -> bool {
+        !matches!(self, Self::One(_))
+    }
+}
+
+/// A diagnostic as JSON, located by `located` (see [`diagnostic_json`]). In a module
+/// graph, `span`, `line`, `col` and `range` are within the module's own source and
+/// `origin` names it (as the host's `loaded` answer did).
+#[must_use]
+pub fn located_json(d: &Diagnostic, located: Option<&Located>) -> Json {
+    let message = located.map_or_else(|| d.message.clone(), |l| l.message(d));
     let mut fields = vec![
         ("phase".to_owned(), Json::str(d.phase.as_str())),
         ("severity".to_owned(), Json::str(d.severity.as_str())),
         ("code".to_owned(), Json::str(d.code.as_str())),
-        ("message".to_owned(), Json::str(d.message.clone())),
+        ("message".to_owned(), Json::str(message)),
     ];
-    if let (Some(span), Some(source)) = (d.span, source) {
+    let place = d.span.zip(located).and_then(|(span, l)| Some((l.locate(span)?, l)));
+    if let Some(((source, span), located)) = place {
+        if located.names_origin() {
+            fields.push(("origin".to_owned(), Json::str(source.name())));
+        }
         let start = source.position(span.start);
         let end = source.position(span.end);
         fields.push((
@@ -280,8 +347,8 @@ pub fn diagnostic_json(d: &Diagnostic, source: Option<&Source>) -> Json {
             ]),
         ));
     }
-    if let Some(source) = source {
-        fields.push(("rendered".to_owned(), Json::str(d.render(source))));
+    if let Some(located) = located {
+        fields.push(("rendered".to_owned(), Json::str(located.render(d))));
     }
     Json::Object(fields)
 }

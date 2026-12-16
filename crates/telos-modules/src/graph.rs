@@ -12,7 +12,9 @@ use std::fmt;
 use telos_core::{Diagnostic, Phase, Source, SourceMap, Span};
 
 use crate::link::{self, Linked, Rejected};
-use crate::{IMPORT_CYCLE, MODULE_LOAD_FAILED, TOO_MANY_MODULES, UNRESOLVED_MODULE, std_lib};
+use crate::{
+    IMPORT_CYCLE, MODULE_DENIED, MODULE_LOAD_FAILED, TOO_MANY_MODULES, UNRESOLVED_MODULE, std_lib,
+};
 
 /// A host's canonical identity for a module, such as a root-relative logical path
 /// (`counters/local`). Two specifiers the host resolves to one id are one module.
@@ -141,7 +143,10 @@ enum NodeState {
         /// The specifier of each import, in source order (empty after a syntax error).
         imports: Vec<(String, Span)>,
     },
-    Failed(String),
+    Failed {
+        code: telos_core::Code,
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -243,7 +248,10 @@ impl ModuleGraph {
         self.pending.remove(&ticket);
         match Source::new(origin, text) {
             Ok(source) => self.accept(node, source),
-            Err(e) => self.nodes[node].state = NodeState::Failed(e.to_string()),
+            Err(e) => {
+                let reason = e.to_string();
+                self.nodes[node].state = NodeState::Failed { code: MODULE_LOAD_FAILED, reason };
+            }
         }
         Ok(())
     }
@@ -255,16 +263,27 @@ impl ModuleGraph {
     ///
     /// [`AnswerError::UnknownTicket`] if `ticket` is not outstanding.
     pub fn failed(&mut self, ticket: Ticket, reason: impl Into<String>) -> Result<(), AnswerError> {
-        let reason = reason.into();
-        match self.pending.remove(&ticket) {
-            None => return Err(AnswerError::UnknownTicket(ticket)),
-            Some(Pending::Resolve { importer, specifier, .. }) => {
-                let failed = Resolution::Failed { code: UNRESOLVED_MODULE, reason };
-                self.resolutions.insert((importer, specifier), failed);
-            }
-            Some(Pending::Load { node }) => self.nodes[node].state = NodeState::Failed(reason),
+        self.refuse(ticket, None, reason.into())
+    }
+
+    /// Answer any request with a denial: the host will not let this program import
+    /// the module (a policy, not a missing file). Reported as `module-denied` at the
+    /// import, with `reason`.
+    ///
+    /// # Errors
+    ///
+    /// [`AnswerError::UnknownTicket`] if `ticket` is not outstanding.
+    pub fn denied(&mut self, ticket: Ticket, reason: impl Into<String>) -> Result<(), AnswerError> {
+        self.refuse(ticket, Some(MODULE_DENIED), reason.into())
+    }
+
+    /// The source of a loaded module, for hosts that locate a request's `at` span.
+    #[must_use]
+    pub fn source(&self, module: &ModuleId) -> Option<&Source> {
+        match &self.nodes[*self.by_id.get(module)?].state {
+            NodeState::Loaded { source, .. } => Some(source),
+            _ => None,
         }
-        Ok(())
     }
 
     /// Link the complete graph into one program (see the crate documentation).
@@ -295,14 +314,10 @@ impl ModuleGraph {
             }
             Some(Resolution::Pending) | None => unreachable!("the graph is complete"),
         };
-        if let NodeState::Failed(reason) = &self.nodes[entry].state {
+        if let NodeState::Failed { code, reason } = &self.nodes[entry].state {
             let message =
                 format!("cannot load the entry module {}: {reason}", self.nodes[entry].id);
-            rejected.diagnostics.push(Diagnostic::error(
-                Phase::Syntax,
-                MODULE_LOAD_FAILED,
-                message,
-            ));
+            rejected.diagnostics.push(Diagnostic::error(Phase::Syntax, *code, message));
             return Err(rejected);
         }
         let order = self.order(entry);
@@ -346,10 +361,10 @@ impl ModuleGraph {
                 let at = import.path_span();
                 let target = match self.resolutions.get(&key) {
                     Some(Resolution::Module(m)) => match &self.nodes[*m].state {
-                        NodeState::Failed(reason) => {
+                        NodeState::Failed { code, reason } => {
                             let message =
                                 format!("cannot load module {}: {reason}", self.nodes[*m].id);
-                            let d = Diagnostic::error(Phase::Syntax, MODULE_LOAD_FAILED, message);
+                            let d = Diagnostic::error(Phase::Syntax, *code, message);
                             rejected.diagnostics.push(d.with_span(at));
                             None
                         }
@@ -388,6 +403,26 @@ impl ModuleGraph {
     }
 
     // --- internals --------------------------------------------------------------
+
+    fn refuse(
+        &mut self,
+        ticket: Ticket,
+        code: Option<telos_core::Code>,
+        reason: String,
+    ) -> Result<(), AnswerError> {
+        match self.pending.remove(&ticket) {
+            None => return Err(AnswerError::UnknownTicket(ticket)),
+            Some(Pending::Resolve { importer, specifier, .. }) => {
+                let code = code.unwrap_or(UNRESOLVED_MODULE);
+                self.resolutions.insert((importer, specifier), Resolution::Failed { code, reason });
+            }
+            Some(Pending::Load { node }) => {
+                let code = code.unwrap_or(MODULE_LOAD_FAILED);
+                self.nodes[node].state = NodeState::Failed { code, reason };
+            }
+        }
+        Ok(())
+    }
 
     fn request(&self, ticket: Ticket, pending: &Pending) -> Request {
         match pending {
@@ -447,7 +482,7 @@ impl ModuleGraph {
             return Err(format!("the graph has more than {} modules", self.limits.max_modules));
         }
         let node = self.nodes.len();
-        self.nodes.push(Node { id: id.clone(), state: NodeState::Failed(String::new()) });
+        self.nodes.push(Node { id: id.clone(), state: NodeState::Loading });
         self.by_id.insert(id.clone(), node);
         // A built-in module's id is reserved: its source is the language's, whoever
         // resolved to it.
@@ -456,7 +491,6 @@ impl ModuleGraph {
             self.accept(node, source);
         } else {
             self.ticket(Pending::Load { node });
-            self.nodes[node].state = NodeState::Loading;
         }
         Ok(node)
     }

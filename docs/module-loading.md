@@ -1,7 +1,7 @@
 # Host-defined module loading
 
-Status: implemented for static imports (§11.5) in the Rust crates and the native CLI.
-JS/Wasm hosts and dynamic loading (§11.6) are follow-up work; see the end.
+Status: implemented for static imports (§11.5) in the Rust crates, the native CLI and
+the JS/Wasm and Effect APIs. Dynamic loading (§11.6) is follow-up work; see the end.
 
 ## The idea
 
@@ -125,20 +125,65 @@ against the entry's directory: in `app/main.telos`, `import counters/local` is
 input resolves against the working directory. A script without imports links to
 exactly the program it parsed to before, with the same diagnostics.
 
-## Integration contract for JS/Wasm hosts (follow-up)
+## JS/Wasm hosts
 
-`telos-modules` builds for `wasm32-unknown-unknown`. A JS host drives the same
-state machine through the Wasm protocol:
+`telos-modules` builds for `wasm32-unknown-unknown`, and the Wasm module exposes the
+same state machine as four operations (`graph_begin`, `graph_answer`, `graph_link`,
+`graph_drop`; see [crates/telos-wasm/README.md](../crates/telos-wasm/README.md)).
+The JS adapter wraps them (`src/wasm/modules.ts`). A loader is two callbacks:
 
-1. `graph = begin(entrySpecifier)`; read `graph.pending()`: a list of
-   `{ id, kind: "resolve", importer, specifier, at }` and `{ id, kind: "load", module }`.
-2. Answer each with `resolved(id, moduleId)`, `loaded(id, origin, text)` or
-   `failed(id, reason)`, in any order, possibly across `await`s.
-3. When nothing is pending, `link()` returns the program or diagnostics, each with its
-   module origin and line/column; then load, check and run as for one source.
+- `resolve({ ticket, importer, specifier, at })`: `importer` is the canonical id of the
+  importing module (`null` for the entry), `specifier` the path as written. Answer
+  the module's canonical id (a string). Ids are the host's: two specifiers that
+  resolve to one id are one module, loaded once.
+- `load({ ticket, module })`: answer `{ origin, text }`. `origin` (a path or URL)
+  names the module in diagnostics.
 
-A host that has every source ahead of time can answer synchronously in one pass,
-which is what `MemoryHost` does natively.
+Either may refuse with `moduleFailed(reason)` (not found, unreadable:
+`unresolved-module` / `module-load-failed`) or `moduleDenied(reason)` (host policy:
+`module-denied`). The diagnostic is at the import that needed the module, in the
+importer's source.
+
+```ts
+import { TelosWasm, memoryModules, moduleFailed } from "telos-js/wasm";
+
+const telos = await TelosWasm.instantiate(bytes);
+
+// Synchronous: every source in hand (a bundle, a test).
+const program = telos.loadModulesSync("main", memoryModules({ main, "util/strings": strings }));
+
+// Asynchronous: requests run concurrently, answers settle in any order. Nothing is
+// fetched implicitly: the network is the loader's choice, and so is its policy.
+const loaded = await telos.loadModules(
+  "main",
+  {
+    resolve: ({ specifier }) => specifier,
+    load: async ({ module }, { signal }) => {
+      const url = new URL(`${module}.telos`, base);
+      const response = await fetch(url, { signal });
+      return response.ok
+        ? { origin: url.href, text: await response.text() }
+        : moduleFailed(`HTTP ${response.status}`);
+    },
+  },
+  { signal, concurrency: 8 },
+);
+```
+
+A module error throws `TelosWasmError` with `failure: "module"` (or `"rejected"` for
+a checker error in any module); each diagnostic carries `origin`, and its span and
+line/column are within that module's source. A loader's throw or rejection is
+rethrown unchanged; then, or when `signal` aborts, the in-flight calls see their
+signal aborted and the graph is freed. `Program#modules` lists the linked modules,
+dependencies first. `telos.beginModules(entry)` gives the low-level `ModuleGraph`
+(`pending`, `answer([...])` all-or-none, `link()`, `dispose()`) for hosts with their
+own scheduling.
+
+The Effect API (`telos-js/effect`) has `loadModules(entry, { resolve, load })` with
+Effect answers: the program is scoped, each request runs in its own fiber, a module
+error is a `TelosSyntaxError`, the loader's own failure stays typed, and interrupting
+the load interrupts the loader's fibers and frees the graph. `syncLoader` adapts a
+synchronous loader such as `memoryModules`.
 
 ## Dynamic loading is separate work
 

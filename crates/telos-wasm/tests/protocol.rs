@@ -636,8 +636,10 @@ fn transcript() -> String {
     abandonment(&mut r);
     tasks(&mut r);
     list_limit(&mut r);
+    modules(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
+    assert_eq!(number(&stats, "graphs"), 0, "graph leak");
     r.lines
 }
 
@@ -783,4 +785,196 @@ fn native_transcript_is_current() {
             line.map_or_else(|| "end".to_owned(), |l| (l + 1).to_string()),
         );
     }
+}
+
+/// A module host in the test: `resolve(importer, specifier)` is a canonical id or a
+/// refusal answer; `load(id)` is `(origin, text)` or a refusal.
+type Resolver<'a> = &'a dyn Fn(Option<&str>, &str) -> Result<String, (&'static str, String)>;
+type Reader<'a> = &'a dyn Fn(&str) -> Result<(String, String), (&'static str, String)>;
+
+/// Answer every request of graph `g` until none is outstanding, one batch per round
+/// (newest first, to show that order does not matter); the `graph_link` answer.
+fn drive_graph(r: &mut Recorder, begun: &Json, resolve: Resolver<'_>, load: Reader<'_>) -> Json {
+    let g = number(begun, "graph");
+    let mut pending = begun.get("pending").cloned();
+    while let Some(Json::Array(requests)) = pending.take()
+        && !requests.is_empty()
+    {
+        let answers: Vec<String> = requests
+            .iter()
+            .rev()
+            .map(|request| {
+                let ticket = number(request, "ticket");
+                let answer = if text(request, "kind") == "resolve" {
+                    let importer = match request.get("importer") {
+                        Some(Json::String(s)) => Some(s.as_str()),
+                        _ => None,
+                    };
+                    resolve(importer, &text(request, "specifier"))
+                        .map(|id| format!(r#""module":{}"#, quote(&id)))
+                } else {
+                    load(&text(request, "module")).map(|(origin, source)| {
+                        format!(r#""origin":{},"text":{}"#, quote(&origin), quote(&source))
+                    })
+                };
+                let answer =
+                    answer.unwrap_or_else(|(how, reason)| format!(r#""{how}":{}"#, quote(&reason)));
+                format!(r#"{{"ticket":{ticket},{answer}}}"#)
+            })
+            .collect();
+        let request = format!(r#"{{"graph":{g},"answers":[{}]}}"#, answers.join(","));
+        pending = r.ok("graph_answer", &request).get("pending").cloned();
+    }
+    r.ask("graph_link", &format!(r#"{{"graph":{g}}}"#))
+}
+
+/// Files under `examples/modules/<dir>`: a specifier is root-relative, so it is its
+/// own id (as the CLI host does).
+fn example_files(
+    dir: &'static str,
+) -> impl Fn(&str) -> Result<(String, String), (&'static str, String)> {
+    move |id| {
+        let origin = format!("{dir}/{id}.telos");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/modules").join(&origin);
+        std::fs::read_to_string(path).map(|t| (origin, t)).map_err(|e| ("failed", e.to_string()))
+    }
+}
+
+fn root_relative(_: Option<&str>, specifier: &str) -> Result<String, (&'static str, String)> {
+    Ok(specifier.to_owned())
+}
+
+/// Module graphs (spec §11.5): the host resolves and loads, the module links,
+/// checks and runs the program; failures are located in their own module.
+fn modules(r: &mut Recorder) {
+    // The spec's counter example, and the shapes example with its facade.
+    for (dir, expected) in [("counter", "(10, 11)"), ("shapes", "")] {
+        let begun = r.ok("graph_begin", r#"{"entry":"main"}"#);
+        let linked = drive_graph(r, &begun, &root_relative, &example_files(dir));
+        let p = number(linked.get("ok").expect("linked"), "program");
+        let value = r.ok("call", &format!(r#"{{"program":{p},"entry":"main"}}"#));
+        if !expected.is_empty() {
+            assert!(format!("{value:?}").contains("\"10\""), "{value:?}");
+        }
+        r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+    }
+
+    // Importer contexts: `helper` means a different module in each importer's
+    // directory; two spellings of one id are one module.
+    let files = |id: &str| -> Result<(String, String), (&'static str, String)> {
+        let text = match id {
+            "main" => {
+                "import a/entry\nimport b/entry as other\nimport b/helper as same\nfn main() { (entry.go(), other.go(), same.tag()) }\n"
+            }
+            "a/entry" | "b/entry" => "import helper\npub fn go() { helper.tag() }\n",
+            "a/helper" => "pub fn tag() { \"a\" }\n",
+            "b/helper" => "pub fn tag() { \"b\" }\n",
+            _ => return Err(("failed", format!("no module {id}"))),
+        };
+        Ok((format!("mem:{id}"), text.to_owned()))
+    };
+    let relative =
+        |importer: Option<&str>, specifier: &str| -> Result<String, (&'static str, String)> {
+            let dir = importer.and_then(|i| i.rsplit_once('/')).map(|(d, _)| d);
+            Ok(match dir {
+                Some(dir) if !specifier.contains('/') => format!("{dir}/{specifier}"),
+                _ => specifier.to_owned(),
+            })
+        };
+    let begun = r.ok("graph_begin", r#"{"entry":"main"}"#);
+    let linked = drive_graph(r, &begun, &relative, &files);
+    let p = number(linked.get("ok").expect("linked"), "program");
+    r.ok("call", &format!(r#"{{"program":{p},"entry":"main"}}"#));
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+
+    // Refusals at the import that needed the module: denied, not found, unreadable.
+    let refusing = |id: &str| -> Result<(String, String), (&'static str, String)> {
+        match id {
+            "main" => Ok((
+                "app/main.telos".to_owned(),
+                "import secrets\nimport missing\nimport broken\nfn main() { 1 }\n".to_owned(),
+            )),
+            _ => Err(("failed", "permission denied (os error 13)".to_owned())),
+        }
+    };
+    let gate = |_: Option<&str>, specifier: &str| -> Result<String, (&'static str, String)> {
+        match specifier {
+            "secrets" => Err(("denied", "secrets is outside this sandbox".to_owned())),
+            "missing" => Err(("failed", "not found".to_owned())),
+            other => Ok(other.to_owned()),
+        }
+    };
+    let begun = r.ok("graph_begin", r#"{"entry":"main"}"#);
+    drive_graph(r, &begun, &gate, &refusing);
+
+    // Syntax, name, checker and runtime errors in an imported module are located in it.
+    for lib in [
+        "pub fn f( { 1 }\n",
+        "pub fn f() -> Int { g() }\n",
+        "pub fn f() -> Int {\n    \"text\"\n}\n",
+        "fn hidden() -> Int { 1 }\npub fn f() -> Int { 1 }\n",
+        "pub fn f() -> Int {\n    let zero = 0\n    10 / zero\n}\n",
+    ] {
+        let main = if lib.contains("hidden") {
+            "import util/lib\nfn main() { lib.hidden() }\n"
+        } else {
+            "import util/lib\nfn main() { lib.f() }\n"
+        };
+        let files = move |id: &str| -> Result<(String, String), (&'static str, String)> {
+            Ok((format!("src/{id}.telos"), if id == "main" { main } else { lib }.to_owned()))
+        };
+        let begun = r.ok("graph_begin", r#"{"entry":"main"}"#);
+        let linked = drive_graph(r, &begun, &root_relative, &files);
+        if let Some(ok) = linked.get("ok") {
+            let p = number(ok, "program");
+            r.ask("call", &format!(r#"{{"program":{p},"entry":"main"}}"#));
+            r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+        }
+    }
+
+    // The host contract: answers must fit the outstanding requests, all or none.
+    let begun = r.ok("graph_begin", r#"{"entry":"main","maxModules":2}"#);
+    let g = number(&begun, "graph");
+    for answers in [
+        r#"[{"ticket":7,"module":"main"}]"#,
+        r#"[{"ticket":0,"origin":"x","text":""}]"#,
+        r#"[{"ticket":0,"module":"main"},{"ticket":0,"module":"main"}]"#,
+        r#"[{"ticket":0,"module":""}]"#,
+        r#"[{"ticket":0}]"#,
+        r#"[{"ticket":0,"module":"main","failed":"x"}]"#,
+        r#"{}"#,
+    ] {
+        r.ask("graph_answer", &format!(r#"{{"graph":{g},"answers":{answers}}}"#));
+    }
+    r.ask(
+        "graph_answer",
+        &format!(r#"{{"graph":{g},"answers":[{{"ticket":0,"module":"main"}}]}}"#),
+    );
+    r.ask(
+        "graph_answer",
+        &format!(r#"{{"graph":{g},"answers":[{{"ticket":1,"origin":"main.telos","text":"import a\nimport b\nfn main() {{ 1 }}"}}]}}"#),
+    );
+    r.ask(
+        "graph_answer",
+        &format!(
+            r#"{{"graph":{g},"answers":[{{"ticket":2,"module":"a"}},{{"ticket":3,"module":"b"}}]}}"#
+        ),
+    );
+    // One module too many for `maxModules`: reported at the import.
+    r.ask(
+        "graph_answer",
+        &format!(r#"{{"graph":{g},"answers":[{{"ticket":4,"origin":"a.telos","text":"pub fn f() {{ 1 }}"}}]}}"#),
+    );
+    r.ask("graph_link", &format!(r#"{{"graph":{g}}}"#));
+    r.ask("graph_link", &format!(r#"{{"graph":{g}}}"#));
+    // Cancellation: a host that gives up drops the graph; linking one with requests
+    // still open reports it incomplete (and consumes it).
+    let g = number(&r.ok("graph_begin", r#"{"entry":"main"}"#), "graph");
+    r.ask("graph_drop", &format!(r#"{{"graph":{g}}}"#));
+    r.ask("graph_drop", &format!(r#"{{"graph":{g}}}"#));
+    let g = number(&r.ok("graph_begin", r#"{"entry":"main"}"#), "graph");
+    r.ask("graph_link", &format!(r#"{{"graph":{g}}}"#));
+    r.ask("graph_begin", r#"{"entry":1}"#);
+    r.ask("graph_begin", r#"{"entry":"main","maxModules":-1}"#);
 }

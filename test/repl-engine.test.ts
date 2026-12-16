@@ -257,7 +257,7 @@ describe("REPL engine", () => {
     repl.submit("1 + 1"); // abandons the waiting run
     repl.submit("go()");
     repl.reset();
-    expect(telos.stats()).toEqual({ programs: 0, executions: 0 });
+    expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
   });
 
   it("starts a fresh instance after a trap and keeps the definitions", () => {
@@ -687,6 +687,6 @@ describe("REPL engine: tasks", () => {
       type: "cancelled",
       withdrawn: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],
     });
-    expect(telos.stats()).toEqual({ programs: 0, executions: 0 });
+    expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
   });
 });

@@ -22,9 +22,11 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
+import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import {
   HostFunctionFailed,
@@ -45,6 +47,18 @@ import {
   type Step,
   withWithdrawn,
 } from "./runtime.ts";
+import {
+  answerFor,
+  type LoadAnswer,
+  type ModuleAnswer,
+  type ModuleGraph,
+  type ModuleGraphOptions,
+  type ModuleLoadRequest,
+  type ModuleRequest,
+  type ModuleResolveRequest,
+  type ResolveAnswer,
+  type SyncModuleLoader,
+} from "./modules.ts";
 import { defaultTelosModule } from "./shared.ts";
 
 export {
@@ -55,6 +69,16 @@ export {
 } from "../failures.ts";
 export { TelosHostError };
 export type { HostRequest, Program, Signature, StartOptions, Value };
+export { memoryModules, moduleDenied, moduleFailed } from "./modules.ts";
+export type {
+  LoadAnswer,
+  LoadedModule,
+  ModuleLoadRequest,
+  ModuleRefusal,
+  ModuleRequest,
+  ModuleResolveRequest,
+  ResolveAnswer,
+} from "./modules.ts";
 
 /** One instance of the Telos Wasm module. */
 export class TelosWasm extends Context.Service<TelosWasm, Instance>()("telos-js/wasm/TelosWasm") {}
@@ -103,6 +127,98 @@ export const load = (
       (program) => Effect.sync(() => program.dispose()),
     );
   });
+
+/**
+ * A module loader whose answers are Effects (spec §11.5): `resolve` maps a
+ * specifier written in an importer (`null` for the entry) to a canonical module id,
+ * `load` gives an id's source and origin. Either may refuse with `moduleFailed` or
+ * `moduleDenied` (from "telos-js/wasm"); a failure of the Effect fails the load.
+ */
+export interface ModuleLoader<E = never, R = never> {
+  readonly resolve: (request: ModuleResolveRequest) => Effect.Effect<ResolveAnswer, E, R>;
+  readonly load: (request: ModuleLoadRequest) => Effect.Effect<LoadAnswer, E, R>;
+}
+
+/** A synchronous loader (`memoryModules`, a bundle) as an Effect loader. */
+export const syncLoader = (loader: SyncModuleLoader): ModuleLoader =>
+  Object.freeze({
+    resolve: (request: ModuleResolveRequest) => Effect.sync(() => loader.resolve(request)),
+    load: (request: ModuleLoadRequest) => Effect.sync(() => loader.load(request)),
+  });
+
+export interface LoadModulesOptions extends ModuleGraphOptions {
+  /** The most loader Effects running at once (default: no limit). */
+  readonly concurrency?: number;
+}
+
+/**
+ * Load the program whose entry module is `entry`, asking `loader` to resolve and
+ * read each module; the program is freed when the scope closes. Each request runs
+ * in its own fiber as soon as it is issued; answers that settle together are
+ * delivered in one batch. Fails with `TelosSyntaxError` when the graph does not
+ * load or link (an unresolved, denied or unreadable module, an import cycle, a
+ * syntax or check error in any module: the `TelosWasmError` the Promise API throws
+ * carries the diagnostics and their modules' origins), or with the loader's error;
+ * then, or when interrupted, the loader's other fibers are interrupted and the
+ * graph is freed.
+ */
+export const loadModules = <E = never, R = never>(
+  entry: string,
+  loader: ModuleLoader<E, R>,
+  options: LoadModulesOptions = {},
+): Effect.Effect<Program, TelosSyntaxError | TelosRuntimeError | E, TelosWasm | Scope.Scope | R> =>
+  Effect.gen(function* () {
+    const telos = yield* TelosWasm;
+    const graph = yield* Effect.acquireRelease(
+      attemptLoad(() => telos.beginModules(entry, options)),
+      (g) => Effect.sync(() => g.dispose()),
+    );
+    yield* driveModules(graph, loader, options.concurrency);
+    return yield* Effect.acquireRelease(
+      attemptLoad(() => graph.link()),
+      (program) => Effect.sync(() => program.dispose()),
+    );
+  });
+
+/** Answer `graph`'s requests with `loader` until none is pending. */
+const driveModules = <E, R>(
+  graph: ModuleGraph,
+  loader: ModuleLoader<E, R>,
+  concurrency: number | undefined,
+): Effect.Effect<void, TelosSyntaxError | TelosRuntimeError | E, R> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fibers = yield* FiberSet.make<void, never>();
+      const settled = yield* Queue.unbounded<Exit.Exit<ModuleAnswer, E>>();
+      const permits =
+        concurrency === undefined ? undefined : yield* Semaphore.make(Math.max(1, concurrency));
+      const started = new Set<number>();
+      const ask = (request: ModuleRequest): Effect.Effect<ModuleAnswer, E, R> => {
+        const answer: Effect.Effect<unknown, E, R> =
+          request.kind === "resolve" ? loader.resolve(request) : loader.load(request);
+        const asked = Effect.flatMap(answer, (a) => Effect.sync(() => answerFor(request, a)));
+        return permits === undefined ? asked : permits.withPermit(asked);
+      };
+      while (graph.pending.length > 0) {
+        for (const request of graph.pending) {
+          if (started.has(request.ticket)) continue;
+          started.add(request.ticket);
+          yield* FiberSet.run(
+            fibers,
+            Effect.exit(ask(request)).pipe(Effect.flatMap((exit) => Queue.offer(settled, exit))),
+          );
+        }
+        const next = yield* Queue.take(settled);
+        const batch = [next, ...(yield* Queue.clear(settled))];
+        const answers: Array<ModuleAnswer> = [];
+        for (const exit of batch) {
+          if (Exit.isFailure(exit)) return yield* Effect.failCause(exit.cause);
+          answers.push(exit.value);
+        }
+        yield* attemptLoad(() => graph.answer(answers));
+      }
+    }),
+  );
 
 /** Describe an entry's contract. Fails if there is no such function. */
 export const signature = (
