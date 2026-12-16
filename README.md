@@ -1,8 +1,7 @@
 # Telos
 
-Telos is an embeddable scripting language. A script can ask for approval and
-wait for an answer. The same code can prompt a person in the browser, get a
-fixed answer in a test, or let a Rust or JavaScript application decide.
+Telos is an embeddable scripting language. It’s statically typed and
+deterministic by default, with algebraic effects and scoped handlers.
 
 **[Try Telos in your browser](https://telos.just-be.dev/repl/)** ·
 [CLI guide](crates/telos-cli/README.md) ·
