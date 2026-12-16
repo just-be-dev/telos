@@ -17,31 +17,29 @@ An effect declares the operations a function can request. A handler
 implements those operations. This lets callers change how a request is
 handled without changing the function.
 
-In a board game, moving a piece requires a die roll. We can define a
-`Die` effect with one operation, `Roll`, that returns an integer.
+To roll two dice and add the results, we can define a `Die` effect with
+one operation, `Roll`, that returns an integer.
 
 ```telos
 effect Die =
     | Roll -> Int
 
-fn move_piece(position: Int) -> Int requires Die {
-    position + Die.Roll
+fn roll_dice() -> Int requires Die {
+    Die.Roll + Die.Roll
 }
 ```
 
-`requires Die` tells callers that `move_piece` needs a die. The function
-knows how to calculate the new position. The caller decides how to
-produce the roll.
+`requires Die` tells callers that `roll_dice` needs an implementation of
+`Die`. The function adds the two rolls. The caller decides how to produce them.
 
-Run the definitions above in the browser REPL, then move a piece from
-square 10.
+Run the definitions above in the browser REPL, then call `roll_dice`.
 
 ```telos
-move_piece(10)
+roll_dice()
 ```
 
-When the REPL asks for the result of `Die.Roll`, enter `4`. The piece
-lands on square `14`.
+The REPL prompts once for each `Die.Roll`. Enter `4` and then `3`.
+The function returns `7`.
 
 For a repeatable test, use `impl` to define a handler that always
 returns the same roll.
@@ -55,11 +53,11 @@ impl fixed_die(value: Int) for Die {
 Use `given` to supply the handler for a single call.
 
 ```telos
-move_piece(10) given fixed_die(6)
+roll_dice() given fixed_die(6)
 ```
 
-This call returns `16` without prompting. A subsequent call to `move_piece(10)`
-without `given` prompts for a fresh roll.
+Both rolls return `6`, so `roll_dice()` returns `12` without prompting.
+Calling `roll_dice()` without `given` prompts for both rolls again.
 
 ## Examples
 
