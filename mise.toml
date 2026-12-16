@@ -123,7 +123,8 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps"]
 run = [
-  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos",
+  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos",
+  "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
   "node examples/run.js",
   "node examples/run-effect.ts",
   "node examples/run-recovery.js",
