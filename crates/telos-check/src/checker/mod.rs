@@ -425,6 +425,11 @@ pub(crate) struct Checker<'p> {
     callee_req_args: Option<Vec<(String, Vec<Ty>)>>,
     diags: Vec<Diagnostic>,
     seen: HashSet<(Code, Severity, String, Option<Span>)>,
+    /// Missing traversal evidence found as a prerequisite of a canonical
+    /// implementation (a view's `Iterate` needing its source's). Reported at the end
+    /// unless the same declaration already reports the same message: the call that
+    /// built the view required the same evidence and says so where it is written.
+    consequential: Vec<(Code, String, Span)>,
     decls: BTreeMap<String, Global<'p>>,
     /// Declaration order of `decls`, for deterministic iteration.
     order: Vec<String>,
@@ -563,6 +568,7 @@ impl<'p> Checker<'p> {
             store: Store::default(),
             diags: Vec::new(),
             seen: HashSet::new(),
+            consequential: Vec::new(),
             decls: BTreeMap::new(),
             order: Vec::new(),
             effects: BTreeMap::new(),
@@ -625,6 +631,7 @@ impl<'p> Checker<'p> {
         self.validate_provisions();
         let mut types = BTreeMap::new();
         let mut signatures = BTreeMap::new();
+        self.report_consequential();
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
             // The standard `Iterate` implementations are the library's, not the program's.
@@ -694,6 +701,23 @@ impl<'p> Checker<'p> {
             d = d.with_span(span);
         }
         self.diags.push(d);
+    }
+
+    /// Report each [`Checker::consequential`] diagnostic that its declaration does
+    /// not already report with the same message.
+    fn report_consequential(&mut self) {
+        let within = |decl: Span, at: Option<Span>| {
+            at.is_some_and(|s| decl.start <= s.start && s.start < decl.end)
+        };
+        for (code, message, span) in std::mem::take(&mut self.consequential) {
+            let decl = self.program.decls.iter().map(Decl::span).find(|d| within(*d, Some(span)));
+            let duplicate = decl.is_some_and(|decl| {
+                self.diags.iter().any(|d| d.message == message && within(decl, d.span))
+            });
+            if !duplicate {
+                self.error(code, message, span);
+            }
+        }
     }
 
     fn error(&mut self, code: Code, message: impl Into<String>, span: Span) {

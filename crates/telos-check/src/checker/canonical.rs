@@ -1247,7 +1247,11 @@ impl Checker<'_> {
                 if effect == telos_syntax::library::ITERATE { "traversed" } else { "reversed" },
                 if effect == telos_syntax::library::ITERATE { "\u{a7}2.2" } else { "\u{a7}2.3.8" },
             );
-            self.error(codes::TYPE_MISMATCH, message, span);
+            if depth == 0 {
+                self.error(codes::TYPE_MISMATCH, message, span);
+            } else {
+                self.consequential.push((codes::TYPE_MISMATCH, message, span));
+            }
             leftover.push((effect.to_owned(), None));
             return;
         }
