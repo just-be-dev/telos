@@ -15,13 +15,15 @@
  * Newlines: the JS parser ends an expression at a line break. Tree-sitter
  * treats newlines as whitespace, so the tokens that can both continue an
  * expression and start a new statement are handled by an external scanner
- * (src/scanner.c): `(` only opens a call's argument list, and `-` is only a
- * binary minus, when it is on the same line as what precedes it. So
+ * (src/scanner.c): `(` only opens a call's argument list, `[` only an index
+ * (spec 5.3.1), and `-` is only a binary minus, when it is on the same line as
+ * what precedes it. So
  *
  *     let second = run work
  *     (first, second)
  *
- * is a `let` followed by a tuple, as in the prototype. Other binary operators
+ * is a `let` followed by a tuple, as in the prototype, and a `[` that starts
+ * a line begins a list literal. Other binary operators
  * and `.` cannot start a statement, so treating them as continuations across a
  * newline only changes how invalid code is parsed. A trailing-closure `{` on
  * the next line is still read as a trailing closure (see README).
@@ -55,7 +57,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -66,7 +68,11 @@ module.exports = grammar({
 
   conflicts: ($) => [
     // `Op(` in an impl body: an operation clause head or a call statement.
-    [$._unhandled_expression, $.operation_clause],
+    [$._indexable_expression, $.operation_clause],
+    // `grid[r].x` at the start of a statement: a place or an expression, until
+    // the parser sees whether `=` follows (spec 5.3.1).
+    [$._place_member, $._indexable_expression],
+    [$._place_index, $._indexable_expression],
   ],
 
   rules: {
@@ -384,10 +390,34 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    // A place (spec 5.3, 5.3.1): a variable, optionally followed by field
+    // selectors `.name` and indices `[index]` in any order, as in
+    // `game.rows[r][c] = piece`. The selectors are aliased to the expression
+    // node names, so queries see `member_expression` and `index_expression`
+    // on both sides of `=`. A target that is not rooted at a name, such as
+    // `f()[0] = v`, is a syntax error.
     assignment: ($) => seq(
-      field('left', $.identifier),
+      field('left', choice($.identifier, $._place)),
       '=',
       field('right', $._expression),
+    ),
+
+    _place: ($) => choice(
+      alias($._place_member, $.member_expression),
+      alias($._place_index, $.index_expression),
+    ),
+
+    _place_member: ($) => seq(
+      field('object', choice($.identifier, $._place)),
+      '.',
+      field('member', $.identifier),
+    ),
+
+    _place_index: ($) => seq(
+      field('object', choice($.identifier, $._place)),
+      alias($._index_open, '['),
+      field('index', $._expression),
+      ']',
     ),
 
     expression_statement: ($) => $._expression,
@@ -399,6 +429,13 @@ module.exports = grammar({
     _expression: ($) => choice($._unhandled_expression, $.given_expression),
 
     _unhandled_expression: ($) => choice(
+      $._indexable_expression,
+      alias($._optional_postfix_expression, $.postfix_expression),
+    ),
+
+    // Everything but `e?` and `e!?`: there is no optional indexing, so
+    // `xs?[i]` is a syntax error (spec 5.3.1; write `(xs?)[i]`).
+    _indexable_expression: ($) => choice(
       $.identifier,
       $.type_identifier,
       $.hole,
@@ -415,6 +452,7 @@ module.exports = grammar({
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
+      $.index_expression,
       $.postfix_expression,
       $.unary_expression,
       $.binary_expression,
@@ -498,10 +536,26 @@ module.exports = grammar({
       ')',
     ),
 
+    // xs[i]  rows[r][c]  load()![0]  (spec 5.3.1). Like a call's `(`, the `[`
+    // must be on the same line as its operand (external scanner); a `[` that
+    // starts a line begins a list literal. Exactly one index: `grid[r, c]` is a
+    // syntax error.
+    index_expression: ($) => prec(PREC.call, seq(
+      field('object', $._indexable_expression),
+      alias($._index_open, '['),
+      field('index', $._expression),
+      ']',
+    )),
+
     // x!  x?  x!?  propagate failure, absence or both (spec 8).
     postfix_expression: ($) => prec(PREC.postfix, seq(
       field('operand', $._unhandled_expression),
-      field('operator', choice('!', '?', '!?')),
+      field('operator', '!'),
+    )),
+
+    _optional_postfix_expression: ($) => prec(PREC.postfix, seq(
+      field('operand', $._unhandled_expression),
+      field('operator', choice('?', '!?')),
     )),
 
     unary_expression: ($) => prec(PREC.unary, seq(

@@ -1742,6 +1742,7 @@ fn f(x) { match x { A given h => 1 } }
 ------------------------------------------------------------
 
 
+
 ============================================================
 Braced provisions bind below pipes
 ============================================================
@@ -1787,3 +1788,398 @@ fn main() {
 }
 
 ------------------------------------------------------------
+
+
+
+============================================================
+Index on the same line; selectors chain left to right
+============================================================
+
+fn main() {
+    xs[0]
+    rows[r][c]
+    load()![0].name
+    handlers[i](x)
+    xs[i]!
+    -xs[0]
+    [1, 2][0]
+    List.filled(8, List.filled(8, 0))[r - 1][c - 1]
+    xs |> List.get(0)
+    grid[
+        row
+    ][col]
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (index_expression
+          (identifier)
+          (integer)))
+      (expression_statement
+        (index_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (expression_statement
+        (member_expression
+          (index_expression
+            (postfix_expression
+              (call_expression
+                (identifier)
+                (arguments)))
+            (integer))
+          (identifier)))
+      (expression_statement
+        (call_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (identifier))))
+      (expression_statement
+        (postfix_expression
+          (index_expression
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (unary_expression
+          (index_expression
+            (identifier)
+            (integer))))
+      (expression_statement
+        (index_expression
+          (list_expression
+            (integer)
+            (integer))
+          (integer)))
+      (expression_statement
+        (index_expression
+          (index_expression
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (identifier))
+              (arguments
+                (integer)
+                (call_expression
+                  (member_expression
+                    (type_identifier)
+                    (identifier))
+                  (arguments
+                    (integer)
+                    (integer)))))
+            (binary_expression
+              (identifier)
+              (integer)))
+          (binary_expression
+            (identifier)
+            (integer))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (member_expression
+              (type_identifier)
+              (identifier))
+            (arguments
+              (integer)))))
+      (expression_statement
+        (index_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (identifier))))))
+
+============================================================
+Bracket on a new line starts a list literal
+============================================================
+
+fn main() {
+    let xs = load()
+    [1, 2]
+    xs
+    [0]
+    xs[0]
+    [1]
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (identifier)
+        (call_expression
+          (identifier)
+          (arguments)))
+      (expression_statement
+        (list_expression
+          (integer)
+          (integer)))
+      (expression_statement
+        (identifier))
+      (expression_statement
+        (list_expression
+          (integer)))
+      (expression_statement
+        (index_expression
+          (identifier)
+          (integer)))
+      (expression_statement
+        (list_expression
+          (integer))))))
+
+============================================================
+Bracket after an operator or opening token is a list literal
+============================================================
+
+fn main() {
+    a * [1]
+    f([1], [[2]])
+    let ys = [xs[0]]
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (list_expression
+            (integer))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (list_expression
+              (integer))
+            (list_expression
+              (list_expression
+                (integer))))))
+      (let_declaration
+        (identifier)
+        (list_expression
+          (index_expression
+            (identifier)
+            (integer)))))))
+
+============================================================
+Indexed and field places
+============================================================
+
+fn main() {
+    mut grid = List.filled(2, List.filled(3, 0))
+    grid[0][1] = 7
+    xs[1] = 42
+    a.x = 2
+    game.rows[r][c] = piece
+    rows[i].x = 1
+    grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (mutable_specifier)
+        (identifier)
+        (call_expression
+          (member_expression
+            (type_identifier)
+            (identifier))
+          (arguments
+            (integer)
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (identifier))
+              (arguments
+                (integer)
+                (integer))))))
+      (assignment
+        (index_expression
+          (index_expression
+            (identifier)
+            (integer))
+          (integer))
+        (integer))
+      (assignment
+        (index_expression
+          (identifier)
+          (integer))
+        (integer))
+      (assignment
+        (member_expression
+          (identifier)
+          (identifier))
+        (integer))
+      (assignment
+        (index_expression
+          (index_expression
+            (member_expression
+              (identifier)
+              (identifier))
+            (identifier))
+          (identifier))
+        (identifier))
+      (assignment
+        (member_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (integer))
+      (assignment
+        (index_expression
+          (index_expression
+            (identifier)
+            (call_expression
+              (identifier)
+              (arguments
+                (string
+                  (string_content))
+                (integer))))
+          (call_expression
+            (identifier)
+            (arguments
+              (string
+                (string_content))
+              (integer))))
+        (call_expression
+          (identifier)
+          (arguments
+            (string
+              (string_content))
+            (integer)))))))
+
+============================================================
+Absence propagates before indexing only in parentheses
+============================================================
+
+fn main() {
+    (xs?)[i]
+    xs?.rows[0]
+    xs[i]?
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (index_expression
+          (parenthesized_expression
+            (postfix_expression
+              (identifier)))
+          (identifier)))
+      (expression_statement
+        (index_expression
+          (member_expression
+            (postfix_expression
+              (identifier))
+            (identifier))
+          (integer)))
+      (expression_statement
+        (postfix_expression
+          (index_expression
+            (identifier)
+            (identifier)))))))
+
+============================================================
+Rejected: optional indexing
+:error
+============================================================
+
+fn main() {
+    xs?[0]
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: optional indexing after !?
+:error
+============================================================
+
+fn main() {
+    xs!?[0]
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: two indices in one bracket
+:error
+============================================================
+
+fn main() {
+    grid[1, 2]
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: empty index
+:error
+============================================================
+
+fn main() {
+    xs[]
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: assignment to a call's element
+:error
+============================================================
+
+fn main() {
+    f()[0] = v
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: assignment to a parenthesized place
+:error
+============================================================
+
+fn main() {
+    (xs)[0] = v
+}
+
+------------------------------------------------------------
+
+

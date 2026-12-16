@@ -104,13 +104,13 @@ const theme = EditorView.theme({
   ".cm-selectionBackground": { backgroundColor: "var(--selection) !important" },
 });
 
-/** Keep the previous line's indent, and add one level after an opening `{` or `(`. */
+/** Keep the previous line's indent, and add one level after an opening `{`, `(` or `[`. */
 const indentFromPrevious = indentService.of((context, pos) => {
   const line = context.state.doc.lineAt(pos);
   if (line.number === 1) return null;
   const previous = context.state.doc.line(line.number - 1).text;
   const lead = /^ */.exec(previous)?.[0].length ?? 0;
-  return /[{(]\s*$/.test(previous) ? lead + 4 : lead;
+  return /[{([]\s*$/.test(previous) ? lead + 4 : lead;
 });
 
 const create = (
