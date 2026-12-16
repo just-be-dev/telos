@@ -1,9 +1,16 @@
 // Checkers (American / English draughts) for two players at one terminal.
 //
-// This script owns the game: the opening position, move legality, forced
-// captures, multi-jumps, crowning, whose turn it is and when the game ends.
-// The host (checkers.js) stores and draws the 64 squares and turns input into numbers.
-//
+// Only text crosses the terminal boundary. A line is a list of characters
+// (Telos can iterate lists, not strings); None means end of input.
+
+effect Terminal =
+    | ReadLine -> List<String>?
+    | Write(text: String) -> Unit
+
+fn say(text: String) -> Unit requires Terminal {
+    Terminal.Write("{text}\n")
+}
+
 // Encoding:
 //   pieces   0 empty, 1 Black man, 2 Black king, -1 White man, -2 White king
 //   players  1 Black (moves first, starts at the top, moves toward row 1)
@@ -19,19 +26,49 @@ effect Board =
     | At(row: Int, col: Int) -> Int
     | Put(row: Int, col: Int, piece: Int) -> Unit
 
-effect Screen =
-    | Show -> Unit
-    | Say(text: String) -> Unit
+// A fixed-size row, reused for the eight rows themselves. Both indices are
+// 1..8: check_squares and the move searches test the bounds before looking up.
+type Eight<T> = { a: T, b: T, c: T, d: T, e: T, f: T, g: T, h: T }
 
-// `turn` is what Game.Turn answers: (player, forced_row, forced_col).
-// Read returns 0 for a move, 1 for quit, 2 for help, 3 for unreadable input.
-// After a 0, the four field operations give the squares that were typed.
-effect Input =
-    | Read(turn: (Int, Int, Int)) -> Int
-    | FromRow -> Int
-    | FromCol -> Int
-    | ToRow -> Int
-    | ToCol -> Int
+fn filled<T>(v: T) -> Eight<T> {
+    { a: v, b: v, c: v, d: v, e: v, f: v, g: v, h: v }
+}
+
+fn at<T>(cells: Eight<T>, i: Int) -> T {
+    match i {
+        1 => cells.a
+        2 => cells.b
+        3 => cells.c
+        4 => cells.d
+        5 => cells.e
+        6 => cells.f
+        7 => cells.g
+        _ => cells.h
+    }
+}
+
+fn replace<T>(cells: Eight<T>, i: Int, v: T) -> Eight<T> {
+    match i {
+        1 => { ..cells, a: v }
+        2 => { ..cells, b: v }
+        3 => { ..cells, c: v }
+        4 => { ..cells, d: v }
+        5 => { ..cells, e: v }
+        6 => { ..cells, f: v }
+        7 => { ..cells, g: v }
+        _ => { ..cells, h: v }
+    }
+}
+
+impl board() for Board {
+    mut rows = filled(filled(0))
+
+    At(row, col) => at(at(rows, row), col)
+    Put(row, col, piece) => {
+        let next = replace(at(rows, row), col, piece)
+        rows = replace(rows, row, next)
+    }
+}
 
 // --- pure helpers ------------------------------------------------------------
 
@@ -79,82 +116,66 @@ fn starting_piece(row: Int) -> Int {
 
 // --- opening position ----------------------------------------------------------
 
-fn fill_row(row: Int, col: Int, piece: Int) -> Unit requires Board {
-    if col <= 8 {
-        Board.Put(row, col, piece)
-        fill_row(row, col + 2, piece)
+// Odd rows start at file a, even rows at file b.
+fn first_dark(row: Int) -> Int {
+    2 - row % 2
+}
+
+fn new_board() -> Unit requires Board {
+    for row in [1, 2, 3, 4, 5, 6, 7, 8] {
+        mut col = first_dark(row)
+        while col <= 8 {
+            Board.Put(row, col, starting_piece(row))
+            col += 2
+        }
     }
 }
 
-// `first` is the first dark column of the row: 1 on odd rows, 2 on even rows.
-fn fill_rows(row: Int, first: Int) -> Unit requires Board {
-    if row <= 8 {
-        fill_row(row, first, starting_piece(row))
-        fill_rows(row + 1, 3 - first)
-    }
-}
+// --- searching the dark squares -----------------------------------------------
 
-// --- what a piece can do -----------------------------------------------------
-
-fn can_jump(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Bool requires Board {
+// The same search answers "is a jump mandatory?" and "can this player move?".
+fn can_move_from(player: Int, row: Int, col: Int, jumps_only: Bool) -> Bool requires Board {
     let piece = Board.At(row, col)
-    if owns(player, piece) && may_go(piece, player, dr) && on_board(row + dr + dr, col + dc + dc) {
-        let jumped = Board.At(row + dr, col + dc)
-        let landing = Board.At(row + dr + dr, col + dc + dc)
-        owns(opponent(player), jumped) && landing == 0
-    } else {
-        false
+    if owns(player, piece) == false {
+        return false
     }
-}
-
-fn can_step(player: Int, row: Int, col: Int, dr: Int, dc: Int) -> Bool requires Board {
-    let piece = Board.At(row, col)
-    if owns(player, piece) && may_go(piece, player, dr) && on_board(row + dr, col + dc) {
-        (Board.At(row + dr, col + dc)) == 0
-    } else {
-        false
+    for dr in [1, -1] {
+        if may_go(piece, player, dr) == false { continue }
+        for dc in [1, -1] {
+            if on_board(row + dr, col + dc) == false { continue }
+            let next = Board.At(row + dr, col + dc)
+            if next == 0 && jumps_only == false {
+                return true
+            }
+            let r = row + 2 * dr
+            let c = col + 2 * dc
+            if owns(opponent(player), next) && on_board(r, c) && Board.At(r, c) == 0 {
+                return true
+            }
+        }
     }
+    false
 }
 
-fn has_jump(player: Int, row: Int, col: Int) -> Bool requires Board {
-    if can_jump(player, row, col, 1, 1) { true }
-    else if can_jump(player, row, col, 1, -1) { true }
-    else if can_jump(player, row, col, -1, 1) { true }
-    else { can_jump(player, row, col, -1, -1) }
-}
-
-fn has_move(player: Int, row: Int, col: Int) -> Bool requires Board {
-    if has_jump(player, row, col) { true }
-    else if can_step(player, row, col, 1, 1) { true }
-    else if can_step(player, row, col, 1, -1) { true }
-    else if can_step(player, row, col, -1, 1) { true }
-    else { can_step(player, row, col, -1, -1) }
-}
-
-// --- scanning the whole board (bounded: 8 rows, 4 dark squares each) ---------
-
-fn square_can(player: Int, row: Int, col: Int, jumps: Bool) -> Bool requires Board {
-    if jumps { has_jump(player, row, col) } else { has_move(player, row, col) }
-}
-
-fn row_can(player: Int, row: Int, col: Int, jumps: Bool) -> Bool requires Board {
-    if col > 8 { false }
-    else if square_can(player, row, col, jumps) { true }
-    else { row_can(player, row, col + 2, jumps) }
-}
-
-fn rows_can(player: Int, row: Int, first: Int, jumps: Bool) -> Bool requires Board {
-    if row > 8 { false }
-    else if row_can(player, row, first, jumps) { true }
-    else { rows_can(player, row + 1, 3 - first, jumps) }
+fn can_move(player: Int, jumps_only: Bool) -> Bool requires Board {
+    for row in [1, 2, 3, 4, 5, 6, 7, 8] {
+        mut col = first_dark(row)
+        while col <= 8 {
+            if can_move_from(player, row, col, jumps_only) {
+                return true
+            }
+            col += 2
+        }
+    }
+    false
 }
 
 fn any_jump(player: Int) -> Bool requires Board {
-    rows_can(player, 1, 1, true)
+    can_move(player, true)
 }
 
 fn any_move(player: Int) -> Bool requires Board {
-    rows_can(player, 1, 1, false)
+    can_move(player, false)
 }
 
 // --- rules for one typed move --------------------------------------------------
@@ -205,7 +226,7 @@ fn start_turn(player: Int) -> TurnState requires Board {
 }
 
 // All fallible checks finish before the first write.
-fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int, path: Path) -> TurnState requires Board | Screen {
+fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int, path: Path) -> TurnState requires Board | Terminal {
     let piece = Board.At(from_row, from_col)
     let crowned = is_king(piece) == false && to_row == crown_row(player)
     Board.Put(from_row, from_col, 0)
@@ -215,13 +236,13 @@ fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: In
         Jump(row, col) => {
             Board.Put(row, col, 0)
             // Crowning ends the turn even when the new king could jump again.
-            if crowned == false && has_jump(player, to_row, to_col) {
+            if crowned == false && can_move_from(player, to_row, to_col, true) {
                 return Jumping(player, to_row, to_col)
             }
         }
     }
     if crowned {
-        Screen.Say("Crowned! That piece is now a king.")
+        say("Crowned! That piece is now a king.")
     }
     start_turn(opponent(player))
 }
@@ -284,7 +305,134 @@ machine game(first: Int) for Game {
     }
 }
 
-// --- messages ------------------------------------------------------------------
+// --- drawing the board and prompt --------------------------------------------
+
+fn symbol(piece: Int) -> String {
+    match piece {
+        1 => "b"
+        2 => "B"
+        -1 => "w"
+        -2 => "W"
+        _ => "."
+    }
+}
+
+fn render() -> String requires Board {
+    let files = "   a b c d e f g h"
+    mut text = files
+    for row in [8, 7, 6, 5, 4, 3, 2, 1] {
+        text = "{text}\n{row} "
+        for col in [1, 2, 3, 4, 5, 6, 7, 8] {
+            let cell = if (row + col) % 2 == 0 { symbol(Board.At(row, col)) } else { " " }
+            text = "{text} {cell}"
+        }
+        text = "{text}  {row}"
+    }
+    "{text}\n{files}"
+}
+
+fn show() -> Unit requires Board | Terminal {
+    let text = render()
+    say("\n{text}")
+}
+
+fn prompt(turn: (Int, Int, Int)) -> String {
+    match turn {
+        (1, 0, _) => "Black to move (e.g. f6-e5; ? help, q quit): "
+        (_, 0, _) => "White to move (e.g. c3-d4; ? help, q quit): "
+        (player, row, col) => {
+            let name = if player == 1 { "Black" } else { "White" }
+            let file = at({ a: "a", b: "b", c: "c", d: "d", e: "e", f: "f", g: "g", h: "h" }, col)
+            "{name}, jump again from {file}{row}: "
+        }
+    }
+}
+
+// --- reading commands ---------------------------------------------------------
+
+type Command =
+    | Quit
+    | Help
+    | Unreadable
+    | Move(Int, Int, Int, Int)
+
+fn file(ch: String) -> Int {
+    match ch {
+        "a" | "A" => 1
+        "b" | "B" => 2
+        "c" | "C" => 3
+        "d" | "D" => 4
+        "e" | "E" => 5
+        "f" | "F" => 6
+        "g" | "G" => 7
+        "h" | "H" => 8
+        _ => 0
+    }
+}
+
+fn rank(ch: String) -> Int {
+    match ch {
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        _ => 0
+    }
+}
+
+// Keep only the part of the command seen so far. In particular, "h" may
+// mean help, start "help", or name a file as in "h6-g5".
+type Reading =
+    | Start
+    | Prefix(String)
+    | FirstFile(Int)
+    | From(Int, Int)
+    | Separated(Int, Int)
+    | ToFile(Int, Int, Int)
+    | Complete(Command)
+
+fn finish(state: Reading) -> Command {
+    match state {
+        Complete(command) => command
+        FirstFile(8) => Help
+        Prefix("q") => Quit
+        _ => Unreadable
+    }
+}
+
+fn parse(line: List<String>) -> Command {
+    mut state = Start
+    for ch in line {
+        state = match (state, ch) {
+            (Start, " " | "\t") => Start
+            (Start, "?") => Complete(Help)
+            (Start, "q" | "Q") => Prefix("q")
+            (Prefix("q"), "u" | "U") => Prefix("qu")
+            (Prefix("qu"), "i" | "I") => Prefix("qui")
+            (Prefix("qui"), "t" | "T") => Complete(Quit)
+            (FirstFile(8), "e" | "E") => Prefix("he")
+            (Prefix("he"), "l" | "L") => Prefix("hel")
+            (Prefix("hel"), "p" | "P") => Complete(Help)
+
+            (Start, _) if file(ch) != 0 => FirstFile(file(ch))
+            (FirstFile(c), _) if rank(ch) != 0 => From(rank(ch), c)
+            (From(r, c), "-" | "x" | "X") => Separated(r, c)
+            (From(_, _) | Separated(_, _), " " | "\t") => state
+            (From(r, c) | Separated(r, c), _) if file(ch) != 0 => ToFile(r, c, file(ch))
+            (ToFile(r, c, dest), _) if rank(ch) != 0 => Complete(Move(r, c, rank(ch), dest))
+
+            (_, " " | "\t") => Complete(finish(state))
+            _ => return Unreadable
+        }
+    }
+    finish(state)
+}
+
+// --- game flow ----------------------------------------------------------------
 
 // Has Game.Winner answered yet? Err(InProgress) means the game goes on.
 fn finished(winner: Result<Int, InProgress>) -> Bool {
@@ -309,71 +457,60 @@ fn quit_message(winner: Result<Int, InProgress>) -> String {
     }
 }
 
-fn help() -> Unit requires Screen {
-    Screen.Say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
-    Screen.Say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
-    Screen.Say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
-    Screen.Say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
+fn help() -> Unit requires Terminal {
+    say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
+    say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
+    say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
+    say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
 }
 
-// --- game flow -----------------------------------------------------------------
-
-fn new_board() -> Unit requires Board {
-    fill_rows(1, 1)
-}
-
-// Read one command and answer it. True while the game goes on.
-fn step() -> Bool requires Board | Screen | Input | Game {
-    match Input.Read(Game.Turn) {
-        1 => {
-            Game.Resign
-            Screen.Say(quit_message(Game.Winner))
+fn step() -> Unit requires Board | Terminal | Game {
+    Terminal.Write(prompt(Game.Turn))
+    let command = match Terminal.ReadLine {
+        Some(line) => parse(line)
+        None => {
+            say("")
+            Quit
         }
-        2 => help()
-        3 => Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
-        _ => match Game.Move(Input.FromRow, Input.FromCol, Input.ToRow, Input.ToCol) {
+    }
+    match command {
+        Quit => {
+            Game.Resign
+            say(quit_message(Game.Winner))
+        }
+        Help => help()
+        Unreadable => say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
+        Move(r, c, to_row, to_col) => match Game.Move(r, c, to_row, to_col) {
             Ok(_) => {
-                Screen.Show
+                show()
                 if finished(Game.Winner) {
-                    Screen.Say(no_moves_message(Game.Winner))
+                    say(no_moves_message(Game.Winner))
                 }
             }
-            Err(IllegalMove(reason)) => Screen.Say(reason)
-            Err(GameOver) => Screen.Say("The game is over.")
+            Err(IllegalMove(reason)) => say(reason)
+            Err(GameOver) => say("The game is over.")
         }
     }
-    finished(Game.Winner) == false
 }
 
-// rounds(k) answers up to 2^k commands with recursion only k deep.
-// keep_playing increments k, doubling the batch size each time. A game of n commands
-// nests about 2 * log2(n) calls. Both stop as soon as step() says the game
-// is over.
-fn rounds(k: Int) -> Bool requires Board | Screen | Input | Game {
-    if k == 0 { step() } else if rounds(k - 1) { rounds(k - 1) } else { false }
-}
-
-fn keep_playing(k: Int) -> Unit requires Board | Screen | Input | Game {
-    if rounds(k) {
-        keep_playing(k + 1)
-    }
-}
-
-// Play on the current board with `player` to move. Returns the winner.
-fn play_from(player: Int) -> Result<Int, InProgress> requires Board | Screen | Input {
+// Play on the current board with player to move. One machine for the whole game.
+fn play_from(player: Int) -> Result<Int, InProgress> requires Board | Terminal {
     {
-        Screen.Show
-        if finished(Game.Winner) == false {
-            keep_playing(0)
-        } else {
-            Screen.Say(no_moves_message(Game.Winner))
+        show()
+        if finished(Game.Winner) {
+            say(no_moves_message(Game.Winner))
+        }
+        while finished(Game.Winner) == false {
+            step()
         }
         Game.Winner
     } given game(player)
 }
 
-fn play() -> Result<Int, InProgress> requires Board | Screen | Input {
-    new_board()
-    Screen.Say("Checkers: Black moves first. Type ? for help.")
-    play_from(1)
+fn play() -> Result<Int, InProgress> requires Terminal {
+    {
+        new_board()
+        say("Checkers: Black moves first. Type ? for help.")
+        play_from(1)
+    } given board()
 }

@@ -160,11 +160,11 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
 ## How it is tested
 
 - `mise run test:rust -p telos-wasm`: the session natively (`tests/session.rs`), and the
-  **protocol transcript** (`tests/protocol.rs`): 2,400+ requests with the native
+  **protocol transcript** (`tests/protocol.rs`): 800+ requests with the native
   build's responses in `tests/fixtures/protocol.jsonl`. It covers the whole eval
   corpus (`crates/telos-runtime/tests/fixtures/eval.txt`: load, `main`, check),
-  `examples/approval.telos`, `examples/atm.telos`, a checkers game played by a host
-  that keeps the board (`examples/checkers`), the load gates, budgets, tokens,
+  `examples/approval.telos`, `examples/atm.telos`, a checkers game driven by
+  text I/O alone (`examples/checkers`), the load gates, budgets, tokens,
   cancellation, limits, exact integers, Unicode strings, malformed input, and tasks
   (several outstanding requests answered out of order, a `Wait` winner and a tie,
   withdrawals, late answers refused, cleanup across tasks). After a deliberate

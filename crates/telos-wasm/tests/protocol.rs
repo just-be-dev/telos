@@ -12,7 +12,6 @@
 //! Requests are text, so malformed ones are recorded byte for byte (as long as they
 //! are UTF-8; the non-UTF-8 case is a test of its own on both sides).
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use telos_wasm::Session;
@@ -57,13 +56,6 @@ fn example(path: &str) -> String {
 
 fn int(n: i64) -> String {
     format!(r#"{{"t":"int","v":"{n}"}}"#)
-}
-
-fn as_int(value: &Json) -> i64 {
-    match value.get("v") {
-        Some(Json::String(s)) => s.parse().expect("small int"),
-        _ => panic!("not an int: {value:?}"),
-    }
 }
 
 fn number(json: &Json, key: &str) -> u64 {
@@ -254,8 +246,7 @@ fn atm(r: &mut Recorder) {
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
-/// A checkers game: the host keeps the board and types the moves, as
-/// examples/checkers/checkers.js does.
+/// Play through Terminal alone, as examples/checkers/checkers.js does.
 fn checkers(r: &mut Recorder) {
     let source = quote(&example("examples/checkers/checkers.telos"));
     let p = number(
@@ -263,21 +254,14 @@ fn checkers(r: &mut Recorder) {
         "program",
     );
     let e = number(
-        &r.ok(
-            "start",
-            &format!(
-                r#"{{"program":{p},"entry":"play","capabilities":["Board","Screen","Input"]}}"#
-            ),
-        ),
+        &r.ok("start", &format!(r#"{{"program":{p},"entry":"play","capabilities":["Terminal"]}}"#)),
         "execution",
     );
     // Help, an unreadable line, an illegal move, then f6-e5, c3-d4 and Black's
     // jump e5xc3; then quit.
-    let lines = ["?", "zz", "a1-b2", "f6-e5", "c3-d4", "e5-c3", "q"];
+    let lines = ["?", "zz", "a1-b2", "f6-e5", "c3-d4", "E5xc3", "q"];
     let mut next = lines.iter();
-    let mut board = [[0_i64; 9]; 9];
-    let mut last = [0_i64; 4];
-    let mut said = String::new();
+    let mut output = String::new();
     loop {
         let step = r.ok("step", &format!(r#"{{"execution":{e},"budget":100000}}"#));
         match text(&step, "status").as_str() {
@@ -287,51 +271,34 @@ fn checkers(r: &mut Recorder) {
         }
         let token = text(&step, "token");
         let request = step.get("request").expect("request");
-        let op = format!("{}.{}", text(request, "effect"), text(request, "op"));
-        let args = match request.get("args") {
-            Some(Json::Array(a)) => a.clone(),
-            _ => Vec::new(),
-        };
-        let unit = r#"{"t":"unit"}"#.to_owned();
-        let answer = match op.as_str() {
-            "Board.At" => int(board[as_int(&args[0]) as usize][as_int(&args[1]) as usize]),
-            "Board.Put" => {
-                board[as_int(&args[0]) as usize][as_int(&args[1]) as usize] = as_int(&args[2]);
-                unit
+        assert_eq!(text(request, "effect"), "Terminal");
+        let answer = match text(request, "op").as_str() {
+            "Write" => {
+                let Some(Json::Array(args)) = request.get("args") else { panic!("missing text") };
+                output.push_str(&text(&args[0], "v"));
+                r#"{"t":"unit"}"#.to_owned()
             }
-            "Screen.Show" => unit,
-            "Screen.Say" => {
-                let _ = writeln!(said, "{}", text(&args[0], "v"));
-                unit
+            "ReadLine" => {
+                let items = next
+                    .next()
+                    .expect("scripted line")
+                    .chars()
+                    .map(|ch| format!(r#"{{"t":"string","v":{}}}"#, quote(&ch.to_string())))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!(
+                    r#"{{"t":"variant","family":"Option","tag":"Some","fields":[{{"t":"list","items":[{items}]}}]}}"#
+                )
             }
-            "Input.Read" => {
-                let line = next.next().copied().unwrap_or("q");
-                let square = |s: &[u8]| [i64::from(s[1] - b'0'), i64::from(s[0] - b'a' + 1)];
-                let command = match line {
-                    "q" => 1,
-                    "?" => 2,
-                    l if l.len() == 5 && l.as_bytes()[2] == b'-' => {
-                        let b = l.as_bytes();
-                        let [fr, fc] = square(&b[0..2]);
-                        let [tr, tc] = square(&b[3..5]);
-                        last = [fr, fc, tr, tc];
-                        0
-                    }
-                    _ => 3,
-                };
-                int(command)
-            }
-            "Input.FromRow" => int(last[0]),
-            "Input.FromCol" => int(last[1]),
-            "Input.ToRow" => int(last[2]),
-            "Input.ToCol" => int(last[3]),
             other => panic!("unexpected request {other}"),
         };
         r.ok("complete", &format!(r#"{{"execution":{e},"token":"{token}","answer":{answer}}}"#));
     }
-    assert!(said.contains("You have no piece on that square."), "the game said: {said}");
-    // The jump happened: Black sits on c3, d4 was captured, e5 is empty.
-    assert_eq!((board[3][3], board[4][4], board[5][5]), (1, 0, 0));
+    assert!(next.next().is_none());
+    assert!(output.contains("You have no piece on that square."));
+    // Black sits on c3, d4 was captured, e5 is empty.
+    assert!(output.contains("5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   w    3"));
+    assert!(output.ends_with("White quits. Black wins.\n"));
     r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }

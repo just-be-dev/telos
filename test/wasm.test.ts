@@ -28,6 +28,7 @@ import {
   formatFloat,
   formatValue,
   ok,
+  some,
   type Cancelled,
   type State,
   type Value,
@@ -108,7 +109,10 @@ describe("the module", () => {
     const mismatches: Array<string> = [];
     for (const [i, { op, request, response }] of transcript.entries()) {
       // An unknown operation is a native-only case: the module has no such export.
-      if (!names.has(`telos_${op}`)) continue;
+      if (!names.has(`telos_${op}`)) {
+        assert.strictEqual(op, "frobnicate");
+        continue;
+      }
       const actual = telos.raw(op, request);
       if (actual !== response && mismatches.length < 5) {
         mismatches.push(
@@ -118,7 +122,7 @@ describe("the module", () => {
       replayed += 1;
     }
     assert.deepStrictEqual(mismatches, []);
-    assert.isAbove(replayed, 2000);
+    assert.strictEqual(replayed, transcript.length - 1);
     // The transcript frees everything it made.
     assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0 });
   });
@@ -562,40 +566,26 @@ describe("the JS adapter", () => {
   it("a checkers game against the host, as examples/checkers/checkers.js plays it", async () => {
     const telos = await fresh();
     const program = telos.load(example("checkers/checkers.telos"), { name: "checkers.telos" });
-    const board = new Map<string, Value>();
-    const at = (r: unknown, c: unknown): Value => board.get(`${String(r)},${String(c)}`) ?? 0n;
-    const lines = ["f6-e5", "c3-d4", "e5-c3", "q"];
-    let move: [bigint, bigint, bigint, bigint] = [0n, 0n, 0n, 0n];
-    const said: Array<string> = [];
-    await program.run("play", [], {
-      Board: {
-        At: at,
-        Put: (r: Value, c: Value, v: Value) => {
-          board.set(`${String(r)},${String(c)}`, v);
+    assert.deepStrictEqual(program.signature("play").requirements, ["Terminal"]);
+    const lines = ["f6-e5", "c3-d4", "E5xc3", "q"];
+    let output = "";
+    const winner = await program.run("play", [], {
+      Terminal: {
+        ReadLine: () => {
+          const line = lines.shift();
+          assert.isDefined(line);
+          return some([...line]);
+        },
+        Write: (text: Value) => {
+          output += String(text);
           return UNIT;
         },
       },
-      Screen: { Show: () => UNIT, Say: (text: unknown) => (said.push(String(text)), UNIT) },
-      Input: {
-        Read: () => {
-          const line = lines.shift() ?? "q";
-          if (line === "q") return 1n;
-          const sq = (s: string): [bigint, bigint] => [
-            BigInt(s.charCodeAt(1) - 48),
-            BigInt(s.charCodeAt(0) - 96),
-          ];
-          move = [...sq(line.slice(0, 2)), ...sq(line.slice(3, 5))];
-          return 0n;
-        },
-        FromRow: () => move[0],
-        FromCol: () => move[1],
-        ToRow: () => move[2],
-        ToCol: () => move[3],
-      },
     });
     // Black jumped from e5 to c3 over d4.
-    assert.deepStrictEqual([at(3n, 3n), at(4n, 4n), at(5n, 5n)], [1n, 0n, 0n]);
-    assert.isAbove(said.length, 0);
+    assert.include(output, "5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   w    3");
+    assert.deepStrictEqual(winner, ok(1n));
+    assert.isEmpty(lines);
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
   });
 

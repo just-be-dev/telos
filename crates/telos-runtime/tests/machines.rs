@@ -295,121 +295,59 @@ const CHECKERS: &str = include_str!("../../../examples/checkers/checkers.telos")
 const BLACK: i64 = 1;
 const WHITE: i64 = -1;
 
-/// The host side of `examples/checkers/checkers.js`: board storage, screen, keyboard.
-struct Host {
-    board: [[i64; 9]; 9],
-    lines: VecDeque<&'static str>,
-    said: Vec<String>,
-    prompts: Vec<String>,
-    shows: usize,
-    command: [i64; 4],
+// Set up positions inside the same Telos board handler the real game uses.
+fn scenario(pieces: &[(&str, i64)]) -> Program {
+    let setup: String = pieces
+        .iter()
+        .map(|(square, piece)| {
+            let col = square.as_bytes()[0] - b'a' + 1;
+            let row = &square[1..];
+            format!("Board.Put({row}, {col}, {piece})\n")
+        })
+        .collect();
+    program(&format!(
+        "{CHECKERS}
+        fn scenario(first: Int) requires Terminal {{
+            {{
+                {setup}
+                play_from(first)
+            }} given board()
+        }}"
+    ))
 }
 
-/// "c7" -> (7, 3).
-fn sq(name: &str) -> (usize, usize) {
-    let b = name.as_bytes();
-    (usize::from(b[1] - b'0'), usize::from(b[0] - b'a') + 1)
+#[derive(Default)]
+struct Host {
+    lines: VecDeque<&'static str>,
+    writes: Vec<String>,
 }
 
 impl Host {
-    fn new(pieces: &[(&str, i64)], lines: &[&'static str]) -> Self {
-        let mut board = [[0; 9]; 9];
-        for &(name, piece) in pieces {
-            let (r, c) = sq(name);
-            board[r][c] = piece;
-        }
-        Self {
-            board,
-            lines: lines.iter().copied().collect(),
-            said: Vec::new(),
-            prompts: Vec::new(),
-            shows: 0,
-            command: [0; 4],
-        }
+    fn new(lines: &[&'static str]) -> Self {
+        Self { lines: lines.iter().copied().collect(), ..Self::default() }
     }
 
-    fn pieces(&self) -> Vec<(String, i64)> {
-        let mut out = Vec::new();
-        for r in 1..=8 {
-            for c in 1..=8 {
-                if self.board[r][c] != 0 {
-                    let name =
-                        format!("{}{r}", char::from(b'a' + u8::try_from(c - 1).expect("small")));
-                    out.push((name, self.board[r][c]));
-                }
-            }
-        }
-        out
+    fn prompts(&self) -> Vec<&str> {
+        self.writes.iter().filter(|s| s.ends_with(": ")).map(String::as_str).collect()
     }
 
-    /// `parseCommand`: 0 move, 1 quit, 2 help, 3 unreadable.
-    fn parse(&mut self, line: &str) -> i64 {
-        let text = line.trim().to_lowercase();
-        match text.as_str() {
-            "q" | "quit" => return 1,
-            "?" | "h" | "help" => return 2,
-            _ => {}
-        }
-        let squeezed: Vec<u8> = text.bytes().filter(|b| !matches!(b, b' ' | b'-' | b'x')).collect();
-        let file = |b: u8| (b'a'..=b'h').contains(&b).then(|| i64::from(b - b'a') + 1);
-        let rank = |b: u8| (b'1'..=b'8').contains(&b).then(|| i64::from(b - b'0'));
-        match squeezed.as_slice() {
-            &[f1, r1, f2, r2] => match (file(f1), rank(r1), file(f2), rank(r2)) {
-                (Some(fc), Some(fr), Some(tc), Some(tr)) => {
-                    self.command = [fr, fc, tr, tc];
-                    0
-                }
-                _ => 3,
-            },
-            _ => 3,
-        }
-    }
-
-    fn int(v: &Value) -> i64 {
-        match v {
-            Value::Int(n) => n.to_i64().expect("small"),
-            other => panic!("expected an Int, got {}", format_value(other)),
-        }
+    fn last_board(&self) -> &str {
+        self.writes.iter().rev().find(|s| s.starts_with("\n   a b c")).expect("board")
     }
 
     fn answer(&mut self, request: &HostRequest) -> Value {
-        let args = &request.args;
-        let cell = |r: &Value, c: &Value| {
-            (
-                usize::try_from(Self::int(r)).expect("a row"),
-                usize::try_from(Self::int(c)).expect("a column"),
-            )
-        };
         match (&*request.effect, &*request.op) {
-            ("Board", "At") => {
-                let (r, c) = cell(&args[0], &args[1]);
-                Value::int(self.board[r][c])
-            }
-            ("Board", "Put") => {
-                let (r, c) = cell(&args[0], &args[1]);
-                self.board[r][c] = Self::int(&args[2]);
+            ("Terminal", "Write") => {
+                let Value::Str(text) = &request.args[0] else { panic!("Write takes a String") };
+                self.writes.push(text.to_string());
                 Value::Unit
             }
-            ("Screen", "Show") => {
-                self.shows += 1;
-                Value::Unit
-            }
-            ("Screen", "Say") => {
-                let Value::Str(text) = &args[0] else { panic!("Say takes a String") };
-                self.said.push(text.to_string());
-                Value::Unit
-            }
-            ("Input", "Read") => {
-                self.prompts.push(format_value(&args[0]));
-                match self.lines.pop_front() {
-                    Some(line) => Value::int(self.parse(line)),
-                    None => Value::int(1),
-                }
-            }
-            ("Input", "FromRow") => Value::int(self.command[0]),
-            ("Input", "FromCol") => Value::int(self.command[1]),
-            ("Input", "ToRow") => Value::int(self.command[2]),
-            ("Input", "ToCol") => Value::int(self.command[3]),
+            ("Terminal", "ReadLine") => match self.lines.pop_front() {
+                Some(line) => Value::some(Value::list(
+                    line.chars().map(|c| Value::str(&c.to_string())).collect(),
+                )),
+                None => Value::none(),
+            },
             _ => panic!("unexpected request {}", show_request(request)),
         }
     }
@@ -433,144 +371,131 @@ impl Host {
     }
 }
 
-fn checkers() -> Program {
-    program(CHECKERS)
-}
+const BLACK_PROMPT: &str = "Black to move (e.g. f6-e5; ? help, q quit): ";
+const WHITE_PROMPT: &str = "White to move (e.g. c3-d4; ? help, q quit): ";
+const AGAIN: &str = "Black, jump again from e5: ";
 
 #[test]
 fn checkers_scripted_play_refuses_bad_input_and_asks_the_same_player_again() {
-    let p = checkers();
-    let lines = ["f6-e5", "nonsense", "c3-c4", "f6-e5", "c3-d4", "g7-f6", "q"];
-    let mut host = Host::new(&[], &lines);
-    let (winner, _) = host.play(&p, "play", vec![]);
+    let mut host = Host::new(&["f6-e5", "nonsense", "c3-c4", "f6-e5", "c3-d4", "g7-f6", "q"]);
+    let (winner, _) = host.play(&program(CHECKERS), "play", vec![]);
     assert_eq!(winner, "Ok(-1)");
     assert!(host.lines.is_empty());
     assert_eq!(
-        host.said,
+        host.prompts(),
         [
-            "Checkers: Black moves first. Type ? for help.",
-            "Could not read that. Type a move like f6-e5, ? for help, or q to quit.",
-            "Move diagonally: one square, or two to jump.",
-            "You have no piece on that square.",
-            "A jump is available, and jumping is mandatory.",
-            "Black quits. White wins.",
+            BLACK_PROMPT,
+            WHITE_PROMPT,
+            WHITE_PROMPT,
+            WHITE_PROMPT,
+            WHITE_PROMPT,
+            BLACK_PROMPT,
+            BLACK_PROMPT
         ]
     );
-    // The refused attempts did not change whose turn it was.
-    assert_eq!(
-        host.prompts,
-        [
-            "(1, 0, 0)",
-            "(-1, 0, 0)",
-            "(-1, 0, 0)",
-            "(-1, 0, 0)",
-            "(-1, 0, 0)",
-            "(1, 0, 0)",
-            "(1, 0, 0)"
-        ]
-    );
-    assert_eq!(host.board[5][5], BLACK);
-    assert_eq!(host.board[4][4], WHITE);
-    assert_eq!(host.board[7][7], BLACK);
+    let output = host.writes.concat();
+    for message in [
+        "Checkers: Black moves first. Type ? for help.",
+        "Could not read that. Type a move like f6-e5, ? for help, or q to quit.",
+        "Move diagonally: one square, or two to jump.",
+        "You have no piece on that square.",
+        "A jump is available, and jumping is mandatory.",
+        "Black quits. White wins.",
+    ] {
+        assert!(output.contains(message), "{message}");
+    }
+    assert!(host.last_board().contains("7  b   b   b   b    7"));
+    assert!(host.last_board().contains("5  .   .   b   .    5\n4    .   w   .   .  4"));
 }
 
 #[test]
 fn checkers_multi_jump_keeps_the_jumping_piece_and_ends_the_game() {
-    let p = checkers();
-    let mut host = Host::new(
-        &[("c7", BLACK), ("a5", BLACK), ("d6", WHITE), ("d4", WHITE)],
-        &["c7-e5", "a5-b4", "e5-f4", "e5-c3", "q"],
-    );
-    let (winner, _) = host.play(&p, "play_from", vec![Value::int(BLACK)]);
+    let p = scenario(&[("c7", BLACK), ("a5", BLACK), ("d6", WHITE), ("d4", WHITE)]);
+    let mut host = Host::new(&["c7-e5", "a5-b4", "e5-f4", "e5-c3", "q"]);
+    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
     assert_eq!(winner, "Ok(1)");
-    // Jumping(1, 5, 5) after the first jump: the prompt names the forced piece.
-    assert_eq!(host.prompts, ["(1, 0, 0)", "(1, 5, 5)", "(1, 5, 5)", "(1, 5, 5)"]);
-    assert_eq!(
-        host.said,
-        [
-            "You must keep jumping with the piece that just jumped.",
-            "You must jump again with this piece.",
-            "White has no legal moves. Black wins!",
-        ]
-    );
+    assert_eq!(host.prompts(), [BLACK_PROMPT, AGAIN, AGAIN, AGAIN]);
+    let output = host.writes.concat();
+    assert!(output.contains("You must keep jumping with the piece that just jumped."));
+    assert!(output.contains("You must jump again with this piece."));
+    assert!(output.ends_with("White has no legal moves. Black wins!\n"));
     assert_eq!(host.lines, ["q"], "the game ended before the last line");
-    assert_eq!(host.pieces(), [("c3".to_owned(), BLACK), ("a5".to_owned(), BLACK)]);
+    assert!(
+        host.last_board()
+            .contains("5  b   .   .   .    5\n4    .   .   .   .  4\n3  .   b   .   .    3")
+    );
+    assert!(!host.last_board().contains('w'));
 }
 
 #[test]
 fn checkers_help_and_resigning_mid_jump() {
-    let p = checkers();
-    let mut host = Host::new(
-        &[("c7", BLACK), ("d6", WHITE), ("d4", WHITE), ("h2", WHITE)],
-        &["?", "c7-e5", "q"],
-    );
-    let (winner, _) = host.play(&p, "play_from", vec![Value::int(BLACK)]);
+    let p = scenario(&[("c7", BLACK), ("d6", WHITE), ("d4", WHITE), ("h2", WHITE)]);
+    let mut host = Host::new(&["?", "c7-e5", "q"]);
+    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
     assert_eq!(winner, "Ok(-1)");
-    assert!(host.said.iter().any(|s| s.starts_with("Jumping is mandatory.")));
-    assert_eq!(host.said.last().map(String::as_str), Some("Black quits. White wins."));
-    assert_eq!(host.prompts.last().map(String::as_str), Some("(1, 5, 5)"));
+    assert!(host.writes.concat().contains("Jumping is mandatory."));
+    assert!(host.writes.concat().ends_with("Black quits. White wins.\n"));
+    assert_eq!(host.prompts(), [BLACK_PROMPT, BLACK_PROMPT, AGAIN]);
 }
 
 #[test]
 fn checkers_crowning_ends_the_turn_even_mid_capture() {
-    let p = checkers();
-    let mut host = Host::new(&[("c3", BLACK), ("d2", WHITE), ("f2", WHITE)], &["c3-e1", "q"]);
-    let (winner, _) = host.play(&p, "play_from", vec![Value::int(BLACK)]);
+    let p = scenario(&[("c3", BLACK), ("d2", WHITE), ("f2", WHITE)]);
+    let mut host = Host::new(&["c3-e1", "q"]);
+    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
     assert_eq!(winner, "Ok(1)");
-    assert_eq!(host.board[1][5], 2, "crowned");
-    assert_eq!(host.said.first().map(String::as_str), Some("Crowned! That piece is now a king."));
-    assert_eq!(host.prompts, ["(1, 0, 0)", "(-1, 0, 0)"], "White moves next");
+    assert!(host.last_board().contains("1  .   .   B   .    1"), "crowned");
+    assert!(host.writes.concat().contains("Crowned! That piece is now a king."));
+    assert_eq!(host.prompts(), [BLACK_PROMPT, WHITE_PROMPT], "White moves next");
 }
 
 #[test]
 fn checkers_a_player_with_no_legal_moves_loses_at_installation() {
-    let p = checkers();
-    // White's only man is blocked from the start: `initial` answers Over(1).
-    let mut host = Host::new(
-        &[("d2", WHITE), ("c3", BLACK), ("e3", BLACK), ("b4", BLACK), ("f4", BLACK)],
-        &["c3-d4"],
-    );
-    let (winner, _) = host.play(&p, "play_from", vec![Value::int(WHITE)]);
+    let p = scenario(&[("d2", WHITE), ("c3", BLACK), ("e3", BLACK), ("b4", BLACK), ("f4", BLACK)]);
+    let mut host = Host::new(&["c3-d4"]);
+    let (winner, _) = host.play(&p, "scenario", vec![Value::int(WHITE)]);
     assert_eq!(winner, "Ok(1)");
-    assert!(host.prompts.is_empty());
-    assert_eq!(host.said, ["White has no legal moves. Black wins!"]);
+    assert!(host.prompts().is_empty());
+    assert_eq!(host.lines, ["c3-d4"]);
+    assert!(host.writes.concat().ends_with("White has no legal moves. Black wins!\n"));
 }
 
 #[test]
 fn checkers_a_long_game_is_one_run_with_a_shallow_stack() {
-    let p = checkers();
+    let p = scenario(&[("a1", 2), ("h8", -2)]);
     let mut lines = Vec::new();
     for _ in 0..500 {
         lines.extend(["a1-b2", "h8-g7", "b2-a1", "g7-h8"]);
     }
     lines.push("q");
-    let mut host = Host::new(&[("a1", 2), ("h8", -2)], &lines);
-    let (winner, deepest) = host.play(&p, "play_from", vec![Value::int(BLACK)]);
+    let mut host = Host::new(&lines);
+    let (winner, deepest) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
     assert_eq!(winner, "Ok(-1)");
-    assert_eq!(host.prompts.len(), 2001);
+    assert_eq!(host.prompts().len(), 2001);
     assert!(host.lines.is_empty());
-    assert_eq!(host.said, ["Black quits. White wins."]);
-    assert_eq!(host.pieces(), [("a1".to_owned(), 2), ("h8".to_owned(), -2)]);
+    assert!(host.writes.concat().ends_with("Black quits. White wins.\n"));
+    assert_eq!(host.last_board(), host.writes[0]);
+    assert_eq!(host.writes.iter().filter(|s| s.starts_with("\n   a b c")).count(), 2001);
     assert!(deepest < 1000, "{deepest} frames at the deepest request");
 }
 
 #[test]
 fn checkers_a_refused_answer_keeps_the_transition_waiting_and_cancel_unwinds_it() {
-    let p = checkers();
-    let mut host = Host::new(&[], &["f6-e5"]);
-    let mut run = p.start("play", vec![]).expect("starts");
-    // Answer until the Game.Move transition reads the board for the move's legality.
+    let p = scenario(&[("c3", BLACK), ("d2", WHITE)]);
+    let mut host = Host::new(&["c3-e1"]);
+    let mut run = p.start("scenario", vec![Value::int(BLACK)]).expect("starts");
+    // The Game.Move transition suspends while announcing promotion.
     loop {
         let Step::Suspended { token, request } = advance(&mut run, u64::MAX) else {
             panic!("expected a request");
         };
-        if host.prompts.len() == 1 && &*request.op == "At" {
-            let bad = run.complete(token, Value::str("b")).expect_err("not an Int");
+        if matches!(request.args.first(), Some(Value::Str(text)) if text.starts_with("Crowned!")) {
+            let bad = run.complete(token, Value::str("b")).expect_err("not Unit");
             assert_eq!((bad.phase, bad.code), (Phase::Host, codes::HOST_CALL));
-            assert_eq!(bad.message, "Expected Int for answer to Board.At, got \"b\"");
+            assert_eq!(bad.message, "Expected Unit for answer to Terminal.Write, got \"b\"");
             assert!(run.pending(token).is_some(), "still waiting");
             assert_eq!(run.cancel(token).expect("cancelled"), Cancel::Unwinding);
-            assert!(run.complete(token, Value::int(0)).is_err(), "one-shot");
+            assert!(run.complete(token, Value::Unit).is_err(), "one-shot");
             assert!(matches!(run.step(u64::MAX), Step::Cancelled));
             break;
         }
