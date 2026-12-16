@@ -28,6 +28,7 @@ export {
   type HostRequest,
   type Limits,
   type OutlineDecl,
+  type StandardLibrary,
   type Outstanding,
   type Signature,
   type StartOptions,

@@ -224,7 +224,7 @@ impl ModuleGraph {
         };
         let resolution = match self.node_for(&id) {
             Ok(node) => Resolution::Module(node),
-            Err(reason) => Resolution::Failed { code: TOO_MANY_MODULES, reason },
+            Err((code, reason)) => Resolution::Failed { code, reason },
         };
         self.resolutions.insert((importer, specifier), resolution);
         Ok(())
@@ -347,7 +347,8 @@ impl ModuleGraph {
                         module,
                         imports: Vec::new(),
                         entry: node == entry,
-                        builtin: std_lib::source(self.nodes[node].id.as_str()).is_some(),
+                        builtin: std_lib::module(self.nodes[node].id.as_str())
+                            .is_some_and(|m| m.language),
                     });
                 }
                 Err(d) => rejected.diagnostics.push(d),
@@ -454,16 +455,16 @@ impl ModuleGraph {
     }
 
     /// Ask to resolve `specifier` from `importer`, unless that was asked already. A
-    /// built-in standard module (`std/module`) is the language's and is answered here;
-    /// any other path, `std/` ones included, is the host's.
+    /// `std/` path is the language's and is answered here, from the bundled standard
+    /// library; the host is asked only for other paths.
     fn request_resolve(&mut self, importer: Option<usize>, specifier: String, at: Option<Span>) {
         let key = (importer, specifier);
         if self.resolutions.contains_key(&key) {
             return;
         }
-        if importer.is_some() && std_lib::source(&key.1).is_some() {
+        if importer.is_some() && std_lib::reserved(&key.1) {
             let resolution = match self.node_for(&ModuleId::new(key.1.clone())) {
-                Err(reason) => Resolution::Failed { code: TOO_MANY_MODULES, reason },
+                Err((code, reason)) => Resolution::Failed { code, reason },
                 Ok(node) => Resolution::Module(node),
             };
             self.resolutions.insert(key, resolution);
@@ -474,20 +475,26 @@ impl ModuleGraph {
     }
 
     /// The node of `id`, created (with a load request) on first sight.
-    fn node_for(&mut self, id: &ModuleId) -> Result<usize, String> {
+    fn node_for(&mut self, id: &ModuleId) -> Result<usize, (telos_core::Code, String)> {
         if let Some(&node) = self.by_id.get(id) {
             return Ok(node);
         }
+        // `std/` ids are reserved: a standard module's source is the language's,
+        // whoever resolved to it, and no host supplies another.
+        let standard = std_lib::module(id.as_str());
+        if standard.is_none() && std_lib::reserved(id.as_str()) {
+            return Err((UNRESOLVED_MODULE, std_lib::missing(id.as_str())));
+        }
         if self.nodes.len() >= self.limits.max_modules {
-            return Err(format!("the graph has more than {} modules", self.limits.max_modules));
+            let reason = format!("the graph has more than {} modules", self.limits.max_modules);
+            return Err((TOO_MANY_MODULES, reason));
         }
         let node = self.nodes.len();
         self.nodes.push(Node { id: id.clone(), state: NodeState::Loading });
         self.by_id.insert(id.clone(), node);
-        // A built-in module's id is reserved: its source is the language's, whoever
-        // resolved to it.
-        if let Some(text) = std_lib::source(id.as_str()) {
-            let source = Source::new(id.as_str(), text).expect("std modules are small");
+        if let Some(standard) = standard {
+            let source =
+                Source::new(standard.origin(), standard.source).expect("std modules are small");
             self.accept(node, source);
         } else {
             self.ticket(Pending::Load { node });

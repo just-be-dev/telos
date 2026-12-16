@@ -316,7 +316,12 @@ fn usage_and_help() {
     let help = telos(&["help"]);
     assert_eq!((help.code, help.err.as_str()), (0, ""));
     assert!(help.out.contains("exit status:"), "{}", help.out);
-    expect(&telos(&["--version"]), 0, &format!("telos {}\n", env!("CARGO_PKG_VERSION")), "");
+    expect(
+        &telos(&["--version"]),
+        0,
+        &format!("telos {} (std 0.1.0)\n", env!("CARGO_PKG_VERSION")),
+        "",
+    );
 }
 
 #[test]
@@ -477,5 +482,36 @@ fn module_errors_name_the_file_they_are_in() {
     // Standard input resolves imports against the working directory.
     let stdin = telos_with(&["run", "-"], "import data_lib\nfn main() { data_lib.x() }\n");
     assert!(stdin.err.starts_with("<stdin>:1:8: error[unresolved-module]"), "{}", stdin.err);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn std_imports_come_from_the_binary_wherever_the_script_is() {
+    // A script far from the checkout, next to a `std/` directory of its own: the
+    // standard library is the one compiled in, and std/ files on disk are not read.
+    let dir = std::env::temp_dir().join(format!("telos-cli-std-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("std")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("std/option.telos", "pub fn unwrap_or(o: Int, d: Int) -> Int { 99 }\n");
+    write("std/extra.telos", "pub fn x() { 1 }\n");
+    write(
+        "main.telos",
+        "import std/option\nimport std/int.{pow, NegativeExponent}\n\nfn main() {\n    let e = (pow(2, -1)) catch {\n        NegativeExponent(n) => n\n    }\n    (option.unwrap_or(None, 7), e, pow(2, -2))\n}\n",
+    );
+    write("extra.telos", "import std/extra\nfn main() { extra.x() }\n");
+    let path = |name: &str| dir.join(name).display().to_string();
+    expect(&telos(&["run", &path("main.telos")]), 0, "(7, -1, Err(NegativeExponent(-2)))\n", "");
+    let out = telos(&["check", &path("extra.telos")]);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.out.contains(
+            ":1:8: error[unresolved-module]: cannot resolve module std/extra: std/extra is not a standard module"
+        ),
+        "{}",
+        out.out
+    );
+    // Standard input too.
+    let stdin = telos_with(&["run", "-"], "import std/list\nfn main() { list.sum([1, 2, 3]) }\n");
+    expect(&stdin, 0, "6\n", "");
     std::fs::remove_dir_all(&dir).unwrap();
 }

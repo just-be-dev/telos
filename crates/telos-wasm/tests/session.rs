@@ -536,3 +536,14 @@ fn error_set_misuse_is_located_by_the_checker() {
     assert!(r.contains("Guards are allowed on match and catch arms only"), "{r}");
     assert!(r.contains(r#""loc":{"line":4,"col":7}"#), "{r}");
 }
+
+#[test]
+fn std_lists_the_bundled_library() {
+    let mut s = Session::new();
+    let std = ask(&mut s, "std", "{}");
+    assert!(std.starts_with(r#"{"ok":{"version":"0.1.0","modules":[{"path":"std/int","origin":"std/int.telos","source":"#), "{std}");
+    for path in ["std/list", "std/module", "std/option", "std/pair", "std/result", "std/string"] {
+        assert!(std.contains(&format!(r#""path":"{path}""#)), "{path} in {std}");
+    }
+    assert_eq!(s.counts(), (0, 0));
+}

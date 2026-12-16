@@ -59,11 +59,13 @@ The core adds what the host cannot be trusted to do alone:
   (`import-cycle: a -> b -> a`). Recursion inside one module stays legal.
 - **Determinism**: the linked program does not depend on the order answers arrive.
   Spans, link order and names derive from the graph, not the arrival order.
-- **Built-in modules**: `std/module` belongs to the language, not the host. The core
-  answers it itself (it declares `Module<T>` and `LoadError`), and its id is reserved
-  whoever resolves to it. Every other path, the library's `std/option` or
-  `std/list` included, is the host's: a host decides where its standard library
-  lives.
+- **Built-in modules**: `std/` belongs to the language, not the host. The core answers
+  every `std/` import itself, before the host's `Resolve` is asked: `std/module`
+  (it declares `Module<T>` and `LoadError`) and the standard library in `std/`
+  (`std/option`, `std/list`, ...), whose sources are compiled into `telos-modules`.
+  Their ids are reserved whoever resolves to them, a host's module cannot shadow
+  one, and a `std/` path the library lacks is `unresolved-module` without asking
+  the host. The CLI and the Wasm module therefore load the same library.
 
 ## Linking
 

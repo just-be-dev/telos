@@ -4,6 +4,7 @@
 // REPL ships a module built here and committed with a manifest
 // (artifacts/telos.wasm.json): its size and SHA-256, the toolchain, and a digest
 // of every input of the build (the Rust sources of telos-wasm's local crates,
+// the standard library's Telos sources std/*.telos that telos-modules compiles in,
 // Cargo.toml, Cargo.lock, rust-toolchain.toml and scripts/build-wasm.sh).
 //
 //   mise run wasm:artifact             rebuild with scripts/build-wasm.sh, copy, record
@@ -11,8 +12,8 @@
 //   mise run wasm:check --rebuild      ...and a fresh build has the same bytes
 //
 // `check` needs no Cargo: the site build (site/build.ts) runs it and refuses to
-// publish a module older than the Rust sources. After a change under crates/ (or a
-// merge of one), run `update` and commit both files.
+// publish a module older than the Rust sources. After a change under crates/ or std/
+// (or a merge of one), run `update` and commit both files.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -27,6 +28,12 @@ const BUILT = join(ROOT, "target", "wasm", "telos.wasm");
 
 /** Workspace files every build reads, besides the crates. */
 const ROOT_INPUTS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh"];
+
+/** The standard library sources telos-modules bundles with `include_str!`. */
+const stdFiles = (): Array<string> =>
+  readdirSync(join(ROOT, "std"))
+    .filter((name) => name.endsWith(".telos"))
+    .map((name) => `std/${name}`);
 
 export interface Manifest {
   readonly file: string;
@@ -68,7 +75,7 @@ function crateFiles(crate: string): Array<string> {
 
 /** The digest of the build's inputs for `crates`, and how many files it covers. */
 export function sourceDigest(crates: ReadonlyArray<string>): { digest: string; files: number } {
-  const files = [...ROOT_INPUTS, ...crates.flatMap(crateFiles)].sort();
+  const files = [...ROOT_INPUTS, ...stdFiles(), ...crates.flatMap(crateFiles)].sort();
   const hash = createHash("sha256");
   for (const file of files) {
     const data = readFileSync(join(ROOT, file));

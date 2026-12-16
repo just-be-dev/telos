@@ -351,13 +351,17 @@ pub(crate) fn render(program: &Program, value: &HostValue) -> String {
                 }
             }
             HostValue::Variant { family, tag, fields } => {
+                // Linked names (`NotFound@util`, spec §11.5) print as their module
+                // wrote them, as the runtime prints values.
+                let written =
+                    |name: &'_ str| name.split_once('@').map_or(name, |(w, _)| w).to_owned();
                 if let Family::Named(union) = family
                     && program.constructor(None, tag).ok().as_ref() != Some(family)
                 {
-                    out.push_str(union);
+                    out.push_str(&written(union));
                     out.push('.');
                 }
-                out.push_str(tag);
+                out.push_str(&written(tag));
                 if !fields.is_empty() {
                     out.push('(');
                     items(&mut work, fields, ")");

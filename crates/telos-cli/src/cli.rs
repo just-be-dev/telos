@@ -79,9 +79,13 @@ pub(crate) struct RunOptions {
 pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
     let result = match parse(argv) {
         Ok(Command::Help) => writeln!(io.out, "{USAGE}").map(|()| Exit::Ok),
-        Ok(Command::Version) => {
-            writeln!(io.out, "telos {}", env!("CARGO_PKG_VERSION")).map(|()| Exit::Ok)
-        }
+        Ok(Command::Version) => writeln!(
+            io.out,
+            "telos {} (std {})",
+            env!("CARGO_PKG_VERSION"),
+            telos_modules::STD_VERSION
+        )
+        .map(|()| Exit::Ok),
         Ok(Command::Check(options)) => check::check(&options, io),
         Ok(Command::Run(options)) => run::run(&options, io),
         Err(message) => usage(io.err, &message),

@@ -56,6 +56,16 @@ export type ForeignValue = number | symbol | null | undefined | object;
 
 export type Value = bigint | boolean | string | Unit | Tuple | Variant | ForeignValue;
 
+/**
+ * A declaration's name as its module wrote it: a module graph links the names of
+ * imported modules' declarations as `name@module` (an error `NotFound@util/store`),
+ * and values print without the suffix, as the runtime prints them.
+ */
+export const sourceName = (name: string): string => {
+  const at = name.indexOf("@");
+  return at < 0 ? name : name.slice(0, at);
+};
+
 /** The data forms of `Value` as Telos writes them; anything else as `String(v)`. */
 export function formatValue(v: Value): string {
   if (typeof v === "bigint") return v.toString();
@@ -64,7 +74,8 @@ export function formatValue(v: Value): string {
   if (v === UNIT) return "()";
   if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
   if (v instanceof Variant) {
-    return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;
+    const tag = sourceName(v.tag);
+    return v.fields.length ? `${tag}(${v.fields.map(formatValue).join(", ")})` : tag;
   }
   return String(v);
 }

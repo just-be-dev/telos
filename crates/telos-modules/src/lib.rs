@@ -4,7 +4,8 @@
 //! - [`ModuleGraph`]: a resumable state machine that asks its host to resolve
 //!   specifiers to canonical [`ModuleId`]s and to load their sources, accepting
 //!   answers in any order (an async host answers across awaits). It deduplicates
-//!   requests, bounds the graph ([`Limits`]) and answers `std/` paths itself.
+//!   requests, bounds the graph ([`Limits`]) and answers `std/` paths itself, from
+//!   the standard library compiled into this crate ([`STD_MODULES`], [`STD_VERSION`]).
 //! - [`load_graph`]: drive a graph to completion with a synchronous [`ModuleHost`],
 //!   such as [`MemoryHost`] or the CLI's file-system host.
 //! - [`ModuleGraph::link`]: reject cycles, unresolved paths and name errors, and link
@@ -27,6 +28,9 @@ pub use graph::{
     load_graph, load_graph_with,
 };
 pub use link::{Linked, Rejected};
+pub use std_lib::{
+    MODULES as STD_MODULES, StdModule, VERSION as STD_VERSION, module as std_module,
+};
 
 /// The host could not resolve an import's path.
 pub const UNRESOLVED_MODULE: Code = Code::new("unresolved-module");

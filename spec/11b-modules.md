@@ -9,7 +9,9 @@ The host resolves the entry module and its transitive imports to a fixed graph b
 checking the program. A path can name source, a compiled module or a typed native
 interface. Package discovery, version selection and physical locations belong to tooling
 and the host. Reject unresolved paths and, in this revision, import cycles. Mutually
-recursive functions in one module remain legal.
+recursive functions in one module remain legal. Paths under `std/` are reserved for the
+standard library: the implementation supplies them in every host, the host is never asked
+for one and cannot replace one, and a `std/` path the library lacks is unresolved.
 
 ```text
 // counters.telos

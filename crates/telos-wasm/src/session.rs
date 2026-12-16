@@ -203,6 +203,7 @@ impl Session {
             "load" => self.load(request),
             "check" => check(request),
             "outline" => outline(request),
+            "std" => Ok(standard_library()),
             "signature" => self.signature(request),
             "call" => self.call(request),
             "start" => self.start(request),
@@ -695,6 +696,22 @@ fn check(request: &Json) -> Answer {
 /// The declarations of `source` as written, without checking or loading it: what a
 /// REPL needs to split one input into definitions. A syntax error is a `syntax`
 /// failure, located like `load`'s.
+/// The standard library compiled into the module: its version and every module's path
+/// and source, the ones `import std/...` loads without asking the host.
+fn standard_library() -> Json {
+    let modules = telos_modules::STD_MODULES.iter().map(|m| {
+        Json::object([
+            ("path", Json::String(m.path.to_owned())),
+            ("origin", Json::String(m.origin())),
+            ("source", Json::String(m.source.to_owned())),
+        ])
+    });
+    Json::object([
+        ("version", Json::String(telos_modules::STD_VERSION.to_owned())),
+        ("modules", Json::Array(modules.collect())),
+    ])
+}
+
 fn outline(request: &Json) -> Answer {
     let source = source_of(request)?;
     let program = match telos_syntax::parse(&source) {

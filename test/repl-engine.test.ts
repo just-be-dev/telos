@@ -52,6 +52,43 @@ describe("REPL engine", () => {
     expect(repl.definitions().map((d) => d.name)).toEqual(["double"]);
   });
 
+  it("imports the standard library", () => {
+    const repl = newEngine();
+    expect(repl.submit("import std/list.{sort, first}\nimport std/option")).toEqual({
+      type: "defined",
+      names: ["std/list.{sort, first}", "std/option"],
+    });
+    expect(text(repl.submit("option.unwrap_or(first(sort([3, 1, 2])), 0)"))).toBe("1");
+    // Imports and declarations in one input; a program's own `map` beside option.map.
+    expect(
+      repl.submit(
+        "import std/int.{pow, NegativeExponent}\nfn map(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }",
+      ),
+    ).toEqual({ type: "defined", names: ["std/int.{pow, NegativeExponent}", "map"] });
+    expect(text(repl.submit("(map(3), option.map(Some(2), fn(x: Int) { x + 1 }))"))).toBe(
+      "(Ok(9), Some(3))",
+    );
+    expect(text(repl.submit("pow(2, -1)"))).toBe("Err(NegativeExponent(-1))");
+    // The same import again replaces itself.
+    expect(repl.submit("import std/option").type).toBe("defined");
+    expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(3);
+    // An expression's error is located in the input, not in the composed session.
+    const e = errorOf(repl.submit("option.unwrap_or(1, 2)"));
+    expect(e.kind).toBe("check");
+    expect(e.line).toBe(1);
+  });
+
+  it("refuses imports it cannot load and keeps the session", () => {
+    const repl = newEngine();
+    const missing = errorOf(repl.submit("import std/nothing"));
+    expect(missing.message).toContain("std/nothing is not a standard module");
+    expect(missing.line).toBe(1);
+    const file = errorOf(repl.submit("import util/strings"));
+    expect(file.message).toContain("the REPL imports only the standard library");
+    expect(repl.definitions()).toEqual([]);
+    expect(text(repl.submit("1 + 1"))).toBe("2");
+  });
+
   it("splits several declarations in one input", () => {
     const repl = newEngine();
     const o = repl.submit("// helpers\nfn a() { 1 }\n\nfn b() { a() + 1 }");

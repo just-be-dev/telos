@@ -252,8 +252,126 @@ fn main() {
     assert_eq!(run(MemoryHost::new().with("main", main)).as_deref(), Ok("(\"echo\", \"missing\")"));
     rejects(
         MemoryHost::new().with("main", "import std/nothing\nfn main() { 1 }"),
-        "cannot resolve module std/nothing: not found",
+        "cannot resolve module std/nothing: std/nothing is not a standard module",
     );
+}
+
+/// A host that records every request it is asked and knows only `main`.
+struct Recording {
+    main: &'static str,
+    asked: Vec<String>,
+}
+
+impl telos_modules::ModuleHost for Recording {
+    fn resolve(
+        &mut self,
+        importer: Option<&ModuleId>,
+        specifier: &str,
+    ) -> Result<ModuleId, String> {
+        self.asked.push(format!("resolve {specifier}"));
+        if importer.is_none() { Ok(ModuleId::new(specifier)) } else { Err("not here".into()) }
+    }
+
+    fn load(&mut self, module: &ModuleId) -> Result<telos_modules::Loaded, String> {
+        self.asked.push(format!("load {module}"));
+        Ok(telos_modules::Loaded { origin: "main.telos".into(), text: self.main.into() })
+    }
+}
+
+#[test]
+fn the_standard_library_is_bundled_and_never_asked_of_the_host() {
+    // Same-named functions from several modules (`option.map`, `result.map`,
+    // `list.first`, `pair.first`), a selective import of an associated error type,
+    // and a program declaration that shares a std name.
+    let main = "import std/option
+import std/result
+import std/list
+import std/pair
+import std/int.{pow, NegativeExponent}
+
+fn first() -> Int { 0 }
+
+fn root(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }
+
+fn main() {
+    let caught = (pow(2, -1)) catch {
+        NegativeExponent(e) => e
+    }
+    (
+        option.map(list.first([3, 4]), fn(x: Int) { x + 1 }),
+        result.map(root(3), fn(x: Int) { x * 2 }),
+        pair.first((first(), 1)),
+        caught,
+        pow(2, -3)
+    )
+}
+";
+    let mut host = Recording { main, asked: Vec::new() };
+    let linked = load_graph(&mut host, "main").expect("links");
+    assert_eq!(host.asked, ["resolve main", "load main"]);
+    let ids: Vec<&str> = linked.modules.iter().map(ModuleId::as_str).collect();
+    assert!(ids.contains(&"std/int") && ids.contains(&"std/list"), "{ids:?}");
+    let origins: Vec<&str> = linked.sources.iter().map(|(_, s)| s.name()).collect();
+    assert!(origins.contains(&"std/int.telos"), "{origins:?}");
+    assert_eq!(
+        run(MemoryHost::new().with("main", main)).as_deref(),
+        Ok("(Some(4), Ok(18), 0, -1, Err(NegativeExponent(-3)))")
+    );
+    assert_eq!(telos_modules::STD_VERSION, "0.1.0");
+    assert!(telos_modules::std_module("std/option").is_some_and(|m| !m.language));
+}
+
+#[test]
+fn std_paths_are_reserved() {
+    // The host cannot shadow a standard module, nor add one under std/.
+    let host = MemoryHost::new()
+        .with("std/option", "pub fn unwrap_or(o: Int, d: Int) -> Int { 99 }")
+        .with("main", "import std/option\nfn main() { option.unwrap_or(None, 7) }");
+    assert_eq!(run(host).as_deref(), Ok("7"));
+    rejects(
+        MemoryHost::new()
+            .with("std/extra", "pub fn x() { 1 }")
+            .with("main", "import std/extra\nfn main() { extra.x() }"),
+        "std/extra is not a standard module (std/ is reserved for the standard library 0.1.0",
+    );
+    // A host that resolves a specifier of its own to a std/ id gets the bundled
+    // module, or a refusal for an id the library does not have.
+    struct Alias;
+    impl telos_modules::ModuleHost for Alias {
+        fn resolve(&mut self, _: Option<&ModuleId>, specifier: &str) -> Result<ModuleId, String> {
+            Ok(ModuleId::new(match specifier {
+                "opt" => "std/option",
+                "bad" => "std/bad",
+                other => other,
+            }))
+        }
+        fn load(&mut self, module: &ModuleId) -> Result<telos_modules::Loaded, String> {
+            assert_eq!(module.as_str(), "main", "only main is loaded by the host");
+            let text = "import opt\nimport bad\nfn main() { opt.unwrap_or(None, 1) }";
+            Ok(telos_modules::Loaded { origin: "main".into(), text: text.into() })
+        }
+    }
+    let rejected = load_graph(&mut Alias, "main").expect_err("std/bad is not a module");
+    let errors: Vec<String> =
+        rejected.diagnostics.iter().map(|d| rejected.sources.render(d)).collect();
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(
+        errors[0].contains("[unresolved-module]") && errors[0].contains("std/bad"),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn std_names_render_qualified_in_diagnostics() {
+    // A std error type is not in scope without importing it.
+    let errors = rejects(
+        MemoryHost::new().with(
+            "main",
+            "import std/int\nfn f() -> Result<Int, NegativeExponent> { int.pow(2, 2) }\nfn main() { f() }",
+        ),
+        "unknown-name",
+    );
+    assert!(errors.iter().all(|e| !e.contains('@')), "{errors:?}");
 }
 
 #[test]

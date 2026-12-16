@@ -5,6 +5,7 @@ import std/option
 import std/result as res
 import std/list.{first, sort_by}
 import std/int.{max as larger}
+import std/int
 import std/pair
 
 error Missing
@@ -25,4 +26,26 @@ fn test_renamed() {
 // expect: ([("x", 1)], [false, true])
 fn test_function_values() {
     (List.map([(1, "x")], pair.swap), List.map([None, Some(0)], option.is_some))
+}
+
+// A std module's error type, named through the module's qualifier.
+fn square_root_free(n: Int) -> Result<Int, int.NegativeExponent> {
+    int.pow(n, -1)
+}
+
+// expect: Err(NegativeExponent(-1))
+fn test_qualified_error_type() {
+    square_root_free(2)
+}
+
+// Same-named functions of different modules, and a declaration of the program's own
+// that shares their name: each is its own.
+fn map(n: Int) -> Int {
+    n * 100
+}
+
+// expect: (Some(2), Ok(3), 1, 500)
+fn test_same_names() {
+    let found: Result<Int, Missing> = Ok(2)
+    (option.map(Some(1), fn(x: Int) { x + 1 }), res.map(found, fn(x: Int) { x + 1 }), pair.first((1, "a")), map(5))
 }

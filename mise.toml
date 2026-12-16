@@ -166,28 +166,13 @@ raw = true
 run = "node examples/checkers/checkers.js"
 
 # --- standard library (std/) ------------------------------------------------------
-# Until `import` lands in the core, scripts/std-link.ts links a program and the std/
-# modules it imports into one file; see std/README.md.
+# std/*.telos is compiled into telos-modules: the CLI and the Wasm module answer
+# `import std/...` themselves. See std/README.md.
 
 [tasks."std:test"]
-description = "Check every std/ module and run test/std and examples/std (filters: `mise run std:test option list`)"
-depends = ["deps", "build:cli"]
+description = "Check every std/ module and run test/std and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
+depends = ["deps", "build:cli", "build:wasm"]
 run = "node scripts/std-test.ts"
-
-[tasks."std:run"]
-description = "Run a program that imports std/ modules: `mise run std:run FILE [ARG...]`"
-depends = ["deps", "build:cli"]
-dir = "{{cwd}}"
-raw = true
-quiet = true
-run = "node '{{config_root}}/scripts/std-test.ts' --run"
-
-[tasks."std:print"]
-description = "Print the single-file program std:run would check: `mise run std:print FILE`"
-depends = ["deps"]
-dir = "{{cwd}}"
-quiet = true
-run = "node '{{config_root}}/scripts/std-test.ts' --print"
 
 # --- tests ------------------------------------------------------------------------
 

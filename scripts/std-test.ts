@@ -1,10 +1,11 @@
-// Checks and runs the standard library (std/) through scripts/std-link.ts, until the
-// module loader can import `std/...` itself.
+// Checks and runs the standard library (std/) through the real module loader, in both
+// hosts: the native CLI (target/debug/telos) and the JS/Wasm API (src/wasm, the module
+// readWasm() picks: $TELOS_WASM, target/wasm/telos.wasm or artifacts/telos.wasm). Both
+// answer `import std/...` from the sources compiled into telos-modules; nothing here
+// supplies them.
 //
-//   node scripts/std-test.ts                 every test in test/std and example in examples/std
+//   node scripts/std-test.ts                 std/, test/std and examples/std
 //   node scripts/std-test.ts option list     only files whose name contains a filter
-//   node scripts/std-test.ts --run FILE      link FILE and run its `main` (prints the result)
-//   node scripts/std-test.ts --print FILE    print the linked single-file program
 //
 // A test file is an ordinary Telos program. Each zero-argument function preceded by
 //
@@ -13,36 +14,37 @@
 //   // expect-defect: CODE      the run ends in a defect whose diagnostic is [CODE]
 //
 // is one case. A file under test/std/reject must be rejected by the checker with every
-// code its `// expect-rejected: CODE` lines name. Every other file must check as
-// `verified` (not `incomplete`).
+// code its `// expect-rejected: CODE` lines name. Every other file, the std/ modules
+// themselves included, must check as `verified` (not `incomplete`). The Wasm host must
+// load the same files, reject the same ones with the same codes, and produce the same
+// values and defects.
 //
 // Uses target/debug/telos; the mise task builds it first. Exit status 1 on any failure.
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import * as Effect from "effect/Effect";
-import { LinkError, link, type Linked } from "./std-link.ts";
+import {
+  TelosWasm,
+  TelosWasmError,
+  formatValue,
+  moduleFailed,
+  type SyncModuleLoader,
+} from "../src/wasm/index.ts";
+import { readWasm } from "../src/wasm/node.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const TELOS = join(ROOT, "target/debug/telos");
-const SCRATCH = mkdtempSync(join(tmpdir(), "telos-std-"));
 
 interface Outcome {
   readonly status: number;
   readonly out: string;
 }
 
-const telos = (args: ReadonlyArray<string>, linked: Linked): Outcome => {
+const telos = (args: ReadonlyArray<string>): Outcome => {
   const r = spawnSync(TELOS, args, { encoding: "utf8", timeout: 60_000 });
-  // Point diagnostics at the module or test line they came from.
-  const map = (s: string) =>
-    s.replace(
-      /[^\s:]+\.linked\.telos:(\d+):(\d+)/g,
-      (_, l: string, c: string) => `${linked.origin(Number(l))}:${c}`,
-    );
-  return { status: r.status ?? -1, out: map(`${r.stdout}${r.stderr}`).trim() };
+  return { status: r.status ?? -1, out: `${r.stdout}${r.stderr}`.trim() };
 };
 
 const files = (dir: string) => {
@@ -54,13 +56,6 @@ const files = (dir: string) => {
   } catch {
     return [];
   }
-};
-
-const writeLinked = (file: string): { linked: Linked; path: string } => {
-  const linked = link(ROOT, file);
-  const path = join(SCRATCH, `${basename(file, ".telos")}.linked.telos`);
-  writeFileSync(path, linked.text);
-  return { linked, path };
 };
 
 interface Case {
@@ -84,42 +79,92 @@ const cases = (text: string): Case[] => {
   return found;
 };
 
-/** Checks one file and runs its cases; returns the failures. */
+// --- the Wasm host ----------------------------------------------------------------
+
+const wasm = TelosWasm.instantiateSync(new WebAssembly.Module(readWasm()));
+
+/**
+ * The loader a file is tested with: the entry is the file; every other path fails.
+ * `std/...` never reaches it: the core answers those.
+ */
+const entryOnly = (file: string): SyncModuleLoader => ({
+  resolve: ({ importer, specifier }) => (importer === null ? specifier : moduleFailed("no files")),
+  load: () => ({ origin: file, text: readFileSync(file, "utf8") }),
+});
+
+type WasmOutcome =
+  | { readonly kind: "value"; readonly text: string }
+  | { readonly kind: "error"; readonly codes: ReadonlyArray<string>; readonly message: string };
+
+const wasmError = (e: unknown): WasmOutcome => {
+  if (!(e instanceof TelosWasmError)) throw e;
+  const codes = [e.code, ...e.diagnostics.map((d) => d.code)];
+  return { kind: "error", codes, message: e.message };
+};
+
+/** Load `file` through the Wasm module; run each entry, or report the rejection. */
+const throughWasm = (file: string, entries: ReadonlyArray<string>) => {
+  let program: ReturnType<TelosWasm["loadModulesSync"]>;
+  try {
+    program = wasm.loadModulesSync(basename(file, ".telos"), entryOnly(file));
+  } catch (e) {
+    return { load: wasmError(e), runs: new Map<string, WasmOutcome>() };
+  }
+  const runs = new Map<string, WasmOutcome>();
+  try {
+    for (const entry of entries) {
+      try {
+        runs.set(entry, { kind: "value", text: formatValue(program.call(entry)) });
+      } catch (e) {
+        runs.set(entry, wasmError(e));
+      }
+    }
+  } finally {
+    program.dispose();
+  }
+  return { load: null, runs };
+};
+
+// --- one file ---------------------------------------------------------------------
+
+/** Checks one file and runs its cases in both hosts; returns the failures. */
 const testFile = (file: string, reject: boolean) =>
   Effect.sync(() => {
     const name = file.slice(ROOT.length + 1);
     const failures: string[] = [];
     let ran = 0;
-    let linked: { linked: Linked; path: string };
-    try {
-      linked = writeLinked(file);
-    } catch (e) {
-      if (e instanceof LinkError) return { ran: 1, failures: [`${name}: link: ${e.message}`] };
-      throw e;
-    }
-    const check = telos(["check", linked.path], linked.linked);
+    const text = readFileSync(file, "utf8");
+    const check = telos(["check", file]);
     if (reject) {
-      const codes = [
-        ...readFileSync(file, "utf8").matchAll(/^\/\/ expect-rejected: (\S+)\s*$/gm),
-      ].map((m) => m[1] ?? "");
+      const codes = [...text.matchAll(/^\/\/ expect-rejected: (\S+)\s*$/gm)].map((m) => m[1] ?? "");
       ran++;
       if (codes.length === 0) failures.push(`${name}: no // expect-rejected: CODE line`);
       if (check.status !== 1)
         failures.push(`${name}: expected rejection, got exit ${check.status}\n${check.out}`);
+      const js = throughWasm(file, []).load;
       for (const code of codes) {
         if (!check.out.includes(`[${code}]`))
           failures.push(`${name}: expected [${code}]\n${check.out}`);
+        if (js?.kind !== "error" || !js.codes.includes(code))
+          failures.push(`${name}: Wasm: expected [${code}], got ${JSON.stringify(js)}`);
       }
       return { ran, failures };
     }
     ran++;
-    if (check.status !== 0) {
+    if (check.status !== 0 || !check.out.endsWith(": verified")) {
       failures.push(`${name}: does not check as verified\n${check.out}`);
       return { ran, failures };
     }
-    for (const c of cases(readFileSync(file, "utf8"))) {
+    const found = cases(text);
+    const js = throughWasm(
+      file,
+      found.map((c) => c.entry),
+    );
+    if (js.load !== null) failures.push(`${name}: Wasm: does not load: ${JSON.stringify(js.load)}`);
+    for (const c of found) {
       ran++;
-      const run = telos(["run", "--entry", c.entry, linked.path], linked.linked);
+      const run = telos(["run", "--entry", c.entry, file]);
+      const inWasm = js.runs.get(c.entry);
       if (c.kind === "value") {
         // An entry that returns Err(...) exits with 3.
         const status = c.expected.startsWith("Err(") ? 3 : 0;
@@ -128,43 +173,32 @@ const testFile = (file: string, reject: boolean) =>
             `${name} ${c.entry}: expected ${c.expected}\n     got (exit ${run.status}) ${run.out}`,
           );
         }
-      } else if (run.status !== 4 || !run.out.includes(`[${c.expected}]`)) {
-        failures.push(
-          `${name} ${c.entry}: expected defect [${c.expected}]\n     got (exit ${run.status}) ${run.out}`,
-        );
+        if (js.load === null && (inWasm?.kind !== "value" || inWasm.text !== c.expected)) {
+          failures.push(
+            `${name} ${c.entry}: Wasm: expected ${c.expected}\n     got ${JSON.stringify(inWasm)}`,
+          );
+        }
+      } else {
+        if (run.status !== 4 || !run.out.includes(`[${c.expected}]`)) {
+          failures.push(
+            `${name} ${c.entry}: expected defect [${c.expected}]\n     got (exit ${run.status}) ${run.out}`,
+          );
+        }
+        if (js.load === null && (inWasm?.kind !== "error" || !inWasm.codes.includes(c.expected))) {
+          failures.push(
+            `${name} ${c.entry}: Wasm: expected defect [${c.expected}]\n     got ${JSON.stringify(inWasm)}`,
+          );
+        }
       }
     }
     return { ran, failures };
   });
 
-const argv = process.argv.slice(2);
-
 const program = Effect.gen(function* () {
-  if (argv[0] === "--print" || argv[0] === "--run") {
-    const file = argv[1];
-    if (file === undefined) {
-      yield* Effect.logError(`usage: ${argv[0]} FILE`);
-      return 64;
-    }
-    let linked: { linked: Linked; path: string };
-    try {
-      linked = writeLinked(resolve(process.cwd(), file));
-    } catch (e) {
-      if (!(e instanceof LinkError)) throw e;
-      yield* Effect.logError(e.message);
-      return 1;
-    }
-    if (argv[0] === "--print") {
-      process.stdout.write(linked.linked.text);
-      return 0;
-    }
-    const r = telos(["run", linked.path, ...argv.slice(2)], linked.linked);
-    console.log(r.out);
-    return r.status;
-  }
-  const filters = argv;
+  const filters = process.argv.slice(2);
   const keep = (f: string) => filters.length === 0 || filters.some((p) => basename(f).includes(p));
   const plan = [
+    ...files("std").map((f) => ({ f, reject: false })),
     ...files("test/std").map((f) => ({ f, reject: false })),
     ...files("examples/std").map((f) => ({ f, reject: false })),
     ...files("test/std/reject").map((f) => ({ f, reject: true })),
@@ -177,7 +211,9 @@ const program = Effect.gen(function* () {
     failed += r.failures.length;
     for (const failure of r.failures) console.log(`FAIL ${failure}`);
   }
-  console.log(`${ran - failed}/${ran} std checks passed (${plan.length} files)`);
+  console.log(
+    `${ran - failed}/${ran} std checks passed (${plan.length} files; native CLI and Wasm)`,
+  );
   return failed === 0 && plan.length > 0 ? 0 : 1;
 });
 

@@ -8,10 +8,14 @@
 // keeps a list of definition sources and rebuilds the program from them on every
 // input:
 //
-//   - a definition input (starts with effect/error/impl/machine/fn/type) is split into
-//     declarations (the module's `outline`); each replaces an earlier one of the
-//     same name and the whole session is loaded to validate it (an invalid input is
-//     rejected and the session is unchanged);
+//   - a definition input (starts with effect/error/impl/machine/fn/type/import) is
+//     split into declarations (the module's `outline`) and imports; each replaces an
+//     earlier one of the same name and the whole session is loaded to validate it (an
+//     invalid input is rejected and the session is unchanged);
+//   - imports name the standard library (`import std/list.{first}`): a session with
+//     imports loads as a module graph whose only module of its own is the session,
+//     and the Wasm module answers `std/...` from the library compiled into it. Any
+//     other path is refused: the REPL has no files to import.
 //   - anything else is an expression (or a few statements): it is wrapped as the
 //     body of a hidden function and run against the session's definitions.
 //
@@ -34,16 +38,21 @@ import {
   err,
   errorValue,
   formatValue,
+  moduleFailed,
   none,
   ok,
   some,
   withWithdrawn,
   type Outstanding,
+  type Program,
   type Step,
   type Value,
 } from "../src/wasm/index.ts";
 
 export const ENTRY = "__it";
+
+/** The session's name in diagnostics, as a single-source load names it. */
+const ORIGIN = "<input>";
 
 /**
  * Bounds for one input's run. The runtime's defaults (2^21 frames) take seconds to
@@ -61,7 +70,7 @@ const PREFIX = `fn ${ENTRY}() { `;
 
 export interface Definition {
   readonly name: string;
-  readonly kind: "effect" | "error" | "errorset" | "impl" | "machine" | "fn" | "type";
+  readonly kind: "effect" | "error" | "errorset" | "impl" | "machine" | "fn" | "type" | "import";
   readonly source: string;
   /**
    * Other names it declares: the errors of a grouped error set (`error G { A B }`,
@@ -117,7 +126,7 @@ export type Outcome =
   | { readonly type: "error"; readonly error: ReplError };
 
 const DEFINITION_START =
-  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z])/;
+  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s)/;
 
 /** Remove leading blank lines and `//` comments, to see what the input starts with. */
 function firstCode(input: string): string {
@@ -150,14 +159,46 @@ interface Segment {
 
 const lineCount = (s: string): number => s.split("\n").length;
 
-/** Split definition source into one chunk per declaration, cut at line starts. */
+/**
+ * The imports of `input`, each a definition named by what it imports
+ * (`std/list.{first}`), and the input with their lines blanked (so positions stay).
+ * An import starts a line and runs to the line where its braces close.
+ */
+function splitImports(input: string): {
+  readonly imports: Array<Definition & { readonly line: number }>;
+  readonly rest: string;
+} {
+  const lines = input.split("\n");
+  const imports: Array<Definition & { readonly line: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^import\s/.test(lines[i] ?? "")) continue;
+    let end = i;
+    let text = lines[i] ?? "";
+    const open = (t: string) => (t.match(/\{/g) ?? []).length - (t.match(/\}/g) ?? []).length;
+    while (open(text) > 0 && end + 1 < lines.length) text += `\n${lines[++end] ?? ""}`;
+    const source = text.replace(/\s*\/\/[^\n]*$/, "").trimEnd();
+    const name = source
+      .replace(/^import\s+/, "")
+      .replace(/\s+/g, " ")
+      .replace(/\{ /g, "{")
+      .replace(/ \}/g, "}");
+    imports.push({ name, kind: "import", source, line: i + 1 });
+    for (let j = i; j <= end; j++) lines[j] = "";
+    i = end;
+  }
+  return { imports, rest: lines.join("\n") };
+}
+
+/** Split definition source into one chunk per declaration or import, cut at line starts. */
 function splitDeclarations(
   telos: TelosWasm,
   input: string,
 ): Array<Definition & { readonly line: number }> {
-  const decls = telos.outline(input);
-  const lines = input.split("\n");
-  return decls.map((decl, i) => {
+  const { imports, rest } = splitImports(input);
+  if (rest.trim() === "") return imports;
+  const decls = telos.outline(rest);
+  const lines = rest.split("\n");
+  const declared = decls.map((decl, i) => {
     const first = i === 0 ? 1 : decl.line;
     const next = decls[i + 1];
     const last = next ? next.line - 1 : lines.length;
@@ -173,6 +214,7 @@ function splitDeclarations(
       line: first,
     };
   });
+  return [...imports, ...declared];
 }
 
 // --- host answers ---------------------------------------------------------------
@@ -453,6 +495,21 @@ export class ReplEngine {
     }
   }
 
+  /**
+   * Load the composed session: a single source, or with imports a module graph of
+   * the session and the standard modules it imports.
+   */
+  #load(source: string, imports: boolean): Program {
+    if (!imports) return this.#telos.load(source);
+    return this.#telos.loadModulesSync("repl", {
+      resolve: ({ importer, specifier }) =>
+        importer === null
+          ? specifier
+          : moduleFailed("the REPL imports only the standard library (std/...): it has no files"),
+      load: () => ({ origin: ORIGIN, text: source }),
+    });
+  }
+
   #compose(
     defs: ReadonlyArray<Definition>,
     extra: ReadonlyArray<{ source: string; line: number }>,
@@ -501,7 +558,8 @@ export class ReplEngine {
       null,
     );
     try {
-      this.#telos.load(source).dispose();
+      const imports = kept.some(isImport) || chunks.some(isImport);
+      this.#load(source, imports).dispose();
     } catch (e) {
       throw withSegments(e, segments);
     }
@@ -521,7 +579,7 @@ export class ReplEngine {
     const wrapper = `${PREFIX}${input}\n}`;
     const { source, segments } = this.#compose(this.#defs, [], wrapper, input);
     try {
-      const program = this.#telos.load(source);
+      const program = this.#load(source, this.#defs.some(isImport));
       let execution: Execution;
       try {
         const caps = program.signature(ENTRY).requirements;
@@ -655,6 +713,8 @@ export class ReplEngine {
   }
 }
 
+const isImport = (d: { readonly kind: Definition["kind"] }): boolean => d.kind === "import";
+
 const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestView> =>
   requests.map(({ task, request }) => ({
     task,
@@ -691,6 +751,10 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
     const base = { kind: kindOf(e), message: e.reason, ...(hint ? { hint } : {}) } as const;
     if (!e.loc) return base;
     const { loc } = e;
+    // A position inside an imported standard module is that module's, not the session's.
+    if (e instanceof TelosWasmError && e.origin !== undefined && e.origin !== ORIGIN) {
+      return { ...base, message: `${base.message} (${e.origin}:${loc.line}:${loc.col})` };
+    }
     const seg = segs.find((s) => loc.line >= s.start && loc.line < s.start + s.lines);
     if (!seg) return base;
     if (seg.owner !== null) {

@@ -34,7 +34,7 @@ pub use session::{BAD_MODULE_ANSWER, MALFORMED_REQUEST, Session, UNKNOWN_HANDLE}
 
 /// The protocol version `telos_abi_version` returns. Bumped on any incompatible change
 /// to the exports or the JSON messages.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 mod abi {
     #![forbid(unsafe_code)]
@@ -116,6 +116,7 @@ operations! {
     telos_load => "load",
     telos_check => "check",
     telos_outline => "outline",
+    telos_std => "std",
     telos_signature => "signature",
     telos_call => "call",
     telos_start => "start",

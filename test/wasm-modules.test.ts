@@ -558,3 +558,109 @@ function catching(f: () => unknown): unknown {
   }
   assert.fail("expected a throw");
 }
+
+describe("the bundled standard library", () => {
+  const STD = new URL("../std/", import.meta.url);
+  const MAIN = [
+    "import std/option",
+    "import std/result",
+    "import std/list.{first}",
+    "import std/int.{pow, NegativeExponent}",
+    "",
+    "fn map() -> Int { 0 }",
+    "",
+    "fn main() {",
+    "    let e = (pow(2, -1)) catch {",
+    "        NegativeExponent(n) => n",
+    "    }",
+    "    (option.map(first([1, 2]), fn(x: Int) { x * 10 }), result.map(pow(3, 2), fn(x: Int) { x + 1 }), e, pow(2, -2))",
+    "}",
+  ].join("\n");
+  const EXPECTED = "(Some(10), Ok(10), -1, Err(NegativeExponent(-2)))";
+
+  /** A loader that knows only `main` and records what it was asked. */
+  const recording = (asked: Array<string>): SyncModuleLoader => ({
+    resolve: ({ importer, specifier }) => {
+      asked.push(`resolve ${specifier}`);
+      return importer === null ? specifier : moduleFailed("not here");
+    },
+    load: ({ module }) => {
+      asked.push(`load ${module}`);
+      return { origin: "main.telos", text: MAIN };
+    },
+  });
+
+  it("loads std/ from the module, never from the loader", async () => {
+    const telos = await fresh();
+    const asked: Array<string> = [];
+    using program = telos.loadModulesSync("main", recording(asked));
+    assert.strictEqual(formatValue(program.call("main")), EXPECTED);
+    assert.deepStrictEqual(asked, ["resolve main", "load main"]);
+    assert.includeMembers([...program.modules], ["std/option", "std/int", "main"]);
+    const async: Array<string> = [];
+    using loaded = await telos.loadModules("main", recording(async));
+    assert.strictEqual(formatValue(loaded.call("main")), EXPECTED);
+    assert.deepStrictEqual(async, ["resolve main", "load main"]);
+  });
+
+  it("reserves std/: no other std path resolves, and the loader cannot shadow one", async () => {
+    const telos = await fresh();
+    const shadow = memoryModules({
+      main: "import std/option\nimport std/extra\nfn main() { option.unwrap_or(None, 1) }",
+      "std/option": "pub fn unwrap_or(o: Int, d: Int) -> Int { 99 }",
+      "std/extra": "pub fn x() { 1 }",
+    });
+    const error = catching(() => telos.loadModulesSync("main", shadow));
+    assert.instanceOf(error, TelosWasmError);
+    assert.strictEqual(error.failure, "module");
+    assert.deepStrictEqual(
+      error.diagnostics.map((d) => [d.code, d.origin]),
+      [["unresolved-module", "main.telos"]],
+    );
+    assert.include(error.diagnostics[0]?.message ?? "", "std/extra is not a standard module");
+    using program = telos.loadModulesSync(
+      "main",
+      memoryModules({
+        main: "import std/option\nfn main() { option.unwrap_or(None, 1) }",
+        "std/option": "pub fn unwrap_or(o: Int, d: Int) -> Int { 99 }",
+      }),
+    );
+    assert.strictEqual(formatValue(program.call("main")), "1");
+  });
+
+  it("lists the bundled sources, the same text as std/ in the repository", async () => {
+    const telos = await fresh();
+    const library = telos.standardLibrary();
+    assert.strictEqual(library.version, "0.1.0");
+    const paths = library.modules.map((m) => m.path);
+    assert.deepStrictEqual(paths, [
+      "std/int",
+      "std/list",
+      "std/module",
+      "std/option",
+      "std/pair",
+      "std/result",
+      "std/string",
+    ]);
+    for (const m of library.modules) {
+      assert.strictEqual(m.origin, `${m.path}.telos`);
+      if (m.path === "std/module") continue;
+      const file = new URL(`${m.path.slice("std/".length)}.telos`, STD);
+      assert.strictEqual(m.source, readFileSync(file, "utf8"), m.path);
+    }
+  });
+
+  it.effect("loads std/ through the Effect API", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const value = yield* Effect.scoped(
+        Effect.flatMap(
+          TelosWasmEffect.loadModules("main", TelosWasmEffect.syncLoader(recording(asked))),
+          (program) => TelosWasmEffect.call(program, "main"),
+        ),
+      );
+      assert.strictEqual(formatValue(value), EXPECTED);
+      assert.deepStrictEqual(asked, ["resolve main", "load main"]);
+    }).pipe(Effect.provide(TelosWasmEffect.layer(bytes))),
+  );
+});

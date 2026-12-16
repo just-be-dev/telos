@@ -83,6 +83,7 @@ describe("the module", () => {
       "load",
       "check",
       "outline",
+      "std",
       "signature",
       "call",
       "start",
@@ -170,7 +171,7 @@ describe("the module", () => {
     const b = TelosWasm.instantiateSync(bytes);
     a.load(APPROVAL);
     assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0, graphs: 0 });
-    assert.strictEqual(ABI_VERSION, 4);
+    assert.strictEqual(ABI_VERSION, 5);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
       /mise run build:wasm/,
     );

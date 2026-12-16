@@ -18,13 +18,15 @@ prelude extension, no host code and no I/O. Every function is ordinary Telos bui
 the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `for`,
 `match`, interpolation).
 
-**Status.** The core cannot load `import` yet. Until it can, `mise run std:test`
+**Loading.** These files are compiled into the runtime (`telos-modules`, with
+`include_str!`), so `import std/...` works the same in every host: `telos run` and
+`telos check` from any directory, the Wasm module through `loadModules` and
+`loadModulesSync`, and the REPL. A host is never asked for a `std/` path and cannot
+replace one; a `std/` path that is not here is `unresolved-module`. `telos --version`
+names the library version (`std 0.1.0`), and the Wasm module lists the bundled sources
+(`standardLibrary()` in JS, the `std` operation in the ABI). `mise run std:test`
 checks every module and runs the tests in `test/std` and the examples in
-`examples/std` through a stand-in linker ([scripts/std-link.ts](../scripts/std-link.ts))
-that turns a program and the std modules it imports into one file. `mise run std:run
-FILE` runs any program that imports `std/...` the same way, and `mise run std:print
-FILE` shows the linked file. The sources and tests are written for the real loader
-and need no change when it lands.
+`examples/std` through both the native CLI and the Wasm module.
 
 ## Conventions
 
@@ -154,24 +156,24 @@ Unicode through untouched.
 | `concat(parts)` | `fn(List<String>) -> String` | |
 | `repeat(s, count)` | `fn(String, Int) -> String` | negative count: `negative-count` defect |
 
-## What the loader needs
+## How the modules load
 
-- Resolve `std/NAME` to `std/NAME.telos` in this directory, from the core rather than
-  the host (the module-loading design reserves `std/`). The files have no host
-  dependency, so the core can embed them (`include_str!`).
-- `pub fn`, `pub error`; qualified (`option.map`) and selective
-  (`import std/list.{sort_by}`) imports; functions passed as values across modules
-  (`List.map(pairs, pair.swap)`).
+- `std/NAME` is `std/NAME.telos` in this directory, compiled into `telos-modules`
+  ([std_lib.rs](../crates/telos-modules/src/std_lib.rs)); changing a file here
+  changes the CLI and the Wasm module at their next build. Adding a module means
+  adding it to the list in `std_lib.rs` too.
+- `pub fn`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
+  selective (`import std/list.{sort_by}`) imports; functions passed as values across
+  modules (`List.map(pairs, pair.swap)`).
 - One std module imports none of the others today; the layout allows it (no cycles).
-- Private helpers (`list.size`, `option.item_count`, `int`'s none) must stay
-  unreachable from importers.
-- Inferred rows and error sets must survive the module boundary: `std/result` is
+- Private helpers (`list.size`, `option.item_count`) are unreachable from importers
+  (`private-member`).
+- Inferred rows and error sets survive the module boundary: `std/result` is
   unannotated and relies on inference generalizing its error set.
 - Two modules export the same function names (`map`, `first`, `values`, ...);
-  linked names such as `map@std/option` keep them apart.
-
-When the loader lands, run `test/std` and `examples/std` through it directly, then
-delete `scripts/std-link.ts` and point `std:test` at the CLI.
+  linked names such as `map@std/option` keep them apart, and a program may declare
+  its own `map` beside them. Values print with source names
+  (`NegativeExponent(-1)`), not linked ones.
 
 ## Not here yet
 

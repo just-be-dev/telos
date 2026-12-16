@@ -23,7 +23,14 @@
 // to fall back to.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
-import { Tuple, UNIT, Variant, formatValue as formatReference, type Value } from "../values.ts";
+import {
+  Tuple,
+  UNIT,
+  Variant,
+  formatValue as formatReference,
+  sourceName,
+  type Value,
+} from "../values.ts";
 import {
   ModuleGraph,
   driveAsync,
@@ -234,13 +241,26 @@ export function formatValue(v: Value): string {
   if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
   if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
   if (v instanceof Variant) {
-    return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;
+    const tag = sourceName(v.tag);
+    return v.fields.length ? `${tag}(${v.fields.map(formatValue).join(", ")})` : tag;
   }
   if (v instanceof RecordValue) {
     const fields = Object.entries(v.fields).map(([name, x]) => `${name}: ${formatValue(x)}`);
     return fields.length ? `{ ${fields.join(", ")} }` : "{}";
   }
   return formatReference(v);
+}
+
+/** The standard library a Telos module bundles (`TelosWasm#standardLibrary`). */
+export interface StandardLibrary {
+  readonly version: string;
+  readonly modules: ReadonlyArray<{
+    /** The logical path, e.g. `std/list`: what `import` names. */
+    readonly path: string;
+    /** The name diagnostics give it, e.g. `std/list.telos`. */
+    readonly origin: string;
+    readonly source: string;
+  }>;
 }
 
 // --- diagnostics and errors -------------------------------------------------------
@@ -331,12 +351,13 @@ export class TelosWasmTrap extends Error {
 // --- the module ---------------------------------------------------------------------
 
 /** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
-export const ABI_VERSION = 4;
+export const ABI_VERSION = 5;
 
 const OPERATIONS = [
   "load",
   "check",
   "outline",
+  "std",
   "signature",
   "call",
   "start",
@@ -393,6 +414,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
       load: op("load"),
       check: op("check"),
       outline: op("outline"),
+      std: op("std"),
       signature: op("signature"),
       call: op("call"),
       start: op("start"),
@@ -598,6 +620,15 @@ export class TelosWasm {
       ...(options.name === undefined ? {} : { name: options.name }),
     });
     return decls;
+  }
+
+  /**
+   * The standard library compiled into the module: its version and each module's
+   * path, origin and source. `import std/...` loads these in every host without
+   * asking the loader; any other `std/` path is `unresolved-module`.
+   */
+  standardLibrary(): StandardLibrary {
+    return this.request<StandardLibrary>("std", {});
   }
 
   /**

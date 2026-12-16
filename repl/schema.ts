@@ -8,7 +8,7 @@ import type { FromWorker } from "./protocol.ts";
 
 export const DefinitionSchema = Schema.Struct({
   name: Schema.String,
-  kind: Schema.Literals(["effect", "error", "errorset", "impl", "machine", "fn", "type"]),
+  kind: Schema.Literals(["effect", "error", "errorset", "impl", "machine", "fn", "type", "import"]),
   source: Schema.String,
   declares: Schema.optionalKey(Schema.Array(Schema.String)),
 });

@@ -47,7 +47,7 @@ module instead.
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `memory` | memory | The module's linear memory. |
-| `telos_abi_version` | `() -> i32` | The protocol version, currently `4` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`; 4 added module graphs: `graph_*`, `origin`). The adapter refuses any other. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `5` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`; 4 added module graphs: `graph_*`, `origin`; 5 added the bundled standard library: `std`). The adapter refuses any other. |
 | `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
 | `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
 | `telos_output` | `() -> ptr` | The address of the last response. |
@@ -79,6 +79,7 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | `load` | `{source, name?}` | `{program, effects: [..], functions: [..], diagnostics: [..]}`: every load gate passed (syntax, checker, build). Warnings are in `diagnostics`. |
 | `check` | `{source, name?}` | `{status: "verified" \| "incomplete" \| "rejected", diagnostics, types: {name: type}}`: the checker without loading. |
 | `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written, in source order (`kind` is `effect`, `error`, `errorset`, `impl`, `fn`, `machine` or `type`), parsed but not checked or loaded. A generic declaration adds `typeParams: [name]`; an `impl` adds `form` (`named`, `canonical` or `expression`) and `effect`, and a canonical one, which has no name, is named by its effect and arguments as written (`impl Show<List<T>>`). A `type` union adds `ctors: [{name, arity}]` (its own constructors). An `errorset` (§8.5) adds `members: [{name, spread}]` (`spread` for `..Set`); the grouped form `error G { A B }` is one declaration that also lists the errors it declares as `errors: [{name, arity}]`; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |
+| `std` | `{}` | `{version, modules: [{path, origin, source}]}`: the standard library compiled into the module (`std/module` and the library in `std/`), in path order. `import std/...` loads these and never asks the host; any other `std/` path is `unresolved-module`. |
 | `signature` | `{program, entry}` | `{params: [..], requirements: [..]}` |
 | `call` | `{program, entry, args?: [value]}` | `{value}`: an entry with no host requirements, run to completion. |
 | `start` | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?, maxListItems?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. |
