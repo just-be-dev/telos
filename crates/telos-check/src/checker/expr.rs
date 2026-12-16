@@ -374,9 +374,21 @@ impl Checker<'_> {
             }
             LoopKind::For { binder, items } => {
                 let t = self.expr(items);
-                let item = self.store.fresh();
-                let list = Ty::list(item.clone());
-                self.flow(codes::TYPE_MISMATCH, items.anchor(), "for", &t, &list);
+                // A `Range` yields its `Int`s (spec §2.3.7); anything else must be a list.
+                let pruned = self.store.prune(&t);
+                let item = if matches!(pruned, Ty::Range) {
+                    Ty::Int
+                } else if !matches!(pruned, Ty::List(_) | Ty::Var(_) | Ty::Unknown | Ty::Never) {
+                    let message =
+                        format!("for expects a List or a Range, found {}", self.fmt(&pruned));
+                    self.error(codes::TYPE_MISMATCH, message, items.anchor());
+                    Ty::Unknown
+                } else {
+                    let item = self.store.fresh();
+                    let list = Ty::list(item.clone());
+                    self.flow(codes::TYPE_MISMATCH, items.anchor(), "for", &t, &list);
+                    item
+                };
                 if binder.name != "_" {
                     self.scope.define(&binder.name, item, false);
                 }
@@ -713,6 +725,13 @@ impl Checker<'_> {
                     self.deferred_compare.push((l, at));
                 }
                 Ty::Bool
+            }
+            BinaryOp::Range => {
+                // Both bounds are Int (spec §2.3.7).
+                let context = format!("{sym} bound");
+                self.flow(codes::TYPE_MISMATCH, left.anchor(), &context, &l, &Ty::Int);
+                self.flow(codes::TYPE_MISMATCH, right.anchor(), &context, &r, &Ty::Int);
+                Ty::Range
             }
             _ => {
                 // Both operands are Int, or (except for %) both Float (provisional:

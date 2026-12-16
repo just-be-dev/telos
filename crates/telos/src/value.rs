@@ -53,6 +53,14 @@ pub enum HostValue {
     List(Vec<HostValue>),
     /// A tuple of two or more items.
     Tuple(Vec<HostValue>),
+    /// `Range`: the `Int`s from `first` to `last` inclusive (spec §2.3.7), by its
+    /// bounds; empty when `first > last`.
+    Range {
+        /// The first integer.
+        first: Int,
+        /// The last integer.
+        last: Int,
+    },
     /// A constructed value: `Ok(1)`, `None`, `NotFound("x")`.
     Variant {
         /// Its family.
@@ -186,6 +194,9 @@ impl HostValue {
                     Value::Int(n) => done.push(Self::Int(n.clone())),
                     Value::Str(s) => done.push(Self::String(s.to_string())),
                     Value::Float(x) => done.push(Self::Float(*x)),
+                    Value::Range(r) => {
+                        done.push(Self::Range { first: r.first.clone(), last: r.last.clone() });
+                    }
                     Value::Tuple(t) => {
                         work.push(Out::Tuple(t.items().len()));
                         work.extend(t.items().iter().rev().map(Out::Visit));
@@ -250,6 +261,10 @@ fn convert_in(value: &HostValue, declared: Option<&Declared>) -> Result<Value, R
                 HostValue::Float(x) if x.is_finite() => done.push(Value::Float(*x)),
                 HostValue::Float(x) => {
                     return Err(Refused(format!("A Float must be finite, got {x}")));
+                }
+                HostValue::Range { first, last } => {
+                    let range = rt::IntRange { first: first.clone(), last: last.clone() };
+                    done.push(Value::Range(Rc::new(range)));
                 }
                 HostValue::Tuple(items) => {
                     work.push(Build::Tuple(items.len()));

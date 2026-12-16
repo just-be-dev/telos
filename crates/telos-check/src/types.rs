@@ -34,6 +34,8 @@ pub(crate) enum Ty {
     Option(Box<Ty>),
     /// `List<T>` (provisional: audit decision P6).
     List(Box<Ty>),
+    /// `Range`: an inclusive range of `Int`s (spec §2.3.7).
+    Range,
     /// A reified error occurrence; only `Err(...)` and patterns hold one without raising it.
     Error(RowId),
     /// Parameters, result and the requirement row of a call.
@@ -579,6 +581,7 @@ impl Store {
             | (Ty::Str, Ty::Str)
             | (Ty::Bool, Ty::Bool)
             | (Ty::Unit, Ty::Unit)
+            | (Ty::Range, Ty::Range)
             | (Ty::Never, Ty::Never) => Ok(()),
             (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
@@ -940,6 +943,7 @@ impl Store {
         match self.prune(t) {
             Ty::Int => out.push_str("Int"),
             Ty::Float => out.push_str("Float"),
+            Ty::Range => out.push_str("Range"),
             Ty::List(item) => {
                 out.push_str("List<");
                 self.write(&item, names, out);

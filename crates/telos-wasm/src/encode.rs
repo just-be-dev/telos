@@ -9,6 +9,7 @@
 //! | `Int` (exact)        | `{"t":"int","v":"-12345678901234567890"}` (decimal string)   |
 //! | `Float` (provisional, audit P9) | `{"t":"float","v":"1.5"}` (shortest round-trip decimal string; `-0.0` keeps its sign; going in, `NaN`/`Infinity` parse and are refused as not finite) |
 //! | `String`             | `{"t":"string","v":"text"}`                                  |
+//! | `Range` (spec §2.3.7) | `{"t":"range","first":"1","last":"3"}` (inclusive bounds, decimal strings as for `int`) |
 //! | `List<T>` (provisional, audit P6) | `{"t":"list","items":[...]}`                    |
 //! | tuple                | `{"t":"tuple","items":[...]}`                                |
 //! | `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
@@ -50,6 +51,13 @@ pub fn write_value(out: &mut String, value: &HostValue) {
                 HostValue::Int(n) => {
                     out.push_str(r#"{"t":"int","v":""#);
                     out.push_str(&n.to_string());
+                    out.push_str(r#""}"#);
+                }
+                HostValue::Range { first, last } => {
+                    out.push_str(r#"{"t":"range","first":""#);
+                    out.push_str(&first.to_string());
+                    out.push_str(r#"","last":""#);
+                    out.push_str(&last.to_string());
                     out.push_str(r#""}"#);
                 }
                 HostValue::Float(x) => {
@@ -167,21 +175,21 @@ pub fn read_value(json: &Json) -> Result<HostValue, String> {
         Json::String(s) => Ok(s.clone()),
         _ => Err(format!("{name} of a {tag} value must be a string")),
     };
+    let int = |name: &str| {
+        let text = string(name)?;
+        Int::parse(&text).ok_or_else(|| {
+            let article = if tag == "int" { "an" } else { "a" };
+            format!("{name} of {article} {tag} value must be decimal digits, got {text:?}")
+        })
+    };
     Ok(match tag {
         "unit" => HostValue::Unit,
         "bool" => match field("v")? {
             Json::Bool(b) => HostValue::Bool(*b),
             _ => return Err("v of a bool value must be true or false".to_owned()),
         },
-        "int" => {
-            let text = string("v")?;
-            match Int::parse(&text) {
-                Some(n) => HostValue::Int(n),
-                None => {
-                    return Err(format!("v of an int value must be decimal digits, got {text:?}"));
-                }
-            }
-        }
+        "int" => HostValue::Int(int("v")?),
+        "range" => HostValue::Range { first: int("first")?, last: int("last")? },
         "float" => {
             let text = string("v")?;
             match text.parse::<f64>() {
@@ -284,4 +292,32 @@ pub fn diagnostic_json(d: &Diagnostic, source: Option<&Source>) -> Json {
         fields.push(("rendered".to_owned(), Json::str(d.render(source))));
     }
     Json::Object(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_value, write_value};
+    use crate::json::parse;
+    use telos::{HostValue, Int};
+
+    #[test]
+    fn ranges_cross_as_their_bounds() {
+        let big = "-123456789012345678901234567890";
+        let range =
+            HostValue::Range { first: Int::parse(big).expect("digits"), last: Int::from(3) };
+        let mut out = String::new();
+        write_value(&mut out, &range);
+        assert_eq!(out, format!(r#"{{"t":"range","first":"{big}","last":"3"}}"#));
+        assert_eq!(read_value(&parse(&out).expect("json")).expect("a range"), range);
+        for (bad, why) in [
+            (r#"{"t":"range","first":"1"}"#, "a range value needs last"),
+            (r#"{"t":"range","first":1,"last":"3"}"#, "first of a range value must be a string"),
+            (
+                r#"{"t":"range","first":"1","last":"x"}"#,
+                r#"last of a range value must be decimal digits, got "x""#,
+            ),
+        ] {
+            assert_eq!(read_value(&parse(bad).expect("json")).expect_err("refused"), why);
+        }
+    }
 }

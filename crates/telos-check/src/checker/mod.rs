@@ -1192,6 +1192,7 @@ impl<'p> Checker<'p> {
             "Bool" => Some(Ty::Bool),
             "Unit" => Some(Ty::Unit),
             "Never" => Some(Ty::Never),
+            "Range" => Some(Ty::Range),
             _ => None,
         };
         if let Some(ty) = simple {

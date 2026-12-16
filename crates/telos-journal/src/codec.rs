@@ -11,6 +11,7 @@
 //! | `Int` | `I`, optional `-`, decimal digits (canonical: no leading zero, no `-0`), `;` |
 //! | `Float` | `D`, the 16 lowercase hex digits of its IEEE 754 bits, `;` (bit-exact) |
 //! | `String` | `S`, string |
+//! | `Range` | `G`, then its first and its last `Int` as after `I` (sign, digits, `;`) |
 //! | `List` | `L`, item count, items |
 //! | tuple | `P`, item count (two or more), items |
 //! | variant | `V`, family (`R` result, `O` option, `E` error, `N` + union name as a string), tag string, field count, fields |
@@ -87,6 +88,13 @@ impl Writer {
                     self.tag(b'I');
                     self.bytes.extend_from_slice(n.to_string().as_bytes());
                     self.bytes.push(b';');
+                }
+                HostValue::Range { first, last } => {
+                    self.tag(b'G');
+                    for n in [first, last] {
+                        self.bytes.extend_from_slice(n.to_string().as_bytes());
+                        self.bytes.push(b';');
+                    }
                 }
                 HostValue::Float(x) => {
                     self.tag(b'D');
@@ -207,6 +215,15 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A canonical `Int`: optional `-`, digits without a leading zero, `;`.
+    fn int(&mut self) -> Result<Int, CodecError> {
+        let text = self.until_semicolon()?;
+        match Int::parse(text) {
+            Some(n) if n.to_string() == text => Ok(n),
+            _ => self.fail("non-canonical Int"),
+        }
+    }
+
     pub(crate) fn len(&mut self) -> Result<usize, CodecError> {
         let n = self.nat()?;
         // A count can never exceed the bytes left: each item takes at least one.
@@ -247,13 +264,8 @@ impl<'a> Reader<'a> {
                 b'U' => HostValue::Unit,
                 b'T' => HostValue::Bool(true),
                 b'F' => HostValue::Bool(false),
-                b'I' => {
-                    let text = self.until_semicolon()?;
-                    match Int::parse(text) {
-                        Some(n) if n.to_string() == text => HostValue::Int(n),
-                        _ => return self.fail("non-canonical Int"),
-                    }
-                }
+                b'I' => HostValue::Int(self.int()?),
+                b'G' => HostValue::Range { first: self.int()?, last: self.int()? },
                 b'D' => {
                     let text = self.until_semicolon()?;
                     let canonical = text.len() == 16
@@ -418,6 +430,21 @@ mod tests {
         round(&v);
         // -0.0 and 0.0 differ bit-exactly.
         assert_ne!(encode_value(&HostValue::Float(-0.0)), encode_value(&HostValue::Float(0.0)));
+    }
+
+    #[test]
+    fn ranges_encode_their_two_bounds() {
+        let range = |a: &str, b: &str| HostValue::Range {
+            first: Int::parse(a).unwrap(),
+            last: Int::parse(b).unwrap(),
+        };
+        assert_eq!(round(&range("1", "3")), b"G1;3;".to_vec());
+        assert_eq!(round(&range("-5", "-10")), b"G-5;-10;".to_vec());
+        round(&range("-123456789012345678901234567890", "123456789012345678901234567890"));
+        round(&HostValue::List(vec![range("0", "0"), HostValue::int(0)]));
+        for bad in [&b"G1;"[..], b"G01;3;", b"G1;-0;", b"G1;3", b"G;3;"] {
+            assert!(decode_value(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
     }
 
     #[test]

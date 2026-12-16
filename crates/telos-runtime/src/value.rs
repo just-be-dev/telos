@@ -41,6 +41,9 @@ pub enum Value {
     Tuple(Rc<Tuple>),
     /// A `List<T>`: zero or more items (provisional: audit decision P6).
     List(Rc<Tuple>),
+    /// `first..last`: the `Int`s from `first` to `last` inclusive, not materialized
+    /// (spec §2.3.7). Empty when `first > last`.
+    Range(Rc<IntRange>),
     /// `Ok(v)`, `Err(e)`, an `error` value, a union constructor, and later machine
     /// states.
     Variant(Rc<Variant>),
@@ -57,6 +60,23 @@ pub enum Value {
     Handler(HandlerValue),
     /// A function of the prelude implemented by the runtime: `List.each`, `boundary`.
     Builtin(crate::builtins::Builtin),
+}
+
+/// The bounds of a [`Value::Range`], both included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntRange {
+    /// The first integer.
+    pub first: Int,
+    /// The last integer.
+    pub last: Int,
+}
+
+impl IntRange {
+    /// Whether `n` lies in the range.
+    #[must_use]
+    pub fn contains(&self, n: &Int) -> bool {
+        &self.first <= n && n <= &self.last
+    }
 }
 
 /// A tuple's or a list's items.
@@ -363,6 +383,7 @@ impl Value {
             | Self::Int(_)
             | Self::Float(_)
             | Self::Str(_)
+            | Self::Range(_)
             | Self::Constructor(_)
             | Self::Builtin(_) => false,
         }
@@ -447,7 +468,12 @@ pub fn is_comparable(value: &Value) -> bool {
     let mut stack = vec![value];
     while let Some(v) = stack.pop() {
         match v {
-            Value::Unit | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_) => {}
+            Value::Unit
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Str(_)
+            | Value::Range(_) => {}
             Value::Tuple(t) | Value::List(t) => stack.extend(t.items.iter()),
             Value::Variant(x) => stack.extend(x.fields.iter()),
             Value::Record(r) => stack.extend(r.fields.iter().map(|(_, v)| v)),
@@ -467,6 +493,8 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
             (Value::Unit, Value::Unit) => {}
             (Value::Bool(x), Value::Bool(y)) if x == y => {}
             (Value::Int(x), Value::Int(y)) if x == y => {}
+            // Ranges are equal when their bounds are (spec §2.3.7).
+            (Value::Range(x), Value::Range(y)) if x == y => {}
             #[allow(clippy::float_cmp, reason = "IEEE equality is the provisional rule (P9)")]
             (Value::Float(x), Value::Float(y)) if x == y => {}
             (Value::List(x), Value::List(y)) if x.items.len() == y.items.len() => {
@@ -549,6 +577,11 @@ pub fn format_value(value: &Value) -> String {
             Value::Unit => out.push_str("()"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Int(n) => out.push_str(&n.to_string()),
+            Value::Range(r) => {
+                out.push_str(&r.first.to_string());
+                out.push_str("..");
+                out.push_str(&r.last.to_string());
+            }
             Value::Float(x) => out.push_str(&format_float(*x)),
             Value::Str(s) => write_json_string(&mut out, s),
             Value::List(t) => {

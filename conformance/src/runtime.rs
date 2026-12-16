@@ -240,6 +240,8 @@ pub fn to_fixture(value: &HostValue) -> Value {
             FloatText::finite(*x).map_or_else(|| Value::Opaque(value.to_string()), Value::Float)
         }
         HostValue::String(s) => Value::String(s.clone()),
+        // Fixtures have no range form yet: compared by its rendering, `1..3`.
+        HostValue::Range { .. } => Value::Opaque(value.to_string()),
         HostValue::Tuple(items) => Value::Tuple(all(items)),
         HostValue::List(items) => Value::List(all(items)),
         HostValue::Variant { family: Family::Result, tag, fields } if fields.len() == 1 => {
