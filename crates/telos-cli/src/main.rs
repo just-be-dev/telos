@@ -15,6 +15,7 @@ mod check;
 mod cli;
 mod exit;
 mod input;
+mod modules;
 mod run;
 
 use std::ffi::OsString;

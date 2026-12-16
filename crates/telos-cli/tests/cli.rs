@@ -393,3 +393,65 @@ fn host_replies_are_typed_literals() {
          telos: answer refused: Expected Int for answer to Ask.Lookup, got \"x\"\n",
     );
 }
+
+// ---- modules (spec §11.5): the CLI host resolves imports next to the entry ----
+
+fn examples(path: &str) -> String {
+    format!("{}/../../examples/modules/{path}", env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn module_examples_check_and_run() {
+    for (file, value) in [
+        ("counter/main.telos", "(10, 11)"),
+        ("shapes/main.telos", "(Ok(7), 3, 3, -2)"),
+        ("plugin-loading.telos", "(\"hello\", \"hello!\", \"cannot load absent: missing\")"),
+    ] {
+        let path = examples(file);
+        expect(&telos(&["run", &path]), 0, &format!("{value}\n"), "");
+        expect(&telos(&["check", &path]), 0, &format!("{path}: verified\n"), "");
+    }
+}
+
+#[test]
+fn module_errors_name_the_file_they_are_in() {
+    let dir = std::env::temp_dir().join(format!("telos-cli-modules-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("lib/util.telos", "fn hidden() { 1 }\npub fn f() -> Int { \"no\" }\n");
+    write("bad.telos", "import lib/util\nfn main() { util.f() }\n");
+    write("private.telos", "import lib/util.{hidden}\nfn main() { 1 }\n");
+    write("missing.telos", "import lib/nothing\nfn main() { 1 }\n");
+    let path = |name: &str| dir.join(name).display().to_string();
+    let util = path("lib/util.telos");
+    expect(
+        &telos(&["check", &path("bad.telos")]),
+        1,
+        &format!(
+            "{util}:2:19: error[type-mismatch]: f returns: expected Int, found String\n{}: rejected\n",
+            path("bad.telos")
+        ),
+        "",
+    );
+    expect(
+        &telos(&["run", &path("private.telos")]),
+        1,
+        "",
+        &format!(
+            "{0}:1:18: error[private-member]: hidden is private to module lib/util\n{0}: rejected\n",
+            path("private.telos")
+        ),
+    );
+    let out = telos(&["check", &path("missing.telos")]);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.out
+            .contains(":1:8: error[unresolved-module]: cannot resolve module lib/nothing: no file"),
+        "{}",
+        out.out
+    );
+    // Standard input resolves imports against the working directory.
+    let stdin = telos_with(&["run", "-"], "import data_lib\nfn main() { data_lib.x() }\n");
+    assert!(stdin.err.starts_with("<stdin>:1:8: error[unresolved-module]"), "{}", stdin.err);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -14,10 +14,11 @@ use telos::{
     CallError, Execution, Family, HostValue, LoadError, Program, Progress, State, Suspension,
     Unestablished,
 };
-use telos_core::Source;
+use telos_modules::Linked;
 
 use crate::cli::{Io, RunOptions, usage};
 use crate::exit::Exit;
+use crate::modules::{self, Graph};
 use crate::{args, input};
 
 /// Evaluation steps per [`Execution::step`]; the slice only bounds how long the host
@@ -25,19 +26,31 @@ use crate::{args, input};
 const BUDGET: u64 = 1 << 20;
 
 pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
-    let source = match input::read(&options.file, io.stdin) {
-        Ok(source) => source,
+    let mut linked = match modules::load(&options.file, io.stdin) {
+        Ok(Graph::Linked(linked)) => linked,
+        Ok(graph @ Graph::Rejected(_)) => {
+            let Graph::Rejected(rejected) = &graph else { unreachable!() };
+            for d in &rejected.diagnostics {
+                writeln!(io.err, "{}", rejected.sources.render(d))?;
+            }
+            writeln!(io.err, "{}: rejected", graph.name())?;
+            return Ok(Exit::Rejected);
+        }
         Err(reason) => {
             writeln!(io.err, "{}: error[read]: {reason}", input::display_name(&options.file))?;
             return Ok(Exit::Rejected);
         }
     };
-    let program = match telos::load(&source) {
+    let source = linked.sources.iter().next().map(|(_, s)| s.clone()).expect("the entry is loaded");
+    let parsed = std::mem::take(&mut linked.program.decls);
+    let linked = linked;
+    let program = match Program::from_parsed(&source, telos_syntax::ast::Program { decls: parsed })
+    {
         Ok(program) => program,
-        Err(error) => return refused(&source, &error, io.err),
+        Err(error) => return refused(&linked, &error, io.err),
     };
     for d in &program.report().diagnostics {
-        writeln!(io.err, "{}", d.render(&source))?;
+        writeln!(io.err, "{}", linked.render(d))?;
     }
     // Arguments are read once the program is loaded: a constructor is resolved
     // against its declarations.
@@ -69,7 +82,7 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
         }
         Err(Driven::Io(e)) => Err(e),
         Err(Driven::Call(error)) => {
-            writeln!(io.err, "{}", error.diagnostic().render(&source))?;
+            writeln!(io.err, "{}", linked.render(error.diagnostic()))?;
             Ok(match error {
                 CallError::Host(_) => Exit::Usage,
                 CallError::Failed(_) => Exit::Defect,
@@ -177,7 +190,7 @@ fn is_err(value: &HostValue) -> bool {
 /// program (1), something the checker did not establish (2), something this
 /// implementation does not run yet (69), or a disagreement between the checker and
 /// the runtime (70).
-fn refused(source: &Source, error: &LoadError, err: &mut dyn Write) -> io::Result<Exit> {
+fn refused(linked: &Linked, error: &LoadError, err: &mut dyn Write) -> io::Result<Exit> {
     let (diagnostics, status, exit) = match error {
         LoadError::Syntax(d) => (vec![d.clone()], "rejected", Exit::Rejected),
         LoadError::Rejected(e) => (e.diagnostics.clone(), "rejected", Exit::Rejected),
@@ -188,8 +201,9 @@ fn refused(source: &Source, error: &LoadError, err: &mut dyn Write) -> io::Resul
         LoadError::Runtime(d) => (vec![d.clone()], "refused by the runtime", Exit::Internal),
     };
     for d in &diagnostics {
-        writeln!(err, "{}", d.render(source))?;
+        writeln!(err, "{}", linked.render(d))?;
     }
-    writeln!(err, "{}: {status}", source.name())?;
+    let name = linked.sources.iter().next().map_or("<program>", |(_, s)| s.name());
+    writeln!(err, "{name}: {status}")?;
     Ok(exit)
 }
