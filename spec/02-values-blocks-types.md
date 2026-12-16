@@ -54,7 +54,7 @@ Each `fn` establishes a fresh return target and hides outer loop targets. Sectio
 
 ### 2.3 Data and evaluation order
 
-**Core.** Calls evaluate the callee first, then arguments from left to right.
+**Core.** Calls evaluate the callee first, then arguments from left to right. Indexing `list[i]` evaluates the list, then the index (§5.3.1).
 
 ```text
 type User = { id: Int, name: String }
@@ -255,7 +255,7 @@ The guarantee applies to every run, including a host that keeps no history. It i
 
 | Source of variation | Language rule |
 | --- | --- |
-| Evaluation | Evaluate the callee, arguments, tuple elements and record initializers in source order. Evaluate only the selected conditional branch. |
+| Evaluation | Evaluate the callee, arguments, list indices, tuple elements and record initializers in source order. An assignment to a place evaluates its indices, then its value, then commits (§5.3.1). Evaluate only the selected conditional branch. |
 | Collections | Lists iterate by index. Other iterable collections must define a stable traversal order independent of hash seeds, addresses and internal resizing. |
 | Numbers | The active semantics version fixes rounding, overflow, exceptional values and observable conversions. A target must implement those rules or reject incompatible execution. |
 | Identity | Preserve equality and alias relationships. Physical layout, address-derived hashes and recycled handle numbers cannot affect script behavior. |

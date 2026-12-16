@@ -21,6 +21,19 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Return a closure over an owned integer snapshot instead | No `Heap` effect from the original location. |
 | Return a closure retaining a scoped database through a promoted cell | Reject the lifetime escape. |
 | Update `a.x` in §5.3 | Obtain `(2, 1)`. Reject the assignment if `a` is immutable. |
+| Evaluate `List.filled(3, 0)`, `List.filled(0, "x")` and `List.filled(-1, 0)` (§5.3.1) | Obtain `[0, 0, 0]` and `[]`. The negative count is a defect at the call. |
+| Infer `List.filled(8, List.filled(8, 0))` | Type `List<List<Int>>`. |
+| Read `[10, 20, 30][1]`, `xs[-1]`, `xs[3]` for a three-element `xs`, and index 0 of an empty `List<Int>` | Obtain `20`. Each other read is a defect at its `[`. |
+| Read `List.get([10, 20], 1)`, `List.get([10, 20], 2)` and `List.get([10, 20], -1)` | Obtain `Some(20)`, `None` and `None`. |
+| Index a `String`, a tuple or a record, or use a `Bool` index | Reject the type mismatch. |
+| Write `grid[0][0] = 1` after `mut grid = List.filled(8, List.filled(8, 0))` | `grid[1][0]` remains `0`. |
+| Write `copy[0] = 99` after `let original = [1, 2, 3]` and `mut copy = original` | `original[0]` remains `1`. |
+| Write `xs[0] = 1` through a `let`, a parameter or `f()[0]` | Reject. |
+| Write `"text"` into a `List<Int>` element | Reject the type mismatch. |
+| Evaluate `order_demo` in §5.3.1 | Obtain `("rcv", [[0, 0], [5, 0]])`. Each index and the value run once. |
+| Write `grid[1][9] = mark("v", 5)` on a 2×2 grid | `mark` runs once, then a defect at the second `[`. Cleanup observes `grid` unchanged. |
+| Parse `xs` and `[0]` on consecutive lines | Two statements: a variable, then a list literal. |
+| Parse `xs?[0]` or `grid[1, 2]` | Reject. Suggest `(xs?)[0]` or `grid[1][2]`. |
 | Read a parent variable via a promoted closure in a child | Reject the fiber-local capture. |
 | Run the snapshot and atomic examples in §9.2 | Obtain `20` and `2` respectively on success. |
 | Check `require_user` against `-> Result<User, _> requires _` | Infer `NotFound` and `Unavailable` as alternatives and require `Users`. |

@@ -144,9 +144,123 @@ a.x = 2
 (a.x, b.x)  // (2, 1)
 ```
 
-**Proposed update syntax.** For a mutable root, `a.x = 2` abbreviates `a = { ..a, x: 2 }`. Similarly, `items[i] = v` replaces the binding with the result of a functional list update. Evaluate the original aggregate, index if present, and right-hand side once each, in that order. Reject these updates through a `let` root. Implementations may share storage or reuse it when no alias can observe a change.
+**Core update syntax.** An assignment target is a *place*: a variable, optionally followed by field selectors `.name` and list indices `[index]` in any order, such as `a.x`, `items[i]` or `game.rows[r][c]`. A place with selectors updates the whole binding. `a.x = 2` abbreviates `a = { ..a, x: 2 }`. `items[i] = v` stores in `items` a list equal to the old one except at index `i` (§5.3.1). Every place, plain or selected, must be rooted at a `mut` binding in scope. Reject a root that is a `let` binding, a parameter, a pattern binding or a declaration. Reject a target that is not a place, such as `f()[0] = v` or `(xs)[0] = v`. Section 5.3.1 defines evaluation order, bounds checking and atomicity for every place with selectors, including field-only places. Implementations may share storage or reuse it when no alias can observe a change.
 
 Explicit mutable collections and references have shared identity. An immutable record containing a reference preserves that reference when copied. Reading or modifying the referenced contents still carries the corresponding effects. A `let` binding alone provides no proof of deep immutability or safe sharing.
+
+#### 5.3.1 Indexed lists
+
+**Core.** `List<T>` is an immutable sequence indexed from zero. `List.filled` builds a list of one repeated value. Postfix `list[index]` reads an element. An indexed place `root[index] = value` replaces an element through a `mut` binding. `List.get` reads an element without failing. There is no separate array type, mutable list or reference type for this purpose.
+
+```text
+fn grid_demo() -> (Int, Int, Int?) {
+    let zeros = List.filled(3, 0)                  // [0, 0, 0]
+    mut grid = List.filled(2, List.filled(3, 0))
+    grid[0][1] = 7
+    let row = grid[1]
+    (grid[0][1], row[1], List.get(zeros, 3))       // (7, 0, None)
+}
+```
+
+The prelude adds two functions to the `List` namespace of `List.each` and `List.map`. Like those, they are available while no binding or declaration named `List` hides the prelude name. They are ordinary function values that can be passed, partially applied and piped, as in `xs |> List.get(0)`. Both require nothing.
+
+```text
+List.filled<T>(count: Int, value: T) -> List<T>
+List.get<T>(list: List<T>, index: Int) -> T?
+```
+
+**Construction.** `List.filled(count, value)` evaluates its arguments in order (§2.3). It returns a list of `count` elements, each equal to `value`. A zero count yields the empty list. A negative count is a defect at the call (see *Failure* below). The value has already been evaluated by then. A count too large to allocate is a host execution limit (§2.5), not an expected error. The element type is inferred from `value`, so `List.filled(8, List.filled(8, 0))` has type `List<List<Int>>`.
+
+The elements are copies of one immutable value. Updating one element, including through a nested place, never changes another. `List.filled` adds no sharing of its own. A value that already carries shared identity, such as a closure capturing a `mut` location, keeps that identity in every element exactly as `let b = a` keeps it.
+
+**Reading.** Postfix `e[i]` has type `T` when `e` has type `List<T>` and `i` has type `Int`. No other type is indexable, including `String`, tuples, records, `Option` and `Result`. The index receives no conversions. When the type of `e` is not yet known, indexing constrains it to `List<α>`, so `fn first<T>(xs: List<T>) -> T { xs[0] }` checks with rigid `T`.
+
+Evaluate `e` once, then `i` once. If `0 <= i < length`, yield the element at `i`. Otherwise report a defect at the `[`. A negative index never counts from the end. Every index of an empty list is out of range. If evaluating `e` or `i` transfers control, no read happens. Reading performs no effect. It requires only what `e` and `i` require. Reading a `mut` root is a state read (§5.1).
+
+`List.get(list, index)` evaluates its arguments in order. It yields `Some(element)` for an index in range and `None` for any other `Int`, including negative indices. It never reports a defect.
+
+**Syntax.** `[index]` is a postfix operator like a call's `(`. It applies only when the `[` is on the same line as the end of its operand. A `[` that starts a line begins a list literal. Line breaks are allowed between the brackets. The brackets hold exactly one expression. Reject `grid[r, c]` and suggest `grid[r][c]`. Postfix operators apply left to right, so `load()![0].name`, `handlers[i](x)`, `rows[r][c]`, `xs[i]!` and `xs[i]?` each act on the result to their left. Prefix `-` binds less tightly: `-xs[0]` is `-(xs[0])`.
+
+There is no optional indexing. Reject `?` immediately followed by `[`, because `xs?[i]` would read like `xs?.f` (§2.3.1) yet propagate absence. Write `(xs?)[i]` to propagate, or use `List.get` or a `match`.
+
+```ebnf
+assignment = place "=" expression
+place      = identifier { selector }
+selector   = "." identifier | "[" expression "]"
+```
+
+**Writing.** In `root s1 … sn = value`, each selector applies to the type selected so far. A field selector requires a record with that field. An index selector requires a `List<T>` and an `Int` index. The right side must have the type of the place. Assignment applies no completion conversions (§8.3.2). An update cannot change the type of a field or element. Evaluate the place in three phases:
+
+1. Evaluate the index expressions of the selectors from left to right, each once. Field selectors evaluate nothing.
+2. Evaluate `value` once.
+3. Commit. Read the current value of `root`. Follow the selectors from the outside in, and check each index against the length of the list it selects. Build the updated value and store it in `root`. The assignment yields `()`.
+
+If phase 1 or 2 transfers control, no commit happens. If an index is out of range at commit, report a defect at that selector's `[` and leave `root` unchanged.
+
+**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine clause (§6.5).
+
+Because the commit reads `root` after the operands, a write to the same location made while evaluating them is not lost. Bounds are checked against the list actually being updated. In the following example `mark` appends to `order` and returns its argument.
+
+```text
+fn order_demo() -> (String, List<List<Int>>) {
+    mut order = ""
+    mut grid = List.filled(2, List.filled(2, 0))
+    let mark = fn(label: String, n: Int) -> Int {
+        order = "{order}{label}"
+        n
+    }
+    grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
+    (order, grid)  // ("rcv", [[0, 0], [5, 0]])
+}
+```
+
+**Value semantics.** An update replaces the value stored in one location. Every other binding, element, field and captured snapshot keeps the old value. A `for` loop evaluated its list once and is unaffected by later updates to the same binding.
+
+```text
+let original = [1, 2, 3]
+mut copy = original
+copy[0] = 99
+(original[0], copy[0])  // (1, 99)
+
+mut grid = List.filled(8, List.filled(8, 0))
+grid[0][0] = 1
+(grid[0][0], grid[1][0])  // (1, 0)
+```
+
+A functional update needs no new API. A parameter is immutable, so copy it into a `mut` binding.
+
+```text
+fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
+    mut out = xs
+    out[i] = v
+    out
+}
+```
+
+**Failure.** An index out of range, in a read or at a commit, and a negative count are defects. They signal a program error, as a zero divisor does. They are not expected errors (§8.1). They add nothing to error sets or result types, and `catch` cannot recover them. A defect runs the applicable cleanup and ends the run with a runtime failure at its location. It is deterministic, so replay reproduces it (§2.4, §10.1). Indexing adds no journal records. A program that cannot rule out a bad index uses `List.get`. An implementation must not clamp or wrap an index, return a default element or expose a host exception. A checker need not prove indices in range. It must not reject a program because a constant index is out of range, so all implementations report the same runtime defect.
+
+**Compatibility.** Each form is new syntax or a new prelude member. A `[` directly after a complete operand on the same line was a syntax error, so no valid program changes meaning. A `[` after an operator, as in `a * [1]`, still begins a list literal. A `[` that starts a line still begins a list literal, so the following lines stay two statements:
+
+```text
+let xs = load()
+[1, 2]
+```
+
+Multi-line list literals are unaffected. A program that declares its own `List` keeps its meaning.
+
+**Proposed diagnostics.**
+
+| Situation | Phase and location | Message names |
+| --- | --- | --- |
+| Indexing a non-list | Check, at the `[` | The operand type and `List<T>` |
+| Non-`Int` index or count | Check, at the index or argument | The actual type |
+| Assigning through a `let` root, parameter or declaration | Check, at the statement | The root, with a suggestion to declare it with `mut` |
+| Element or field type mismatch in an assignment | Check, at the statement | The place, for example `grid[_][_]`, and both types |
+| A target that is not a place, `grid[r, c]` or `xs?[i]` | Syntax, at the offending token | The accepted form |
+| Index out of range | Runtime defect, at the `[` | The index and the list length |
+| Negative count in `List.filled` | Runtime defect, at the call's `(` | The count |
+
+**Deferred.** Compound assignment to a place such as `xs[i] += 1` or `a.x += 1` (compound assignment applies to variables only, §5.1), optional indexing, indexing from the end, slices and ranges, `List.length` and other collection functions, indexing strings, and user-defined indexing.
 
 ### 5.4 Observational purity
 

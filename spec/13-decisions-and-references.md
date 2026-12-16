@@ -23,6 +23,7 @@
 17. **Installer types.** Finalize argument lists and installation contracts inside `Impl<…>`. Explore explicit generic binders and restricted or answer-changing contracts.
 18. **Operation descriptions.** Investigate instance-bound requests, generic interception and scoped stepwise inspection of a whole computation. Specify cancellation during inspection before exposing suspended work.
 19. **Machines.** Settled for §6.5: grouped clauses and alias patterns. Decide machine expressions and canonical forms, transitions that change the reply or answer type, whether state patterns may be exported for testing, and the static check for reentrant self calls (§6.5).
+20. **Collections.** Settled for §5.3.1: zero-based `List` indexing, `List.filled`, `List.get` and indexed places. Decide compound assignment to places, `List.length` and further collection functions, slices, and whether an out-of-range index stays a defect once panic syntax is settled (§2.2).
 
 ### Design references
 
@@ -34,6 +35,8 @@ The [Effect UI testing guide](https://github.com/Effect-TS/ui/blob/main/ai-docs/
 Richard Kelsey’s [A Correspondence between Continuation Passing Style and Static Single Assignment Form](https://bernsteinbear.com/assets/img/kelsey-ssa-cps.pdf) provides background on restricted CPS and SSA. The delimited capture and ownership rules above are language-specific proposals.
 
 Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf), provides background on separating capability selection from multi-prompt control. The affine and resource rules in §10.9 are specific to this design.
+
+Indexed lists (§5.3.1) draw on [OCaml's `Array`](https://ocaml.org/manual/5.2/api/Array.html) (zero-based, `Invalid_argument` out of range, and the aliasing warning on `Array.make` that value semantics avoids), [OCaml's `List.nth_opt`](https://ocaml.org/manual/5.2/api/List.html), [Gleam's `list` module](https://hexdocs.pm/gleam_stdlib/gleam/list.html) (immutable lists, `repeat`, no indexing operator), [Rust slices](https://doc.rust-lang.org/std/primitive.slice.html) (panicking `[]` beside `get` returning an option), [Swift arrays](https://developer.apple.com/documentation/swift/array) (value semantics with copy-on-write) and [Python's assignment statement](https://docs.python.org/3/reference/simple_stmts.html#assignment-statements) (evaluation order for subscription targets). [docs/indexed-lists.md](../docs/indexed-lists.md) records the rationale.
 
 [Effekt on captures](https://effekt-lang.org/tour/captures) and [Scala tracked capabilities](https://docs.scala-lang.org/scala3/reference/experimental/capture-checking/overview.html) offer related designs. Section 6.4 retains first-class closures and infers summaries.
 
