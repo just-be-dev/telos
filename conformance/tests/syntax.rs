@@ -82,11 +82,16 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
         }
     }
     // The passes are syntax rejections (`while` is a reserved word: audit decision P2;
-    // only a name or field path is interpolated: audit decision P7).
+    // only a name or field path is interpolated: audit decision P7; places and index
+    // brackets: §5.3.1).
     assert_eq!(
         pass,
         [
             "control/reserved-keyword",
+            "data/indexed-call-target",
+            "data/indexed-comma",
+            "data/indexed-optional",
+            "data/indexed-parenthesized-target",
             "guards/guard-on-impl-clause",
             "interpolation/escape-and-rejection"
         ]
