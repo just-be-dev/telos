@@ -1,26 +1,22 @@
 # Telos
 
-Telos is an embeddable language for scripts that need to ask the outside world
-for something and wait for an answer. The same script can ask a person for
-approval, use a test double, or let the application running it decide.
+Telos is an embeddable scripting language. A script can ask for approval and
+wait for an answer. The same code can prompt a person in the browser, get a
+fixed answer in a test, or let a Rust or JavaScript application decide.
 
-**[Try Telos in the REPL](https://telos.just-be.dev/)**
+**[Try Telos in your browser](https://telos.just-be.dev/repl/)** ·
+[CLI guide](crates/telos-cli/README.md) ·
+[Embedding guide](docs/embedding.md) ·
+[Language spec](spec/README.md)
 
-## Values and expressions
-
-Try this in the REPL. A record update leaves the original intact, so the
-result is `("draft", "published")`.
-
-```telos
-let post = { title: "First post", status: "draft" }
-let next = { ..post, status: "published" }
-(post.status, next.status)
-```
+Telos is pre-release. See [implementation status](docs/implementation.md)
+for which parts of the draft spec work today.
 
 ## Who answers a request?
 
-Paste each block into the REPL in order. First, declare an effect and a
-function that uses it:
+Run these blocks in order in the browser REPL. The first defines an effect
+called `Approval` and a function that needs it. The `requires Approval`
+clause tells the caller that `publish` may ask a yes-or-no question.
 
 ```telos
 effect Approval =
@@ -38,7 +34,7 @@ Call the function. With no handler installed, the REPL asks you to answer
 publish("First post")
 ```
 
-For a test, define a handler that always declines:
+For a test, define a handler that always declines.
 
 ```telos
 impl decline() for Approval {
@@ -46,30 +42,34 @@ impl decline() for Approval {
 }
 ```
 
-`with` scopes the handler to one expression. This returns `"draft"` without
-asking you, and the next plain call to `publish` asks again.
+Use `with` to apply the handler to one call.
 
 ```telos
 publish("First post") with decline()
 ```
 
-For larger examples, see the [ATM state machine](examples/atm.telos),
-[error recovery](examples/recovery.telos) and [two-player checkers](examples/checkers/README.md).
+This returns `"draft"` without prompting. Run `publish("First post")`
+on its own and the REPL will ask you again.
 
-Telos is pre-release. See the [language spec](spec/README.md),
-[implementation status](docs/implementation.md), [CLI guide](crates/telos-cli/README.md)
-and [embedding guide for Rust and JavaScript](docs/embedding.md). [MIT license](LICENSE).
+## Examples
+
+- [ATM](examples/atm.telos) models authentication and withdrawals as a state machine.
+- [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
+- [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 
 ## Development
 
-Every workflow is a [mise](https://mise.jdx.dev) task; mise installs Rust, Node and
-Bun and the dependencies. `mise tasks` lists the rest, and
-[docs/development.md](docs/development.md) describes them.
+Install [mise](https://mise.jdx.dev) and run these commands from the repository
+root. The [development guide](docs/development.md) lists the full set of tasks.
 
 ```sh
 mise run setup                              # toolchains and dependencies
 mise run telos:run examples/approval.telos  # the native CLI
-mise run dev                                # local REPL on http://127.0.0.1:4173/
+mise run dev                                # local REPL on http://127.0.0.1:4173/repl/
 mise run test                               # Rust and JavaScript tests
 mise run check                              # everything CI runs
 ```
+
+## License
+
+[MIT](LICENSE)
