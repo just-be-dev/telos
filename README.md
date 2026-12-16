@@ -17,47 +17,49 @@ An effect declares the operations a function can request. A handler
 implements those operations. This lets callers change how a request is
 handled without changing the function.
 
-For example, suppose a blog needs approval before publishing a post.
-We can define an `Approval` effect with one operation, `Wait`, that takes
-a message and returns a boolean.
+In a board game, moving a piece requires a die roll. We can define a
+`Die` effect with one operation, `Roll`, that returns an integer.
 
 ```telos
-effect Approval =
-    | Wait(message: String) -> Bool
+effect Die =
+    | Roll -> Int
 
-fn publish(title: String) requires Approval {
-    if Approval.Wait("Publish {title}?") { "published" } else { "draft" }
+fn move_piece(position: Int) -> Int requires Die {
+    position + Die.Roll
 }
 ```
 
-`requires Approval` tells callers that `publish` may request approval.
-The function uses the answer to decide whether to publish the post.
+`requires Die` tells callers that `move_piece` needs a die. The function
+knows how to calculate the new position. The caller decides how to
+produce the roll.
 
-Run the definitions above in the browser REPL, then call `publish`.
-The REPL asks you to answer `Approval.Wait`. Enter `true` for `"published"`
-or `false` for `"draft"`.
+Run the definitions above in the browser REPL, then move a piece from
+square 10.
 
 ```telos
-publish("First post")
+move_piece(10)
 ```
 
-To test the draft case without a prompt, use `impl` to define a handler
-that always declines.
+When the REPL asks for the result of `Die.Roll`, enter `4`. The piece
+lands on square `14`.
+
+For a repeatable test, use `impl` to define a handler that always
+returns the same roll.
 
 ```telos
-impl decline() for Approval {
-    Wait(_) => false
+impl fixed_die(value: Int) for Die {
+    Roll => value
 }
 ```
 
-Use `given` to apply the handler to one call.
+Use `given` to supply the handler for a single call.
 
 ```telos
-publish("First post") given decline()
+move_piece(10) given fixed_die(6)
 ```
 
-This call returns `"draft"`. The handler is scoped to this call, so calling
-`publish` again without `given` brings back the REPL prompt.
+This call returns `16` without prompting. A subsequent call to `move_piece(10)`
+without `given` prompts for a fresh roll.
 
 ## Examples
 
