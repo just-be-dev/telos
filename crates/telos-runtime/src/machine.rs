@@ -842,7 +842,10 @@ impl Machine {
     fn bad_step(&self, node: NodeId, answer: &Value) -> Diagnostic {
         defect(
             codes::TYPE_MISMATCH,
-            format!("Iterate.Next must answer (item, state)? but answered {}", format_value(answer)),
+            format!(
+                "Iterate.Next must answer (item, state)? but answered {}",
+                format_value(answer)
+            ),
             Some(self.code.span(node)),
         )
     }

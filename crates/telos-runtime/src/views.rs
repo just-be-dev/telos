@@ -80,58 +80,6 @@ pub(crate) fn scalars(text: &Value, site: Option<Span>) -> Result<Value, Diagnos
     Ok(Value::View(Rc::new(View::Scalars(Rc::clone(s)))))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::int::Int;
-    use crate::value::IntRange;
-
-    fn range(first: i64, last: i64) -> Value {
-        Value::Range(Rc::new(IntRange { first: Int::from(first), last: Int::from(last) }))
-    }
-
-    /// The items of an `Int` view, as the loop computes them.
-    fn items(view: &Value) -> Vec<i64> {
-        let Value::View(v) = view else { panic!("not a view") };
-        let (mut next, bound, step) = v.progression().expect("an Int view");
-        let mut out = Vec::new();
-        while if step.is_negative() { next >= bound } else { next <= bound } {
-            out.push(next.to_i64().expect("small"));
-            next = next.add(&step);
-        }
-        out
-    }
-
-    #[test]
-    fn stepped_and_reversed_progressions() {
-        let by = |r, s: i64| range_by(&r, &Value::int(s), None).expect("valid");
-        assert_eq!(items(&by(range(1, 8), 2)), [1, 3, 5, 7]);
-        assert_eq!(items(&by(range(1, 7), 2)), [1, 3, 5, 7]);
-        assert_eq!(items(&by(range(1, 8), 100)), [1]);
-        assert_eq!(items(&by(range(5, 5), 3)), [5]);
-        assert_eq!(items(&by(range(8, 1), 2)), Vec::<i64>::new());
-        assert_eq!(items(&reversed(&range(1, 4), None).expect("ok")), [4, 3, 2, 1]);
-        assert_eq!(items(&reversed(&range(4, 1), None).expect("ok")), Vec::<i64>::new());
-        let rev = reversed(&by(range(1, 8), 3), None).expect("ok");
-        assert_eq!(items(&rev), [7, 4, 1]);
-        assert_eq!(items(&reversed(&by(range(-7, -1), 3), None).expect("ok")), [-1, -4, -7]);
-        assert_eq!(format_value(&rev), "reversed(Range.by(1..8, 3))");
-    }
-
-    #[test]
-    fn invalid_steps_and_sources_are_defects() {
-        for step in [0, -1] {
-            let d = range_by(&range(1, 3), &Value::int(step), None).expect_err("defect");
-            assert_eq!(d.code, codes::INVALID_STEP);
-        }
-        let twice = reversed(&range(1, 3), None).expect("ok");
-        assert_eq!(reversed(&twice, None).expect_err("defect").code, codes::TYPE_MISMATCH);
-        let text = scalars(&Value::str("ab"), None).expect("ok");
-        assert_eq!(format_value(&text), r#"String.scalars("ab")"#);
-        assert_eq!(scalars(&Value::int(1), None).expect_err("defect").code, codes::TYPE_MISMATCH);
-    }
-}
-
 /// The first state of the standard traversal of `source` (the `std/iterate`
 /// implementations' `Start`, iteration design D.9): `0` for a list (an index) or the
 /// scalars of a string (a byte offset), the first `Int` of a range or an `Int` view.
@@ -200,4 +148,56 @@ fn not_traversable(source: &Value, site: Option<Span>) -> Diagnostic {
         format!("not a standard traversal source: {}", format_value(source)),
         site,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::int::Int;
+    use crate::value::IntRange;
+
+    fn range(first: i64, last: i64) -> Value {
+        Value::Range(Rc::new(IntRange { first: Int::from(first), last: Int::from(last) }))
+    }
+
+    /// The items of an `Int` view, as the loop computes them.
+    fn items(view: &Value) -> Vec<i64> {
+        let Value::View(v) = view else { panic!("not a view") };
+        let (mut next, bound, step) = v.progression().expect("an Int view");
+        let mut out = Vec::new();
+        while if step.is_negative() { next >= bound } else { next <= bound } {
+            out.push(next.to_i64().expect("small"));
+            next = next.add(&step);
+        }
+        out
+    }
+
+    #[test]
+    fn stepped_and_reversed_progressions() {
+        let by = |r, s: i64| range_by(&r, &Value::int(s), None).expect("valid");
+        assert_eq!(items(&by(range(1, 8), 2)), [1, 3, 5, 7]);
+        assert_eq!(items(&by(range(1, 7), 2)), [1, 3, 5, 7]);
+        assert_eq!(items(&by(range(1, 8), 100)), [1]);
+        assert_eq!(items(&by(range(5, 5), 3)), [5]);
+        assert_eq!(items(&by(range(8, 1), 2)), Vec::<i64>::new());
+        assert_eq!(items(&reversed(&range(1, 4), None).expect("ok")), [4, 3, 2, 1]);
+        assert_eq!(items(&reversed(&range(4, 1), None).expect("ok")), Vec::<i64>::new());
+        let rev = reversed(&by(range(1, 8), 3), None).expect("ok");
+        assert_eq!(items(&rev), [7, 4, 1]);
+        assert_eq!(items(&reversed(&by(range(-7, -1), 3), None).expect("ok")), [-1, -4, -7]);
+        assert_eq!(format_value(&rev), "reversed(Range.by(1..8, 3))");
+    }
+
+    #[test]
+    fn invalid_steps_and_sources_are_defects() {
+        for step in [0, -1] {
+            let d = range_by(&range(1, 3), &Value::int(step), None).expect_err("defect");
+            assert_eq!(d.code, codes::INVALID_STEP);
+        }
+        let twice = reversed(&range(1, 3), None).expect("ok");
+        assert_eq!(reversed(&twice, None).expect_err("defect").code, codes::TYPE_MISMATCH);
+        let text = scalars(&Value::str("ab"), None).expect("ok");
+        assert_eq!(format_value(&text), r#"String.scalars("ab")"#);
+        assert_eq!(scalars(&Value::int(1), None).expect_err("defect").code, codes::TYPE_MISMATCH);
+    }
 }
