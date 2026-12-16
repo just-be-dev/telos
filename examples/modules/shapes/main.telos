@@ -1,0 +1,24 @@
+// Names and visibility across modules (spec §11.5).
+//   telos run examples/modules/shapes/main.telos
+// Qualified (`geometry.area`), renamed (`as`) and selective (`.{...}`) imports, a
+// re-exporting facade, an opaque type, and imported functions passed as values.
+import geometry
+import geometry/shapes as s
+import geometry/ids.{first, next as following, number}
+
+fn total(shapes: List<s.Shape>) -> Result<Int, s.Negative> {
+    let areas = List.map(shapes, geometry.area)
+    mut sum = 0
+    for a in areas {
+        sum += a!
+    }
+    Ok(sum)
+}
+
+fn main() {
+    let id = following(following(first()))
+    let bad = (geometry.area(geometry.Square(-2))) catch {
+        s.Negative(size) => size
+    }
+    (total([geometry.Circle(1), s.Square(2)]), number(id), geometry.ids.number(id), bad)
+}

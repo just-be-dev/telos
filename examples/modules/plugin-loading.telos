@@ -1,13 +1,9 @@
 // Dynamic loading as an ordinary effect (spec §11.6, acceptance §12.29).
 //   mise run telos:run examples/modules/plugin-loading.telos
-// The spec puts `Module<T>` and `LoadError` in `std/module`. Imports are not
-// implemented yet, so this file declares them itself. The caller names the
-// contract it expects (`Plugin`); a scoped implementation supplies the modules,
-// so no host loader or filesystem is involved.
-error LoadError(path: String, reason: String)
-
-effect Module<T> =
-    | Load(path: String) -> Result<T, LoadError>
+// `Module<T>` and `LoadError` come from `std/module`, which the language itself
+// supplies. The caller names the contract it expects (`Plugin`); a scoped
+// implementation supplies the modules, so no host loader or filesystem is involved.
+import std/module.{Module, LoadError}
 
 type Plugin = {
     name: String,

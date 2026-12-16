@@ -1,0 +1,10 @@
+// The module example of spec §11.5.
+//   telos run examples/modules/counter/main.telos
+// Importing runs no code; the scoped `given` creates the one counter that answers
+// both requests, so every call of `main` returns (10, 11).
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}

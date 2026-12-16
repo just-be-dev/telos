@@ -1,86 +1,59 @@
 # Modules
 
-The spec describes static modules in [§11.5](../../spec/11b-modules.md#115-static-modules)
-and dynamic loading in [§11.6](../../spec/11b-modules.md#116-dynamic-loading). Only the
-dynamic-loading part runs today, because it needs no new syntax: `Module<T>` is an
-ordinary generic effect.
+Static modules ([§11.5](../../spec/11b-modules.md#115-static-modules)) and dynamic
+loading ([§11.6](../../spec/11b-modules.md#116-dynamic-loading)). The design of the
+loader is in [`docs/module-loading.md`](../../docs/module-loading.md).
 
 ```sh
-mise run telos:run examples/modules/plugin-loading.telos
-# ("hello", "hello!", "cannot load absent: missing")
+telos run examples/modules/counter/main.telos         # (10, 11)
+telos run examples/modules/shapes/main.telos          # (Ok(7), 3, 3, -2)
+telos run examples/modules/plugin-loading.telos       # ("hello", "hello!", "cannot load absent: missing")
 ```
 
-[`plugin-loading.telos`](plugin-loading.telos) follows acceptance case
-[§12.29](../../spec/12j-acceptance-modules.md). The caller asks for a `Plugin`
-record, and a scoped fixture (`given registry()`) answers with plugins or a
-`LoadError`. The fixture is an in-memory `impl` that matches on the path. It is not
-a real loader: it reads no files, and no code is fetched or verified. The checker holds the fixture to the contract: an answer that lacks
-`transform` is rejected with a `type-mismatch`. If no fixture is installed, `run`
-exits with status 64 and reports that `main requires Module`.
+The CLI resolves imports against the directory of the entry script: in
+`counter/main.telos`, `import counters/local` names `counter/counters/local.telos`.
+That path (`counters/local`) is the module's id, so every module that imports it
+shares one module. Importing runs no code.
 
-## Not implemented yet
+## [`counter/`](counter/)
 
-The parser and checker accept one file at a time and have no module syntax:
+The three files of §11.5. `main` returns `(10, 11)` on every call: the scoped `given`
+creates one counter, which answers both requests made by `counters.pair()`.
+`import counters` binds the qualifier `counters`; `import counters/local as
+local_counter` renames it; `counters/local.telos` imports only `Counter`.
 
-- `import` (qualified, `as`, or `.{...}`), `pub`, `pub import` and `pub opaque type`
-  fail with `Expected a declaration (effect, error, impl, machine or fn)`.
-- `telos check a.telos b.telos` checks each file on its own, and names in one file
-  cannot see the other.
-- There is no `std/module`, so the example declares `Module<T>` and `LoadError`
-  itself.
-- Nothing behind the fixture loads code: no host loader, no contract checks on real
-  artifacts, and no recording or pinning for replay.
+## [`shapes/`](shapes/)
 
-## Spec only: a multi-file module graph
+Names and visibility:
 
-> **Not runnable.** The current implementation rejects this syntax. These three files
-> come from [§11.5](../../spec/11b-modules.md#115-static-modules). They exist only in
-> this README, not as `.telos` files.
+- `geometry.telos` is a facade: `pub import` re-exports `Shape`, its constructors,
+  `Negative` and `area` from `geometry/shapes`, and the whole of `geometry/ids` as the
+  qualifier `geometry.ids`. A re-export is the same declaration, so
+  `geometry.Square` and `s.Square` build one type.
+- `geometry/shapes.telos` keeps `squared` private. `area` has no annotation: its
+  error set (`Negative`) is inferred and crosses the module boundary.
+- `geometry/ids.telos` exports `pub opaque type ShapeId`: other modules hold and pass
+  ids but cannot construct or match one (`opaque-type`).
+- `main.telos` uses qualified, renamed and selective imports (`next as following`),
+  and passes `geometry.area` to `List.map` as a value.
 
-```text
-// counters.telos
-pub effect Counter =
-    | Next -> Int
+## [`plugin-loading.telos`](plugin-loading.telos)
 
-pub fn pair() {
-    (Counter.Next, Counter.Next)
-}
-```
+Dynamic loading, acceptance case [§12.29](../../spec/12j-acceptance-modules.md).
+`import std/module.{Module, LoadError}` brings in the generic effect `Module<T>` and
+its error; `std/module` is supplied by the language, not the host. The caller asks for
+a `Plugin` record, and a scoped fixture (`given registry()`) answers with plugins or a
+`LoadError`. The fixture is an in-memory `impl` that matches on the path: no code is
+fetched, checked against the contract or pinned for replay. The checker holds the
+fixture to the contract: an answer that lacks `transform` is rejected with a
+`type-mismatch`. If no fixture is installed, `run` exits with status 64 and reports
+that `main requires Module`.
 
-```text
-// counters/local.telos
-import counters.{Counter}
+## Not implemented
 
-pub impl counting_from(start: Int) for Counter {
-    mut current = start
-
-    Next => {
-        let value = current
-        current += 1
-        value
-    }
-}
-```
-
-```text
-// main.telos
-import counters
-import counters/local as local_counter
-
-fn main() {
-    counters.pair() given local_counter.counting_from(10)
-}
-```
-
-Expected behavior under §11.5 and acceptance case [§12.29](../../spec/12j-acceptance-modules.md):
-
-- Every call of `main` returns `(10, 11)`. Importing runs no code and allocates no
-  counter. The scoped `given` creates one counter, which answers both requests.
-- `import counters` binds the qualifier `counters`. `import counters/local as
-  local_counter` renames the final segment. `import counters.{Counter}` binds only
-  `Counter`. The same installer can be brought into scope three ways:
-  `import counters/local` (`local.counting_from`), `... as provider`
-  (`provider.counting_from`) or `counters/local.{counting_from}` (`counting_from`).
-- Declarations are private unless marked `pub`. The checker rejects imports of a
-  private member, wildcard imports, two bindings with the same name, and import
-  cycles.
+- Import cycles are rejected (§11.5 allows rejecting them in this revision).
+- Wildcard imports are rejected, as the spec says.
+- Only union types can be `pub opaque`.
+- The CLI's root is the entry's directory: checking `shapes/geometry/ids.telos` on its
+  own looks for its imports under `shapes/geometry/`.
+- No host loads code for `Module<T>`.

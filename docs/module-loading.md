@@ -59,8 +59,11 @@ The core adds what the host cannot be trusted to do alone:
   (`import-cycle: a -> b -> a`). Recursion inside one module stays legal.
 - **Determinism**: the linked program does not depend on the order answers arrive.
   Spans, link order and names derive from the graph, not the arrival order.
-- **`std/`**: modules under `std/` belong to the language, not the host. The core
-  answers them itself (`std/module` declares `Module<T>` and `LoadError`).
+- **Built-in modules**: `std/module` belongs to the language, not the host. The core
+  answers it itself (it declares `Module<T>` and `LoadError`), and its id is reserved
+  whoever resolves to it. Every other path, the library's `std/option` or
+  `std/list` included, is the host's: a host decides where its standard library
+  lives.
 
 ## Linking
 
@@ -74,8 +77,15 @@ linker turns the module graph into one `ast::Program`.
 - Every name is resolved per module (locals, then declarations and imports of the
   module) and every top-level declaration of a non-entry module gets a **stable
   linked name** `Name@module-id` (`Counter@counters`, `counting_from@counters/local`).
-  `@` cannot occur in source names, so nothing collides; the entry module keeps its
-  plain names, so hosts call `main`, grant `Console` and read constructors as before.
+  `@` cannot occur in source names, so nothing collides; the entry module and
+  `std/module` keep their plain names, so hosts call `main`, grant `Console` and handle
+  `Module` as before. An effect declared in another module reaches the host under its
+  linked name (`--grant Log@util/words`): unambiguous, and stable as long as the id is.
+  Constructors, operations and fields keep their names; they are found through their
+  type or effect.
+- Linked names do not leak to readers: values print with the source name
+  (`TooBig(1)`), and `Linked::render` writes a diagnostic in the module it points
+  into, a linked name as `f` inside its own module and `numbers.f` elsewhere.
   An alias or re-export maps to the same linked name, so identity is preserved
   (§11.5: one installation satisfies requests through both paths).
 - Importing executes nothing: a module is declarations only, and the link is a
@@ -101,7 +111,19 @@ pub opaque type UserId = | UserId(String)   // exported type, private constructo
 - Rejected while linking: a missing or private member, a wildcard, two bindings of one
   name (including an import against a declaration), a cycle, constructing or matching
   another module's opaque type, and a name a module neither declares nor imports
-  (including the entry module's private names).
+  while another module declares it (`TooBig is not declared or imported in module
+  main (it is declared in util/numbers)`).
+- Only union types can be `pub opaque` in this implementation.
+- Two unions of one module may share a constructor name (`Door.Open`, `Valve.Open`);
+  the checker resolves them through their types as before.
+
+### The CLI host
+
+`telos check` and `telos run` load every script as a module graph. Imports resolve
+against the entry's directory: in `app/main.telos`, `import counters/local` is
+`app/counters/local.telos`, and that root-relative path is the module's id. Standard
+input resolves against the working directory. A script without imports links to
+exactly the program it parsed to before, with the same diagnostics.
 
 ## Integration contract for JS/Wasm hosts (follow-up)
 
