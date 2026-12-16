@@ -10,7 +10,8 @@ telos run examples/modules/shapes/main.telos          # (Ok(7), 3, 3, -2)
 telos run examples/modules/plugin-loading.telos       # ("hello", "hello!", "cannot load absent: missing")
 ```
 
-The CLI resolves imports against the directory of the entry script: in
+The CLI resolves imports against the directory of the entry script (for
+`telos run main.telos`, the working directory): in
 `counter/main.telos`, `import counters/local` names `counter/counters/local.telos`.
 That path (`counters/local`) is the module's id, so every module that imports it
 shares one module. Importing runs no code. Imports stay under that directory: a path has no `.` or

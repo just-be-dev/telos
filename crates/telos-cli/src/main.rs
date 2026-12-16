@@ -14,6 +14,7 @@ mod args;
 mod check;
 mod cli;
 mod exit;
+mod grants;
 mod input;
 mod modules;
 mod run;

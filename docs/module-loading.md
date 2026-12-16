@@ -82,7 +82,9 @@ linker turns the module graph into one `ast::Program`.
   `@` cannot occur in source names, so nothing collides; the entry module and
   `std/module` keep their plain names, so hosts call `main`, grant `Console` and handle
   `Module` as before. An effect declared in another module reaches the host under its
-  linked name (`--grant Log@util/words`): unambiguous, and stable as long as the id is.
+  linked name; the CLI grants it as `--grant util/words.Log` (the module id), as
+  `words.Log` when no other module id ends in `words`, or by the linked name
+  `--grant Log@util/words`. A plain `--grant Log` never selects it.
   Constructors, operations and fields keep their names; they are found through their
   type or effect.
 - Linked names do not leak to readers: values print with the source name
@@ -123,8 +125,9 @@ pub opaque type UserId = | UserId(String)   // exported type, private constructo
 
 `telos check` and `telos run` load every script as a module graph. Imports resolve
 against the entry's directory: in `app/main.telos`, `import counters/local` is
-`app/counters/local.telos`, and that root-relative path is the module's id. Standard
-input resolves against the working directory. Imports cannot leave the root:
+`app/counters/local.telos`, and that root-relative path is the module's id. A bare
+file name (`main.telos`) has the working directory as its root, as `./main.telos` does.
+Standard input resolves against the working directory. Imports cannot leave the root:
 specifiers have no `.` or `..` segments, and a file whose real path (symbolic links
 followed) is outside the root does not resolve. A script without imports links to
 exactly the program it parsed to before, with the same diagnostics.
