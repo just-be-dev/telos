@@ -1,0 +1,40 @@
+// zip over every kind of source on either side: a user type, a range, a list, a
+// view, String.scalars and reversed. A given of Iterate reaches the second source
+// through Alongside's forwarding implementation.
+import std/iterate.{collect, map, take, zip}
+
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+}
+
+impl evens() for Iterate<Range, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => if n > 4 { None } else { Some((n, n + 2)) }
+}
+
+fn user_first() -> List<(Int, Int)> {
+    collect(zip(Countdown(3), 1..10))
+}
+
+fn user_second() -> List<(Int, Int)> {
+    collect(zip(1..10, Countdown(2)))
+}
+
+fn both_user() -> List<(Int, Int)> {
+    collect(zip(Countdown(2), Countdown(5)))
+}
+
+fn views() -> List<(String, Int)> {
+    collect(zip(["x", "y"], take(map(Countdown(9), fn(n: Int) { n * 2 }), 5)))
+}
+
+fn scalars() -> List<(String, Int)> {
+    collect(zip(String.scalars("hé"), reversed(1..5)))
+}
+
+fn given_second() -> List<(String, Int)> {
+    collect(zip(["a", "b", "c", "d"], 1..100)) given evens()
+}

@@ -1,0 +1,68 @@
+{
+  "format": "telos-conformance/1",
+  "title": "a given replaces the traversal of a range, a user type and scalars; a loop's evidence is fixed",
+  "source": "scoped-sources.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.1"],
+  "note": "§2.2 (proposed, iteration design phase 3): the evidence of a for loop or a consumer's Iterate requirement is selected like any request's (§5.6.1): a given in the same body, then a declared requirement, then the canonical implementation. It is selected once per loop (iteration design §H, fixed evidence).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "overrides: block loop, undeclared callee, consumers over a user type and scalars",
+      "mode": "call",
+      "entry": "overrides",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "12"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "list": [
+                {
+                  "int": "30"
+                },
+                {
+                  "int": "20"
+                },
+                {
+                  "int": "10"
+                }
+              ]
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "fixed: a given inside the body does not change the running traversal",
+      "mode": "call",
+      "entry": "fixed",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "3:100;2:100;1:100;"
+        }
+      }
+    },
+    {
+      "name": "fixed_range: a given in the body leaves the range loop canonical",
+      "mode": "call",
+      "entry": "fixed_range",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "123"
+        }
+      }
+    }
+  ]
+}

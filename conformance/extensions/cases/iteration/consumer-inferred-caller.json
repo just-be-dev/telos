@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "an unannotated wrapper passes Iterate on; a caller that fixes the source as Int is rejected at check time",
+  "source": "consumer-inferred-caller.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.3"],
+  "note": "Proposed, iteration design phase 4: the generic consumers count, any, all, find, fold and collect of the bundled module std/iterate are ordinary functions over Iterate evidence (§2.2, §5.6.6, §11.5). Iterate<Int> has no implementation, so the call is rejected where it is made (§2.2: a traversal effect's key is known and no evidence is in scope), and the call's requirement stays unresolved and is a requirement of sizes (§5.6.3), outside its declared requirements {}.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "runs": [],
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 12
+        }
+      }
+    ]
+  }
+}

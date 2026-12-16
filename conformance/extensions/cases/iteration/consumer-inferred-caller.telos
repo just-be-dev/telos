@@ -1,0 +1,15 @@
+// An unannotated wrapper passes Iterate<S> on to its callers; a caller that fixes
+// S as Int is rejected at check time, at the call, before anything runs.
+import std/iterate.{count}
+
+fn wrapper(source) {
+    count(source)
+}
+
+fn caller() {
+    wrapper(5)
+}
+
+fn fine() {
+    wrapper([1, 2])
+}

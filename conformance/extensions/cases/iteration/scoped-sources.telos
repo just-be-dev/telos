@@ -1,0 +1,69 @@
+// §2.2, §5.6.1: a given replaces the canonical traversal of any source type, not
+// only lists: a range, a user type and a String.scalars view, around a loop or
+// around a consumer that declares the requirement. The evidence a loop selected is
+// fixed for that loop: a given for the same key inside the body changes only
+// requests made inside it.
+import std/iterate.{collect, count, fold}
+
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+}
+
+impl evens() for Iterate<Range, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => if n > 6 { None } else { Some((n, n + 2)) }
+}
+
+impl scaled(k: Int) for Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => if n <= 0 { None } else { Some((n * k, n - 1)) }
+}
+
+impl one_scalar() for Iterate<Scalars, String, Int> {
+    Start(_) => 0
+    Next(_, i) => if i > 0 { None } else { Some(("!", 1)) }
+}
+
+fn sum_range() -> Int {
+    mut t = 0
+    for n in 1..3 {
+        t += n
+    }
+    t
+}
+
+// The loop in the block uses evens; sum_range declares no Iterate and keeps the
+// canonical range traversal; the consumers declare it and see the given.
+fn overrides() -> (Int, Int, List<Int>, Int) {
+    let loop_total = {
+        mut t = 0
+        for n in 1..100 {
+            t += n
+        }
+        t
+    } given evens()
+    let callee = sum_range() given evens()
+    let user = collect(Countdown(3)) given scaled(10)
+    let scalars = count(String.scalars("abc")) given one_scalar()
+    (loop_total, callee, user, scalars)
+}
+
+fn fixed() -> String {
+    mut out = ""
+    for n in Countdown(3) {
+        let inner = { fold(Countdown(1), 0, fn(a: Int, b: Int) { a + b }) } given scaled(100)
+        out = "{out}{n}:{inner};"
+    }
+    out
+}
+
+fn fixed_range() -> String {
+    mut out = ""
+    for n in 1..3 {
+        out = { "{out}{n}" } given evens()
+    }
+    out
+}

@@ -1,0 +1,224 @@
+{
+  "format": "telos-conformance/1",
+  "title": "zip pairs any two traversable sources, user types on either side",
+  "source": "zip-sources.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.1"],
+  "note": "§2.2 (proposed, iteration design phase 5): std/iterate's zip requires Iterate<A> | Alongside<B>, where Alongside forwards to Iterate for every source (iteration design §E, 'As implemented (phase 5): Alongside').",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "user_first: a user type first, a range second",
+      "mode": "call",
+      "entry": "user_first",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "user_second: a range first, a user type second",
+      "mode": "call",
+      "entry": "user_second",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "both_user: a user type on both sides, unequal lengths",
+      "mode": "call",
+      "entry": "both_user",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "5"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "4"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "views: a list and a view of a user type",
+      "mode": "call",
+      "entry": "views",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "x"
+                },
+                {
+                  "int": "18"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "y"
+                },
+                {
+                  "int": "16"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "scalars: String.scalars and reversed",
+      "mode": "call",
+      "entry": "scalars",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "h"
+                },
+                {
+                  "int": "5"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "é"
+                },
+                {
+                  "int": "4"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "given_second: a given for the second source's Iterate",
+      "mode": "call",
+      "entry": "given_second",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "a"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "b"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "c"
+                },
+                {
+                  "int": "4"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
