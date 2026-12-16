@@ -27,7 +27,7 @@ let result = {
     {
         let first = Counter.Next
         first + (Counter.Next)
-    } with counting_from(start)
+    } given counting_from(start)
 }
 ```
 
@@ -229,7 +229,7 @@ Click(p) as e | Move(p) as e      // alias each alternative
 (Click(p) | Move(p)) as e          // parenthesize the whole or-pattern
 ```
 
-Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B as e)` aliases only `B`, and `Some((A | B) as e)` aliases the payload. `as` is not an operator on expressions. The only other `as` is the instance name after a `with` operand (§3.4.1), which occurs in expression position and never inside a pattern. A pattern cannot contain `with`, so the two never meet.
+Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B as e)` aliases only `B`, and `Some((A | B) as e)` aliases the payload. `as` is not an operator on expressions. The only other `as` is the instance name after a `given` operand (§3.4.1), which occurs in expression position and never inside a pattern. A pattern cannot contain `given`, so the two never meet.
 
 **Binding.** The alias is an immutable local with the scope of the pattern's other bindings: the guard, if any, and the arm or clause body. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the `Authenticated` case type, and it widens to the full state type where a union is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
 

@@ -14,7 +14,7 @@ impl fixture() for Module<Plugin> {
 }
 
 fn check() {
-    apply("echo", "hello") with fixture()
+    apply("echo", "hello") given fixture()
 }
 ```
 
@@ -26,7 +26,7 @@ fn check() {
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
-| Evaluate `check()` and then `apply("absent", "hello") with fixture()` | Return `Ok("hello")` and `Err(LoadError("absent", "missing"))`. Neither call needs a host loader. |
+| Evaluate `check()` and then `apply("absent", "hello") given fixture()` | Return `Ok("hello")` and `Err(LoadError("absent", "missing"))`. Neither call needs a host loader. |
 | Call `apply` at a closed entry with no loader | Report the missing `Module<Plugin>` even for a literal path. |
 | Load a record with extra exports, then one missing `transform` | Project the first. Return a load error for the second before invoking any plugin code. |
 | Supply a transform requiring network access or retaining a forbidden handle | Reject the load even if the field names match. |

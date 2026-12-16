@@ -42,7 +42,7 @@ import counters
 import counters/local as local_counter
 
 fn main() {
-    counters.pair() with local_counter.counting_from(10)
+    counters.pair() given local_counter.counting_from(10)
 }
 ```
 
@@ -146,12 +146,12 @@ import counters.{Counter, pair}
 
 fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<Int, Counter>> {
     let provider: Impl<Int, Counter> = Module.Load(path)!
-    pair() with provider(10)
+    pair() given provider(10)
 }
 ```
 
 A module can satisfy this request with `pub impl install(start: Int) for Counter`
-using the body of `counting_from` above. Loading yields the installer. Only `with`
+using the body of `counting_from` above. Loading yields the installer. Only `given`
 runs setup. If setup or a clause needs `Logger`, the requested contract must allow
 it, for example `Impl<Int, Counter requires Logger>`. Installing that value leaves
 `Logger` outstanding unless supplied locally.

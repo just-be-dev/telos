@@ -15,7 +15,7 @@
 | Select an operation where a canonical implementation exists, then invoke under a matching local installation | Use the local installation. |
 | Match an ordinary closure as an operation description | Reject. Only explicit descriptions support operation patterns. |
 | Supply `store.Read("name")` as `Op<Storage, String?>` | Reject loss of the explicit receiver. |
-| Configure `seeded_random(42)` and use it with `with` | Check only the declared configuration argument. |
+| Configure `seeded_random(42)` and use it with `given` | Check only the declared configuration argument. |
 
 ### 12.22 Pipelines
 

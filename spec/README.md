@@ -48,7 +48,7 @@ chapter file and every `##` and `###` heading.
     - [3.1 Partial application and closures](03-direct-calls.md#31-partial-application-and-closures)
     - [3.2 Pipelines](03-direct-calls.md#32-pipelines)
     - [3.3 Operations and answers](03-direct-calls.md#33-operations-and-answers)
-    - [3.4 Supplying implementations with `with`](03-direct-calls.md#34-supplying-implementations-with-with)
+    - [3.4 Supplying implementations with `given`](03-direct-calls.md#34-supplying-implementations-with-given)
 - [`04-scoped-calls.md`](04-scoped-calls.md): 4. Scoped calls
   - [4. Scoped calls](04-scoped-calls.md#4-scoped-calls)
     - [4.1 Returning and propagating results](04-scoped-calls.md#41-returning-and-propagating-results)

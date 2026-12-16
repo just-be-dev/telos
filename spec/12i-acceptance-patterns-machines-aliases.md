@@ -46,8 +46,8 @@ These cases are provisional (§6.5 is **Proposed**).
 | Use `Err(NotAuthenticated)` as that clause’s transition | Reject the result value where a state and reply are required. |
 | `Bank.Authenticate` fails inside the `Locked, Authenticate` clause | The caller gets the bank error. The state stays `Locked`. |
 | `Bank.Withdraw` fails inside the `Authenticated` clause | The caller gets the error. The state is unchanged. No bank effect already performed is undone. |
-| Install `atm()` twice with `with`, once nested in the other | Each installation starts at `Locked` with its own state. |
-| Pass a live reference (`as a`, then `with a`) | The instance and its state are shared. No initialization runs again. |
+| Install `atm()` twice with `given`, once nested in the other | Each installation starts at `Locked` with its own state. |
+| Pass a live reference (`as a`, then `given a`) | The instance and its state are shared. No initialization runs again. |
 | Check `initial` and setup | Evaluated once per installation, in the outer environment, before the first request. |
 | Omit the clause for one `(state, operation)` pair | Reject the incomplete coverage. |
 | Place a clause shadowing a later one | Reject the unreachable clause. |
@@ -69,7 +69,7 @@ These cases are provisional (§6.5 is **Proposed**).
 | `A \| B as s { … }` where only `B` has the alias | Reject. The alternatives bind different names. |
 | `A as s \| B as s { … }` and `(A \| B) as s { … }` | Accept. `s` has the state type of the admitted cases. |
 | `initial Locked` followed by `Authenticated(account) as s {` on the next line | Parse `Locked` as the whole initial value, then a group. |
-| `initial Locked as s` | Reject. `as` is not an expression operator, and `with … as` needs a `with` operand. |
+| `initial Locked as s` | Reject. `as` is not an expression operator, and `given … as` needs a `given` operand. |
 | `Locked, Withdraw(Money(n) as m) => …` | Accept. `m` aliases the argument component. |
 | `Locked, Authenticate(pin) as o` or `Authenticate(pin) as o` in a group or `impl` clause | Reject. The operation pattern as a whole is a request, not a value, so only its argument components take `as`. |
 | A group head `_ { Logout => Locked }` | Accept. It is `_, Logout => Locked`. |
@@ -102,8 +102,8 @@ These cases are provisional (§2.3.6 is **Proposed**).
 | Use `as` in an `impl` clause such as `Find(Id(n) as id) => …` | Accept. Binders are local to the clause. |
 | Use `as` in a `catch` arm | Accept with the same scoping as `match`. |
 | Use `as` in the state pattern of a machine clause | Accept. It names the whole matched state. |
-| `e with x as a` in an arm body, and `Foo as f` in the arm's pattern | Both accepted and unrelated: one names an instance, the other a matched value. |
-| `with` inside a pattern, or `as` after an expression that is not a `with` operand | Reject. |
+| `e given x as a` in an arm body, and `Foo as f` in the arm's pattern | Both accepted and unrelated: one names an instance, the other a matched value. |
+| `given` inside a pattern, or `as` after an expression that is not a `given` operand | Reject. |
 | Pattern `x as y` where `y` shadows an outer name | Accept. The alias shadows as any binder does. |
 
 

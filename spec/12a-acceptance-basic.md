@@ -53,10 +53,10 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Drop a failed child handle | The owning scope still accounts for failure. |
 | Invoke `main` from §1 twice | Both calls return `((10, 11), (12, 13))`. |
 | Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
-| Bind `let f = pair` and evaluate `f() with counting_from(5)` | Return `(5, 6)`. |
-| Evaluate `roll() with seeded_random(42)` | Supply `Random` and retain `Logger`. |
+| Bind `let f = pair` and evaluate `f() given counting_from(5)` | Return `(5, 6)`. |
+| Evaluate `roll() given seeded_random(42)` | Supply `Random` and retain `Logger`. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
-| Supply an ordinary callback as the right operand of `with` | Reject the missing implementation contract. |
+| Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |
 | Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |
 | Remove an unused binding from a handler installation | Default routing and initialization count stay unchanged. |
 | Return the closures in §6.3 | Accept `snapshot` and reject `invalid`. |

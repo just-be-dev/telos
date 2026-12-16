@@ -37,7 +37,7 @@ Task.scope(fn(tasks) {
         {
             tasks.Fork(fn() { db.Query("SELECT 1") })
             ()
-        } with postgres(url) as db
+        } given postgres(url) as db
     }
 })!
 ```
@@ -125,7 +125,7 @@ fn example() {
 }
 ```
 
-The actor wrapper takes a configured implementation and an ordinary callback. The owner manages the installation for the callback’s lifetime. Each actor has its own identity and state. Using `expr with counter(0)` directly keeps state fiber-local.
+The actor wrapper takes a configured implementation and an ordinary callback. The owner manages the installation for the callback’s lifetime. Each actor has its own identity and state. Using `expr given counter(0)` directly keeps state fiber-local.
 
 Install the actor **outside** the task scope that shares it. The inner scope joins its children before the actor shuts down. Joining both children before reading ensures both increments have finished. A read before those joins could run first. To overlap work, fork a computation and keep its task handle. Forking schedules a caller and does not guarantee that its request has arrived.
 
