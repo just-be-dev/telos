@@ -401,7 +401,7 @@ impl Checker<'_> {
     /// is exported from an inferred function otherwise (iteration design D.4).
     fn for_item(&mut self, items: &Expr, t: &Ty, traversal: Option<&Traversal>) -> Ty {
         let pruned = self.store.prune(t);
-        // The items of a list, a range or a view are known without a site.
+        // Without a traversal, the items of a list, a range or a view.
         let known = match &pruned {
             Ty::List(item) => Some((**item).clone()),
             Ty::Range => Some(Ty::Int),
@@ -416,12 +416,14 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             (_, Some(traversal)) => {
-                self.traversal_sources.insert(traversal.anchor, items.anchor());
+                self.traversal_sources.insert(traversal.anchor, items.span);
                 self.scope.define(TRAVERSAL_SOURCE, t.clone(), false);
                 let state = self.expr(&traversal.start);
                 self.scope.define(TRAVERSAL_STATE, state.clone(), false);
                 let step = self.expr(&traversal.next);
-                let item = known.unwrap_or_else(|| self.store.fresh());
+                // The evidence decides the item type, even for a list: a declared
+                // `requires Iterate<List<Int>>` answers its own `Item`.
+                let item = self.store.fresh();
                 let expected = Ty::option(Ty::Tuple(vec![item.clone(), state]));
                 self.flow(codes::TYPE_MISMATCH, traversal.anchor, "for", &step, &expected);
                 item

@@ -1205,6 +1205,19 @@ impl Checker<'_> {
             leftover.push((effect.to_owned(), None));
             return;
         }
+        // A source whose type is not known, in a body whose requirements are not
+        // inferred, cannot select evidence and cannot pass the choice to callers.
+        if depth == 0
+            && env.kind == BodyKind::Fn
+            && env.inferred_owner.is_none()
+            && let Some(&source) = self.traversal_sources.get(&span)
+            && let Some(Ty::Var(_)) = args.first().map(|k| self.store.prune(k))
+        {
+            let message = "Cannot tell what is being iterated: the type of this expression is not known here. Annotate it, or declare requires Iterate<S, T> for its type (spec §2.2)";
+            self.error(codes::CANONICAL, message, source);
+            plan.failed = true;
+            return;
+        }
         // Otherwise it joins the row.
         match env.kind {
             BodyKind::Fn => {
