@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use telos_core::Span;
 use telos_syntax::ast::{
-    Alternative, Expr, ExprKind, FieldType, Ident, Pattern, PatternKind, RecordEntry, Type,
-    TypeBody, TypeDecl, TypeKind,
+    Alternative, Expr, ExprKind, FieldType, Ident, Pattern, PatternKind, RecordEntry, Selector,
+    Type, TypeBody, TypeDecl, TypeKind,
 };
 
 use super::{Checker, CtorInfo, CtorKind, CtorSig};
@@ -672,15 +672,26 @@ impl Checker<'_> {
         if matches!(self.store.prune(&t), Ty::Never) { Ty::Never } else { Ty::Unit }
     }
 
-    /// `root.a.b = value`: replace a field of the record in the `mut` binding `root`.
+    /// `root.a[i].b = value` (§5.3, §5.3.1): replace a field or element of the value
+    /// in the `mut` binding `root`. Indices are checked before the value, in source
+    /// order, as they run.
     pub(super) fn set_field(
         &mut self,
         root: &Ident,
-        path: &[Ident],
+        path: &[Selector],
         value: &Expr,
         span: Span,
     ) -> Ty {
+        let mut never = false;
+        for selector in path {
+            if let Selector::Index { index, .. } = selector {
+                let i = self.expr(index);
+                never |= matches!(self.store.prune(&i), Ty::Never);
+                self.flow(codes::TYPE_MISMATCH, index.anchor(), "Index", &i, &Ty::Int);
+            }
+        }
         let t = self.expr(value);
+        never |= matches!(self.store.prune(&t), Ty::Never);
         let Some(cell) = self.scope.lookup(&root.name).cloned() else {
             let global =
                 self.globals.contains_key(&root.name) || self.decls.contains_key(&root.name);
@@ -694,7 +705,12 @@ impl Checker<'_> {
         };
         if !cell.mutable {
             let message = format!(
-                "Cannot update a field of immutable binding {}; declare it with mut (§5.3)",
+                "Cannot update {} of immutable binding {}; declare it with mut (§5.3)",
+                if path.iter().all(|s| matches!(s, Selector::Field(_))) {
+                    "a field"
+                } else {
+                    "an element"
+                },
                 root.name
             );
             self.error(codes::IMMUTABLE_ASSIGN, message, span);
@@ -703,13 +719,27 @@ impl Checker<'_> {
         self.touch(&cell, root.span);
         self.escape(&t, Some(cell.depth));
         let mut current = cell.ty.clone();
+        let mut place = root.name.clone();
         for step in path {
-            current = self.field(&current, &step.name, step.span);
+            match step {
+                Selector::Field(name) => {
+                    current = self.field(&current, &name.name, name.span);
+                    place.push('.');
+                    place.push_str(&name.name);
+                }
+                Selector::Index { open, .. } => {
+                    let item = self.store.fresh();
+                    let list = Ty::list(item.clone());
+                    let context = format!("Indexing {place}");
+                    self.flow(codes::TYPE_MISMATCH, *open, &context, &current, &list);
+                    current = item;
+                    place.push_str("[_]");
+                }
+            }
         }
-        let names: Vec<&str> = path.iter().map(|p| p.name.as_str()).collect();
-        let context = format!("Assignment to {}.{}", root.name, names.join("."));
+        let context = format!("Assignment to {place}");
         self.flow(codes::TYPE_MISMATCH, span, &context, &t, &current);
-        if matches!(self.store.prune(&t), Ty::Never) { Ty::Never } else { Ty::Unit }
+        if never { Ty::Never } else { Ty::Unit }
     }
 }
 

@@ -102,6 +102,8 @@ pub(crate) enum Node {
     Complete { wrap: Wrap, target: Target, inner: NodeId },
     /// `[a, b, ...]`.
     List(Box<[NodeId]>),
+    /// `object[index]` (§5.3.1); the node's span is the `[`.
+    Index { object: NodeId, index: NodeId },
     /// A string with interpolated parts (provisional: audit decision P7).
     Interp(Box<[InterpNode]>),
     /// `loop`, `while` or `for` (§2.2); `body` is a [`Node::Block`].
@@ -157,8 +159,29 @@ pub(crate) enum StmtKind {
     Assign { name: Name, value: NodeId },
     /// `let pattern = init` with an irrefutable pattern.
     LetPattern { pattern: Pat, init: NodeId },
-    /// `root.path = value`: replace a field of the record in the `mut` binding `root`.
-    SetField { root: Name, path: Box<[Name]>, value: NodeId },
+    /// `root.a[i] = value` (§5.3, §5.3.1): replace a field or element of the value in
+    /// the `mut` binding `root`. The index operands run in order, then `value`, then
+    /// the commit reads `root`, checks every index and stores, or stores nothing.
+    SetField { root: Name, path: Box<[PlaceStep]>, value: NodeId },
     /// An expression statement.
     Expr(NodeId),
+}
+
+/// One selector of a [`StmtKind::SetField`] place.
+#[derive(Debug)]
+pub(crate) enum PlaceStep {
+    /// `.name`.
+    Field(Name),
+    /// `[index]`; `open` is the `[`, where an out-of-range index is reported.
+    Index { index: NodeId, open: Span },
+}
+
+impl PlaceStep {
+    /// The index operand, for an index selector.
+    pub(crate) fn index(&self) -> Option<NodeId> {
+        match self {
+            Self::Field(_) => None,
+            Self::Index { index, .. } => Some(*index),
+        }
+    }
 }

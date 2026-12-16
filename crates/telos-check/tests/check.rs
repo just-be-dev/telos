@@ -492,3 +492,27 @@ impl bad() for Ask { Read(k), k => 1 }
         &["error[pattern]@3"],
     );
 }
+
+#[test]
+fn indexed_lists_are_typed() {
+    verified(
+        "fn grid() -> Int {
+    mut g = List.filled(8, List.filled(8, 0))
+    g[0][0] = 1
+    g[0][0]
+}
+fn get(xs: List<String>) -> String? {
+    List.get(xs, 0)
+}",
+    );
+    rejects("fn f() -> Int {\n    let xs = [1]\n    xs[\"a\"]\n}", &["error[type-mismatch]@3"]);
+    rejects(
+        "fn f() -> Int {\n    let xs = [1]\n    xs[0] = 2\n    0\n}",
+        &["error[immutable-assign]@3"],
+    );
+    rejects(
+        "fn f() -> Int {\n    mut xs = [1]\n    xs[0] = \"a\"\n    0\n}",
+        &["error[type-mismatch]@3"],
+    );
+    rejects("fn f() -> Int {\n    let n = 3\n    n[0]\n}", &["error[type-mismatch]@3"]);
+}

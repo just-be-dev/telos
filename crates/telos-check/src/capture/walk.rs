@@ -14,8 +14,8 @@ use std::rc::Rc;
 use telos_core::{Diagnostic, Phase, Severity, Span};
 use telos_syntax::ast::{
     Arg, Block, Decl, Else, Expr, ExprKind, FnDecl, ImplDecl, InterpPart, Lambda, LoopKind,
-    MachineDecl, Param, Pattern, PatternKind, Program, RecordEntry, Stmt, StmtKind, Type, TypeBody,
-    TypeKind,
+    MachineDecl, Param, Pattern, PatternKind, Program, RecordEntry, Selector, Stmt, StmtKind, Type,
+    TypeBody, TypeKind,
 };
 
 use super::affine::{Conflict, State};
@@ -707,7 +707,12 @@ impl<'p> Analyzer<'p> {
                 self.store(&name.name, &v, s.span);
                 Val::owned()
             }
-            StmtKind::SetField { root, value, .. } => {
+            StmtKind::SetField { root, path, value } => {
+                for selector in path {
+                    if let Selector::Index { index, .. } = selector {
+                        self.expr(index);
+                    }
+                }
                 let v = self.expr(value);
                 self.store(&root.name, &v, s.span);
                 Val::owned()
@@ -853,6 +858,12 @@ impl<'p> Analyzer<'p> {
             }
             ExprKind::Absent { operand, .. } => self.expr(operand),
             ExprKind::Call { callee, args, open } => self.call(callee, args, *open, e.span),
+            // An element carries what its list carries (lists are opaque).
+            ExprKind::Index { object, index, .. } => {
+                let v = self.expr(object);
+                self.expr(index);
+                v.opaque()
+            }
             ExprKind::With(w) => self.with(w),
             ExprKind::Match(m) => {
                 let v = self.expr(&m.scrutinee);

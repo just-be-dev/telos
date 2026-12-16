@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use telos_core::{Code, Diagnostic, Phase, Span};
 use telos_syntax::ast::{
     Arg, Block, Clause, Decl, EffectDecl, Else, Expr, ExprKind, Ident, ImplDecl, ImplKind,
-    LoopKind, OpCase, Param, Pattern, PatternKind, Program, RecordEntry, Stmt, StmtKind, Type,
-    TypeKind,
+    LoopKind, OpCase, Param, Pattern, PatternKind, Program, RecordEntry, Selector, Stmt, StmtKind,
+    Type, TypeKind,
 };
 
 use crate::codes;
@@ -432,8 +432,13 @@ impl Walker {
                     self.mention(&name.name);
                     self.expr(value);
                 }
-                StmtKind::SetField { root, value, .. } => {
+                StmtKind::SetField { root, path, value } => {
                     self.mention(&root.name);
+                    for selector in path {
+                        if let Selector::Index { index, .. } = selector {
+                            self.expr(index);
+                        }
+                    }
                     self.expr(value);
                 }
                 StmtKind::Expr(e) => self.expr(e),
@@ -464,8 +469,13 @@ impl Walker {
                     self.mention(&name.name);
                     self.expr(value);
                 }
-                StmtKind::SetField { root, value, .. } => {
+                StmtKind::SetField { root, path, value } => {
                     self.mention(&root.name);
+                    for selector in path {
+                        if let Selector::Index { index, .. } = selector {
+                            self.expr(index);
+                        }
+                    }
                     self.expr(value);
                 }
                 StmtKind::Expr(e) => self.expr(e),
@@ -538,7 +548,8 @@ impl Walker {
             | ExprKind::Absent { operand: x, .. }
             | ExprKind::OptionalMember { object: x, .. }
             | ExprKind::Describe(x) => self.expr(x),
-            ExprKind::Binary { left, right, .. } => {
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index { object: left, index: right, .. } => {
                 self.expr(left);
                 self.expr(right);
             }
@@ -892,7 +903,15 @@ fn visit_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
     for s in stmts {
         match &mut s.kind {
             StmtKind::Let { init, .. } | StmtKind::LetPattern { init, .. } => visit(init, f),
-            StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => visit(value, f),
+            StmtKind::Assign { value, .. } => visit(value, f),
+            StmtKind::SetField { path, value, .. } => {
+                for selector in path {
+                    if let Selector::Index { index, .. } = selector {
+                        visit(index, f);
+                    }
+                }
+                visit(value, f);
+            }
             StmtKind::Expr(e) => visit(e, f),
         }
     }
@@ -951,7 +970,8 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Absent { operand: x, .. }
         | ExprKind::OptionalMember { object: x, .. }
         | ExprKind::Describe(x) => visit(x, f),
-        ExprKind::Binary { left, right, .. } => {
+        ExprKind::Binary { left, right, .. }
+        | ExprKind::Index { object: left, index: right, .. } => {
             visit(left, f);
             visit(right, f);
         }

@@ -61,6 +61,14 @@ pub const CONTINUATION_USED: Code = Code::new("continuation-used");
 /// `/` or `%` with a zero divisor (provisional: audit decision P9 leaves open whether
 /// this is a typed failure instead of a defect).
 pub const DIVISION_BY_ZERO: Code = Code::new("division-by-zero");
+/// A list index outside `0 <= i < length`, in a read `xs[i]` or at the commit of an
+/// indexed place (spec §5.3.1).
+pub const INDEX_OUT_OF_RANGE: Code = Code::new("index-out-of-range");
+/// `List.filled` with a negative count (spec §5.3.1).
+pub const NEGATIVE_COUNT: Code = Code::new("negative-count");
+/// `List.filled` with a count over [`Limits::max_list_items`](crate::Limits::max_list_items)
+/// or one the host cannot allocate: an execution limit (spec §2.5).
+pub const LIST_LIMIT: Code = Code::new("list-limit");
 /// A Float operation whose result is not finite (provisional: audit decision P9).
 pub const FLOAT_OVERFLOW: Code = Code::new("float-overflow");
 /// An exit function called after its `boundary` completed (§7.1).

@@ -490,6 +490,15 @@ pub enum ExprKind {
         /// The `(` (the reference's `loc`), or the pipe operator.
         open: Span,
     },
+    /// `object[index]` (spec §5.3.1): the element of a `List` at a zero-based index.
+    Index {
+        /// The list.
+        object: Box<Expr>,
+        /// The index.
+        index: Box<Expr>,
+        /// The `[` (the reference-style `loc`).
+        open: Span,
+    },
     /// `body given implementation as alias`: run `body` handled by `implementation`.
     With(Box<With>),
     /// A braced list of implementation operands, used as the right side of `given`.
@@ -635,7 +644,7 @@ impl Expr {
             ExprKind::Absent { question, .. } => *question,
             ExprKind::OptionalMember { name, .. } => name.span,
             ExprKind::Coalesce { op_span, .. } => *op_span,
-            ExprKind::Call { open, .. } => *open,
+            ExprKind::Call { open, .. } | ExprKind::Index { open, .. } => *open,
             ExprKind::With(with) => with.with_span,
             _ => self.span,
         }
@@ -683,15 +692,29 @@ pub enum StmtKind {
         /// The value.
         init: Expr,
     },
-    /// `root.a.b = e` (spec §5.3): replace a field of the record in the `mut`
-    /// binding `root`; other copies of the record are unchanged.
+    /// `root.a[i].b = e` (spec §5.3, §5.3.1): replace a field or element of the
+    /// value in the `mut` binding `root`; other copies of the value are unchanged.
     SetField {
         /// The updated binding.
         root: Ident,
-        /// The field path, at least one name.
-        path: Vec<Ident>,
-        /// The new field value.
+        /// The selectors, at least one, outermost first.
+        path: Vec<Selector>,
+        /// The new field or element value.
         value: Expr,
+    },
+}
+
+/// One selector of an assignment place (spec §5.3.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Selector {
+    /// `.name`: a record field.
+    Field(Ident),
+    /// `[index]`: a list element.
+    Index {
+        /// The index expression.
+        index: Expr,
+        /// The `[`, where an out-of-range index is reported.
+        open: Span,
     },
 }
 

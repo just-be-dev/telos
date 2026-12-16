@@ -1,5 +1,6 @@
 //! Prelude functions the runtime implements: `List.each`, `List.map` and `boundary`
-//! (provisional: audit decision P6).
+//! (provisional: audit decision P6), and `List.filled` and `List.get` (§5.3.1, in
+//! [`lists`](crate::lists)).
 //!
 //! Each runs its callbacks through ordinary frames, so a long list or a deep
 //! `boundary` takes no native stack. `boundary(f)` calls `f` with an exit function;
@@ -33,6 +34,10 @@ pub enum Builtin {
     ListEach,
     /// `List.map(list, f)`.
     ListMap,
+    /// `List.filled(count, value)` (§5.3.1).
+    ListFilled,
+    /// `List.get(list, index)` (§5.3.1).
+    ListGet,
     /// `boundary(f)`.
     Boundary,
     /// `Op.invoke(request)` (spec §5.9).
@@ -65,6 +70,8 @@ impl Builtin {
         match name {
             "each" => Some(Self::ListEach),
             "map" => Some(Self::ListMap),
+            "filled" => Some(Self::ListFilled),
+            "get" => Some(Self::ListGet),
             _ => None,
         }
     }
@@ -75,6 +82,8 @@ impl Builtin {
         match self {
             Self::ListEach => "List.each",
             Self::ListMap => "List.map",
+            Self::ListFilled => "List.filled",
+            Self::ListGet => "List.get",
             Self::Boundary => "boundary",
             Self::OpInvoke => "Op.invoke",
             Self::Bracket => "bracket",
@@ -92,7 +101,7 @@ impl Builtin {
     /// The number of arguments.
     pub(crate) fn arity(&self) -> usize {
         match self {
-            Self::ListEach | Self::ListMap => 2,
+            Self::ListEach | Self::ListMap | Self::ListFilled | Self::ListGet => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke | Self::Seconds => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
@@ -253,6 +262,18 @@ pub(crate) fn apply(
             };
             let out = (*b == Builtin::ListMap).then(Vec::new);
             each(m, arg(), list, 0, out)
+        }
+        Builtin::ListFilled => {
+            let (count, value) = (arg(), arg());
+            let list = crate::lists::filled(&count, value, m.limits.max_list_items, site)?;
+            m.give(list);
+            Ok(())
+        }
+        Builtin::ListGet => {
+            let (list, index) = (arg(), arg());
+            let item = crate::lists::get(&list, &index, site)?;
+            m.give(item);
+            Ok(())
         }
         Builtin::Boundary => {
             let id = m.next_boundary();

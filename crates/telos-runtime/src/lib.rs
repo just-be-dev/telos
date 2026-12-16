@@ -56,6 +56,7 @@ mod handlers;
 mod heap;
 pub mod int;
 mod ir;
+mod lists;
 mod lower;
 mod machine;
 mod patterns;

@@ -536,3 +536,43 @@ fn provisions_replace_chains_in_surface_syntax() {
     }
     assert!(rendered("fn f() { work() given { a(), b() } as x }").contains("error[syntax]"));
 }
+
+#[test]
+fn indexing_is_postfix_on_the_same_line_only() {
+    let (source, program) = ok("fn main() {\n    g[1][2]\n}");
+    let ExprKind::Index { object, open, .. } = &last_expr(&program).kind else {
+        panic!("expected an index");
+    };
+    assert_eq!(slice(&source, *open), "[");
+    assert_eq!(source.position(open.start).utf8_column, 9);
+    assert!(matches!(object.kind, ExprKind::Index { .. }));
+    // The outer index is the last `[`. A `[` on the next line starts a list literal statement.
+    let (_, program) = ok("fn main() {\n    xs\n    [\n        1,\n        2\n    ]\n}");
+    assert_eq!(main_body(&program).stmts.len(), 2);
+    assert!(matches!(last_expr(&program).kind, ExprKind::List(_)));
+}
+
+#[test]
+fn places_mix_fields_and_indices() {
+    let (source, program) = ok("fn main() {\n    mut r = { a: [[0]] }\n    r.a[0][i + 1] = 2\n}");
+    let Some(StmtKind::SetField { root, path, .. }) =
+        main_body(&program).stmts.last().map(|s| &s.kind)
+    else {
+        panic!("expected a place");
+    };
+    assert_eq!(root.as_str(), "r");
+    assert!(matches!(&path[0], Selector::Field(f) if f.as_str() == "a"));
+    assert!(matches!(&path[1], Selector::Index { .. }));
+    let Selector::Index { index, open } = &path[2] else { panic!("expected an index") };
+    assert_eq!(slice(&source, index.span), "i + 1");
+    assert_eq!(slice(&source, *open), "[");
+}
+
+#[test]
+fn there_is_no_optional_indexing() {
+    assert_eq!(
+        rendered("fn main(xs) {\n    xs?[0]\n}"),
+        "test.telos:2:8: error[syntax]: There is no optional indexing: write `(xs?)[i]` to \
+         propagate absence, or use `List.get(xs, i)`"
+    );
+}

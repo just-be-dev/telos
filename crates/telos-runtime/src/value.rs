@@ -79,6 +79,30 @@ impl Tuple {
     pub fn items(&self) -> &[Value] {
         &self.items
     }
+
+    /// The items of `rc`, moved out when it is the only reference and copied
+    /// otherwise, with whether any of them may hold an environment.
+    pub(crate) fn into_items(rc: Rc<Self>) -> (Vec<Value>, bool) {
+        match Rc::try_unwrap(rc) {
+            Ok(mut t) => (std::mem::take(&mut t.items).into_vec(), t.has_env),
+            Err(rc) => (rc.items.to_vec(), rc.has_env),
+        }
+    }
+
+    /// A tuple of `items` that differ from a tuple whose `has_env` was `had_env` only
+    /// at `slot`, whose old item's `may_hold_env` was `old_had`. Scans the items only
+    /// when an environment-holding item was replaced by one without.
+    pub(crate) fn replaced(items: Vec<Value>, had_env: bool, slot: usize, old_had: bool) -> Self {
+        let new_has = items.get(slot).is_some_and(Value::may_hold_env);
+        let has_env = if new_has || !had_env {
+            new_has
+        } else if !old_had {
+            true
+        } else {
+            items.iter().any(Value::may_hold_env)
+        };
+        Self { items: items.into_boxed_slice(), has_env }
+    }
 }
 
 /// A record's fields, sorted by name, each name once. Records are immutable: a field
@@ -108,6 +132,20 @@ impl Record {
     #[must_use]
     pub fn fields(&self) -> &[(Name, Value)] {
         &self.fields
+    }
+
+    /// The fields of `rc`, sorted by name, moved out when it is the only reference
+    /// and copied otherwise.
+    pub(crate) fn into_fields(rc: Rc<Self>) -> Vec<(Name, Value)> {
+        match Rc::try_unwrap(rc) {
+            Ok(mut r) => std::mem::take(&mut r.fields).into_vec(),
+            Err(rc) => rc.fields.to_vec(),
+        }
+    }
+
+    /// The position of field `name` in [`Record::fields`].
+    pub(crate) fn position(&self, name: &str) -> Option<usize> {
+        self.fields.binary_search_by(|(n, _)| (**n).cmp(name)).ok()
     }
 
     /// The value of field `name`.

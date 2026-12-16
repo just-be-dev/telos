@@ -6,7 +6,7 @@
 //! | [`lower_member`], [`lower_record`], ... | [`Lowerer::expr`] | the expressions below; `Effect.op` goes on to [`handlers::lower_member`] |
 //! | [`eval`] | `Machine::eval` for [`Node::Data`] | starting one |
 //! | [`resume`] | `Machine::resume` for `Frame::Data` | an operand's value |
-//! | [`set_path`] | the machine's block for `root.a.b = v` | rebuilding the record |
+//! | [`check_place`], [`build_place`] | the machine's commit of `root.a[i] = v` | checking, then rebuilding the path |
 //! | [`trace_frame`] | the collector | what a frame keeps |
 //!
 //! Records are immutable values compared structurally; a field update builds a new
@@ -29,11 +29,12 @@ use crate::codes;
 use crate::completion::{Target, Wrap};
 use crate::handlers;
 use crate::heap::Tracer;
-use crate::ir::{Node, NodeId};
+use crate::ir::{Node, NodeId, PlaceStep};
+use crate::lists;
 use crate::lower::{Global, Lowerer};
 use crate::machine::{Env, Frame, Machine, defect};
 use crate::patterns::CtorInfo;
-use crate::value::{Constructor, Family, Name, Record, Value, Variant, format_value};
+use crate::value::{Constructor, Family, Name, Record, Tuple, Value, Variant, format_value};
 
 /// A lowered data expression.
 #[derive(Debug)]
@@ -368,39 +369,107 @@ fn field(object: &Value, name: &str, span: Option<Span>) -> Result<Value, Diagno
     }
 }
 
-/// `root` with the field at `path` replaced by `value`: every record on the path is
-/// copied, the rest shared.
-pub(crate) fn set_path(
+/// The commit of a place `root s1 ... sn = value` (spec §5.3, §5.3.1), first half:
+/// follow `path` through `root` from the outside in and check every selector, with
+/// `indices` the values of its index operands in order. Returns the position each
+/// selector selects. Reads nothing else and changes nothing, so a failure leaves
+/// `root` as it was. A field failure is reported at `span` (the statement), an index
+/// failure at its `[`.
+pub(crate) fn check_place(
     root: &Value,
-    path: &[Name],
-    value: Value,
+    path: &[PlaceStep],
+    indices: &[Value],
     span: Option<Span>,
-) -> Result<Value, Diagnostic> {
-    let mut chain: Vec<Rc<Record>> = Vec::with_capacity(path.len());
-    let mut current = root.clone();
-    for (i, name) in path.iter().enumerate() {
-        let Value::Record(r) = &current else {
-            return Err(field(&current, name, span)
-                .err()
-                .unwrap_or_else(|| defect(codes::INTERNAL, "not a record", span)));
+) -> Result<Vec<usize>, Diagnostic> {
+    let mut positions = Vec::with_capacity(path.len());
+    let mut current = root;
+    let mut indices = indices.iter();
+    for step in path {
+        let (at, next) = match step {
+            PlaceStep::Field(name) => {
+                let Value::Record(r) = current else {
+                    return Err(field(current, name, span)
+                        .err()
+                        .unwrap_or_else(|| defect(codes::INTERNAL, "not a record", span)));
+                };
+                let Some(at) = r.position(name) else {
+                    return Err(field(current, name, span)
+                        .err()
+                        .unwrap_or_else(|| defect(codes::INTERNAL, "no such field", span)));
+                };
+                (at, &r.fields()[at].1)
+            }
+            PlaceStep::Index { open, .. } => {
+                let Value::List(t) = current else {
+                    return Err(lists::read(current, &Value::Unit, *open)
+                        .err()
+                        .unwrap_or_else(|| defect(codes::INTERNAL, "not a list", span)));
+                };
+                let index = indices.next().ok_or_else(|| {
+                    defect(codes::INTERNAL, "Internal error: missing index", span)
+                })?;
+                let at = lists::checked_position(t.items(), index, *open)?;
+                (at, &t.items()[at])
+            }
         };
-        let r = Rc::clone(r);
-        if i + 1 < path.len() {
-            current = field(&current, name, span)?;
-        } else if r.get(name).is_none() {
-            field(&current, name, span)?;
-        }
-        chain.push(r);
+        positions.push(at);
+        current = next;
     }
+    Ok(positions)
+}
+
+/// The commit's second half: `root` with the value at `positions` (from
+/// [`check_place`] on the same `root` and `path`) replaced by `value`. Every record
+/// and list on the path is rebuilt, reusing its storage when nothing else refers to
+/// it; everything off the path is shared. Runs no code and cannot fail.
+pub(crate) fn build_place(
+    root: Value,
+    path: &[PlaceStep],
+    positions: &[usize],
+    value: Value,
+) -> Value {
+    enum Hole {
+        Record(Vec<(Name, Value)>, usize),
+        List { items: Vec<Value>, at: usize, had_env: bool, old_had: bool },
+    }
+    let mut holes = Vec::with_capacity(path.len());
+    let mut current = root;
+    for (step, &at) in path.iter().zip(positions) {
+        // `check_place` vetted the shape; anything else keeps the old value.
+        current = match (step, current) {
+            (PlaceStep::Field(_), Value::Record(r)) => {
+                let mut fields = Record::into_fields(r);
+                let Some(slot) = fields.get_mut(at) else { return Value::Unit };
+                let child = std::mem::replace(&mut slot.1, Value::Unit);
+                holes.push(Hole::Record(fields, at));
+                child
+            }
+            (PlaceStep::Index { .. }, Value::List(t)) => {
+                let (mut items, had_env) = Tuple::into_items(t);
+                let Some(slot) = items.get_mut(at) else { return Value::Unit };
+                let child = std::mem::replace(slot, Value::Unit);
+                let old_had = child.may_hold_env();
+                holes.push(Hole::List { items, at, had_env, old_had });
+                child
+            }
+            (_, other) => return other,
+        };
+    }
+    drop(current);
     let mut out = value;
-    for (record, name) in chain.into_iter().zip(path).rev() {
-        let mut fields = record.fields().to_vec();
-        if let Some(slot) = fields.iter_mut().find(|(n, _)| n == name) {
-            slot.1 = out;
-        }
-        out = Value::Record(Rc::new(Record::new(fields)));
+    while let Some(hole) = holes.pop() {
+        out = match hole {
+            Hole::Record(mut fields, at) => {
+                fields[at].1 = out;
+                Value::Record(Rc::new(Record::new(fields)))
+            }
+            Hole::List { mut items, at, had_env, old_had } => {
+                items[at] = out;
+                Value::List(Rc::new(Tuple::replaced(items, had_env, at, old_had)))
+            }
+        };
     }
-    Ok(out)
+    out
 }
 
 /// Report the scopes and values `frame` keeps alive.
@@ -431,10 +500,33 @@ mod tests {
     fn a_nested_update_copies_the_path_and_keeps_the_rest() {
         let inner = rec(vec![("x", Value::int(1)), ("y", Value::int(2))]);
         let root = rec(vec![("pos", inner), ("name", Value::str("a"))]);
-        let path: Vec<Name> = vec!["pos".into(), "x".into()];
-        let out = set_path(&root, &path, Value::int(9), None).expect("updated");
+        let path = vec![PlaceStep::Field("pos".into()), PlaceStep::Field("x".into())];
+        let at = check_place(&root, &path, &[], None).expect("checked");
+        let out = build_place(root.clone(), &path, &at, Value::int(9));
         assert_eq!(format_value(&out), "{ name: \"a\", pos: { x: 9, y: 2 } }");
         assert_eq!(format_value(&root), "{ name: \"a\", pos: { x: 1, y: 2 } }");
-        assert!(set_path(&root, &["nope".into()], Value::Unit, None).is_err());
+        assert!(check_place(&root, &[PlaceStep::Field("nope".into())], &[], None).is_err());
+    }
+
+    #[test]
+    fn an_indexed_update_checks_every_bound_first_and_keeps_copies() {
+        let span = Span::new(3, 4);
+        let row = Value::list(vec![Value::int(0), Value::int(0)]);
+        let grid = Value::list(vec![row.clone(), row]);
+        let path = vec![
+            PlaceStep::Index { index: 0, open: span },
+            PlaceStep::Index { index: 1, open: Span::new(6, 7) },
+        ];
+        let at = check_place(&grid, &path, &[Value::int(1), Value::int(0)], None).expect("ok");
+        let out = build_place(grid.clone(), &path, &at, Value::int(5));
+        assert_eq!(format_value(&out), "[[0, 0], [5, 0]]");
+        assert_eq!(format_value(&grid), "[[0, 0], [0, 0]]");
+        let bad = check_place(&grid, &path, &[Value::int(1), Value::int(2)], None)
+            .expect_err("out of range");
+        assert_eq!(bad.code, codes::INDEX_OUT_OF_RANGE);
+        assert_eq!(bad.span, Some(Span::new(6, 7)));
+        let neg = check_place(&grid, &path, &[Value::int(-1), Value::int(0)], None)
+            .expect_err("negative");
+        assert_eq!(neg.span, Some(span));
     }
 }

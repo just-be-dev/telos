@@ -653,6 +653,15 @@ impl Printer<'_> {
                 self.expr(operand);
                 self.w(")");
             }
+            ExprKind::Index { object, index, .. } => {
+                self.open("index");
+                self.at(at);
+                self.sp();
+                self.expr(object);
+                self.sp();
+                self.expr(index);
+                self.w(")");
+            }
             ExprKind::Forward { operand, .. } => {
                 self.open("forward");
                 self.at(at);
@@ -798,11 +807,22 @@ impl Printer<'_> {
             StmtKind::SetField { root, path, value } => {
                 self.open("set ");
                 self.w(&root.name);
-                for name in path {
-                    self.w(".");
-                    self.w(&name.name);
+                for selector in path {
+                    match selector {
+                        Selector::Field(name) => {
+                            self.w(".");
+                            self.w(&name.name);
+                        }
+                        Selector::Index { .. } => self.w("[_]"),
+                    }
                 }
                 self.at(stmt.span);
+                for selector in path {
+                    if let Selector::Index { index, .. } = selector {
+                        self.sp();
+                        self.expr(index);
+                    }
+                }
                 self.sp();
                 self.expr(value);
             }

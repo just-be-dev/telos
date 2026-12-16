@@ -24,7 +24,8 @@ use crate::completion::{Insertion, ROW_PARAM, RowArg, Wrap};
 use crate::data::{self, DataFrame};
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
-use crate::ir::{Code, InterpNode, LoopNode, Node, NodeId, StmtKind};
+use crate::ir::{Code, InterpNode, LoopNode, Node, NodeId, PlaceStep, Stmt, StmtKind};
+use crate::lists;
 use crate::lower::{Global, Globals};
 use crate::patterns::{self, PatternFrame};
 use crate::stack::Stack;
@@ -47,6 +48,8 @@ pub struct Limits {
     pub max_frames: usize,
     /// The most scopes the run's heap may hold after a collection.
     pub max_scopes: usize,
+    /// The most items `List.filled` may build in one list ([`codes::LIST_LIMIT`]).
+    pub max_list_items: usize,
     /// When the collector runs. Not observable by the program (spec 12.2): a host
     /// test can run the same source under each policy and compare.
     pub collection: Collection,
@@ -69,9 +72,15 @@ pub enum Collection {
 
 impl Default for Limits {
     /// 2^21 frames (about a million levels of simple recursion; frames are at most
-    /// 72 bytes, so under 150 MiB) and 2^22 scopes.
+    /// 72 bytes, so under 150 MiB), 2^22 scopes and lists of 2^24 items (at most 24
+    /// bytes each, so under 400 MiB).
     fn default() -> Self {
-        Self { max_frames: 1 << 21, max_scopes: 1 << 22, collection: Collection::Adaptive }
+        Self {
+            max_frames: 1 << 21,
+            max_scopes: 1 << 22,
+            max_list_items: 1 << 24,
+            collection: Collection::Adaptive,
+        }
     }
 }
 
@@ -167,6 +176,13 @@ pub(crate) enum Frame {
     BinaryLeft { node: NodeId, env: Env },
     /// Right operand of a binary operator.
     BinaryRight { node: NodeId, left: Value },
+    /// The list of index read `node`.
+    IndexObject { node: NodeId, env: Env },
+    /// The index of index read `node`.
+    IndexOperand { node: NodeId, object: Value },
+    /// Place statement `index` of block `node` targeting the binding at `at`
+    /// (§5.3.1): `values` holds its index operands so far, then its value.
+    Place { node: NodeId, index: u32, env: Env, owned: bool, at: Location, values: Vec<Value> },
     /// Operand of `!`.
     Propagate { node: NodeId },
     /// Operand of `*`, with the enclosing function's row evidence (§5.8.2).
@@ -583,6 +599,10 @@ impl Machine {
                 self.push(Frame::BinaryLeft { node: id, env });
                 self.eval_next(*left, env, false);
             }
+            Node::Index { object, .. } => {
+                self.push(Frame::IndexObject { node: id, env });
+                self.eval_next(*object, env, false);
+            }
             Node::Propagate(operand) => {
                 self.push(Frame::Propagate { node: id });
                 self.eval_next(*operand, env, false);
@@ -867,13 +887,37 @@ impl Machine {
                 self.push(Frame::Block { node, index, env, owned, assign: None });
                 self.eval_next(*e, env, false);
             }
-            StmtKind::Assign { name, value } | StmtKind::SetField { root: name, value, .. } => {
-                let span = Some(stmt.span);
-                let at = match self
-                    .heap
-                    .lookup(env, name)
-                    .map_err(|()| internal("stale environment"))?
-                {
+            StmtKind::SetField { path, .. } => {
+                let at = self.assign_target(env, stmt)?;
+                // Index operands run left to right, then the value (§5.3.1).
+                let first = path.iter().find_map(PlaceStep::index);
+                let next = match (first, &stmt.kind) {
+                    (Some(i), _) => i,
+                    (None, StmtKind::SetField { value, .. }) => *value,
+                    _ => return Err(internal("not a place")),
+                };
+                self.push(Frame::Place { node, index, env, owned, at, values: Vec::new() });
+                self.eval_next(next, env, false);
+            }
+            StmtKind::Assign { value, .. } => {
+                let at = self.assign_target(env, stmt)?;
+                self.push(Frame::Block { node, index, env, owned, assign: Some(at) });
+                self.eval_next(*value, env, false);
+            }
+        }
+        Ok(())
+    }
+
+    /// The location of the `mut` binding an assignment or place statement targets.
+    fn assign_target(&mut self, env: Env, stmt: &Stmt) -> Result<Location, Diagnostic> {
+        let (StmtKind::Assign { name, .. } | StmtKind::SetField { root: name, .. }) = &stmt.kind
+        else {
+            return Err(internal("not an assignment"));
+        };
+        {
+            let span = Some(stmt.span);
+            let at =
+                match self.heap.lookup(env, name).map_err(|()| internal("stale environment"))? {
                     Some(at) => at,
                     None if self.globals.contains_key(name) => {
                         return Err(defect(
@@ -884,18 +928,15 @@ impl Machine {
                     }
                     None => return Err(self.unknown(name, "variable", span)),
                 };
-                if !self.heap.binding(at).is_some_and(|b| b.mutable) {
-                    return Err(defect(
-                        codes::IMMUTABLE_ASSIGN,
-                        format!("Cannot assign to immutable binding {name}"),
-                        span,
-                    ));
-                }
-                self.push(Frame::Block { node, index, env, owned, assign: Some(at) });
-                self.eval_next(*value, env, false);
+            if !self.heap.binding(at).is_some_and(|b| b.mutable) {
+                return Err(defect(
+                    codes::IMMUTABLE_ASSIGN,
+                    format!("Cannot assign to immutable binding {name}"),
+                    span,
+                ));
             }
+            Ok(at)
         }
-        Ok(())
     }
 
     // --- continuations ------------------------------------------------------------------
@@ -919,18 +960,7 @@ impl Machine {
                             return Err(internal("stale environment"));
                         }
                     }
-                    StmtKind::SetField { path, .. } => {
-                        let at = assign.ok_or_else(|| internal("assignment without target"))?;
-                        let root = self
-                            .heap
-                            .binding(at)
-                            .map(|b| b.value.clone())
-                            .ok_or_else(|| internal("stale environment"))?;
-                        let updated = data::set_path(&root, path, value, Some(stmt.span))?;
-                        if !self.heap.set(at, updated) {
-                            return Err(internal("stale environment"));
-                        }
-                    }
+                    StmtKind::SetField { .. } => return Err(internal("a place in a block frame")),
                     StmtKind::LetPattern { pattern, .. } => {
                         let mut bindings = Vec::new();
                         if !patterns::match_pattern(pattern, &value, &mut bindings) {
@@ -1018,6 +1048,57 @@ impl Machine {
                     return Err(internal("not a binary"));
                 };
                 self.give(binary(*op, left, value, code.span(node))?);
+            }
+            Frame::IndexObject { node, env } => {
+                let Node::Index { index, .. } = code.node(node) else {
+                    return Err(internal("not an index"));
+                };
+                self.push(Frame::IndexOperand { node, object: value });
+                self.eval_next(*index, env, false);
+            }
+            Frame::IndexOperand { node, object } => {
+                self.give(lists::read(&object, &value, code.span(node))?);
+            }
+            Frame::Place { node, index, env, owned, at, mut values } => {
+                let Node::Block(block) = code.node(node) else {
+                    return Err(internal("not a block"));
+                };
+                let stmt = &block.stmts[index as usize];
+                let StmtKind::SetField { path, value: rhs, .. } = &stmt.kind else {
+                    return Err(internal("not a place"));
+                };
+                values.push(value);
+                let indices = path.iter().filter_map(PlaceStep::index);
+                if let Some(next) = indices.clone().nth(values.len()) {
+                    self.push(Frame::Place { node, index, env, owned, at, values });
+                    self.eval_next(next, env, false);
+                    return Ok(());
+                }
+                if values.len() == indices.count() {
+                    self.push(Frame::Place { node, index, env, owned, at, values });
+                    self.eval_next(*rhs, env, false);
+                    return Ok(());
+                }
+                // The commit (§5.3.1): read the root now, so the value's own effects
+                // on it are kept or replaced as the path says; check every selector
+                // before storing anything.
+                let value = values.pop().unwrap_or(Value::Unit);
+                let root = self
+                    .heap
+                    .binding(at)
+                    .map(|b| b.value.clone())
+                    .ok_or_else(|| internal("stale environment"))?;
+                let positions = data::check_place(&root, path, &values, Some(stmt.span))?;
+                drop(values);
+                // Release the binding's reference so an unshared path is updated in place.
+                if !self.heap.set(at, Value::Unit) {
+                    return Err(internal("stale environment"));
+                }
+                let updated = data::build_place(root, path, &positions, value);
+                if !self.heap.set(at, updated) {
+                    return Err(internal("stale environment"));
+                }
+                self.block_stmt(node, index + 1, env, owned)?;
             }
             Frame::Propagate { node } => match value {
                 Value::Variant(v) if v.family() == &Family::Result => {
@@ -1505,6 +1586,12 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
             args.iter().flatten().for_each(|v| t.value(v));
         }
         Frame::BinaryRight { left, .. } => t.value(left),
+        Frame::IndexObject { env, .. } => t.env(*env),
+        Frame::IndexOperand { object, .. } => t.value(object),
+        Frame::Place { env, values, .. } => {
+            t.env(*env);
+            values.iter().for_each(|v| t.value(v));
+        }
         Frame::Return { closure, .. } => t.env(closure.env),
         Frame::Negate { .. }
         | Frame::Propagate { .. }

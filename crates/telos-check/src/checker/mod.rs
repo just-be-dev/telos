@@ -1785,7 +1785,13 @@ fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
     for s in stmts {
         match &s.kind {
             StmtKind::Let { init, .. } => mention_expr(init, out),
-            StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => {
+            StmtKind::Assign { value, .. } => mention_expr(value, out),
+            StmtKind::SetField { path, value, .. } => {
+                for selector in path {
+                    if let telos_syntax::ast::Selector::Index { index, .. } = selector {
+                        mention_expr(index, out);
+                    }
+                }
                 mention_expr(value, out);
             }
             StmtKind::LetPattern { init, .. } => mention_expr(init, out),
@@ -1821,7 +1827,8 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         ExprKind::Propagate { operand, .. } | ExprKind::Forward { operand, .. } => {
             mention_expr(operand, out);
         }
-        ExprKind::Binary { left, right, .. } => {
+        ExprKind::Binary { left, right, .. }
+        | ExprKind::Index { object: left, index: right, .. } => {
             mention_expr(left, out);
             mention_expr(right, out);
         }

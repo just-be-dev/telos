@@ -171,7 +171,13 @@ impl Analysis {
                         items.push(a.expr(init));
                         a.pattern(pattern, false);
                     }
-                    StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => {
+                    StmtKind::Assign { value, .. } => items.push(a.expr(value)),
+                    StmtKind::SetField { path, value, .. } => {
+                        for step in path {
+                            if let ast::Selector::Index { index, .. } = step {
+                                items.push(a.expr(index));
+                            }
+                        }
                         items.push(a.expr(value));
                     }
                     StmtKind::Expr(e) => items.push(a.expr(e)),
@@ -251,7 +257,8 @@ impl Analysis {
                     _ => Fallible::No,
                 }
             }
-            ExprKind::Binary { left, right, .. } => {
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index { object: left, index: right, .. } => {
                 let items = vec![self.expr(left), self.expr(right)];
                 Fallible::any(items)
             }

@@ -1,0 +1,303 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Indexed lists: List.filled, xs[i], List.get and indexed places",
+  "source": "indexed-lists.telos",
+  "tier": "normative",
+  "spec": ["\u00a75.3", "\u00a75.3.1", "12a"],
+  "note": "Zero-based; an out-of-range index or a negative count is a defect, not a typed failure. `List.filled` and indexed places build on audit decision P6 (List<T>); `bracket` stands for the cleanup primitive (P4).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "zero-based reads",
+      "mode": "call",
+      "entry": "read",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "40"
+        }
+      }
+    },
+    {
+      "name": "updating a copy leaves the original unchanged",
+      "mode": "call",
+      "entry": "copies",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "99"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nested writes into an 8x8 grid",
+      "mode": "call",
+      "entry": "grid",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List.get is Some in range and None otherwise",
+      "mode": "call",
+      "entry": "get",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a zero count is an empty list",
+      "mode": "call",
+      "entry": "empty",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    },
+    {
+      "name": "fields and elements in one place",
+      "mode": "call",
+      "entry": "fields_and_elements",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "6"
+        }
+      }
+    },
+    {
+      "name": "index, then value, then the commit reads the root",
+      "mode": "call",
+      "entry": "order",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a read past the end fails at its [",
+      "mode": "call",
+      "entry": "out_of_range",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 57,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative index fails at its [",
+      "mode": "call",
+      "entry": "negative",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 62,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "an out-of-range place fails at its [ and stores nothing",
+      "mode": "call",
+      "entry": "write_out_of_range",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 67,
+            "col": 9
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative count fails at the call",
+      "mode": "call",
+      "entry": "negative_count",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 72,
+            "col": 16
+          }
+        }
+      }
+    },
+    {
+      "name": "order_demo: index, index, value, once each",
+      "mode": "call",
+      "entry": "order_demo",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "rcv"
+            },
+            {
+              "list": [
+                {
+                  "list": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                },
+                {
+                  "list": [
+                    {
+                      "int": "5"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a failed commit stores nothing: cleanup sees the old grid",
+      "mode": "start",
+      "entry": "failed_commit",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "v"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Saw",
+            "args": [
+              {
+                "list": [
+                  {
+                    "list": [
+                      {
+                        "int": "0"
+                      },
+                      {
+                        "int": "0"
+                      }
+                    ]
+                  },
+                  {
+                    "list": [
+                      {
+                        "int": "0"
+                      },
+                      {
+                        "int": "0"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 96,
+            "col": 16
+          }
+        }
+      }
+    }
+  ]
+}

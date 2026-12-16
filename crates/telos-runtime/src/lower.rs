@@ -14,7 +14,8 @@ use crate::fallible::{self, Fallible};
 use crate::handlers;
 use crate::int::Int;
 use crate::ir::{
-    Block, Code, FnCode, FnId, InterpNode, LoopNode, Node, NodeId, Stmt, StmtKind as IrStmt,
+    Block, Code, FnCode, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, Stmt,
+    StmtKind as IrStmt,
 };
 use crate::patterns::{self, CtorInfo};
 use crate::value::{Closure, Constructor, Family, Name, Value};
@@ -242,11 +243,19 @@ impl Lowerer {
                 });
                 IrStmt::LetPattern { pattern, init: self.expr(init) }
             }
-            StmtKind::SetField { root, path, value } => IrStmt::SetField {
-                root: root.as_str().into(),
-                path: path.iter().map(|p| Name::from(p.as_str())).collect(),
-                value: self.expr(value),
-            },
+            StmtKind::SetField { root, path, value } => {
+                // Index operands are lowered (and run) before the value (§5.3.1).
+                let path = path
+                    .iter()
+                    .map(|step| match step {
+                        ast::Selector::Field(name) => PlaceStep::Field(name.as_str().into()),
+                        ast::Selector::Index { index, open } => {
+                            PlaceStep::Index { index: self.expr(index), open: *open }
+                        }
+                    })
+                    .collect();
+                IrStmt::SetField { root: root.as_str().into(), path, value: self.expr(value) }
+            }
         }
     }
 
@@ -402,6 +411,10 @@ impl Lowerer {
             ExprKind::Binary { op, left, right, .. } => {
                 let (left, right) = (self.expr(left), self.expr(right));
                 Node::Binary { op: *op, left, right }
+            }
+            ExprKind::Index { object, index, .. } => {
+                let (object, index) = (self.expr(object), self.expr(index));
+                Node::Index { object, index }
             }
             ExprKind::Propagate { operand, .. } => Node::Propagate(self.expr(operand)),
             ExprKind::Forward { operand, .. } => Node::Forward(self.expr(operand)),

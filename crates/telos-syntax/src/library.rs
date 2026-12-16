@@ -44,7 +44,7 @@ use telos_core::{Source, Span};
 
 use crate::ast::{
     Arg, Block, Decl, Else, Expr, ExprKind, Ident, ImplDecl, InterpPart, Lambda, LoopKind,
-    MachineDecl, Param, Program, RecordEntry, Stmt, StmtKind, Type, TypeKind, With,
+    MachineDecl, Param, Program, RecordEntry, Selector, Stmt, StmtKind, Type, TypeKind, With,
 };
 
 /// The host effect of the file capability.
@@ -224,7 +224,15 @@ fn stmts(ss: &mut [Stmt], f: &mut Visit<'_>) {
     for s in ss {
         match &mut s.kind {
             StmtKind::Let { init, .. } | StmtKind::LetPattern { init, .. } => expr(init, f),
-            StmtKind::Assign { value, .. } | StmtKind::SetField { value, .. } => expr(value, f),
+            StmtKind::Assign { value, .. } => expr(value, f),
+            StmtKind::SetField { path, value, .. } => {
+                for selector in path {
+                    if let Selector::Index { index, .. } = selector {
+                        expr(index, f);
+                    }
+                }
+                expr(value, f);
+            }
             StmtKind::Expr(e) => expr(e, f),
         }
     }
@@ -261,7 +269,8 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
         | ExprKind::Absent { operand: e, .. }
         | ExprKind::OptionalMember { object: e, .. }
         | ExprKind::Describe(e) => expr(e, f),
-        ExprKind::Binary { left, right, .. } => {
+        ExprKind::Binary { left, right, .. }
+        | ExprKind::Index { object: left, index: right, .. } => {
             expr(left, f);
             expr(right, f);
         }

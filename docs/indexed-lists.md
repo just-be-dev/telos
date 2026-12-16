@@ -1,6 +1,8 @@
 # Indexed lists: design rationale
 
-Status: design, not implemented. The normative text is spec §5.3.1
+Status: implemented in the Rust crates (syntax, checker, runtime; conformance
+`data/indexed-lists`). Not yet done: the Tree-sitter grammar and the
+checkers example. The normative text is spec §5.3.1
 ([`spec/05a-effect-declarations.md`](../spec/05a-effect-declarations.md#531-indexed-lists)),
 with the place grammar in §5.3, evaluation-order notes in §2.3 and §2.4,
 acceptance rows in §12.1 ([`spec/12a-acceptance-basic.md`](../spec/12a-acceptance-basic.md))

@@ -1513,14 +1513,37 @@ impl Parser<'_> {
         })
     }
 
-    /// `name.field... =` at the start of a statement: a field update (§5.3).
+    /// `name` followed by `.field` and same-line `[index]` selectors, then `=`, at the
+    /// start of a statement: a place update (§5.3, §5.3.1).
     fn at_field_update(&self) -> bool {
-        if !self.is_ident() || !self.is_sym_at(Symbol::Dot, 1) {
+        if !self.is_ident() {
             return false;
         }
         let mut i = 1;
-        while self.is_sym_at(Symbol::Dot, i) && self.peek_at(i + 1).kind == TokenKind::Ident {
-            i += 2;
+        loop {
+            if self.is_sym_at(Symbol::Dot, i) && self.peek_at(i + 1).kind == TokenKind::Ident {
+                i += 2;
+            } else if self.is_sym_at(Symbol::LBracket, i) && !self.peek_at(i).newline_before {
+                // Skip to the matching `]`.
+                let mut depth = 0usize;
+                loop {
+                    match &self.peek_at(i).kind {
+                        TokenKind::Eof => return false,
+                        TokenKind::Symbol(Symbol::LBracket) => depth += 1,
+                        TokenKind::Symbol(Symbol::RBracket) => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i += 1;
+            } else {
+                break;
+            }
         }
         i > 1 && self.is_sym_at(Symbol::Eq, i)
     }
@@ -1530,13 +1553,34 @@ impl Parser<'_> {
         let start = self.start();
         let root = self.expect_ident()?;
         let mut path = Vec::new();
-        while self.is_sym(Symbol::Dot) {
-            self.next();
-            path.push(self.expect_ident()?);
+        loop {
+            if self.is_sym(Symbol::Dot) {
+                self.next();
+                path.push(Selector::Field(self.expect_ident()?));
+            } else if self.is_sym(Symbol::LBracket) {
+                let (index, open) = self.nested(Self::index_brackets)?;
+                path.push(Selector::Index { index, open });
+            } else {
+                break;
+            }
         }
         self.expect_sym(Symbol::Eq)?;
         let value = self.expression()?;
         Ok(Stmt { kind: StmtKind::SetField { root, path, value }, span: self.span_from(start) })
+    }
+
+    /// `[ expression ]` of an index (§5.3.1): exactly one expression; line breaks are
+    /// allowed inside. Returns the index and the `[`.
+    fn index_brackets(&mut self) -> PResult<(Expr, Span)> {
+        let open = self.expect_sym(Symbol::LBracket)?;
+        let index = self.expression()?;
+        if self.is_sym(Symbol::Comma) {
+            return Err(self.error_here(
+                "An index takes exactly one expression: write `grid[r][c]`, not `grid[r, c]`",
+            ));
+        }
+        self.expect_sym(Symbol::RBracket)?;
+        Ok((index, open))
     }
 
     /// Two `?` with nothing between them: the `??` operator.
@@ -1927,9 +1971,9 @@ impl Parser<'_> {
             return Ok(expr);
         }
         match self.peek().kind {
-            TokenKind::Symbol(Symbol::Dot | Symbol::LParen | Symbol::Bang | Symbol::Question) => {
-                self.postfix_tail(start, expr)
-            }
+            TokenKind::Symbol(
+                Symbol::Dot | Symbol::LParen | Symbol::LBracket | Symbol::Bang | Symbol::Question,
+            ) => self.postfix_tail(start, expr),
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
             _ if self.at_catch() || self.is_word("caused_by") => self.postfix_tail(start, expr),
             _ => Ok(expr),
@@ -1978,6 +2022,11 @@ impl Parser<'_> {
                     let args = self.call_args()?;
                     ExprKind::Call { callee: Box::new(expr), args, open: span }
                 }
+                Symbol::LBracket => {
+                    self.enter()?;
+                    let (index, open) = self.index_brackets()?;
+                    ExprKind::Index { object: Box::new(expr), index: Box::new(index), open }
+                }
                 Symbol::Bang => {
                     self.enter()?;
                     self.next();
@@ -1994,6 +2043,13 @@ impl Parser<'_> {
                     let next_kind = next.kind.clone();
                     if adjacent && next_kind == TokenKind::Symbol(Symbol::Question) {
                         break; // `??`
+                    }
+                    if next_kind == TokenKind::Symbol(Symbol::LBracket) && !next.newline_before {
+                        return Err(syntax_error(
+                            "There is no optional indexing: write `(xs?)[i]` to propagate \
+                             absence, or use `List.get(xs, i)`",
+                            next.span,
+                        ));
                     }
                     self.enter()?;
                     self.next();

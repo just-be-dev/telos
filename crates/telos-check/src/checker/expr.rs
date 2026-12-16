@@ -279,6 +279,7 @@ impl Checker<'_> {
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
             ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
+            ExprKind::Index { object, index, open } => self.index(object, index, *open),
             ExprKind::With(w) => self.with(w, e.span),
             ExprKind::Provision(_) => Ty::Unknown, // checked by with()
             ExprKind::Match(m) => self.match_(m, e.span, false),
@@ -348,6 +349,17 @@ impl Checker<'_> {
             self.flow(codes::TYPE_MISMATCH, i.anchor(), "List item", &t, &item);
         }
         if never { Ty::Never } else { Ty::list(item) }
+    }
+
+    /// `object[index]` (§5.3.1): `object` is a `List<T>`, `index` an `Int`; yields `T`.
+    fn index(&mut self, object: &Expr, index: &Expr, open: Span) -> Ty {
+        let o = self.expr(object);
+        let i = self.expr(index);
+        let never = [&o, &i].iter().any(|t| matches!(self.store.prune(t), Ty::Never));
+        let item = self.store.fresh();
+        self.flow(codes::TYPE_MISMATCH, open, "Indexing", &o, &Ty::list(item.clone()));
+        self.flow(codes::TYPE_MISMATCH, index.anchor(), "Index", &i, &Ty::Int);
+        if never { Ty::Never } else { item }
     }
 
     /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never`
@@ -921,8 +933,8 @@ impl Checker<'_> {
             && !self.globals.contains_key(name)
     }
 
-    /// `List.each` and `List.map` (provisional: audit decision P6). The callback's
-    /// requirements are the call's.
+    /// `List.each` and `List.map` (provisional: audit decision P6), whose callback's
+    /// requirements are the call's, and `List.filled` and `List.get` (§5.3.1).
     fn list_function(&mut self, name: &str, at: Span) -> Ty {
         let item = self.store.fresh();
         let req = self.store.req();
@@ -936,6 +948,9 @@ impl Checker<'_> {
                 let f = Ty::func(vec![item.clone()], out.clone(), req);
                 Ty::func(vec![Ty::list(item), f], Ty::list(out), req)
             }
+            // §5.3.1: both require nothing.
+            "filled" => Ty::func(vec![Ty::Int, item.clone()], Ty::list(item), req),
+            "get" => Ty::func(vec![Ty::list(item.clone()), Ty::Int], Ty::option(item), req),
             _ => {
                 self.error(codes::UNKNOWN_NAME, format!("List has no function {name}"), at);
                 Ty::Unknown
