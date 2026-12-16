@@ -65,6 +65,8 @@ pub(crate) enum Pat {
     Bind(Name),
     /// `1`, `"s"`, `true`: equal values match.
     Lit(Value),
+    /// `1..3`: the `Int`s from the first to the last, inclusive (spec §2.3.7).
+    Range(Int, Int),
     /// `()` (no items) or `(p, q, ...)`.
     Tuple(Box<[Pat]>),
     /// `Name(p, ...)` or `Name`; no family for a short name several unions declare.
@@ -264,6 +266,9 @@ pub(crate) fn lower_pattern(lw: &Lowerer, p: &ast::Pattern) -> Result<Pat, Diagn
             Literal::Str(s) => Value::str(s),
             Literal::Bool(b) => Value::Bool(*b),
         }),
+        PatternKind::Range { start, end } => {
+            Pat::Range(Int::from_literal(start), Int::from_literal(end))
+        }
         PatternKind::Tuple(items) => {
             Pat::Tuple(items.iter().map(|i| lower_pattern(lw, i)).collect::<Result<_, _>>()?)
         }
@@ -374,7 +379,7 @@ pub(crate) fn check_irrefutable(
 /// alternatives of each or-pattern bind the same names and none twice.
 fn binders(p: &ast::Pattern, at: Span, out: &mut Vec<String>) -> Result<(), Diagnostic> {
     match &p.kind {
-        PatternKind::Wild | PatternKind::Lit(_) => {}
+        PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
         PatternKind::Bind(name) => out.push(name.name.clone()),
         PatternKind::Alias { pattern, name, .. } => {
             binders(pattern, at, out)?;
@@ -487,6 +492,10 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
                         continue 'choice;
                     }
                 }
+                Pat::Range(first, last) => match v {
+                    Value::Int(n) if first <= n && n <= last => {}
+                    _ => continue 'choice,
+                },
                 Pat::Tuple(items) if items.is_empty() => {
                     if !matches!(v, Value::Unit) {
                         continue 'choice;

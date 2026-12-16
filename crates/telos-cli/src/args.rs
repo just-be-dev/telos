@@ -327,6 +327,9 @@ pub(crate) fn render(program: &Program, value: &HostValue) -> String {
             HostValue::Unit => out.push_str("()"),
             HostValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             HostValue::Int(n) => out.push_str(&n.to_string()),
+            HostValue::Range { first, last } => {
+                out.push_str(&format!("{first}..{last}"));
+            }
             HostValue::Float(x) => out.push_str(&float_literal(*x)),
             HostValue::String(s) => string_literal(&mut out, s),
             HostValue::Opaque(text) => out.push_str(text),

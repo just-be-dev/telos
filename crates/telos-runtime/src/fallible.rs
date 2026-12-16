@@ -154,7 +154,7 @@ impl Analysis {
                     self.bind(&rest.name, false);
                 }
             }
-            PatternKind::Wild | PatternKind::Lit(_) => {}
+            PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
         }
     }
 

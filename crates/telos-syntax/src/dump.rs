@@ -403,6 +403,13 @@ impl Printer<'_> {
                 self.literal(literal);
                 self.w(")");
             }
+            PatternKind::Range { start, end } => {
+                self.open("range ");
+                self.w(&start.to_string());
+                self.sp();
+                self.w(&end.to_string());
+                self.w(")");
+            }
             PatternKind::Tuple(items) => self.list("ptuple", items, Self::pattern),
             PatternKind::Ctor { name, args } => {
                 self.open("ctor ");

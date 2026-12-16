@@ -115,6 +115,18 @@ impl Checker<'_> {
                 };
                 self.expect(p, ty, &t)
             }
+            PatternKind::Range { start, end } => {
+                if start > end {
+                    let message = format!(
+                        "The range pattern {start}..{end} matches nothing: its start is above its end"
+                    );
+                    self.error(codes::PATTERN, message, p.span);
+                    // Failing the pattern skips coverage, which would also call it unreachable.
+                    self.expect(p, ty, &Ty::Int);
+                    return false;
+                }
+                self.expect(p, ty, &Ty::Int)
+            }
             PatternKind::Tuple(items) => {
                 let fresh: Vec<Ty> = items.iter().map(|_| self.store.fresh()).collect();
                 if !self.expect(p, ty, &Ty::tuple(fresh.clone())) {
@@ -427,7 +439,7 @@ impl Checker<'_> {
 /// The names a pattern binds, checking its or-alternatives agree.
 fn binders(p: &Pattern) -> Result<Vec<String>, String> {
     Ok(match &p.kind {
-        PatternKind::Wild | PatternKind::Lit(_) => Vec::new(),
+        PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => Vec::new(),
         PatternKind::Bind(name) => vec![name.name.clone()],
         PatternKind::Alias { pattern, name, .. } => {
             let mut out = binders(pattern)?;

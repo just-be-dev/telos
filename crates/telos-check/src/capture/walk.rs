@@ -734,7 +734,7 @@ impl<'p> Analyzer<'p> {
 
     fn bind_pattern(&mut self, p: &Pattern, v: &Val) {
         match &p.kind {
-            PatternKind::Wild | PatternKind::Lit(_) => {}
+            PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
             PatternKind::Bind(name) => self.bind(&name.name, Binding::Val(v.clone())),
             PatternKind::Tuple(items) => {
                 for (i, item) in items.iter().enumerate() {

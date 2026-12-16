@@ -146,6 +146,39 @@ pub enum Literal {
     Bool(bool),
 }
 
+/// An inclusive interval of integers, `(first, last)`: what a literal or range
+/// pattern matches, for coverage.
+pub type IntInterval = (IntLiteral, IntLiteral);
+
+/// The non-empty intervals that `within` splits into at the boundaries of `cuts`,
+/// in ascending order: each piece lies wholly inside or wholly outside every interval
+/// of `cuts`. Without `within`, the pieces of the union of `cuts`. Coverage uses the
+/// pieces as the cases of an `Int` position holding range patterns (spec §2.3.7).
+#[must_use]
+pub fn split_intervals(within: Option<&IntInterval>, cuts: &[IntInterval]) -> Vec<IntInterval> {
+    let mut points: Vec<IntLiteral> = Vec::new();
+    for (first, last) in cuts.iter().chain(within) {
+        if first <= last {
+            points.push(first.clone());
+            points.push(last.succ());
+        }
+    }
+    if let Some((lo, hi)) = within {
+        if lo > hi {
+            return Vec::new();
+        }
+        let end = hi.succ();
+        points.retain(|p| lo <= p && *p <= end);
+    }
+    points.sort();
+    points.dedup();
+    points
+        .windows(2)
+        .map(|w| (w[0].clone(), w[1].pred()))
+        .filter(|(a, b)| within.is_some() || cuts.iter().any(|(c, d)| c <= a && b <= d))
+        .collect()
+}
+
 /// A pattern in a `match` arm, an operation clause or a machine clause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pattern {
@@ -164,6 +197,14 @@ pub enum PatternKind {
     Bind(Ident),
     /// `1`, `-1`, `"s"`, `true`.
     Lit(Literal),
+    /// `1..3`, `-5..-1` (spec §2.3.7): an `Int` from `start` to `end`, both included.
+    /// Empty when `start > end`; the checker reports such a pattern.
+    Range {
+        /// The first matched integer.
+        start: IntLiteral,
+        /// The last matched integer.
+        end: IntLiteral,
+    },
     /// `(P, Q)`; `()` matches unit.
     Tuple(Vec<Pattern>),
     /// `Locked` or `Authenticated(account)`: a machine state, `Ok`/`Err` or an error.
@@ -342,6 +383,9 @@ pub enum BinaryOp {
     Div,
     /// `%`: Int remainder with the sign of the dividend.
     Rem,
+    /// `..`: the inclusive `Range` from the left operand to the right (spec §2.3.7).
+    /// Non-associative: `a..b..c` is a syntax error.
+    Range,
 }
 
 impl BinaryOp {
@@ -362,10 +406,14 @@ impl BinaryOp {
             Self::Mul => "*",
             Self::Div => "/",
             Self::Rem => "%",
+            Self::Range => "..",
         }
     }
 
-    /// Binding strength: higher binds tighter. All operators associate to the left.
+    /// Binding strength: higher binds tighter. Every operator but `..` associates to
+    /// the left; `..` does not associate (spec §2.3.7). It binds looser than the
+    /// arithmetic operators and tighter than the comparisons: `0..n - 1 == r` is
+    /// `(0..(n - 1)) == r`.
     #[must_use]
     pub const fn precedence(self) -> u8 {
         match self {
@@ -373,8 +421,9 @@ impl BinaryOp {
             Self::And => 2,
             Self::Eq | Self::NotEq => 3,
             Self::Lt | Self::LtEq | Self::Gt | Self::GtEq => 4,
-            Self::Add | Self::Sub => 5,
-            Self::Mul | Self::Div | Self::Rem => 6,
+            Self::Range => 5,
+            Self::Add | Self::Sub => 6,
+            Self::Mul | Self::Div | Self::Rem => 7,
         }
     }
 }
@@ -595,12 +644,12 @@ pub enum LoopKind {
     Loop,
     /// `while cond`: while `cond` is `true`.
     While(Expr),
-    /// `for binder in items`: once per item of a `List`, in order (provisional:
-    /// audit decision P6).
+    /// `for binder in items`: once per item of a `List` (provisional: audit decision
+    /// P6) or per integer of a `Range` (spec §2.3.7), in order.
     For {
         /// The item's name in the body (`_` discards).
         binder: Ident,
-        /// The list.
+        /// The list or range.
         items: Expr,
     },
 }
