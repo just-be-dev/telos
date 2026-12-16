@@ -601,6 +601,38 @@ describe("starter examples", () => {
   });
 });
 
+// Inclusive Int ranges `a..b`. These run only when the Wasm module parses
+// them; until the Rust core has ranges they are skipped.
+const ranges = newEngine().submit("for _ in 1..1 {}").type !== "error";
+
+describe.runIf(ranges)("REPL engine: inclusive ranges", () => {
+  const sum = (iterable: string): string =>
+    text(newEngine().submit(`mut t = 0\nfor n in ${iterable} {\n    t = t + n\n}\nt`));
+
+  it("loops over both bounds, with arithmetic binding tighter than ..", () => {
+    expect(sum("1..3")).toBe("6");
+    expect(sum("-2..-1")).toBe("-3");
+    expect(sum("1 + 1..2 * 2")).toBe("9");
+    expect(sum("3..1")).toBe("0");
+  });
+
+  it("matches integer literal range patterns, negative bounds included", () => {
+    const repl = newEngine();
+    repl.submit(
+      'fn size(n: Int) -> String {\n    match n {\n        -9..-1 => "negative"\n        0 => "zero"\n        1..9 => "digit"\n        _ => "large"\n    }\n}',
+    );
+    expect(text(repl.submit("(size(-3), size(0), size(9), size(10))"))).toBe(
+      '("negative", "zero", "digit", "large")',
+    );
+  });
+
+  it("rejects chained ranges and ..=", () => {
+    const repl = newEngine();
+    expect(errorOf(repl.submit("1..2..3"))).toMatchObject({ kind: "syntax", line: 1 });
+    expect(errorOf(repl.submit("1..=3"))).toMatchObject({ kind: "syntax", line: 1 });
+  });
+});
+
 describe("REPL engine: tasks", () => {
   const LOG = "effect Log =\n    | Ev(label: String) -> Unit";
   const forkTwo = [
