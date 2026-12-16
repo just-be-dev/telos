@@ -21,13 +21,14 @@ Checkers: Black moves first. Type ? for help.
 2    w   w   w   w  2
 1  w   w   w   w    1
    a b c d e f g h
-Black to move (e.g. f6-e5; ? help, q quit): f6-e5
+Black to move (? help, q quit): f6-e5
 ```
 
 ## Playing
 
-- Type a move as two squares, file then rank: `f6-e5`. `f6 e5`, `f6e5`
-  and `e5xc3` also work, in any letter case.
+- Type a move as two squares, file then rank: `f6-e5`, `f6 e5`, or
+  `f6e5`. These forms work for steps and jumps. Use `x` only for jumps,
+  as in `e5xc3`. Letter case does not matter.
 - Jumps are typed one at a time. If the jumping piece can jump again, the
   prompt says so (`Black, jump again from e5:`) and only that piece may move.
 - `?` (or `h`, `help`) prints the rules; `q` (or `quit`) resigns. End of
@@ -78,31 +79,27 @@ Black lands on c3, the white man on d4 disappears, and White quits.
 
 ## Inside [checkers.telos](checkers.telos)
 
-- **Board.** `play` installs `board()` for the game. Its private `rows` holds
-  eight rows of eight integers. A man is `1` for Black or `-1` for White,
-  a king is twice that, and `0` means empty. `Board.Put` replaces one cell
-  in one row. `render` reads the same board as the move checks.
+- **Board.** `new_board()` builds eight rows of eight `Piece?` cells. A cell
+  is `None` or contains a `Man` or `King` belonging to `Black` or `White`.
+  `put` returns a new board without changing the original. Off-board reads
+  return `None`; writes outside the playable squares leave the board unchanged.
 - **Commands.** `parse` matches characters as they arrive. For instance,
-  `h` alone means help, but `h6` starts a move. Spaces or tabs can surround
-  a move or separate squares. `step` matches the result: `Help`, `Quit`,
-  `Unreadable`, or `Move(from_row, from_col, to_row, to_col)`. A move like
-  `a1-h8` parses fine; the rules decide whether it's legal.
-- **Turns.** `play_from` installs the `game` machine once and calls `step`
-  in a `while` loop until `Game.Winner` answers `Ok(winner)`. Each turn
-  starts in `Choosing`. A capture with a follow-up enters `Jumping`;
-  `prompt(Game.Turn)` names the piece that must jump again. Resignation
-  or a player running out of moves takes the machine to `Over`.
-- **Move rules.** Each live state groups its own `Move` clause with its
-  read-only replies. Both call `check_squares`, then `check_path`, which
-  returns a `Step` or a `Jump` carrying the captured square. Only `Choosing`
-  scans for mandatory jumps on a step; `Jumping` checks the source square
-  and rejects every step.
-- **Transitions.** Naming `TurnState` lets both clauses share `apply_move`,
-  which returns the next state. `start_turn` checks for a loss both at the
-  opening and when play passes to the opponent.
-- **Refusals.** All fallible checks finish before the first board write, so
-  an `IllegalMove(reason)` leaves both the board and the turn unchanged.
-  The game prints the reason and asks the same player again.
+  `h` alone means help, but `h6` starts a move. `x` requires a two-square
+  diagonal. The rules decide whether there is a piece to capture.
+- **Turns.** `play` installs `game(Black, new_board())` once. The machine
+  stores the turn and board together as a `Position`. `Game.Turn` tells the
+  UI who is choosing a move, which piece must keep jumping, or how the game
+  ended. `Game.Snapshot` gives the UI an immutable board to draw.
+- **Rules.** Move searches and typed moves share `check_path`. A search for
+  `JumpsOnly` determines whether a step is forbidden or a capture must
+  continue. An `AnyMove` search checks whether the next player can move.
+- **Transitions.** A rejected move leaves the entire position unchanged.
+  A successful move commits a new position and replies `Moved` or `Crowned`.
+  Only the UI prints the announcement, so the rules need no terminal.
+- **Outcome.** `play_game` reads `Game.Turn` once per iteration. When it sees
+  `Over(outcome)`, it prints the result and returns the outcome. For example,
+  `Won(Black, Resignation)` means White quit; `Won(Black, NoLegalMoves)`
+  means White had no move.
 
 ## Checking the example
 
