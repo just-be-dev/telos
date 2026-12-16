@@ -228,6 +228,7 @@ fn rust_parser_matches_the_reference_on_the_corpus() {
     );
 }
 
+/// Every example parses as a module (imports allowed; `telos-modules` links them).
 #[test]
 fn every_example_parses() {
     let mut files = Vec::new();
@@ -247,7 +248,9 @@ fn every_example_parses() {
     for file in files {
         let text = std::fs::read_to_string(&file).expect("read");
         let source = Source::new(file.display().to_string(), text).expect("small");
-        if let Err(error) = parse(&source) {
+        if let Err(error) =
+            telos_syntax::parse_module_with(&source, telos_syntax::ParseOptions::default())
+        {
             panic!("{}", error.render(&source));
         }
     }

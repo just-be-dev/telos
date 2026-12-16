@@ -1069,3 +1069,92 @@ pub struct Program {
     /// The declarations.
     pub decls: Vec<Decl>,
 }
+
+// --- modules -----------------------------------------------------------------
+
+/// One source file as a module (spec §11.5): its imports, its declarations and their
+/// visibility. [`crate::parse_module_with`] returns it; a module graph links modules into
+/// one [`Program`] (crate `telos-modules`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    /// The `import` declarations, in source order.
+    pub imports: Vec<Import>,
+    /// The other declarations.
+    pub program: Program,
+    /// The visibility of each of `program.decls`, in the same order (the members a
+    /// grouped error set declares share the set's).
+    pub visibility: Vec<Visibility>,
+}
+
+/// Whether other modules can name a declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    /// No prefix: only its own module.
+    Private,
+    /// `pub`: exported, with a type's constructors.
+    Public {
+        /// The `pub` keyword.
+        span: Span,
+    },
+    /// `pub opaque type`: the type is exported, its constructors are not.
+    Opaque {
+        /// From `pub` to `opaque`.
+        span: Span,
+    },
+}
+
+impl Visibility {
+    /// Whether other modules can name the declaration.
+    #[must_use]
+    pub const fn is_public(self) -> bool {
+        !matches!(self, Self::Private)
+    }
+}
+
+/// `import a/b`, `import a/b as c` or `import a/b.{x, Y as Z}`, optionally `pub`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Import {
+    /// The `pub` keyword of a re-export.
+    pub public: Option<Span>,
+    /// The path's segments, at least one.
+    pub path: Vec<Ident>,
+    /// `as name`: the qualifier it binds instead of the last segment.
+    pub alias: Option<Ident>,
+    /// `.{ ... }`: the members it binds; `None` for a qualified import.
+    pub items: Option<Vec<ImportItem>>,
+    /// From `import` (or `pub`) to the end of the declaration.
+    pub span: Span,
+}
+
+impl Import {
+    /// The path as written, segments joined by `/`: the specifier a host resolves.
+    #[must_use]
+    pub fn specifier(&self) -> String {
+        self.path.iter().map(Ident::as_str).collect::<Vec<_>>().join("/")
+    }
+
+    /// The span of the path.
+    #[must_use]
+    pub fn path_span(&self) -> Span {
+        let first = self.path.first().map_or(self.span, |i| i.span);
+        let last = self.path.last().map_or(self.span, |i| i.span);
+        first.cover(last)
+    }
+}
+
+/// `name` or `name as alias` in a selective import.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportItem {
+    /// The member of the imported module.
+    pub name: Ident,
+    /// The local name, if renamed.
+    pub alias: Option<Ident>,
+}
+
+impl ImportItem {
+    /// The name it binds locally.
+    #[must_use]
+    pub fn local(&self) -> &Ident {
+        self.alias.as_ref().unwrap_or(&self.name)
+    }
+}

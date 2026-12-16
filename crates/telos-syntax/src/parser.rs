@@ -37,11 +37,23 @@ pub struct ParseOptions {
     /// the tree. A tree from a successful parse is never deeper than about this many
     /// nodes, so code that walks it recursively needs stack for that depth only.
     pub max_depth: u32,
+    /// Added to every span: where this source starts in the span space of a module
+    /// graph ([`telos_core::SourceMap`]). 0 for a program on its own.
+    pub base: u32,
 }
 
 impl Default for ParseOptions {
     fn default() -> Self {
-        Self { max_depth: DEFAULT_MAX_DEPTH }
+        Self { max_depth: DEFAULT_MAX_DEPTH, base: 0 }
+    }
+}
+
+impl ParseOptions {
+    /// These options with spans starting at `base`.
+    #[must_use]
+    pub const fn at_base(mut self, base: u32) -> Self {
+        self.base = base;
+        self
     }
 }
 
@@ -62,17 +74,57 @@ pub fn parse(source: &Source) -> Result<Program, Diagnostic> {
 ///
 /// As [`parse`].
 pub fn parse_with(source: &Source, options: ParseOptions) -> Result<Program, Diagnostic> {
-    let tokens = tokenize(source)?;
+    let module = parse_module_with(source, options)?;
+    if let Some(import) = module.imports.first() {
+        return Err(syntax_error(
+            "An import needs a module host: load the program as a module graph (spec \u{a7}11.5)",
+            import.span,
+        ));
+    }
+    Ok(module.program)
+}
+
+/// Parse a whole source file as a module (spec \u{a7}11.5): its imports, declarations and
+/// their visibility. [`parse_with`] accepts the same text but rejects imports.
+///
+/// # Errors
+///
+/// As [`parse`].
+pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Module, Diagnostic> {
+    let base = options.base;
+    let shift = |span: Span| Span::new(span.start + base, span.end + base);
+    if base.checked_add(source.len()).is_none() {
+        return Err(syntax_error("The module graph is larger than 4 GiB", Span::empty(0)));
+    }
+    let mut tokens = tokenize(source).map_err(|mut d| {
+        d.span = d.span.map(shift);
+        d
+    })?;
+    if base != 0 {
+        for token in &mut tokens {
+            token.span = shift(token.span);
+            if let TokenKind::Interp(pieces) = &mut token.kind {
+                for piece in pieces.iter_mut() {
+                    if let InterpPiece::Path(names) = piece {
+                        for (_, span) in names.iter_mut() {
+                            *span = shift(*span);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut parser = Parser {
         source,
+        base,
         tokens,
         pos: 0,
-        prev_end: 0,
+        prev_end: base,
         depth: 0,
         max_depth: options.max_depth,
         grouped: HashSet::new(),
     };
-    parser.program()
+    parser.module()
 }
 
 type PResult<T> = Result<T, Diagnostic>;
@@ -92,6 +144,8 @@ fn capitalize(name: &str) -> String {
 
 struct Parser<'s> {
     source: &'s Source,
+    /// [`ParseOptions::base`]: token spans are shifted by it.
+    base: u32,
     tokens: Vec<Token>,
     pos: usize,
     /// End of the last consumed token: the end of the node being finished.
@@ -142,7 +196,8 @@ impl Parser<'_> {
     }
 
     fn text(&self, token: &Token) -> &str {
-        self.source.slice(token.span).unwrap_or("")
+        let span = Span::new(token.span.start - self.base, token.span.end - self.base);
+        self.source.slice(span).unwrap_or("")
     }
 
     fn is_sym_at(&self, symbol: Symbol, offset: usize) -> bool {
@@ -296,12 +351,41 @@ impl Parser<'_> {
 
     // --- declarations --------------------------------------------------------
 
-    fn program(&mut self) -> PResult<Program> {
+    fn module(&mut self) -> PResult<Module> {
         let mut decls = Vec::new();
+        let mut visibility = Vec::new();
+        let mut imports = Vec::new();
         while !self.is_eof() {
-            if !self.peek().newline_before && !decls.is_empty() {
+            if !(self.peek().newline_before || decls.is_empty() && imports.is_empty()) {
                 return Err(self.error_here("Expected a new line before the next declaration"));
             }
+            // `pub`, `opaque` and `import` are contextual, like `error` and `machine`.
+            let public = if self.is_word("pub") && !self.peek_at(1).newline_before {
+                Some(self.next().span)
+            } else {
+                None
+            };
+            if self.is_word("import") {
+                imports.push(self.import(public)?);
+                continue;
+            }
+            let vis = match public {
+                None if self.is_word("opaque") && self.is_word_at("type", 1) => {
+                    return Err(self.error_here(
+                        "An opaque type is an exported type: write pub opaque type (spec \u{a7}11.5)",
+                    ));
+                }
+                None => Visibility::Private,
+                Some(span) if self.is_word("opaque") => {
+                    let opaque = self.next().span;
+                    if !(self.is_word("type") && self.is_upper_at(1)) {
+                        return Err(self.expected("type"));
+                    }
+                    Visibility::Opaque { span: span.cover(opaque) }
+                }
+                Some(span) => Visibility::Public { span },
+            };
+            let before = decls.len();
             let decl = if self.is_kw(Keyword::Effect) {
                 Decl::Effect(self.effect_decl()?)
             } else if self.is_kw(Keyword::Impl) {
@@ -331,8 +415,107 @@ impl Parser<'_> {
                 )));
             };
             decls.push(decl);
+            visibility.resize(decls.len(), vis);
+            debug_assert!(decls.len() > before);
         }
-        Ok(Program { decls })
+        Ok(Module { imports, program: Program { decls }, visibility })
+    }
+
+    /// An identifier spelled `word`, `offset` tokens ahead.
+    fn is_word_at(&self, word: &str, offset: usize) -> bool {
+        let token = self.peek_at(offset);
+        token.kind == TokenKind::Ident && self.text(token) == word
+    }
+
+    /// `import a/b`, `import a/b as c`, `import a/b.{x, Y as Z}` (spec \u{a7}11.5), at
+    /// `import`; `public` is the `pub` before it.
+    fn import(&mut self, public: Option<Span>) -> PResult<Import> {
+        let keyword = self.next().span;
+        let start = public.unwrap_or(keyword).start;
+        let mut path = vec![self.import_segment()?];
+        while self.is_sym(Symbol::Slash) && !self.peek().newline_before {
+            self.next();
+            path.push(self.import_segment()?);
+        }
+        let mut alias = None;
+        let mut items = None;
+        if self.is_kw(Keyword::As) && !self.peek().newline_before {
+            self.next();
+            alias = Some(self.expect_ident()?);
+        } else if self.is_sym(Symbol::Dot) && !self.peek().newline_before {
+            self.next();
+            if self.is_sym(Symbol::Star) {
+                return Err(self.error_here(
+                    "Wildcard imports are not supported: list the names, import a.{x, y} (spec \u{a7}11.5)",
+                ));
+            }
+            self.expect_sym(Symbol::LBrace)?;
+            let mut list = Vec::new();
+            while !self.is_sym(Symbol::RBrace) {
+                let upper = self.is_upper_at(0);
+                let name = if upper { self.expect_upper()? } else { self.expect_ident()? };
+                let alias = if self.is_kw(Keyword::As) {
+                    self.next();
+                    Some(if upper { self.expect_upper()? } else { self.expect_ident()? })
+                } else {
+                    None
+                };
+                list.push(ImportItem { name, alias });
+                if !self.is_sym(Symbol::RBrace) {
+                    self.expect_sym(Symbol::Comma)?;
+                }
+            }
+            self.expect_sym(Symbol::RBrace)?;
+            if list.is_empty() {
+                return Err(syntax_error(
+                    "An import list names at least one member",
+                    self.span_from(start),
+                ));
+            }
+            items = Some(list);
+        }
+        if !self.is_eof() && !self.peek().newline_before {
+            return Err(self.expected_new_line());
+        }
+        Ok(Import { public, path, alias, items, span: self.span_from(start) })
+    }
+
+    /// One segment of an import path: a lower-case identifier.
+    fn import_segment(&mut self) -> PResult<Ident> {
+        if !self.is_ident() {
+            return Err(self.expected("a module path segment"));
+        }
+        let token = self.next();
+        Ok(self.ident_of(&token))
+    }
+
+    /// At `q.Name` or `q.r.Name`: a name qualified by a module (spec \u{a7}11.5).
+    fn at_qualified(&self) -> bool {
+        let mut k = 0;
+        while self.peek_at(k).kind == TokenKind::Ident
+            && self.is_sym_at(Symbol::Dot, k + 1)
+            && !self.peek_at(k + 1).newline_before
+        {
+            k += 2;
+        }
+        k > 0 && self.is_upper_at(k)
+    }
+
+    /// `Name`, or a qualified `q.Name` whose [`Ident`] is spelled with the dots.
+    fn expect_upper_path(&mut self) -> PResult<Ident> {
+        if !self.at_qualified() {
+            return self.expect_upper();
+        }
+        let start = self.start();
+        let mut name = String::new();
+        while self.is_ident() {
+            let token = self.next();
+            name.push_str(self.text(&token));
+            name.push('.');
+            self.next();
+        }
+        name.push_str(&self.expect_upper()?.name);
+        Ok(Ident { name, span: self.span_from(start) })
     }
 
     fn effect_decl(&mut self) -> PResult<EffectDecl> {
@@ -817,7 +1000,7 @@ impl Parser<'_> {
         let named = self.is_ident();
         if !named {
             let type_params = self.type_params()?;
-            let effect = self.expect_upper()?;
+            let effect = self.expect_upper_path()?;
             let effect_args = self.type_args()?;
             let requires = self.requirements()?;
             let name = made_up_name(&effect, start);
@@ -836,7 +1019,7 @@ impl Parser<'_> {
         let type_params = self.type_params()?;
         let params = self.param_list()?;
         self.expect_kw(Keyword::For)?;
-        let effect = self.expect_upper()?;
+        let effect = self.expect_upper_path()?;
         let effect_args = self.type_args()?;
         let requires = self.requirements()?;
         self.impl_rest(ImplHead {
@@ -878,7 +1061,7 @@ impl Parser<'_> {
         let (params, effect, effect_args) = if self.is_sym(Symbol::LParen) {
             let params = self.param_list()?;
             self.expect_kw(Keyword::For)?;
-            let effect = self.expect_upper()?;
+            let effect = self.expect_upper_path()?;
             (params, effect, self.type_args()?)
         } else {
             if !type_params.is_empty() {
@@ -886,7 +1069,7 @@ impl Parser<'_> {
                     "A generic implementation expression takes a parameter list: impl<T>(params) for Effect<T> { ... }",
                 ));
             }
-            let effect = self.expect_upper()?;
+            let effect = self.expect_upper_path()?;
             (Vec::new(), effect, self.type_args()?)
         };
         let name = made_up_name(&effect, start);
@@ -1097,6 +1280,7 @@ impl Parser<'_> {
     fn base_pattern(&mut self) -> PResult<Pattern> {
         match self.peek().kind {
             TokenKind::Upper => self.ctor_pattern(),
+            TokenKind::Ident if self.at_qualified() => self.ctor_pattern(),
             TokenKind::Symbol(Symbol::LParen) => self.tuple_pattern(),
             TokenKind::Symbol(Symbol::LBrace) => self.record_pattern(),
             _ => self.atom_pattern(),
@@ -1139,8 +1323,8 @@ impl Parser<'_> {
     }
 
     fn ctor_pattern(&mut self) -> PResult<Pattern> {
-        let token = self.next();
-        let name = self.ident_of(&token);
+        let name = self.expect_upper_path()?;
+        let name_start = name.span.start;
         // `Effect.Op(...)`: a request pattern (spec §5.9.1).
         let request = self.is_sym(Symbol::Dot) && !self.peek().newline_before;
         let op = if request {
@@ -1155,7 +1339,7 @@ impl Parser<'_> {
             Some(op) => PatternKind::Request { effect: name, op, args },
             None => PatternKind::Ctor { name, args },
         };
-        Ok(Pattern { kind, span: self.span_from(token.span.start) })
+        Ok(Pattern { kind, span: self.span_from(name_start) })
     }
 
     fn tuple_pattern(&mut self) -> PResult<Pattern> {
@@ -1253,7 +1437,7 @@ impl Parser<'_> {
         let mut rows = Vec::new();
         while self.is_sym(Symbol::DotDot) {
             self.next();
-            rows.push(self.expect_upper()?);
+            rows.push(self.expect_upper_path()?);
         }
         let kind = TypeKind::Full { payload: Box::new(payload), rows };
         Ok(Some(Type { kind, span: self.span_from(start) }))
@@ -1284,7 +1468,7 @@ impl Parser<'_> {
                         spreads.push(row);
                     }
                 } else {
-                    let name = self.expect_upper()?;
+                    let name = self.expect_upper_path()?;
                     let these = self.type_args()?;
                     let same =
                         names.iter().zip(&args).any(|(n, a)| n.name == name.name && *a == these);
@@ -1422,7 +1606,7 @@ impl Parser<'_> {
     }
 
     fn named_type(&mut self) -> PResult<Type> {
-        let name = self.expect_upper()?;
+        let name = self.expect_upper_path()?;
         let start = name.span.start;
         if name.name == "Effect" && self.is_sym(Symbol::Lt) {
             return Err(

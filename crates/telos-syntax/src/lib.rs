@@ -38,7 +38,7 @@ pub mod library;
 mod parser;
 pub mod prelude;
 
-pub use parser::{DEFAULT_MAX_DEPTH, ParseOptions, parse, parse_with};
+pub use parser::{DEFAULT_MAX_DEPTH, ParseOptions, parse, parse_module_with, parse_with};
 
 /// The code of every lexical and syntax error but one, as the TypeScript CLI prints
 /// them (`error[syntax]`).
