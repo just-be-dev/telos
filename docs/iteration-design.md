@@ -157,7 +157,7 @@ the appendix.
    but `count(Countdown(5))` leaves `St` and `I` unsolved at the call and
    becomes a host requirement.
 6. **Cost.** A resolved `Iterate.Next` through a canonical implementation
-   costs about 4.5 times a built-in `for` step ([measurements](#performance)).
+   costs about 4.5 times a built-in `for` step ([measurements](#d11-performance)).
 
 Items 1, 2, 3 and 5 have one cause: nothing says that `Source` determines
 `State` and `Item`. The same failure appears in the yield design
