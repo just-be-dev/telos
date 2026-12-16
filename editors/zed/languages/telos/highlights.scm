@@ -59,6 +59,16 @@
 (constructor_pattern
   name: (type_identifier) @constructor)
 
+; type UserId = | UserId(String)     type Plugin = { name: String }
+(type_declaration
+  name: (type_identifier) @type.definition)
+
+(type_alternative
+  name: (type_identifier) @constructor)
+
+(record_type_field
+  name: (identifier) @property)
+
 (type_parameters
   (type_identifier) @type.parameter)
 
@@ -141,6 +151,10 @@
   "given"
   "as"
   "requires"
+  "type"
+  "import"
+  "pub"
+  "opaque"
 ] @keyword
 
 "for" @keyword

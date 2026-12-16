@@ -30,6 +30,14 @@
   "error" @context
   name: (type_identifier) @name) @item
 
+(type_declaration
+  "type" @context
+  name: (type_identifier) @name) @item
+
+(import_declaration
+  "import" @context
+  path: (module_path) @name) @item
+
 ; machine atm() for ATM { ... }
 (machine_declaration
   "machine" @context

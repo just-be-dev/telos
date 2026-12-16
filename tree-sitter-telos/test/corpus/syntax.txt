@@ -2183,3 +2183,108 @@ fn main() {
 ------------------------------------------------------------
 
 
+
+============================================================
+Imports, exports and qualified types (spec 11.5)
+============================================================
+
+pub import counters.{Counter as Tally, pair}
+import counters/local as provider
+
+pub opaque type UserId = | UserId(String)
+
+pub fn next() -> Int requires provider.Counter {
+    0
+}
+
+------------------------------------------------------------
+
+(source_file
+  (visibility)
+  (import_declaration
+    (module_path
+      (identifier))
+    (import_list
+      (import_item
+        (type_identifier)
+        (type_identifier))
+      (import_item
+        (identifier))))
+  (import_declaration
+    (module_path
+      (identifier)
+      (identifier))
+    (identifier))
+  (visibility)
+  (type_declaration
+    (type_identifier)
+    (type_alternative
+      (type_identifier)
+      (fields
+        (type_identifier))))
+  (visibility)
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (requires_clause
+      (requirement
+        (qualified_type
+          (identifier)
+          (type_identifier))))
+    (block
+      (expression_statement
+        (integer)))))
+
+============================================================
+Record types and qualified constructor patterns
+============================================================
+
+type Plugin = {
+    name: String,
+    transform: fn(String) -> String requires {}
+}
+
+fn name(id: ids.UserId) -> String {
+    match id {
+        ids.UserId(n) => n
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (type_declaration
+    (type_identifier)
+    (record_type
+      (record_type_field
+        (identifier)
+        (type_identifier))
+      (record_type_field
+        (identifier)
+        (function_type
+          (type_identifier)
+          (type_identifier)
+          (requires_clause
+            (empty_requirements)
+            (empty_requirements))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (qualified_type
+          (identifier)
+          (type_identifier))))
+    (type_identifier)
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (constructor_pattern
+              (qualified_type
+                (identifier)
+                (type_identifier))
+              (identifier))
+            (identifier)))))))

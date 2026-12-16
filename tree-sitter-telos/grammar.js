@@ -76,7 +76,13 @@ module.exports = grammar({
   ],
 
   rules: {
-    source_file: ($) => repeat($._declaration),
+    // A module (spec 11.5): imports and declarations, each optionally exported.
+    // `visibility` is a sibling before the item, so queries on declarations are
+    // unchanged.
+    source_file: ($) => repeat(seq(
+      optional($.visibility),
+      choice($.import_declaration, $._declaration),
+    )),
 
     _declaration: ($) => choice(
       $.effect_declaration,
@@ -84,6 +90,70 @@ module.exports = grammar({
       $.impl_declaration,
       $.machine_declaration,
       $.function_declaration,
+      $.type_declaration,
+    ),
+
+    // --- modules (spec 11.5) ------------------------------------------------
+
+    // pub   pub opaque   (`opaque` only before `type`; the compiler checks that)
+    visibility: (_) => seq('pub', optional('opaque')),
+
+    // import counters/local   import counters/local as provider
+    // import counters/local.{counting_from, Counter as Tally}
+    import_declaration: ($) => seq(
+      'import',
+      field('path', $.module_path),
+      optional(choice(
+        seq('as', field('alias', $.identifier)),
+        seq('.', field('items', $.import_list)),
+      )),
+    ),
+
+    module_path: ($) => seq($.identifier, repeat(seq('/', $.identifier))),
+
+    import_list: ($) => seq('{', commaSep1($.import_item), optional(','), '}'),
+
+    import_item: ($) => seq(
+      field('name', choice($.identifier, $.type_identifier)),
+      optional(seq('as', field('alias', choice($.identifier, $.type_identifier)))),
+    ),
+
+    // `counters.Counter`, `facade.base.Counter`: a name qualified by a module.
+    qualified_type: ($) => seq(
+      field('module', $.identifier),
+      repeat(seq('.', field('module', $.identifier))),
+      '.',
+      field('name', $.type_identifier),
+    ),
+
+    // --- type declarations (spec 5.3) ---------------------------------------
+
+    // type Plugin = { name: String }   type UserId = | UserId(String)
+    type_declaration: ($) => seq(
+      'type',
+      field('name', $.type_identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      '=',
+      choice(repeat1($.type_alternative), field('type', $._type)),
+    ),
+
+    type_alternative: ($) => seq(
+      '|',
+      choice(
+        seq('..', field('spread', $._type)),
+        seq(
+          field('name', $.type_identifier),
+          optional(field('fields', alias($._alternative_fields, $.fields))),
+        ),
+      ),
+    ),
+
+    // Same-line `(` only, like a state's fields.
+    _alternative_fields: ($) => seq(
+      alias($._call_open, '('),
+      commaSep(choice($.parameter, $._type)),
+      optional(','),
+      ')',
     ),
 
     // --- comments and names -------------------------------------------------
@@ -274,7 +344,7 @@ module.exports = grammar({
     negative_integer: ($) => seq('-', $.integer),
 
     constructor_pattern: ($) => seq(
-      field('name', $.type_identifier),
+      field('name', choice($.type_identifier, $.qualified_type)),
       optional(seq('(', commaSep($._pattern), optional(','), ')')),
     ),
 
@@ -330,13 +400,15 @@ module.exports = grammar({
 
     requirement: ($) => choice($._effect_type, $.type_hole, seq('..', $._effect_type)),
 
-    _effect_type: ($) => choice($.type_identifier, $.generic_type),
+    _effect_type: ($) => choice($.type_identifier, $.qualified_type, $.generic_type),
 
     // --- types --------------------------------------------------------------
 
     _type: ($) => choice(
       $.type_identifier,
+      $.qualified_type,
       $.generic_type,
+      $.record_type,
       $.tuple_type,
       $.optional_type,
       $.function_type,
@@ -344,7 +416,7 @@ module.exports = grammar({
     ),
 
     generic_type: ($) => seq(
-      field('name', $.type_identifier),
+      field('name', choice($.type_identifier, $.qualified_type)),
       field('arguments', $.type_arguments),
     ),
 
@@ -358,6 +430,11 @@ module.exports = grammar({
     union_type: ($) => seq($._type, repeat1(seq('|', $._type))),
 
     tuple_type: ($) => seq('(', commaSep($._type), optional(','), ')'),
+
+    // { name: String, transform: fn(String) -> String requires {} }
+    record_type: ($) => seq('{', commaSep1($.record_type_field), optional(','), '}'),
+
+    record_type_field: ($) => seq(field('name', $.identifier), ':', field('type', $._type)),
 
     optional_type: ($) => seq($._type, '?'),
 

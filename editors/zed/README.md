@@ -90,7 +90,7 @@ fixture checks on a module built from that checkout.
 
 | Construct | Capture |
 | --- | --- |
-| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as` | `@keyword` |
+| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as`, `type`, `import`, `pub`, `opaque` | `@keyword` |
 | `if`, `else`, `match` | `@keyword.control` |
 | pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
 | `_` hole in an argument slot | `@variable.special` |
@@ -113,9 +113,15 @@ fixture checks on a module built from that checkout.
   transition shapes, explicit continuation clauses in a machine, mixed inline and external
   effects beyond what the syntax rules out, and `become` (which is simply not
   syntax and parses as an ordinary call) are left to the compiler.
-- Not covered yet: `catch`, `for`/`break`/`continue`, `return`/`loop`, string interpolation, records and
-  type declarations, row/record spreads other than `| ..Interface` and
-  `requires ..R`.
+- Modules (spec §11.5) are covered: `import` with paths, `as` and member
+  lists, `pub` and `pub opaque` before any item (a `visibility` node before
+  the declaration), type declarations (aliases, `| Ctor(..)` alternatives,
+  record types) and names qualified by a module (`counters.Counter`, also in
+  constructor patterns).
+- Not covered yet: `catch`, `for`/`break`/`continue`, `return`/`loop`, string
+  interpolation, record values and field update, canonical (unnamed) impls,
+  compound assignment (`+=`), row/record spreads other than `| ..Interface`
+  and `requires ..R`.
 - Legacy forms are no longer syntax: `run x` reads as an identifier `run`
   followed by an expression, and a block after a call is a separate block
   statement, never a trailing argument.
