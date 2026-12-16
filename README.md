@@ -13,9 +13,8 @@ for which parts of the draft spec work today.
 
 ## Who answers a request?
 
-Run these blocks in order in the browser REPL. The first defines an effect
-called `Approval` and a function that needs it. The `requires Approval`
-clause tells the caller that `publish` may ask a yes-or-no question.
+The `Approval` effect defines a yes-or-no question. The `requires Approval`
+clause tells the caller that `publish` may ask it.
 
 ```telos
 effect Approval =
@@ -26,8 +25,9 @@ fn publish(title: String) requires Approval {
 }
 ```
 
-Call the function. With no handler installed, the REPL asks you to answer
-`Approval.Wait`. Enter `true` for `"published"` or `false` for `"draft"`.
+Run the definitions above in the browser REPL, then call `publish`.
+The REPL asks you to answer `Approval.Wait`. Enter `true` for `"published"`
+or `false` for `"draft"`.
 
 ```telos
 publish("First post")
@@ -41,14 +41,16 @@ impl decline() for Approval {
 }
 ```
 
-Use `with` to apply the handler to one call.
+The [language spec](spec/03-direct-calls.md#34-supplying-implementations-with-given)
+uses `given` to apply the handler to one call. The REPL doesn’t yet support
+this syntax.
 
 ```telos
-publish("First post") with decline()
+publish("First post") given decline()
 ```
 
-This returns `"draft"` without prompting. Run `publish("First post")`
-on its own and the REPL will ask you again.
+Here `decline()` answers `false`, so `publish` returns `"draft"` without
+prompting. A separate call to `publish` still needs an answer.
 
 ## Examples
 
