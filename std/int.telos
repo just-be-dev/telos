@@ -1,0 +1,123 @@
+// std/int: arithmetic on `Int`, which has no fixed size (spec §2.2).
+//
+// The operators truncate: `/` rounds toward zero and `%` takes the sign of the
+// dividend, so `-7 / 2 == -3` and `-7 % 2 == -1`. `div_floor` and `mod_floor` round
+// down instead, which is what bucketing, clocks and wrapping indices want. Division
+// by zero is the same defect as for `/` and `%`.
+
+// A negative exponent passed to `pow`.
+pub error NegativeExponent(exponent: Int)
+
+// `n` without its sign.
+pub fn abs(n: Int) -> Int {
+    if n < 0 {
+        0 - n
+    } else {
+        n
+    }
+}
+
+// `-1`, `0` or `1`, following the sign of `n`.
+pub fn sign(n: Int) -> Int {
+    if n < 0 {
+        -1
+    } else if n > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+// The smaller of `a` and `b`.
+pub fn min(a: Int, b: Int) -> Int {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+// The larger of `a` and `b`.
+pub fn max(a: Int, b: Int) -> Int {
+    if b > a {
+        b
+    } else {
+        a
+    }
+}
+
+// `n` limited to `low..high`: `low` below it, `high` above it. Bounds in the wrong
+// order give `low` (the result is `max(low, min(n, high))`).
+pub fn clamp(n: Int, low: Int, high: Int) -> Int {
+    max(low, min(n, high))
+}
+
+// Whether `n` is divisible by 2 (including 0 and negative numbers).
+pub fn is_even(n: Int) -> Bool {
+    n % 2 == 0
+}
+
+// Whether `n` is not divisible by 2.
+pub fn is_odd(n: Int) -> Bool {
+    n % 2 != 0
+}
+
+// `n / d` rounded toward negative infinity: `div_floor(-7, 2) == -4`.
+pub fn div_floor(n: Int, d: Int) -> Int {
+    let q = n / d
+    if (n % d != 0) && ((n < 0) != (d < 0)) {
+        q - 1
+    } else {
+        q
+    }
+}
+
+// The remainder that goes with `div_floor`; it has the sign of `d`:
+// `mod_floor(-7, 3) == 2`, so `mod_floor(i, length)` is always a valid index.
+pub fn mod_floor(n: Int, d: Int) -> Int {
+    let r = n % d
+    if r != 0 && ((r < 0) != (d < 0)) {
+        r + d
+    } else {
+        r
+    }
+}
+
+// The greatest common divisor, never negative; `gcd(0, 0) == 0`.
+pub fn gcd(a: Int, b: Int) -> Int {
+    mut x = abs(a)
+    mut y = abs(b)
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    x
+}
+
+// The least common multiple, never negative; `0` if either is `0`.
+pub fn lcm(a: Int, b: Int) -> Int {
+    if a == 0 || b == 0 {
+        0
+    } else {
+        abs(a / gcd(a, b) * b)
+    }
+}
+
+// `base` raised to `exponent` (exact, by repeated squaring); `pow(0, 0) == 1`.
+pub fn pow(base: Int, exponent: Int) -> Result<Int, NegativeExponent> {
+    if exponent < 0 {
+        return Err(NegativeExponent(exponent))
+    }
+    mut result = 1
+    mut factor = base
+    mut remaining = exponent
+    while remaining > 0 {
+        if remaining % 2 == 1 {
+            result = result * factor
+        }
+        factor = factor * factor
+        remaining = remaining / 2
+    }
+    Ok(result)
+}

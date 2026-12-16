@@ -1,0 +1,134 @@
+// Tests for std/result: `mise run std:test result`.
+
+import std/result
+
+effect Counter =
+    | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+error Negative(n: Int)
+
+error TooBig(n: Int)
+
+fn non_negative(n: Int) -> Result<Int, Negative> {
+    if n < 0 {
+        Err(Negative(n))
+    } else {
+        Ok(n)
+    }
+}
+
+fn small(n: Int) -> Result<Int, TooBig> {
+    if n > 10 {
+        Err(TooBig(n))
+    } else {
+        Ok(n)
+    }
+}
+
+// expect: (true, false, false, true)
+fn test_is_ok_is_err() {
+    (result.is_ok(non_negative(1)), result.is_ok(non_negative(-1)), result.is_err(non_negative(1)), result.is_err(non_negative(-1)))
+}
+
+// expect: (Some(3), None)
+fn test_ok() {
+    (result.ok(non_negative(3)), result.ok(non_negative(-3)))
+}
+
+// expect: (3, 0, 0)
+fn test_unwrap_or() {
+    let caught = (non_negative(-3)) catch {
+        _ => 0
+    }
+    (result.unwrap_or(non_negative(3), 0), result.unwrap_or(non_negative(-3), 0), caught)
+}
+
+// The error set passes through: a typed caller still sees Negative.
+fn describe_twice(n: Int) -> Result<String, Negative> {
+    result.map(non_negative(n), fn(v: Int) { "{v}×2 = {v}{v}" })
+}
+
+// expect: (Ok("4×2 = 44"), Err(Negative(-4)))
+fn test_map() {
+    (describe_twice(4), describe_twice(-4))
+}
+
+// The callback runs only for Ok.
+// expect: (Ok(10), Err(Negative(-1)), 11)
+fn test_map_callback_effect() {
+    {
+        let a = result.map(non_negative(1), fn(v: Int) { Counter.Next })
+        let b = result.map(non_negative(-1), fn(v: Int) { Counter.Next })
+        (a, b, Counter.Next)
+    } given counting(10)
+}
+
+// and_then unions the error sets of both steps.
+fn bounded(n: Int) -> Result<Int, Negative | TooBig> {
+    result.and_then(non_negative(n), small)
+}
+
+// expect: (Ok(5), Err(Negative(-5)), Err(TooBig(50)))
+fn test_and_then() {
+    (bounded(5), bounded(-5), bounded(50))
+}
+
+// Recovering exhaustively from the combined set leaves a plain value.
+// expect: ["ok 5", "negative -5", "too big 50"]
+fn test_and_then_then_catch() {
+    List.map([5, -5, 50], fn(n: Int) {
+        let v = (bounded(n)) catch {
+            Negative(v) => return "negative {v}"
+            TooBig(v) => return "too big {v}"
+        }
+        "ok {v}"
+    })
+}
+
+// expect: ([1, 3], [], [])
+fn test_values() {
+    let none: List<Result<Int, Negative>> = []
+    (result.values([non_negative(1), non_negative(-2), non_negative(3)]), result.values([non_negative(-1)]), result.values(none))
+}
+
+// expect: (Ok([1, 2, 3]), Err(Negative(-2)), Ok([]))
+fn test_traverse() {
+    let none: List<Int> = []
+    (result.traverse([1, 2, 3], non_negative), result.traverse([1, -2, -3], non_negative), result.traverse(none, non_negative))
+}
+
+// traverse stops at the first error: the counter advanced only for 1 and -2.
+// expect: (Err(Negative(-2)), 2)
+fn test_traverse_stops_early() {
+    {
+        let r = result.traverse([1, -2, 3], fn(n: Int) {
+            let _ = Counter.Next
+            non_negative(n)
+        })
+        (r, Counter.Next)
+    } given counting(0)
+}
+
+// A traverse in a function with its own error set forwards with `!`.
+fn total(items: List<Int>) -> Result<Int, Negative> {
+    mut sum = 0
+    for n in result.traverse(items, non_negative)! {
+        sum += n
+    }
+    sum
+}
+
+// expect: (Ok(6), Err(Negative(-1)))
+fn test_traverse_propagates() {
+    (total([1, 2, 3]), total([1, -1]))
+}

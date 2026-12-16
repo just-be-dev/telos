@@ -1,0 +1,68 @@
+// Checking out a cart with the standard library: prices come from a Catalog effect,
+// every line must be valid, and the first bad line stops the checkout.
+//
+// Run it with `mise run std:run examples/std/checkout.telos`.
+
+import std/int
+import std/list
+import std/option
+import std/result
+import std/string
+
+error UnknownItem(name: String)
+
+error BadQuantity(name: String, quantity: Int)
+
+effect Catalog =
+    | Price(name: String) -> Int?
+
+impl shop() for Catalog {
+    Price(name) => match name {
+        "apple" => Some(40)
+        "bread" => Some(250)
+        "tea" => Some(475)
+        _ => None
+    }
+}
+
+// The cost of one cart line, in cents.
+fn line_cost(line: (String, Int)) -> Result<Int, UnknownItem | BadQuantity> requires Catalog {
+    match line {
+        (name, quantity) => {
+            if quantity <= 0 {
+                return Err(BadQuantity(name, quantity))
+            }
+            match Catalog.Price(name) {
+                Some(price) => Ok(price * quantity)
+                None => Err(UnknownItem(name))
+            }
+        }
+    }
+}
+
+// "12.34" for 1234 cents.
+fn money(cents: Int) -> String {
+    let whole = int.div_floor(cents, 100)
+    let rest = int.mod_floor(cents, 100)
+    let pad = if rest < 10 { "0" } else { "" }
+    "{whole}.{pad}{rest}"
+}
+
+// The receipt, or why the cart cannot be checked out. `result.traverse` asks the
+// catalog for each line in order and stops at the first problem.
+fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
+    let costs = (result.traverse(cart, line_cost)) catch {
+        UnknownItem(name) => return "no such item: {name}"
+        BadQuantity(name, quantity) => return "cannot buy {quantity} of {name}"
+    }
+    let largest = option.map(list.maximum(costs), money)
+    let summary = option.unwrap_or(largest, "nothing")
+    let total = money(list.sum(costs))
+    string.join(["total {total}", "largest line {summary}"], "; ")
+}
+
+// expect: ["total 13.20; largest line 9.50", "total 0.00; largest line nothing", "no such item: cake", "cannot buy -1 of tea"]
+fn main() {
+    let carts = [[("apple", 3), ("tea", 2), ("bread", 1)], [], [("apple", 1), ("cake", 1), ("tea", -1)], [("tea", -1), ("cake", 1)]]
+    List.map(carts, checkout) given shop()
+}

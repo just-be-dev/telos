@@ -1,0 +1,43 @@
+// A leaderboard built from the standard library: sort players by score, split off
+// the ones who qualified, and print a report.
+//
+// Run it with `mise run std:run examples/std/leaderboard.telos`.
+
+import std/int
+import std/list
+import std/option
+import std/pair
+import std/string
+
+fn score_of(entry: (String, Int)) -> Int {
+    pair.second(entry)
+}
+
+fn line(entry: (String, Int)) -> String {
+    match entry {
+        (name, score) => "{name}: {score}"
+    }
+}
+
+// The highest score first; players with equal scores keep the order they joined in.
+fn ranked(entries: List<(String, Int)>) -> List<(String, Int)> {
+    list.sort_by(entries, fn(a: (String, Int), b: (String, Int)) { score_of(a) > score_of(b) })
+}
+
+fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
+    let order = ranked(entries)
+    let split = list.partition(order, fn(e: (String, Int)) { score_of(e) >= cutoff })
+    let qualified = string.join(List.map(pair.first(split), line), ", ")
+    let others = string.join(List.map(pair.second(split), line), ", ")
+    let top = option.unwrap_or(option.map(list.first(order), line), "nobody")
+    let scores = List.map(entries, score_of)
+    let total = list.sum(scores)
+    let spread = option.unwrap_or(list.maximum(scores), 0) - option.unwrap_or(list.minimum(scores), 0)
+    let label = if int.is_even(total) { "even" } else { "odd" }
+    string.join(["top: {top}", "qualified: {qualified}", "others: {others}", "total: {total} ({label}), spread: {spread}"], "\n")
+}
+
+// expect: "top: Zoë: 91\nqualified: Zoë: 91, Ana: 78, Kai: 78\nothers: Lev: 64, Mía: 12\ntotal: 323 (odd), spread: 79"
+fn main() {
+    report([("Ana", 78), ("Lev", 64), ("Zoë", 91), ("Kai", 78), ("Mía", 12)], 70)
+}

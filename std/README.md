@@ -1,0 +1,183 @@
+# The Telos standard library
+
+Small modules written in Telos itself, for the everyday gaps between the language and
+the prelude. Each file is one module (spec §11.5) whose logical path is `std/NAME`:
+
+```text
+import std/option
+import std/list.{first, sort_by}
+
+fn main() {
+    let ordered = sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
+    option.unwrap_or(first(ordered), 0)    // 3
+}
+```
+
+Nothing here is ambient: a program sees a module only by importing it. There is no
+prelude extension, no host code and no I/O. Every function is ordinary Telos built on
+the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `for`,
+`match`, interpolation).
+
+**Status.** The core cannot load `import` yet. Until it can, `mise run std:test`
+checks every module and runs the tests in `test/std` and the examples in
+`examples/std` through a stand-in linker ([scripts/std-link.ts](../scripts/std-link.ts))
+that turns a program and the std modules it imports into one file. `mise run std:run
+FILE` runs any program that imports `std/...` the same way, and `mise run std:print
+FILE` shows the linked file. The sources and tests are written for the real loader
+and need no change when it lands.
+
+## Conventions
+
+- **Values in, values out.** Arguments are never changed; functions that build lists
+  return new ones (spec §2 value semantics).
+- **Callbacks keep their effects.** A callback parameter is written
+  `fn(A) -> B requires R` and the function `requires R`: a callback that asks
+  `Counter` makes the call ask `Counter`, under whatever `given` is in scope. Each
+  function says when and how often it calls a callback, and none is called more
+  than documented (`option.unwrap_or_else` only for `None`, `list.partition` once
+  per item in order, `traverse` stops at the first failure).
+- **A callback's whole answer is the payload.** `option.map(Some(1), f)` where `f`
+  returns `Result<B, E>` gives `Some(Ok(..))` or `Some(Err(..))`; nothing
+  propagates out of the combinator (spec §5.8.1). Use `traverse` to stop at the
+  first failure, or `!` inside the callback's own function.
+- **Expected errors are typed.** `int.pow` returns `Result<Int, NegativeExponent>`.
+  Misuse that the prelude already treats as a defect (division by zero, a negative
+  count) stays that defect.
+- **Prefer the language.** `?`, `!`, `catch` and `match` come first; these functions
+  name what is awkward to say with them.
+
+## API
+
+`A?` is `Option<A>`. Rows (`requires R`) are omitted where a function takes no
+callback.
+
+### `std/option`
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `is_some(o)` | `fn(A?) -> Bool` | |
+| `is_none(o)` | `fn(A?) -> Bool` | |
+| `unwrap_or(o, fallback)` | `fn(A?, A) -> A` | |
+| `unwrap_or_else(o, fallback)` | `fn(A?, fn() -> A requires R) -> A requires R` | `fallback` runs only for `None` |
+| `map(o, f)` | `fn(A?, fn(A) -> B requires R) -> B? requires R` | `f` runs only for `Some` |
+| `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` | |
+| `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` | |
+| `or(o, other)` | `fn(A?, A?) -> A?` | |
+| `or_else(o, other)` | `fn(A?, fn() -> A? requires R) -> A? requires R` | `other` runs only for `None` |
+| `flatten(o)` | `fn(A??) -> A?` | `Some(None)` becomes `None` |
+| `zip(a, b)` | `fn(A?, B?) -> (A, B)?` | |
+| `to_list(o)` | `fn(A?) -> List<A>` | |
+| `values(items)` | `fn(List<A?>) -> List<A>` | drops the `None`s |
+| `traverse(items, f)` | `fn(List<A>, fn(A) -> B? requires R) -> List<B>? requires R` | stops at the first `None` |
+
+### `std/result`
+
+For results held as values. To propagate write `r!`; to recover write
+`r catch { ... }`. An error occurrence is never handed to a callback (a bound
+occurrence used alone re-raises, §8.4), so there is no `map_err`: translate errors
+with `catch` arms.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `is_ok(r)` / `is_err(r)` | `fn(Result<A, E>) -> Bool` | |
+| `ok(r)` | `fn(Result<A, E>) -> A?` | drops the error |
+| `unwrap_or(r, fallback)` | `fn(Result<A, E>, A) -> A` | `r catch { _ => fallback }` |
+| `map(r, f)` | `fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R` | `f` runs only for `Ok` |
+| `and_then(r, f)` | `fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E \| F> requires R` | error sets union |
+| `values(results)` | `fn(List<Result<A, E>>) -> List<A>` | skips errors |
+| `traverse(items, f)` | `fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R` | stops at the first error |
+
+The `std/result` functions are unannotated: a generic error-set parameter cannot be
+written yet (`Result<A, E>` with a type parameter `E` is `error-type-position`), but
+inference generalizes the error set, so callers with declared error types check as
+the table says.
+
+### `std/list`
+
+Everything that consumes or views a sequence (`count`, `any`, `all`, `find`, `fold`,
+`map`, `filter`, `zip`, `take`, `drop`, `enumerate`, `reversed`) and `List.length`
+come from the iteration work ([docs/iteration-design.md](../docs/iteration-design.md)),
+not this module.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `is_empty(items)` | `fn(List<T>) -> Bool` | |
+| `first(items)` / `last(items)` | `fn(List<T>) -> T?` | |
+| `append(items, item)` | `fn(List<T>, T) -> List<T>` | |
+| `prepend(item, items)` | `fn(T, List<T>) -> List<T>` | |
+| `concat(front, back)` | `fn(List<T>, List<T>) -> List<T>` | |
+| `flatten(lists)` | `fn(List<List<T>>) -> List<T>` | |
+| `sum(numbers)` / `product(numbers)` | `fn(List<Int>) -> Int` | `0` / `1` when empty |
+| `maximum(numbers)` / `minimum(numbers)` | `fn(List<Int>) -> Int?` | |
+| `sort(numbers)` | `fn(List<Int>) -> List<Int>` | ascending |
+| `sort_by(items, less)` | `fn(List<T>, fn(T, T) -> Bool requires R) -> List<T> requires R` | stable merge sort, O(n log n) calls |
+| `partition(items, keep)` | `fn(List<T>, fn(T) -> Bool requires R) -> (List<T>, List<T>) requires R` | `keep` once per item, in order |
+
+### `std/pair`
+
+| Function | Type |
+| --- | --- |
+| `first(p)` / `second(p)` | `fn((A, B)) -> A` / `fn((A, B)) -> B` |
+| `swap(p)` | `fn((A, B)) -> (B, A)` |
+| `map_first(p, f)` | `fn((A, B), fn(A) -> C requires R) -> (C, B) requires R` |
+| `map_second(p, f)` | `fn((A, B), fn(B) -> C requires R) -> (A, C) requires R` |
+| `map_both(p, f, g)` | `fn((A, B), fn(A) -> C requires R, fn(B) -> D requires R) -> (C, D) requires R` (`f` first) |
+
+### `std/int`
+
+`/` and `%` truncate toward zero; `div_floor` and `mod_floor` round down, so
+`mod_floor(i, n)` is a valid index for any `i` and positive `n`. Division by zero is
+the `division-by-zero` defect, as for the operators.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `abs(n)`, `sign(n)` | `fn(Int) -> Int` | `sign` is `-1`, `0` or `1` |
+| `min(a, b)`, `max(a, b)` | `fn(Int, Int) -> Int` | |
+| `clamp(n, low, high)` | `fn(Int, Int, Int) -> Int` | `max(low, min(n, high))` |
+| `is_even(n)`, `is_odd(n)` | `fn(Int) -> Bool` | |
+| `div_floor(n, d)`, `mod_floor(n, d)` | `fn(Int, Int) -> Int` | `mod_floor` has the sign of `d` |
+| `gcd(a, b)`, `lcm(a, b)` | `fn(Int, Int) -> Int` | never negative; `gcd(0, 0) == 0` |
+| `pow(base, exponent)` | `fn(Int, Int) -> Result<Int, NegativeExponent>` | exact; `pow(0, 0) == 1` |
+
+`error NegativeExponent(exponent: Int)` is exported with the module.
+
+### `std/string`
+
+Strings cannot be taken apart yet (no length, slicing or scalar view; `String.scalars`
+belongs to the iteration work), so this module only builds strings and passes
+Unicode through untouched.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `is_empty(s)` | `fn(String) -> Bool` | |
+| `join(parts, separator)` | `fn(List<String>, String) -> String` | `""` for no parts |
+| `concat(parts)` | `fn(List<String>) -> String` | |
+| `repeat(s, count)` | `fn(String, Int) -> String` | negative count: `negative-count` defect |
+
+## What the loader needs
+
+- Resolve `std/NAME` to `std/NAME.telos` in this directory, from the core rather than
+  the host (the module-loading design reserves `std/`). The files have no host
+  dependency, so the core can embed them (`include_str!`).
+- `pub fn`, `pub error`; qualified (`option.map`) and selective
+  (`import std/list.{sort_by}`) imports; functions passed as values across modules
+  (`List.map(pairs, pair.swap)`).
+- One std module imports none of the others today; the layout allows it (no cycles).
+- Private helpers (`list.size`, `option.item_count`, `int`'s none) must stay
+  unreachable from importers.
+- Inferred rows and error sets must survive the module boundary: `std/result` is
+  unannotated and relies on inference generalizing its error set.
+- Two modules export the same function names (`map`, `first`, `values`, ...);
+  linked names such as `map@std/option` keep them apart.
+
+When the loader lands, run `test/std` and `examples/std` through it directly, then
+delete `scripts/std-link.ts` and point `std:test` at the CLI.
+
+## Not here yet
+
+- Generic equality and ordering: a comparison of a generic value is not checked yet
+  (`unchecked`), so there is no `list.contains`, `index_of`, `dedup` or generic
+  `sort`/`maximum`. They need an `Eq`/`Ord`-style interface.
+- `Float` helpers, string inspection and parsing (need primitives first).
+- `List.length`, ranges and the iteration consumers and views (separate work);
+  `size`/`item_count` helpers stand in privately.

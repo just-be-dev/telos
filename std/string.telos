@@ -1,0 +1,37 @@
+// std/string: combining strings.
+//
+// Interpolation already concatenates: `"{a}{b}"`. Strings cannot yet be taken
+// apart (no length, slicing or scalar view; `String.scalars` is part of the
+// iteration work), so this module only builds strings, and treats them as opaque
+// text: Unicode passes through exactly as given.
+
+// Whether `s` is the empty string.
+pub fn is_empty(s: String) -> Bool {
+    s == ""
+}
+
+// `parts` with `separator` between each two: `join(["a", "b"], ", ") == "a, b"`.
+// An empty list gives `""`.
+pub fn join(parts: List<String>, separator: String) -> String {
+    mut out = ""
+    mut started = false
+    for part in parts {
+        if started {
+            out = "{out}{separator}{part}"
+        } else {
+            out = part
+            started = true
+        }
+    }
+    out
+}
+
+// `parts` one after another.
+pub fn concat(parts: List<String>) -> String {
+    join(parts, "")
+}
+
+// `count` copies of `s`. A negative count is the same defect as for `List.filled`.
+pub fn repeat(s: String, count: Int) -> String {
+    concat(List.filled(count, s))
+}

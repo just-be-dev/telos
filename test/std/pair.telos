@@ -1,0 +1,51 @@
+// Tests for std/pair: `mise run std:test pair`.
+
+import std/pair
+
+effect Trace =
+    | Seen -> String
+    | Add(text: String) -> Unit
+
+impl tracing() for Trace {
+    mut seen = ""
+
+    Seen => seen
+    Add(text) => {
+        seen = "{seen}{text}"
+    }
+}
+
+// expect: (1, "a", ("a", 1), (Some(2), [true]))
+fn test_first_second_swap() {
+    let p = (1, "a")
+    (pair.first(p), pair.second(p), pair.swap(p), pair.swap(([true], Some(2))))
+}
+
+// Generic inference changes each side's type independently.
+// expect: (("n=1", "a"), (1, ("a", "a")), ("n=1", true))
+fn test_maps() {
+    let p = (1, "a")
+    let shown = fn(n: Int) { "n={n}" }
+    (pair.map_first(p, shown), pair.map_second(p, fn(s: String) { (s, s) }), pair.map_both(p, shown, fn(s: String) { s == "a" }))
+}
+
+// map_both runs f before g, and both callbacks' effects are the call's.
+// expect: ((2, 3), "fg")
+fn test_map_both_order() {
+    {
+        let r = pair.map_both((1, 2), fn(a: Int) {
+            Trace.Add("f")
+            a + 1
+        }, fn(b: Int) {
+            Trace.Add("g")
+            b + 1
+        })
+        (r, Trace.Seen)
+    } given tracing()
+}
+
+// Passed as a function value.
+// expect: [("a", 1), ("b", 2)]
+fn test_as_function_value() {
+    List.map([(1, "a"), (2, "b")], pair.swap)
+}
