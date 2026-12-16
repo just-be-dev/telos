@@ -24,14 +24,6 @@ import { readWasm } from "../src/wasm/node.ts";
 const module = new WebAssembly.Module(readWasm(process.env["TELOS_WASM"]));
 const newEngine = (): ReplEngine => ReplEngine.fromModule(module);
 
-/**
- * Whether the module has indexed lists (spec 5.3.1). The REPL gets them from the
- * Rust runtime's Wasm alone; built from a tree without them, their tests are
- * skipped rather than failed. Remove the gate once every build has them.
- */
-const INDEXING =
-  TelosWasm.instantiateSync(module).check("fn f() -> Int { [1][0] }").status === "verified";
-
 const text = (o: Outcome): string => {
   if (o.type === "value") return o.text;
   throw new Error(
@@ -405,7 +397,7 @@ describe("classification", () => {
   });
 });
 
-describe.runIf(INDEXING)("REPL engine: indexed lists", () => {
+describe("REPL engine: indexed lists", () => {
   it("reads elements, with selectors and postfix operators chaining left to right", () => {
     const repl = newEngine();
     expect(text(repl.submit("let grid = [[1, 2], [3, 4]]\ngrid[1][0]"))).toBe("3");
@@ -473,6 +465,13 @@ describe.runIf(INDEXING)("REPL engine: indexed lists", () => {
       line: 1,
       col: 12,
     });
+    // REPL_LIMITS caps one list well below the runtime's default.
+    expect(errorOf(repl.submit("List.filled(1000001, 0)"))).toMatchObject({
+      kind: "runtime",
+      line: 1,
+      col: 12,
+    });
+    expect(text(repl.submit("List.filled(1000000, 0)[999999]"))).toBe("0");
     // Inside an earlier definition: attributed to it.
     repl.submit("fn at(xs: List<Int>, i: Int) -> Int {\n    xs[i]\n}");
     expect(errorOf(repl.submit("at([1], 1)"))).toMatchObject({
@@ -515,7 +514,7 @@ describe("starter examples", () => {
   // Steps that are meant to fail, hang or ask are listed explicitly.
   const answers: Record<string, string> = { host: "true", data: "Rect(3, 4)" };
   const expectedErrors = new Set(EXAMPLES.filter((e) => e.expectsErrors).map((e) => e.id));
-  const skipped = new Set(["slow", ...(INDEXING ? [] : ["lists"])]);
+  const skipped = new Set(["slow"]);
 
   for (const example of EXAMPLES.filter((e) => !skipped.has(e.id))) {
     it(`runs every step of "${example.title}"`, () => {
@@ -545,14 +544,12 @@ describe("starter examples", () => {
     expect(run("effects").at(-2)).toEqual({ type: "value", text: "(10, 11)" });
     expect(run("machine").at(-3)).toEqual({ type: "value", text: "Ok((7, 50))" });
     expect(run("host").at(-1)).toEqual({ type: "value", text: '("v1.2", "shipped")' });
-    if (INDEXING) {
-      expect(run("lists")).toEqual([
-        { type: "value", text: "(7, 0, None)" },
-        { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
-        { type: "defined", names: ["replaced"] },
-        { type: "value", text: '["a", "B", "c"]' },
-      ]);
-    }
+    expect(run("lists")).toEqual([
+      { type: "value", text: "(7, 0, None)" },
+      { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
+      { type: "defined", names: ["replaced"] },
+      { type: "value", text: '["a", "B", "c"]' },
+    ]);
     expect(run("recovery").slice(-2)).toEqual([
       { type: "value", text: "(Ok(40), Ok(-1), Err(Gone), Err(Gone))" },
       { type: "value", text: "3" },

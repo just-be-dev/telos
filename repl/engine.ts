@@ -50,7 +50,13 @@ export const ENTRY = "__it";
  * reach; a REPL should report runaway recursion well inside its timeout, and these
  * leave the examples and ordinary recursion far from the limit.
  */
-export const REPL_LIMITS = { maxFrames: 100_000, maxScopes: 200_000 } as const;
+export const REPL_LIMITS = {
+  maxFrames: 100_000,
+  maxScopes: 200_000,
+  // `List.filled` above this ends the input with list-limit instead of asking the
+  // browser for hundreds of megabytes (the runtime's default is 2^24 items).
+  maxListItems: 1_000_000,
+} as const;
 const PREFIX = `fn ${ENTRY}() { `;
 
 export interface Definition {

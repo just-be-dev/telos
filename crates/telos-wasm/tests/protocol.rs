@@ -607,6 +607,23 @@ fn recovery(r: &mut Recorder) {
     }
 }
 
+/// `limits.maxListItems` bounds `List.filled`: at the limit the list is built, over
+/// it the run ends with `list-limit` at the call's `(`.
+fn list_limit(r: &mut Recorder) {
+    let source = quote("fn row(n: Int) -> List<Int> { List.filled(n, 0) }\n");
+    let p = number(&r.ok("load", &format!(r#"{{"source":{source}}}"#)), "program");
+    for n in [2, 3] {
+        let start = format!(
+            r#"{{"program":{p},"entry":"row","args":[{}],"limits":{{"maxListItems":2}}}}"#,
+            int(n)
+        );
+        let e = number(&r.ok("start", &start), "execution");
+        r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+        r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
+    }
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+}
+
 fn transcript() -> String {
     let mut r = Recorder { session: Session::new(), lines: String::new() };
     approval(&mut r);
@@ -618,6 +635,7 @@ fn transcript() -> String {
     recovery(&mut r);
     abandonment(&mut r);
     tasks(&mut r);
+    list_limit(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
     r.lines

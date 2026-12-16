@@ -440,6 +440,8 @@ export interface HostRequest {
 export interface Limits {
   readonly maxFrames?: number;
   readonly maxScopes?: number;
+  /** The most items `List.filled` may build in one list; over it the run ends with `list-limit`. */
+  readonly maxListItems?: number;
 }
 
 export interface StartOptions {

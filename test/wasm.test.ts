@@ -523,6 +523,25 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
   });
 
+  it("limits.maxListItems bounds List.filled with a list-limit runtime error", async () => {
+    const telos = await fresh();
+    const program = telos.load("fn row(n: Int) -> List<Int> { List.filled(n, 0) }");
+    const run = (n: bigint) => program.open("row", [n], { limits: { maxListItems: 2 } }).run();
+    assert.deepStrictEqual(run(2n), { status: "done", value: [0n, 0n] });
+    const error = (() => {
+      try {
+        run(3n);
+      } catch (e) {
+        return e;
+      }
+      return null;
+    })();
+    assert.instanceOf(error, TelosWasmError);
+    assert.strictEqual(error.kind, "runtime");
+    assert.strictEqual(error.code, "list-limit");
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
   it("run answers host operations with async JS functions", async () => {
     const telos = await fresh();
     const program = telos.load(ATM);

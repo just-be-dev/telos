@@ -103,6 +103,15 @@ syntax (§2.2) exists. A checker that proves a constant index out of range
 may warn but must not reject, so every implementation fails the same way at
 the same place.
 
+A count too large to allocate is a host execution limit (§2.5), not a defect.
+The Rust runtime caps one `List.filled` at `Limits::max_list_items` (2^24 by
+default; `limits.maxListItems` through the Wasm protocol, 10^6 in the REPL)
+and ends the run with `list-limit` at the call's `(`, so a host never aborts
+on a failed allocation. The cap is an execution limit like the frame limit: it
+is host configuration, not language semantics, and a program cannot observe
+or catch it. Only `List.filled` is checked, because it is the one operation
+that builds a list much larger than its inputs.
+
 ## Tests
 
 The acceptance cases are the `indexed-lists` feature of the extension corpus

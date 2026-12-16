@@ -759,6 +759,7 @@ fn limits_of(request: &Json) -> Result<Limits, Fail> {
                 match key.as_str() {
                     "maxFrames" => limits.max_frames = n,
                     "maxScopes" => limits.max_scopes = n,
+                    "maxListItems" => limits.max_list_items = n,
                     _ => return fail(Failure::malformed(format!("Unknown limit {key:?}"))),
                 }
             }
