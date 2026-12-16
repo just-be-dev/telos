@@ -550,7 +550,7 @@ impl Parser<'_> {
                     );
                 };
                 let start = self.next().span.start;
-                let name = self.expect_upper()?;
+                let name = self.expect_upper_path()?;
                 let args = self.type_args()?;
                 if includes.iter().any(|i: &Include| i.name.name == name.name) {
                     return Err(syntax_error(
@@ -612,7 +612,7 @@ impl Parser<'_> {
                 if spread {
                     self.next();
                 }
-                members.push(ErrorSetMember { name: self.expect_upper()?, spread });
+                members.push(ErrorSetMember { name: self.expect_upper_path()?, spread });
                 if !self.is_sym(Symbol::Bar) {
                     break;
                 }
@@ -734,7 +734,7 @@ impl Parser<'_> {
         let mut requires = None;
         if self.is_kw(Keyword::For) {
             self.next();
-            effect = Some(self.expect_upper()?);
+            effect = Some(self.expect_upper_path()?);
             requires = self.requirements()?;
         }
         self.expect_sym(Symbol::LBrace)?;
@@ -1104,9 +1104,13 @@ impl Parser<'_> {
                     )));
                 }
                 self.next();
-                // `..base` spreads a parameter; `..Effect` the outer default (§6.1.2).
-                let name =
-                    if self.is_upper_at(0) { self.expect_upper()? } else { self.expect_ident()? };
+                // `..base` spreads a parameter; `..Effect` (or `..q.Effect`) the outer
+                // default (§6.1.2).
+                let name = if self.is_upper_at(0) || self.at_qualified() {
+                    self.expect_upper_path()?
+                } else {
+                    self.expect_ident()?
+                };
                 if spreads.iter().any(|s| s.name == name.name) {
                     return Err(syntax_error(
                         format!("{display} spreads {} twice", name.name),
@@ -1658,7 +1662,7 @@ impl Parser<'_> {
     fn type_row_item(&mut self) -> PResult<Type> {
         if self.is_sym(Symbol::DotDot) {
             let start = self.next().span.start;
-            let name = self.expect_upper()?;
+            let name = self.expect_upper_path()?;
             return Ok(Type { kind: TypeKind::Spread(name), span: self.span_from(start) });
         }
         self.ty()

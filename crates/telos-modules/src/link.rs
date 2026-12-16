@@ -595,6 +595,13 @@ impl Renamer<'_> {
         self.push();
         self.params(&mut d.params);
         self.requires(d.requires.as_mut());
+        // `..base` spreads a parameter or a local; `..Effect` an effect, possibly
+        // imported or qualified (§6.1.2).
+        for spread in &mut d.spreads {
+            if spread.name.contains('.') || !self.is_local(&spread.name) {
+                self.value_name(spread);
+            }
+        }
         self.stmts(&mut d.init);
         for clause in &mut d.clauses {
             self.push();
@@ -724,7 +731,9 @@ impl Renamer<'_> {
             }
             // A row variable unless the module binds the name (an error set).
             TypeKind::Spread(name) => {
-                if self.binding(&name.name).is_some() {
+                if name.name.contains('.')
+                    || (!self.is_type_param(&name.name) && self.binding(&name.name).is_some())
+                {
                     self.value_name(name);
                 }
             }
