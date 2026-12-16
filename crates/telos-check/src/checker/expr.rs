@@ -279,7 +279,10 @@ impl Checker<'_> {
             }
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
             ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
-            ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
+            ExprKind::Call { callee, args, .. } => {
+                self.extend_site(e.anchor(), e.span);
+                self.call(callee, args, e.anchor(), capture)
+            }
             ExprKind::Index { object, index, open } => self.index(object, index, *open),
             ExprKind::With(w) => self.with(w, e.span),
             ExprKind::Provision(_) => Ty::Unknown, // checked by with()
@@ -417,6 +420,7 @@ impl Checker<'_> {
             }
             (_, Some(traversal)) => {
                 self.traversal_sources.insert(traversal.anchor, items.span);
+                self.extend_site(traversal.anchor, items.span);
                 self.scope.define(TRAVERSAL_SOURCE, t.clone(), false);
                 let state = self.expr(&traversal.start);
                 self.scope.define(TRAVERSAL_STATE, state.clone(), false);

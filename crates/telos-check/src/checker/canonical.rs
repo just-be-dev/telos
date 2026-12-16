@@ -1248,9 +1248,10 @@ impl Checker<'_> {
                 if effect == telos_syntax::library::ITERATE { "\u{a7}2.2" } else { "\u{a7}2.3.8" },
             );
             if depth == 0 {
+                self.traversal_misses.push((effect.to_owned(), shown, span));
                 self.error(codes::TYPE_MISMATCH, message, span);
             } else {
-                self.consequential.push((codes::TYPE_MISMATCH, message, span));
+                self.consequential.push((effect.to_owned(), shown, message, span));
             }
             leftover.push((effect.to_owned(), None));
             return;

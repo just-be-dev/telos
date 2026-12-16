@@ -425,11 +425,16 @@ pub(crate) struct Checker<'p> {
     callee_req_args: Option<Vec<(String, Vec<Ty>)>>,
     diags: Vec<Diagnostic>,
     seen: HashSet<(Code, Severity, String, Option<Span>)>,
-    /// Missing traversal evidence found as a prerequisite of a canonical
-    /// implementation (a view's `Iterate` needing its source's). Reported at the end
-    /// unless the same declaration already reports the same message: the call that
-    /// built the view required the same evidence and says so where it is written.
-    consequential: Vec<(Code, String, Span)>,
+    /// Each request site whose own traversal evidence (`Iterate` or `Reverse` for a
+    /// key of known type) is missing: the effect, the key as shown, and the site.
+    traversal_misses: Vec<(String, String, Span)>,
+    /// The source text a request anchor stands for: a call's whole expression, a
+    /// `for` loop's source expression. See [`Checker::extend_site`].
+    site_extents: HashMap<Span, Span>,
+    /// The same, found as a prerequisite of a canonical implementation (a view's
+    /// `Iterate` needing its source's), with the message to report at the outer
+    /// site. See [`Checker::report_consequential`].
+    consequential: Vec<(String, String, String, Span)>,
     decls: BTreeMap<String, Global<'p>>,
     /// Declaration order of `decls`, for deterministic iteration.
     order: Vec<String>,
@@ -568,6 +573,8 @@ impl<'p> Checker<'p> {
             store: Store::default(),
             diags: Vec::new(),
             seen: HashSet::new(),
+            traversal_misses: Vec::new(),
+            site_extents: HashMap::new(),
             consequential: Vec::new(),
             decls: BTreeMap::new(),
             order: Vec::new(),
@@ -703,21 +710,33 @@ impl<'p> Checker<'p> {
         self.diags.push(d);
     }
 
-    /// Report each [`Checker::consequential`] diagnostic that its declaration does
-    /// not already report with the same message.
+    /// Report each [`Checker::consequential`] miss unless a request site nested
+    /// inside its site misses the same evidence for the same key: then the view was
+    /// built there from a source that cannot be traversed, and that call already
+    /// says so (`count(enumerate(5))` reports at `enumerate(5)` only). Independent
+    /// sites, even in one declaration with the same message, are all reported.
     fn report_consequential(&mut self) {
-        let within = |decl: Span, at: Option<Span>| {
-            at.is_some_and(|s| decl.start <= s.start && s.start < decl.end)
-        };
-        for (code, message, span) in std::mem::take(&mut self.consequential) {
-            let decl = self.program.decls.iter().map(Decl::span).find(|d| within(*d, Some(span)));
-            let duplicate = decl.is_some_and(|decl| {
-                self.diags.iter().any(|d| d.message == message && within(decl, d.span))
+        for (effect, key, message, site) in std::mem::take(&mut self.consequential) {
+            let extent = self.site_extents.get(&site).copied().unwrap_or(site);
+            let caused_inside = self.traversal_misses.iter().any(|(e, k, inner)| {
+                *e == effect
+                    && *k == key
+                    && *inner != site
+                    && extent.start <= inner.start
+                    && inner.end <= extent.end
             });
-            if !duplicate {
-                self.error(code, message, span);
+            if !caused_inside {
+                self.error(codes::TYPE_MISMATCH, message, site);
             }
         }
+    }
+
+    /// Record that the request anchored at `anchor` covers `text`. A `for` loop's
+    /// anchor is also its synthesized requests' anchor, so extents accumulate.
+    fn extend_site(&mut self, anchor: Span, text: Span) {
+        let extent = self.site_extents.entry(anchor).or_insert(text);
+        extent.start = extent.start.min(text.start);
+        extent.end = extent.end.max(text.end);
     }
 
     fn error(&mut self, code: Code, message: impl Into<String>, span: Span) {

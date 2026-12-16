@@ -1,0 +1,21 @@
+// Independent sites that miss the same evidence are each reported, even with the
+// same message in one declaration. Only a view's miss caused by the call that
+// built it, nested inside the same site, is reported once, at that call.
+import std/iterate.{Enumerated, count, enumerate}
+
+fn calls(view: Enumerated<Int>) -> (Int, Int, Int) {
+    (count(5), count(view), count(enumerate(7)))
+}
+
+fn looped(view: Enumerated<Int>) -> Int {
+    mut n = count(5)
+    for _ in view {
+        n += 1
+    }
+    n
+}
+
+fn stored() -> Int {
+    let view = enumerate(5)
+    count(view)
+}
