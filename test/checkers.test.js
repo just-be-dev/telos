@@ -8,54 +8,63 @@ import { UNIT, formatValue, load, none, some } from "telos-js";
 
 const source = readFileSync(new URL("../examples/checkers/checkers.telos", import.meta.url), "utf8");
 const program = load(source);
-const BLACK = 1n;
-const WHITE = -1n;
-const opening = "new_board()";
+const BLACK = "Black";
+const WHITE = "White";
+const BLACK_MAN = "Man(Black)";
+const WHITE_MAN = "Man(White)";
+const BLACK_KING = "King(Black)";
+const WHITE_KING = "King(White)";
+const opening = "let board = new_board()";
 
 // Fixtures are Telos setup statements, not a second board implementation.
 const sq = (name) => [Number(name[1]), "abcdefgh".indexOf(name[0]) + 1];
-const boardWith = (pieces) => Object.entries(pieces)
-  .map(([name, piece]) => `Board.Put(${sq(name).join(", ")}, ${piece})`).join("\n");
+const square = (name) => {
+  const [row, col] = sq(name);
+  return `{ row: ${row}, col: ${col} }`;
+};
+const boardWith = (pieces) => [
+  "mut board = empty_board()",
+  ...Object.entries(pieces).map(([name, piece]) => `board = put(board, ${square(name)}, Some(${piece}))`),
+].join("\n");
 
-// Inspect the resulting position before leaving the board handler.
-async function probe(setup, body, terminal = {}) {
+// Rules probes run with no host capabilities. Only scripted play supplies Terminal.
+async function probe(setup, body, player = BLACK, terminal) {
   const fixture = load(`${source}
-fn probe() requires Terminal {
+fn probe() {
+    ${setup}
     {
-        ${setup}
         let answer = { ${body} }
+        let snapshot = Game.Snapshot
         let axis = [1, 2, 3, 4, 5, 6, 7, 8]
-        let rows = List.map(axis, fn(r) { List.map(axis, fn(c) { Board.At(r, c) }) })
+        let rows = List.map(axis, fn(r) { List.map(axis, fn(c) { cell(snapshot, { row: r, col: c }) }) })
         (answer, rows)
-    } given board()
+    } given game(${player}, board)
 }
 `);
-  const said = [];
-  const result = await fixture.run("probe", [], {
-    Terminal: { Write: (text) => (said.push(text.trimEnd()), UNIT), ...terminal },
-  }).finally(() => fixture.dispose());
+  const result = await fixture.run("probe", [], terminal ? { Terminal: terminal } : {})
+    .finally(() => fixture.dispose());
   const [value, rows] = result.items;
   const pieces = {};
   rows.forEach((row, r) => row.forEach((piece, c) => {
-    if (piece !== 0n) pieces[`${"abcdefgh"[c]}${r + 1}`] = piece;
+    if (piece.tag === "Some") pieces[`${"abcdefgh"[c]}${r + 1}`] = formatValue(piece.fields[0]);
   }));
-  return { value, pieces, said };
+  return { value, pieces };
 }
 
-// Use square names in the test cases as shorthand for Game.Move's four numbers.
+// Use square names in the test cases as shorthand for Game.Move's two Square records.
 async function inGame(board, player, body) {
   const telos = body.replace(/Game\.Move\("([a-h][1-8])", "([a-h][1-8])"\)/g, (_, from, to) =>
-    `Game.Move(${[...sq(from), ...sq(to)].join(", ")})`,
+    `Game.Move(${square(from)}, ${square(to)})`,
   );
-  const result = await probe(board, `{ ${telos} } given game(${player})`);
+  const result = await probe(board, telos, player);
   return { ...result, value: formatValue(result.value) };
 }
 
 // Each probe gets a fresh board, so a successful Game.Move cannot leak into the next case.
 async function check(board, player, from, to, refusal) {
-  const move = `Game.Move(${[...sq(from), ...sq(to)].join(", ")})`;
+  const move = `Game.Move(${square(from)}, ${square(to)})`;
   const { value } = await inGame(board, player, move);
-  assert.equal(value, refusal ? `Err(IllegalMove("${refusal}"))` : "Ok(())", `${from}-${to}`);
+  assert.equal(value, refusal ? `Err(IllegalMove("${refusal}"))` : "Ok(Moved)", `${from}-${to}`);
 }
 
 async function play(lines, { board, start } = {}) {
@@ -72,18 +81,18 @@ async function play(lines, { board, start } = {}) {
       return UNIT;
     },
   };
-  const { value: winner, pieces } = board === undefined
+  const { value: outcome, pieces } = board === undefined
     ? { value: await program.run("play", [], { Terminal }) }
-    : await probe(board, `play_from(${start})`, Terminal);
-  return { winner, pieces, out, reads, unread: queue };
+    : await probe(board, "play_game()", start, Terminal);
+  return { outcome, pieces, out, reads, unread: queue };
 }
 
 // --- opening position ------------------------------------------------------
 
 test("new_board sets up 12 men each on the dark squares", async () => {
   const { pieces: all } = await probe(opening, "()");
-  const black = Object.keys(all).filter((k) => all[k] === BLACK);
-  const white = Object.keys(all).filter((k) => all[k] === WHITE);
+  const black = Object.keys(all).filter((k) => all[k] === BLACK_MAN);
+  const white = Object.keys(all).filter((k) => all[k] === WHITE_MAN);
   assert.equal(black.length, 12);
   assert.equal(white.length, 12);
   assert.ok(white.includes("a1") && white.includes("h2") && white.includes("g3"));
@@ -94,15 +103,27 @@ test("new_board sets up 12 men each on the dark squares", async () => {
   }
 });
 
+test("out-of-bounds board access never aliases the last row or column", async () => {
+  const setup = boardWith({ h8: BLACK_KING, b8: WHITE_MAN, h2: BLACK_MAN });
+  const { value, pieces } = await inGame(setup, BLACK, `
+        let saved = Game.Snapshot
+        let changed = put(saved, { row: 0, col: 0 }, None)
+        let edited = put(saved, { row: 8, col: 8 }, None)
+        (changed == saved, cell(saved, { row: 9, col: 2 }), cell(saved, { row: 2, col: 0 }),
+         cell(edited, { row: 8, col: 8 }), Game.Snapshot == saved)`);
+  assert.equal(value, "(true, None, None, None, true)");
+  assert.deepEqual(pieces, { h8: BLACK_KING, b8: WHITE_MAN, h2: BLACK_MAN });
+});
+
 // --- move legality -----------------------------------------------------------
 
 test("a simple forward step is legal", async () => {
-  await check(boardWith({ f6: BLACK }), BLACK, "f6", "e5");
-  await check(boardWith({ c3: WHITE }), WHITE, "c3", "d4");
+  await check(boardWith({ f6: BLACK_MAN }), BLACK, "f6", "e5");
+  await check(boardWith({ c3: WHITE_MAN }), WHITE, "c3", "d4");
 });
 
 test("illegal moves are rejected with a reason", async () => {
-  const board = boardWith({ f6: BLACK, e5: WHITE, d4: WHITE, c3: WHITE });
+  const board = boardWith({ f6: BLACK_MAN, e5: WHITE_MAN, d4: WHITE_MAN, c3: WHITE_MAN });
   await check(board, BLACK, "a1", "b2", "You have no piece on that square.");
   await check(board, BLACK, "e5", "f4", "You have no piece on that square.");
   await check(board, BLACK, "f6", "f5", "Move diagonally: one square, or two to jump.");
@@ -114,14 +135,14 @@ test("illegal moves are rejected with a reason", async () => {
 });
 
 test("kings move and jump backward", async () => {
-  const board = boardWith({ d4: 2n, e5: WHITE });
+  const board = boardWith({ d4: BLACK_KING, e5: WHITE_MAN });
   await check(board, BLACK, "d4", "c5", "A jump is available, and jumping is mandatory.");
   await check(board, BLACK, "d4", "f6");
-  await check(boardWith({ d4: 2n }), BLACK, "d4", "c5");
+  await check(boardWith({ d4: BLACK_KING }), BLACK, "d4", "c5");
 });
 
 test("jumps are mandatory, but any available jump may be chosen", async () => {
-  const board = boardWith({ f6: BLACK, b6: BLACK, a5: BLACK, e5: WHITE, c5: WHITE });
+  const board = boardWith({ f6: BLACK_MAN, b6: BLACK_MAN, a5: BLACK_MAN, e5: WHITE_MAN, c5: WHITE_MAN });
   await check(board, BLACK, "a5", "b4", "A jump is available, and jumping is mandatory.");
   await check(board, BLACK, "f6", "d4");
   await check(board, BLACK, "b6", "d4");
@@ -129,21 +150,21 @@ test("jumps are mandatory, but any available jump may be chosen", async () => {
 
 // --- the game machine: applying moves and whose turn it is -------------------
 
-test("Black moves first; Turn is (player, forced row, forced col)", async () => {
+test("Black moves first; Turn reports the choosing player", async () => {
   const board = opening;
-  const { value } = await inGame(board, BLACK, `(Game.Turn, Game.Winner, Game.Move("f6", "e5"), Game.Turn)`);
-  assert.equal(value, "((1, 0, 0), Err(InProgress), Ok(()), (-1, 0, 0))");
+  const { value } = await inGame(board, BLACK, `(Game.Turn, Game.Move("f6", "e5"), Game.Turn)`);
+  assert.equal(value, "(Choosing(Black), Ok(Moved), Choosing(White))");
 });
 
 test("a jump removes the jumped piece and passes the turn when no jump follows", async () => {
-  const board = boardWith({ f6: BLACK, e5: WHITE, a1: WHITE });
+  const board = boardWith({ f6: BLACK_MAN, e5: WHITE_MAN, a1: WHITE_MAN });
   const { value, pieces } = await inGame(board, BLACK, `(Game.Move("f6", "d4"), Game.Turn)`);
-  assert.equal(value, "(Ok(()), (-1, 0, 0))");
-  assert.deepEqual(pieces, { d4: BLACK, a1: WHITE });
+  assert.equal(value, "(Ok(Moved), Choosing(White))");
+  assert.deepEqual(pieces, { d4: BLACK_MAN, a1: WHITE_MAN });
 });
 
 test("a multi-jump keeps the same player on the jumping piece (Jumping state)", async () => {
-  const board = boardWith({ c7: BLACK, d6: WHITE, d4: WHITE, a5: BLACK, h2: WHITE });
+  const board = boardWith({ c7: BLACK_MAN, d6: WHITE_MAN, d4: WHITE_MAN, a5: BLACK_MAN, h2: WHITE_MAN });
   const { value, pieces } = await inGame(board, BLACK, `
         let first = Game.Move("c7", "e5")
         let turn = Game.Turn
@@ -154,27 +175,27 @@ test("a multi-jump keeps the same player on the jumping piece (Jumping state)", 
         (first, turn, other, step, second, white, Game.Turn)`);
   assert.equal(
     value,
-    "(Ok(()), (1, 5, 5), " +
+    "(Ok(Moved), Jumping(Black, { col: 5, row: 5 }), " +
       'Err(IllegalMove("You must keep jumping with the piece that just jumped.")), ' +
       'Err(IllegalMove("You must jump again with this piece.")), ' +
-      "Ok(()), Ok(()), (1, 0, 0))",
+      "Ok(Moved), Ok(Moved), Choosing(Black))",
   );
-  assert.deepEqual(pieces, { c3: BLACK, a5: BLACK, g3: WHITE });
+  assert.deepEqual(pieces, { c3: BLACK_MAN, a5: BLACK_MAN, g3: WHITE_MAN });
 });
 
 test("during a multi-jump, bounds precede the forced piece and path checks precede step refusal", async () => {
-  const board = boardWith({ c7: BLACK, d6: WHITE, d4: WHITE });
+  const board = boardWith({ c7: BLACK_MAN, d6: WHITE_MAN, d4: WHITE_MAN });
   const { value, pieces } = await inGame(board, BLACK, `
         let first = Game.Move("c7", "e5")
-        let off = Game.Move(7, 3, 9, 5)
+        let off = Game.Move({ row: 7, col: 3 }, { row: 9, col: 5 })
         let wrong = Game.Move("c7", "d6")
         let occupied = Game.Move("e5", "d4")
         (first, off, wrong, occupied, Game.Turn)`);
   assert.equal(value,
-    '(Ok(()), Err(IllegalMove("That square is off the board.")), ' +
+    '(Ok(Moved), Err(IllegalMove("That square is off the board.")), ' +
     'Err(IllegalMove("You must keep jumping with the piece that just jumped.")), ' +
-    'Err(IllegalMove("That square is occupied.")), (1, 5, 5))');
-  assert.deepEqual(pieces, { e5: BLACK, d4: WHITE });
+    'Err(IllegalMove("That square is occupied.")), Jumping(Black, { col: 5, row: 5 }))');
+  assert.deepEqual(pieces, { e5: BLACK_MAN, d4: WHITE_MAN });
 });
 
 test("an illegal move changes neither the board nor whose turn it is", async () => {
@@ -189,7 +210,7 @@ test("an illegal move changes neither the board nor whose turn it is", async () 
     value,
     '(Err(IllegalMove("You have no piece on that square.")), ' +
       'Err(IllegalMove("Move diagonally: one square, or two to jump.")), ' +
-      'Err(IllegalMove("Only kings move backward.")), (1, 0, 0))',
+      'Err(IllegalMove("Only kings move backward.")), Choosing(Black))',
   );
   assert.deepEqual(pieces, before);
 });
@@ -204,59 +225,60 @@ test("the opening of a short game: forced jump, out of turn, resignation, game o
         let jump = Game.Move("c5", "e3")
         let refused = Game.Move("a3", "b4")
         let out_of_turn = Game.Move("b6", "a5")
-        let before = Game.Winner
+        let before = Game.Turn
         Game.Resign
         let again = Game.Resign
-        (first, reply, jump, refused, out_of_turn, before, Game.Winner, Game.Move("d2", "f4"), Game.Turn, again)`);
+        (first, reply, jump, refused, out_of_turn, before, Game.Turn, Game.Move("d2", "f4"), Game.Turn, again)`);
   assert.equal(
     value,
-    "(Ok(()), Ok(()), Ok(()), " +
+    "(Ok(Moved), Ok(Moved), Ok(Moved), " +
       'Err(IllegalMove("A jump is available, and jumping is mandatory.")), ' +
-      'Err(IllegalMove("You have no piece on that square.")), Err(InProgress), Ok(1), Err(GameOver), (0, 0, 0), ())',
+      'Err(IllegalMove("You have no piece on that square.")), Choosing(White), Over(Won(Black, Resignation)), Err(GameOver), Over(Won(Black, Resignation)), ())',
   );
-  assert.equal(pieces.e3, BLACK);
+  assert.equal(pieces.e3, BLACK_MAN);
   assert.equal(pieces.d4, undefined);
-  assert.equal(pieces.a3, WHITE);
+  assert.equal(pieces.a3, WHITE_MAN);
   assert.equal(pieces.b4, undefined);
-  assert.equal(pieces.b6, BLACK);
+  assert.equal(pieces.b6, BLACK_MAN);
   assert.equal(pieces.f4, undefined, "a move after the game is over writes nothing");
 });
 
 test("resigning while Jumping ends the game for the jumping player", async () => {
-  const board = boardWith({ c7: BLACK, d6: WHITE, d4: WHITE, h2: WHITE });
+  const board = boardWith({ c7: BLACK_MAN, d6: WHITE_MAN, d4: WHITE_MAN, h2: WHITE_MAN });
   const { value } = await inGame(board, BLACK, `
         let first = Game.Move("c7", "e5")
         let turn = Game.Turn
         Game.Resign
-        (first, turn, Game.Winner)`);
-  assert.equal(value, "(Ok(()), (1, 5, 5), Ok(-1))");
+        (first, turn, Game.Turn)`);
+  assert.equal(value, "(Ok(Moved), Jumping(Black, { col: 5, row: 5 }), Over(Won(White, Resignation)))");
 });
 
 test("reaching the far row crowns the man and ends the turn, even mid-capture", async () => {
   // Black c3xe1 crowns; as a king it could jump f2 next, but the turn ends.
-  const board = boardWith({ c3: BLACK, d2: WHITE, f2: WHITE });
-  const { value, said, pieces } = await inGame(board, BLACK, `(Game.Move("c3", "e1"), Game.Turn)`);
-  assert.equal(value, "(Ok(()), (-1, 0, 0))");
-  assert.equal(pieces.e1, 2n);
-  assert.deepEqual(said, ["Crowned! That piece is now a king."]);
+  const board = boardWith({ c3: BLACK_MAN, d2: WHITE_MAN, f2: WHITE_MAN });
+  const { value, pieces } = await inGame(board, BLACK, `(Game.Move("c3", "e1"), Game.Turn)`);
+  assert.equal(value, "(Ok(Crowned), Choosing(White))");
+  assert.equal(pieces.e1, BLACK_KING);
+  const { out } = await play(["c3xe1", "q"], { board, start: BLACK });
+  assert.equal(out.match(/Crowned! That piece is now a king\./g).length, 1);
   // A White man crowns on row 8.
-  const w = boardWith({ c7: WHITE, h6: BLACK });
+  const w = boardWith({ c7: WHITE_MAN, h6: BLACK_MAN });
   const white = await inGame(w, WHITE, `(Game.Move("c7", "b8"), Game.Turn)`);
-  assert.equal(white.value, "(Ok(()), (1, 0, 0))");
-  assert.equal(white.pieces.b8, -2n);
+  assert.equal(white.value, "(Ok(Crowned), Choosing(Black))");
+  assert.equal(white.pieces.b8, WHITE_KING);
 });
 
 test("a player with no legal moves loses", async () => {
   // Capturing White's last piece ends the game.
-  const last = await inGame(boardWith({ f6: BLACK, e5: WHITE }), BLACK,
-    `(Game.Move("f6", "d4"), Game.Winner, Game.Move("d4", "c3"))`);
-  assert.equal(last.value, "(Ok(()), Ok(1), Err(GameOver))");
+  const last = await inGame(boardWith({ f6: BLACK_MAN, e5: WHITE_MAN }), BLACK,
+    `(Game.Move("f6", "d4"), Game.Turn, Game.Move("d4", "c3"))`);
+  assert.equal(last.value, "(Ok(Moved), Over(Won(Black, NoLegalMoves)), Err(GameOver))");
   // White's only man is blocked from the start: d2 -> c3 and e3 are occupied, no jumps land.
-  const board = boardWith({ d2: WHITE, c3: BLACK, e3: BLACK, b4: BLACK, f4: BLACK });
-  assert.equal((await inGame(board, WHITE, "(Game.Winner, Game.Turn)")).value, "(Ok(1), (0, 0, 0))");
-  const { out, winner, reads } = await play(["c3-d4"], { board, start: WHITE });
+  const board = boardWith({ d2: WHITE_MAN, c3: BLACK_MAN, e3: BLACK_MAN, b4: BLACK_MAN, f4: BLACK_MAN });
+  assert.equal((await inGame(board, WHITE, "Game.Turn")).value, "Over(Won(Black, NoLegalMoves))");
+  const { out, outcome, reads } = await play(["c3-d4"], { board, start: WHITE });
   assert.match(out, /White has no legal moves\. Black wins!\n$/);
-  assert.equal(formatValue(winner), "Ok(1)");
+  assert.equal(formatValue(outcome), "Won(Black, NoLegalMoves)");
   assert.equal(reads, 0);
 });
 
@@ -268,11 +290,11 @@ test("play requires only terminal I/O", () => {
 
 test("the game parses commands and square syntax, not legality", () => {
   const parse = (line) => formatValue(program.call("parse", [...line]));
-  assert.equal(parse("f6-e5"), "Move(6, 6, 5, 5)");
-  assert.equal(parse("  C3 D4 "), "Move(3, 3, 4, 4)");
-  assert.equal(parse("e5xc3"), "Move(5, 5, 3, 3)");
-  assert.equal(parse("a1h8"), "Move(1, 1, 8, 8)");
-  assert.equal(parse(" h8\t X  F6\t"), "Move(8, 8, 6, 6)");
+  assert.equal(parse("f6-e5"), "Move({ col: 6, row: 6 }, { col: 5, row: 5 })");
+  assert.equal(parse("  C3 D4 "), "Move({ col: 3, row: 3 }, { col: 4, row: 4 })");
+  assert.equal(parse("e5xc3"), "Move({ col: 5, row: 5 }, { col: 3, row: 3 })");
+  assert.equal(parse("a1h8"), "Move({ col: 1, row: 1 }, { col: 8, row: 8 })");
+  assert.equal(parse(" h8\t X  F6\t"), "Move({ col: 8, row: 8 }, { col: 6, row: 6 })");
   for (const line of ["?", "H", " h ", "HeLp"]) assert.equal(parse(line), "Help");
   for (const line of ["q", " Q ", "qUiT"]) assert.equal(parse(line), "Quit");
   for (const bad of ["", " ", "i1-a2", "a9-b8", "f6", "f6-e5-d4", "hello", "h 8g7",
@@ -282,6 +304,13 @@ test("the game parses commands and square syntax, not legality", () => {
 });
 
 // --- whole games through Terminal --------------------------------------------
+
+test("x requires a capture and prompts do not suggest stale opening moves", async () => {
+  const { out } = await play(["f6xe5", "f6-e5", "c3-d4", "e5Xc3", "q"]);
+  assert.match(out, /Use x only for a jump of two diagonal squares\.\nBlack to move/);
+  assert.doesNotMatch(out, /to move .*e\.g\./);
+  assert.match(out, /White quits\. Black wins\.\n$/);
+});
 
 test("scripted play: invalid input is refused and the same player asked again", async () => {
   const { out, unread } = await play(["f6-e5", "nonsense", "c3-c4", "f6-e5", "c3-d4", "g7-f6", "q"]);
@@ -297,29 +326,29 @@ test("scripted play: invalid input is refused and the same player asked again", 
 
 test("scripted play: a multi-jump ends the game when the last piece falls", async () => {
   const { out, pieces, unread } = await play(["c7-e5", "a5-b4", "e5-c3", "q"], {
-    board: boardWith({ c7: BLACK, a5: BLACK, d6: WHITE, d4: WHITE }),
+    board: boardWith({ c7: BLACK_MAN, a5: BLACK_MAN, d6: WHITE_MAN, d4: WHITE_MAN }),
     start: BLACK,
   });
   assert.match(out, /Black, jump again from e5: You must keep jumping/);
   assert.match(out, /White has no legal moves\. Black wins!\n$/);
   assert.deepEqual(unread, ["q"]);
-  assert.deepEqual(pieces, { a5: BLACK, c3: BLACK });
+  assert.deepEqual(pieces, { a5: BLACK_MAN, c3: BLACK_MAN });
 });
 
 test("end of input quits cleanly", async () => {
-  const { out, winner } = await play([]);
+  const { out, outcome } = await play([]);
   assert.match(out, /Black to move .*\nBlack quits\. White wins\.\n$/);
-  assert.equal(formatValue(winner), "Ok(-1)");
+  assert.equal(formatValue(outcome), "Won(White, Resignation)");
 });
 
 test("help, and resigning mid-jump through the host", async () => {
-  const { out, winner } = await play(["?", "c7-e5", "q"], {
-    board: boardWith({ c7: BLACK, d6: WHITE, d4: WHITE, h2: WHITE }),
+  const { out, outcome } = await play(["?", "c7-e5", "q"], {
+    board: boardWith({ c7: BLACK_MAN, d6: WHITE_MAN, d4: WHITE_MAN, h2: WHITE_MAN }),
     start: BLACK,
   });
   assert.match(out, /Jumping is mandatory\./);
   assert.match(out, /Black, jump again from e5: Black quits\. White wins\.\n$/);
-  assert.equal(formatValue(winner), "Ok(-1)");
+  assert.equal(formatValue(outcome), "Won(White, Resignation)");
 });
 
 // The whole game is one Telos run with the machine installed once.
@@ -328,18 +357,18 @@ for (const rounds of [100, 500]) {
     const lines = [];
     for (let i = 0; i < rounds; i++) lines.push("a1-b2", "h8-g7", "b2-a1", "g7-h8");
     lines.push("q");
-    const { reads, out, unread, pieces } = await play(lines, { board: boardWith({ a1: 2n, h8: -2n }), start: BLACK });
+    const { reads, out, unread, pieces } = await play(lines, { board: boardWith({ a1: BLACK_KING, h8: WHITE_KING }), start: BLACK });
     assert.equal(reads, rounds * 4 + 1);
     assert.deepEqual(unread, []);
     assert.doesNotMatch(out, /must|cannot|Could not/);
     assert.match(out, /Black quits\. White wins\.\n$/);
     assert.equal(out.match(/\n   a b c d e f g h\n8/g).length, rounds * 4 + 1);
-    assert.deepEqual(pieces, { a1: 2n, h8: -2n });
+    assert.deepEqual(pieces, { a1: BLACK_KING, h8: WHITE_KING });
   });
 }
 
 test("render draws dark squares only, row 8 at the top", async () => {
-  const { value: text } = await probe(boardWith({ b8: BLACK, a1: -2n }), "render()");
+  const { value: text } = await probe(boardWith({ b8: BLACK_MAN, a1: WHITE_KING }), "render(Game.Snapshot)");
   const lines = text.split("\n");
   assert.equal(lines[1], "8    b   .   .   .  8");
   assert.equal(lines[8], "1  W   .   .   .    1");

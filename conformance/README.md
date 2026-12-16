@@ -98,14 +98,14 @@ source that parses; `tests/syntax.rs` pins the syntax gate that way.
 
 #### Results by mode
 
-Core, 83 cases: items normative 134 pass / 97 fail / 0 pending, legacy 6 / 29 /
-0; runs normative 34 / 39 / 0, legacy 1 / 21 / 0; pending by component parser 0,
+Core, 87 cases: items normative 146 pass / 97 fail / 0 pending, legacy 6 / 29 /
+0; runs normative 38 / 39 / 0, legacy 1 / 21 / 0; pending by component parser 0,
 checker 0, runtime 0. The lenient run exits 1 (see below); `--informative`
-adds message drift (122 / 109 / 0). Every run that fails, fails because its load
+adds message drift (134 / 109 / 0). Every run that fails, fails because its load
 did (a static rejection), and each of the 39 failing cases has a reviewed override.
 
-Spec mode (`--spec`), 98 cases: items normative 262 / 0 / 0, legacy 7 / 3 / 0
-(allowed divergences); runs normative 69 / 0 / 0, legacy 2 / 0 / 0; pending by
+Spec mode (`--spec`), 102 cases: items normative 274 / 0 / 0, legacy 7 / 3 / 0
+(allowed divergences); runs normative 73 / 0 / 0, legacy 2 / 0 / 0; pending by
 component 0; 55 overrides applied. Effects, handlers and machines run, host requests
 included (`TelosRuntime` answers them through one-shot tokens). `--spec --strict`
 passes.

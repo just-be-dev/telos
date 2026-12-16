@@ -1,0 +1,14 @@
+// §6.5: the next state of a `Unit` operation must have the state type; a tuple of
+// another length is an ordinary mismatch, not a pair.
+effect Counter =
+    | Increment -> Unit
+    | Read -> Int
+
+machine counter() for Counter {
+    state = (Int, Int)
+    initial (0, 0)
+    (a, b), Increment => (a + 1, b, 0)
+    (a, b), Read => ((a, b), a)
+}
+
+fn main() -> Int { Counter.Read given counter() }

@@ -71,7 +71,7 @@ use telos_syntax::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
 
 use crate::builtins::{BuiltinFrame, Next};
 use crate::codes;
-use crate::completion::Target;
+use crate::completion::{Target, Wrap};
 use crate::heap::{Binding, Tracer};
 use crate::ir::{Node, NodeId, Stmt, StmtKind};
 use crate::lower::{Global, Lowerer};
@@ -108,55 +108,126 @@ struct OpDef {
     /// Whether the answer is a `Result`: an implicit clause's value is then wrapped in
     /// `Ok`, and its expected errors become `Err` answers.
     fallible: bool,
-    /// Whether the success payload (`T` of `Result<T, E>`, else the answer) is `Unit`:
-    /// a machine transition then returns the next state alone (spec §6.5).
+    /// Whether the success payload (§8.3.1: aliases expanded, under at most one
+    /// `Result`, then at most one `Option`) is `Unit`: a machine transition then
+    /// returns the next state alone, whatever the state's shape (spec §6.5).
     unit_payload: bool,
-    /// Whether the success payload is itself a `Result` or `Option`.
+    /// The layers of the answer around a `Unit` payload: a `Unit` transition answers
+    /// `()` with them added (`Ok(())`, `Some(())`, `Ok(Some(()))`).
+    unit_wrap: Option<Wrap>,
+    /// Whether `T` of `Result<T, E>`, else the answer, is itself a `Result` or `Option`.
     wrapper_payload: bool,
 }
 
-fn type_name(ty: &ast::Type) -> Option<&str> {
+/// The program's transparent aliases (`type Name<T> = …`, spec §2.3), by name.
+type Aliases<'a> = HashMap<&'a str, &'a ast::TypeDecl>;
+
+fn aliases(program: &ast::Program) -> Aliases<'_> {
+    program
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Type(t) if matches!(t.body, ast::TypeBody::Alias(_)) => {
+                Some((t.name.name.as_str(), t))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `ty` with the aliases at its head expanded and their parameters substituted. A
+/// cycle, which the checker rejects, stops after a bounded number of steps.
+fn expand(ty: &ast::Type, aliases: &Aliases<'_>) -> ast::Type {
+    let mut ty = ty.clone();
+    for _ in 0..64 {
+        let TypeKind::Name { name, args } = &ty.kind else { break };
+        let Some(decl) = aliases.get(name.as_str()) else { break };
+        let ast::TypeBody::Alias(body) = &decl.body else { break };
+        if decl.params.len() != args.len() {
+            break;
+        }
+        let params: HashMap<&str, &ast::Type> =
+            decl.params.iter().map(|p| p.as_str()).zip(args).collect();
+        ty = substitute(body, &params);
+    }
+    ty
+}
+
+/// `ty` with the alias parameters in `params` replaced by their arguments.
+fn substitute(ty: &ast::Type, params: &HashMap<&str, &ast::Type>) -> ast::Type {
+    let kind = match &ty.kind {
+        TypeKind::Name { name, args } if args.is_empty() => match params.get(name.as_str()) {
+            Some(arg) => return (*arg).clone(),
+            None => ty.kind.clone(),
+        },
+        TypeKind::Name { name, args } => TypeKind::Name {
+            name: name.clone(),
+            args: args.iter().map(|a| substitute(a, params)).collect(),
+        },
+        TypeKind::Tuple(items) => {
+            TypeKind::Tuple(items.iter().map(|a| substitute(a, params)).collect())
+        }
+        TypeKind::Union(items) => {
+            TypeKind::Union(items.iter().map(|a| substitute(a, params)).collect())
+        }
+        other => other.clone(),
+    };
+    ast::Type { kind, span: ty.span }
+}
+
+/// `Name<args>` for a built-in layer `name` (`Result`, `Option`; `T?` is `Option<T>`).
+fn layer<'t>(ty: &'t ast::Type, layer: &str) -> Option<&'t [ast::Type]> {
     match &ty.kind {
-        TypeKind::Name { name, .. } => Some(name.as_str()),
+        TypeKind::Name { name, args } if name.as_str() == layer && !args.is_empty() => Some(args),
         _ => None,
     }
 }
 
-/// The success payload of a declared answer (`answerShape`): `T` of `Result<T, E>`,
-/// else the answer itself; `None` is `Unit`.
-fn payload(answer: Option<&ast::Type>) -> Option<&ast::Type> {
-    match answer.map(|t| &t.kind) {
-        Some(TypeKind::Name { name, args }) if name.as_str() == "Result" && !args.is_empty() => {
-            args.first()
+impl OpDef {
+    /// The operation `c` with its answer's shape (`answerShape`), aliases expanded.
+    fn new(c: &ast::OpCase, aliases: &Aliases<'_>) -> Self {
+        let answer = c.answer.as_ref().map(|t| expand(t, aliases));
+        let result = answer.as_ref().and_then(|t| layer(t, "Result"));
+        // `T` of `Result<T, E>`, else the answer; `None` is `Unit`.
+        let payload = match (result, &answer) {
+            (Some(args), _) => Some(expand(&args[0], aliases)),
+            (None, answer) => answer.clone(),
+        };
+        let wrapper_payload =
+            payload.as_ref().is_some_and(|t| layer(t, "Result").or(layer(t, "Option")).is_some());
+        // §8.3.1: then at most one `Option`.
+        let option = payload.as_ref().and_then(|t| layer(t, "Option"));
+        let absent = option.is_some();
+        let payload = match option {
+            Some(args) => Some(expand(&args[0], aliases)),
+            None => payload,
+        };
+        let unit_payload = payload.as_ref().is_none_or(|t| match &t.kind {
+            TypeKind::Name { name, args } => name.as_str() == "Unit" && args.is_empty(),
+            TypeKind::Tuple(items) => items.is_empty(),
+            _ => false,
+        });
+        let unit_wrap = match (result.is_some(), absent) {
+            (true, true) => Some(Wrap::OkSome),
+            (true, false) => Some(Wrap::Ok),
+            (false, true) => Some(Wrap::Some),
+            (false, false) => None,
+        };
+        Self {
+            name: c.name.as_str().into(),
+            arity: c.params.len(),
+            answer: c.answer.clone(),
+            fallible: result.is_some(),
+            unit_payload,
+            unit_wrap,
+            wrapper_payload,
         }
-        _ => answer,
     }
 }
 
 impl EffectDef {
-    fn new(decl: &ast::EffectDecl, includes: Box<[Name]>) -> Self {
-        let ops = decl
-            .cases
-            .iter()
-            .map(|c| {
-                let payload = payload(c.answer.as_ref());
-                OpDef {
-                    name: c.name.as_str().into(),
-                    arity: c.params.len(),
-                    answer: c.answer.clone(),
-                    fallible: c.answer.as_ref().and_then(type_name) == Some("Result"),
-                    unit_payload: payload.is_none_or(|t| match &t.kind {
-                        TypeKind::Name { name, .. } => name.as_str() == "Unit",
-                        TypeKind::Tuple(items) => items.is_empty(),
-                        _ => false,
-                    }),
-                    wrapper_payload: matches!(
-                        payload.and_then(type_name),
-                        Some("Result" | "Option")
-                    ),
-                }
-            })
-            .collect();
+    fn new(decl: &ast::EffectDecl, includes: Box<[Name]>, aliases: &Aliases<'_>) -> Self {
+        let ops = decl.cases.iter().map(|c| OpDef::new(c, aliases)).collect();
         Self { name: decl.name.as_str().into(), ops, includes, prelude_wait: false }
     }
 
@@ -725,6 +796,7 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
             _ => None,
         })
         .collect();
+    let aliases = aliases(program);
     let mut effects = HashMap::new();
     for decl in &program.decls {
         match decl {
@@ -739,7 +811,7 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
                     includes.push(next.into());
                     work.extend(direct.get(next).into_iter().flatten());
                 }
-                let def = EffectDef::new(e, includes.into());
+                let def = EffectDef::new(e, includes.into(), &aliases);
                 effects.insert(Name::from(e.name.as_str()), Rc::new(def));
             }
             _ => {}
@@ -747,7 +819,8 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
     }
     // The provisional prelude `Wait` (§9.5), unless the program declares the name.
     if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
-        let mut def = EffectDef::new(telos_syntax::prelude::wait(), Box::default());
+        let mut def =
+            EffectDef::new(telos_syntax::prelude::wait(), Box::default(), &Aliases::new());
         let mut ops = def.ops.into_vec();
         for (name, arity) in [("Choose", 1), ("Map", 2)] {
             ops.push(OpDef {
@@ -756,6 +829,7 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
                 answer: None,
                 fallible: false,
                 unit_payload: false,
+                unit_wrap: None,
                 wrapper_payload: false,
             });
         }
@@ -1975,8 +2049,9 @@ fn handle_transition(
 }
 
 /// Split a transition clause's value into the next state and the operation's answer
-/// (`transition`). The rule keys on the declared success payload: `Unit` means the
-/// value is the next state; anything else means `(next state, reply)`. A checked
+/// (`transition`). The rule keys on the declared success payload ([`OpDef::unit_payload`]),
+/// never on the shape of the value: `Unit` means the value is the next state, even a
+/// tuple; anything else means `(next state, reply)`. A checked
 /// program already completed the reply (§8.3.2); otherwise a fallible answer is
 /// wrapped in `Ok` here.
 fn transition(
@@ -1999,7 +2074,7 @@ fn transition(
                 format!("{what} must return the next state, got {}", show(&value))
             });
         }
-        let answer = if decl.fallible { Value::ok(Value::Unit) } else { Value::Unit };
+        let answer = decl.unit_wrap.map_or(Value::Unit, |w| w.apply(Value::Unit));
         return Ok((value, answer));
     }
     let pair = match &value {

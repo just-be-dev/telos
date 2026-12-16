@@ -1,0 +1,125 @@
+{
+  "format": "telos-conformance/1",
+  "title": "The declared success payload decides a transition, whatever the state's shape",
+  "source": "tuple-state-answers.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "§8.3.1", "12.27"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": [],
+    "types": {
+      "acc": "acc() for Acc",
+      "acc_run": "fn() -> (Int, Bool, Int)",
+      "present": "fn(()?) -> Bool",
+      "tally": "tally() for Tally",
+      "tally_run": "fn() -> (Result<(), Full>, Result<(), Full>, Bool, Bool, Int, (Int, Int))",
+      "walk": "walk() for Walk",
+      "walk_run": "fn() -> ((Int, Int), Int)"
+    }
+  },
+  "runs": [
+    {
+      "name": "Unit payloads under aliases, a result and an option; a failure keeps the state",
+      "mode": "call",
+      "entry": "tally_run",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": "unit"
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Full",
+                  "fields": [
+                    {
+                      "tuple": [
+                        {
+                          "int": "2"
+                        },
+                        {
+                          "int": "10"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "bool": true
+            },
+            {
+              "bool": true
+            },
+            {
+              "int": "102"
+            },
+            {
+              "tuple": [
+                {
+                  "int": "102"
+                },
+                {
+                  "int": "11"
+                }
+              ]
+            }
+          ]
+        },
+        "display": "(Ok(()), Err(Full((2, 10))), true, true, 102, (102, 11))"
+      }
+    },
+    {
+      "name": "A nested tuple state",
+      "mode": "call",
+      "entry": "walk_run",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "4"
+                },
+                {
+                  "int": "6"
+                }
+              ]
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "((4, 6), 2)"
+      }
+    },
+    {
+      "name": "A three-item tuple state",
+      "mode": "call",
+      "entry": "acc_run",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "bool": true
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        "display": "(5, true, 2)"
+      }
+    }
+  ]
+}

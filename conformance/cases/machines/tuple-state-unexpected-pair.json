@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A Unit operation's clause returns a (state, reply) pair from a tuple state",
+  "source": "tuple-state-unexpected-pair.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "§8.3.1", "12.27"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 10,
+        "col": 26
+      },
+      "message": "counter: the Increment clause must return the next state, not a pair; Increment has no reply"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "machine",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 26
+        },
+        "message": "counter: the Increment clause must return the next state, not a pair; Increment has no reply"
+      }
+    ],
+    "types": {
+      "counter": "counter() for Counter",
+      "main": "fn() -> Int"
+    }
+  },
+  "runs": []
+}

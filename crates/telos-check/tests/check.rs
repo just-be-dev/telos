@@ -250,6 +250,157 @@ fn machine_replies_are_the_plain_success_payload() {
     );
 }
 
+/// A machine `m` for `effect Q = | Step -> {step} | Read -> Int` whose state is
+/// `state`, starting at `initial`, with the clause bodies `step` and `read`; `s` binds
+/// the state in both.
+fn state_machine(step_answer: &str, state: &str, initial: &str, step: &str, read: &str) -> String {
+    format!(
+        "error Full\ntype Pair<A> = (A, A)\ntype Done = Unit\neffect Q =\n    | Step -> {step_answer}\n    | Read -> Int\nmachine m() for Q {{\n    state = {state}\n    initial {initial}\n    s, Step => {step}\n    s, Read => {read}\n}}"
+    )
+}
+
+/// Each diagnostic as `code@line: message`.
+fn messages(text: &str) -> Vec<String> {
+    let (s, r) = report(text);
+    r.diagnostics
+        .iter()
+        .map(|d| {
+            let line =
+                d.span.map_or_else(|| "?".to_owned(), |sp| s.position(sp.start).line.to_string());
+            format!("{}@{line}: {}", d.code, d.message)
+        })
+        .collect()
+}
+
+#[test]
+fn a_unit_transition_returns_the_state_whatever_its_shape() {
+    // §6.5: the declared success payload decides (§8.3.1), never the value's shape.
+    let accepted = [
+        // Tuple states of two and three items, nested, and behind an alias.
+        ("Unit", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
+        ("Unit", "(Int, Bool, Int)", "(0, false, 0)", "(1, true, 2)", "(s, 0)"),
+        ("Unit", "((Int, Int), Int)", "((0, 0), 0)", "((1, 2), 3)", "(s, 0)"),
+        ("Unit", "Pair<Int>", "(0, 0)", "(1, 2)", "(s, 0)"),
+        // A `Unit` payload behind an alias, a result or an option.
+        ("Done", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
+        (
+            "Result<Unit, Full>",
+            "(Int, Int)",
+            "(0, 0)",
+            "if true { Full } else { (1, 2) }",
+            "(s, 0)",
+        ),
+        ("Unit?", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
+        ("Result<Unit?, Full>", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
+        // The state itself, and a tuple the body builds before returning it.
+        ("Unit", "(Int, Int)", "(0, 0)", "s", "(s, 0)"),
+        ("Unit", "(Int, Int)", "(0, 0)", "{ let next = (1, 2)\n next }", "(s, 0)"),
+        // Scalar states keep working.
+        ("Unit", "Int", "0", "1", "(s, s)"),
+        ("Unit?", "Int", "0", "1", "(s, s)"),
+    ];
+    for (answer, state, initial, step, read) in accepted {
+        let text = state_machine(answer, state, initial, step, read);
+        let r = verified(&text);
+        assert!(r.elaboration.insertions.is_empty(), "{text}");
+    }
+    // A tuple reply from a tuple state needs no help either.
+    verified(
+        "effect Q =\n    | Read -> (Int, Int)\nmachine m() for Q {\n    state = (Int, Int)\n    initial (0, 0)\n    s, Read => (s, s)\n}",
+    );
+}
+
+#[test]
+fn generic_helpers_compute_tuple_states() {
+    verified(
+        "
+type Pair<A> = (A, A)
+effect Swap =
+    | Flip -> Unit
+    | Peek -> Pair<Int>
+fn swap<A, B>(p: (A, B)) -> (B, A) {
+    match p {
+        (a, b) => (b, a)
+    }
+}
+fn same<T>(x: T) -> T { x }
+machine swapper() for Swap {
+    state = Pair<Int>
+    initial (1, 2)
+    s, Flip => swap(s)
+    s, Peek => same((s, s))
+}
+fn main() -> Pair<Int> { { Swap.Flip
+    Swap.Peek } given swapper() }
+",
+    );
+}
+
+#[test]
+fn a_unit_transition_rejects_values_that_are_not_states() {
+    let pair =
+        "machine@10: m: the Step clause must return the next state, not a pair; Step has no reply";
+    let cases: [(&str, &str, &str, &str, &[&str]); 6] = [
+        // A scalar state with an accidental reply.
+        ("Unit", "Int", "0", "(1, 2)", &[pair]),
+        // A tuple state with an accidental reply, also under a result or an option.
+        ("Unit", "(Int, Int)", "(0, 0)", "(s, ())", &[pair]),
+        ("Result<Unit, Full>", "(Int, Int)", "(0, 0)", "(s, ())", &[pair]),
+        ("Unit?", "Pair<Int>", "(0, 0)", "(s, ())", &[pair]),
+        // A tuple of the wrong length or with a wrong item is an ordinary mismatch.
+        (
+            "Unit",
+            "(Int, Int)",
+            "(0, 0)",
+            "(1, 2, 3)",
+            &[
+                "machine@10: m: the Step clause must return the next state: expected (Int, Int), found (Int, Int, Int)",
+            ],
+        ),
+        (
+            "Unit",
+            "(Int, Int)",
+            "(0, 0)",
+            "(1, true)",
+            &[
+                "machine@10: m: the Step clause must return the next state: expected Int, found Bool (expected (Int, Int), found (Int, Bool))",
+            ],
+        ),
+    ];
+    for (answer, state, initial, step, expected) in cases {
+        let text = state_machine(answer, state, initial, step, "(s, 0)");
+        assert_eq!(messages(&text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_reply_transition_from_a_tuple_state_needs_the_pair() {
+    let cases: [(&str, &[&str]); 3] = [
+        // The bare state, although it is a pair, is not `(next state, reply)`.
+        ("s", &["machine@11: m: the Read clause must return (next state, reply), got (Int, Int)"]),
+        (
+            "(s, true)",
+            &["type-mismatch@11: m: the Read clause: the reply: expected Int, found Bool"],
+        ),
+        (
+            "((1, 2, 3), 0)",
+            &[
+                "machine@11: m: the Read clause: the next state: expected (Int, Int), found (Int, Int, Int)",
+            ],
+        ),
+    ];
+    for (read, expected) in cases {
+        let text = state_machine("Unit", "(Int, Int)", "(0, 0)", "s", read);
+        assert_eq!(messages(&text), expected, "{text}");
+    }
+    // A scalar state keeps its message.
+    let text = state_machine("Unit", "Int", "0", "s", "s");
+    assert_eq!(
+        messages(&text),
+        ["machine@11: m: the Read clause must return (next state, reply), got Int"]
+    );
+}
+
 #[test]
 fn inferred_returns_take_the_least_outer_shape() {
     let r = verified("error A\nfn f(n: Int) { if n == 0 { A } else { n } }");

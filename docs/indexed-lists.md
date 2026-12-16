@@ -20,24 +20,28 @@ and decision 20 in §13. This page explains why the spec says what it says.
 
 Before indexing, [`examples/checkers`](../examples/checkers/checkers.telos)
 modelled its 8×8 board as `type Eight<T> = { a: T, …, h: T }`, with `filled`,
-`at` and `replace` helpers that matched on 0..7 to pick a field. Every cell
+`at` and `replace` helpers that matched on 1..8 to pick a field. Every cell
 update rebuilt a row and then the board. The workaround took about 40 lines,
 worked only for exactly eight elements and hid the rules behind helper code.
-The board is now:
+The board is now an immutable value of type `List<List<Piece?>>`:
 
 ```telos
-impl board() for Board {
-    mut rows = List.filled(8, List.filled(8, 0))
+fn cell(board: Board, square: Square) -> Piece? {
+    if on_board(square) == false { return None }
+    board[square.row - 1][square.col - 1]
+}
 
-    At(row, col) => rows[row - 1][col - 1]
-    Put(row, col, piece) => {
-        rows[row - 1][col - 1] = piece
-    }
+fn put(board: Board, square: Square, piece: Piece?) -> Board {
+    if on_board(square) == false || (square.row + square.col) % 2 != 0 { return board }
+    mut next = board
+    next[square.row - 1][square.col - 1] = piece
+    next
 }
 ```
 
-The `Board` effect still counts rows and columns from 1; the clauses convert
-at that boundary.
+Squares still count rows and columns from 1; these two functions convert at
+that boundary. `put` updates a `mut` copy, so the board it was given, which
+the game machine may still hold in its `Position`, never changes.
 
 ## Decisions
 

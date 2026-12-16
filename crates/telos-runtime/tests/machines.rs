@@ -270,6 +270,36 @@ fn a_reply_insertion_names_the_clause_body_even_when_it_is_a_block() {
 }
 
 #[test]
+fn a_unit_transition_from_a_tuple_state_keeps_the_whole_tuple() {
+    // §6.5: the declared `Unit` payload, not the value's shape, says the clause value
+    // is the next state; aliases of the payload and the state are seen through.
+    let text = "error Full
+         type Done = Unit
+         type Pair<A> = (A, A)
+         effect C =
+            | Bump -> Done
+            | Try -> Result<Unit, Full>
+            | Maybe -> Unit?
+            | Read -> Pair<Int>
+         machine m() for C {
+            state = Pair<Int>
+            initial (0, 0)
+            (a, b), Bump => (a + 1, b)
+            (a, b), Try => if a > 1 { Full } else { (a + 1, b + 1) }
+            (a, b), Maybe => (a, b + 10)
+            s, Read => (s, s)
+         }
+         fn main() { { C.Bump
+            let t = C.Try
+            let u = C.Try
+            let o = C.Maybe
+            (t, u, o, C.Read) } given m() }";
+    let expected = "(Ok(()), Err(Full), Some(()), (2, 11))";
+    assert_eq!(call(&program(text), "main"), expected);
+    assert_eq!(call(&Program::load_elaborated(&parse(text), []).expect("loads"), "main"), expected);
+}
+
+#[test]
 fn a_reply_insertion_on_a_non_pair_is_a_defect() {
     let text = "effect E =
             | Get -> Int
@@ -292,26 +322,25 @@ fn a_reply_insertion_on_a_non_pair_is_a_defect() {
 // --- checkers, end to end ------------------------------------------------------------
 
 const CHECKERS: &str = include_str!("../../../examples/checkers/checkers.telos");
-const BLACK: i64 = 1;
-const WHITE: i64 = -1;
+const BLACK: &str = "Man(Black)";
+const WHITE: &str = "Man(White)";
 
-// Set up positions inside the same Telos board handler the real game uses.
-fn scenario(pieces: &[(&str, i64)]) -> Program {
+// Set up positions using the same immutable board operations as the real game.
+fn scenario(first: &str, pieces: &[(&str, &str)]) -> Program {
     let setup: String = pieces
         .iter()
         .map(|(square, piece)| {
             let col = square.as_bytes()[0] - b'a' + 1;
             let row = &square[1..];
-            format!("Board.Put({row}, {col}, {piece})\n")
+            format!("board = put(board, {{ row: {row}, col: {col} }}, Some({piece}))\n")
         })
         .collect();
     program(&format!(
         "{CHECKERS}
-        fn scenario(first: Int) requires Terminal {{
-            {{
-                {setup}
-                play_from(first)
-            }} given board()
+        fn scenario() requires Terminal {{
+            mut board = empty_board()
+            {setup}
+            play_game() given game({first}, board)
         }}"
     ))
 }
@@ -371,15 +400,15 @@ impl Host {
     }
 }
 
-const BLACK_PROMPT: &str = "Black to move (e.g. f6-e5; ? help, q quit): ";
-const WHITE_PROMPT: &str = "White to move (e.g. c3-d4; ? help, q quit): ";
+const BLACK_PROMPT: &str = "Black to move (? help, q quit): ";
+const WHITE_PROMPT: &str = "White to move (? help, q quit): ";
 const AGAIN: &str = "Black, jump again from e5: ";
 
 #[test]
 fn checkers_scripted_play_refuses_bad_input_and_asks_the_same_player_again() {
     let mut host = Host::new(&["f6-e5", "nonsense", "c3-c4", "f6-e5", "c3-d4", "g7-f6", "q"]);
-    let (winner, _) = host.play(&program(CHECKERS), "play", vec![]);
-    assert_eq!(winner, "Ok(-1)");
+    let (outcome, _) = host.play(&program(CHECKERS), "play", vec![]);
+    assert_eq!(outcome, "Won(White, Resignation)");
     assert!(host.lines.is_empty());
     assert_eq!(
         host.prompts(),
@@ -410,10 +439,10 @@ fn checkers_scripted_play_refuses_bad_input_and_asks_the_same_player_again() {
 
 #[test]
 fn checkers_multi_jump_keeps_the_jumping_piece_and_ends_the_game() {
-    let p = scenario(&[("c7", BLACK), ("a5", BLACK), ("d6", WHITE), ("d4", WHITE)]);
+    let p = scenario("Black", &[("c7", BLACK), ("a5", BLACK), ("d6", WHITE), ("d4", WHITE)]);
     let mut host = Host::new(&["c7-e5", "a5-b4", "e5-f4", "e5-c3", "q"]);
-    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
-    assert_eq!(winner, "Ok(1)");
+    let (outcome, _) = host.play(&p, "scenario", vec![]);
+    assert_eq!(outcome, "Won(Black, NoLegalMoves)");
     assert_eq!(host.prompts(), [BLACK_PROMPT, AGAIN, AGAIN, AGAIN]);
     let output = host.writes.concat();
     assert!(output.contains("You must keep jumping with the piece that just jumped."));
@@ -429,10 +458,10 @@ fn checkers_multi_jump_keeps_the_jumping_piece_and_ends_the_game() {
 
 #[test]
 fn checkers_help_and_resigning_mid_jump() {
-    let p = scenario(&[("c7", BLACK), ("d6", WHITE), ("d4", WHITE), ("h2", WHITE)]);
+    let p = scenario("Black", &[("c7", BLACK), ("d6", WHITE), ("d4", WHITE), ("h2", WHITE)]);
     let mut host = Host::new(&["?", "c7-e5", "q"]);
-    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
-    assert_eq!(winner, "Ok(-1)");
+    let (outcome, _) = host.play(&p, "scenario", vec![]);
+    assert_eq!(outcome, "Won(White, Resignation)");
     assert!(host.writes.concat().contains("Jumping is mandatory."));
     assert!(host.writes.concat().ends_with("Black quits. White wins.\n"));
     assert_eq!(host.prompts(), [BLACK_PROMPT, BLACK_PROMPT, AGAIN]);
@@ -440,10 +469,10 @@ fn checkers_help_and_resigning_mid_jump() {
 
 #[test]
 fn checkers_crowning_ends_the_turn_even_mid_capture() {
-    let p = scenario(&[("c3", BLACK), ("d2", WHITE), ("f2", WHITE)]);
+    let p = scenario("Black", &[("c3", BLACK), ("d2", WHITE), ("f2", WHITE)]);
     let mut host = Host::new(&["c3-e1", "q"]);
-    let (winner, _) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
-    assert_eq!(winner, "Ok(1)");
+    let (outcome, _) = host.play(&p, "scenario", vec![]);
+    assert_eq!(outcome, "Won(Black, Resignation)");
     assert!(host.last_board().contains("1  .   .   B   .    1"), "crowned");
     assert!(host.writes.concat().contains("Crowned! That piece is now a king."));
     assert_eq!(host.prompts(), [BLACK_PROMPT, WHITE_PROMPT], "White moves next");
@@ -451,10 +480,13 @@ fn checkers_crowning_ends_the_turn_even_mid_capture() {
 
 #[test]
 fn checkers_a_player_with_no_legal_moves_loses_at_installation() {
-    let p = scenario(&[("d2", WHITE), ("c3", BLACK), ("e3", BLACK), ("b4", BLACK), ("f4", BLACK)]);
+    let p = scenario(
+        "White",
+        &[("d2", WHITE), ("c3", BLACK), ("e3", BLACK), ("b4", BLACK), ("f4", BLACK)],
+    );
     let mut host = Host::new(&["c3-d4"]);
-    let (winner, _) = host.play(&p, "scenario", vec![Value::int(WHITE)]);
-    assert_eq!(winner, "Ok(1)");
+    let (outcome, _) = host.play(&p, "scenario", vec![]);
+    assert_eq!(outcome, "Won(Black, NoLegalMoves)");
     assert!(host.prompts().is_empty());
     assert_eq!(host.lines, ["c3-d4"]);
     assert!(host.writes.concat().ends_with("White has no legal moves. Black wins!\n"));
@@ -462,15 +494,15 @@ fn checkers_a_player_with_no_legal_moves_loses_at_installation() {
 
 #[test]
 fn checkers_a_long_game_is_one_run_with_a_shallow_stack() {
-    let p = scenario(&[("a1", 2), ("h8", -2)]);
+    let p = scenario("Black", &[("a1", "King(Black)"), ("h8", "King(White)")]);
     let mut lines = Vec::new();
     for _ in 0..500 {
         lines.extend(["a1-b2", "h8-g7", "b2-a1", "g7-h8"]);
     }
     lines.push("q");
     let mut host = Host::new(&lines);
-    let (winner, deepest) = host.play(&p, "scenario", vec![Value::int(BLACK)]);
-    assert_eq!(winner, "Ok(-1)");
+    let (outcome, deepest) = host.play(&p, "scenario", vec![]);
+    assert_eq!(outcome, "Won(White, Resignation)");
     assert_eq!(host.prompts().len(), 2001);
     assert!(host.lines.is_empty());
     assert!(host.writes.concat().ends_with("Black quits. White wins.\n"));
@@ -481,10 +513,10 @@ fn checkers_a_long_game_is_one_run_with_a_shallow_stack() {
 
 #[test]
 fn checkers_a_refused_answer_keeps_the_transition_waiting_and_cancel_unwinds_it() {
-    let p = scenario(&[("c3", BLACK), ("d2", WHITE)]);
+    let p = scenario("Black", &[("c3", BLACK), ("d2", WHITE)]);
     let mut host = Host::new(&["c3-e1"]);
-    let mut run = p.start("scenario", vec![Value::int(BLACK)]).expect("starts");
-    // The Game.Move transition suspends while announcing promotion.
+    let mut run = p.start("scenario", vec![]).expect("starts");
+    // The UI suspends while announcing the committed promotion.
     loop {
         let Step::Suspended { token, request } = advance(&mut run, u64::MAX) else {
             panic!("expected a request");

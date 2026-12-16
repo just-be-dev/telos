@@ -588,7 +588,7 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(program.signature("play").requirements, ["Terminal"]);
     const lines = ["f6-e5", "c3-d4", "E5xc3", "q"];
     let output = "";
-    const winner = await program.run("play", [], {
+    const outcome = await program.run("play", [], {
       Terminal: {
         ReadLine: () => {
           const line = lines.shift();
@@ -603,7 +603,7 @@ describe("the JS adapter", () => {
     });
     // Black jumped from e5 to c3 over d4.
     assert.include(output, "5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   w    3");
-    assert.deepStrictEqual(winner, ok(1n));
+    assert.strictEqual(formatValue(outcome), "Won(Black, Resignation)");
     assert.isEmpty(lines);
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
   });

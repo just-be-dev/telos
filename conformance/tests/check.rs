@@ -58,7 +58,7 @@ fn core_check_reports() {
             v => panic!("{}: every source with a check parses: {v:?}", c.id),
         }
     }
-    assert_eq!(pass, 62);
+    assert_eq!(pass, 66);
     assert_eq!(
         fail,
         [
@@ -124,15 +124,16 @@ fn core_loads_through_the_checker() {
     assert_eq!(syntax, 8);
     // aliases/pattern-aliases, checker/incomplete-failing-setup,
     // checker/literal-clause-coverage-warning, checker/missing-ok, effects/host-boundary,
-    // machines/atm, machines/dispatch, machines/door-complete, patterns/match.
-    assert_eq!(loaded, 9);
+    // machines/atm, machines/dispatch, machines/door-complete, machines/tuple-state-answers,
+    // machines/tuple-state-counter, patterns/match.
+    assert_eq!(loaded, 11);
     // No core case is left incomplete (see `incomplete_checks_stay_pending_and_rows_load`).
     assert_eq!(pending, Vec::<String>::new());
     // The prototype's load-time rejections: all but one at the same location.
     let wrong: Vec<_> = rejected_at_load.iter().filter(|(_, ok)| !ok).map(|(id, _)| id).collect();
     assert_eq!(wrong, ["patterns/mixed-pattern-kinds"]);
     // effects/row-violation among them: its row violation is found at load.
-    assert_eq!(rejected_at_load.len(), 22);
+    assert_eq!(rejected_at_load.len(), 24);
     // Expected to load; the checker rejects them.
     let legacy: Vec<_> =
         statically_rejected.iter().filter(|(_, t)| *t == Tier::Legacy).map(|(id, _)| id).collect();
