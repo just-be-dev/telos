@@ -1,0 +1,370 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Range patterns match inclusive literal bounds, compose with |, as, tuples and guards, and may overlap",
+  "source": "range-patterns.telos",
+  "tier": "normative",
+  "spec": ["§2.3.7", "§2.3.4"],
+  "note": "§2.3.7 (proposed) specifies integer ranges: a..b holds the Ints from a to b inclusive, is empty when a > b, evaluates its bounds once in order, iterates lazily in ascending order and matches as a pattern whose bounds are integer literals. Ranges cross the host boundary as their two bounds.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "size -10",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "-10"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "large"
+        }
+      }
+    },
+    {
+      "name": "size -9",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "-9"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "negative digit"
+        }
+      }
+    },
+    {
+      "name": "size -1",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "negative digit"
+        }
+      }
+    },
+    {
+      "name": "size 0",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "zero"
+        }
+      }
+    },
+    {
+      "name": "size 5",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "five"
+        }
+      }
+    },
+    {
+      "name": "size 1",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "digit"
+        }
+      }
+    },
+    {
+      "name": "size 9",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "9"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "digit"
+        }
+      }
+    },
+    {
+      "name": "size 10",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "10"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "small"
+        }
+      }
+    },
+    {
+      "name": "size 999",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "999"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "small"
+        }
+      }
+    },
+    {
+      "name": "size 1000",
+      "mode": "call",
+      "entry": "size",
+      "args": [
+        {
+          "int": "1000"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "large"
+        }
+      }
+    },
+    {
+      "name": "parity 2",
+      "mode": "call",
+      "entry": "parity",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "even digit"
+        }
+      }
+    },
+    {
+      "name": "parity 3",
+      "mode": "call",
+      "entry": "parity",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "odd digit"
+        }
+      }
+    },
+    {
+      "name": "parity 0",
+      "mode": "call",
+      "entry": "parity",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "other"
+        }
+      }
+    },
+    {
+      "name": "overlap 4",
+      "mode": "call",
+      "entry": "overlap",
+      "args": [
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "overlap 6",
+      "mode": "call",
+      "entry": "overlap",
+      "args": [
+        {
+          "int": "6"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "overlap 10",
+      "mode": "call",
+      "entry": "overlap",
+      "args": [
+        {
+          "int": "10"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    },
+    {
+      "name": "overlap 0",
+      "mode": "call",
+      "entry": "overlap",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "as binds the matched Int",
+      "mode": "call",
+      "entry": "alias",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "20"
+        }
+      }
+    },
+    {
+      "name": "outside the alias range",
+      "mode": "call",
+      "entry": "alias",
+      "args": [
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "inside both ranges",
+      "mode": "call",
+      "entry": "cell",
+      "args": [
+        {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "on board"
+        }
+      }
+    },
+    {
+      "name": "outside one",
+      "mode": "call",
+      "entry": "cell",
+      "args": [
+        {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "8"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "off board"
+        }
+      }
+    },
+    {
+      "name": "a wide lower bound",
+      "mode": "call",
+      "entry": "huge",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "past a wide upper bound",
+      "mode": "call",
+      "entry": "huge",
+      "args": [
+        {
+          "int": "18446744073709551617"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": false
+        }
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import {
 } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
 import {
+  RangeValue,
   RecordValue,
   TelosWasm,
   TelosWasmTrap,
@@ -335,6 +336,9 @@ describe("answers", () => {
     expect(parseAnswer("2.5e-7")).toBe(2.5e-7);
     expect(parseAnswer("[]")).toEqual([]);
     expect(formatValue(parseAnswer("[1, [2.0], (3, true)]"))).toBe("[1, [2.0], (3, true)]");
+    expect(parseAnswer("-5..3")).toEqual(new RangeValue(-5n, 3n));
+    expect(parseAnswer("-9..-1")).toEqual(new RangeValue(-9n, -1n));
+    expect(formatValue(parseAnswer("[3..1, (0..0, 1)]"))).toBe("[3..1, (0..0, 1)]");
   });
 
   it("rejects junk", () => {
@@ -349,6 +353,10 @@ describe("answers", () => {
     expect(() => parseAnswer("{ a: 1, a: 2 }")).toThrow(/repeat field a/);
     expect(() => parseAnswer("Some")).toThrow(/Expected '\('/);
     expect(() => parseAnswer("Circle(1)")).toThrow(/Cannot write Circle/);
+    for (const bad of ["1..", "1..x", "1..2.5", "1..2..3"]) {
+      expect(() => parseAnswer(bad), bad).toThrow(/Int literal after '\.\.'/);
+    }
+    expect(() => parseAnswer("1.5..2")).toThrow(/trailing/);
   });
 
   it("writes records, Option and declared constructors with their nominal identity", () => {
@@ -549,7 +557,11 @@ describe("REPL engine: indexed lists", () => {
 
 describe("starter examples", () => {
   // Steps that are meant to fail, hang or ask are listed explicitly.
-  const answers: Record<string, string> = { host: "true", data: "Rect(3, 4)" };
+  const answers: Record<string, string> = {
+    host: "true",
+    data: "Rect(3, 4)",
+    ranges: "-2..5",
+  };
   const expectedErrors = new Set(EXAMPLES.filter((e) => e.expectsErrors).map((e) => e.id));
   const skipped = new Set(["slow"]);
 
@@ -586,6 +598,20 @@ describe("starter examples", () => {
       { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
       { type: "defined", names: ["replaced"] },
       { type: "value", text: '["a", "B", "c"]' },
+    ]);
+    const ranges = EXAMPLES.find((e) => e.id === "ranges")?.steps ?? [];
+    const repl = newEngine();
+    expect(
+      ranges.map((s) => {
+        const o = repl.submit(s);
+        return o.type === "request" ? repl.answer("-2..5") : o;
+      }),
+    ).toEqual([
+      { type: "value", text: "(55, 0..0, 3..1, false)" },
+      { type: "defined", names: ["size"] },
+      { type: "value", text: '("negative digit", "zero", "digit", "small", "large")' },
+      { type: "defined", names: ["Pick", "sum"] },
+      { type: "value", text: "(-2..5, 12)" },
     ]);
     expect(run("recovery").slice(-2)).toEqual([
       { type: "value", text: "(Ok(40), Ok(-1), Err(Gone), Err(Gone))" },
@@ -635,6 +661,35 @@ describe("starter examples", () => {
       type: "value",
       text: '{ name: "Bo", tags: [] }',
     });
+  });
+});
+
+// Inclusive Int ranges `a..b` (spec §2.3.7).
+describe("REPL engine: inclusive ranges", () => {
+  const sum = (iterable: string): string =>
+    text(newEngine().submit(`mut t = 0\nfor n in ${iterable} {\n    t = t + n\n}\nt`));
+
+  it("loops over both bounds, with arithmetic binding tighter than ..", () => {
+    expect(sum("1..3")).toBe("6");
+    expect(sum("-2..-1")).toBe("-3");
+    expect(sum("1 + 1..2 * 2")).toBe("9");
+    expect(sum("3..1")).toBe("0");
+  });
+
+  it("matches integer literal range patterns, negative bounds included", () => {
+    const repl = newEngine();
+    repl.submit(
+      'fn size(n: Int) -> String {\n    match n {\n        -9..-1 => "negative"\n        0 => "zero"\n        1..9 => "digit"\n        _ => "large"\n    }\n}',
+    );
+    expect(text(repl.submit("(size(-3), size(0), size(9), size(10))"))).toBe(
+      '("negative", "zero", "digit", "large")',
+    );
+  });
+
+  it("rejects chained ranges and ..=", () => {
+    const repl = newEngine();
+    expect(errorOf(repl.submit("1..2..3"))).toMatchObject({ kind: "syntax", line: 1 });
+    expect(errorOf(repl.submit("1..=3"))).toMatchObject({ kind: "syntax", line: 1 });
   });
 });
 

@@ -1,0 +1,42 @@
+// Ranges across a static import: a range built in one module is iterated,
+// compared and matched in another, through qualified names, an aliased
+// member, a re-exported type alias, an opaque wrapper and an imported effect.
+import spans
+import spans.{window as w, Window, Pick}
+
+impl widening() for Pick {
+    Widen(r) => -2..5
+}
+
+fn sums() -> (Int, Int, Int) {
+    mut direct = 0
+    for n in spans.window(1, 4) {
+        direct = direct + n
+    }
+    (direct, spans.total(w(-2, 2)), spans.total(3..1))
+}
+
+fn values() -> (Window, spans.Window, Bool, Bool) {
+    let r: Window = w(1, 3)
+    (r, spans.window(4, 4), r == 1..3, spans.window(3, 1) == 2..1)
+}
+
+fn buckets() -> (String, String, String, String) {
+    (spans.bucket(-5), spans.bucket(0), spans.bucket(9), spans.bucket(10))
+}
+
+fn local_match(n: Int) -> Int {
+    match spans.total(1..n) {
+        0..5 => 0
+        6..10 => 1
+        _ => 2
+    }
+}
+
+fn slices() -> (Int, Int) {
+    (spans.length(spans.slice(-3, 3)), spans.length(spans.slice(1, 0)))
+}
+
+fn widened() -> Range {
+    Pick.Widen(0..1) given widening()
+}

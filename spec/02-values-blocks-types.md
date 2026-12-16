@@ -247,6 +247,32 @@ match event {
 }
 ```
 
+#### 2.3.7 Integer ranges
+
+**Proposed.** `a..b` is the inclusive range of the integers from `a` to `b`. Its type is `Range`. Both bounds have type `Int`. Evaluate `a`, then `b`, each exactly once, and yield a `Range` holding the two bounds. The integers in between are never materialized, so `0..1000000000` costs the same as `0..1`. When `a > b` the range is empty. Bounds are exact like every `Int` (§2.4), so a range may start or end beyond any machine width.
+
+**Precedence.** `..` binds looser than `+`, `-`, `*`, `/` and `%` and tighter than the comparisons, `==`, `!=`, `&&` and `||`. It does not associate: `a..b..c` is a syntax error. `0..n - 1` is `0..(n - 1)`, and `0..n - 1 == r` is `(0..(n - 1)) == r`. A prefix minus binds tighter still, so `-3..-1` runs from `-3` to `-1`.
+
+**Iteration.** `for x in a..b` binds `x` to each `Int` from `a` to `b` in ascending order, one per iteration, and runs no iteration when the range is empty. The range is evaluated once before the first iteration. Advancing the loop computes the next integer from the previous one. It holds no list. `break` and `continue` behave as in a list loop (§2.2). `for` accepts a `List<T>` or a `Range` and rejects any other operand.
+
+**Values.** A range is an ordinary immutable value. It can be bound, passed, returned and stored. Two ranges are equal under `==` when their bounds are equal, so `1..0 == 2..0` is `false` although both are empty. A range renders as `a..b` and crosses the host boundary as its two bounds (§10.1).
+
+**Patterns.** `lo..hi` is a pattern of type `Int` that matches every integer `n` with `lo <= n <= hi`. Its bounds are integer literals, each optionally negated. Expressions, names and `Float` literals are rejected. Reject a range pattern whose `lo` exceeds `hi`: it matches nothing. An integer literal pattern `n` behaves as `n..n`. Range patterns compose with or-patterns, aliases, tuples and constructors like any other pattern.
+
+```text
+fn describe(n: Int) -> String {
+    match n {
+        n if n < 0 => "negative"
+        0 => "zero"
+        1..9 => "digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}
+```
+
+**Coverage.** `Int` has no finite set of cases, so a `match` on an `Int` still needs a final wildcard or binder (§2.3.4). Within that rule, the unreachable-arm check compares integer patterns as sets. An arm is unreachable when the integers it matches are covered by earlier unguarded arms, even when no single earlier arm covers them. After `1..5` and `6..9`, a later `3..7` is unreachable.
+
 ### 2.4 Deterministic execution
 
 **Core.** Given the same program and dependency versions, language semantics, initial values and ordered sequence of host inputs at the same logical delivery points, execution must produce the same observable trace. The trace includes the order and arguments of external requests, script-visible state changes, scope cleanup and the eventual result, failure or suspension. Compare fresh identities by their creation and alias relationships. Physical addresses, elapsed time, allocation counts and collector activity are outside the trace.

@@ -384,7 +384,7 @@ impl Walker {
 
     fn pattern(&mut self, p: &Pattern) {
         match &p.kind {
-            PatternKind::Wild | PatternKind::Lit(_) => {}
+            PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
             PatternKind::Bind(n) => self.bind(&n.name, false),
             PatternKind::Tuple(items)
             | PatternKind::Ctor { args: items, .. }

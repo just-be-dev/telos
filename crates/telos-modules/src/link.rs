@@ -745,7 +745,7 @@ impl Renamer<'_> {
 
     fn pattern(&mut self, p: &mut Pattern) {
         match &mut p.kind {
-            PatternKind::Wild | PatternKind::Lit(_) => {}
+            PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
             PatternKind::Bind(name) => self.local(&name.name),
             PatternKind::Tuple(items) | PatternKind::Or(items) => {
                 items.iter_mut().for_each(|p| self.pattern(p));

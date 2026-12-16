@@ -753,6 +753,7 @@ fn irrefutable(p: &Pattern) -> bool {
             fields.iter().all(|f| f.pattern.as_ref().is_none_or(irrefutable))
         }
         PatternKind::Lit(_)
+        | PatternKind::Range { .. }
         | PatternKind::Ctor { .. }
         | PatternKind::Request { .. }
         | PatternKind::Or(_) => false,
@@ -760,5 +761,5 @@ fn irrefutable(p: &Pattern) -> bool {
 }
 
 fn is_builtin_type(name: &str) -> bool {
-    matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never")
+    matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never" | "Range")
 }

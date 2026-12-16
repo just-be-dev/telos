@@ -13,6 +13,7 @@ import {
   TelosError,
   TelosWasm,
   TelosWasmError,
+  RangeValue,
   formatValue,
   memoryModules,
   moduleDenied,
@@ -108,6 +109,63 @@ describe("loadModulesSync", () => {
     );
     assert.strictEqual(program.call("main"), 42n);
     assert.deepStrictEqual(program.modules, ["util/numbers", "main"]);
+  });
+
+  it("passes ranges across imports and the host boundary", async () => {
+    const telos = await fresh();
+    using program = telos.loadModulesSync(
+      "main",
+      memoryModules({
+        main: [
+          "import util/spans",
+          "import util/spans.{Window, Pick}",
+          "fn total(r: Window) -> Int { spans.total(r) }",
+          "fn span(a: Int, b: Int) -> spans.Window { spans.window(a, b) }",
+          "fn kind(n: Int) -> String { spans.bucket(n) }",
+          "fn asked() -> (Range, Int) {",
+          "    let r = Pick.Widen(-1..1)",
+          "    (r, spans.total(r))",
+          "}",
+        ].join("\n"),
+        "util/spans": [
+          "pub type Window = Range",
+          "pub effect Pick =",
+          "    | Widen(around: Range) -> Range",
+          "pub fn window(lo: Int, hi: Int) -> Window { lo..hi }",
+          "pub fn total(r: Range) -> Int {",
+          "    mut sum = 0",
+          "    for n in r {",
+          "        sum = sum + n",
+          "    }",
+          "    sum",
+          "}",
+          "pub fn bucket(n: Int) -> String {",
+          "    match n {",
+          '        -9..-1 => "negative"',
+          '        0 => "zero"',
+          '        1..9 => "small"',
+          '        _ => "large"',
+          "    }",
+          "}",
+        ].join("\n"),
+      }),
+    );
+    assert.deepStrictEqual(program.effects, ["Pick@util/spans", "Wait"]);
+    const r = program.call("span", -5n, 3n);
+    assert.ok(r instanceof RangeValue && r.equals(new RangeValue(-5n, 3n)));
+    assert.strictEqual(program.call("total", new RangeValue(1n, 100n)), 5050n);
+    assert.strictEqual(program.call("total", new RangeValue(1n, 0n)), 0n);
+    assert.deepStrictEqual(
+      [-5n, 0n, 9n, 10n].map((n) => program.call("kind", n)),
+      ["negative", "zero", "small", "large"],
+    );
+    // The imported effect's request carries a range and a range answers it.
+    const s = program.start("asked", [], { capabilities: ["Pick@util/spans"] });
+    assert.strictEqual(s.status, "suspended");
+    if (s.status !== "suspended") return;
+    assert.strictEqual(formatValue(s.request.args), "[-1..1]");
+    const done = s.resume(new RangeValue(-2n, 5n));
+    assert.ok(done.status === "done" && formatValue(done.value) === "(-2..5, 12)");
   });
 
   it("resolves one specifier per importer context; one id is one module", async () => {

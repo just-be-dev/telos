@@ -18,6 +18,7 @@ use std::rc::Rc;
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
 use telos_syntax::ast::BinaryOp;
 
+use crate::Int;
 use crate::builtins::{self, BuiltinFrame, Next};
 use crate::codes;
 use crate::completion::{Insertion, ROW_PARAM, RowArg, Wrap};
@@ -30,8 +31,8 @@ use crate::lower::{Global, Globals};
 use crate::patterns::{self, PatternFrame};
 use crate::stack::Stack;
 use crate::value::{
-    Closure, Family, Partial, Tuple, Value, Variant, format_float, format_value, is_comparable,
-    values_equal,
+    Closure, Family, IntRange, Partial, Tuple, Value, Variant, format_float, format_value,
+    is_comparable, values_equal,
 };
 
 /// The environment of an evaluation: a view of a scope in the heap, or `None` for
@@ -149,13 +150,16 @@ pub(crate) enum LoopPhase {
     Body,
     /// Running the body of a `for` on the item before `next`.
     Iter { list: Rc<Tuple>, next: u32 },
+    /// Running the body of a `for` over a range, on the integer before `next`;
+    /// the loop ends after `last` (spec §2.3.7).
+    Count { next: Int, last: Int },
 }
 
 impl LoopPhase {
     /// Whether a `break` or `continue` here targets this loop: not from its
     /// condition or list, which belong to the enclosing loop.
     fn in_body(&self) -> bool {
-        matches!(self, Self::Body | Self::Iter { .. })
+        matches!(self, Self::Body | Self::Iter { .. } | Self::Count { .. })
     }
 }
 
@@ -701,15 +705,33 @@ impl Machine {
         list: Rc<Tuple>,
         next: u32,
     ) -> Result<(), Diagnostic> {
-        let code = Rc::clone(&self.code);
-        let Node::Loop { kind: LoopNode::For { binder, .. }, body } = code.node(node) else {
-            return Err(internal("not a for loop"));
-        };
         let Some(item) = list.items().get(next as usize).cloned() else {
             self.give(Value::Unit);
             return Ok(());
         };
         self.push(Frame::Loop { node, env, phase: LoopPhase::Iter { list, next: next + 1 } });
+        self.for_body(node, env, item)
+    }
+
+    /// Run the next iteration of `for` loop `node` over a range on `next`, or complete
+    /// it with `()` once `next` is past `last`. Counts without building the items.
+    fn count(&mut self, node: NodeId, env: Env, next: Int, last: Int) -> Result<(), Diagnostic> {
+        if next > last {
+            self.give(Value::Unit);
+            return Ok(());
+        }
+        let after = next.add(&Int::from(1));
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Count { next: after, last } });
+        self.for_body(node, env, Value::Int(next))
+    }
+
+    /// Start the body of `for` loop `node` with its binder bound to `item`. The loop's
+    /// frame for the following iteration is already pushed.
+    fn for_body(&mut self, node: NodeId, env: Env, item: Value) -> Result<(), Diagnostic> {
+        let code = Rc::clone(&self.code);
+        let Node::Loop { kind: LoopNode::For { binder, .. }, body } = code.node(node) else {
+            return Err(internal("not a for loop"));
+        };
         match binder {
             Some(name) => {
                 let binding = Binding { name: name.clone(), value: item, mutable: false };
@@ -1194,12 +1216,21 @@ impl Machine {
                     (LoopNode::For { .. }, LoopPhase::Iter { list, next }) => {
                         self.iterate(node, env, list, next)?;
                     }
+                    (LoopNode::For { .. }, LoopPhase::Count { next, last }) => {
+                        self.count(node, env, next, last)?;
+                    }
                     (LoopNode::For { .. }, _) => match value {
                         Value::List(list) => self.iterate(node, env, list, 0)?,
+                        Value::Range(r) => {
+                            self.count(node, env, r.first.clone(), r.last.clone())?;
+                        }
                         other => {
                             return Err(defect(
                                 codes::TYPE_MISMATCH,
-                                format!("for expects a List, got {}", format_value(&other)),
+                                format!(
+                                    "for expects a List or a Range, got {}",
+                                    format_value(&other)
+                                ),
                                 Some(code.span(node)),
                             ));
                         }
@@ -1516,6 +1547,10 @@ fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, 
                 BinaryOp::Lt => Value::Bool(a < b),
                 BinaryOp::LtEq => Value::Bool(a <= b),
                 BinaryOp::Gt => Value::Bool(a > b),
+                // Not materialized: the bounds only (spec §2.3.7).
+                BinaryOp::Range => {
+                    Value::Range(Rc::new(IntRange { first: a.clone(), last: b.clone() }))
+                }
                 _ => Value::Bool(a >= b),
             })
         }

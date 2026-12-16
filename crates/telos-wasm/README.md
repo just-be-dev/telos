@@ -126,6 +126,7 @@ task's open `bracket` scopes release, their requests answered as usual.
 | `Int` (exact, any size) | `{"t":"int","v":"-12345678901234567890"}` |
 | `Float` (finite binary64; provisional, P9) | `{"t":"float","v":"1.5"}`: shortest round-trip decimal, `-0.0` keeps its sign; going in, any JS number spelling (`1e+21`, `-0`), and `NaN`/`Infinity` are refused as not finite |
 | `String` | `{"t":"string","v":"text"}` |
+| `Range` (spec §2.3.7) | `{"t":"range","first":"-5","last":"3"}`: the inclusive bounds as decimal strings, like `int` (`-?[0-9]+`); a bound that is missing, not a string or not digits is refused |
 | `List<T>` (provisional, P6) | `{"t":"list","items":[...]}` |
 | tuple | `{"t":"tuple","items":[...]}` |
 | `Ok`/`Err`, `Some`/`None`, an `error` value | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}` |
@@ -134,10 +135,12 @@ task's open `bracket` scopes release, their requests answered as usual.
 
 The JS adapter maps these to JavaScript values: `bigint`, `string`, `boolean`,
 `UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row.
-A `Float` is a JS `number` and a `List` a (frozen) JS array. An
+A `Float` is a JS `number`, a `List` a (frozen) JS array and a `Range` a
+`RangeValue` with `bigint` bounds `first` and `last` (`new RangeValue(-5n, 3n)`;
+any other bound type throws a host `TelosError`). An
 `Int` is always a `bigint` and never rounded: a JS `number` is a `Float`, so `5`
 where an `Int` is declared is refused (`Expected Int ..., got 5.0`; write `5n`).
-The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`).
+The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`, `-5..3`).
 
 ### Errors
 

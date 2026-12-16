@@ -27,6 +27,7 @@
 
 import {
   Execution,
+  RangeValue,
   RecordValue,
   TelosError,
   TelosWasm,
@@ -346,7 +347,17 @@ export function parseAnswer(text: string, ctors: Constructors = NO_CONSTRUCTORS)
     const word = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|^[A-Za-z_]\w*/.exec(text.slice(i))?.[0];
     if (word === undefined) return fail(`Unexpected '${c}'`);
     i += word.length;
-    if (/^-?\d+$/.test(word)) return BigInt(word);
+    if (/^-?\d+$/.test(word)) {
+      // `-5..3`: a Range, its bounds integer literals as in a range pattern.
+      if (!text.startsWith("..", i)) return BigInt(word);
+      i += 2;
+      const last = /^-?\d+/.exec(text.slice(i))?.[0];
+      if (last === undefined || /^[.\deE]/.test(text.slice(i + last.length))) {
+        return fail("Expected an Int literal after '..'");
+      }
+      i += last.length;
+      return new RangeValue(BigInt(word), BigInt(last));
+    }
     if (/^-?\d/.test(word)) return Number(word);
     if (word === "true") return true;
     if (word === "false") return false;

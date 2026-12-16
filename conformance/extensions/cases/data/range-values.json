@@ -1,0 +1,258 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Ranges include both ends, are empty when reversed, compare by bounds and hold Ints of any width",
+  "source": "range-values.telos",
+  "tier": "normative",
+  "spec": ["§2.3.7", "§2.3"],
+  "note": "§2.3.7 (proposed) specifies integer ranges: a..b holds the Ints from a to b inclusive, is empty when a > b, evaluates its bounds once in order, iterates lazily in ascending order and matches as a pattern whose bounds are integer literals. Ranges cross the host boundary as their two bounds.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "1..4 sums to 10",
+      "mode": "call",
+      "entry": "sum",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "10"
+        }
+      }
+    },
+    {
+      "name": "3..1 is empty",
+      "mode": "call",
+      "entry": "sum",
+      "args": [
+        {
+          "int": "3"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "-2..2 crosses zero",
+      "mode": "call",
+      "entry": "sum",
+      "args": [
+        {
+          "int": "-2"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "1..4 visits four",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "3..1 visits none",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "3"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "5..5 visits one",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "5"
+        },
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "range values keep their bounds",
+      "mode": "call",
+      "entry": "bounds",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "range": {
+                "first": "1",
+                "last": "3"
+              }
+            },
+            {
+              "range": {
+                "first": "-3",
+                "last": "-1"
+              }
+            },
+            {
+              "range": {
+                "first": "4",
+                "last": "4"
+              }
+            },
+            {
+              "range": {
+                "first": "3",
+                "last": "1"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "equal iff the bounds are equal, even when empty",
+      "mode": "call",
+      "entry": "equality",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            },
+            {
+              "bool": true
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": ".. binds looser than arithmetic, tighter than ==",
+      "mode": "call",
+      "entry": "precedence",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "range": {
+                "first": "2",
+                "last": "4"
+              }
+            },
+            {
+              "bool": true
+            },
+            {
+              "range": {
+                "first": "-3",
+                "last": "-1"
+              }
+            },
+            {
+              "range": {
+                "first": "2",
+                "last": "2"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bounds past 64 bits",
+      "mode": "call",
+      "entry": "max_endpoint",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "9223372036854775807"
+            },
+            {
+              "int": "36893488147419103231"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "below the 64-bit minimum",
+      "mode": "call",
+      "entry": "min_endpoint",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "range": {
+                "first": "-9223372036854775809",
+                "last": "-9223372036854775807"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

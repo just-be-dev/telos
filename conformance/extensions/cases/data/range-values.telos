@@ -1,0 +1,55 @@
+// §2.3.7 Integer ranges. `a..b` holds the Ints from a to b, both included;
+// empty when a > b. Two ranges are equal when their bounds are. `..` binds
+// looser than arithmetic and tighter than comparisons, and a prefix minus
+// binds tighter still. Bounds are exact Ints of any width.
+fn sum(a: Int, b: Int) -> Int {
+    mut total = 0
+    for n in a..b {
+        total = total + n
+    }
+    total
+}
+
+fn count(a: Int, b: Int) -> Int {
+    mut times = 0
+    for _ in a..b {
+        times = times + 1
+    }
+    times
+}
+
+fn bounds() -> (Range, Range, Range, Range) {
+    (1..3, -3..-1, 4..4, 3..1)
+}
+
+fn equality() -> (Bool, Bool, Bool, Bool) {
+    (1..3 == 1..3, 1..0 == 2..0, 1..3 != 1..4, 3..1 == 3..1)
+}
+
+fn precedence(n: Int) -> (Range, Bool, Range, Range) {
+    (1 + 1..2 * 2, 0..n - 1 == 0..2, -3..-1, 10 / 5..10 % 4)
+}
+
+fn max_endpoint() -> (Int, Int, Int) {
+    let max = 9223372036854775807
+    mut seen = 0
+    mut last = 0
+    for n in max - 2..max {
+        seen = seen + 1
+        last = n
+    }
+    mut wide = 0
+    for n in 18446744073709551615..18446744073709551616 {
+        wide = wide + n
+    }
+    (seen, last, wide)
+}
+
+fn min_endpoint() -> (Int, Range) {
+    let min = -9223372036854775808
+    mut seen = 0
+    for _ in min - 1..min + 1 {
+        seen = seen + 1
+    }
+    (seen, min - 1..min + 1)
+}

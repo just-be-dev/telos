@@ -1,0 +1,46 @@
+// Ranges in a library's public surface: a type alias, functions that build,
+// consume and match ranges, an opaque type that wraps one and an effect
+// whose operation takes and answers ranges.
+pub type Window = Range
+
+pub opaque type Slice = | Slice(Range)
+
+pub effect Pick =
+    | Widen(around: Range) -> Range
+
+pub fn window(lo: Int, hi: Int) -> Window {
+    lo..hi
+}
+
+pub fn total(r: Range) -> Int {
+    mut sum = 0
+    for n in r {
+        sum = sum + n
+    }
+    sum
+}
+
+pub fn bucket(n: Int) -> String {
+    match n {
+        -9..-1 => "negative"
+        0 => "zero"
+        1..9 => "small"
+        _ => "large"
+    }
+}
+
+pub fn slice(lo: Int, hi: Int) -> Slice {
+    Slice(lo..hi)
+}
+
+pub fn length(s: Slice) -> Int {
+    match s {
+        Slice(r) => {
+            mut count = 0
+            for _ in r {
+                count = count + 1
+            }
+            count
+        }
+    }
+}

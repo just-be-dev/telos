@@ -1,0 +1,60 @@
+// Integer ranges (spec §2.3.7): a..b holds the Ints from a to b, both included.
+//   telos run examples/ranges.telos          (native)
+//   node examples/run-ranges.js              (Wasm, through telos-js)
+
+effect Pick =
+    | Span(around: Range) -> Range
+
+// A range is a value: bound, passed, returned, compared by its bounds.
+fn window(center: Int, radius: Int) -> Range {
+    center - radius..center + radius
+}
+
+// `for` walks a range in ascending order without building a list,
+// so a huge range costs nothing until it is visited.
+fn sum(r: Range) -> Int {
+    mut total = 0
+    for n in r {
+        total = total + n
+    }
+    total
+}
+
+fn first_square_over(limit: Int) -> Int {
+    for n in 1..1000000000000 {
+        if n * n > limit {
+            return n
+        }
+    }
+    -1
+}
+
+// Range patterns: integer-literal bounds, combined with `|` and guards.
+fn describe(n: Int) -> String {
+    match n {
+        -9..-1 => "negative digit"
+        0 => "zero"
+        1..9 if n % 2 == 0 => "even digit"
+        1..9 => "odd digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}
+
+// The host picks a range: requests and answers carry ranges as two bounds.
+fn picked() -> (Range, Int) requires Pick {
+    let r = Pick.Span(window(0, 2))
+    (r, sum(r))
+}
+
+fn main() -> (Range, Int, Int, Int, Bool, List<String>) {
+    let r = window(10, 2)
+    (
+        r,
+        sum(r),
+        sum(5..1),
+        first_square_over(50),
+        5..1 == 6..1,
+        [describe(-3), describe(0), describe(4), describe(7), describe(42), describe(1000)]
+    )
+}

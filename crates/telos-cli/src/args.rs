@@ -5,7 +5,7 @@
 //! ([`telos::Program::start`], [`telos::Execution::complete`]).
 //!
 //! ```text
-//! value  = ["-"] INT | ["-"] FLOAT | "true" | "false" | STRING | "(" ")"
+//! value  = ["-"] INT [ ".." ["-"] INT ] | ["-"] FLOAT | "true" | "false" | STRING | "(" ")"
 //!        | "(" value ")" | "(" value ("," value)+ [","] ")"
 //!        | "[" [ value ("," value)* [","] ] "]"
 //!        | "{" [ field ("," field)* [","] ] "}"
@@ -14,7 +14,8 @@
 //! ```
 //!
 //! A `FLOAT` (`1.5`) is read as the nearest binary64 value and must be finite; a
-//! `[...]` is a `List` (provisional: P6, P9); `{ x: 1 }` is a record.
+//! `[...]` is a `List` (provisional: P6, P9); `{ x: 1 }` is a record; `-5..3` is a
+//! `Range` (spec §2.3.7), its bounds integer literals as in a range pattern.
 //! A string with an interpolation (`"{x}"`) is not a literal; `\{` is a brace.
 //! `Ok`, `Err` and `Some` take one value and `None` none; any other constructor is
 //! resolved against the program's declarations by [`telos::Program::constructor`]:
@@ -112,14 +113,14 @@ impl Parser<'_> {
         match self.peek().clone() {
             TokenKind::Int(literal) => {
                 self.advance();
-                Ok(HostValue::Int(Int::from_literal(&literal)))
+                self.maybe_range(Int::from_literal(&literal))
             }
             TokenKind::Symbol(Symbol::Minus) => {
                 self.advance();
                 match self.peek().clone() {
                     TokenKind::Int(literal) => {
                         self.advance();
-                        Ok(HostValue::Int(Int::from_literal(&literal).neg()))
+                        self.maybe_range(Int::from_literal(&literal).neg())
                     }
                     TokenKind::Float(literal) => {
                         self.advance();
@@ -173,6 +174,21 @@ impl Parser<'_> {
             )),
             TokenKind::Symbol(_) => Err(format!("unexpected `{}`: {EXPECTED}", self.text())),
         }
+    }
+
+    /// `first`, or the range `first..last` when `..` follows (spec §2.3.7): both
+    /// bounds are integer literals, each optionally negated, as in a range pattern.
+    fn maybe_range(&mut self, first: Int) -> Result<HostValue, String> {
+        if !self.eat(Symbol::DotDot) {
+            return Ok(HostValue::Int(first));
+        }
+        let negative = self.eat(Symbol::Minus);
+        let TokenKind::Int(literal) = self.peek().clone() else {
+            return Err("expected an Int literal after `..`".into());
+        };
+        self.advance();
+        let last = Int::from_literal(&literal);
+        Ok(HostValue::Range { first, last: if negative { last.neg() } else { last } })
     }
 
     /// Whether the `)` just eaten followed a `,`: `(1,)` would be a 1-tuple, which
@@ -327,6 +343,9 @@ pub(crate) fn render(program: &Program, value: &HostValue) -> String {
             HostValue::Unit => out.push_str("()"),
             HostValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             HostValue::Int(n) => out.push_str(&n.to_string()),
+            HostValue::Range { first, last } => {
+                out.push_str(&format!("{first}..{last}"));
+            }
             HostValue::Float(x) => out.push_str(&float_literal(*x)),
             HostValue::String(s) => string_literal(&mut out, s),
             HostValue::Opaque(text) => out.push_str(text),
@@ -542,6 +561,33 @@ mod tests {
         assert_eq!(ok("[1.5, 2.0]").to_string(), "[1.5, 2.0]");
         let huge = format!("1{}.0", "0".repeat(400));
         assert!(parse(1, &huge).expect_err("huge").contains("out of range"));
+    }
+
+    #[test]
+    fn ranges_read_and_render_as_their_bounds() {
+        let p = program();
+        let range = |first: i64, last: i64| HostValue::Range {
+            first: Int::from(first),
+            last: Int::from(last),
+        };
+        assert_eq!(ok("1..3"), range(1, 3));
+        assert_eq!(ok("-5..-1"), range(-5, -1));
+        assert_eq!(ok("3..1"), range(3, 1), "an empty range keeps its bounds");
+        assert_eq!(ok("[0..0, (1..2)]"), HostValue::List(vec![range(0, 0), range(1, 2)]));
+        for text in ["-5..3", "7..7", "123456789012345678901234567890..-1"] {
+            assert_eq!(render(&p, &ok(text)), text, "renders as written");
+        }
+        for (text, expected) in [
+            ("1..", "expected an Int literal after `..`"),
+            ("1..x", "expected an Int literal after `..`"),
+            ("1..2.5", "expected an Int literal after `..`"),
+            ("1.5..2", "unexpected `..` after the value"),
+            ("1..2..3", "unexpected `..` after the value"),
+            ("..3", "unexpected `..`"),
+        ] {
+            let error = parse(1, text).expect_err(text);
+            assert!(error.contains(expected), "{text}: {error}");
+        }
     }
 
     #[test]

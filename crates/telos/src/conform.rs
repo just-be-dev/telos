@@ -275,9 +275,10 @@ pub(crate) fn conforms(
             TypeKind::Name { name, args } => {
                 let arg = |i: usize| args.get(i).map(|t| Cow::Owned(t.clone()));
                 match name.as_str() {
-                    "Int" | "Float" | "Bool" | "String" | "Unit" => {
+                    "Int" | "Float" | "Bool" | "String" | "Unit" | "Range" => {
                         let fits = match name.as_str() {
                             "Int" => matches!(value, HostValue::Int(_)),
+                            "Range" => matches!(value, HostValue::Range { .. }),
                             "Float" => matches!(value, HostValue::Float(_)),
                             "Bool" => matches!(value, HostValue::Bool(_)),
                             "String" => matches!(value, HostValue::String(_)),

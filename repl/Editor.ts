@@ -8,6 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import {
   HighlightStyle,
   StreamLanguage,
+  type StreamParser,
   type StringStream,
   indentService,
   indentUnit,
@@ -36,6 +37,7 @@ const KEYWORDS = new Set([
   "type",
   "impl",
   "for",
+  "in",
   "fn",
   "let",
   "mut",
@@ -49,7 +51,7 @@ const KEYWORDS = new Set([
 const ATOMS = new Set(["true", "false"]);
 
 /** A small tokenizer for Telos: comments, strings, numbers, keywords, names. */
-export const telos = StreamLanguage.define<null>({
+export const telosTokenizer: StreamParser<null> = {
   name: "telos",
   startState: () => null,
   token(stream: StringStream): string | null {
@@ -78,7 +80,9 @@ export const telos = StreamLanguage.define<null>({
     return null;
   },
   languageData: { commentTokens: { line: "//" } },
-});
+};
+
+export const telos = StreamLanguage.define(telosTokenizer);
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--cm-keyword)", fontWeight: "700" },

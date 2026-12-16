@@ -1384,7 +1384,40 @@ impl Parser<'_> {
                 ));
             }
         };
+        let kind = if self.is_sym(Symbol::DotDot) && !self.peek().newline_before {
+            self.range_pattern(kind)?
+        } else {
+            kind
+        };
         Ok(Pattern { kind, span: self.span_from(token.span.start) })
+    }
+
+    /// `start..end` after the pattern `start` (spec §2.3.7): both bounds integer
+    /// literals, optionally negative.
+    #[inline(never)]
+    fn range_pattern(&mut self, start: PatternKind) -> PResult<PatternKind> {
+        let PatternKind::Lit(Literal::Int(start)) = start else {
+            return Err(self.error_here(
+                "A range pattern's bounds must be integer literals, as in 1..3 or -5..-1",
+            ));
+        };
+        self.next();
+        let negative = self.is_sym(Symbol::Minus);
+        if negative {
+            self.next();
+        }
+        let TokenKind::Int(end) = &self.peek().kind else {
+            return Err(self.error_here(format!(
+                "A range pattern's bounds must be integer literals, as in 1..3 or -5..-1, but found {}",
+                self.describe(self.peek())
+            )));
+        };
+        let end = if negative { end.negated() } else { end.clone() };
+        self.next();
+        if self.is_sym(Symbol::DotDot) && !self.peek().newline_before {
+            return Err(self.error_here("Range patterns do not chain"));
+        }
+        Ok(PatternKind::Range { start, end })
     }
 
     // --- functions, requirements and parameters -------------------------------
@@ -2069,6 +2102,7 @@ impl Parser<'_> {
             Symbol::Star => BinaryOp::Mul,
             Symbol::Slash => BinaryOp::Div,
             Symbol::Percent => BinaryOp::Rem,
+            Symbol::DotDot => BinaryOp::Range,
             _ => return None,
         })
     }
@@ -2099,6 +2133,10 @@ impl Parser<'_> {
             let kind =
                 ExprKind::Binary { op, op_span, left: Box::new(left), right: Box::new(right) };
             left = Expr { kind, span: self.span_from(start) };
+            // `..` does not associate (spec §2.3.7).
+            if op == BinaryOp::Range && self.binary_operator() == Some(BinaryOp::Range) {
+                return Err(self.error_here("Ranges do not chain: write a..b, not a..b..c"));
+            }
         }
         self.depth -= wraps;
         Ok(left)

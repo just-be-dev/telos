@@ -87,6 +87,9 @@
 (let_declaration
   name: (identifier) @variable.definition)
 
+(for_expression
+  binder: (identifier) @variable.definition)
+
 ; --- expressions --------------------------------------------------------
 
 (member_expression
@@ -163,7 +166,12 @@
   "if"
   "else"
   "match"
+  "in"
 ] @keyword.control
+
+; for n in 1..3 { ... }: the loop's `for` (an impl's `for` stays @keyword).
+(for_expression
+  "for" @keyword.control)
 
 ; --- operators and punctuation -------------------------------------------
 

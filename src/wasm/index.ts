@@ -9,6 +9,7 @@ export {
   OPTION_FAMILY,
   Opaque,
   Program,
+  RangeValue,
   RecordValue,
   TelosWasm,
   TelosWasmError,

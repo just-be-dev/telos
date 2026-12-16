@@ -279,6 +279,14 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// A `List<T>`, items in order (provisional: P6).
     List(Vec<Value>),
+    /// A `Range` (spec §2.3.7): `{ "range": { "first": "-5", "last": "3" } }`, both
+    /// bounds included and exact; empty when `first > last`.
+    Range {
+        /// The first integer.
+        first: IntText,
+        /// The last integer.
+        last: IntText,
+    },
     /// `Ok(v)`.
     Ok(Box<Value>),
     /// `Err(v)`.
@@ -959,5 +967,21 @@ mod tests {
             serde_json::to_string(&v).expect("json"),
             r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
         );
+    }
+
+    #[test]
+    fn range_values_are_two_decimal_bounds() {
+        let text = r#"{"range":{"first":"-5","last":"3"}}"#;
+        let v: Value = serde_json::from_str(text).expect("v");
+        assert_eq!(v, Value::Range { first: IntText::from(-5_i64), last: IntText::from(3_i64) });
+        assert_eq!(serde_json::to_string(&v).expect("json"), text);
+        for bad in [
+            r#"{"range":{"first":"1"}}"#,
+            r#"{"range":{"first":1,"last":"3"}}"#,
+            r#"{"range":{"first":"01","last":"3"}}"#,
+            r#"{"range":{"first":"1","last":"3","step":"1"}}"#,
+        ] {
+            assert!(serde_json::from_str::<Value>(bad).is_err(), "{bad}");
+        }
     }
 }

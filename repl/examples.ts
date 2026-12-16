@@ -126,6 +126,42 @@ replaced(["a", "b", "c"], 1, "B")`,
     ],
   },
   {
+    id: "ranges",
+    title: "Ranges",
+    blurb: "Inclusive a..b in for loops and match arms, and a range from you.",
+    steps: [
+      `// a..b includes both ends; 3..1 is empty. .. binds looser than + and *.
+mut total = 0
+for n in 1..2 * 5 {
+    total = total + n
+}
+(total, 0..0, 3..1, 1..0 == 2..0)`,
+      `fn size(n: Int) -> String {
+    match n {
+        -9..-1 => "negative digit"
+        0 => "zero"
+        1..9 => "digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}`,
+      `(size(-3), size(0), size(7), size(500), size(1000))`,
+      `effect Pick =
+    | Span(prompt: String) -> Range
+
+fn sum(r: Range) -> Int {
+    mut t = 0
+    for n in r {
+        t = t + n
+    }
+    t
+}`,
+      `// Answer with a range, e.g. -2..5
+let r = Pick.Span("which integers?")
+(r, sum(r))`,
+    ],
+  },
+  {
     id: "effects",
     title: "Effects and handlers",
     blurb: "Declare an effect, implement it, and handle it with `given`.",

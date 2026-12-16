@@ -3,7 +3,9 @@
 
 use std::fmt::Write as _;
 
-use telos_syntax::ast::{FieldPattern, Literal, Pattern, PatternKind};
+use telos_syntax::ast::{
+    FieldPattern, IntInterval, Literal, Pattern, PatternKind, split_intervals,
+};
 
 use super::{CtorInfo, ERROR_FAMILY};
 
@@ -16,6 +18,31 @@ struct Head {
     key: String,
     label: String,
     arity: usize,
+    /// For an `Int` literal or range pattern, the integers it matches (spec §2.3.7).
+    ints: Option<IntInterval>,
+}
+
+impl Head {
+    /// The `Int` case of the integers `first..last`.
+    fn ints(first: &telos_syntax::ast::IntLiteral, last: &telos_syntax::ast::IntLiteral) -> Head {
+        let label = if first == last { first.to_string() } else { format!("{first}..{last}") };
+        Head {
+            family: "Int".into(),
+            key: label.clone(),
+            label,
+            arity: 0,
+            ints: Some((first.clone(), last.clone())),
+        }
+    }
+}
+
+/// Whether a row headed by `row` matches every value of the case `c`. `Int` cases
+/// compare as intervals, so a range covers the literals and smaller ranges inside it.
+fn covers(row: &Head, c: &Head) -> bool {
+    match (&row.ints, &c.ints) {
+        (Some((a, b)), Some((x, y))) => a <= x && y <= b,
+        _ => row.key == c.key,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +115,7 @@ pub(crate) fn format_pattern(p: &Pattern) -> String {
         PatternKind::Wild => "_".into(),
         PatternKind::Bind(name) => name.name.clone(),
         PatternKind::Lit(lit) => literal_label(lit).0,
+        PatternKind::Range { start, end } => format!("{start}..{end}"),
         PatternKind::Alias { pattern, name, .. } => {
             let inner = format_pattern(pattern);
             if matches!(pattern.kind, PatternKind::Or(_)) {
@@ -157,14 +185,22 @@ impl Coverage<'_> {
             // Aliases do not change what a pattern matches.
             PatternKind::Alias { pattern, .. } => self.normalize(pattern),
             PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
+            PatternKind::Lit(Literal::Int(n)) => Norm::Ctor(Head::ints(n, n), Vec::new()),
+            PatternKind::Range { start, end } => Norm::Ctor(Head::ints(start, end), Vec::new()),
             PatternKind::Lit(lit) => {
                 let (label, family) = literal_label(lit);
-                let head = Head { family: family.into(), key: label.clone(), label, arity: 0 };
+                let head =
+                    Head { family: family.into(), key: label.clone(), label, arity: 0, ints: None };
                 Norm::Ctor(head, Vec::new())
             }
             PatternKind::Tuple(items) if items.is_empty() => {
-                let head =
-                    Head { family: "Unit".into(), key: "()".into(), label: "()".into(), arity: 0 };
+                let head = Head {
+                    family: "Unit".into(),
+                    key: "()".into(),
+                    label: "()".into(),
+                    arity: 0,
+                    ints: None,
+                };
                 Norm::Ctor(head, Vec::new())
             }
             PatternKind::Tuple(items) => {
@@ -173,6 +209,7 @@ impl Coverage<'_> {
                     key: "tuple".into(),
                     label: String::new(),
                     arity: items.len(),
+                    ints: None,
                 };
                 Norm::Ctor(head, items.iter().map(|i| self.normalize(i)).collect())
             }
@@ -186,6 +223,7 @@ impl Coverage<'_> {
                     key: name.to_owned(),
                     label: name.to_owned(),
                     arity: info.map_or(args.len(), |i| i.arity),
+                    ints: None,
                 };
                 Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
             }
@@ -211,6 +249,7 @@ impl Coverage<'_> {
             key: format!("{{{}}}", names.join(",")),
             label: names.join(","),
             arity: named.len(),
+            ints: None,
         };
         Norm::Ctor(head, named.into_iter().map(|(_, n)| n).collect())
     }
@@ -226,6 +265,7 @@ impl Coverage<'_> {
                         key: (*k).into(),
                         label: (*k).into(),
                         arity: 0,
+                        ints: None,
                     })
                     .collect(),
             );
@@ -237,6 +277,13 @@ impl Coverage<'_> {
         }
         if family == "Unit" || family.starts_with("tuple/") {
             return Some(written.iter().take(1).cloned().collect());
+        }
+        if family == "Int" && mode.assume_literals_complete {
+            // Assumed complete over what is written: the pieces of its union.
+            let written: Vec<IntInterval> = written.iter().filter_map(|h| h.ints.clone()).collect();
+            return Some(
+                split_intervals(None, &written).iter().map(|(a, b)| Head::ints(a, b)).collect(),
+            );
         }
         if family == ERROR_FAMILY || is_infinite(family) {
             let assume = if is_infinite(family) {
@@ -255,6 +302,7 @@ impl Coverage<'_> {
                     key: k.clone(),
                     label: k.clone(),
                     arity: i.arity,
+                    ints: None,
                 })
                 .collect(),
         )
@@ -322,7 +370,7 @@ impl Coverage<'_> {
                 Norm::Wild => {
                     out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect())
                 }
-                Norm::Ctor(head, args) if head.key == c.key => {
+                Norm::Ctor(head, args) if covers(head, c) => {
                     out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
                 }
                 _ => {}
@@ -367,6 +415,13 @@ impl Coverage<'_> {
             return Ok(None);
         }
         let heads = self.heads(rows, Some(h))?;
+        if let Norm::Ctor(c, _) = h
+            && let Some(split) = split_ints(c, &heads)
+        {
+            // An `Int` case the rows cover only in part: try each piece (spec §2.3.7).
+            let q2: Vec<Norm> = std::iter::once(split).chain(rest.iter().cloned()).collect();
+            return self.useful(rows, &q2, mode);
+        }
         if let Norm::Ctor(c, args) = h {
             let q2: Vec<Norm> = args.iter().cloned().chain(rest.iter().cloned()).collect();
             let w = self.useful(&Self::specialize(rows, c), &q2, mode)?;
@@ -374,7 +429,7 @@ impl Coverage<'_> {
         }
         let sig = heads.first().and_then(|first| self.signature(&first.family, mode, &heads));
         if let Some(sig) = &sig
-            && sig.iter().all(|c| heads.iter().any(|x| x.key == c.key))
+            && sig.iter().all(|c| heads.iter().any(|x| covers(x, c)))
         {
             for c in sig {
                 let q2: Vec<Norm> =
@@ -387,7 +442,7 @@ impl Coverage<'_> {
         }
         let Some(w) = self.useful(&Self::defaults(rows), rest, mode)? else { return Ok(None) };
         let missing =
-            sig.and_then(|sig| sig.into_iter().find(|c| !heads.iter().any(|x| x.key == c.key)));
+            sig.and_then(|sig| sig.into_iter().find(|c| !heads.iter().any(|x| covers(x, c))));
         let first = match missing {
             Some(m) => {
                 let args = wilds(m.arity);
@@ -397,6 +452,18 @@ impl Coverage<'_> {
         };
         Ok(Some(std::iter::once(first).chain(w).collect()))
     }
+}
+
+/// For an `Int` case `c` that the `heads` of a column split, the or-pattern of its
+/// pieces; `None` when each head covers all of `c` or none of it.
+fn split_ints(c: &Head, heads: &[Head]) -> Option<Norm> {
+    let whole = c.ints.as_ref()?;
+    let cuts: Vec<IntInterval> = heads.iter().filter_map(|h| h.ints.clone()).collect();
+    let pieces = split_intervals(Some(whole), &cuts);
+    if pieces.len() == 1 && pieces[0] == *whole {
+        return None;
+    }
+    Some(Norm::Or(pieces.iter().map(|(a, b)| Norm::Ctor(Head::ints(a, b), Vec::new())).collect()))
 }
 
 fn format_norm(p: &Norm) -> String {

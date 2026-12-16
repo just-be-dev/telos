@@ -1,0 +1,166 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Ranges cross a static import: built, iterated, compared and matched in different modules",
+  "source": "range-library.telos",
+  "modules": {
+    "spans": "range-library/spans.telos"
+  },
+  "tier": "normative",
+  "spec": ["§2.3.7", "§11.5"],
+  "note": "A library's public functions, type alias, opaque wrapper and effect carry Range values; the importer iterates and matches them with its own range loops and patterns, and they reach the host as their two bounds.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "an imported range iterates like a local one",
+      "mode": "call",
+      "entry": "sums",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "imported ranges compare by bounds through the alias",
+      "mode": "call",
+      "entry": "values",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "range": {
+                "first": "1",
+                "last": "3"
+              }
+            },
+            {
+              "range": {
+                "first": "4",
+                "last": "4"
+              }
+            },
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "range patterns in the library cover the importer's arguments",
+      "mode": "call",
+      "entry": "buckets",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "negative"
+            },
+            {
+              "string": "zero"
+            },
+            {
+              "string": "small"
+            },
+            {
+              "string": "large"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a local range pattern over an imported total (1..3)",
+      "mode": "call",
+      "entry": "local_match",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "a local range pattern over an imported total (1..5)",
+      "mode": "call",
+      "entry": "local_match",
+      "args": [
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "a local range pattern over an imported total (empty)",
+      "mode": "call",
+      "entry": "local_match",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "an opaque wrapper iterates its range in the library",
+      "mode": "call",
+      "entry": "slices",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an imported effect answers a range",
+      "mode": "call",
+      "entry": "widened",
+      "args": [],
+      "expect": {
+        "value": {
+          "range": {
+            "first": "-2",
+            "last": "5"
+          }
+        }
+      }
+    }
+  ]
+}

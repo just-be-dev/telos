@@ -5,7 +5,7 @@
  * notes): direct calls (no `run`, no trailing closures), `requires` rows,
  * scoped `given ... as ...` and braced provisions, delayed work through `fn() { ... }` and the four
  * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
- * `!?`, `match`, `error` declarations and `machine` declarations (spec 6.5:
+ * `!?`, inclusive ranges `a..b`, `for` loops, `match`, `error` declarations and `machine` declarations (spec 6.5:
  * external or inline effect, `state`, `initial`, paired `state, Op` clause
  * patterns; there is no `become`). It is an editor grammar: it accepts more
  * than the interpreter prototype (for example `/`, `%`, `match` and tagged
@@ -42,16 +42,27 @@ const PREC = {
   and: 5,
   equality: 6,
   comparison: 7,
-  additive: 8,
-  multiplicative: 9,
-  unary: 10,
-  postfix: 11,
-  call: 12,
-  member: 13,
+  range: 8,
+  additive: 9,
+  multiplicative: 10,
+  unary: 11,
+  postfix: 12,
+  call: 13,
+  member: 14,
 };
 
 const commaSep1 = (rule) => seq(rule, repeat(seq(',', rule)));
 const commaSep = (rule) => optional(commaSep1(rule));
+/**
+ * Left-associative binary operators, one precedence level per row.
+ * @param {RuleOrLiteral} operand
+ * @param {Array<[number, RuleOrLiteral]>} table
+ */
+const binaryTable = (operand, table) => choice(...table.map(([p, op]) => prec.left(p, seq(
+  field('left', operand),
+  field('operator', op),
+  field('right', operand),
+))));
 const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 
 module.exports = grammar({
@@ -329,6 +340,7 @@ module.exports = grammar({
       $.identifier,
       $.integer,
       $.negative_integer,
+      $.range_pattern,
       $.string,
       $.boolean,
       // `()` matches the unit value (the JS prototype's empty tuple pattern).
@@ -342,6 +354,14 @@ module.exports = grammar({
 
     wildcard_pattern: (_) => '_',
     negative_integer: ($) => seq('-', $.integer),
+
+    // 1..3   -5..-1   0..0: an inclusive Int range with literal bounds. A
+    // range pattern is not a bound, so `1..2..3` is a syntax error.
+    range_pattern: ($) => seq(
+      field('start', choice($.integer, $.negative_integer)),
+      '..',
+      field('end', choice($.integer, $.negative_integer)),
+    ),
 
     constructor_pattern: ($) => seq(
       field('name', choice($.type_identifier, $.qualified_type)),
@@ -505,7 +525,21 @@ module.exports = grammar({
 
     _expression: ($) => choice($._unhandled_expression, $.given_expression),
 
+    // Operands are split by binding strength so that an inclusive range
+    // `a..b` (arithmetic binds tighter, comparison looser, no chaining)
+    // cannot be the operand of another range or of an arithmetic operator:
+    // `_tight_expression` is everything that binds tighter than `..`, and
+    // `_unhandled_expression` adds ranges, the looser binary operators and
+    // pipes. So `1..2..3` is a syntax error, `1 + 2..3` is `(1 + 2)..3` and
+    // `x < 1..3` is `x < (1..3)`.
     _unhandled_expression: ($) => choice(
+      $._tight_expression,
+      $.range_expression,
+      alias($._loose_binary_expression, $.binary_expression),
+      $.pipe_expression,
+    ),
+
+    _tight_expression: ($) => choice(
       $._indexable_expression,
       alias($._optional_postfix_expression, $.postfix_expression),
     ),
@@ -526,6 +560,7 @@ module.exports = grammar({
       $.block,
       $.if_expression,
       $.match_expression,
+      $.for_expression,
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
@@ -533,7 +568,6 @@ module.exports = grammar({
       $.postfix_expression,
       $.unary_expression,
       $.binary_expression,
-      $.pipe_expression,
     ),
 
     // `_` in an argument slot leaves a parameter open (spec 3.1).
@@ -585,6 +619,15 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    // for n in 1..3 { ... }   for _ in xs { ... }
+    for_expression: ($) => seq(
+      'for',
+      field('binder', choice($.identifier, $.wildcard_pattern)),
+      'in',
+      field('iterable', $._expression),
+      field('body', $.block),
+    ),
+
     lambda_expression: ($) => seq(
       'fn',
       field('parameters', $.parameters),
@@ -594,7 +637,7 @@ module.exports = grammar({
     ),
 
     member_expression: ($) => prec(PREC.member, seq(
-      field('object', $._unhandled_expression),
+      field('object', $._tight_expression),
       '.',
       field('member', choice($.identifier, $.type_identifier)),
     )),
@@ -602,7 +645,7 @@ module.exports = grammar({
     // Direct call (spec 3): evaluating it performs the work. A following block
     // never supplies an argument.
     call_expression: ($) => prec(PREC.call, seq(
-      field('function', $._unhandled_expression),
+      field('function', $._tight_expression),
       field('arguments', $.arguments),
     )),
 
@@ -626,37 +669,42 @@ module.exports = grammar({
 
     // x!  x?  x!?  propagate failure, absence or both (spec 8).
     postfix_expression: ($) => prec(PREC.postfix, seq(
-      field('operand', $._unhandled_expression),
+      field('operand', $._tight_expression),
       field('operator', '!'),
     )),
 
     _optional_postfix_expression: ($) => prec(PREC.postfix, seq(
-      field('operand', $._unhandled_expression),
+      field('operand', $._tight_expression),
       field('operator', choice('?', '!?')),
     )),
 
     unary_expression: ($) => prec(PREC.unary, seq(
       field('operator', '-'),
-      field('operand', $._unhandled_expression),
+      field('operand', $._tight_expression),
     )),
 
-    binary_expression: ($) => {
-      const table = [
-        [PREC.coalesce, '??'],
-        [PREC.or, '||'],
-        [PREC.and, '&&'],
-        [PREC.equality, choice('==', '!=')],
-        [PREC.comparison, choice('<', '<=', '>', '>=')],
-        [PREC.additive, choice('+', alias($._binary_minus, '-'))],
-        [PREC.multiplicative, choice('*', '/', '%')],
-      ];
-      return choice(...table.map(([p, op]) => prec.left(p, seq(
-        field('left', $._unhandled_expression),
-        // @ts-ignore
-        field('operator', op),
-        field('right', $._unhandled_expression),
-      ))));
-    },
+    // Arithmetic binds tighter than `..`: its operands are tight.
+    binary_expression: ($) => binaryTable($._tight_expression, [
+      [PREC.additive, choice('+', alias($._binary_minus, '-'))],
+      [PREC.multiplicative, choice('*', '/', '%')],
+    ]),
+
+    // Comparison and the logical operators bind looser than `..`.
+    _loose_binary_expression: ($) => binaryTable($._unhandled_expression, [
+      [PREC.coalesce, '??'],
+      [PREC.or, '||'],
+      [PREC.and, '&&'],
+      [PREC.equality, choice('==', '!=')],
+      [PREC.comparison, choice('<', '<=', '>', '>=')],
+    ]),
+
+    // 1..3   lo..hi + 1   -2..n: an inclusive Int range. Both bounds are
+    // tight operands, so ranges do not chain; `..=` is not syntax.
+    range_expression: ($) => prec(PREC.range, seq(
+      field('start', $._tight_expression),
+      '..',
+      field('end', $._tight_expression),
+    )),
 
     // x |> f(a)   f(x, a)         x <| f(a)   f(a, x)
     // x -> f(a)   f(fn() { x }, a)   x <- f(a)   f(a, fn() { x })

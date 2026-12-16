@@ -83,7 +83,8 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
     }
     // The passes are syntax rejections (`while` is a reserved word: audit decision P2;
     // only a name or field path is interpolated: audit decision P7; places and index
-    // brackets: §5.3.1), plus the module graphs the linker rejects before any checking
+    // brackets: §5.3.1; chained ranges and non-literal or open range patterns:
+    // §2.3.7), plus the module graphs the linker rejects before any checking
     // (names, privacy, opaque types and the graph itself: §11.5).
     assert_eq!(
         pass,
@@ -93,6 +94,9 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
             "data/indexed-comma",
             "data/indexed-optional",
             "data/indexed-parenthesized-target",
+            "data/range-chained",
+            "data/range-pattern-binding",
+            "data/range-pattern-open",
             "guards/guard-on-impl-clause",
             "interpolation/escape-and-rejection",
             "modules/binding-collision",

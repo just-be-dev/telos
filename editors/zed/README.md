@@ -7,7 +7,9 @@ The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
 direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `with ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
-field assignment `grid[r][c] = v` (spec 5.3.1), `match`, `error` declarations and
+field assignment `grid[r][c] = v` (spec 5.3.1), inclusive Int ranges `1..3`
+in expressions, `for n in 1..3 { ... }` loops and `-9..-1` range patterns,
+`match`, `error` declarations and
 `machine` declarations (external or inline effect, `state`, `initial`, paired
 `state, Operation` clause patterns; there is no `become`).
 The frozen Rust parser corpus provides a baseline for syntax coverage.
@@ -65,7 +67,9 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
   `direct.telos`) are exempt from the parity check. `indexing.telos` is not:
-  the Rust parser accepts it, and its statement counts must match;
+  the Rust parser accepts it, and its statement counts must match. Neither is
+  `ranges.telos`: until the Rust parser has ranges it counts as rejected, after
+  that its statement counts must match too;
 - parser parity: for the other fixtures and the programs of the Rust parser's
   frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
   every program the Rust parser accepts
@@ -91,10 +95,10 @@ fixture checks on a module built from that checkout.
 | Construct | Capture |
 | --- | --- |
 | `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as`, `type`, `import`, `pub`, `opaque` | `@keyword` |
-| `if`, `else`, `match` | `@keyword.control` |
+| `if`, `else`, `match`, a loop's `for` and `in` | `@keyword.control` |
 | pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
 | `_` hole in an argument slot | `@variable.special` |
-| `as name` alias | `@variable.definition` |
+| `as name` alias, loop binder in `for n in` | `@variable.definition` |
 | state constructors (`state_case`, patterns) | `@constructor` |
 | machine and error names | `@function.definition` / `@type.definition` |
 | effect name in `effect Counter =` | `@type.definition` |
@@ -118,7 +122,7 @@ fixture checks on a module built from that checkout.
   the declaration), type declarations (aliases, `| Ctor(..)` alternatives,
   record types) and names qualified by a module (`counters.Counter`, also in
   constructor patterns).
-- Not covered yet: `catch`, `for`/`break`/`continue`, `return`/`loop`, string
+- Not covered yet: `catch`, `while`/`loop`/`break`/`continue`/`return`, string
   interpolation, record values and field update, canonical (unnamed) impls,
   compound assignment (`+=`), row/record spreads other than `| ..Interface`
   and `requires ..R`.
@@ -131,6 +135,13 @@ fixture checks on a module built from that checkout.
   indexing; write `(xs?)[i]`), as are `grid[r, c]` and an assignment target
   that is not a name followed by `.field` and `[index]` selectors. `.`, a binary operator, a pipe or
   `given` at the start of a line continues the previous expression.
+- Ranges: `a..b` is inclusive. Arithmetic binds tighter (`lo + 1..hi - 1` is
+  `(lo + 1)..(hi - 1)`, `-3..-1` has negative bounds), comparison, `&&`, `||`,
+  `??`, pipes and `given` looser (`x < 1..3` is `x < (1..3)`). Ranges do not
+  chain: `1..2..3` is a syntax error, and so are `..=`, `1..` and `..3`. A range pattern takes integer literal bounds
+  only (`1..9`, `-9..-1`, not `lo..9`). `..` as a binary operator never
+  clashes with `x.field`, `| ..Interface` or `requires ..R`, and `1..3` lexes
+  as two integers around `..`.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
   expression), or a braced provision list such as `given { a(), b() }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
