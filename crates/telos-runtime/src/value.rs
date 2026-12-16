@@ -526,6 +526,13 @@ enum Piece<'a> {
     Label(&'a str),
 }
 
+/// A declaration's name as its module wrote it: a module graph links the names of
+/// imported modules as `name@module` (crate `telos-modules`), and values print
+/// without the suffix.
+fn source_name(name: &str) -> &str {
+    name.split_once('@').map_or(name, |(written, _)| written)
+}
+
 /// The reference's `formatValue`: `42`, `"s"`, `()`, `(1, 2)`, `Ok(3)`, `NotFound`,
 /// `<fn name>`, `<closure>`, `<partial>`, `<constructor Ok>`.
 #[must_use]
@@ -565,7 +572,7 @@ pub fn format_value(value: &Value) -> String {
                 push_list(&mut stack, &t.items);
             }
             Value::Variant(x) => {
-                out.push_str(&x.tag);
+                out.push_str(source_name(&x.tag));
                 if !x.fields.is_empty() {
                     out.push('(');
                     push_list(&mut stack, &x.fields);
@@ -585,13 +592,13 @@ pub fn format_value(value: &Value) -> String {
             }
             Value::Constructor(c) => {
                 out.push_str("<constructor ");
-                out.push_str(&c.tag);
+                out.push_str(source_name(&c.tag));
                 out.push('>');
             }
             Value::Closure(c) => match &c.name {
                 Some(name) => {
                     out.push_str("<fn ");
-                    out.push_str(name);
+                    out.push_str(source_name(name));
                     out.push('>');
                 }
                 None => out.push_str("<closure>"),

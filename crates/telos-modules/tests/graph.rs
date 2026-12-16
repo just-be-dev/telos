@@ -1,0 +1,542 @@
+//! Module graphs end to end: host requests, linking, checking and running.
+
+use telos_core::Source;
+use telos_modules::{
+    AnswerError, Limits, MemoryHost, ModuleGraph, ModuleId, Request, load_graph, load_graph_with,
+};
+
+const COUNTERS: &str = "pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+";
+
+const LOCAL: &str = "import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+";
+
+const MAIN: &str = "import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}
+";
+
+fn spec_host() -> MemoryHost {
+    MemoryHost::new().with("counters", COUNTERS).with("counters/local", LOCAL).with("main", MAIN)
+}
+
+/// Link, check and call `main`; the rendered result or the rendered diagnostics.
+fn run(mut host: MemoryHost) -> Result<String, Vec<String>> {
+    let mut linked = match load_graph(&mut host, "main") {
+        Ok(linked) => linked,
+        Err(rejected) => {
+            return Err(rejected.diagnostics.iter().map(|d| rejected.sources.render(d)).collect());
+        }
+    };
+    let entry = linked.sources.iter().next().expect("the entry").1.clone();
+    let parsed =
+        std::mem::replace(&mut linked.program, telos_syntax::ast::Program { decls: Vec::new() });
+    let program = match telos::Program::from_parsed(&entry, parsed) {
+        Ok(program) => program,
+        Err(e) => {
+            let d = e.diagnostic().expect("a diagnostic");
+            return Err(vec![linked.render(d)]);
+        }
+    };
+    program.call("main", &[]).map(|v| v.to_string()).map_err(|e| vec![format!("{e:?}")])
+}
+
+fn rejects(host: MemoryHost, needle: &str) -> Vec<String> {
+    let errors = run(host).expect_err("rejected");
+    assert!(errors.iter().any(|e| e.contains(needle)), "{needle:?} not in {errors:#?}");
+    errors
+}
+
+#[test]
+fn the_spec_counter_example_runs_twice() {
+    assert_eq!(run(spec_host()).as_deref(), Ok("(10, 11)"));
+    assert_eq!(run(spec_host()).as_deref(), Ok("(10, 11)"));
+}
+
+#[test]
+fn three_ways_to_import_one_installer() {
+    for main in [
+        "import counters\nimport counters/local\nfn main() { counters.pair() given local.counting_from(1) }",
+        "import counters\nimport counters/local as provider\nfn main() { counters.pair() given provider.counting_from(1) }",
+        "import counters.{pair}\nimport counters/local.{counting_from}\nfn main() { pair() given counting_from(1) }",
+    ] {
+        assert_eq!(run(spec_host().with("main", main)).as_deref(), Ok("(1, 2)"), "{main}");
+    }
+}
+
+#[test]
+fn a_reexport_keeps_the_effects_identity() {
+    // `facade` re-exports `Counter` and the installer; the entry handles requests made
+    // through both paths with one installation.
+    let host = spec_host()
+        .with("facade", "pub import counters.{Counter}\npub import counters/local.{counting_from}\n")
+        .with(
+            "main",
+            "import counters\nimport facade as f\n\nfn both() -> (Int, Int) requires f.Counter {\n    (f.Counter.Next, counters.Counter.Next)\n}\n\nfn main() { both() given f.counting_from(5) }\n",
+        );
+    assert_eq!(run(host).as_deref(), Ok("(5, 6)"));
+}
+
+#[test]
+fn a_public_qualified_import_exports_its_qualifier() {
+    let host = spec_host().with("all", "pub import counters\npub import counters/local\n").with(
+        "main",
+        "import all\nfn main() { all.counters.pair() given all.local.counting_from(3) }",
+    );
+    assert_eq!(run(host).as_deref(), Ok("(3, 4)"));
+}
+
+#[test]
+fn private_members_and_unknown_members_are_rejected() {
+    let lib = "fn hidden() { 1 }\npub fn shown() { hidden() }\n";
+    let errors = rejects(
+        MemoryHost::new().with("lib", lib).with("main", "import lib.{hidden}\nfn main() { 1 }"),
+        "private-member",
+    );
+    assert_eq!(errors, ["main.telos:1:13: error[private-member]: hidden is private to module lib"]);
+    rejects(
+        MemoryHost::new().with("lib", lib).with("main", "import lib\nfn main() { lib.hidden() }"),
+        "hidden is private to module lib",
+    );
+    rejects(
+        MemoryHost::new().with("lib", lib).with("main", "import lib\nfn main() { lib.nope() }"),
+        "module lib has no member nope",
+    );
+    // A private helper stays callable through the public function.
+    let host =
+        MemoryHost::new().with("lib", lib).with("main", "import lib\nfn main() { lib.shown() }");
+    assert_eq!(run(host).as_deref(), Ok("1"));
+}
+
+#[test]
+fn names_the_module_does_not_import_are_not_in_scope() {
+    // `lib` cannot see the entry's private `helper`, nor `main` lib's `f` unimported.
+    let host = MemoryHost::new()
+        .with("lib", "pub fn f() { helper() }\n")
+        .with("main", "import lib\nfn helper() { 1 }\nfn main() { lib.f() }");
+    let errors = rejects(host, "unknown-name");
+    assert!(errors[0].starts_with("lib.telos:1:14:"), "{errors:?}");
+    let host = MemoryHost::new()
+        .with("lib", "pub fn f() { 1 }\n")
+        .with("main", "import lib\nfn main() { f() }");
+    rejects(host, "unknown-name");
+}
+
+#[test]
+fn colliding_bindings_cycles_and_wildcards_are_rejected() {
+    let host = MemoryHost::new()
+        .with("a", "pub fn f() { 1 }\n")
+        .with("b", "pub fn f() { 2 }\n")
+        .with("main", "import a.{f}\nimport b.{f}\nfn main() { f() }");
+    rejects(host, "duplicate-binding");
+    let host = MemoryHost::new()
+        .with("a", "pub fn f() { 1 }\n")
+        .with("main", "import a.{f}\nfn f() { 2 }\nfn main() { f() }");
+    rejects(host, "f is bound twice");
+    let host = MemoryHost::new()
+        .with("a", "import b\npub fn f() { 1 }\n")
+        .with("b", "import a\npub fn g() { 1 }\n")
+        .with("main", "import a\nfn main() { a.f() }");
+    let errors = rejects(host, "import-cycle");
+    assert_eq!(errors, ["b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a"]);
+    let host = MemoryHost::new().with("main", "import main\nfn main() { 1 }");
+    rejects(host, "import cycle: main -> main");
+    let host = MemoryHost::new()
+        .with("a", "pub fn f() { 1 }\n")
+        .with("main", "import a.*\nfn main() { 1 }");
+    rejects(host, "Wildcard imports are not supported");
+}
+
+#[test]
+fn opaque_types_are_constructed_and_matched_only_at_home() {
+    let users = "pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+";
+    let ok = "import users\nfn main() { users.show(users.make(\"ada\")) }";
+    let host = MemoryHost::new().with("users", users).with("main", ok);
+    assert_eq!(run(host).as_deref(), Ok("\"ada\""));
+    for main in [
+        "import users.{UserId}\nfn main() { UserId(\"x\") }",
+        "import users\nfn main() { users.UserId.UserId(\"x\") }",
+        "import users.{UserId, make}\nfn main() {\n    match make(\"x\") {\n        UserId.UserId(n) => n\n    }\n}",
+    ] {
+        rejects(MemoryHost::new().with("users", users).with("main", main), "opaque-type");
+    }
+    // The constructor is not a member, so naming it is a missing member.
+    rejects(
+        MemoryHost::new().with("users", users).with("main", "import users\nfn main() { users.make(\"x\") }\nfn f(u: users.UserId) -> String {\n    match u {\n        users.UserId(n) => n\n    }\n}"),
+        "UserId",
+    );
+}
+
+#[test]
+fn transparent_unions_export_their_constructors() {
+    let shapes = "pub type Shape =\n    | Circle(Int)\n    | Square(Int)\n\npub fn area(s: Shape) -> Int {\n    match s {\n        Circle(r) => 3 * r * r\n        Square(a) => a * a\n    }\n}\n";
+    for main in [
+        "import shapes\nfn main() { shapes.area(shapes.Circle(2)) }",
+        "import shapes.{area, Shape}\nfn main() { area(Shape.Circle(2)) }",
+        "import shapes.{area, Circle as Round}\nfn main() { area(Round(2)) }",
+        "import shapes\nfn f(s: shapes.Shape) -> Int {\n    match s {\n        shapes.Circle(r) => r\n        shapes.Square(a) => a\n    }\n}\nfn main() { f(shapes.Circle(12)) }",
+    ] {
+        let host = MemoryHost::new().with("shapes", shapes).with("main", main);
+        assert_eq!(run(host).as_deref(), Ok("12"), "{main}");
+    }
+    // Importing the type does not bind its constructors.
+    let host = MemoryHost::new()
+        .with("shapes", shapes)
+        .with("main", "import shapes.{Shape}\nfn main() { Circle(1) }");
+    rejects(host, "Circle is not declared or imported in module main");
+}
+
+#[test]
+fn same_spelling_in_two_modules_stays_distinct() {
+    // Two `Counter` effects: handling one does not handle the other.
+    let host = MemoryHost::new()
+        .with("a", "pub effect Counter =\n    | Next -> Int\n\npub impl one() for Counter {\n    Next => 1\n}\n")
+        .with("b", "pub effect Counter =\n    | Next -> Int\n\npub fn next() -> Int requires Counter { Counter.Next }\n")
+        .with("main", "import a\nimport b\nfn main() { b.next() given a.one() }");
+    run(host).expect_err("a.Counter does not answer b.Counter");
+}
+
+#[test]
+fn std_module_declares_dynamic_loading() {
+    let main = "import std/module.{Module, LoadError}
+
+type Plugin = { name: String }
+
+impl fixture() for Module<Plugin> {
+    Load(\"echo\") => { name: \"echo\" }
+    Load(path) => LoadError(path, \"missing\")
+}
+
+fn load(path: String) -> Result<Plugin, LoadError> requires Module<Plugin> {
+    Module.Load(path)
+}
+
+fn name(r: Result<Plugin, LoadError>) -> String {
+    match r {
+        Ok(p) => p.name
+        Err(LoadError(_, reason)) => reason
+    }
+}
+
+fn main() {
+    (name(load(\"echo\") given fixture()), name(load(\"absent\") given fixture()))
+}
+";
+    assert_eq!(run(MemoryHost::new().with("main", main)).as_deref(), Ok("(\"echo\", \"missing\")"));
+    rejects(
+        MemoryHost::new().with("main", "import std/nothing\nfn main() { 1 }"),
+        "cannot resolve module std/nothing: not found",
+    );
+}
+
+#[test]
+fn unresolved_and_unloadable_modules_are_reported_at_the_import() {
+    let errors = rejects(
+        MemoryHost::new().with("main", "fn main() { 1 }\nimport nowhere\n"),
+        "unresolved-module",
+    );
+    assert_eq!(
+        errors,
+        ["main.telos:2:8: error[unresolved-module]: cannot resolve module nowhere: not found"]
+    );
+    let errors = rejects(MemoryHost::new(), "cannot resolve the entry module main");
+    assert_eq!(errors.len(), 1);
+}
+
+#[test]
+fn syntax_errors_point_into_their_own_module() {
+    let host = MemoryHost::new()
+        .with("lib", "pub fn f( { 1 }\n")
+        .with("main", "import lib\nfn main() { 1 }");
+    let errors = rejects(host, "syntax");
+    assert!(errors[0].starts_with("lib.telos:1:"), "{errors:?}");
+    // A checker error in a dependency, rendered in its file.
+    let host = MemoryHost::new()
+        .with("lib", "pub fn f() -> Int { \"no\" }\n")
+        .with("main", "import lib\nfn main() { lib.f() }");
+    let errors = rejects(host, "type-mismatch");
+    assert_eq!(
+        errors,
+        ["lib.telos:1:19: error[type-mismatch]: f returns: expected Int, found String"]
+    );
+}
+
+#[test]
+fn a_single_module_links_to_the_same_program_as_parse() {
+    let text = "fn helper() { 1 }\nfn main() { helper() + 1 }\n";
+    let linked = load_graph(&mut MemoryHost::new().with("main", text), "main").expect("links");
+    let source = Source::new("main.telos", text).expect("small");
+    assert_eq!(linked.program, telos_syntax::parse(&source).expect("parses"));
+    assert_eq!(linked.modules, [ModuleId::new("main")]);
+}
+
+#[test]
+fn an_async_host_answers_in_any_order() {
+    let mut graph = ModuleGraph::new("main");
+    let [Request::Resolve { ticket, importer: None, .. }] = graph.pending()[..] else { panic!() };
+    graph.resolved(ticket, ModuleId::new("main")).expect("answer");
+    let [Request::Load { ticket, .. }] = graph.pending()[..] else { panic!() };
+    // Answering a load with a resolve is refused, and so is a stale ticket.
+    assert_eq!(graph.resolved(ticket, ModuleId::new("x")), Err(AnswerError::WrongKind(ticket)));
+    graph.loaded(ticket, "main.telos", MAIN).expect("answer");
+    assert_eq!(graph.loaded(ticket, "main.telos", MAIN), Err(AnswerError::UnknownTicket(ticket)));
+    // Both imports are asked at once; answer them in reverse.
+    let mut requests = graph.pending();
+    assert_eq!(requests.len(), 2);
+    requests.reverse();
+    for r in requests {
+        let Request::Resolve { ticket, importer, specifier, at } = r else { panic!() };
+        assert_eq!(importer, Some(ModuleId::new("main")));
+        assert!(at.is_some());
+        graph.resolved(ticket, ModuleId::new(specifier)).expect("answer");
+    }
+    while !graph.is_complete() {
+        for r in graph.pending().into_iter().rev() {
+            match r {
+                Request::Load { ticket, module } => {
+                    let text = if module.as_str() == "counters" { COUNTERS } else { LOCAL };
+                    graph.loaded(ticket, format!("{module}.telos"), text).expect("answer");
+                }
+                Request::Resolve { ticket, specifier, .. } => {
+                    graph.resolved(ticket, ModuleId::new(specifier)).expect("answer");
+                }
+            }
+        }
+    }
+    let linked = graph.link().expect("links");
+    // Dependencies first; the sources are laid out entry first, in import order.
+    assert_eq!(
+        linked.modules,
+        [ModuleId::new("counters"), ModuleId::new("counters/local"), ModuleId::new("main")]
+    );
+    let order: Vec<&str> = linked.sources.iter().map(|(_, s)| s.name()).collect();
+    assert_eq!(order, ["main.telos", "counters.telos", "counters/local.telos"]);
+    // The same program as a synchronous host builds.
+    let sync = load_graph(&mut spec_host(), "main").expect("links");
+    assert_eq!(sync.program, linked.program);
+}
+
+#[test]
+fn shared_imports_are_loaded_once_and_the_graph_is_bounded() {
+    #[derive(Default)]
+    struct Counting {
+        inner: MemoryHost,
+        loads: Vec<String>,
+    }
+    impl telos_modules::ModuleHost for Counting {
+        fn resolve(
+            &mut self,
+            importer: Option<&ModuleId>,
+            specifier: &str,
+        ) -> Result<ModuleId, String> {
+            self.inner.resolve(importer, specifier)
+        }
+        fn load(&mut self, module: &ModuleId) -> Result<telos_modules::Loaded, String> {
+            self.loads.push(module.to_string());
+            self.inner.load(module)
+        }
+    }
+    let mut host = Counting { inner: spec_host(), loads: Vec::new() };
+    load_graph(&mut host, "main").expect("links");
+    host.loads.sort();
+    assert_eq!(host.loads, ["counters", "counters/local", "main"]);
+    let errors =
+        load_graph_with(&mut spec_host(), "main", Limits { max_modules: 2 }).expect_err("bounded");
+    assert!(errors.diagnostics.iter().any(|d| d.code.as_str() == "too-many-modules"));
+}
+
+/// Two modules export functions and errors of the same names; a third uses them
+/// qualified, renamed and selectively, passes them as values, and leaves effects and
+/// error sets to inference across the module boundary.
+const NUMBERS: &str = "// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    if n < 0 { 0 } else { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    if a > b { a } else { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    if n > limit { return Err(TooBig(limit)) }
+    Ok(n)
+}
+";
+
+const WORDS: &str = "pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    \"{a}{b}\"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    \"{text}!\"
+}
+";
+
+fn numbers_host(main: &str) -> MemoryHost {
+    MemoryHost::new().with("util/numbers", NUMBERS).with("util/words", WORDS).with("main", main)
+}
+
+#[test]
+fn qualified_renamed_and_selective_imports_with_same_named_exports() {
+    let main = "import util/numbers
+import util/words as w
+import util/numbers.{double, max as larger}
+import util/words.{max as longest, Log}
+
+fn main() {
+    (numbers.max(1, 9), larger(4, 2), w.max(\"ab\", \"c\"), longest(\"x\", \"yz\"), double(-3), double(5))
+}
+";
+    assert_eq!(run(numbers_host(main)).as_deref(), Ok("(9, 4, \"abc\", \"xyz\", 0, 10)"));
+}
+
+#[test]
+fn private_helpers_stay_private() {
+    let main = "import util/numbers\nfn main() { numbers.clamp_low(1) }";
+    rejects(numbers_host(main), "clamp_low is private to module util/numbers");
+    let main = "import util/numbers.{double, clamp_low}\nfn main() { 1 }";
+    rejects(numbers_host(main), "clamp_low is private to module util/numbers");
+    // The entry's own `clamp_low` is a different function.
+    let main = "import util/numbers\nfn clamp_low(n: Int) -> Int { n }\nfn main() { (clamp_low(-1), numbers.double(-1)) }";
+    assert_eq!(run(numbers_host(main)).as_deref(), Ok("(-1, 0)"));
+}
+
+#[test]
+fn imported_functions_are_values() {
+    let main = "import util/numbers
+import util/numbers.{double as twice}
+
+fn apply(f: fn(Int) -> Int, n: Int) -> Int { f(n) }
+
+fn pick(f: fn(Int, Int) -> Int) -> Int { f(3, 8) }
+
+fn main() {
+    (List.map([1, 2], numbers.double), apply(twice, 4), pick(numbers.max))
+}
+";
+    assert_eq!(run(numbers_host(main)).as_deref(), Ok("([2, 4], 8, 8)"));
+}
+
+#[test]
+fn errors_cross_modules_with_their_identity() {
+    // Same-named errors from two modules are distinct; the qualified and the
+    // selectively imported spelling name one error.
+    let main = "import util/numbers
+import util/numbers.{TooBig}
+import util/words
+
+fn checked(n: Int) -> Result<Int, numbers.TooBig> {
+    numbers.bounded(n, 10)!
+}
+
+fn label(r: Result<Int, TooBig>) -> String {
+    match r {
+        Ok(n) => \"ok {n}\"
+        Err(TooBig(limit)) => \"over {limit}\"
+    }
+}
+
+fn main() {
+    let caught = (numbers.bounded(50, 7)) catch {
+        numbers.TooBig(limit) => limit
+    }
+    (label(checked(3)), label(checked(30)), caught, numbers.bounded(99, 1))
+}
+";
+    assert_eq!(
+        run(numbers_host(main)).as_deref(),
+        Ok("(\"ok 3\", \"over 10\", 7, Err(TooBig(1)))")
+    );
+    // `words.TooBig` is not `numbers.TooBig`.
+    let main = "import util/numbers\nimport util/words\nfn f(n: Int) -> Result<Int, words.TooBig> { numbers.bounded(n, 1)! }\nfn main() { f(1) }";
+    run(numbers_host(main)).expect_err("distinct errors");
+    // An error another module declares needs an import.
+    let main =
+        "import util/numbers\nfn main() { (numbers.bounded(5, 1)) catch { TooBig(l) => l } }";
+    rejects(numbers_host(main), "TooBig is not declared or imported in module main");
+}
+
+#[test]
+fn inferred_effects_cross_modules() {
+    let main = "import util/words.{shout, Log}
+
+impl quiet() for Log {
+    Note(_) => ()
+}
+
+// Inferred: requires Log, through `shout`.
+fn twice(text: String) {
+    shout(shout(text))
+}
+
+fn main() {
+    twice(\"hi\") given quiet()
+}
+";
+    assert_eq!(run(numbers_host(main)).as_deref(), Ok("\"hi!!\""));
+    // Unhandled, the inferred requirement reaches `main`.
+    let main = "import util/words\nfn main() { words.shout(\"x\") }";
+    let errors = run(numbers_host(main)).expect_err("needs Log");
+    assert!(errors[0].contains("requires host capabilities"), "{errors:?}");
+}
+
+#[test]
+fn linked_names_read_as_their_modules_spell_them() {
+    let host = numbers_host(
+        "import util/numbers\nimport util/words\nfn main() -> Int { numbers.max(1, words.max(\"a\", \"b\")) }",
+    );
+    let errors = run(host).expect_err("String is not Int");
+    assert!(errors.iter().all(|e| !e.contains('@')), "{errors:?}");
+    let linked = load_graph(&mut numbers_host("import util/numbers\nfn main() { 1 }"), "main")
+        .expect("links");
+    let entry = Some(0);
+    assert_eq!(
+        linked.source_names("max@util/numbers and TooBig@util/numbers", entry),
+        "numbers.max and numbers.TooBig"
+    );
+    let inside = linked.sources.iter().nth(1).map(|(base, _)| base + 1);
+    assert_eq!(
+        linked.source_names("expected TooBig@util/numbers, found Int", inside),
+        "expected TooBig, found Int"
+    );
+    assert_eq!(linked.source_names("a @ b, x@", entry), "a @ b, x@");
+}
