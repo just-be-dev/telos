@@ -4,7 +4,7 @@
 // <style> tags, which `style-src 'self'` blocks. On a shadow root style-mod
 // adopts constructable stylesheets instead, which the policy allows, so the
 // editor lives in a shadow root and the policy stays as strict as it was.
-import { defaultKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
   HighlightStyle,
   StreamLanguage,
@@ -13,8 +13,8 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { EditorState, Prec } from "@codemirror/state";
-import { EditorView, drawSelection, keymap } from "@codemirror/view";
+import { EditorState, Prec, Transaction } from "@codemirror/state";
+import { EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { Component, Mount } from "@effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
@@ -28,6 +28,12 @@ export type EditorEvent =
 
 const KEYWORDS = new Set([
   "effect",
+  "machine",
+  "initial",
+  "state",
+  "error",
+  "catch",
+  "type",
   "impl",
   "for",
   "fn",
@@ -85,8 +91,12 @@ const highlight = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-  "&": { color: "var(--fg)", backgroundColor: "transparent", fontSize: "1rem" },
-  ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.5", maxHeight: "22rem" },
+  "&": { color: "var(--fg)", backgroundColor: "transparent", fontSize: "var(--editor-size, 1rem)" },
+  ".cm-scroller": {
+    fontFamily: "var(--mono)",
+    lineHeight: "1.5",
+    maxHeight: "var(--editor-height, 22rem)",
+  },
   ".cm-content": { caretColor: "var(--fg)", padding: "0.5rem 0" },
   ".cm-line": { padding: "0 0.5ch" },
   "&.cm-focused": { outline: "2px solid var(--accent)", outlineOffset: "2px" },
@@ -108,6 +118,7 @@ const create = (
   initial: string,
   emit: (event: EditorEvent) => void,
 ): EditorView => {
+  const tour = host.hasAttribute("data-tour");
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   const send = (event: EditorEvent) => () => {
     emit(event);
@@ -128,7 +139,19 @@ const create = (
             { key: "Alt-ArrowDown", run: send({ _tag: "History", delta: 1 }) },
           ]),
         ),
-        keymap.of([indentWithTab, ...defaultKeymap]),
+        // Keep Tab available for moving between the tour's editor and answer controls.
+        tour
+          ? [
+              lineNumbers(),
+              history(),
+              keymap.of(historyKeymap),
+              EditorView.theme({
+                ".cm-gutters": { background: "transparent", color: "var(--dim)", border: "none" },
+                ".cm-lineNumbers .cm-gutterElement": { padding: "0 1ch 0 0" },
+              }),
+            ]
+          : keymap.of([indentWithTab]),
+        keymap.of(defaultKeymap),
         indentUnit.of("    "),
         indentFromPrevious,
         drawSelection(),
@@ -163,7 +186,7 @@ export const AttachEditor = Mount.makeStream(
     Stream.callback<EditorEvent>(
       Effect.fnUntraced(function* (queue) {
         let rev = -1;
-        let focus = -1;
+        let focus = node.hasAttribute("data-tour") ? 0 : -1;
         const view = yield* Effect.acquireRelease(
           Effect.sync(() =>
             create(node, "", (event) => {
@@ -179,6 +202,7 @@ export const AttachEditor = Mount.makeStream(
               view.dispatch({
                 changes: { from: 0, to: view.state.doc.length, insert: args.text },
                 selection: { anchor: args.text.length },
+                annotations: Transaction.addToHistory.of(false),
               });
             }
             if (args.focus !== focus) {

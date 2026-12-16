@@ -4,6 +4,7 @@ import { EXAMPLES } from "../repl/examples.ts";
 import { TelosWasm } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
+import { lessons, pathFor } from "../site/tour/lessons.ts";
 
 // The page runs the Rust runtime (Wasm); the static checks use its checker too.
 const module = new WebAssembly.Module(readWasm());
@@ -27,6 +28,41 @@ describe("landing example", () => {
   it("passes the static checker", () => {
     expectVerified("landing", LANDING_SOURCE);
   });
+});
+
+describe("language tour", () => {
+  const results: Record<string, string> = {
+    "": '"shipped"',
+    values: "(42, false)",
+    choices: '"come in"',
+    functions: "62",
+    patterns: '"discuss"',
+    unions: "3",
+    effects: "(42, true)",
+    handlers: '"held"',
+    state: LANDING_RESULT,
+    machines: "(true, false)",
+    errors: "(Ok(40), Err(Missing))",
+    recovery: "(20, 15)",
+  };
+  it("gives each lesson its own URL", () => {
+    expect(new Set(lessons.map(pathFor)).size).toBe(lessons.length);
+  });
+  for (const { slug, source } of lessons) {
+    it(`runs ${slug || "the opening lesson"} in a fresh interpreter`, () => {
+      const repl = ReplEngine.fromModule(module);
+      let out = repl.submit(source);
+      if (out.type === "defined") {
+        expectVerified(slug, source);
+        out = repl.submit("main()");
+      }
+      if (slug === "" || slug === "effects") {
+        expect(out).toMatchObject({ type: "request", effect: slug === "" ? "Approval" : "Seats" });
+        out = repl.answer(slug === "" ? "true" : "42");
+      }
+      expect(out).toEqual({ type: "value", text: results[slug] });
+    });
+  }
 });
 
 describe("REPL starter examples", () => {

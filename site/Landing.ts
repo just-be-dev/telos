@@ -64,8 +64,8 @@ export const Landing = LandingDef.make({
             h.p
               .class("actions")
               .children(
-                h.a.class("button", "primary").attr("href", REPL_PATH).children("Open the REPL"),
-                h.a.class("button").attr("href", GITHUB_URL).children("View on GitHub"),
+                h.a.class("button", "primary").attr("href", "/tour/").children("Take the tour"),
+                h.a.class("button").attr("href", REPL_PATH).children("Open the REPL"),
               ),
           ),
         h.section

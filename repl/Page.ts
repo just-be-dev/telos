@@ -96,6 +96,7 @@ const Model = Schema.Struct({
   historyPos: Schema.Finite,
   draft: Schema.String,
   queued: Schema.NullOr(Queued),
+  fromTour: Schema.Boolean,
 });
 type Model = typeof Model.Type;
 
@@ -160,7 +161,8 @@ const AnswerInput = Html.ref("AnswerInput", "input");
 
 // --- model helpers ------------------------------------------------------------
 
-const INITIAL_TEXT = "1 + 2 * 3";
+// Source stays in the fragment, never in the request. Only a user action runs it.
+const tourSource = new URLSearchParams(globalThis.location?.hash.slice(1)).get("tour");
 
 const setEditor = (model: Model, text: string): Model => ({
   ...model,
@@ -185,6 +187,7 @@ const findExample = (id: string): Example | undefined => EXAMPLES.find((e) => e.
 
 const loadExample = (model: Model, example: Example, index: number): Model => ({
   ...setEditor(model, example.steps[index] ?? ""),
+  fromTour: false,
   queued: index + 1 < example.steps.length ? { exampleId: example.id, index: index + 1 } : null,
   status: `${example.title}: step ${index + 1} of ${example.steps.length}. Edit it if you like, then run it.`,
 });
@@ -202,6 +205,12 @@ const finish = (model: Model, outcome: Outcome): Model => {
     outcome.type !== "error" || queuedExample?.expectsErrors === true
       ? setEditor(done, "")
       : { ...done, focus: done.focus + 1 };
+  if (model.fromTour && outcome.type !== "error") {
+    const next = { ...cleared, fromTour: false };
+    return outcome.type === "defined" && outcome.names.includes("main")
+      ? setEditor(next, "main()")
+      : next;
+  }
   if (cleared.queued !== null && queuedExample !== undefined && cleared.text === "") {
     return loadExample(cleared, queuedExample, cleared.queued.index);
   }
@@ -396,9 +405,10 @@ const PageNoDeps = Def.make({
     defs: [],
     nextId: 1,
     current: null,
-    status: "",
+    status: tourSource === null ? "" : "From the tour. Review the code, then press Run.",
     timeoutMs: 5000,
-    text: INITIAL_TEXT,
+    fromTour: tourSource !== null,
+    text: tourSource ?? "1 + 2 * 3",
     rev: 0,
     focus: 0,
     scroll: 0,
@@ -460,7 +470,14 @@ const PageNoDeps = Def.make({
       const m = $.model;
       const stopped = m.current === null ? m : finish(m, failure("runtime", "Stopped by reset."));
       const next = withEntries(
-        { ...stopped, defs: [], queued: null, status: "Session reset.", focus: stopped.focus + 1 },
+        {
+          ...stopped,
+          defs: [],
+          queued: null,
+          fromTour: false,
+          status: "Session reset.",
+          focus: stopped.focus + 1,
+        },
         [
           ...stopped.entries,
           {

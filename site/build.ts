@@ -1,10 +1,11 @@
-// Builds the whole static site into dist/: the landing page, then the REPL in dist/repl.
+// Build the landing page, REPL and interactive tour into dist/.
 // Run with: bun site/build.ts
 import { HtmlServer } from "@effect/ui/html";
 import { Effect } from "effect";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { build as buildRepl } from "../repl/build.ts";
 import { Landing } from "./Landing.ts";
+import { lessons, pathFor } from "./tour/lessons.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const dist = new URL("../dist/", import.meta.url).pathname;
@@ -40,6 +41,23 @@ ${page.head}
       `${dist}fonts/plex-700.woff2`,
     );
     await buildRepl();
+    const tour = await Bun.build({
+      entrypoints: [`${here}tour/main.ts`],
+      outdir: `${dist}tour`,
+      target: "browser",
+      format: "esm",
+      minify: true,
+      sourcemap: "linked",
+      naming: "[name].js",
+    });
+    if (!tour.success) throw new AggregateError(tour.logs, "Tour build failed");
+    await cp(`${here}tour/style.css`, `${dist}tour/style.css`);
+    // Real static paths: a reload, a shared link and Back all work without a router.
+    for (const lesson of lessons) {
+      const dir = dist + pathFor(lesson).slice(1);
+      await mkdir(dir, { recursive: true });
+      await cp(`${here}tour/index.html`, `${dir}index.html`);
+    }
     await cp(`${here}../repl/_headers`, `${dist}_headers`);
   });
   return dist;
