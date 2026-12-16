@@ -13,8 +13,13 @@ for which parts of the draft spec work today.
 
 ## Effects and handlers
 
-The `Approval` effect defines a yes-or-no question. The `requires Approval`
-clause tells the caller that `publish` may ask it.
+An effect declares the operations a function can request. A handler
+implements those operations. This lets callers change how a request is
+handled without changing the function.
+
+For example, suppose a blog needs approval before publishing a post.
+We can define an `Approval` effect with one operation, `Wait`, that takes
+a message and returns a boolean.
 
 ```telos
 effect Approval =
@@ -25,6 +30,9 @@ fn publish(title: String) requires Approval {
 }
 ```
 
+`requires Approval` tells callers that `publish` may request approval.
+The function uses the answer to decide whether to publish the post.
+
 Run the definitions above in the browser REPL, then call `publish`.
 The REPL asks you to answer `Approval.Wait`. Enter `true` for `"published"`
 or `false` for `"draft"`.
@@ -33,7 +41,8 @@ or `false` for `"draft"`.
 publish("First post")
 ```
 
-For a test, define a handler that always declines.
+To test the draft case without a prompt, use `impl` to define a handler
+that always declines.
 
 ```telos
 impl decline() for Approval {
@@ -47,8 +56,8 @@ Use `given` to apply the handler to one call.
 publish("First post") given decline()
 ```
 
-Here `decline()` answers `false`, so `publish` returns `"draft"` without
-prompting. A separate call to `publish` still needs an answer.
+This call returns `"draft"`. The handler is scoped to this call, so calling
+`publish` again without `given` brings back the REPL prompt.
 
 ## Examples
 
