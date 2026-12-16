@@ -11,7 +11,7 @@ deterministic by default, with algebraic effects and scoped handlers.
 Telos is pre-release. See [implementation status](docs/implementation.md)
 for which parts of the draft spec work today.
 
-## Who answers a request?
+## Effects and handlers
 
 The `Approval` effect defines a yes-or-no question. The `requires Approval`
 clause tells the caller that `publish` may ask it.
@@ -56,7 +56,7 @@ prompting. A separate call to `publish` still needs an answer.
 - [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 
-## Development
+## Local development
 
 Install [mise](https://mise.jdx.dev) and run these commands from the repository
 root. The [development guide](docs/development.md) lists the full set of tasks.
