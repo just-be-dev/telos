@@ -194,9 +194,9 @@ serves it would reuse the same resolve/load hooks to find code, then must check 
 loaded module against the requested contract, record and pin it for replay
 (§10, §11.6). None of that is implemented.
 
-| | Status |
-| --- | --- |
-| Static imports (§11.5): CLI, Rust, JS/Wasm, Effect hosts | implemented; never use `Module<T>` |
-| `std/module`: `Module<T>`, `LoadError`, typed `Module.Load(path)` | implemented |
-| Answering `Module<T>` with a scoped Telos `impl` (a fixture) | implemented ([example](../examples/modules/plugin-loading.telos)) |
-| A host answering `Module<T>` by loading, checking against `T`, pinning for replay | proposed |
+|                                                                                   | Status                                                            |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Static imports (§11.5): CLI, Rust, JS/Wasm, Effect hosts                          | implemented; never use `Module<T>`                                |
+| `std/module`: `Module<T>`, `LoadError`, typed `Module.Load(path)`                 | implemented                                                       |
+| Answering `Module<T>` with a scoped Telos `impl` (a fixture)                      | implemented ([example](../examples/modules/plugin-loading.telos)) |
+| A host answering `Module<T>` by loading, checking against `T`, pinning for replay | proposed                                                          |
