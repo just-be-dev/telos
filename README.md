@@ -41,9 +41,7 @@ impl decline() for Approval {
 }
 ```
 
-The [language spec](spec/03-direct-calls.md#34-supplying-implementations-with-given)
-uses `given` to apply the handler to one call. The REPL doesn’t yet support
-this syntax.
+Use `given` to apply the handler to one call.
 
 ```telos
 publish("First post") given decline()
