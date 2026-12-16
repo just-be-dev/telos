@@ -1,0 +1,28 @@
+// §2.2: Start and Next are requests. An implementation's prerequisite is
+// requested from where the loop runs, so a traversal that asks the host for each
+// item suspends the loop at every Next; the body's own requests interleave with
+// them in program order.
+effect Mail =
+    | Receive(box: String) -> String?
+
+effect Log =
+    | Note(text: String) -> Unit
+
+type Inbox = | Inbox(String)
+
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn drain(box: String) -> Int requires Mail | Log {
+    mut n = 0
+    for message in Inbox(box) {
+        Log.Note(message)
+        n = n + 1
+    }
+    n
+}

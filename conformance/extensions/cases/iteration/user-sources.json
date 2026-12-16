@@ -1,0 +1,256 @@
+{
+  "format": "telos-conformance/1",
+  "title": "for traverses user-defined sources through their canonical Iterate implementations, with early exits, views, nesting, pattern binders and generic consumers",
+  "source": "user-sources.telos",
+  "tier": "normative",
+  "spec": [
+    "§2.2",
+    "§5.6.3",
+    "§5.6.6"
+  ],
+  "note": "§2.2 (proposed, iteration design phase 3) specifies `for` over Iterate evidence: the loop requests Iterate.Start(source) once and Iterate.Next(source, state) until it answers None; the evidence is chosen at the loop like any request's (§5.6.1, §5.6.3, §5.6.6) and the binder is an irrefutable pattern (N7).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "return stops before the next Next",
+      "mode": "call",
+      "entry": "first_small",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no item is small enough",
+      "mode": "call",
+      "entry": "first_small",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "Start, then Next until None",
+      "mode": "call",
+      "entry": "countdown",
+      "args": [
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4321"
+        }
+      }
+    },
+    {
+      "name": "an empty traversal: Start and one Next",
+      "mode": "call",
+      "entry": "countdown",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "break ends an infinite traversal",
+      "mode": "call",
+      "entry": "root",
+      "args": [
+        {
+          "int": "50"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "continue requests the next item",
+      "mode": "call",
+      "entry": "even_sum",
+      "args": [
+        {
+          "int": "10"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    },
+    {
+      "name": "Next may request Next for its own source",
+      "mode": "call",
+      "entry": "in_order",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "1 5 7 9 "
+        }
+      }
+    },
+    {
+      "name": "a view type selects another traversal",
+      "mode": "call",
+      "entry": "views",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nested loops keep separate states",
+      "mode": "call",
+      "entry": "nested",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "36"
+        }
+      }
+    },
+    {
+      "name": "tuple and wildcard binders",
+      "mode": "call",
+      "entry": "labels",
+      "args": [
+        {
+          "list": [
+            {
+              "string": "a"
+            },
+            {
+              "string": "b"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "0=a;1=b;!!"
+        }
+      }
+    },
+    {
+      "name": "a tuple binder over a list",
+      "mode": "call",
+      "entry": "pairs",
+      "args": [
+        {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "4"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "14"
+        }
+      }
+    },
+    {
+      "name": "a generic consumer resolves Iterate at each call",
+      "mode": "call",
+      "entry": "counts",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "4"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "10"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
