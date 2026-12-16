@@ -1,0 +1,22 @@
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        if n <= 0 {
+            None
+        } else {
+            Some((n, n - 1))
+        }
+    }
+}
+type Up = | Up(Int)
+impl Iterate<Up, Int> {
+    Start(Up(n)) => 0
+    Next(Up(n), i) => if i >= n { None } else { Some((i, i + 1)) }
+}
+fn main() -> Int { 1 }

@@ -1,0 +1,17 @@
+effect Display<T> =
+    | Show(value: T) -> String
+
+effect Label<T> =
+    | Name(value: T) -> String
+
+impl Display<Int> {
+    Show(value), k => k("decimal")
+}
+
+impl Label<Int> {
+    Name(value), _ => "abandoned"
+}
+
+fn render(value: Int) -> (String, String) {
+    (Display.Show(value), Label.Name(value))
+}

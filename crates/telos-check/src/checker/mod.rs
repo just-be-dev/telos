@@ -223,9 +223,25 @@ pub(super) struct EffectSig {
     ops: Vec<OpSig>,
     /// The number of type parameters (`effect Display<T>`, spec §5.6).
     arity: usize,
+    /// How many of them are keys (spec §5.6.6): the rest are determined by them.
+    keys: usize,
+    /// The names of the type parameters, for diagnostics.
+    param_names: Vec<String>,
     /// For a generic effect: its parameters and operation signatures, generalized
     /// together, to instantiate per use (see [`Checker::effect_sig`]).
     generic: Option<Scheme>,
+}
+
+/// What an omitted trailing determined type argument stands for (spec §5.6.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Omit {
+    /// Not allowed: an implementation head writes all of them.
+    Forbid,
+    /// A fresh inference variable, fixed by the evidence where it is selected.
+    Fresh,
+    /// An abstract type: within the declaration that declares the requirement, the
+    /// evidence it receives fixes it, so the body cannot assume anything about it.
+    Rigid,
 }
 
 /// The full row variables a return annotation spreads (`-> B ..R`).
@@ -334,6 +350,14 @@ pub(crate) struct Checker<'p> {
     /// Rows rigid only while their declaration group is checked: requirement row
     /// variables and the declared rows they spread into. Released with the group.
     rigid_rows: Vec<ReqId>,
+    /// While a declaration's signature is resolved: omitted determined arguments of
+    /// its requirements are abstract (spec §5.6.6).
+    omit_rigid: bool,
+    /// The abstract types standing for omitted determined arguments in this group's
+    /// signatures, released with its type parameters.
+    omitted_rigid: Vec<Ty>,
+    /// Every variable made for an omitted determined argument, for diagnostics.
+    omitted_vars: HashSet<crate::types::VarId>,
     /// The full row variable of each function declared `-> B ..R` (spec §5.8.1). Its
     /// calls pass the row's completion projection to the runtime as evidence.
     full_rows: HashMap<String, Ty>,
@@ -379,8 +403,9 @@ pub(crate) struct Checker<'p> {
     site_env: canonical::SiteEnv,
     /// The canonical installations decided so far.
     canonical_wraps: Vec<crate::report::CanonicalWrap>,
-    /// Requirements an inferred declaration leaves unresolved, with their arguments.
-    inferred_exports: HashMap<String, Vec<(String, Vec<Ty>)>>,
+    /// Requirements an inferred declaration leaves unresolved, with their arguments
+    /// and where the first was requested.
+    inferred_exports: HashMap<String, Vec<(String, Vec<Ty>, Span)>>,
     /// For a function whose row has requirements tracked per site: those effects, and
     /// `Tuple([signature, Tuple(args of each)])` generalized together.
     req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
@@ -498,6 +523,9 @@ impl<'p> Checker<'p> {
             fn_type_params: HashMap::new(),
             row_params: Vec::new(),
             rigid_rows: Vec::new(),
+            omit_rigid: false,
+            omitted_rigid: Vec::new(),
+            omitted_vars: HashSet::new(),
             full_rows: HashMap::new(),
             current_full: None,
             direct_callee: false,
@@ -793,6 +821,8 @@ impl<'p> Checker<'p> {
                 name: decl.name.name.clone(),
                 ops,
                 arity: decl.type_params.len(),
+                keys: decl.keys.min(decl.type_params.len()),
+                param_names: decl.type_params.iter().map(|p| p.name.clone()).collect(),
                 generic,
             };
             self.effects.insert(decl.name.name.clone(), sig);
@@ -1054,7 +1084,13 @@ impl<'p> Checker<'p> {
                         continue;
                     }
                     let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
-                    let args = self.effect_args(&e.name, args, e.span);
+                    let omit = if self.omit_rigid { Omit::Rigid } else { Omit::Fresh };
+                    let args = self.effect_args_omitting(&e.name, args, e.span, omit);
+                    // §5.6.6: requirements of one declaration with equal keys are one
+                    // requirement; their determined arguments are unified.
+                    if set.contains(&e.name) && self.merge_same_key(&e.name, &args, e.span) {
+                        continue;
+                    }
                     if !args.is_empty() {
                         self.effect_args_here.push((e.name.clone(), args));
                     }
@@ -1079,19 +1115,105 @@ impl<'p> Checker<'p> {
         (names, spreads)
     }
 
-    /// Resolve the type arguments written after an effect name in a row or an
-    /// `impl ... for` header, checking their number against its declaration.
+    /// Resolve the type arguments written after an effect name in an `impl ... for`
+    /// header, which writes every one (spec §5.6.6), checking their number against
+    /// its declaration.
     fn effect_args(&mut self, effect: &str, args: &[Type], span: Span) -> Vec<Ty> {
-        let resolved: Vec<Ty> = args.iter().map(|a| self.resolve(a)).collect();
-        if let Some(sig) = self.effects.get(effect)
-            && sig.arity != args.len()
-        {
+        self.effect_args_omitting(effect, args, span, Omit::Forbid)
+    }
+
+    /// Resolve the type arguments written after an effect name, checking their
+    /// number against its declaration. Where `omit` allows, trailing determined
+    /// arguments may be left out (spec §5.6.6): each stands for a distinct type the
+    /// evidence fixes, added here as `omit` says.
+    pub(super) fn effect_args_omitting(
+        &mut self,
+        effect: &str,
+        args: &[Type],
+        span: Span,
+        omit: Omit,
+    ) -> Vec<Ty> {
+        let mut resolved: Vec<Ty> = args.iter().map(|a| self.resolve(a)).collect();
+        let Some(sig) = self.effects.get(effect) else { return resolved };
+        let (arity, keys) = (sig.arity, sig.keys);
+        let names = sig.param_names.clone();
+        let least = if omit == Omit::Forbid { arity } else { keys };
+        if args.len() < least || args.len() > arity {
             let at = self.type_at(span);
-            let message =
-                format!("{effect} takes {} type argument(s), got {}", sig.arity, args.len());
+            let message = if keys == arity {
+                format!("{effect} takes {arity} type argument(s), got {}", args.len())
+            } else if omit == Omit::Forbid && args.len() >= keys && args.len() < arity {
+                format!(
+                    "An implementation head writes every type argument of {effect}, its determined parameters {} included; got {} of {arity} (spec §5.6.6)",
+                    names[keys..].join(", "),
+                    args.len()
+                )
+            } else {
+                format!(
+                    "{effect} takes {keys} to {arity} type argument(s): its key {} and then, optionally, its determined {}; got {} (spec §5.6.6)",
+                    names[..keys].join(", "),
+                    names[keys..].join(", "),
+                    args.len()
+                )
+            };
             self.error(codes::UNKNOWN_TYPE, message, at);
+            return resolved;
+        }
+        if resolved.len() < arity {
+            let key_args: Vec<String> = resolved[..keys].iter().map(|t| self.fmt(t)).collect();
+            for name in &names[resolved.len()..] {
+                let t = match omit {
+                    Omit::Rigid => {
+                        let shown = format!("{name} of {effect}<{}>", key_args.join(", "));
+                        let t = self.store.rigid(&shown);
+                        if let Ty::Var(v) = t {
+                            self.omitted_vars.insert(v);
+                        }
+                        self.omitted_rigid.push(t.clone());
+                        t
+                    }
+                    Omit::Fresh | Omit::Forbid => self.store.fresh(),
+                };
+                resolved.push(t);
+            }
         }
         resolved
+    }
+
+    /// The number of key parameters of `effect` (spec §5.6.6): all of them for an
+    /// effect without determined parameters, or an unknown one.
+    pub(super) fn key_count(&self, effect: &str) -> Option<usize> {
+        self.effects.get(effect).map(|s| s.keys)
+    }
+
+    /// The names of the determined parameters of `effect`.
+    pub(super) fn determined_names(&self, effect: &str) -> Vec<String> {
+        self.effects.get(effect).map(|s| s.param_names[s.keys..].to_vec()).unwrap_or_default()
+    }
+
+    /// A second requirement of `effect` in one row: when the effect has determined
+    /// parameters and its keys equal an earlier entry's, it is that requirement and
+    /// its determined arguments are unified with the earlier ones (spec §5.6.6).
+    fn merge_same_key(&mut self, effect: &str, args: &[Ty], span: Span) -> bool {
+        let Some(keys) = self.key_count(effect) else { return false };
+        let Some((_, earlier)) = self.effect_args_here.iter().find(|(e, _)| e == effect).cloned()
+        else {
+            return false;
+        };
+        if keys == earlier.len()
+            || earlier.len() != args.len()
+            || !earlier[..keys]
+                .iter()
+                .zip(&args[..keys])
+                .all(|(a, b)| canonical::same(&self.store, a, b))
+        {
+            return false;
+        }
+        let at = self.type_at(span);
+        for (a, b) in earlier[keys..].iter().zip(&args[keys..]) {
+            self.unify(codes::TYPE_MISMATCH, at, "", a, b);
+        }
+        true
     }
 
     /// The row of a callable type `fn(..) -> B requires ...`. Without a clause it is
@@ -1477,6 +1599,9 @@ impl<'p> Checker<'p> {
                 self.store.release(&t);
             }
         }
+        for t in std::mem::take(&mut self.omitted_rigid) {
+            self.store.release(&t);
+        }
         for r in std::mem::take(&mut self.rigid_rows) {
             self.store.reqs.release(r);
         }
@@ -1545,7 +1670,10 @@ impl<'p> Checker<'p> {
     }
 
     fn signature(&mut self, decl: Checked<'p>) -> Ty {
-        self.at_site(decl.span(), |this| this.signature_at(decl))
+        self.omit_rigid = true;
+        let sig = self.at_site(decl.span(), |this| this.signature_at(decl));
+        self.omit_rigid = false;
+        sig
     }
 
     fn signature_at(&mut self, decl: Checked<'p>) -> Ty {

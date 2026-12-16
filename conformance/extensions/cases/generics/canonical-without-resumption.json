@@ -1,0 +1,37 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A canonical implementation's clauses cannot bind or discard their continuation",
+  "source": "canonical-without-resumption.telos",
+  "tier": "normative",
+  "spec": ["§5.6.2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 8,
+          "col": 18
+        },
+        "message": "The Show clause of a canonical implementation of Display cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)"
+      },
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 12,
+          "col": 18
+        },
+        "message": "The Name clause of a canonical implementation of Label cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)"
+      }
+    ]
+  },
+  "runs": []
+}

@@ -1137,6 +1137,52 @@ impl Store {
         }
     }
 
+    /// Every unbound type variable a type mentions, in any position.
+    pub(crate) fn free_vars(&self, t: &Ty, out: &mut std::collections::HashSet<VarId>) {
+        match self.prune(t) {
+            Ty::Var(v) => {
+                out.insert(v);
+            }
+            Ty::Tuple(items) | Ty::Union(_, items) => {
+                for i in &items {
+                    self.free_vars(i, out);
+                }
+            }
+            Ty::Result(item, _) | Ty::Option(item) | Ty::List(item) | Ty::Op(_, item) => {
+                self.free_vars(&item, out);
+            }
+            Ty::Fn(params, ret, _) => {
+                for p in &params {
+                    self.free_vars(p, out);
+                }
+                self.free_vars(&ret, out);
+            }
+            Ty::Record(fields, rest) => {
+                for f in fields.values() {
+                    self.free_vars(f, out);
+                }
+                if let Some(rest) = rest {
+                    self.free_vars(&rest, out);
+                }
+            }
+            Ty::Handler(h) => {
+                for p in h.params.iter().chain(&h.args).chain(&h.answer).chain(&h.input) {
+                    self.free_vars(p, out);
+                }
+            }
+            Ty::Config(c) => {
+                for p in c.args.iter().chain(&c.answer).chain(&c.input) {
+                    self.free_vars(p, out);
+                }
+            }
+            Ty::Full(payload, row) => {
+                self.free_vars(&payload, out);
+                self.free_vars(&row, out);
+            }
+            _ => {}
+        }
+    }
+
     /// The part of a type that cannot be compared with `==`, if any.
     pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
         match self.prune(t) {

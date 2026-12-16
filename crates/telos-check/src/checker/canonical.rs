@@ -58,6 +58,8 @@ pub(super) struct Canonical {
     scheme: Scheme,
     /// The effects of its prerequisites, in order.
     prereqs: Vec<String>,
+    /// The number of arguments of its head.
+    arity: usize,
     span: Span,
 }
 
@@ -202,7 +204,11 @@ impl Checker<'_> {
         let program = self.program;
         for decl in &program.decls {
             let Decl::Impl(d) = decl else { continue };
-            if d.kind != ImplKind::Canonical || !self.effects.contains_key(&d.effect.name) {
+            if d.kind != ImplKind::Canonical {
+                continue;
+            }
+            self.check_canonical_form(d);
+            if !self.effects.contains_key(&d.effect.name) {
                 continue;
             }
             self.store.level = 1;
@@ -211,16 +217,19 @@ impl Checker<'_> {
             let head = self.at_site(d.span, |this| {
                 this.effect_args(&d.effect.name, &d.effect_args, d.effect.span)
             });
-            let mut parts = vec![Ty::Tuple(head)];
+            let mut parts = vec![Ty::Tuple(head.clone())];
             let mut prereqs = Vec::new();
             if let Some(r) = &d.requires {
                 for (i, e) in r.effects.iter().flatten().enumerate() {
                     let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
-                    let args = self.at_site(d.span, |this| this.effect_args(&e.name, args, e.span));
+                    let args = self.at_site(d.span, |this| {
+                        this.effect_args_omitting(&e.name, args, e.span, super::Omit::Fresh)
+                    });
                     parts.push(Ty::Tuple(args));
                     prereqs.push(e.name.clone());
                 }
             }
+            self.check_coverage(d, &head, &prereqs, &parts[1..]);
             self.type_params.clear();
             self.store.level = 0;
             self.canonicals.push(Canonical {
@@ -228,6 +237,7 @@ impl Checker<'_> {
                 effect: d.effect.name.clone(),
                 scheme: Scheme { level: 0, ty: Ty::Tuple(parts) },
                 prereqs,
+                arity: head.len(),
                 span: d.span,
             });
             self.canonical_effects.insert(d.effect.name.clone());
@@ -240,19 +250,145 @@ impl Checker<'_> {
                 let mut trial = self.store.clone();
                 let a = head(trial.instantiate(&self.canonicals[i].scheme));
                 let b = head(trial.instantiate(&self.canonicals[j].scheme));
-                let overlap =
-                    a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| trial.unify(x, y).is_ok());
+                // §5.6.6: heads overlap when their keys can match the same request,
+                // whatever their determined arguments.
+                let effect = self.canonicals[i].effect.clone();
+                let k = self.keys_of(&effect, a.len());
+                let overlap = a.len() == b.len()
+                    && a[..k].iter().zip(&b[..k]).all(|(x, y)| trial.unify(x, y).is_ok());
                 if overlap {
-                    let message = format!(
-                        "This canonical implementation of {} overlaps an earlier one: both can match the same request (spec §5.6.3)",
-                        self.canonicals[i].effect
-                    );
+                    let message = if k < a.len() {
+                        let names = self.effects.get(&effect).map(|s| s.param_names.clone());
+                        let names = names.unwrap_or_default();
+                        format!(
+                            "This canonical implementation of {effect} overlaps an earlier one: both select on {}, and {effect} determines {} from {}, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement {effect} for a wrapper type or as a named implementation (spec §5.6.3, §5.6.6)",
+                            trial.format_many(&a[..k]).join(", "),
+                            names[k..].join(", "),
+                            names[..k].join(", "),
+                        )
+                    } else {
+                        format!(
+                            "This canonical implementation of {effect} overlaps an earlier one: both can match the same request (spec §5.6.3)"
+                        )
+                    };
                     let span = self.canonicals[i].span;
                     self.error(codes::CANONICAL, message, span);
                 }
             }
         }
         self.check_decrease();
+    }
+
+    /// Coverage (§5.6.6): in the head of a canonical implementation of an effect with
+    /// determined parameters, each type variable of a determined argument occurs in a
+    /// key argument, or is a determined argument of a prerequisite whose key
+    /// arguments are covered. Otherwise a key would not fix its determined types.
+    fn check_coverage(
+        &mut self,
+        d: &telos_syntax::ast::ImplDecl,
+        head: &[Ty],
+        prereqs: &[String],
+        prereq_args: &[Ty],
+    ) {
+        let effect = d.effect.name.as_str();
+        let k = self.keys_of(effect, head.len());
+        if k >= head.len() {
+            return;
+        }
+        let mut covered = HashSet::new();
+        for a in &head[..k] {
+            collect_vars(&self.store, a, &mut covered);
+        }
+        loop {
+            let mut grew = false;
+            for (prereq, args) in prereqs.iter().zip(prereq_args) {
+                let args = tuple_items(args.clone());
+                let pk = self.keys_of(prereq, args.len());
+                let mut keys = HashSet::new();
+                for a in &args[..pk] {
+                    collect_vars(&self.store, a, &mut keys);
+                }
+                if !keys.is_subset(&covered) {
+                    continue;
+                }
+                let mut out = HashSet::new();
+                for a in &args[pk..] {
+                    collect_vars(&self.store, a, &mut out);
+                }
+                for v in out {
+                    grew |= covered.insert(v);
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        let mut determined = HashSet::new();
+        for a in &head[k..] {
+            collect_vars(&self.store, a, &mut determined);
+        }
+        let mut loose: Vec<String> = self
+            .type_params
+            .iter()
+            .filter(|(_, t)| match self.store.prune(t) {
+                Ty::Var(v) => determined.contains(&v) && !covered.contains(&v),
+                _ => false,
+            })
+            .map(|(n, _)| n.clone())
+            .collect();
+        loose.dedup();
+        if loose.is_empty() {
+            return;
+        }
+        let names = self.effects.get(effect).map(|s| s.param_names.clone()).unwrap_or_default();
+        let keys: Vec<String> = head[..k].iter().map(|t| self.fmt(t)).collect();
+        let message = format!(
+            "This canonical implementation of {effect} does not determine {}: {effect} determines {} from {}, so each type variable of a determined argument must occur in the key {} or be determined by a prerequisite whose key does (spec §5.6.6)",
+            loose.join(", "),
+            names[k..].join(", "),
+            names[..k].join(", "),
+            keys.join(", "),
+        );
+        self.error(codes::CANONICAL, message, d.span);
+    }
+
+    /// The number of key arguments of `effect` among `len` (§5.6.6): all of them for
+    /// an effect without determined parameters.
+    pub(super) fn keys_of(&self, effect: &str, len: usize) -> usize {
+        self.key_count(effect).unwrap_or(len).min(len)
+    }
+
+    /// A canonical implementation has no installation state, prompt or resumption of
+    /// its own, and constructing it runs no user code (§5.6.2): reject setup
+    /// statements, explicit continuation binders and a completion clause.
+    fn check_canonical_form(&mut self, d: &telos_syntax::ast::ImplDecl) {
+        let effect = &d.effect.name;
+        for stmt in &d.init {
+            let message = match &stmt.kind {
+                telos_syntax::ast::StmtKind::Let { mutable: true, .. } => format!(
+                    "A canonical implementation of {effect} cannot keep mutable state; it has no installation state of its own (spec §5.6.2)"
+                ),
+                _ => format!(
+                    "A canonical implementation of {effect} cannot run setup code; constructing its evidence runs no user initialization code (spec §5.6.2)"
+                ),
+            };
+            self.error(codes::CANONICAL, message, stmt.span);
+        }
+        for clause in &d.clauses {
+            if let Some(k) = &clause.resume {
+                let message = format!(
+                    "The {} clause of a canonical implementation of {effect} cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)",
+                    clause.op.name
+                );
+                self.error(codes::CANONICAL, message, k.span);
+            }
+        }
+        if let Some(c) = &d.completion {
+            let message = format!(
+                "A canonical implementation of {effect} cannot have a completion clause; it has no prompt of its own (spec §5.6.2)"
+            );
+            self.error(codes::CANONICAL, message, c.span);
+        }
     }
 
     /// Structural decrease along recursive prerequisite paths (§5.6.3). A
@@ -287,12 +423,15 @@ impl Checker<'_> {
             let mut trial = self.store.clone();
             let parts = parts(trial.instantiate(&c.scheme));
             let Some(head) = parts.first() else { continue };
-            let (head_size, head_occ) = measure(&trial, head);
+            // §5.6.6: decrease is measured on keys; determined arguments are outputs.
+            let head = self.key_part(&c.effect, head);
+            let (head_size, head_occ) = measure(&trial, &head);
             for (prereq, args) in c.prereqs.iter().zip(parts.iter().skip(1)) {
                 if !reaches(prereq, &c.effect) {
                     continue;
                 }
-                let (size, occ) = measure(&trial, args);
+                let args = self.key_part(prereq, args);
+                let (size, occ) = measure(&trial, &args);
                 let smaller = size < head_size
                     && occ.iter().all(|(v, n)| head_occ.get(v).is_some_and(|m| n <= m));
                 if !smaller {
@@ -306,6 +445,13 @@ impl Checker<'_> {
             );
             self.error(codes::CANONICAL, message, span);
         }
+    }
+
+    /// The key arguments of `Tuple(args)` of `effect`, as a tuple.
+    fn key_part(&self, effect: &str, args: &Ty) -> Ty {
+        let items = tuple_items(args.clone());
+        let k = self.keys_of(effect, items.len());
+        Ty::Tuple(items[..k].to_vec())
     }
 
     /// After a group: remember, generalized with the signature of `decl`, the
@@ -327,12 +473,40 @@ impl Checker<'_> {
                 }
             }
         }
-        for (e, args) in self.inferred_exports.remove(name).unwrap_or_default() {
-            if !tracked.iter().any(|(n, _)| *n == e) {
-                tracked.push((e, args));
+        let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+        // A caller determines an exported requirement's arguments only through the
+        // signature (and the instances its callable parameters declare): a variable
+        // that occurs in neither is never solved, so no evidence can be chosen for it.
+        let mut reachable = HashSet::new();
+        self.store.free_vars(sig, &mut reachable);
+        for (_, needs) in &params {
+            for (_, args) in needs {
+                for a in args {
+                    self.store.free_vars(a, &mut reachable);
+                }
             }
         }
-        let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+        for (e, args, span) in self.inferred_exports.remove(name).unwrap_or_default() {
+            if tracked.iter().any(|(n, _)| *n == e) {
+                continue;
+            }
+            // Only the keys need a caller: the evidence chosen by key fixes the
+            // determined arguments (§5.6.6).
+            let k = self.keys_of(&e, args.len());
+            let mut vars = HashSet::new();
+            for a in &args[..k] {
+                self.store.free_vars(a, &mut vars);
+            }
+            if !vars.is_subset(&reachable) {
+                let shown = self.fmt_instance(&e, &args);
+                let message = format!(
+                    "{name} requires {shown}, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)"
+                );
+                self.error(codes::AMBIGUOUS, message, span);
+                continue;
+            }
+            tracked.push((e, args));
+        }
         if tracked.is_empty() && params.is_empty() {
             return;
         }
@@ -444,7 +618,134 @@ impl Checker<'_> {
     pub(super) fn require_at(&mut self, effect: &str, args: Vec<Ty>, span: Span) {
         let Some(row) = self.current_req() else { return };
         let env = self.site_env.clone();
+        self.improve_now(&env, effect, &args, 0);
         self.sites.push(Pending::Site(Site { effect: effect.to_owned(), args, row, span, env }));
+    }
+
+    /// Improve a request's determined arguments where it is recorded, when its
+    /// evidence is already certain (§5.6.6, iteration design D.4 step 3): its keys
+    /// contain no inference variable and no `given` of the body offers the effect, so
+    /// the declared requirement or the canonical implementation that matches them now
+    /// is the one chosen at the end of the group. The types then flow into the rest
+    /// of the body, and a mismatch is reported at its use. Only determined arguments
+    /// are touched; a key is never made more specific. Anything less certain, or a
+    /// conflict, is left to the decision at the end of the group, which reports it.
+    fn improve_now(&mut self, env: &SiteEnv, effect: &str, args: &[Ty], depth: usize) {
+        let k = self.keys_of(effect, args.len());
+        if k >= args.len() || depth > MAX_DEPTH {
+            return;
+        }
+        if args[..k].iter().any(|a| self.has_flexible(a))
+            || env.withs.iter().any(|w| self.offers(&w.effect, effect))
+        {
+            return;
+        }
+        let declared = env
+            .declared
+            .iter()
+            .find(|(e, w)| {
+                e == effect
+                    && w.len() == args.len()
+                    && w[..k].iter().zip(args).all(|(a, b)| same(&self.store, a, b))
+            })
+            .map(|(_, w)| w.clone());
+        if let Some(written) = declared {
+            let _ = self.try_unify_all(&written[k..], &args[k..]);
+            return;
+        }
+        let found: Vec<usize> = (0..self.canonicals.len())
+            .filter(|&i| self.canonical_matches(i, effect, &args[..k]))
+            .collect();
+        let [only] = found.as_slice() else { return };
+        let parts = parts(self.store.instantiate(&self.canonicals[*only].scheme));
+        let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+        if head.len() != args.len()
+            || !self.try_unify_all(&head[..k], &args[..k])
+            || !self.try_unify_all(&head[k..], &args[k..])
+        {
+            return;
+        }
+        let prereqs = self.canonicals[*only].prereqs.clone();
+        for (prereq, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
+            self.improve_now(env, prereq, &tuple_items(args), depth + 1);
+        }
+    }
+
+    /// Unify the pairs if all of them can be; otherwise change nothing.
+    fn try_unify_all(&mut self, a: &[Ty], b: &[Ty]) -> bool {
+        let mut trial = self.store.clone();
+        if a.len() != b.len() || !a.iter().zip(b).all(|(x, y)| trial.unify(x, y).is_ok()) {
+            return false;
+        }
+        for (x, y) in a.iter().zip(b) {
+            let _ = self.store.unify(x, y);
+        }
+        true
+    }
+
+    /// Whether `t` mentions an inference variable (a written type parameter is rigid
+    /// and does not count).
+    fn has_flexible(&self, t: &Ty) -> bool {
+        let mut vars = HashSet::new();
+        collect_vars(&self.store, t, &mut vars);
+        vars.into_iter().any(|v| self.store.rigid_of(&Ty::Var(v)).is_none())
+    }
+
+    /// Whether canonical implementation `i` of `effect` matches the key arguments
+    /// `keys` one way: only its own type variables bind (§5.6.3).
+    fn canonical_matches(&self, i: usize, effect: &str, keys: &[Ty]) -> bool {
+        let c = &self.canonicals[i];
+        if c.effect != effect {
+            return false;
+        }
+        let mut trial = self.store.clone();
+        let parts = parts(trial.instantiate(&c.scheme));
+        let mut pattern_vars = HashSet::new();
+        for p in &parts {
+            collect_vars(&trial, p, &mut pattern_vars);
+        }
+        let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+        let mut subst = HashMap::new();
+        head.len() >= keys.len()
+            && head.iter().zip(keys).all(|(p, t)| matches(&trial, p, t, &pattern_vars, &mut subst))
+    }
+
+    /// Improvement (§5.6.6): unify the determined arguments of a request of
+    /// `effect<request>` with those of the evidence selected for it by key. A
+    /// mismatch is a type error at the request (`span`); no other evidence is tried.
+    /// `evidence` says what supplied them, for the message.
+    fn improve(
+        &mut self,
+        effect: &str,
+        request: &[Ty],
+        supplied: &[Ty],
+        evidence: &str,
+        span: Span,
+    ) -> bool {
+        let k = self.keys_of(effect, request.len());
+        if request.len() != supplied.len() {
+            return true;
+        }
+        let names = self.determined_names(effect);
+        for (i, (r, e)) in request.iter().zip(supplied).enumerate().skip(k) {
+            let mut trial = self.store.clone();
+            if trial.unify(r, e).is_ok() {
+                let _ = self.store.unify(r, e);
+                continue;
+            }
+            let name = names.get(i - k).cloned().unwrap_or_default();
+            let shown = self.store.format_many(&[e.clone(), r.clone()]);
+            let key = self.fmt_instance(effect, &request[..k]);
+            let message = format!(
+                "{evidence} for {key} determines {name} = {}, but this request needs {name} = {}: {effect} determines {} from its key, so no other implementation is tried (spec §5.6.6)",
+                shown[0],
+                shown[1],
+                names.join(", "),
+            );
+            self.error(codes::TYPE_MISMATCH, message, span);
+            return false;
+        }
+        true
     }
 
     /// Bind an immutable local, with the generic requirements of its function value.
@@ -511,7 +812,15 @@ impl Checker<'_> {
     fn match_need(&mut self, effect: &str, args: &[Ty], declared: &Tracked, span: Span) {
         let found = declared.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
         let shown = self.fmt_instance(effect, args);
+        let k = self.keys_of(effect, args.len());
         match found {
+            Some(written)
+                if k < args.len()
+                    && written.len() == args.len()
+                    && self.unify_args(&written[..k], &args[..k]) =>
+            {
+                self.improve(effect, args, &written, "The parameter's declared instance", span);
+            }
             Some(written) if self.unify_args(&written, args) => {}
             Some(written) => {
                 let declared = self.fmt_instance(effect, &written);
@@ -539,7 +848,15 @@ impl Checker<'_> {
         plan: &mut Plan,
     ) {
         let existing = self.closures[closure].iter().find(|(e, ..)| e == effect).cloned();
+        let k = self.keys_of(effect, args.len());
         match existing {
+            Some((_, written, _))
+                if k < args.len()
+                    && written.len() == args.len()
+                    && self.unify_args(&written[..k], &args[..k]) =>
+            {
+                self.improve(effect, args, &written, "An earlier request of this closure", span);
+            }
             Some((_, written, _)) if self.unify_args(&written, args) => {}
             Some(_) => {
                 let message = format!(
@@ -650,8 +967,17 @@ impl Checker<'_> {
     /// arguments so that each caller resolves it.
     fn export(&mut self, owner: &str, effect: &str, args: Vec<Ty>, span: Span) {
         let exports = self.inferred_exports.entry(owner.to_owned()).or_default();
-        if let Some((_, existing)) = exports.iter().find(|(e, _)| e == effect) {
+        if let Some((_, existing, _)) = exports.iter().find(|(e, ..)| e == effect) {
             let existing = existing.clone();
+            let k = self.keys_of(effect, args.len());
+            // §5.6.6: requests with equal keys are one requirement.
+            if k < args.len()
+                && existing.len() == args.len()
+                && self.unify_args(&existing[..k], &args[..k])
+            {
+                self.improve(effect, &args, &existing, "An earlier request of this function", span);
+                return;
+            }
             if !self.unify_args(&existing, &args) {
                 self.incomplete(
                     format!(
@@ -662,7 +988,7 @@ impl Checker<'_> {
             }
             return;
         }
-        exports.push((effect.to_owned(), args));
+        exports.push((effect.to_owned(), args, span));
     }
 
     /// Whether two instances' arguments can be the same; if so, make them so.
@@ -741,17 +1067,28 @@ impl Checker<'_> {
             };
             // The innermost installation whose instance the request can be: arguments
             // inference left open take it (`Source.Get with fixed_source(42)`).
-            if self.unify_args(written, args) {
+            // §5.6.6: by key only; the determined arguments are then improved.
+            let k = self.keys_of(effect, args.len());
+            if written.len() == args.len() && self.unify_args(&written[..k], &args[..k]) {
+                let written = written.clone();
+                self.improve(effect, args, &written, "The installation around it", span);
                 dynamic(plan, leftover, Target::With(i));
                 return;
             }
         }
-        // 3. A declared incoming requirement.
-        if env.declared.iter().any(|(e, w)| {
-            e == effect
-                && w.len() == args.len()
-                && w.iter().zip(args).all(|(a, b)| same(&self.store, a, b))
-        }) {
+        // 3. A declared incoming requirement, by key (§5.6.6).
+        let k = self.keys_of(effect, args.len());
+        let declared = env
+            .declared
+            .iter()
+            .find(|(e, w)| {
+                e == effect
+                    && w.len() == args.len()
+                    && w[..k].iter().zip(args).all(|(a, b)| same(&self.store, a, b))
+            })
+            .map(|(_, w)| w.clone());
+        if let Some(written) = declared {
+            self.improve(effect, args, &written, "The declared requirement", span);
             if generic && env.kind == BodyKind::Installer {
                 let message = format!(
                     "This implementation needs {effect} from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)"
@@ -770,31 +1107,13 @@ impl Checker<'_> {
             return;
         }
         // 4. The unique matching canonical implementation.
-        let mut found = Vec::new();
-        for (i, c) in self.canonicals.iter().enumerate() {
-            if c.effect != effect {
-                continue;
-            }
-            let mut trial = self.store.clone();
-            let parts = parts(trial.instantiate(&c.scheme));
-            let mut subst = HashMap::new();
-            let pattern_vars: HashSet<VarId> = {
-                let mut vs = HashSet::new();
-                for p in &parts {
-                    collect_vars(&trial, p, &mut vs);
-                }
-                vs
-            };
-            let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
-            if head.len() == args.len()
-                && head
-                    .iter()
-                    .zip(args)
-                    .all(|(p, t)| matches(&trial, p, t, &pattern_vars, &mut subst))
-            {
-                found.push(i);
-            }
-        }
+        // Matched one way on the keys (§5.6.3, §5.6.6).
+        let found: Vec<usize> = (0..self.canonicals.len())
+            .filter(|&i| {
+                self.canonicals[i].arity == args.len()
+                    && self.canonical_matches(i, effect, &args[..k])
+            })
+            .collect();
         match found.as_slice() {
             [] => {}
             [only] => {
@@ -808,7 +1127,7 @@ impl Checker<'_> {
                 let only = *only;
                 let parts = parts(self.store.instantiate(&self.canonicals[only].scheme));
                 let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
-                for (p, t) in head.iter().zip(args) {
+                for (p, t) in head.iter().zip(args).take(k) {
                     let _ = self.store.unify(p, t);
                 }
                 let name = self.canonicals[only].name.clone();
@@ -836,6 +1155,8 @@ impl Checker<'_> {
                         leftover,
                     );
                 }
+                // Improvement, once the prerequisites have fixed what they determine.
+                self.improve(effect, args, &head, "The canonical implementation", span);
                 return;
             }
             _ => {
@@ -891,11 +1212,29 @@ impl Checker<'_> {
         plan.failed = true;
     }
 
-    fn fmt_instance(&self, effect: &str, args: &[Ty]) -> String {
-        if args.is_empty() {
+    /// An instance as written: trailing determined arguments that are unknown or
+    /// stand for an omitted argument, and occur in no other argument, are left out
+    /// (§5.6.6), so `Iterate<S>` reads as the signature that declared it.
+    pub(super) fn fmt_instance(&self, effect: &str, args: &[Ty]) -> String {
+        let k = self.keys_of(effect, args.len());
+        let mut end = args.len();
+        while end > k {
+            let Ty::Var(v) = self.store.prune(&args[end - 1]) else { break };
+            let omitted =
+                self.store.rigid_of(&Ty::Var(v)).is_none() || self.omitted_vars.contains(&v);
+            let mut elsewhere = HashSet::new();
+            for a in &args[..end - 1] {
+                collect_vars(&self.store, a, &mut elsewhere);
+            }
+            if !omitted || elsewhere.contains(&v) {
+                break;
+            }
+            end -= 1;
+        }
+        if end == 0 {
             return effect.to_owned();
         }
-        let args: Vec<String> = args.iter().map(|a| self.fmt(a)).collect();
+        let args = self.store.format_many(&args[..end]);
         format!("{effect}<{}>", args.join(", "))
     }
 
@@ -1050,7 +1389,7 @@ fn collect_vars(store: &crate::types::Store, t: &Ty, out: &mut HashSet<VarId>) {
 }
 
 /// Whether `a` and `b` are the same type now (variables by identity).
-fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
+pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
     let a = store.prune(a);
     let b = store.prune(b);
     match (&a, &b) {

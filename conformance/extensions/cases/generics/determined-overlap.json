@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Two canonical implementations with the same key are rejected whatever their determined arguments",
+  "source": "determined-overlap.telos",
+  "tier": "normative",
+  "spec": ["\u00a75.6.6"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 17,
+          "col": 1
+        },
+        "message": "This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement Iterate for a wrapper type or as a named implementation (spec \u00a75.6.3, \u00a75.6.6)"
+      }
+    ]
+  },
+  "runs": []
+}
