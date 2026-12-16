@@ -52,6 +52,40 @@ A `loop` yields the value supplied by `break`. All reachable breaks targeting th
 
 Each `fn` establishes a fresh return target and hides outer loop targets. Section 7.1 defines scope and cleanup rules. The surface syntax for panic remains open.
 
+**Proposed.** `for p in e { body }` traverses the value of `e` through the prelude effect `Iterate`:
+
+```text
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+```
+
+Let `S` be the type of `e`. The loop makes one request of `Iterate<S>` at the `for` keyword, outside `body`, and selects its evidence under §5.6.1 like any request's: a `given` around the loop in the same body, then a declared requirement, then the canonical implementation whose key matches `S` (§5.6.3, §5.6.6). The evidence determines the item and state types, so the type of `p` never depends on `body`. `p` must be an irrefutable pattern for the item type. Reject a loop whose source has a known type that no evidence traverses, and one whose source type is not known in a declaration that cannot pass the requirement to its callers.
+
+Evaluate `e` once. Request `Start(source)` once. Before each iteration request `Next(source, state)` with the current state. On `None` the loop completes with `()` and makes no further request. On `Some((item, state))` keep the state, bind `p` to the item in a fresh scope and evaluate `body`. Request the next item only after `body` completes or continues. A loop left by `break`, `return` or any other transfer makes no further request. `Start` and every `Next` of one execution of the loop use the same evidence; an installation made inside `body` does not affect it. The loop's requirements are those of `e`, the unresolved prerequisites of the selected evidence, and those of `body`.
+
+The prelude implements `Iterate` for `List<T>` (by index), `Range` (§2.3.7) and the views of §2.3.8, and for no other type; `String` has none. An implementation may run a loop whose evidence is one of these standard implementations by any means with the same observable trace (§2.4).
+
+```text
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        if n <= 0 { None } else { (n, n - 1) }
+    }
+}
+
+fn first_small(limit: Int) -> Int? {
+    for n in Countdown(5) {
+        if n <= limit {
+            return Some(n)
+        }
+    }
+    None
+}
+```
+
 ### 2.3 Data and evaluation order
 
 **Core.** Calls evaluate the callee first, then arguments from left to right. Indexing `list[i]` evaluates the list, then the index (§5.3.1).

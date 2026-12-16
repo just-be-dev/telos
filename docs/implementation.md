@@ -60,7 +60,7 @@ in its `note`. The IDs come from `conformance/extensions/index.json`:
 | P3       | Type-directed completion of §8.3.2                                                                                                                                    |
 | P4       | `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order |
 | P5       | Journal entries keyed by stable `op_id`; replay compares before dispatch                                                                                              |
-| P6       | `List<T>` literals, `List.each`/`List.map`, `for x in` over `List` only                                                                                               |
+| P6       | `List<T>` literals, `List.each`/`List.map` (`for` follows §2.2: any source with `Iterate` evidence)                                                                   |
 | P7       | `"{name}"` or `"{a.b}"` only, `\{` escapes; `Int`, `Float`, `String`, `Bool` display                                                                                  |
 | P9       | `Int` is arbitrary precision; `/` truncates toward zero, `%` takes the dividend's sign; `Float` is a finite binary64; a zero divisor or non-finite result is a defect |
 
