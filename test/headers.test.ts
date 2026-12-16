@@ -24,6 +24,7 @@ describe("repl/_headers", () => {
       const p = csp(path);
       expect(p.get("default-src")).toBe("'none'");
       expect(p.get("script-src")).toBe("'self'");
+      expect(p.get("img-src")).toBe("'self'");
       expect(p.get("worker-src")).toBe("'self'");
       expect(p.get("connect-src")).toBe("'none'");
       expect(p.get("frame-ancestors")).toBe("'none'");

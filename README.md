@@ -1,4 +1,4 @@
-# Telos
+# ![Telos](design/telos/lockup.svg)
 
 Telos is an embeddable scripting language. It’s statically typed and
 deterministic by default, with algebraic effects and scoped handlers.

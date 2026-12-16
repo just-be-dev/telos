@@ -28,6 +28,9 @@ ${page.head}
   yield* Effect.promise(async () => {
     await Bun.write(`${dist}index.html`, html);
     await cp(`${here}site.css`, `${dist}site.css`);
+    for (const asset of ["mark.svg", "lockup.svg"]) {
+      await cp(`${here}../design/telos/${asset}`, `${dist}${asset}`);
+    }
     await cp(
       `${here}../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2`,
       `${dist}fonts/plex-400.woff2`,

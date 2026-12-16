@@ -16,20 +16,21 @@ const LandingDef = Html.component({
 });
 
 const Nav = <M>(h: Html.H<M>) =>
-  h.header
-    .class("top")
-    .children(
-      h.nav
-        .class("bar")
-        .attr("aria-label", "Telos")
-        .children(
-          h.a.class("brand").attr("href", "/").children("telos"),
-          h.a.class("link").attr("href", "#language").children("Language"),
-          h.a.class("link").attr("href", "#example").children("Example"),
-          h.a.class("link").attr("href", REPL_PATH).children("REPL"),
-          h.a.class("link").attr("href", GITHUB_URL).children("GitHub"),
-        ),
-    );
+  h.header.class("top").children(
+    h.nav
+      .class("bar")
+      .attr("aria-label", "Telos")
+      .children(
+        h.a
+          .class("brand")
+          .attr("href", "/")
+          .children(h.img.attr("src", "/lockup.svg").attr("alt", "Telos")),
+        h.a.class("link").attr("href", "#language").children("Language"),
+        h.a.class("link").attr("href", "#example").children("Example"),
+        h.a.class("link").attr("href", REPL_PATH).children("REPL"),
+        h.a.class("link").attr("href", GITHUB_URL).children("GitHub"),
+      ),
+  );
 
 const Point = <M>(h: Html.H<M>, name: string, body: string) =>
   h.li.children(h.strong.children(name), h.span.children(` ${body}`));
@@ -44,6 +45,7 @@ export const Landing = LandingDef.make({
     HtmlHead.meta({ property: "og:title", content: TITLE }),
     HtmlHead.meta({ property: "og:description", content: DESCRIPTION }),
     HtmlHead.meta({ property: "og:type", content: "website" }),
+    HtmlHead.link({ rel: "icon", href: "/mark.svg" }),
     HtmlHead.link({ rel: "stylesheet", href: "/site.css" }),
   ],
   view: (h) =>
@@ -53,7 +55,7 @@ export const Landing = LandingDef.make({
         h.section
           .class("hero")
           .children(
-            h.h1.children("Telos"),
+            h.h1.children(h.img.attr("src", "/lockup.svg").attr("alt", "Telos")),
             h.p
               .class("lead")
               .children(

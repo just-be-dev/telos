@@ -563,7 +563,10 @@ const PageNoDeps = Def.make({
           .class("bar")
           .attr("aria-label", "Telos")
           .children(
-            h.a.class("brand").attr("href", "/").children("telos"),
+            h.a
+              .class("brand")
+              .attr("href", "/")
+              .children(h.img.attr("src", "/lockup.svg").attr("alt", "Telos")),
             h.a.class("link").attr("href", "/").children("About"),
             h.a
               .class("link", "current")
