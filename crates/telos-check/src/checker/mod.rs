@@ -196,7 +196,7 @@ struct Boundary {
     fallible: bool,
     /// Set when failing here is an error: the destination has no error layer.
     no_layer: Option<String>,
-    /// Set when the destination is only known at run time (setup, `initial`, `with resume`).
+    /// Set when the destination is only known at run time (setup, `initial`, explicit continuation clauses).
     dynamic: Option<String>,
     reported_dynamic: bool,
     /// Whether `expr?` may exit here with absence (§2.3.1).
@@ -433,7 +433,7 @@ pub(crate) struct Checker<'p> {
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
     cells: usize,
-    /// `with`s of implementations with `mut` state: the body's row, the effect, the
+    /// `given`s of implementations with `mut` state: the body's row, the effect, the
     /// implementation and where it is installed (§9.2, see
     /// [`Checker::report_shared_installs`]).
     shared_installs: Vec<(ReqId, String, String, Span)>,

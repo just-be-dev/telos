@@ -18,7 +18,7 @@ fn pair() -> (Int, Int) {
 }
 
 fn main() {
-    (pair(), pair()) with counting_from(10)
+    (pair(), pair()) given counting_from(10)
 }`;
 
 /** What \`main()\` prints for LANDING_SOURCE. */

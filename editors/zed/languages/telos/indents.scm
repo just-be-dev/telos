@@ -23,4 +23,4 @@
 ; Continuation lines of a pipeline or a chain of `with` clauses.
 (pipe_expression) @indent
 
-(with_expression) @indent
+(given_expression) @indent

@@ -94,7 +94,7 @@ describe("REPL engine", () => {
     // (A type error such as `1 + (1, 2)` no longer gets this far: the checker
     // refuses the definition.) No clause of `ones` matches Get(2) at run time.
     repl.submit("effect Only =\n  | Get(n: Int) -> Int\nimpl ones() for Only {\n  Get(1) => 1\n}");
-    repl.submit("fn boom() {\n    Only.Get(2) with ones\n}");
+    repl.submit("fn boom() {\n    Only.Get(2) given ones\n}");
     const e = errorOf(repl.submit("boom()"));
     expect(e).toMatchObject({
       kind: "runtime",

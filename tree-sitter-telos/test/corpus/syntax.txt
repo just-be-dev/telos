@@ -199,7 +199,7 @@ Impl with state and clauses
 
 impl fixed(value: Int) for Counter {
     mut n = 0
-    Next with resume => {
+    Next, resume => {
         resume(value)
     }
     Take(0, _) => ()
@@ -716,9 +716,9 @@ With installs an implementation
 ============================================================
 
 fn main() {
-    two_pairs() with counting_from(10)
-    Counter.Next with counter
-    fetch() with client
+    two_pairs() given counting_from(10)
+    Counter.Next given counter
+    fetch() given client
 }
 
 ------------------------------------------------------------
@@ -729,7 +729,7 @@ fn main() {
     (parameters)
     (block
       (expression_statement
-        (with_expression
+        (given_expression
           (call_expression
             (identifier)
             (arguments))
@@ -738,26 +738,26 @@ fn main() {
             (arguments
               (integer)))))
       (expression_statement
-        (with_expression
+        (given_expression
           (member_expression
             (type_identifier)
             (type_identifier))
           (identifier)))
       (expression_statement
-        (with_expression
+        (given_expression
           (call_expression
             (identifier)
             (arguments))
           (identifier))))))
 
 ============================================================
-With chains group left and take an alias
+Given chains group left and take an alias
 ============================================================
 
 fn main() {
     migrate(old, new_db)
-        with postgres(old_url) as old
-        with postgres(new_url) as new_db
+        given postgres(old_url) as old
+        given postgres(new_url) as new_db
 }
 
 ------------------------------------------------------------
@@ -768,8 +768,8 @@ fn main() {
     (parameters)
     (block
       (expression_statement
-        (with_expression
-          (with_expression
+        (given_expression
+          (given_expression
             (call_expression
               (identifier)
               (arguments
@@ -787,17 +787,17 @@ fn main() {
           (identifier))))))
 
 ============================================================
-With binds below pipes
+Given binds below pipes
 ============================================================
 
 fn main() {
-    fetch() <- retry(3) with client(config)
-    (fetch() with client(config)) <- retry(3)
+    fetch() <- retry(3) given client(config)
+    (fetch() given client(config)) <- retry(3)
     {
         let first = Counter.Next
         (first, Counter.Next)
-    } with counting_from(10)
-    work() with Pool.Shared(config).Primary as p
+    } given counting_from(10)
+    work() given Pool.Shared(config).Primary as p
 }
 
 ------------------------------------------------------------
@@ -808,7 +808,7 @@ fn main() {
     (parameters)
     (block
       (expression_statement
-        (with_expression
+        (given_expression
           (pipe_expression
             (call_expression
               (identifier)
@@ -824,7 +824,7 @@ fn main() {
       (expression_statement
         (pipe_expression
           (parenthesized_expression
-            (with_expression
+            (given_expression
               (call_expression
                 (identifier)
                 (arguments))
@@ -837,7 +837,7 @@ fn main() {
             (arguments
               (integer)))))
       (expression_statement
-        (with_expression
+        (given_expression
           (block
             (let_declaration
               (identifier)
@@ -855,7 +855,7 @@ fn main() {
             (arguments
               (integer)))))
       (expression_statement
-        (with_expression
+        (given_expression
           (call_expression
             (identifier)
             (arguments))
@@ -1626,10 +1626,10 @@ fn f(x) {
             (identifier)))))))
 
 ============================================================
-With alias stays distinct from pattern alias
+Given alias stays distinct from pattern alias
 ============================================================
 
-fn main() { f() with h() as k }
+fn main() { f() given h() as k }
 
 ------------------------------------------------------------
 
@@ -1639,7 +1639,7 @@ fn main() { f() with h() as k }
     (parameters)
     (block
       (expression_statement
-        (with_expression
+        (given_expression
           (call_expression
             (identifier)
             (arguments))
@@ -1728,11 +1728,11 @@ machine g() for G {
 
 
 ============================================================
-Rejected: with inside a pattern
+Rejected: given inside a pattern
 :error
 ============================================================
 
-fn f(x) { match x { A with h => 1 } }
+fn f(x) { match x { A given h => 1 } }
 
 ------------------------------------------------------------
 

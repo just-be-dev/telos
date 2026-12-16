@@ -93,7 +93,7 @@ fn main() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } with counting()
+    } given counting()
 }
 `;
   assert.equal(run(source), '("one", 2)');
@@ -241,7 +241,7 @@ fn main() {
             Err(_) => "?"
         }
     }
-    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) with grading()
+    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given grading()
 }
 `;
   assert.equal(run(source), '("pass", "fail", "x")');
@@ -419,7 +419,7 @@ impl counting(start: Int) for Counter {
 fn main() {
     let value = "outer"
     match Ok(5) {
-        Ok(_) as value => (value, c.Next with counting(10) as c)
+        Ok(_) as value => (value, c.Next given counting(10) as c)
         Err(_) => (Ok(0), 0)
     }
 }
@@ -430,7 +430,7 @@ fn main() {
 test("as is not an expression operator outside with, and with cannot appear in a pattern", () => {
   throwsTelos(() => load(`fn f() {\n    let x = 1 as y\n    x\n}`), "syntax", /new line/);
   throwsTelos(
-    () => load(`fn f(v) {\n    match v {\n        x with h => 0\n    }\n}`),
+    () => load(`fn f(v) {\n    match v {\n        x, h => 0\n    }\n}`),
     "syntax",
     /Expected =>/,
   );
@@ -445,7 +445,7 @@ impl store() for Store {
     Put((id, _) as entry) => (id, entry)
 }
 
-fn main() { Store.Put((7, "x")) with store() }
+fn main() { Store.Put((7, "x")) given store() }
 `;
   assert.equal(run(source), '(7, (7, "x"))');
   throwsTelos(
@@ -491,7 +491,7 @@ machine unit_state() for Cell {
 
 fn main() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) with cell(), Cell.Put((), 2) with unit_state(), Cell.Get with unit_state())
+    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
 }
 `;
   assert.equal(run(source), '("unit", 1, 2, ())');

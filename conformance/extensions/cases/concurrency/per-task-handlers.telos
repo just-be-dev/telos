@@ -19,8 +19,8 @@ impl fixed() for Counter {
 
 fn own() -> Int {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { Counter.Next with counting_from(0) })
-        let b = tasks.Fork(fn() { Counter.Next with counting_from(10) })
+        let a = tasks.Fork(fn() { Counter.Next given counting_from(0) })
+        let b = tasks.Fork(fn() { Counter.Next given counting_from(10) })
         a.Join + b.Join
     })!
 }
@@ -33,7 +33,7 @@ fn parent_only() -> Int {
             let a = tasks.Fork(fn() { 100 })
             a.Join + x + y
         })!
-    } with counting_from(1)
+    } given counting_from(1)
 }
 
 fn stateless() -> Int {
@@ -41,5 +41,5 @@ fn stateless() -> Int {
         let a = tasks.Fork(fn() { Counter.Next })
         let b = tasks.Fork(fn() { Counter.Next })
         a.Join + b.Join
-    })! with fixed()
+    })! given fixed()
 }

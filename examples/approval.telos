@@ -21,7 +21,7 @@ fn two_pairs() {
 }
 
 fn main() {
-    two_pairs() with counting_from(10)
+    two_pairs() given counting_from(10)
 }
 
 // Approval remains a host requirement.
@@ -29,7 +29,7 @@ effect Approval =
     | Wait(text: String) -> Bool
 
 fn ticket_review(text: String) -> ((Int, Int), Bool) requires Approval {
-    let ticket = pair() with counting_from(100)
+    let ticket = pair() given counting_from(100)
     let approved = Approval.Wait(text)
     (ticket, approved)
 }

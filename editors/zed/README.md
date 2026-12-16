@@ -88,7 +88,7 @@ fixture checks on a module built from that checkout.
 
 | Construct | Capture |
 | --- | --- |
-| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `with`, `as` | `@keyword` |
+| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as` | `@keyword` |
 | `if`, `else`, `match` | `@keyword.control` |
 | pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
 | `_` hole in an argument slot | `@variable.special` |
@@ -98,7 +98,7 @@ fixture checks on a module built from that checkout.
 | effect name in `effect Counter =` | `@type.definition` |
 | operation in `\| Next -> Int`, in a clause `Next =>`, impl and fn names | `@function.definition` |
 | `Counter.Next` | `@type` + `@function` |
-| continuation in `Next with resume =>`, and `resume` | `@variable.special` / `@function.special` |
+| continuation binder in `Next, k =>` | `@variable.special` |
 | parameters | `@variable.parameter` |
 | `Int`, `String`, `Bool`, `Unit`, `Option`, `Result`, `Never`, `List`, `_` in types | `@type.builtin` |
 | other type names | `@type` |
@@ -108,7 +108,7 @@ fixture checks on a module built from that checkout.
 ## Limits
 
 - Checking is not the grammar's job: machine coverage and reachability,
-  transition shapes, `with resume` in a machine, mixed inline and external
+  transition shapes, explicit continuation clauses in a machine, mixed inline and external
   effects beyond what the syntax rules out, and `become` (which is simply not
   syntax and parses as an ordinary call) are left to the compiler.
 - Not covered yet: `catch`, `return`/`loop`, string interpolation, records and
@@ -119,7 +119,7 @@ fixture checks on a module built from that checkout.
   statement, never a trailing argument.
 - Newlines: `(` and `-` at the start of a line begin a new statement
   (external scanner). `.`, a binary operator, a pipe or
-  `with` at the start of a line continues the previous expression.
-- `with` takes a primary operand (identifier, selection, call, parenthesized
+  `given` at the start of a line continues the previous expression.
+- `given` takes a primary operand (identifier, selection, call, parenthesized
   expression). The grammar also accepts a lambda in this position.
 - No language server: no diagnostics, go-to-definition or completion.

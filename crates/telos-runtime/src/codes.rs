@@ -47,7 +47,7 @@ pub const HOST_CALL: Code = Code::new("host-call");
 pub const UNKNOWN_EFFECT: Code = Code::new("unknown-effect");
 /// A member or clause naming an operation the effect does not declare.
 pub const UNKNOWN_OPERATION: Code = Code::new("unknown-operation");
-/// A request through, or a rebinding of, an installation whose `with` has ended.
+/// A request through, or a rebinding of, an installation whose `given` has ended.
 pub const INACTIVE_INSTALLATION: Code = Code::new("inactive-installation");
 /// A request to an installation from inside its own clause, or from code its prompt
 /// does not enclose (spec §6.5, "Self calls").

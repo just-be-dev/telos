@@ -49,23 +49,23 @@ fn lookups(id) {
 }
 
 fn clients(config) {
-    fetch() <- retry(3) with client(config)
-    (fetch() with client(config)) <- retry(3)
+    fetch() <- retry(3) given client(config)
+    (fetch() given client(config)) <- retry(3)
     {
         let first = Counter.Next
         (first, Counter.Next)
-    } with counting_from(10)
+    } given counting_from(10)
 }
 
 fn migrate(source: Database, destination: Database) {
-    let rows = get_users() with source
-    save_users(rows) with destination
+    let rows = get_users() given source
+    save_users(rows) given destination
 }
 
 fn main() {
     migrate(old, new_db)
-        with postgres(old_url) as old
-        with postgres(new_url) as new_db
+        given postgres(old_url) as old
+        given postgres(new_url) as new_db
 }
 
 fn typed_rows() -> Int requires Counter | Logger {

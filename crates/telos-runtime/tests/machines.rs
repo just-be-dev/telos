@@ -97,7 +97,7 @@ fn a_transition_pauses_and_resumes_under_a_small_budget() {
             initial 0
             n, Tick => (n + 1 + spin(200), n)
          }
-         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) with ticks() }",
+         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given ticks() }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
     let mut pauses = 0;
@@ -126,8 +126,8 @@ fn a_request_to_the_running_instance_is_a_defect() {
             n, Ask(target) => (n, target.Value)
             n, Value => (n, n)
          }
-         fn other() { (Echo.Ask(outer) with echo(2)) with echo(1) as outer }
-         fn own() { Echo.Ask(me) with echo(1) as me }",
+         fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
+         fn own() { Echo.Ask(me) given echo(1) as me }",
     );
     assert_eq!(call(&p, "other"), "1");
     assert_eq!(
@@ -148,7 +148,7 @@ fn initial_must_be_one_of_the_states() {
             initial 5
             _, Open => Ajar
          }
-         fn main() { Door.Open with door() }",
+         fn main() { Door.Open given door() }",
     );
     assert_eq!(
         call(&p, "main"),
@@ -170,7 +170,7 @@ fn an_installation_ends_with_its_body_even_when_a_reference_escapes() {
             let r = {
                 Count.Get
                 me
-            } with count() as me
+            } given count() as me
             r.Get
          }",
     );
@@ -194,7 +194,7 @@ fn the_state_survives_collections() {
          }
          fn main() { { let a = Keep.Peek
           churn(50000)
-          (a, Keep.Peek) } with keep() }",
+          (a, Keep.Peek) } given keep() }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
     assert_eq!(done(&mut run), "(41, 41)");
@@ -217,7 +217,7 @@ machine gauge() for Gauge {
     n, Read => (n, n)
     n, Peek => (n, n)
 }
-fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) with gauge() }
+fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given gauge() }
 ";
 
 fn span_of(text: &str, needle: &str) -> Span {
@@ -259,7 +259,7 @@ fn a_reply_insertion_names_the_clause_body_even_when_it_is_a_block() {
                 (next, n)
             }
          }
-         fn main() { E.Get with m() }";
+         fn main() { E.Get given m() }";
     let start = u32::try_from(text.find("{\n                let").expect("block")).expect("small");
     let end = u32::try_from(text.find("n)\n            }").expect("end")).expect("small") + 16;
     assert_eq!(&text[start as usize..end as usize].chars().last(), &Some('}'));
@@ -278,7 +278,7 @@ fn a_reply_insertion_on_a_non_pair_is_a_defect() {
             initial 0
             n, Get => n
          }
-         fn main() { E.Get with m() }";
+         fn main() { E.Get given m() }";
     let body = span_of(text, "n\n         }");
     let body = Span { start: body.start, end: body.start + 1 };
     let insertions = [Insertion { span: body, wrap: Wrap::Ok, target: Target::Reply }];

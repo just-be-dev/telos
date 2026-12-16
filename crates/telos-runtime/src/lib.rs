@@ -24,7 +24,7 @@
 //! - `machine`: the control register, frames and the transition loop.
 //! - `stack`: the frame stack in segments, one per installation, so a request moves
 //!   and `resume` restores a continuation in O(installations), not O(frames).
-//! - `handlers`: effects, implementations, `with`, one-shot continuations and host
+//! - `handlers`: effects, implementations, `given`, one-shot continuations and host
 //!   requests. Installations are delimiter frames on the machine's stack; a request
 //!   moves the frames above its handler's delimiter into a one-shot continuation.
 //! - `patterns`: `match`, its load-time checks and the matcher handlers share.

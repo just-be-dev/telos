@@ -2,7 +2,7 @@
 //!
 //! A separate pass over the AST, run after type checking. It computes for every value
 //! the *tracked roots* it can retain ([`value::Val`]): scoped instances
-//! (`with h as c`), `mut` cells and one-shot continuations. Each move of a value into
+//! (`given h as c`), `mut` cells and one-shot continuations. Each move of a value into
 //! a place that outlives a root is checked:
 //!
 //! - an instance must not outlive its installation (§6.3): `capture`;

@@ -16,6 +16,6 @@ machine door() for Door {
     Ajar(_), Open => Nope
     Shut, Knock => (Shut, 0)
     Ajar(n), Knock => (Ajar(n + 1), n + 1)
-    _, Close with resume => Shut
+    _, Close, resume => Shut
 }
-fn main() { Door.Open with door() }
+fn main() { Door.Open given door() }

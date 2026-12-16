@@ -2,7 +2,7 @@
 //!
 //! Every function, closure, `impl` and machine body is a [`ReqFrame`]. Performing
 //! `E.Op` adds `E` to the frame's body row; calling a function adds the callee's row
-//! (for a callback parameter, a row that call sites fill in); `with h` removes `h`'s
+//! (for a callback parameter, a row that call sites fill in); `given h` removes `h`'s
 //! effect from its body and adds what `h` needs; a closure that reads or writes a
 //! captured `mut` cell adds that cell's token. When the frame ends its body row flows
 //! into its own row, minus the cells it owns: private state is discharged (§5.1)
@@ -85,7 +85,7 @@ impl Checker<'_> {
     }
 
     /// Check `body` with a fresh body row; its requirements other than `handled` flow
-    /// to the enclosing row (a `with` installation).
+    /// to the enclosing row (a `given` installation).
     pub(super) fn scoped_req<T>(
         &mut self,
         handled: Option<&str>,
@@ -94,7 +94,7 @@ impl Checker<'_> {
         self.installed_req(handled, None, body)
     }
 
-    /// [`Self::scoped_req`] for a `with` of `installed`: when it keeps `mut` state,
+    /// [`Self::scoped_req`] for a `given` of `installed`: when it keeps `mut` state,
     /// tasks forked in the body must not perform its effect (§9.2), which is checked
     /// once the rows are complete.
     pub(super) fn installed_req<T>(
@@ -221,13 +221,13 @@ impl Checker<'_> {
         })
     }
 
-    /// Report each `with` of an implementation with `mut` state whose body forks
+    /// Report each `given` of an implementation with `mut` state whose body forks
     /// tasks that perform its effect (§9.2: the handler is not shared across tasks).
     pub(super) fn report_shared_installs(&mut self) {
         for (inner, effect, name, span) in std::mem::take(&mut self.shared_installs) {
             if self.store.reqs.raw(inner).contains(&format!("{FORKED}{effect}")) {
                 let message = format!(
-                    "{name} keeps `mut` state, but tasks forked inside this `with` perform {effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)"
+                    "{name} keeps `mut` state, but tasks forked inside this `given` perform {effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)"
                 );
                 self.error(codes::CAPTURE, message, span);
             }

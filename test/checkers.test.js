@@ -55,7 +55,7 @@ async function inGame(board, player, body) {
 fn probe(first: Int) requires Board | Screen {
     {
 ${telos}
-    } with game(first)
+    } given game(first)
 }
 `);
   const said = [];

@@ -66,7 +66,7 @@ fn flow() {
     let d = ATM.Withdraw(7)
     (a, b, c, d)
 }
-fn entry() { flow() with atm() with test_bank("1234") }
+fn entry() { flow() given atm() given test_bank("1234") }
 `;
   assert.equal(
     run(source, "entry"),
@@ -82,7 +82,7 @@ fn flow() {
     let c = ATM.Authenticate("1234")
     (a, b, c, ATM.Withdraw(2))
 }
-fn entry() { flow() with atm() with test_bank("1234") }
+fn entry() { flow() given atm() given test_bank("1234") }
 `;
   assert.equal(
     run(source, "entry"),
@@ -98,7 +98,7 @@ fn flow() {
     let paid = ATM.Withdraw(5)!
     (refused, paid)
 }
-fn entry() { flow() with atm() with audited_bank(100) }
+fn entry() { flow() given atm() given audited_bank(100) }
 `;
   // The refused withdrawal still reached the bank; the machine stays
   // Authenticated, so the next withdrawal needs no new authentication.
@@ -122,7 +122,7 @@ machine steps() for Steps {
 }
 
 fn main() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) with steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
 }
 `;
   assert.equal(run(source), "(Ok(1), Err(Refused), Err(Refused), Ok(2))");
@@ -134,11 +134,11 @@ test("each installation starts at its initial state; nested instances do not sha
   const source = `${ATM}
 fn flow() {
     ATM.Authenticate("1234")!
-    let inner = ATM.Withdraw(1) with atm()
+    let inner = ATM.Withdraw(1) given atm()
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
-fn entry() { flow() with atm() with test_bank("1234") }
+fn entry() { flow() given atm() given test_bank("1234") }
 `;
   assert.equal(run(source, "entry"), "Ok((Err(NotAuthenticated), (7, 2)))");
 });
@@ -179,12 +179,12 @@ test("a live reference shares the instance and its state; initialization runs on
 fn main() {
     {
         Meter.Add(5)
-        let shared = Meter.Read with m
-        Meter.Add(1) with m
+        let shared = Meter.Read given m
+        Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } with meter(100) as m
+    } given meter(100) as m
 }
-fn entry() { main() with counting_from(10) }
+fn entry() { main() given counting_from(10) }
 `;
   // base = 10 from the outer Counter; the next draw is 11, so setup ran once.
   assert.equal(run(source, "entry"), "(115, 116, 11)");
@@ -193,12 +193,12 @@ fn entry() { main() with counting_from(10) }
 test("initial and setup run once per installation, before the first request", () => {
   const source = `${COUNTED}
 fn main() {
-    let a = Meter.Read with meter(0)
-    let b = Meter.Read with meter(0)
-    let c = { Counter.Next } with meter(0)
+    let a = Meter.Read given meter(0)
+    let b = Meter.Read given meter(0)
+    let c = { Counter.Next } given meter(0)
     (a, b, c)
 }
-fn entry() { main() with counting_from(1) }
+fn entry() { main() given counting_from(1) }
 `;
   assert.equal(run(source, "entry"), "(1, 2, 4)");
 });
@@ -233,7 +233,7 @@ fn main() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } with toggle()
+    } given toggle()
 }
 `;
   assert.equal(run(source), "(false, true, false)");
@@ -243,7 +243,7 @@ fn main() {
 test("the outline lists source declarations; the inline effect stays inside its machine", () => {
   // Tooling (editor outlines) lists these names next to the source's declarations,
   // so the derived Toggle must not appear on its own.
-  const decls = sharedTelosWasm().outline(`${TOGGLE}\nfn main() { Toggle.Peek with toggle() }`);
+  const decls = sharedTelosWasm().outline(`${TOGGLE}\nfn main() { Toggle.Peek given toggle() }`);
   assert.deepEqual(
     decls.map((d) => `${d.kind} ${d.name}`),
     ["machine toggle", "fn main"],
@@ -267,7 +267,7 @@ test("an inline effect is still a global declaration: duplicates are rejected", 
   throwsTelos(() => load(`${TOGGLE}\n${TOGGLE}`), "load", /Duplicate declaration (Toggle|toggle)/);
   // The derived effect is usable by name from other declarations.
   assert.equal(
-    run(`${TOGGLE}\nfn peek() requires Toggle { Toggle.Peek }\nfn main() { peek() with toggle() }`),
+    run(`${TOGGLE}\nfn peek() requires Toggle { Toggle.Peek }\nfn main() { peek() given toggle() }`),
     "false",
   );
 });
@@ -413,7 +413,7 @@ fn main() {
         let before = Game.Winner
         Game.Resign
         (illegal, before, Game.Winner, Game.Move(1, 2), Board.Moves)
-    } with game() with board()
+    } given game() given board()
 }
 `;
   assert.equal(
@@ -432,7 +432,7 @@ fn main() {
         let step = Game.Move(5, 6)
         Game.Resign
         (jump, elsewhere, again, step, Game.Winner, Board.Moves)
-    } with game() with board()
+    } given game() given board()
 }
 `;
   // Black jumps twice, steps, then White resigns.
@@ -444,8 +444,8 @@ fn main() {
 
 test("Game requires Board; supplying it outside game() discharges both", () => {
   const source = `${GAME}
-fn play() { Game.Move(1, 2) with game() }
-fn main() { play() with board() }
+fn play() { Game.Move(1, 2) given game() }
+fn main() { play() given board() }
 `;
   const program = load(source);
   assert.deepEqual(program.signature("play").requirements, ["Board"]);
@@ -471,7 +471,7 @@ machine door() for Door {
 
 ${clauses}
 }
-fn main() { Door.Open with door() }
+fn main() { Door.Open given door() }
 `;
 
 const DOOR = `    Shut, Open => Ajar(0)
@@ -526,13 +526,13 @@ test("alternatives must bind the same names; patterns name real states", () => {
 test("a clause value must have the shape its operation declares", () => {
   const bare = machineWith(DOOR.replace("Shut, Knock => (Shut, 0)", "Shut, Knock => Shut"));
   throwsTelos(
-    () => load(bare.replace("Door.Open with", "Door.Knock with")),
+    () => load(bare.replace("Door.Open given", "Door.Knock given")),
     "load",
     /the Knock clause must return \(next state, reply\), got state of door/,
   );
   const pair = machineWith(DOOR.replace("_, Close => Shut", "_, Close => (Shut, 1)"));
   throwsTelos(
-    () => load(pair.replace("Door.Open with", "Door.Close with")),
+    () => load(pair.replace("Door.Open given", "Door.Close given")),
     "load",
     /must return the next state, not a pair/,
   );
@@ -541,7 +541,7 @@ test("a clause value must have the shape its operation declares", () => {
 // §6.5: the reply is the plain success payload; an already wrapped `Ok(…)` is not one.
 test("a reply is written plain, not wrapped in Ok", () => {
   const source = `${ATM}
-fn entry() { session() with atm() with test_bank("1234") }
+fn entry() { session() given atm() given test_bank("1234") }
 `.replace("(Authenticated(account), receipt)", "(Authenticated(account), Ok(receipt))");
   throwsTelos(() => load(source), "load", /write the reply itself, not Ok/);
 });
@@ -556,7 +556,7 @@ machine m() for Q {
     initial 0
     n, Get => ${body}
 }
-fn main() { (Q.Get, Q.Get) with m() }
+fn main() { (Q.Get, Q.Get) given m() }
 `;
   assert.equal(run(machine("Int", "(n + 1, n)")), "(0, 1)");
   assert.equal(run(machine("Result<Int, A>", "(n + 1, n)")), "(Ok(0), Ok(1))");
@@ -570,8 +570,8 @@ fn main() { (Q.Get, Q.Get) with m() }
 
 test("a bare error in a clause whose operation declares no error is a runtime error", () => {
   const source = machineWith(DOOR.replace("_, Close => Shut", "_, Close => Nope")).replace(
-    "Door.Open with",
-    "Door.Close with",
+    "Door.Open given",
+    "Door.Close given",
   );
   throwsTelos(() => load(source), "load", /Close declares no error/);
 });
@@ -589,7 +589,7 @@ machine dial() for Dial {
     n, Turn(1) => (n + 1, n + 1)
 }
 
-fn main() { (Dial.Turn(1), Dial.Turn(2)) with dial() }
+fn main() { (Dial.Turn(1), Dial.Turn(2)) given dial() }
 `;
   throwsTelos(() => load(source).call("main"), "runtime", /no transition for <op Dial.Turn\(2\)> in state 1/);
 });
@@ -609,21 +609,21 @@ machine echo(value: Int) for Echo {
     n, Value => (n, n)
 }
 
-fn other() { (Echo.Ask(outer) with echo(2)) with echo(1) as outer }
-fn own() { Echo.Ask(me) with echo(1) as me }
+fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
+fn own() { Echo.Ask(me) given echo(1) as me }
 `;
   const program = load(source);
   assert.equal(show(program.call("other")), "1");
   throwsTelos(() => program.call("own"), "runtime", /Defect: machine echo received <op Echo.Value\(\)>/);
 });
 
-test("machine syntax errors: name, parameters, with resume, mixed forms", () => {
+test("machine syntax errors: name, parameters, given resume, mixed forms", () => {
   throwsTelos(() => load(`effect E =\n    | A\nmachine for E {}`), "syntax", /lower-case name/);
   throwsTelos(() => load(`effect E =\n    | A\nmachine m for E {}`), "syntax", /parameter list/);
   throwsTelos(
-    () => load(machineWith(DOOR.replace("_, Close => Shut", "_, Close with resume => Shut"))),
+    () => load(machineWith(DOOR.replace("_, Close => Shut", "_, Close, resume => Shut"))),
     "syntax",
-    /cannot take `with resume`/,
+    /cannot take an explicit continuation/,
   );
   throwsTelos(
     () => load(`effect E =\n    | A\nmachine m() for E {\n    effect =\n        | B\n}`),
@@ -648,8 +648,8 @@ test("become and state assignment do not exist", () => {
     () =>
       load(
         machineWith(DOOR.replace("_, Close => Shut", "_, Close => { state = Shut\n Shut }")).replace(
-          "Door.Open with",
-          "Door.Close with",
+          "Door.Open given",
+          "Door.Close given",
         ),
       ),
     "load",

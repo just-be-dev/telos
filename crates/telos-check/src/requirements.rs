@@ -2,7 +2,7 @@
 //! function, closure or handler needs when it runs.
 //!
 //! A row is a set of effect names that only grows. Rows are connected by inclusion
-//! edges `from ⊆ to` that may exclude names (a `with` handles its effect, a function
+//! edges `from ⊆ to` that may exclude names (a `given` handles its effect, a function
 //! discharges the private cells it owns). Adding a name propagates it along the edges
 //! at once, so a row always holds every name that reaches it. A row from a written
 //! `requires` clause is bounded: a name outside the bound is recorded as a
@@ -17,7 +17,7 @@
 //!
 //! A forked child's requirements reach the fork site twice: as themselves (the child
 //! inherits the handler context, §9 rule 2) and as `Forked#E` tokens (shown as `E`)
-//! through a forking edge, so a `with` can tell that tasks forked in its body perform
+//! through a forking edge, so a `given` can tell that tasks forked in its body perform
 //! `E` (§9.2: a handler with `mut` state is not shared across tasks).
 
 use std::collections::{BTreeSet, HashMap};

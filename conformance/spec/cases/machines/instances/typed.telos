@@ -32,20 +32,20 @@ machine meter(offset: Int) for Meter {
 fn shared() {
     {
         Meter.Add(5)
-        let shared = Meter.Read with m
-        Meter.Add(1) with m
+        let shared = Meter.Read given m
+        Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } with meter(100) as m
+    } given meter(100) as m
 }
-fn live_reference() { shared() with counting_from(10) }
+fn live_reference() { shared() given counting_from(10) }
 
 fn three() {
-    let a = Meter.Read with meter(0)
-    let b = Meter.Read with meter(0)
-    let c = { Counter.Next } with meter(0)
+    let a = Meter.Read given meter(0)
+    let b = Meter.Read given meter(0)
+    let c = { Counter.Next } given meter(0)
     (a, b, c)
 }
-fn setup_once_per_installation() { three() with counting_from(1) }
+fn setup_once_per_installation() { three() given counting_from(1) }
 
 error Refused
 
@@ -62,7 +62,7 @@ machine steps() for Steps {
 }
 
 fn commit_on_success() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) with steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
 }
 
 // The inline form declares the effect named after the machine.
@@ -90,5 +90,5 @@ fn inline_effect() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } with toggle()
+    } given toggle()
 }

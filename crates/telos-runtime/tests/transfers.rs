@@ -78,30 +78,30 @@ fn break_and_continue_leave_an_installation_and_restore_the_outer_handler() {
                 mut seen = 0
                 for x in [1, 2, 3] {
                     seen = { if Counter.Next == 2 { break }
-                             Counter.Next } with counting_from(1)
+                             Counter.Next } given counting_from(1)
                 }
                 (seen, Counter.Next)
-            } with counting_from(100)
+            } given counting_from(100)
          }
          fn continued() {
             {
                 mut total = 0
                 for x in [1, 2, 3] {
                     { if x == 2 { continue }
-                      total = total + Counter.Next } with counting_from(10 * x)
+                      total = total + Counter.Next } given counting_from(10 * x)
                 }
                 (total, Counter.Next)
-            } with counting_from(100)
+            } given counting_from(100)
          }
          fn in_while() {
             {
                 mut i = 0
                 while true {
                     i = i + 1
-                    { if Counter.Next > 1 { break } } with counting_from(i)
+                    { if Counter.Next > 1 { break } } given counting_from(i)
                 }
                 (i, Counter.Next)
-            } with counting_from(100)
+            } given counting_from(100)
          }",
     );
     // `break` leaves the inner installation: the next Counter.Next reaches the outer one.
@@ -117,15 +117,15 @@ fn return_leaves_nested_installations_and_clause_bodies() {
         "fn early(n) {
             {
                 { if Counter.Next + n > 5 { return Counter.Next * 1000 }
-                  Counter.Next } with counting_from(n)
-            } with counting_from(50)
+                  Counter.Next } given counting_from(n)
+            } given counting_from(50)
          }
-         fn outer() { ((early(1), early(9)), Counter.Next) with counting_from(7) }
+         fn outer() { ((early(1), early(9)), Counter.Next) given counting_from(7) }
          fn found() {
             {
                 for x in [5, 6, 7] { if Counter.Next == 2 { return x } }
                 0
-            } with counting_from(1)
+            } given counting_from(1)
          }",
     );
     // early(1): 1 + 1 <= 5, then Next = 2. early(9): 9 + 9 > 5, returns 10 * 1000.
@@ -138,7 +138,7 @@ fn return_leaves_nested_installations_and_clause_bodies() {
 fn a_transfer_inside_a_clause_stays_inside_the_clause() {
     let p = program(
         "impl first_even() for Counter {
-            Next with resume => {
+            Next, resume => {
                 mut found = 0
                 for x in [1, 3, 4, 6] { if x % 2 == 0 { found = x\n break } }
                 resume(found)
@@ -151,7 +151,7 @@ fn a_transfer_inside_a_clause_stays_inside_the_clause() {
                 n
             }
          }
-         fn main() { ((Counter.Next + Counter.Next) with first_even(), Counter.Next with looping()) }",
+         fn main() { ((Counter.Next + Counter.Next) given first_even(), Counter.Next given looping()) }",
     );
     assert_eq!(call(&p, "main"), "(8, 3)");
 }
@@ -160,25 +160,25 @@ fn a_transfer_inside_a_clause_stays_inside_the_clause() {
 fn a_boundary_exit_from_a_clause_abandons_the_request() {
     let p = program(
         "impl exiting(exit) for Counter {
-            Next with resume => exit(-1)
+            Next, resume => exit(-1)
          }
          fn main() {
             {
                 let inner = boundary(fn(exit) {
-                    let n = { Counter.Next + 1000 } with exiting(exit)
+                    let n = { Counter.Next + 1000 } given exiting(exit)
                     n + 1
                 })
                 (inner, Counter.Next)
-            } with counting_from(5)
+            } given counting_from(5)
          }
          fn implicit() {
             {
                 let inner = boundary(fn(exit) {
                     { List.each([1, 2, 3], fn(x) { if Counter.Next == 11 { exit(x) } })
-                      0 } with counting_from(10)
+                      0 } given counting_from(10)
                 })
                 (inner, Counter.Next)
-            } with counting_from(5)
+            } given counting_from(5)
          }",
     );
     // The clause never resumes: no + 1000, no + 1; the outer instance is still at 5.
@@ -197,13 +197,13 @@ fn a_machine_keeps_committed_transitions_when_a_loop_breaks_out() {
                     if last == 3 { break }
                 }
                 (last, Tick.Tick)
-            } with ticks()
+            } given ticks()
          }
          fn returned() -> Int {
             {
                 for x in [1, 2, 3, 4] { if Tick.Tick == 2 { return x * 10 } }
                 0
-            } with ticks()
+            } given ticks()
          }",
     );
     assert_eq!(call(&p, "main"), "(3, 4)");
@@ -221,12 +221,12 @@ fn a_transfer_after_a_host_answer_unwinds_to_its_target() {
                     approved = approved + x
                 }
                 (approved, Counter.Next)
-            } with counting_from(1)
+            } given counting_from(1)
          }
          fn first() -> Int {
             boundary(fn(exit) {
                 { List.each([7, 8, 9], fn(x) { if Approval.Wait(x) { exit(x) } })
-                  0 } with counting_from(0)
+                  0 } given counting_from(0)
             })
          }",
     );

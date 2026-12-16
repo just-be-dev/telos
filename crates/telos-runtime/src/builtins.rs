@@ -21,7 +21,8 @@ use telos_core::{Diagnostic, Span};
 use crate::codes;
 use crate::handlers::{self, Ctx};
 use crate::heap::Tracer;
-use crate::machine::{Frame, Machine, Transfer, defect};
+use crate::ir::NodeId;
+use crate::machine::{Env, Frame, Machine, Transfer, defect};
 use crate::scheduler::{ScopeId, TaskId};
 use crate::value::{Tuple, Value, format_value};
 
@@ -152,6 +153,8 @@ pub(crate) enum Next {
     /// Deliver this value in handler context `ctx` (a clause that discarded its
     /// continuation).
     Give { value: Value, capture: bool, ctx: Ctx },
+    /// Evaluate a clause after its wildcard continuation has been discarded.
+    Eval { node: NodeId, env: Env, ctx: Ctx },
     /// Continue this control transfer.
     Transfer(Transfer),
     /// Continue unwinding this expected error.
@@ -163,6 +166,10 @@ impl Next {
         match self {
             Self::Value(v) | Self::Fail(v) | Self::Give { value: v, .. } => t.value(v),
             Self::Transfer(tr) => crate::machine::trace_transfer(tr, t),
+            Self::Eval { env, ctx, .. } => {
+                t.env(*env);
+                handlers::trace_ctx(ctx, t);
+            }
         }
         if let Self::Give { ctx, .. } = self {
             handlers::trace_ctx(ctx, t);
@@ -176,6 +183,10 @@ impl Next {
             Self::Give { value, capture, ctx } => {
                 m.handlers.ctx = ctx;
                 m.give_checked(value, capture);
+            }
+            Self::Eval { node, env, ctx } => {
+                m.handlers.ctx = ctx;
+                m.eval_next(node, env, false);
             }
             Self::Transfer(t) => m.transfer(t),
             Self::Fail(e) => m.fail(e),

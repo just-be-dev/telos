@@ -1,4 +1,4 @@
-//! Effects, operations, implementations, `with` and one-shot continuations
+//! Effects, operations, implementations, `given` and one-shot continuations
 //! (spec §3.3–§3.4, §6.1, §7, §10): the port of `install`, `drive`, `driveLoop`,
 //! `selectClause` and `dispatch` from `src/interpreter.ts`.
 //!
@@ -37,7 +37,7 @@
 //! then runs where the prompt was, in the context outside the installation
 //! (spec §6.1). An implicit clause ([`ClauseKind::Implicit`]) holds the continuation
 //! and puts it back with the clause's value as the answer; an explicit clause
-//! (`Op with resume => ...`) binds `resume` to a [`Resumption`] cell that hands the
+//! (`Op, k => ...`) binds `k` to a [`Resumption`] cell that hands the
 //! continuation out once, and the clause's value is the installation's answer. A
 //! continuation that is not resumed is dropped when its clause finishes, which
 //! deactivates every installation inside it.
@@ -250,7 +250,7 @@ impl MachineDef {
     }
 }
 
-/// `Op(patterns) with resume => body`.
+/// `Op(patterns), k => body`.
 #[derive(Debug)]
 struct ClauseDef {
     op: usize,
@@ -296,7 +296,7 @@ pub(crate) struct Installation {
     forward: Option<MailboxId>,
 }
 
-/// What runs inside a new installation: the body of `with` `node`, or an actor's
+/// What runs inside a new installation: the body of `given` `node`, or an actor's
 /// service loop (§9.4).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Body {
@@ -594,20 +594,20 @@ pub(crate) enum HandlerNode {
 pub(crate) enum HandlerFrame {
     /// The object of member `node`.
     Member { node: NodeId },
-    /// The implementation of `with` `node`, in the caller's `env`.
+    /// The implementation of `given` `node`, in the caller's `env`.
     Operand { node: NodeId, env: Env },
-    /// The setup of `def` for `with` `node` is running; [`HandlerNode::Installed`]
+    /// The setup of `def` for `given` `node` is running; [`HandlerNode::Installed`]
     /// pops this frame.
     Setup { body: Body, env: Env, def: Rc<HandlerDef> },
-    /// A machine's `initial` for `with` `node` is running in `env` (the setup scope
+    /// A machine's `initial` for `given` `node` is running in `env` (the setup scope
     /// and the states); the body runs in `caller`.
     Initial { body: Body, caller: Env, def: Rc<HandlerDef>, env: Env },
-    /// `body with live_reference`: restore `ctx` after the body.
+    /// `body given live_reference`: restore `ctx` after the body.
     Rebind { ctx: Ctx },
     /// The installation's lifetime.
     Owner(Owner),
     /// The delimiter of `inst`. `ctx` and `capture` say how its value continues:
-    /// outside the `with`, or at the `resume(v)` call that reinstated it.
+    /// outside the `given`, or at the `resume(v)` call that reinstated it.
     Prompt { inst: Rc<Installation>, ctx: Ctx, capture: bool },
     /// A clause of `inst` is running.
     Clause(Box<ClauseFrame>),
@@ -892,7 +892,17 @@ fn impl_def(
             .iter()
             .map(|p| patterns::lower_pattern(lw, p))
             .collect::<Result<Box<[Pat]>, _>>()?;
-        patterns::check_binders(&clause.patterns.iter().collect::<Vec<_>>(), clause.span)?;
+        let names =
+            patterns::check_binders(&clause.patterns.iter().collect::<Vec<_>>(), clause.span)?;
+        if let Some(k) = &clause.resume
+            && names.contains(&k.name)
+        {
+            return Err(load_error(
+                codes::PATTERN,
+                format!("{} is bound twice in one pattern; use a different name", k.name),
+                k.span,
+            ));
+        }
         let body = lw.tail_expr(&clause.body, Target::Value);
         lw.take_error()?;
         clauses.push(ClauseDef {
@@ -1291,7 +1301,7 @@ pub(crate) fn eval(
 }
 
 /// Install `def` with the setup scope `env` (and a machine's initial `state`), then
-/// run the body of `with` `node` in `caller`'s scope.
+/// run the body of `given` `node` in `caller`'s scope.
 fn activate(
     m: &mut Machine,
     body: Body,
@@ -1348,7 +1358,7 @@ fn push_prompt(m: &mut Machine, inst: Rc<Installation>, ctx: Ctx, capture: bool)
     m.push(Frame::Handler(HandlerFrame::Prompt { inst, ctx, capture }));
 }
 
-/// Run the body of `with` `node` in `env`, binding the alias to `inst`; or start an
+/// Run the body of `given` `node` in `env`, binding the alias to `inst`; or start an
 /// actor's service loop.
 fn enter_body(
     m: &mut Machine,
@@ -1495,7 +1505,7 @@ pub(crate) fn abandon(m: &mut Machine, frame: HandlerFrame) -> Option<Continuati
 /// The handled expression of `inst` completed normally with `value`: run the
 /// completion clause in the context outside the installation (already restored), its
 /// pattern bound in a child of the setup scope. Its value is the installation's
-/// answer, delivered where the prompt's would have been: outside the `with`, or at
+/// answer, delivered where the prompt's would have been: outside the `given`, or at
 /// the `resume(v)` call that reinstated the prompt.
 fn complete(
     m: &mut Machine,
@@ -1651,7 +1661,7 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
     Ok(())
 }
 
-/// The implementation of `with` `node` is known.
+/// The implementation of `given` `node` is known.
 fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), Diagnostic> {
     let span = match body {
         Body::With(node) => Some(m.code.span(node)),
@@ -1706,7 +1716,7 @@ fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), 
         _ => {
             return Err(defect(
                 codes::TYPE_MISMATCH,
-                "with expects a configured implementation or live reference",
+                "given expects a configured implementation or live reference",
                 span,
             ));
         }
@@ -1886,6 +1896,7 @@ fn handle(
         ));
     }
     let k = capture_continuation(m, prompt, capture);
+    let mut abandoned = None;
     let kind = match resume {
         None => ClauseKind::Implicit(k),
         Some(name) => {
@@ -1895,9 +1906,15 @@ fn handle(
                 return Err(internal("continuation without its prompt"));
             };
             let (ctx, capture) = (ctx.clone(), *capture);
-            let cell = Rc::new(Resumption { state: RefCell::new(ResumeState::Live(k)) });
-            let value = handler_value(Repr::Resume(Rc::clone(&cell)));
-            bindings.push(Binding { name, value, mutable: false });
+            let cell = if name.as_ref() == "_" {
+                abandoned = Some(k);
+                Rc::new(Resumption { state: RefCell::new(ResumeState::Discarded) })
+            } else {
+                let cell = Rc::new(Resumption { state: RefCell::new(ResumeState::Live(k)) });
+                let value = handler_value(Repr::Resume(Rc::clone(&cell)));
+                bindings.push(Binding { name, value, mutable: false });
+                cell
+            };
             ClauseKind::Explicit { cell, ctx, capture }
         }
     };
@@ -1906,7 +1923,12 @@ fn handle(
     m.handlers.ctx = inst.outer.clone();
     let op = req.op;
     m.push(Frame::Handler(HandlerFrame::Clause(Box::new(ClauseFrame { inst, op, site, kind }))));
-    m.eval_next(body, env, false);
+    if let Some(k) = abandoned {
+        let ctx = m.handlers.ctx.clone();
+        discard(m, k, Next::Eval { node: body, env, ctx });
+    } else {
+        m.eval_next(body, env, false);
+    }
     Ok(())
 }
 
@@ -2195,7 +2217,7 @@ pub(crate) fn actor_def(config: &Value, site: Option<Span>) -> Result<(), Diagno
             codes::UNSUPPORTED,
             format!(
                 "actor runs implementations whose clauses return their answers; {} has a \
-                 `with resume` or completion clause (§9.4.2, provisional)",
+                 an explicit continuation or completion clause (§9.4.2, provisional)",
                 def.describe()
             ),
             site,

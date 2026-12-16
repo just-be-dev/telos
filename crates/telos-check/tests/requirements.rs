@@ -82,9 +82,9 @@ impl chatty() for Counter {
         1
     }
 }
-fn counted() { (Counter.Next + Counter.Next) with counting(0) }
-fn logged() { Counter.Next with chatty() }
-fn nested() { (Counter.Next with chatty()) with quiet() }
+fn counted() { (Counter.Next + Counter.Next) given counting(0) }
+fn logged() { Counter.Next given chatty() }
+fn nested() { (Counter.Next given chatty()) given quiet() }
 ",
     ));
     rows(&r, &[("counted", &[]), ("chatty", &["Log"]), ("logged", &["Log"]), ("nested", &[])]);
@@ -193,7 +193,7 @@ impl noisy() for Counter {
     Log.Say(\"installed\")
     Next => 1
 }
-fn installs() { Counter.Next with noisy() }
+fn installs() { Counter.Next given noisy() }
 ",
     ));
     rows(&r, &[("noisy", &["Log"]), ("installs", &["Log"])]);
@@ -295,13 +295,13 @@ fn agrees_with_the_prototype_signatures() {
 fn draw() -> Int requires Counter { Counter.Next }
 fn later() requires {} { fn() { draw() } }
 fn main() {
-    let work = later() with counting(1)
-    (work() with counting(10), work() with counting(20), draw() with counting(1))
+    let work = later() given counting(1)
+    (work() given counting(10), work() given counting(20), draw() given counting(1))
 }
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires Log | Counter { b(3) }
-fn main2() requires {} { b(3) with counting(4) }
+fn main2() requires {} { b(3) given counting(4) }
 ",
     ));
     rows(

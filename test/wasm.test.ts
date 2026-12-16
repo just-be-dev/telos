@@ -453,7 +453,7 @@ describe("the JS adapter", () => {
         "effect Show<T> =",
         "    | Show(value: T) -> String",
         "impl<T> Show<List< T >> {",
-        '    Show(v) with resume => resume("list")',
+        '    Show(v), resume => resume("list")',
         "}",
         "fn id<T>(x: T) -> T { x }",
       ].join("\n"),

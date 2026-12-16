@@ -19,7 +19,7 @@ fn open(acq: String, rel: String, body) {
 }
 
 impl abort() for Ask {
-    Question with resume => 0
+    Question, resume => 0
 }
 
 fn waiting() {
@@ -43,7 +43,7 @@ fn nest(n: Int) {
 }
 
 fn deep_discard(n: Int) {
-    nest(n) with abort()
+    nest(n) given abort()
 }
 
 fn go(k: Int, on_release) {
@@ -69,16 +69,16 @@ fn release_defects_too() {
 }
 
 impl fails() for Ask {
-    Question with resume => 1 / 0
+    Question, resume => 1 / 0
 }
 
 fn clause_defect() {
-    open("acq a", "rel a", fn(_) { Ask.Question }) with fails()
+    open("acq a", "rel a", fn(_) { Ask.Question }) given fails()
 }
 
 fn count_releases(n: Int) {
     mut released = 0
-    let r = go(n, fn() { released = released + 1 }) with abort()
+    let r = go(n, fn() { released = released + 1 }) given abort()
     (r, released)
 }
 "#;
@@ -284,4 +284,42 @@ fn failing_a_request_the_host_cannot_serve_releases_first() {
     assert_eq!(logged, ["\"rel b\"", "\"rel a\""]);
     assert_eq!(d.code, codes::HOST_CALL);
     assert!(run.complete(token, Value::int(0)).is_err(), "the token is consumed");
+}
+
+#[test]
+fn wildcard_continuation_discards_before_the_clause_body() {
+    let src = Source::new(
+        "wildcard",
+        r#"
+effect Ask = | Question -> Int
+effect Log = | Ev(label: String)
+impl stop() for Ask {
+    Question, _ => {
+        Log.Ev("clause")
+        7
+    }
+}
+fn main() {
+    bracket(fn() { Log.Ev("acquire") }, fn(_) { Log.Ev("release") }, fn(_) {
+        let value = Ask.Question
+        Log.Ev("unreachable")
+        value * 2
+    }) given stop()
+}
+"#
+        .to_owned(),
+    )
+    .expect("source");
+    let ast = telos_syntax::parse(&src).expect("parse");
+    let p = Program::load(&ast).expect("load");
+    let mut run = p.start("main", vec![]).expect("start");
+    for label in ["acquire", "release", "clause"] {
+        let (token, req) = request(&mut run);
+        assert_eq!(req, format!("Log.Ev(\"{label}\")"));
+        run.complete(token, Value::Unit).expect("accepted");
+    }
+    match step(&mut run) {
+        Step::Done(value) => assert_eq!(format_value(&value), "7"),
+        other => panic!("expected completion, got {other:?}"),
+    }
 }

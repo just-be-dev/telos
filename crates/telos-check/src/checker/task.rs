@@ -15,8 +15,8 @@
 //!   layer when the child is fallible (§9.1: `handle.Join!` propagates it).
 //!
 //! `actor(implementation, fn() { ... })` (§9.4) runs the callback under the
-//! implementation, served by an owner task: it is typed as `f() with implementation`
-//! is. The implementation must return its answers: one with `with resume` clauses
+//! implementation, served by an owner task: it is typed as `f() given implementation`
+//! is. The implementation must return its answers: one with explicit continuation clauses
 //! or a completion clause is rejected (§9.4.2), as is a live reference.
 //!
 //! The callbacks' requirements are the call's, as for `boundary`: a child inherits
@@ -214,7 +214,7 @@ impl Checker<'_> {
         };
         if !returns {
             let message = format!(
-                "actor runs implementations whose clauses return their answers; {name} has a `with resume` or completion clause (§9.4.2)"
+                "actor runs implementations whose clauses return their answers; {name} has an explicit continuation or completion clause (§9.4.2)"
             );
             self.error(codes::HANDLER, message, cat);
         }

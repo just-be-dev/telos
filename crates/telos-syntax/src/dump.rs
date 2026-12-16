@@ -676,7 +676,7 @@ impl Printer<'_> {
             }
             ExprKind::Impl(d) => self.impl_decl(d),
             ExprKind::With(with) => {
-                self.open("with");
+                self.open("given");
                 self.at(at);
                 self.sp();
                 self.expr(&with.body);

@@ -49,7 +49,7 @@ in its `note`. The IDs come from `conformance/extensions/index.json`:
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | P1       | Guards in `match` and `catch` arms only; pure, infallible `Bool`                                                                                                      |
 | P2       | Hard keywords `return break continue loop while in`; a transfer's value starts on the keyword's line                                                                  |
-| P3       | Type-directed completion of §8.3.2                                                                                                                                   |
+| P3       | Type-directed completion of §8.3.2                                                                                                                                    |
 | P4       | `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order |
 | P5       | Journal entries keyed by stable `op_id`; replay compares before dispatch                                                                                              |
 | P6       | `List<T>` literals, `List.each`/`List.map`, `for x in` over `List` only                                                                                               |
@@ -62,6 +62,10 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
 
 ## Known gaps
 
+- **Provision composition (§3.4.4):** single-implementation `given` and scoped
+  aliases/rebinding are supported; reusable braced provision values, spreads and
+  dependency-ordered installation are not implemented yet.
+
 - **Concurrency is provisional** (see the ledger): the multi-request host protocol is
   not part of `telos-conformance/1`, and `Wait` has no logical clock or typed sources.
 - **Pending host-protocol programs.** The portable case format
@@ -72,7 +76,7 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
   not portable to another implementation.
 - **Heap grant** to an entry is unspecified in the case format (`ownership/heap-counter-aliases`); the Rust host checks pin the runtime-discharged reading.
 - **Checker limits.** Some programs report `incomplete` and are refused (generic
-  `==`, `with` over a generic value, mixed error sets in one `match`, failures in
+  `==`, `given` over a generic value, mixed error sets in one `match`, failures in
   setup); `Heap` escape is conservative (per frame, no alias analysis). Full lists:
   [`COVERAGE.md`](../crates/telos-check/COVERAGE.md). `telos check --types` prints
   callable types without their rows, which hides `Heap`.

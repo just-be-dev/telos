@@ -101,11 +101,11 @@ fn requires_forms_are_distinguished() {
 
 #[test]
 fn expressions_have_extents_and_reference_anchors() {
-    let (s, program) = ok("fn main() {\n  f(1, _).field! + -x * 2 with h(1) as alias\n}");
+    let (s, program) = ok("fn main() {\n  f(1, _).field! + -x * 2 given h(1) as alias\n}");
     let e = last_expr(&program);
-    assert_eq!(slice(&s, e.span), "f(1, _).field! + -x * 2 with h(1) as alias");
+    assert_eq!(slice(&s, e.span), "f(1, _).field! + -x * 2 given h(1) as alias");
     let ExprKind::With(with) = &e.kind else { panic!("with") };
-    assert_eq!(slice(&s, e.anchor()), "with");
+    assert_eq!(slice(&s, e.anchor()), "given");
     assert_eq!(with.alias.as_ref().map(|a| slice(&s, a.span)), Some("alias"));
     assert_eq!(slice(&s, with.implementation.span), "h(1)");
     let sum = &with.body;
@@ -213,13 +213,13 @@ fn inline_machine_effects_are_named_after_the_machine() {
 #[test]
 fn errors_and_impls() {
     let (s, program) = ok(
-        "error Oops(code: Int)\nimpl h(n: Int) for Ask {\n  mut count = n\n  Read(k) with resume => resume(count)\n}",
+        "error Oops(code: Int)\nimpl h(n: Int) for Ask {\n  mut count = n\n  Read(k), resume => resume(count)\n}",
     );
     let Decl::Error(e) = &program.decls[0] else { panic!("error") };
     assert_eq!(slice(&s, e.span), "error Oops(code: Int)");
     let Decl::Impl(i) = &program.decls[1] else { panic!("impl") };
     assert!(matches!(&i.init[0].kind, StmtKind::Let { mutable: true, .. }));
-    assert_eq!(slice(&s, i.clauses[0].span), "Read(k) with resume => resume(count)");
+    assert_eq!(slice(&s, i.clauses[0].span), "Read(k), resume => resume(count)");
     assert_eq!(i.clauses[0].resume.as_ref().map(|r| slice(&s, r.span)), Some("resume"));
 }
 
@@ -364,7 +364,7 @@ fn deep_cases(n: usize) -> Vec<(&'static str, String)> {
         ("members", around("", "x", ".y")),
         ("propagation", around("", "x", "!")),
         ("pipes", around("", "x", " |> f")),
-        ("with", around("", "x", " with h")),
+        ("with", around("", "x", " given h")),
         ("lambdas", around("fn() { ", "1", " }")),
         ("ifs", around("if a { ", "1", " }")),
         ("matches", around("match x { _ => ", "1", " }")),
@@ -499,4 +499,23 @@ fn generic_effects_callable_types_and_row_spreads() {
     assert_eq!(r.spreads.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["R"]);
     let Decl::Fn(through) = &program.decls[3] else { panic!("fn") };
     assert!(matches!(through.ret.as_ref().map(|t| &t.kind), Some(TypeKind::Full { .. })));
+}
+
+#[test]
+fn given_and_continuations_use_the_current_spelling() {
+    let (_, program) = ok(
+        "impl h() for Ask {\n Get, _ => 7\n Put(v), k => k(v)\n}\nfn f() { Ask.Get\n given h() }",
+    );
+    let Decl::Impl(i) = &program.decls[0] else { panic!("impl") };
+    assert_eq!(i.clauses[0].resume.as_ref().map(|r| r.name.as_str()), Some("_"));
+    assert_eq!(i.clauses[1].resume.as_ref().map(|r| r.name.as_str()), Some("k"));
+    assert_eq!(i.clauses[1].patterns.len(), 1);
+    // The former keyword and the conventional continuation name are identifiers.
+    ok("fn with(resume: Int) { resume }");
+    assert!(rendered("fn f() { Ask.Get with h() }").contains("error[syntax]"));
+    assert!(rendered("impl h() for Ask { Get with k => k(1) }").contains("error[syntax]"));
+    assert!(
+        rendered("machine m() for Ask {\n state = Int\n initial 0\n _, Get, _ => 1\n}")
+            .contains("explicit continuation")
+    );
 }

@@ -21,7 +21,7 @@ impl directory() for Directory {
 
 fn invoked_twice() {
     let request = describe Counter.Next
-    (Op.invoke(request), Op.invoke(request)) with counting_from(5)
+    (Op.invoke(request), Op.invoke(request)) given counting_from(5)
 }
 
 // Arguments are evaluated once, when the description is built.
@@ -29,7 +29,7 @@ fn arguments_once() {
     {
         let request = describe Directory.Find(Counter.Next)
         (Op.invoke(request), Op.invoke(request), Counter.Next)
-    } with counting_from(1) with directory()
+    } given counting_from(1) given directory()
 }
 
 fn answer<A>(request: Op<Directory, A>) -> A {

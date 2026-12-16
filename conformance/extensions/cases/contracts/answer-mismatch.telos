@@ -4,10 +4,10 @@ effect Counter =
     | Next -> Int
 
 impl collect() for Counter {
-    Next with resume => (0, 0)
+    Next, resume => (0, 0)
     return(result) => result
 }
 
 fn main() {
-    (Counter.Next + Counter.Next) with collect()
+    (Counter.Next + Counter.Next) given collect()
 }

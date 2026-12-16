@@ -1459,7 +1459,7 @@ impl Checker<'_> {
             }
             other => {
                 let message = format!(
-                    "with expects a configured implementation or live reference, got {}",
+                    "given expects a configured implementation or live reference, got {}",
                     self.fmt(other)
                 );
                 self.error(codes::HANDLER, message, at);

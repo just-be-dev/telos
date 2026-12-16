@@ -33,7 +33,7 @@ pub const DEFAULT_MAX_DEPTH: u32 = 256;
 pub struct ParseOptions {
     /// The deepest nesting accepted. Every nested expression, block, pattern and
     /// type counts one level, and so does every operator, call, member access, `!`,
-    /// pipe stage, `with` or `?` applied to an operand, since each adds a level to
+    /// pipe stage, `given` or `?` applied to an operand, since each adds a level to
     /// the tree. A tree from a successful parse is never deeper than about this many
     /// nodes, so code that walks it recursively needs stack for that depth only.
     pub max_depth: u32,
@@ -698,6 +698,7 @@ impl Parser<'_> {
                 Some(Symbol::LBrace) => {
                     return Err(syntax_error("Clause groups cannot be nested", clause_start));
                 }
+                Some(Symbol::Comma) if self.group_has_continuation() => {}
                 Some(Symbol::Comma) => {
                     return Err(syntax_error(
                         "A group clause takes no state pattern; the group's head is its state",
@@ -727,6 +728,28 @@ impl Parser<'_> {
         Ok(())
     }
 
+    fn group_has_continuation(&self) -> bool {
+        let mut depth = 0;
+        for k in 0.. {
+            let token = self.peek_at(k);
+            if token.kind == TokenKind::Eof || (k > 0 && token.newline_before) {
+                return false;
+            }
+            match token.kind {
+                TokenKind::Symbol(Symbol::LParen) => depth += 1,
+                TokenKind::Symbol(Symbol::RParen) => depth -= 1,
+                TokenKind::Symbol(Symbol::Comma) if depth == 0 => {
+                    return matches!(
+                        self.peek_at(k + 1).kind,
+                        TokenKind::Ident | TokenKind::Symbol(Symbol::Underscore)
+                    ) && self.is_sym_at(Symbol::FatArrow, k + 2);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Scan the rest of a group clause's head: `=>`, `{` or `,` at paren depth 0.
     fn group_clause_form(&self) -> Option<Symbol> {
         let mut depth = 0i32;
@@ -749,7 +772,7 @@ impl Parser<'_> {
         None
     }
 
-    /// `Op(p, ...) =>` (or `with resume =>` in an impl). The argument patterns may
+    /// `Op(p, ...) =>` (or `, k =>` in an impl). The argument patterns may
     /// carry `as`; the operation pattern as a whole is a request, not a value, and
     /// may not (spec §2.3.6).
     fn operation_head(&mut self, in_impl: bool) -> PResult<(Ident, Vec<Pattern>, Option<Ident>)> {
@@ -769,14 +792,19 @@ impl Parser<'_> {
             )));
         }
         let mut resume = None;
-        if self.is_kw(Keyword::With) {
+        if self.is_sym(Symbol::Comma) {
             if !in_impl {
                 return Err(self.error_here(
-                    "A machine clause cannot take `with resume`; its value is the transition",
+                    "A machine clause cannot take an explicit continuation; its value is the transition",
                 ));
             }
             self.next();
-            resume = Some(self.expect_ident()?);
+            resume = Some(if self.is_sym(Symbol::Underscore) {
+                let token = self.next();
+                self.ident_of(&token)
+            } else {
+                self.expect_ident()?
+            });
         }
         self.expect_sym(Symbol::FatArrow)?;
         Ok((op, patterns, resume))
@@ -988,7 +1016,7 @@ impl Parser<'_> {
         }
     }
 
-    /// A clause starts with `Op =>`, `Op with`, `Op(...) =>` or `Op(...) with`.
+    /// A clause starts with `Op =>`, `Op, k`, `Op(...) =>` or `Op(...), k`.
     fn at_clause_start(&self) -> bool {
         if !self.is_upper_at(0) {
             return false;
@@ -1015,7 +1043,7 @@ impl Parser<'_> {
         }
         // `as` is not valid here; operation_head reports it.
         self.is_sym_at(Symbol::FatArrow, k)
-            || self.is_kw_at(Keyword::With, k)
+            || self.is_sym_at(Symbol::Comma, k)
             || self.is_kw_at(Keyword::As, k)
     }
 
@@ -1668,14 +1696,14 @@ impl Parser<'_> {
         if self.at_coalesce() {
             left = self.coalesce_tail(start, left)?;
         }
-        if self.pipe_operator().is_some() || self.is_kw(Keyword::With) {
+        if self.pipe_operator().is_some() || self.is_kw(Keyword::Given) {
             left = self.expression_tail(start, left)?;
         }
         self.depth -= 1;
         Ok(left)
     }
 
-    /// The pipes and `with`s after the first operand of an expression.
+    /// The pipes and `given`s after the first operand of an expression.
     #[inline(never)]
     fn expression_tail(&mut self, start: u32, mut left: Expr) -> PResult<Expr> {
         let mut wraps = 0;
@@ -1686,10 +1714,15 @@ impl Parser<'_> {
             let stage = self.binary(0)?;
             left = self.lower_pipe(op, op_span, left, stage)?;
         }
-        while self.is_kw(Keyword::With) {
+        while self.is_kw(Keyword::Given) {
             self.enter()?;
             wraps += 1;
             let with_span = self.next().span;
+            if self.is_sym(Symbol::LBrace) {
+                return Err(self.error_here(
+                    "Provision lists are not implemented; parenthesize a block that computes one implementation",
+                ));
+            }
             let implementation = self.postfix()?;
             let alias = if self.is_kw(Keyword::As) {
                 self.next();

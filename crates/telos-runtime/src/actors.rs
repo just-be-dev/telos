@@ -12,7 +12,7 @@
 //!   accepts the next. The clause runs on the owner, in the installer's handler
 //!   context; its answer, `Err` layers included, is the reply.
 //! - **Result.** `actor(i, f)` gives `f`'s value, as `f() with i` would. A setup
-//!   failure skips `f` and fails the call the way a failing `with` setup does; an
+//!   failure skips `f` and fails the call the way a failing `given` setup does; an
 //!   owner defect ends the run.
 //! - **Cancellation.** A call cancelled before acceptance is withdrawn; after
 //!   acceptance the owner finishes it and the reply is dropped (§9.4.2).

@@ -3,7 +3,7 @@
  *
  * It follows the canonical Telos specification (spec.md in the Telos vault
  * notes): direct calls (no `run`, no trailing closures), `requires` rows,
- * scoped `with ... as ...`, delayed work through `fn() { ... }` and the four
+ * scoped `given ... as ...`, delayed work through `fn() { ... }` and the four
  * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
  * `!?`, `match`, `error` declarations and `machine` declarations (spec 6.5:
  * external or inline effect, `state`, `initial`, paired `state, Op` clause
@@ -30,10 +30,10 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-// `with` binds below the four pipes, which bind below every binary operator
+// `given` binds below the four pipes, which bind below every binary operator
 // (spec 3.2.2, 3.4.1).
 const PREC = {
-  with: 1,
+  given: 1,
   pipe: 2,
   coalesce: 3,
   or: 4,
@@ -147,7 +147,7 @@ module.exports = grammar({
     operation_clause: ($) => seq(
       field('operation', $.type_identifier),
       optional(field('patterns', $.clause_patterns)),
-      optional(seq('with', field('continuation', $.identifier))),
+      optional(seq(',', field('continuation', choice($.identifier, $.hole)))),
       '=>',
       field('body', $._expression),
     ),
@@ -281,7 +281,7 @@ module.exports = grammar({
     // `|` binds loosest, `as` tighter: `A | B as s` is `A | (B as s)`.
     or_pattern: ($) => prec.left(1, seq($._pattern, '|', $._pattern)),
 
-    // pattern as name   (distinct from `e with impl as name`)
+    // pattern as name   (distinct from `e given impl as name`)
     alias_pattern: ($) => prec.left(2, seq(
       field('pattern', $._pattern),
       'as',
@@ -416,7 +416,7 @@ module.exports = grammar({
       $.unary_expression,
       $.binary_expression,
       $.pipe_expression,
-      $.with_expression,
+      $.given_expression,
     ),
 
     // `_` in an argument slot leaves a parameter open (spec 3.1).
@@ -533,10 +533,10 @@ module.exports = grammar({
       field('right', $._expression),
     )),
 
-    // e with impl      e with impl(config) as name
-    with_expression: ($) => prec.left(PREC.with, seq(
+    // e given impl      e given impl(config) as name
+    given_expression: ($) => prec.left(PREC.given, seq(
       field('body', $._expression),
-      'with',
+      'given',
       field('implementation', $._implementation_operand),
       optional(seq('as', field('alias', $.identifier))),
     )),

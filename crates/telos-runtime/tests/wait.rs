@@ -228,7 +228,7 @@ impl local() for Wait {
     Receive(_) => \"local\"
 }
 fn main() {
-    Op.invoke(next(describe Wait.Receive(\"a\"))) with local()
+    Op.invoke(next(describe Wait.Receive(\"a\"))) given local()
 }
 ";
     let source = Source::new("test", format!("{PRELUDE}{src}")).expect("small");

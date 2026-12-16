@@ -113,16 +113,16 @@ impl const(n: Int) for Ask {
     Try => Nope
 }
 impl twice() for Ask {
-    Get with resume => resume(1) + 2
-    Put(_) with resume => resume(())
-    Try with resume => resume(Ok(0))
+    Get, resume => resume(1) + 2
+    Put(_), resume => resume(())
+    Try, resume => resume(Ok(0))
 }
 fn use() { Ask.Put(Ask.Get + 1)
     Ask.Get }
-fn run() { (use() with const(3), use() with twice()) }
-fn aliased() { (a.Get + 1) with const(3) as a }
+fn run() { (use() given const(3), use() given twice()) }
+fn aliased() { (a.Get + 1) given const(3) as a }
 fn live(a: Ask) { a.Get + 1 }
-fn tried() { Ask.Try! with const(1) }
+fn tried() { Ask.Try! given const(1) }
 ",
     );
     assert_eq!(r.types["use"], "fn() -> Int");
@@ -159,7 +159,7 @@ fn f() { C.Inc
     C.Read }
 fn h() { Toggle.Flip
     Toggle.Peek }
-fn g() { (f() with counter(), h() with toggle()) }
+fn g() { (f() given counter(), h() given toggle()) }
 ",
     );
 }
@@ -357,10 +357,10 @@ fn effects_implementations_and_machines() {
         &format!("{ASK}impl x(n: String) for Ask {{\n Get => n\n Put(_) => () }}"),
         &["error[type-mismatch]@5"],
     );
-    rejects("fn f() { 1 with 2 }", &["error[handler]@1"]);
+    rejects("fn f() { 1 given 2 }", &["error[handler]@1"]);
     rejects(
         &format!(
-            "{ASK}impl k(n: Int) for Ask {{\n Get => n\n Put(_) => () }}\nfn f() {{ Ask.Get with k }}"
+            "{ASK}impl k(n: Int) for Ask {{\n Get => n\n Put(_) => () }}\nfn f() {{ Ask.Get given k }}"
         ),
         &["error[handler]@7"],
     );
@@ -416,19 +416,19 @@ fn rejects_an_operation_on_a_receiver_of_undetermined_effect() {
 fn setup_failures_propagate_from_the_installation() {
     let setup = "error A\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = A\n    Get => 1\n}\n";
     verified(setup);
-    let r = verified(&format!("{setup}fn main() {{ Ask.Get with x() }}"));
+    let r = verified(&format!("{setup}fn main() {{ Ask.Get given x() }}"));
     assert_eq!(r.types["main"], "fn() -> Result<Int, A>");
     rejects(
-        &format!("{setup}fn main() -> Int {{ Ask.Get with x() }}"),
+        &format!("{setup}fn main() -> Int {{ Ask.Get given x() }}"),
         &["error[no-error-layer]@8"],
     );
     let r = verified(
-        "error A\neffect Ask =\n    | Get -> Int\nmachine m() for Ask {\n    state = Int\n    initial A\n    _, Get => (0, 1)\n}\nfn main() { Ask.Get with m() }",
+        "error A\neffect Ask =\n    | Get -> Int\nmachine m() for Ask {\n    state = Int\n    initial A\n    _, Get => (0, 1)\n}\nfn main() { Ask.Get given m() }",
     );
     assert_eq!(r.types["main"], "fn() -> Result<Int, A>");
     // An installation the group would have to revisit when the setup's failures grow.
     verified(
-        "error E\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}\nfn f() { Ask.Get with x() }",
+        "error E\neffect Ask =\n    | Get -> Int\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}\nfn f() { Ask.Get given x() }",
     );
 }
 
@@ -451,7 +451,7 @@ fn reports_what_it_cannot_establish_instead_of_verifying_it() {
     // An installation checked before its setup's failures were all known.
     assert_eq!(
         found(
-            "error E\neffect Ask =\n    | Get -> Int\nfn f() { Ask.Get with x() }\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}"
+            "error E\neffect Ask =\n    | Get -> Int\nfn f() { Ask.Get given x() }\nimpl x() for Ask {\n    let a = f()\n    let b = E\n    Get => 1\n}"
         ),
         ["incomplete[unchecked]@4"]
     );
@@ -469,5 +469,26 @@ fn load_gates_on_the_report() {
     assert_eq!(
         load(&bad, LoadPolicy::AllowIncomplete).expect_err("rejected").status,
         Status::Rejected
+    );
+}
+
+#[test]
+fn wildcard_and_named_continuations_constrain_the_handled_answer() {
+    verified(
+        r#"
+effect Ask = | Get -> Int
+impl stop() for Ask { Get, _ => 7 }
+impl adjust() for Ask { Get, k => k(10) + 1 }
+fn main() -> (Int, Int) {
+    (Ask.Get * 2 given stop(), Ask.Get * 2 given adjust())
+}
+"#,
+    );
+    rejects(
+        r#"
+effect Ask = | Read(Int) -> Int
+impl bad() for Ask { Read(k), k => 1 }
+"#,
+        &["error[pattern]@3"],
     );
 }

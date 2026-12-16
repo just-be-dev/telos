@@ -26,7 +26,7 @@ fn review(text: String) -> (Int, Bool) {
         let n = Counter.Next
         let ok = Approval.Wait(text)
         if ok { (n, true) } else { (0 - n, false) }
-    } with counting_from(1)
+    } given counting_from(1)
 }
 ";
 
@@ -195,8 +195,8 @@ fn a_host_request_from_deep_inside_handlers_and_recursion() {
          impl pong() for Other {
             Ping => 0
          }
-         fn nest(n) { if n == 0 { Ask.Get + Counter.Next } else { nest(n - 1) with pong() } }
-         fn main() { nest(10000) with counting_from(5) }",
+         fn nest(n) { if n == 0 { Ask.Get + Counter.Next } else { nest(n - 1) given pong() } }
+         fn main() { nest(10000) given counting_from(5) }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
     let (token, request) = suspended(&mut run);
@@ -211,7 +211,7 @@ fn a_host_request_from_deep_inside_handlers_and_recursion() {
 fn a_hundred_thousand_requests_to_an_implicit_clause() {
     let p = program(
         "fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
-         fn main() { sum(100000) with counting_from(1) }",
+         fn main() { sum(100000) given counting_from(1) }",
     );
     assert_eq!(call(&p, "main", vec![]), "5000050000");
 }
@@ -221,10 +221,10 @@ fn a_hundred_thousand_nested_explicit_resumes() {
     // Each clause waits for its `resume` to return, so clauses nest 100k deep.
     let p = program(
         "impl fixed(value: Int) for Counter {
-            Next with resume => resume(value) + 0
+            Next, resume => resume(value) + 0
          }
          fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
-         fn main() { sum(100000) with fixed(2) }",
+         fn main() { sum(100000) given fixed(2) }",
     );
     assert_eq!(call(&p, "main", vec![]), "200000");
 }
@@ -232,7 +232,7 @@ fn a_hundred_thousand_nested_explicit_resumes() {
 #[test]
 fn a_hundred_thousand_nested_installations() {
     let p = program(
-        "fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) with counting_from(n) } }
+        "fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) given counting_from(n) } }
          fn main() { nest(100000) }",
     );
     assert_eq!(call(&p, "main", vec![]), "1");
@@ -247,10 +247,10 @@ fn discarding_deeply_nested_continuations() {
             Next => Counter.Next + 1
          }
          impl stop() for Counter {
-            Next with resume => 0
+            Next, resume => 0
          }
-         fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) with relay() } }
-         fn main() { (nest(100000) with stop, nest(1000) with counting_from(0)) }",
+         fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) given relay() } }
+         fn main() { (nest(100000) given stop, nest(1000) given counting_from(0)) }",
     );
     assert_eq!(call(&p, "main", vec![]), "(0, 1000)");
 }
@@ -261,9 +261,9 @@ fn a_step_budget_pauses_inside_handlers_with_the_same_result() {
         "fn main() {
             {
                 let a = Counter.Next
-                let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second
+                let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
                 (a, middle, Counter.Next)
-            } with counting_from(10) as first
+            } given counting_from(10) as first
          }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
@@ -277,10 +277,10 @@ fn a_step_budget_pauses_inside_handlers_with_the_same_result() {
 fn the_frame_limit_holds_for_captured_continuations() {
     let p = program(
         "impl fixed(value: Int) for Counter {
-            Next with resume => resume(value) + 0
+            Next, resume => resume(value) + 0
          }
          fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
-         fn main() { sum(1000000) with fixed(2) }",
+         fn main() { sum(1000000) given fixed(2) }",
     );
     let limits = Limits { max_frames: 20_000, ..Limits::default() };
     let mut run = p.start_with("main", vec![], limits).expect("starts");
@@ -299,7 +299,7 @@ fn churn(n) { if n == 0 { 0 } else { let f = fn() { n }
 fn setup_scopes_survive_collections_while_installed() {
     let p = program(&format!(
         "{CHURN}
-         fn main() {{ (Counter.Next, churn(50000), Counter.Next) with counting_from(3) }}"
+         fn main() {{ (Counter.Next, churn(50000), Counter.Next) given counting_from(3) }}"
     ));
     let mut run = p.start("main", vec![]).expect("starts");
     assert_eq!(done(&mut run), "(3, 0, 4)");
@@ -313,7 +313,7 @@ fn captured_continuations_keep_their_scopes_across_collections() {
     let p = program(&format!(
         "{CHURN}
          impl churny() for Counter {{
-            Next with resume => {{
+            Next, resume => {{
                 churn(50000)
                 resume(1)
             }}
@@ -323,7 +323,7 @@ fn captured_continuations_keep_their_scopes_across_collections() {
                 let a = 5
                 let g = fn() {{ a }}
                 Counter.Next + g()
-            }} with churny
+            }} given churny
          }}"
     ));
     let mut run = p.start("main", vec![]).expect("starts");
@@ -346,7 +346,7 @@ fn a_suspended_run_keeps_its_scopes_across_collections() {
                 let b = Ask.Get
                 churn(30000)
                 (a, b, Counter.Next)
-            }} with counting_from(7)
+            }} given counting_from(7)
          }}"
     ));
     let mut run = p.start("main", vec![]).expect("starts");
@@ -358,7 +358,7 @@ fn a_suspended_run_keeps_its_scopes_across_collections() {
 #[test]
 fn many_short_installations_leave_no_garbage() {
     let p = program(
-        "fn repeat(n, acc) { if n == 0 { acc } else { repeat(n - 1, acc + (Counter.Next with counting_from(n))) } }
+        "fn repeat(n, acc) { if n == 0 { acc } else { repeat(n - 1, acc + (Counter.Next given counting_from(n))) } }
          fn main() { repeat(100000, 0) }",
     );
     let mut run = p.start("main", vec![]).expect("starts");

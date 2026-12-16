@@ -166,7 +166,7 @@ pub enum EvidenceLayer {
 /// Where a rebound evidence comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EvidenceSource {
-    /// The installation of the `with` whose [`telos_syntax::ast::Expr::anchor`] is this.
+    /// The installation of the `given` whose [`telos_syntax::ast::Expr::anchor`] is this.
     With(Span),
     /// The implementation of `effect` supplied when the body starting at this span was
     /// entered: a function body block, or an implementation clause body.

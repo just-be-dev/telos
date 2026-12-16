@@ -3,7 +3,7 @@
 //! Every function, closure, `impl`, machine and operation clause body is a frame.
 //! Each expression gets a [`Val`]: the roots a retained copy keeps reachable. Values
 //! that move somewhere are checked against the destination's lifetime
-//! ([`Analyzer::transfer`]): the result of a `with`, a frame's result (also through
+//! ([`Analyzer::transfer`]): the result of a `given`, a frame's result (also through
 //! `return`, `!`, `?` and `*`), a `break` value, a store into a `mut` cell, an
 //! operation argument and a retaining callee parameter. Affine roots are consumed
 //! along paths ([`super::affine`]).
@@ -400,7 +400,7 @@ impl<'p> Analyzer<'p> {
                 RootKind::Instance => self.diag(
                     "capture",
                     format!(
-                        "{what} retains `{}`{via}, but `{}` is valid only inside its installation `with ... as {}` (§6.3)",
+                        "{what} retains `{}`{via}, but `{}` is valid only inside its installation `given ... as {}` (§6.3)",
                         info.name, info.name, info.name
                     ),
                     site,
@@ -592,7 +592,9 @@ impl<'p> Analyzer<'p> {
             for p in &c.patterns {
                 self.bind_pattern(p, &Val::owned());
             }
-            if let Some(k) = &c.resume {
+            if let Some(k) = &c.resume
+                && k.name != "_"
+            {
                 let ctx = self.ctx();
                 let r = self.new_root(RootKind::Continuation, &k.name, k.span, ctx);
                 self.bind(&k.name, Binding::Val(Val::root(r, Rc::new(Vec::new()))));
@@ -1092,7 +1094,7 @@ impl<'p> Analyzer<'p> {
         let v = self.expr(&w.body);
         self.scopes.truncate(base);
         self.withs.pop();
-        let reported = self.transfer(&v, &outside, w.with_span, "The result of this `with`");
+        let reported = self.transfer(&v, &outside, w.with_span, "The result of this `given`");
         let _ = handler;
         v.without(&reported)
     }
@@ -1244,7 +1246,7 @@ impl<'p> Analyzer<'p> {
 
     /// `Task.scope(f)`: children forked inside live until the call completes.
     /// The scope and the handles of its children are valid only inside the call:
-    /// it is a `with` of no effect for the lifetime checks.
+    /// it is a `given` of no effect for the lifetime checks.
     fn task_scope(&mut self, callee: &Expr, args: &[Arg], open: Span) -> Val {
         let outside = self.ctx();
         if let [Arg::Expr(f)] = args
@@ -1498,7 +1500,7 @@ impl<'p> Analyzer<'p> {
     }
 
     /// The context a handler for this receiver lives in: the installation of a local
-    /// instance, or of a local `with` handling the effect; otherwise a handler outside
+    /// instance, or of a local `given` handling the effect; otherwise a handler outside
     /// the current function, which may outlive anything.
     fn handler_ctx(&self, object: &Expr, receiver: &Val) -> Ctx {
         for r in receiver.roots.keys() {

@@ -54,27 +54,27 @@ impl counting_from(start: Int) for Counter {
 }
 
 impl branchy(flag: Bool) for Counter {
-    Next with resume => {
+    Next, resume => {
         if flag { resume(1) } else { resume(2) }
     }
 }
 
 impl alias_once() for Counter {
-    Next with resume => {
+    Next, resume => {
         let k = resume
         k(3)
     }
 }
 
 impl closure_once() for Counter {
-    Next with resume => {
+    Next, resume => {
         let go = fn() { resume(4) }
         go()
     }
 }
 
 impl discard() for Counter {
-    Next with resume => 0
+    Next, resume => 0
 }
 
 fn snapshot() -> fn() -> Int {
@@ -90,7 +90,7 @@ fn counter() {
 }
 
 fn project() -> Int {
-    let n = Counter.Next with counting_from(1) as c
+    let n = Counter.Next given counting_from(1) as c
     n
 }
 
@@ -127,22 +127,22 @@ fn keep(f) { f }
 fn call_plain(f: fn() -> Int) -> Int { f() }
 
 impl via_once() for Counter {
-    Next with resume => once(fn() { resume(1) })
+    Next, resume => once(fn() { resume(1) })
 }
 
 
 fn plain_ok() -> Int {
-    call_plain(fn() { c.Next }) with counting_from(1) as c
+    call_plain(fn() { c.Next }) given counting_from(1) as c
 }
 
 fn projected() -> Int {
     let r = { reader: fn() { 1 }, n: 2 }
-    let k = { reader: fn() { c.Next }, n: c.Next }.n with counting_from(1) as c
+    let k = { reader: fn() { c.Next }, n: c.Next }.n given counting_from(1) as c
     k + r.n
 }
 
 impl in_match() for Counter {
-    Next with resume => {
+    Next, resume => {
         match 1 {
             1 => resume(1)
             _ => resume(2)
@@ -151,7 +151,7 @@ impl in_match() for Counter {
 }
 
 impl loop_once() for Counter {
-    Next with resume => {
+    Next, resume => {
         loop {
             break resume(1)
         }
@@ -178,28 +178,28 @@ impl counting_from(start: Int) for Counter {
 }
 
 impl after_branch(flag: Bool) for Counter {
-    Next with resume => {
+    Next, resume => {
         let a = if flag { resume(1) } else { 0 }
         a + resume(2)
     }
 }
 
 impl alias_twice() for Counter {
-    Next with resume => {
+    Next, resume => {
         let k = resume
         k(1) + resume(2)
     }
 }
 
 impl closure_twice() for Counter {
-    Next with resume => {
+    Next, resume => {
         let go = fn() { resume(4) }
         go() + go()
     }
 }
 
 impl looped() for Counter {
-    Next with resume => {
+    Next, resume => {
         mut total = 0
         for i in [1, 2] {
             total = total + resume(i)
@@ -209,35 +209,35 @@ impl looped() for Counter {
 }
 
 impl escapes() for Counter {
-    Next with resume => {
+    Next, resume => {
         let f = fn() { resume(1) }
         0
     }
 }
 
 impl mapped() for Counter {
-    Next with resume => {
+    Next, resume => {
         let xs = List.map([1, 2], fn(i) { resume(i) })
         0
     }
 }
 
 fn direct() {
-    (fn() { c.Next }) with counting_from(1) as c
+    (fn() { c.Next }) given counting_from(1) as c
 }
 
 fn record() {
-    { reader: fn() { c.Next }, n: 1 } with counting_from(1) as c
+    { reader: fn() { c.Next }, n: 1 } given counting_from(1) as c
 }
 
 fn tuple() {
-    (1, c) with counting_from(1) as c
+    (1, c) given counting_from(1) as c
 }
 
 fn ident<A>(x: A) -> A { x }
 
 fn via_call() {
-    ident(c) with counting_from(1) as c
+    ident(c) given counting_from(1) as c
 }
 
 fn outer_mut() -> Int {
@@ -245,14 +245,14 @@ fn outer_mut() -> Int {
     let n = {
         keep = fn() { c.Next }
         1
-    } with counting_from(1) as c
+    } given counting_from(1) as c
     n
 }
 
 fn returned_early() {
     {
         return c
-    } with counting_from(1) as c
+    } given counting_from(1) as c
 }
 
 "#,
@@ -291,24 +291,24 @@ fn retry(f) { f() + f() }
 fn keep(f) { f }
 
 impl via_retry() for Counter {
-    Next with resume => retry(fn() { resume(1) })
+    Next, resume => retry(fn() { resume(1) })
 }
 
 fn kept() {
-    keep(fn() { c.Next }) with counting_from(1) as c
+    keep(fn() { c.Next }) given counting_from(1) as c
 }
 
 fn match_branch(flag: Bool) {
     match flag {
         true => fn() { c.Next }
         false => fn() { 0 }
-    } with counting_from(1) as c
+    } given counting_from(1) as c
 }
 
 fn loop_break() {
     loop {
         break fn() { c.Next }
-    } with counting_from(1) as c
+    } given counting_from(1) as c
 }
 
 "#,
@@ -341,22 +341,22 @@ impl ignoring() for Registry {
 fn register(f: fn() -> Int) requires Registry { Registry.Add(f) }
 
 fn via_register() requires Registry {
-    register(fn() { c.Next }) with counting_from(1) as c
+    register(fn() { c.Next }) given counting_from(1) as c
 }
 
 fn direct_op() requires Registry {
-    Registry.Add(fn() { c.Next }) with counting_from(1) as c
+    Registry.Add(fn() { c.Next }) given counting_from(1) as c
 }
 
 fn local_handler() -> Int {
-    (Registry.Add(fn() { c.Next }) with ignoring()) with counting_from(1) as c
+    (Registry.Add(fn() { c.Next }) given ignoring()) given counting_from(1) as c
     0
 }
 
 fn setter() -> Int {
     mut saved = fn() { 0 }
     let set = fn(f: fn() -> Int) { saved = f }
-    set(fn() { c.Next }) with counting_from(1) as c
+    set(fn() { c.Next }) given counting_from(1) as c
     0
 }
 
@@ -389,12 +389,12 @@ fn compare_views() {{
     {{
         let bound = store.Read
         let current = read_default()
-        (bound("name"), current("name")) with memory_storage("other") as other
-    }} with memory_storage("store") as store
+        (bound("name"), current("name")) given memory_storage("other") as other
+    }} given memory_storage("store") as store
 }}
 
 fn completed() {{
-    {{ store.Read(_)("name") }} with memory_storage("store") as store
+    {{ store.Read(_)("name") }} given memory_storage("store") as store
 }}
 "#
     ));
@@ -409,15 +409,15 @@ fn rejects_a_partial_operation_escaping_its_installation() {
         &format!(
             r#"{STORAGE}
 fn leak_partial() {{
-    {{ store.Read(_) }} with memory_storage("store") as store
+    {{ store.Read(_) }} given memory_storage("store") as store
 }}
 
 fn leak_bound() {{
-    {{ store.Write }} with memory_storage("store") as store
+    {{ store.Write }} given memory_storage("store") as store
 }}
 
 fn leak_argument_partial(k: String) {{
-    {{ store.Write(_, k) }} with memory_storage("store") as store
+    {{ store.Write(_, k) }} given memory_storage("store") as store
 }}
 "#
         ),
