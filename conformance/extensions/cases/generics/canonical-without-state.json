@@ -1,0 +1,37 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A canonical implementation has no installation state and runs no setup code",
+  "source": "canonical-without-state.telos",
+  "tier": "normative",
+  "spec": ["§5.6.2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 8,
+          "col": 5
+        },
+        "message": "A canonical implementation of Display cannot keep mutable state; it has no installation state of its own (spec §5.6.2)"
+      },
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 16,
+          "col": 5
+        },
+        "message": "A canonical implementation of Label cannot run setup code; constructing its evidence runs no user initialization code (spec §5.6.2)"
+      }
+    ]
+  },
+  "runs": []
+}

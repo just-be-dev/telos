@@ -168,13 +168,13 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `data-and-errors` | 9 | 18 | 0 |
 | `control-transfers` | 3 | 6 | 1 |
 | `interpolation` | 2 | 2 | 0 |
-| `generics-rows-impls` | 8 | 9 | 0 |
+| `generics-rows-impls` | 9 | 12 | 0 |
 | `contracts-descriptions` | 2 | 5 | 0 |
 | `concurrency-cleanup-durability` | 5 | 7 | 10 |
 | `numerics` | 5 | 1 | 0 |
 | `indexed-lists` (added) | 6 | 10 | 0 |
 
-115 cases (213 runs) and 12 pending files (all need a host protocol).
+119 cases (214 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 

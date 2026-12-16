@@ -1602,8 +1602,12 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Interp { env, .. } => t.env(*env),
         Frame::Loop { env, phase, .. } => {
             t.env(*env);
+            // Traced as one value, not item by item: a list that holds no environment is
+            // skipped in constant time and a shared one is traced once per collection.
+            // Visiting every item here made each collection during a `for` cost the
+            // list's length, and a long loop quadratic.
             if let LoopPhase::Iter { list, .. } = phase {
-                list.items().iter().for_each(|v| t.value(v));
+                t.value(&Value::List(Rc::clone(list)));
             }
         }
         Frame::Builtin(f) => builtins::trace_frame(f, t),

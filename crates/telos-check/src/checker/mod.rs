@@ -379,8 +379,9 @@ pub(crate) struct Checker<'p> {
     site_env: canonical::SiteEnv,
     /// The canonical installations decided so far.
     canonical_wraps: Vec<crate::report::CanonicalWrap>,
-    /// Requirements an inferred declaration leaves unresolved, with their arguments.
-    inferred_exports: HashMap<String, Vec<(String, Vec<Ty>)>>,
+    /// Requirements an inferred declaration leaves unresolved, with their arguments
+    /// and where the first was requested.
+    inferred_exports: HashMap<String, Vec<(String, Vec<Ty>, Span)>>,
     /// For a function whose row has requirements tracked per site: those effects, and
     /// `Tuple([signature, Tuple(args of each)])` generalized together.
     req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,

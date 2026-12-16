@@ -253,3 +253,19 @@ fn without_collection_the_heap_limit_still_ends_the_run() {
     let Step::Failed(d) = step else { panic!("expected a failure, got {step:?}") };
     assert_eq!(d.code, codes::HEAP_LIMIT);
 }
+
+#[test]
+fn a_for_loop_keeps_the_environments_of_its_remaining_items() {
+    // The closures are reachable only through the list the loop walks: a collection
+    // at every safe point must still find their scopes through the loop's frame.
+    let p = program(
+        "fn main() {\n mut total = 0\n for f in List.map([1, 2, 3], fn(x) { fn() { x * 10 } }) {\n total = total + f()\n }\n total\n}",
+    );
+    for collection in [Collection::Adaptive, Collection::EverySafePoint] {
+        let limits = Limits { collection, ..Limits::default() };
+        let mut run = p.start_with("main", vec![], limits).expect("starts");
+        let (step, _) = finish(&mut run, u64::MAX);
+        let Step::Done(v) = step else { panic!("{step:?}") };
+        assert_eq!(format_value(&v), "60");
+    }
+}

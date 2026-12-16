@@ -1,0 +1,21 @@
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl Display<Int> {
+    Show(value) => "decimal"
+}
+
+impl<T> Display<T?> requires Display<T> {
+    Show(value) => match value {
+        Some(v) => Display.Show(v)
+        None => "none"
+    }
+}
+
+fn show(value) {
+    Display.Show(value)
+}
+
+fn main() -> String {
+    show(None)
+}

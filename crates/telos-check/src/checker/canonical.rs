@@ -202,7 +202,11 @@ impl Checker<'_> {
         let program = self.program;
         for decl in &program.decls {
             let Decl::Impl(d) = decl else { continue };
-            if d.kind != ImplKind::Canonical || !self.effects.contains_key(&d.effect.name) {
+            if d.kind != ImplKind::Canonical {
+                continue;
+            }
+            self.check_canonical_form(d);
+            if !self.effects.contains_key(&d.effect.name) {
                 continue;
             }
             self.store.level = 1;
@@ -253,6 +257,39 @@ impl Checker<'_> {
             }
         }
         self.check_decrease();
+    }
+
+    /// A canonical implementation has no installation state, prompt or resumption of
+    /// its own, and constructing it runs no user code (§5.6.2): reject setup
+    /// statements, explicit continuation binders and a completion clause.
+    fn check_canonical_form(&mut self, d: &telos_syntax::ast::ImplDecl) {
+        let effect = &d.effect.name;
+        for stmt in &d.init {
+            let message = match &stmt.kind {
+                telos_syntax::ast::StmtKind::Let { mutable: true, .. } => format!(
+                    "A canonical implementation of {effect} cannot keep mutable state; it has no installation state of its own (spec §5.6.2)"
+                ),
+                _ => format!(
+                    "A canonical implementation of {effect} cannot run setup code; constructing its evidence runs no user initialization code (spec §5.6.2)"
+                ),
+            };
+            self.error(codes::CANONICAL, message, stmt.span);
+        }
+        for clause in &d.clauses {
+            if let Some(k) = &clause.resume {
+                let message = format!(
+                    "The {} clause of a canonical implementation of {effect} cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)",
+                    clause.op.name
+                );
+                self.error(codes::CANONICAL, message, k.span);
+            }
+        }
+        if let Some(c) = &d.completion {
+            let message = format!(
+                "A canonical implementation of {effect} cannot have a completion clause; it has no prompt of its own (spec §5.6.2)"
+            );
+            self.error(codes::CANONICAL, message, c.span);
+        }
     }
 
     /// Structural decrease along recursive prerequisite paths (§5.6.3). A
@@ -327,12 +364,37 @@ impl Checker<'_> {
                 }
             }
         }
-        for (e, args) in self.inferred_exports.remove(name).unwrap_or_default() {
-            if !tracked.iter().any(|(n, _)| *n == e) {
-                tracked.push((e, args));
+        let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+        // A caller determines an exported requirement's arguments only through the
+        // signature (and the instances its callable parameters declare): a variable
+        // that occurs in neither is never solved, so no evidence can be chosen for it.
+        let mut reachable = HashSet::new();
+        self.store.free_vars(sig, &mut reachable);
+        for (_, needs) in &params {
+            for (_, args) in needs {
+                for a in args {
+                    self.store.free_vars(a, &mut reachable);
+                }
             }
         }
-        let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+        for (e, args, span) in self.inferred_exports.remove(name).unwrap_or_default() {
+            if tracked.iter().any(|(n, _)| *n == e) {
+                continue;
+            }
+            let mut vars = HashSet::new();
+            for a in &args {
+                self.store.free_vars(a, &mut vars);
+            }
+            if !vars.is_subset(&reachable) {
+                let shown = self.fmt_instance(&e, &args);
+                let message = format!(
+                    "{name} requires {shown}, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)"
+                );
+                self.error(codes::AMBIGUOUS, message, span);
+                continue;
+            }
+            tracked.push((e, args));
+        }
         if tracked.is_empty() && params.is_empty() {
             return;
         }
@@ -650,7 +712,7 @@ impl Checker<'_> {
     /// arguments so that each caller resolves it.
     fn export(&mut self, owner: &str, effect: &str, args: Vec<Ty>, span: Span) {
         let exports = self.inferred_exports.entry(owner.to_owned()).or_default();
-        if let Some((_, existing)) = exports.iter().find(|(e, _)| e == effect) {
+        if let Some((_, existing, _)) = exports.iter().find(|(e, ..)| e == effect) {
             let existing = existing.clone();
             if !self.unify_args(&existing, &args) {
                 self.incomplete(
@@ -662,7 +724,7 @@ impl Checker<'_> {
             }
             return;
         }
-        exports.push((effect.to_owned(), args));
+        exports.push((effect.to_owned(), args, span));
     }
 
     /// Whether two instances' arguments can be the same; if so, make them so.
