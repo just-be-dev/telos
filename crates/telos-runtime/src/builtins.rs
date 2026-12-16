@@ -47,6 +47,10 @@ pub enum Builtin {
     Reversed,
     /// `String.scalars(text)` (§2.3.8).
     StringScalars,
+    /// The start of a standard traversal (`std/iterate`, iteration design D.9).
+    TraversalStart,
+    /// The step of a standard traversal.
+    TraversalStep,
     /// `boundary(f)`.
     Boundary,
     /// `Op.invoke(request)` (spec §5.9).
@@ -108,6 +112,8 @@ impl Builtin {
             Self::RangeBy => "Range.by",
             Self::Reversed => "reversed",
             Self::StringScalars => "String.scalars",
+            Self::TraversalStart => "iterate_start",
+            Self::TraversalStep => "iterate_step",
             Self::Boundary => "boundary",
             Self::OpInvoke => "Op.invoke",
             Self::Bracket => "bracket",
@@ -128,6 +134,8 @@ impl Builtin {
             Self::ListEach | Self::ListMap | Self::ListFilled | Self::ListGet => 2,
             Self::RangeBy => 2,
             Self::ListLength | Self::Reversed | Self::StringScalars => 1,
+            Self::TraversalStart => 1,
+            Self::TraversalStep => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke | Self::Seconds => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
@@ -320,6 +328,16 @@ pub(crate) fn apply(
         Builtin::StringScalars => {
             let text = arg();
             m.give(crate::views::scalars(&text, site)?);
+            Ok(())
+        }
+        Builtin::TraversalStart => {
+            let source = arg();
+            m.give(crate::views::traversal_start(&source, site)?);
+            Ok(())
+        }
+        Builtin::TraversalStep => {
+            let (source, state) = (arg(), arg());
+            m.give(crate::views::traversal_step(&source, &state, site)?);
             Ok(())
         }
         Builtin::Boundary => {

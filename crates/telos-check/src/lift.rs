@@ -19,7 +19,7 @@ use telos_core::{Code, Diagnostic, Phase, Span};
 use telos_syntax::ast::{
     Arg, Block, Clause, Decl, EffectDecl, Else, Expr, ExprKind, Ident, ImplDecl, ImplKind,
     LoopKind, OpCase, Param, Pattern, PatternKind, Program, RecordEntry, Selector, Stmt, StmtKind,
-    Type, TypeKind,
+    TRAVERSAL_SOURCE, TRAVERSAL_STATE, Traversal, Type, TypeKind,
 };
 
 use crate::codes;
@@ -36,10 +36,35 @@ pub(crate) struct Lifted {
 pub(crate) fn lift(program: &Program) -> Lifted {
     let mut out =
         Lifted { program: program.clone(), diagnostics: Vec::new(), includes: BTreeMap::new() };
+    telos_syntax::library::link_iterate(&mut out.program);
     expand_inclusions(&mut out);
     lift_expressions(&mut out);
     expand_spreads(&mut out);
     out
+}
+
+/// The requests of a `for` loop over evidence (spec §2.2): `Iterate.Start(#source)`
+/// and `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the
+/// checker records one resolution site for the loop and routes them alike.
+fn traversal_requests(keyword: Span) -> Traversal {
+    let node = |kind| Expr { kind, span: keyword };
+    let var = |n: &str| node(ExprKind::Var(n.to_owned()));
+    let request = |op: &str, args: Vec<Expr>| {
+        let callee = node(ExprKind::Member {
+            object: Box::new(var(telos_syntax::library::ITERATE)),
+            name: Ident { name: op.to_owned(), span: keyword },
+        });
+        node(ExprKind::Call {
+            callee: Box::new(callee),
+            args: args.into_iter().map(Arg::Expr).collect(),
+            open: keyword,
+        })
+    };
+    Traversal {
+        anchor: keyword,
+        start: request("Start", vec![var(TRAVERSAL_SOURCE)]),
+        next: request("Next", vec![var(TRAVERSAL_SOURCE), var(TRAVERSAL_STATE)]),
+    }
 }
 
 fn error(code: Code, message: impl Into<String>, span: Span) -> Diagnostic {
@@ -597,12 +622,16 @@ impl Walker {
             }
             ExprKind::Loop(l) => {
                 let mark = self.scope.len();
+                let keyword = Span::new(e.span.start, e.span.start.saturating_add(3));
                 match &mut l.kind {
                     LoopKind::Loop => {}
                     LoopKind::While(c) => self.expr(c),
-                    LoopKind::For { binder, items } => {
+                    LoopKind::For { binder, items, traversal } => {
                         self.expr(items);
-                        self.bind(&binder.name, false);
+                        if traversal.is_none() {
+                            *traversal = Some(Box::new(traversal_requests(keyword)));
+                        }
+                        self.pattern(binder);
                     }
                 }
                 self.block(&mut l.body);
@@ -789,6 +818,19 @@ pub(crate) fn install_canonical(
     };
     let mut temps = 0usize;
     let mut wrap = |e: &mut Expr| {
+        // A loop whose evidence is the standard implementation for its source runs
+        // the runtime's built-in traversal (iteration design D.9).
+        if let ExprKind::Loop(l) = &mut e.kind
+            && let LoopKind::For { traversal, .. } = &mut l.kind
+            && let Some(t) = traversal
+        {
+            if let Some([EvidenceLayer::Canonical(name)]) = by_span.get(&t.anchor).copied()
+                && name.starts_with(telos_syntax::library::STANDARD_ITERATE)
+            {
+                *traversal = None;
+            }
+            return;
+        }
         // A `given` whose installation is rebound: capture it where its body starts.
         if let ExprKind::With(w) = &mut e.kind
             && let Some(list) = captures.get(&w.with_span)
@@ -1016,7 +1058,13 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             match &mut l.kind {
                 LoopKind::Loop => {}
                 LoopKind::While(c) => visit(c, f),
-                LoopKind::For { items, .. } => visit(items, f),
+                LoopKind::For { items, traversal, .. } => {
+                    visit(items, f);
+                    if let Some(t) = traversal {
+                        visit(&mut t.start, f);
+                        visit(&mut t.next, f);
+                    }
+                }
             }
             visit_stmts(&mut l.body.stmts, f);
         }

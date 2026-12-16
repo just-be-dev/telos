@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use telos_core::{Diagnostic, Span};
 
+use crate::Int;
 use crate::codes;
 use crate::machine::defect;
 use crate::value::{Value, View, format_value};
@@ -129,4 +130,74 @@ mod tests {
         assert_eq!(format_value(&text), r#"String.scalars("ab")"#);
         assert_eq!(scalars(&Value::int(1), None).expect_err("defect").code, codes::TYPE_MISMATCH);
     }
+}
+
+/// The first state of the standard traversal of `source` (the `std/iterate`
+/// implementations' `Start`, iteration design D.9): `0` for a list (an index) or the
+/// scalars of a string (a byte offset), the first `Int` of a range or an `Int` view.
+pub(crate) fn traversal_start(source: &Value, site: Option<Span>) -> Result<Value, Diagnostic> {
+    match source {
+        Value::List(_) => Ok(Value::Int(Int::from(0))),
+        Value::Range(r) => Ok(Value::Int(r.first.clone())),
+        Value::View(view) => match view.progression() {
+            Some((start, ..)) => Ok(Value::Int(start)),
+            None => Ok(Value::Int(Int::from(0))),
+        },
+        other => Err(not_traversable(other, site)),
+    }
+}
+
+/// The step of the standard traversal of `source` from `state`: `Some((item, next
+/// state))`, or `None` at its end (the `std/iterate` implementations' `Next`). Each
+/// item is the one `for`'s built-in traversal binds.
+pub(crate) fn traversal_step(
+    source: &Value,
+    state: &Value,
+    site: Option<Span>,
+) -> Result<Value, Diagnostic> {
+    let Value::Int(state) = state else {
+        return Err(defect(
+            codes::TYPE_MISMATCH,
+            format!("a traversal state must be an Int, got {}", format_value(state)),
+            site,
+        ));
+    };
+    let one = Int::from(1);
+    let stepped = |item: Value, next: Int| Value::some(Value::tuple(vec![item, Value::Int(next)]));
+    let counted = |bound: &Int, step: &Int| {
+        let past = if step.is_negative() { state < bound } else { state > bound };
+        if past { Value::none() } else { stepped(Value::Int(state.clone()), state.add(step)) }
+    };
+    match source {
+        Value::List(list) => {
+            let item = state
+                .to_i64()
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| list.items().get(i).cloned());
+            Ok(item.map_or_else(Value::none, |item| stepped(item, state.add(&one))))
+        }
+        Value::Range(r) => Ok(counted(&r.last, &one)),
+        Value::View(view) => match (view.progression(), &**view) {
+            (Some((_, bound, step)), _) => Ok(counted(&bound, &step)),
+            (None, View::Scalars(text)) => {
+                let at = state.to_i64().and_then(|i| usize::try_from(i).ok()).unwrap_or(usize::MAX);
+                let Some(ch) = text.get(at..).and_then(|rest| rest.chars().next()) else {
+                    return Ok(Value::none());
+                };
+                let end = at + ch.len_utf8();
+                let next = Int::from(i64::try_from(end).unwrap_or(i64::MAX));
+                Ok(stepped(Value::str(&text[at..end]), next))
+            }
+            (None, _) => Err(not_traversable(source, site)),
+        },
+        other => Err(not_traversable(other, site)),
+    }
+}
+
+fn not_traversable(source: &Value, site: Option<Span>) -> Diagnostic {
+    defect(
+        codes::TYPE_MISMATCH,
+        format!("not a standard traversal source: {}", format_value(source)),
+        site,
+    )
 }

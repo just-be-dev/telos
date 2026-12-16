@@ -16,7 +16,7 @@
 use std::rc::Rc;
 
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
-use telos_syntax::ast::BinaryOp;
+use telos_syntax::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
 
 use crate::Int;
 use crate::builtins::{self, BuiltinFrame, Next};
@@ -28,7 +28,7 @@ use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
 use crate::ir::{Code, InterpNode, LoopNode, Node, NodeId, PlaceStep, Stmt, StmtKind};
 use crate::lists;
 use crate::lower::{Global, Globals};
-use crate::patterns::{self, PatternFrame};
+use crate::patterns::{self, Pat, PatternFrame};
 use crate::stack::Stack;
 use crate::value::{
     Closure, Family, IntRange, Partial, Tuple, Value, Variant, View, format_float, format_value,
@@ -157,13 +157,27 @@ pub(crate) enum LoopPhase {
     /// Running the body of a `for` over `String.scalars(text)`, on the scalar value
     /// before byte offset `next` (spec §2.3.8).
     Scalars { text: Rc<str>, next: usize },
+    /// Evaluating the `Iterate.Start` request of a `for` over evidence; the frame's
+    /// environment binds the evaluated source (spec §2.2).
+    Start,
+    /// Evaluating its `Iterate.Next` request.
+    Next,
+    /// Running the body of a `for` over evidence; `state` is the next `Next`'s.
+    Step { state: Value },
 }
 
 impl LoopPhase {
     /// Whether a `break` or `continue` here targets this loop: not from its
     /// condition or list, which belong to the enclosing loop.
     fn in_body(&self) -> bool {
-        matches!(self, Self::Body | Self::Iter { .. } | Self::Count { .. } | Self::Scalars { .. })
+        matches!(
+            self,
+            Self::Body
+                | Self::Iter { .. }
+                | Self::Count { .. }
+                | Self::Scalars { .. }
+                | Self::Step { .. }
+        )
     }
 }
 
@@ -766,17 +780,71 @@ impl Machine {
         let Node::Loop { kind: LoopNode::For { binder, .. }, body } = code.node(node) else {
             return Err(internal("not a for loop"));
         };
-        match binder {
-            Some(name) => {
-                let binding = Binding { name: name.clone(), value: item, mutable: false };
-                let scope = Some(self.heap.alloc(env, vec![binding]));
-                self.start_block(*body, scope, true)
-            }
-            None => {
+        let bindings = match binder {
+            Pat::Wild => {
                 self.eval_next(*body, env, false);
-                Ok(())
+                return Ok(());
             }
-        }
+            Pat::Bind(name) => vec![Binding { name: name.clone(), value: item, mutable: false }],
+            pattern => {
+                let mut bindings = Vec::new();
+                if !patterns::match_pattern(pattern, &item, &mut bindings) {
+                    return Err(defect(
+                        codes::NON_EXHAUSTIVE,
+                        format!("Defect: the for pattern does not match {}", format_value(&item)),
+                        Some(code.span(node)),
+                    ));
+                }
+                bindings
+            }
+        };
+        let scope = Some(self.heap.alloc(env, bindings));
+        self.start_block(*body, scope, true)
+    }
+
+    /// Request the next item of `for` loop `node` over evidence with `state`; `env`
+    /// binds the source (spec §2.2, step 3).
+    fn advance(&mut self, node: NodeId, env: Env, state: Value) -> Result<(), Diagnostic> {
+        let code = Rc::clone(&self.code);
+        let Node::Loop { kind: LoopNode::For { traversal: Some((_, next)), .. }, .. } =
+            code.node(node)
+        else {
+            return Err(internal("not a for loop over evidence"));
+        };
+        let binding = Binding { name: TRAVERSAL_STATE.into(), value: state, mutable: false };
+        let scope = Some(self.heap.alloc(env, vec![binding]));
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Next });
+        self.eval_next(*next, scope, false);
+        Ok(())
+    }
+
+    /// The answer of a `for` loop's `Next` request: `None` completes the loop, and
+    /// `Some((item, state))` runs the body on `item` (spec §2.2).
+    fn stepped(&mut self, node: NodeId, env: Env, answer: Value) -> Result<(), Diagnostic> {
+        let step = match &answer {
+            Value::Variant(v) if v.tag() == "None" => None,
+            Value::Variant(v) if v.tag() == "Some" => match v.fields().first() {
+                Some(Value::Tuple(pair)) if pair.items().len() == 2 => {
+                    Some((pair.items()[0].clone(), pair.items()[1].clone()))
+                }
+                _ => return Err(self.bad_step(node, &answer)),
+            },
+            _ => return Err(self.bad_step(node, &answer)),
+        };
+        let Some((item, state)) = step else {
+            self.give(Value::Unit);
+            return Ok(());
+        };
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Step { state } });
+        self.for_body(node, env, item)
+    }
+
+    fn bad_step(&self, node: NodeId, answer: &Value) -> Diagnostic {
+        defect(
+            codes::TYPE_MISMATCH,
+            format!("Iterate.Next must answer (item, state)? but answered {}", format_value(answer)),
+            Some(self.code.span(node)),
+        )
     }
 
     /// Unwind the control transfer `t` to its target, ending the installations it
@@ -1255,6 +1323,20 @@ impl Machine {
                     }
                     (LoopNode::For { .. }, LoopPhase::Scalars { text, next }) => {
                         self.scalars(node, env, text, next)?;
+                    }
+                    // The body completed, or `continue`d: request the next item.
+                    (LoopNode::For { .. }, LoopPhase::Step { state }) => {
+                        self.advance(node, env, state)?;
+                    }
+                    // `Start` answered the first state.
+                    (LoopNode::For { .. }, LoopPhase::Start) => self.advance(node, env, value)?,
+                    (LoopNode::For { .. }, LoopPhase::Next) => self.stepped(node, env, value)?,
+                    (LoopNode::For { traversal: Some((start, _)), .. }, LoopPhase::Items) => {
+                        let binding =
+                            Binding { name: TRAVERSAL_SOURCE.into(), value, mutable: false };
+                        let scope = Some(self.heap.alloc(env, vec![binding]));
+                        self.push(Frame::Loop { node, env: scope, phase: LoopPhase::Start });
+                        self.eval_next(*start, scope, false);
                     }
                     (LoopNode::For { .. }, _) => match value {
                         Value::List(list) => self.iterate(node, env, list, 0)?,

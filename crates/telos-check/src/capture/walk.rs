@@ -1072,7 +1072,11 @@ impl<'p> Analyzer<'p> {
                 self.expr(c);
             }
             if let (LoopKind::For { binder, .. }, Some(v)) = (&l.kind, &item) {
-                self.bind(&binder.name, Binding::Val(v.clone()));
+                match &binder.kind {
+                    PatternKind::Bind(name) => self.bind(&name.name, Binding::Val(v.clone())),
+                    PatternKind::Wild => self.bind("_", Binding::Val(v.clone())),
+                    _ => self.bind_pattern(binder, v),
+                }
             }
             self.block(&l.body);
             self.scopes.truncate(base);

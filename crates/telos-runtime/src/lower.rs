@@ -84,6 +84,14 @@ pub(crate) fn load(
     globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
     globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
     globals.insert("reversed".into(), Global::Value(Value::Builtin(Builtin::Reversed)));
+    globals.insert(
+        telos_syntax::library::ITERATE_START.into(),
+        Global::Value(Value::Builtin(Builtin::TraversalStart)),
+    );
+    globals.insert(
+        telos_syntax::library::ITERATE_STEP.into(),
+        Global::Value(Value::Builtin(Builtin::TraversalStep)),
+    );
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {
@@ -546,10 +554,19 @@ impl Lowerer {
                 let kind = match &l.kind {
                     ast::LoopKind::Loop => LoopNode::Loop,
                     ast::LoopKind::While(cond) => LoopNode::While(self.expr(cond)),
-                    ast::LoopKind::For { binder, items } => LoopNode::For {
-                        binder: (binder.name != "_").then(|| binder.as_str().into()),
-                        items: self.expr(items),
-                    },
+                    ast::LoopKind::For { binder, items, traversal } => {
+                        let lowered = patterns::lower_pattern(self, binder).and_then(|p| {
+                            patterns::check_binders(&[binder], binder.span).map(|_| p)
+                        });
+                        let binder = lowered.unwrap_or_else(|e| {
+                            self.reject(e);
+                            patterns::Pat::Wild
+                        });
+                        let items = self.expr(items);
+                        let traversal =
+                            traversal.as_ref().map(|t| (self.expr(&t.start), self.expr(&t.next)));
+                        LoopNode::For { binder, items, traversal }
+                    }
                 };
                 Node::Loop { kind, body: self.block(&l.body) }
             }

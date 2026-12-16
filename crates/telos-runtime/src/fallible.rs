@@ -297,10 +297,12 @@ impl Analysis {
                 match &l.kind {
                     ast::LoopKind::Loop => {}
                     ast::LoopKind::While(cond) => items.push(self.expr(cond)),
-                    ast::LoopKind::For { binder, items: list } => {
+                    ast::LoopKind::For { binder, items: list, .. } => {
+                        // The traversal's requests cannot fail: `Next` has no error
+                        // channel (spec §2.2).
                         items.push(self.expr(list));
                         items.push(self.scoped(|a| {
-                            a.bind(&binder.name, false);
+                            a.pattern(binder, false);
                             a.block(&l.body)
                         }));
                         return Fallible::any(items);

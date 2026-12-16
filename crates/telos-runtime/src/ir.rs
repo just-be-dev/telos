@@ -132,8 +132,12 @@ pub(crate) enum LoopNode {
     Loop,
     /// `while cond`.
     While(NodeId),
-    /// `for binder in items`; `binder` is `None` for `_`.
-    For { binder: Option<Name>, items: NodeId },
+    /// `for binder in items` (spec §2.2). `traversal` is `None` for the runtime's
+    /// built-in traversal of a list, a range or a view (the standard implementation
+    /// was selected, iteration design D.9), otherwise the loop's `Iterate.Start` and
+    /// `Iterate.Next` requests, which read the source as `#source` and the state as
+    /// `#state`.
+    For { binder: Pat, items: NodeId, traversal: Option<(NodeId, NodeId)> },
 }
 
 /// A block's statements.

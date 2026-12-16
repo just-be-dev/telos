@@ -62,15 +62,38 @@ pub fn parse(source: &Source) -> Result<Program, Diagnostic> {
 ///
 /// As [`parse`].
 pub fn parse_with(source: &Source, options: ParseOptions) -> Result<Program, Diagnostic> {
-    let tokens = tokenize(source)?;
+    parse_at(source, options, 0)
+}
+
+/// Parse a whole script whose spans start at `base` rather than 0: the library
+/// declarations [`crate::library`] links into a program are placed past the end of
+/// the program's text, so no span of theirs is also a span of the program's.
+///
+/// # Errors
+///
+/// As [`parse`], with spans shifted by `base`.
+pub(crate) fn parse_at(
+    source: &Source,
+    options: ParseOptions,
+    base: u32,
+) -> Result<Program, Diagnostic> {
+    let shift = |s: Span| Span::new(s.start.saturating_add(base), s.end.saturating_add(base));
+    let mut tokens = tokenize(source).map_err(|mut d| {
+        d.span = d.span.map(shift);
+        d
+    })?;
+    for t in &mut tokens {
+        t.span = shift(t.span);
+    }
     let mut parser = Parser {
         source,
         tokens,
         pos: 0,
-        prev_end: 0,
+        prev_end: base,
         depth: 0,
         max_depth: options.max_depth,
         grouped: HashSet::new(),
+        base,
     };
     parser.program()
 }
@@ -100,6 +123,8 @@ struct Parser<'s> {
     max_depth: u32,
     /// Spans of parenthesized calls, which a pipe calls as a whole.
     grouped: HashSet<Span>,
+    /// Where the source's first byte is: every span is shifted by it ([`parse_at`]).
+    base: u32,
 }
 
 /// The header of an `impl`, before its body.
@@ -142,7 +167,8 @@ impl Parser<'_> {
     }
 
     fn text(&self, token: &Token) -> &str {
-        self.source.slice(token.span).unwrap_or("")
+        let span = Span::new(token.span.start - self.base, token.span.end - self.base);
+        self.source.slice(span).unwrap_or("")
     }
 
     fn is_sym_at(&self, symbol: Symbol, offset: usize) -> bool {
@@ -2249,15 +2275,14 @@ impl Parser<'_> {
                     ExprKind::Loop(Box::new(Loop { kind: LoopKind::While(cond), body }))
                 }
                 _ => {
-                    let binder = if p.is_sym(Symbol::Underscore) {
-                        Ident { name: "_".into(), span: p.next().span }
-                    } else {
-                        p.expect_ident()?
-                    };
+                    // N7: the binder is a pattern; the checker requires it to be
+                    // irrefutable (spec §2.2).
+                    let binder = p.pattern()?;
                     p.expect_kw(Keyword::In)?;
                     let items = p.expression()?;
                     let body = p.block()?;
-                    ExprKind::Loop(Box::new(Loop { kind: LoopKind::For { binder, items }, body }))
+                    let kind = LoopKind::For { binder, items, traversal: None };
+                    ExprKind::Loop(Box::new(Loop { kind, body }))
                 }
             };
             Ok(Expr { kind, span: p.span_from(start) })

@@ -644,15 +644,39 @@ pub enum LoopKind {
     Loop,
     /// `while cond`: while `cond` is `true`.
     While(Expr),
-    /// `for binder in items`: once per item of a `List` (provisional: audit decision
-    /// P6) or per integer of a `Range` (spec §2.3.7), in order.
+    /// `for pattern in source`: once per item the `Iterate` evidence selected for the
+    /// source yields, in order (spec §2.2).
     For {
-        /// The item's name in the body (`_` discards).
-        binder: Ident,
-        /// The list or range.
+        /// The irrefutable pattern each item is bound to (`x`, `_`, `(i, x)`, ...).
+        binder: Pattern,
+        /// The traversed source.
         items: Expr,
+        /// Set by the checker's elaboration when the loop traverses through evidence
+        /// rather than the built-in traversal of a list, range or view: the requests
+        /// it makes. The parser leaves it `None`.
+        traversal: Option<Box<Traversal>>,
     },
 }
+
+/// The requests of a `for` loop that traverses through `Iterate` evidence (spec §2.2),
+/// elaborated with the routing of the evidence chosen for the loop. They read the
+/// evaluated source as [`TRAVERSAL_SOURCE`] and the current state as
+/// [`TRAVERSAL_STATE`], which the loop binds; no program can name either.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Traversal {
+    /// The anchor both requests share: the `for` keyword. The checker records the
+    /// loop's one resolution site there and routes both requests alike.
+    pub anchor: Span,
+    /// `Iterate.Start(#source)`, made once.
+    pub start: Expr,
+    /// `Iterate.Next(#source, #state)`, made before each iteration.
+    pub next: Expr,
+}
+
+/// The name a traversal's requests read the evaluated source through.
+pub const TRAVERSAL_SOURCE: &str = "#source";
+/// The name a traversal's `Next` request reads the current state through.
+pub const TRAVERSAL_STATE: &str = "#state";
 
 /// `body given implementation as alias`.
 #[derive(Clone, Debug, PartialEq, Eq)]

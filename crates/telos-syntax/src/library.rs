@@ -99,10 +99,17 @@ pub fn declarations() -> Vec<Decl> {
     program.decls
 }
 
+/// Link the library into `program`: the [`ITERATE`] prelude, then the `File`
+/// capability ([`link_file`]). Returns whether `File` was linked.
+pub fn link(program: &mut Program) -> bool {
+    link_iterate(program);
+    link_file(program)
+}
+
 /// Lower every `File.open(path, use)` call of `program` and, if there was one, add
 /// the library declarations. Returns whether it did. A program that declares a
 /// `File` of its own is not changed.
-pub fn link(program: &mut Program) -> bool {
+pub fn link_file(program: &mut Program) -> bool {
     if program.decls.iter().any(|d| declared_name(d) == Some(FILE)) {
         return false;
     }
@@ -112,6 +119,114 @@ pub fn link(program: &mut Program) -> bool {
         program.decls.extend(declarations());
     }
     used
+}
+
+// --- std/iterate ---------------------------------------------------------------
+
+/// The traversal effect `for` loops use (spec §2.2, §5.6.6).
+pub const ITERATE: &str = "Iterate";
+
+/// The prefix of the names of the standard `Iterate` implementations, which `for`
+/// may lower to the runtime's built-in traversal (iteration design D.9). No program
+/// can write a name with `#`.
+pub const STANDARD_ITERATE: &str = "impl Iterate#std/";
+
+/// The built-in first state of a standard traversal: `0` for a list or the scalars
+/// of a string (an index, a byte offset), the first integer of a range or an `Int`
+/// view. Reachable only from the declarations below.
+pub const ITERATE_START: &str = "#iterate_start";
+/// The built-in step of a standard traversal: `(item, next state)` or `None`.
+pub const ITERATE_STEP: &str = "#iterate_step";
+
+const ITERATE_DECLARATIONS: &str = "\
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+impl<T> Iterate<List<T>, T, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Range, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Stepped, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Reversed<Range>, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Reversed<Stepped>, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Scalars, String, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+";
+
+/// The names of the standard implementations, in declaration order.
+const STANDARD_SOURCES: [&str; 6] =
+    ["List", "Range", "Stepped", "Reversed<Range>", "Reversed<Stepped>", "Scalars"];
+
+/// The `std/iterate` declarations: the effect and the standard implementations, with
+/// spans from `base` on.
+///
+/// # Panics
+///
+/// Never: the text is fixed and parses (a test checks it).
+#[must_use]
+pub fn iterate_declarations(base: u32) -> Vec<Decl> {
+    #[allow(clippy::expect_used)]
+    let source = Source::new("<telos library: std/iterate>", ITERATE_DECLARATIONS).expect("small");
+    #[allow(clippy::expect_used)]
+    let mut program =
+        crate::parser::parse_at(&source, crate::ParseOptions::default(), base).expect("parses");
+    let mut sources = STANDARD_SOURCES.iter();
+    for decl in &mut program.decls {
+        if let Decl::Impl(d) = decl
+            && let Some(name) = sources.next()
+        {
+            d.name.name = format!("{STANDARD_ITERATE}{name}");
+        }
+    }
+    visit_expressions(&mut program, &mut |e| {
+        if let ExprKind::Var(name) = &mut e.kind
+            && let Some(hidden) = match name.as_str() {
+                "iterate_start" => Some(ITERATE_START),
+                "iterate_step" => Some(ITERATE_STEP),
+                _ => None,
+            }
+        {
+            *name = hidden.to_owned();
+        }
+    });
+    program.decls
+}
+
+/// Add the `std/iterate` declarations to `program`, after its own, with spans past
+/// the end of its text. Does nothing when they are there already, or when the
+/// program declares `Iterate` itself (the checker rejects that declaration).
+pub fn link_iterate(program: &mut Program) {
+    let declares = |d: &Decl| match d {
+        Decl::Effect(e) => e.name.name == ITERATE,
+        Decl::Impl(i) => i.name.name.starts_with(STANDARD_ITERATE),
+        _ => false,
+    };
+    if program.decls.iter().any(declares) {
+        return;
+    }
+    let base = program.decls.iter().map(|d| d.span().end).max().unwrap_or(0).saturating_add(1);
+    program.decls.extend(iterate_declarations(base));
 }
 
 /// Visit every expression in the program, children before parents.
@@ -323,7 +438,13 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
             match &mut l.kind {
                 LoopKind::Loop => {}
                 LoopKind::While(c) => expr(c, f),
-                LoopKind::For { items, .. } => expr(items, f),
+                LoopKind::For { items, traversal, .. } => {
+                    expr(items, f);
+                    if let Some(t) = traversal {
+                        expr(&mut t.start, f);
+                        expr(&mut t.next, f);
+                    }
+                }
             }
             block(&mut l.body, f);
         }

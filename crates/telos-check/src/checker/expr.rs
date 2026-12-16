@@ -3,7 +3,8 @@
 use telos_core::Span;
 use telos_syntax::ast::{
     Arg, BinaryOp, Block, Else, Expr, ExprKind, Ident, If, InterpPart, Lambda, Loop, LoopKind,
-    Match, MatchArm, Pattern, PatternKind, Stmt, StmtKind, With,
+    Match, MatchArm, Pattern, PatternKind, Stmt, StmtKind, TRAVERSAL_SOURCE, TRAVERSAL_STATE,
+    Traversal, With,
 };
 
 use super::body::BoundaryOpts;
@@ -372,35 +373,10 @@ impl Checker<'_> {
                 let t = self.expr(cond);
                 self.flow(codes::TYPE_MISMATCH, cond.anchor(), "while condition", &t, &Ty::Bool);
             }
-            LoopKind::For { binder, items } => {
+            LoopKind::For { binder, items, traversal } => {
                 let t = self.expr(items);
-                // A `Range` and the `Int` views yield `Int`s, `String.scalars` one-scalar
-                // `String`s (spec §2.3.7, §2.3.8); anything else must be a list.
-                let pruned = self.store.prune(&t);
-                let item = if matches!(pruned, Ty::Range) {
-                    Ty::Int
-                } else if let Ty::View(view) = pruned {
-                    view.item()
-                } else if !matches!(pruned, Ty::List(_) | Ty::Var(_) | Ty::Unknown | Ty::Never) {
-                    let message = if matches!(pruned, Ty::Str) {
-                        "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values".to_owned()
-                    } else {
-                        format!(
-                            "for expects a List, a Range or a traversal view, found {}",
-                            self.fmt(&pruned)
-                        )
-                    };
-                    self.error(codes::TYPE_MISMATCH, message, items.anchor());
-                    Ty::Unknown
-                } else {
-                    let item = self.store.fresh();
-                    let list = Ty::list(item.clone());
-                    self.flow(codes::TYPE_MISMATCH, items.anchor(), "for", &t, &list);
-                    item
-                };
-                if binder.name != "_" {
-                    self.scope.define(&binder.name, item, false);
-                }
+                let item = self.for_item(items, &t, traversal.as_deref());
+                self.loop_binder(binder, item);
             }
         }
         let carries_value = matches!(l.kind, LoopKind::Loop);
@@ -416,6 +392,47 @@ impl Checker<'_> {
         let ctx = self.loops.pop().expect("the loop was pushed");
         self.scope.pop();
         if carries_value { ctx.ty } else { Ty::Unit }
+    }
+
+    /// The type of the items `for` binds from a source of type `t` (spec §2.2). The
+    /// loop's traversal requests are checked as ordinary requests of `Iterate`, in the
+    /// environment outside the body: their one resolution site (at the `for` keyword)
+    /// selects the evidence, which improves the item type when it is certain now and
+    /// is exported from an inferred function otherwise (iteration design D.4).
+    fn for_item(&mut self, items: &Expr, t: &Ty, traversal: Option<&Traversal>) -> Ty {
+        let pruned = self.store.prune(t);
+        // The items of a list, a range or a view are known without a site.
+        let known = match &pruned {
+            Ty::List(item) => Some((**item).clone()),
+            Ty::Range => Some(Ty::Int),
+            Ty::View(view) => Some(view.item()),
+            _ => None,
+        };
+        match (&pruned, traversal) {
+            (Ty::Never | Ty::Unknown, _) => Ty::Unknown,
+            (Ty::Str, _) => {
+                let message = "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values";
+                self.error(codes::TYPE_MISMATCH, message, items.anchor());
+                Ty::Unknown
+            }
+            (_, Some(traversal)) => {
+                self.scope.define(TRAVERSAL_SOURCE, t.clone(), false);
+                let state = self.expr(&traversal.start);
+                self.scope.define(TRAVERSAL_STATE, state.clone(), false);
+                let step = self.expr(&traversal.next);
+                let item = known.unwrap_or_else(|| self.store.fresh());
+                let expected = Ty::option(Ty::Tuple(vec![item.clone(), state]));
+                self.flow(codes::TYPE_MISMATCH, traversal.anchor, "for", &step, &expected);
+                item
+            }
+            (_, None) => known.unwrap_or_else(|| {
+                // Unelaborated: only the built-in traversals.
+                let item = self.store.fresh();
+                let list = Ty::list(item.clone());
+                self.flow(codes::TYPE_MISMATCH, items.anchor(), "for", t, &list);
+                item
+            }),
+        }
     }
 
     /// `break` or `break value`: leaves the innermost loop of this function.
@@ -1181,6 +1198,29 @@ impl Checker<'_> {
         }
     }
 
+    /// The built-in start (`#iterate_start(source) -> Int`) or step
+    /// (`#iterate_step(source, state) -> (Item, Int)?`) of a standard traversal,
+    /// reachable only from the `std/iterate` implementations: the source is a list, a
+    /// range or a traversal view, and the state an `Int`.
+    fn standard_traversal(&mut self, step: bool, args: &[Arg], at: Span) -> Ty {
+        let exprs: Vec<&Expr> =
+            args.iter().filter_map(|a| if let Arg::Expr(x) = a { Some(x) } else { None }).collect();
+        let types: Vec<Ty> = exprs.iter().map(|x| self.expr(x)).collect();
+        let item = match types.first().map(|t| self.store.prune(t)) {
+            Some(Ty::List(item)) => *item,
+            Some(Ty::Range) => Ty::Int,
+            Some(Ty::View(view)) => view.item(),
+            _ => {
+                self.error(codes::TYPE_MISMATCH, "not a standard traversal source", at);
+                return Ty::Unknown;
+            }
+        };
+        if let Some(state) = types.get(1) {
+            self.flow(codes::TYPE_MISMATCH, at, "Traversal state", state, &Ty::Int);
+        }
+        if step { Ty::option(Ty::Tuple(vec![item, Ty::Int])) } else { Ty::Int }
+    }
+
     fn bracket(&mut self, args: &[Arg], at: Span) -> Ty {
         let [Arg::Expr(acquire), Arg::Expr(release), Arg::Expr(body)] = args else {
             self.error(codes::ARITY, "bracket takes acquire, release and use, written out", at);
@@ -1295,6 +1335,12 @@ impl Checker<'_> {
             && self.is_prelude("reversed")
         {
             return self.reversed(source);
+        }
+        if let ExprKind::Var(n) = &callee.kind
+            && (n == telos_syntax::library::ITERATE_START
+                || n == telos_syntax::library::ITERATE_STEP)
+        {
+            return self.standard_traversal(n == telos_syntax::library::ITERATE_STEP, args, at);
         }
         let direct = matches!(&callee.kind, ExprKind::Var(n)
             if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());
