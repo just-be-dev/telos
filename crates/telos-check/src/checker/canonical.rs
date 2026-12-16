@@ -1199,7 +1199,7 @@ impl Checker<'_> {
         {
             let shown = self.store.format(key);
             let message = format!(
-                "for cannot traverse a {shown}: no implementation of Iterate<{shown}, ...> is in scope (spec §2.2)"
+                "for expects a source with an Iterate implementation, found {shown}: no implementation of Iterate<{shown}, _, _> is in scope (spec §2.2)"
             );
             self.error(codes::TYPE_MISMATCH, message, source);
             leftover.push((effect.to_owned(), None));

@@ -99,17 +99,10 @@ pub fn declarations() -> Vec<Decl> {
     program.decls
 }
 
-/// Link the library into `program`: the [`ITERATE`] prelude, then the `File`
-/// capability ([`link_file`]). Returns whether `File` was linked.
-pub fn link(program: &mut Program) -> bool {
-    link_iterate(program);
-    link_file(program)
-}
-
 /// Lower every `File.open(path, use)` call of `program` and, if there was one, add
 /// the library declarations. Returns whether it did. A program that declares a
 /// `File` of its own is not changed.
-pub fn link_file(program: &mut Program) -> bool {
+pub fn link(program: &mut Program) -> bool {
     if program.decls.iter().any(|d| declared_name(d) == Some(FILE)) {
         return false;
     }

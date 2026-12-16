@@ -620,6 +620,10 @@ impl<'p> Checker<'p> {
         let mut signatures = BTreeMap::new();
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
+            // The standard `Iterate` implementations are the library's, not the program's.
+            if name.starts_with(telos_syntax::library::STANDARD_ITERATE) {
+                continue;
+            }
             let Some(Global::Checked(decl)) = self.decls.get(&name).copied() else { continue };
             let Some(scheme) = self.globals.get(&name) else { continue };
             let ty = scheme.ty.clone();

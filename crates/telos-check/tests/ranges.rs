@@ -85,7 +85,9 @@ fn bounds_and_operands_are_checked() {
     );
     assert_eq!(
         rejected("fn f() { for x in 3 { x } }"),
-        ["type-mismatch@1:19 for expects a List, a Range or a traversal view, found Int"]
+        [
+            "type-mismatch@1:19 for expects a source with an Iterate implementation, found Int: no implementation of Iterate<Int, _, _> is in scope (spec §2.2)"
+        ]
     );
     // §2.3.8: a String has no default traversal; the hint names String.scalars.
     assert_eq!(
