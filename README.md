@@ -11,44 +11,53 @@ deterministic by default, with algebraic effects and scoped handlers.
 Telos is pre-release. See [implementation status](docs/implementation.md)
 for which parts of the draft spec work today.
 
-## Who answers a request?
+## Effects and handlers
 
-The `Approval` effect defines a yes-or-no question. The `requires Approval`
-clause tells the caller that `publish` may ask it.
+An effect declares the operations a function can request. A handler
+implements those operations. This lets callers change how a request is
+handled without changing the function.
+
+To roll two dice and add the results, we can define a `Die` effect with
+one operation, `Roll`, that returns an integer.
 
 ```telos
-effect Approval =
-    | Wait(message: String) -> Bool
+effect Die =
+    | Roll -> Int
 
-fn publish(title: String) requires Approval {
-    if Approval.Wait("Publish {title}?") { "published" } else { "draft" }
+fn roll_dice() -> Int requires Die {
+    Die.Roll + Die.Roll
 }
 ```
 
-Run the definitions above in the browser REPL, then call `publish`.
-The REPL asks you to answer `Approval.Wait`. Enter `true` for `"published"`
-or `false` for `"draft"`.
+`requires Die` tells callers that `roll_dice` needs an implementation of
+`Die`. The function adds the two rolls. The caller decides how to produce them.
+
+Run the definitions above in the browser REPL, then call `roll_dice`.
 
 ```telos
-publish("First post")
+roll_dice()
 ```
 
-For a test, define a handler that always declines.
+The REPL prompts once for each `Die.Roll`. Enter `4` and then `3`.
+The function returns `7`.
+
+For a repeatable test, use `impl` to define a handler that always
+returns the same roll.
 
 ```telos
-impl decline() for Approval {
-    Wait(_) => false
+impl fixed_die(value: Int) for Die {
+    Roll => value
 }
 ```
 
-Use `given` to apply the handler to one call.
+Use `given` to supply the handler for a single call.
 
 ```telos
-publish("First post") given decline()
+roll_dice() given fixed_die(6)
 ```
 
-Here `decline()` answers `false`, so `publish` returns `"draft"` without
-prompting. A separate call to `publish` still needs an answer.
+Both rolls return `6`, so `roll_dice()` returns `12` without prompting.
+Calling `roll_dice()` without `given` prompts for both rolls again.
 
 ## Examples
 
@@ -56,7 +65,7 @@ prompting. A separate call to `publish` still needs an answer.
 - [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 
-## Development
+## Local development
 
 Install [mise](https://mise.jdx.dev) and run these commands from the repository
 root. The [development guide](docs/development.md) lists the full set of tasks.
