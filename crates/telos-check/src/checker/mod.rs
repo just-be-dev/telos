@@ -406,6 +406,9 @@ pub(crate) struct Checker<'p> {
     /// Requirements an inferred declaration leaves unresolved, with their arguments
     /// and where the first was requested.
     inferred_exports: HashMap<String, Vec<(String, Vec<Ty>, Span)>>,
+    /// Per `for` loop over evidence, its anchor and the span of its source
+    /// expression, where a source no implementation traverses is reported.
+    traversal_sources: HashMap<Span, Span>,
     /// For a function whose row has requirements tracked per site: those effects, and
     /// `Tuple([signature, Tuple(args of each)])` generalized together.
     req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
@@ -546,6 +549,7 @@ impl<'p> Checker<'p> {
             site_env: canonical::SiteEnv::default(),
             canonical_wraps: Vec::new(),
             inferred_exports: HashMap::new(),
+            traversal_sources: HashMap::new(),
             req_arg_schemes: HashMap::new(),
             param_need_layout: HashMap::new(),
             op_callee: false,

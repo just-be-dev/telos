@@ -617,6 +617,18 @@ impl Checker<'_> {
     /// unless a canonical implementation is selected at the end of the group.
     pub(super) fn require_at(&mut self, effect: &str, args: Vec<Ty>, span: Span) {
         let Some(row) = self.current_req() else { return };
+        // A `for` loop's `Start` and `Next` requests share their anchor: they are one
+        // requirement, resolved once (iteration design D.4).
+        let earlier = self.sites.iter().find_map(|p| match p {
+            Pending::Site(s) if s.span == span && s.effect == effect && s.row == row => {
+                Some(s.args.clone())
+            }
+            _ => None,
+        });
+        if let Some(earlier) = earlier {
+            let _ = self.unify_args(&earlier, &args);
+            return;
+        }
         let env = self.site_env.clone();
         self.improve_now(&env, effect, &args, 0);
         self.sites.push(Pending::Site(Site { effect: effect.to_owned(), args, row, span, env }));
@@ -991,6 +1003,13 @@ impl Checker<'_> {
         exports.push((effect.to_owned(), args, span));
     }
 
+    /// Whether `t` is known: no inference variable and no unknown part.
+    fn known_type(&self, t: &Ty) -> bool {
+        let mut vars = HashSet::new();
+        self.store.free_vars(t, &mut vars);
+        vars.is_empty() && !self.store.has_unknown(t)
+    }
+
     /// Whether two instances' arguments can be the same; if so, make them so.
     fn unify_args(&mut self, a: &[Ty], b: &[Ty]) -> bool {
         if a.len() != b.len() {
@@ -1171,7 +1190,22 @@ impl Checker<'_> {
                 return;
             }
         }
-        // 5. Unresolved: it joins the row.
+        // 5. Unresolved. A `for` loop's source of a known type that nothing traverses
+        // is an error (iteration design D.4 step 5).
+        if depth == 0
+            && let Some(&source) = self.traversal_sources.get(&span)
+            && let Some(key) = args.first()
+            && self.known_type(key)
+        {
+            let shown = self.store.format(key);
+            let message = format!(
+                "for cannot traverse a {shown}: no implementation of Iterate<{shown}, ...> is in scope (spec §2.2)"
+            );
+            self.error(codes::TYPE_MISMATCH, message, source);
+            leftover.push((effect.to_owned(), None));
+            return;
+        }
+        // Otherwise it joins the row.
         match env.kind {
             BodyKind::Fn => {
                 if let Some(owner) = &env.inferred_owner {

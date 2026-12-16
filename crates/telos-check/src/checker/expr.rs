@@ -416,6 +416,7 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             (_, Some(traversal)) => {
+                self.traversal_sources.insert(traversal.anchor, items.anchor());
                 self.scope.define(TRAVERSAL_SOURCE, t.clone(), false);
                 let state = self.expr(&traversal.start);
                 self.scope.define(TRAVERSAL_STATE, state.clone(), false);
