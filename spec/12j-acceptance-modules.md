@@ -26,6 +26,9 @@ fn check() {
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
+| Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate.{count}` | Reject the first as an unknown name. Return `2` for the second. |
+| `for (i, x) in enumerate(take(Naturals, 2))` with `std/iterate` imported and an infinite user source `Naturals` | Visit `(0, 0)` and `(1, 1)`; request no item of `Naturals` past the second. |
+| Pass a function that requires `Counter` to `std/iterate`'s `map` | Reject at the argument: a view's function must be pure. |
 | Evaluate `check()` and then `apply("absent", "hello") given fixture()` | Return `Ok("hello")` and `Err(LoadError("absent", "missing"))`. Neither call needs a host loader. |
 | Call `apply` at a closed entry with no loader | Report the missing `Module<Plugin>` even for a literal path. |
 | Load a record with extra exports, then one missing `transform` | Project the first. Return a load error for the second before invoking any plugin code. |

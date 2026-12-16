@@ -24,6 +24,8 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Declare `impl<T> Iterate<Countdown, T, Int>` | Reject: `T` is not covered by the key or by a prerequisite. |
 | Call `total() requires Iterate<Countdown, String>` with only `Iterate<Countdown, Int, Int>` | Reject the request by improvement; try no other evidence. |
 | Use the item of `Iterate.Next(Countdown(3), s)` as a `String` | Reject: improvement fixes the item as `Int` at the request. |
+| Traverse `reversed([1, 2, 3])` and `reversed(reversed(1..3))` | Visit `3, 2, 1`. Reject the second: no `Reverse<Reversed<Range>>` evidence. |
+| Declare `impl Reverse<Countdown, Int, Int>` and traverse `reversed(Countdown(3))` | Visit the items its implementation yields. |
 
 ### 12.8 Optionality, errors and effects
 

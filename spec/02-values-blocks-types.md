@@ -64,9 +64,9 @@ Let `S` be the type of `e`. The loop makes one request of `Iterate<S>` at the `f
 
 Evaluate `e` once. Request `Start(source)` once. Before each iteration request `Next(source, state)` with the current state. On `None` the loop completes with `()` and makes no further request. On `Some((item, state))` keep the state, bind `p` to the item in a fresh scope and evaluate `body`. Request the next item only after `body` completes or continues. A loop left by `break`, `return` or any other transfer makes no further request. `Start` and every `Next` of one execution of the loop use the same evidence; an installation made inside `body` does not affect it. The loop's requirements are those of `e`, the unresolved prerequisites of the selected evidence, and those of `body`.
 
-The prelude implements `Iterate` for `List<T>` (by index), `Range` (§2.3.7) and the views of §2.3.8, and for no other type; `String` has none. An implementation may run a loop whose evidence is one of these standard implementations by any means with the same observable trace (§2.4).
+The prelude implements `Iterate` for `List<T>` (by index), `Range` (§2.3.7) and the views of §2.3.8, and for no other type; `String` has none. `std/iterate` implements it for its own views. An implementation may run a loop whose evidence is one of these standard implementations by any means with the same observable trace (§2.4).
 
-The prelude also provides generic consumers, ordinary functions over any source with `Iterate` evidence:
+The bundled module `std/iterate` (§11.5) provides generic consumers, ordinary functions over any source with `Iterate` evidence:
 
 ```text
 fn count<S>(source: S) -> Int requires Iterate<S>
@@ -77,7 +77,7 @@ fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A 
 fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
 ```
 
-Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. A program that declares a name of its own with one of these names keeps it: the consumer is not visible there, and nothing is reported as a duplicate.
+Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. The callback's requirements are the call's. A consumer is visible only where its module is imported, as `iterate.count` or by a selective import.
 
 ```text
 type Countdown = | Countdown(Int)
@@ -326,22 +326,33 @@ fn describe(n: Int) -> String {
 
 ```text
 Range.by(range: Range, step: Int) -> Stepped
-reversed(range: Range) -> Reversed<Range>
-reversed(view: Stepped) -> Reversed<Stepped>
+fn reversed<S>(source: S) -> Reversed<S> requires Reverse<S>
 String.scalars(text: String) -> Scalars
 ```
 
-`Range.by` and `String.scalars` are available while no binding or declaration named `Range` or `String` hides the prelude name, and `reversed` while no binding or declaration named `reversed` does. Each is an ordinary function value. Called directly, `reversed` takes either source; as a value it is the function on `Range`.
+`reversed` is an ordinary prelude function over the prelude effect `Reverse`, which has the operations and determined parameters of `Iterate` and traverses a source from its end:
+
+```text
+effect Reverse<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+impl<S, T, St> Iterate<Reversed<S>, T, St> requires Reverse<S, T, St>
+```
+
+The prelude implements `Reverse` for `List<T>`, `Range` and `Stepped`, and for no other type. A program may implement `Reverse` for a type it owns; `reversed` of that type then traverses through its implementation. `Reversed<S>` is opaque: only `reversed` builds one.
+
+`Range.by` and `String.scalars` are available while no binding or declaration named `Range` or `String` hides the prelude name, and `reversed` while no binding or declaration named `reversed` does. Each is an ordinary function value; `reversed` is generic like any other.
 
 **Steps.** `Range.by(a..b, step)` yields `a`, `a + step`, `a + 2 * step` and so on while the item is at most `b`, so the last item is `b` only when `step` divides `b - a`. It is empty when `a > b`. Arguments are evaluated in order (§2.3). A step of zero or less is a defect at the call, before any loop runs, like a negative `List.filled` count (§5.3.1). There is no descending step: write `reversed(Range.by(r, n))`.
 
-**Reversal.** `reversed(a..b)` yields `b` down to `a`, and is empty when `a > b`. `reversed(Range.by(a..b, step))` yields the items of `Range.by(a..b, step)` in the opposite order, starting from the last item, not from `b`: `reversed(Range.by(1..8, 3))` yields `7, 4, 1`. A `Reversed` view cannot be reversed again, and `reversed` of any other value is a type error. Items are exact `Int`s (§2.4), so every view works past any machine width.
+**Reversal.** `reversed(xs)` with `xs: List<T>` yields the items of `xs` from the last index down to 0, and reads the list as it was when `reversed` was called. `reversed(a..b)` yields `b` down to `a`, and is empty when `a > b`. `reversed(Range.by(a..b, step))` yields the items of `Range.by(a..b, step)` in the opposite order, starting from the last item, not from `b`: `reversed(Range.by(1..8, 3))` yields `7, 4, 1`. A `Reversed` view cannot be reversed again (there is no `Reverse<Reversed<S>>`), and `reversed` of a value with no `Reverse` evidence is rejected like any unresolved requirement (§5.6). Range items are exact `Int`s (§2.4), so every range view works past any machine width.
 
 **Scalars.** `String.scalars(text)` yields the Unicode scalar values of `text` in order, each as a `String` of one scalar; there is no character type. It does not yield bytes or grapheme clusters: `String.scalars("héllo")` yields five items, the string of an `e` followed by U+0301 COMBINING ACUTE ACCENT, one grapheme cluster, yields two, and `String.scalars("")` none.
 
 **No default traversal for `String`.** `for ch in text` with `text: String` is a type error, because a string has no single obvious traversal. The diagnostic names `String.scalars(text)`.
 
-**Values.** A view is an immutable value. It can be bound, passed, returned, stored and traversed more than once. Its type is one of `Stepped`, `Reversed<Range>`, `Reversed<Stepped>` and `Scalars`. Views are not comparable with `==`: compare their sources. A view renders as the call that built it, such as `reversed(Range.by(1..8, 3))` or `String.scalars("ab")`. It crosses the host boundary as that opaque rendering and cannot be passed back (§10.1).
+**Values.** A view is an immutable value; a list is a value (§5.3.1), so a later assignment to the variable a view was built from does not change the view. It can be bound, passed, returned, stored and traversed more than once. Its type is one of `Stepped`, `Reversed<S>` and `Scalars`. Views are not comparable with `==`: compare their sources. A view renders as the call that built it, such as `reversed(Range.by(1..8, 3))`, `reversed([1, 2])` or `String.scalars("ab")`. It crosses the host boundary as that opaque rendering and cannot be passed back (§10.1).
 
 ```text
 fn dark_columns(row: Int) -> String {
