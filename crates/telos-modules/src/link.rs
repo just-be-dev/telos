@@ -1051,9 +1051,9 @@ impl Renamer<'_> {
                 match &mut l.kind {
                     LoopKind::Loop => {}
                     LoopKind::While(cond) => self.expr(cond),
-                    LoopKind::For { binder, items } => {
+                    LoopKind::For { binder, items, .. } => {
                         self.expr(items);
-                        self.local(&binder.name);
+                        self.pattern(binder);
                     }
                 }
                 self.block(&mut l.body);

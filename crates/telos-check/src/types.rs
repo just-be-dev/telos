@@ -18,6 +18,38 @@ pub(crate) type VarId = usize;
 /// An error row (an index into [`Store`]).
 pub(crate) type RowId = usize;
 
+/// The type of a traversal view (spec §2.3.8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ViewTy {
+    /// `Stepped`: what `Range.by(range, step)` returns.
+    Stepped,
+    /// `Reversed<Range>` (`false`) or `Reversed<Stepped>` (`true`): what `reversed`
+    /// returns.
+    Reversed { stepped: bool },
+    /// `Scalars`: what `String.scalars(text)` returns.
+    Scalars,
+}
+
+impl ViewTy {
+    /// How the type is written.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Stepped => "Stepped",
+            Self::Reversed { stepped: false } => "Reversed<Range>",
+            Self::Reversed { stepped: true } => "Reversed<Stepped>",
+            Self::Scalars => "Scalars",
+        }
+    }
+
+    /// The type of the items `for` binds.
+    pub(crate) fn item(self) -> Ty {
+        match self {
+            Self::Scalars => Ty::Str,
+            Self::Stepped | Self::Reversed { .. } => Ty::Int,
+        }
+    }
+}
+
 /// A checker type.
 #[derive(Clone, Debug)]
 pub(crate) enum Ty {
@@ -36,6 +68,10 @@ pub(crate) enum Ty {
     List(Box<Ty>),
     /// `Range`: an inclusive range of `Int`s (spec §2.3.7).
     Range,
+    /// A traversal view (spec §2.3.8): `Stepped`, `Reversed<Range>`,
+    /// `Reversed<Stepped>` or `Scalars`. Closed and ground until user-defined
+    /// iteration makes them library types.
+    View(ViewTy),
     /// A reified error occurrence; only `Err(...)` and patterns hold one without raising it.
     Error(RowId),
     /// Parameters, result and the requirement row of a call.
@@ -583,6 +619,7 @@ impl Store {
             | (Ty::Unit, Ty::Unit)
             | (Ty::Range, Ty::Range)
             | (Ty::Never, Ty::Never) => Ok(()),
+            (Ty::View(x), Ty::View(y)) if x == y => Ok(()),
             (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
                     self.relate_in(x, y, mode, &a, &e)?;
@@ -944,6 +981,7 @@ impl Store {
             Ty::Int => out.push_str("Int"),
             Ty::Float => out.push_str("Float"),
             Ty::Range => out.push_str("Range"),
+            Ty::View(v) => out.push_str(v.name()),
             Ty::List(item) => {
                 out.push_str("List<");
                 self.write(&item, names, out);
@@ -1099,10 +1137,57 @@ impl Store {
         }
     }
 
+    /// Every unbound type variable a type mentions, in any position.
+    pub(crate) fn free_vars(&self, t: &Ty, out: &mut std::collections::HashSet<VarId>) {
+        match self.prune(t) {
+            Ty::Var(v) => {
+                out.insert(v);
+            }
+            Ty::Tuple(items) | Ty::Union(_, items) => {
+                for i in &items {
+                    self.free_vars(i, out);
+                }
+            }
+            Ty::Result(item, _) | Ty::Option(item) | Ty::List(item) | Ty::Op(_, item) => {
+                self.free_vars(&item, out);
+            }
+            Ty::Fn(params, ret, _) => {
+                for p in &params {
+                    self.free_vars(p, out);
+                }
+                self.free_vars(&ret, out);
+            }
+            Ty::Record(fields, rest) => {
+                for f in fields.values() {
+                    self.free_vars(f, out);
+                }
+                if let Some(rest) = rest {
+                    self.free_vars(&rest, out);
+                }
+            }
+            Ty::Handler(h) => {
+                for p in h.params.iter().chain(&h.args).chain(&h.answer).chain(&h.input) {
+                    self.free_vars(p, out);
+                }
+            }
+            Ty::Config(c) => {
+                for p in c.args.iter().chain(&c.answer).chain(&c.input) {
+                    self.free_vars(p, out);
+                }
+            }
+            Ty::Full(payload, row) => {
+                self.free_vars(&payload, out);
+                self.free_vars(&row, out);
+            }
+            _ => {}
+        }
+    }
+
     /// The part of a type that cannot be compared with `==`, if any.
     pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
         match self.prune(t) {
             p @ (Ty::Fn(..)
+            | Ty::View(_)
             | Ty::Handler(_)
             | Ty::Config(_)
             | Ty::Effect(_)

@@ -1,0 +1,26 @@
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        if n <= 0 {
+            None
+        } else {
+            Some((n, n - 1))
+        }
+    }
+}
+fn main() -> Int {
+    let state = Iterate.Start(Countdown(3))
+    match Iterate.Next(Countdown(3), state) {
+        None => 0
+        Some((item, _)) => {
+            let s: String = item
+            1
+        }
+    }
+}

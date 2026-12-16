@@ -521,7 +521,7 @@ impl Parser<'_> {
     fn effect_decl(&mut self) -> PResult<EffectDecl> {
         let start = self.expect_kw(Keyword::Effect)?;
         let name = self.expect_upper()?;
-        let type_params = self.type_params()?;
+        let (type_params, keys) = self.effect_type_params()?;
         self.expect_sym(Symbol::Eq)?;
         let mut includes = Vec::new();
         let cases = self.op_cases(&name.name, Some(&mut includes))?;
@@ -531,7 +531,14 @@ impl Parser<'_> {
                 start,
             ));
         }
-        Ok(EffectDecl { name, type_params, cases, includes, span: self.span_from(start.start) })
+        Ok(EffectDecl {
+            name,
+            type_params,
+            keys,
+            cases,
+            includes,
+            span: self.span_from(start.start),
+        })
     }
 
     /// The `| Op ...` cases; `| ..Name` inclusions go to `includes`, where allowed.
@@ -763,6 +770,7 @@ impl Parser<'_> {
             inline_effect = Some(EffectDecl {
                 name: inline_name,
                 type_params: Vec::new(),
+                keys: 0,
                 cases,
                 includes: Vec::new(),
                 span: self.span_from(keyword.start),
@@ -1458,6 +1466,48 @@ impl Parser<'_> {
         }
         self.expect_sym(Symbol::Gt)?;
         Ok(out)
+    }
+
+    /// `<K, ... -> D, ...>` after an effect name (spec §5.6.6): its type parameters
+    /// and how many of them are keys. Without `->`, every parameter is a key; with it,
+    /// both sides are non-empty.
+    fn effect_type_params(&mut self) -> PResult<(Vec<Ident>, usize)> {
+        if !self.is_sym(Symbol::Lt) {
+            return Ok((Vec::new(), 0));
+        }
+        self.next();
+        let mut out = Vec::new();
+        let mut keys = None;
+        loop {
+            if self.is_sym(Symbol::Arrow) {
+                let arrow = self.next().span;
+                if keys.is_some() {
+                    return Err(syntax_error(
+                        "An effect's type parameters have at most one `->` between its key and its determined parameters (spec §5.6.6)",
+                        arrow,
+                    ));
+                }
+                if out.is_empty() {
+                    return Err(syntax_error(
+                        "Determined type parameters need at least one key parameter before `->` (spec §5.6.6)",
+                        arrow,
+                    ));
+                }
+                keys = Some(out.len());
+            }
+            out.push(self.expect_upper()?);
+            if self.is_sym(Symbol::Comma) {
+                self.next();
+                continue;
+            }
+            if self.is_sym(Symbol::Arrow) {
+                continue;
+            }
+            break;
+        }
+        self.expect_sym(Symbol::Gt)?;
+        let keys = keys.unwrap_or(out.len());
+        Ok((out, keys))
     }
 
     fn return_type(&mut self) -> PResult<Option<Type>> {
@@ -2387,15 +2437,14 @@ impl Parser<'_> {
                     ExprKind::Loop(Box::new(Loop { kind: LoopKind::While(cond), body }))
                 }
                 _ => {
-                    let binder = if p.is_sym(Symbol::Underscore) {
-                        Ident { name: "_".into(), span: p.next().span }
-                    } else {
-                        p.expect_ident()?
-                    };
+                    // N7: the binder is a pattern; the checker requires it to be
+                    // irrefutable (spec §2.2).
+                    let binder = p.pattern()?;
                     p.expect_kw(Keyword::In)?;
                     let items = p.expression()?;
                     let body = p.block()?;
-                    ExprKind::Loop(Box::new(Loop { kind: LoopKind::For { binder, items }, body }))
+                    let kind = LoopKind::For { binder, items, traversal: None };
+                    ExprKind::Loop(Box::new(Loop { kind, body }))
                 }
             };
             Ok(Expr { kind, span: p.span_from(start) })

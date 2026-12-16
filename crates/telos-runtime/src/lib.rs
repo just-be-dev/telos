@@ -64,6 +64,7 @@ pub mod scheduler;
 mod stack;
 mod tasks;
 pub mod value;
+mod views;
 mod wait;
 
 use std::rc::Rc;

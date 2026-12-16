@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A residual requirement whose type arguments nothing determines is rejected, not exported",
+  "source": "undetermined-instance.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "ambiguous",
+        "severity": "error",
+        "loc": {
+          "line": 20,
+          "col": 9
+        },
+        "message": "main requires Display<'a>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

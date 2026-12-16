@@ -1,0 +1,158 @@
+// §2.3.8 Traversal views. Range.by(r, step) visits every step-th Int of r from
+// its first bound, reversed(r) visits a range or a Range.by view last first, and
+// String.scalars(text) visits the Unicode scalar values of text, each a String
+// of one scalar: not bytes, not grapheme clusters. A view holds only its
+// source's bounds or text, so building one over a huge range costs nothing,
+// and every view follows the loop rules of §2.3.7.
+effect Log =
+    | Bound(which: String, n: Int) -> Int
+
+fn ints(label: String, total: Int) -> String {
+    "{label}={total}"
+}
+
+fn stepped() -> (String, String, String, String, String) {
+    mut a = ""
+    for n in Range.by(1..8, 2) {
+        a = "{a}{n},"
+    }
+    mut b = ""
+    for n in Range.by(1..7, 2) {
+        b = "{b}{n},"
+    }
+    mut c = ""
+    for n in Range.by(5..5, 3) {
+        c = "{c}{n},"
+    }
+    mut d = ""
+    for n in Range.by(8..1, 2) {
+        d = "{d}{n},"
+    }
+    mut e = ""
+    for n in Range.by(-7..-1, 3) {
+        e = "{e}{n},"
+    }
+    (a, b, c, d, e)
+}
+
+fn backwards() -> (String, String, String, String, String) {
+    mut a = ""
+    for n in reversed(1..4) {
+        a = "{a}{n},"
+    }
+    mut b = ""
+    for n in reversed(4..1) {
+        b = "{b}{n},"
+    }
+    mut c = ""
+    for n in reversed(Range.by(1..8, 3)) {
+        c = "{c}{n},"
+    }
+    mut d = ""
+    for n in reversed(Range.by(-7..-1, 3)) {
+        d = "{d}{n},"
+    }
+    mut e = ""
+    for n in reversed(Range.by(0..0, 5)) {
+        e = "{e}{n},"
+    }
+    (a, b, c, d, e)
+}
+
+fn beyond_machine_width() -> String {
+    mut out = ""
+    for n in Range.by(9223372036854775800..9223372036854775816, 5) {
+        out = "{out}{n},"
+    }
+    for n in reversed(Range.by(18446744073709551610..18446744073709551620, 4)) {
+        out = "{out}{n},"
+    }
+    out
+}
+
+fn first_multiple_over(limit: Int) -> Int {
+    for n in Range.by(0..1000000000000, 7) {
+        if n > limit {
+            return n
+        }
+    }
+    -1
+}
+
+fn countdown_until(stop: Int) -> Int {
+    mut total = 0
+    for n in reversed(1..1000000000000) {
+        if n < stop {
+            break
+        }
+        total = total + 1
+    }
+    total
+}
+
+fn odd_only(r: Range) -> Int {
+    mut total = 0
+    for n in reversed(r) {
+        if n % 2 == 0 {
+            continue
+        }
+        total = total + n
+    }
+    total
+}
+
+fn scalars(text: String) -> (String, Int) {
+    mut out = ""
+    mut count = 0
+    for ch in String.scalars(text) {
+        out = "{out}[{ch}]"
+        count = count + 1
+    }
+    (out, count)
+}
+
+fn views_are_values() -> (Stepped, Reversed<Stepped>, Reversed<Range>, Scalars, Int) {
+    let by = Range.by
+    let s = by(1..9, 4)
+    mut total = 0
+    for n in s {
+        total = total + n
+    }
+    for n in s {
+        total = total + n
+    }
+    (s, reversed(s), reversed(1..2), String.scalars("ab"), total)
+}
+
+fn lengths() -> (Int, Int, Int) {
+    let xs = [10, 20, 30]
+    mut last = 0
+    for i in 0..List.length(xs) - 1 {
+        last = xs[i]
+    }
+    (List.length(xs), List.length([]), last)
+}
+
+fn zero_step(step: Int) -> Int {
+    let s = Range.by(1..3, step)
+    0
+}
+
+fn step_once() -> Int requires Log {
+    mut total = 0
+    for n in Range.by(Log.Bound("first", 1)..Log.Bound("last", 3), Log.Bound("step", 1)) {
+        total = total + n
+    }
+    total
+}
+
+fn ask_each() -> Int requires Log {
+    mut total = 0
+    for ch in String.scalars("ab") {
+        total = total + Log.Bound(ch, total)
+    }
+    for n in reversed(Range.by(1..5, 2)) {
+        total = total + Log.Bound("n", n)
+    }
+    total
+}

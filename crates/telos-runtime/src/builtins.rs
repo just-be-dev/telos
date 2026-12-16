@@ -1,6 +1,7 @@
 //! Prelude functions the runtime implements: `List.each`, `List.map` and `boundary`
-//! (provisional: audit decision P6), and `List.filled` and `List.get` (§5.3.1, in
-//! [`lists`](crate::lists)).
+//! (provisional: audit decision P6), `List.filled`, `List.get` and `List.length`
+//! (§5.3.1, in [`lists`](crate::lists)), and the traversal views `Range.by`,
+//! `reversed` and `String.scalars` (§2.3.8).
 //!
 //! Each runs its callbacks through ordinary frames, so a long list or a deep
 //! `boundary` takes no native stack. `boundary(f)` calls `f` with an exit function;
@@ -38,6 +39,18 @@ pub enum Builtin {
     ListFilled,
     /// `List.get(list, index)` (§5.3.1).
     ListGet,
+    /// `List.length(list)` (§5.3.1).
+    ListLength,
+    /// `Range.by(range, step)` (§2.3.8).
+    RangeBy,
+    /// `reversed(source)` of a range or a `Range.by` view (§2.3.8).
+    Reversed,
+    /// `String.scalars(text)` (§2.3.8).
+    StringScalars,
+    /// The start of a standard traversal (`std/iterate`, iteration design D.9).
+    TraversalStart,
+    /// The step of a standard traversal.
+    TraversalStep,
     /// `boundary(f)`.
     Boundary,
     /// `Op.invoke(request)` (spec §5.9).
@@ -72,8 +85,19 @@ impl Builtin {
             "map" => Some(Self::ListMap),
             "filled" => Some(Self::ListFilled),
             "get" => Some(Self::ListGet),
+            "length" => Some(Self::ListLength),
             _ => None,
         }
+    }
+
+    /// The `Range.<name>` function, if the prelude has one.
+    pub(crate) fn range_function(name: &str) -> Option<Self> {
+        (name == "by").then_some(Self::RangeBy)
+    }
+
+    /// The `String.<name>` function, if the prelude has one.
+    pub(crate) fn string_function(name: &str) -> Option<Self> {
+        (name == "scalars").then_some(Self::StringScalars)
     }
 
     /// How the value prints: `<fn List.each>`.
@@ -84,6 +108,12 @@ impl Builtin {
             Self::ListMap => "List.map",
             Self::ListFilled => "List.filled",
             Self::ListGet => "List.get",
+            Self::ListLength => "List.length",
+            Self::RangeBy => "Range.by",
+            Self::Reversed => "reversed",
+            Self::StringScalars => "String.scalars",
+            Self::TraversalStart => "iterate_start",
+            Self::TraversalStep => "iterate_step",
             Self::Boundary => "boundary",
             Self::OpInvoke => "Op.invoke",
             Self::Bracket => "bracket",
@@ -102,6 +132,10 @@ impl Builtin {
     pub(crate) fn arity(&self) -> usize {
         match self {
             Self::ListEach | Self::ListMap | Self::ListFilled | Self::ListGet => 2,
+            Self::RangeBy => 2,
+            Self::ListLength | Self::Reversed | Self::StringScalars => 1,
+            Self::TraversalStart => 1,
+            Self::TraversalStep => 2,
             Self::Boundary | Self::Exit(_) | Self::OpInvoke | Self::Seconds => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
@@ -273,6 +307,37 @@ pub(crate) fn apply(
             let (list, index) = (arg(), arg());
             let item = crate::lists::get(&list, &index, site)?;
             m.give(item);
+            Ok(())
+        }
+        Builtin::ListLength => {
+            let list = arg();
+            let length = crate::lists::length(&list, site)?;
+            m.give(length);
+            Ok(())
+        }
+        Builtin::RangeBy => {
+            let (range, step) = (arg(), arg());
+            m.give(crate::views::range_by(&range, &step, site)?);
+            Ok(())
+        }
+        Builtin::Reversed => {
+            let source = arg();
+            m.give(crate::views::reversed(&source, site)?);
+            Ok(())
+        }
+        Builtin::StringScalars => {
+            let text = arg();
+            m.give(crate::views::scalars(&text, site)?);
+            Ok(())
+        }
+        Builtin::TraversalStart => {
+            let source = arg();
+            m.give(crate::views::traversal_start(&source, site)?);
+            Ok(())
+        }
+        Builtin::TraversalStep => {
+            let (source, state) = (arg(), arg());
+            m.give(crate::views::traversal_step(&source, &state, site)?);
             Ok(())
         }
         Builtin::Boundary => {

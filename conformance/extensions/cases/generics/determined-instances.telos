@@ -1,0 +1,48 @@
+effect Display<T> =
+    | Show(value: T) -> String
+
+effect Source<T> =
+    | Get -> T
+
+impl Display<Int> {
+    Show(value) => "decimal"
+}
+
+impl<T> Display<T?> requires Display<T> {
+    Show(value) => match value {
+        Some(v) => Display.Show(v)
+        None => "none"
+    }
+}
+
+impl fixed_source(value: Int) for Source<Int> {
+    Get => value
+}
+
+fn show(value) {
+    Display.Show(value)
+}
+
+fn show_both(value) {
+    (Display.Show(value), show(value))
+}
+
+fn annotated() -> String {
+    let nothing: Int? = None
+    show(nothing)
+}
+
+fn read() {
+    Source.Get
+}
+
+fn read_and_drop() -> Int {
+    {
+        let _ = read()
+        1
+    } given fixed_source(42)
+}
+
+fn main() {
+    (show(1), show_both(Some(2)), annotated(), read_and_drop())
+}

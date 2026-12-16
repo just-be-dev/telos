@@ -19,6 +19,11 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Return a closure or map retaining a local formatter through list evidence | Reject the escape even when the outer evidence is canonical. |
 | Lookup under a different hash strategy | Use the map's original strategy. |
 | Replay compiled code after another implementation becomes available | Preserve the pinned implementation graph and the original exported rows. |
+| Call `count(Countdown(4))` with `count<S>` requiring `Iterate<S>` (§5.6.6) | Select the canonical `Iterate<Countdown, Int, Int>` by its key and return `4`. The body of `count` treats the item and state as abstract. |
+| Supply `Iterate<Countdown, Int, Int>` and `Iterate<Countdown, String, Int>` canonically | Reject the second as overlapping: keys alone decide overlap. A named alternative remains legal. |
+| Declare `impl<T> Iterate<Countdown, T, Int>` | Reject: `T` is not covered by the key or by a prerequisite. |
+| Call `total() requires Iterate<Countdown, String>` with only `Iterate<Countdown, Int, Int>` | Reject the request by improvement; try no other evidence. |
+| Use the item of `Iterate.Next(Countdown(3), s)` as a `String` | Reject: improvement fixes the item as `Int` at the request. |
 
 ### 12.8 Optionality, errors and effects
 

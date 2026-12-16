@@ -179,6 +179,7 @@ module.exports = grammar({
     effect_declaration: ($) => seq(
       'effect',
       field('name', $.type_identifier),
+      optional(field('type_parameters', $.effect_type_parameters)),
       '=',
       $._operation_cases,
     ),
@@ -401,6 +402,16 @@ module.exports = grammar({
     ),
 
     type_parameters: ($) => seq('<', commaSep1($.type_identifier), optional(','), '>'),
+
+    // `effect Iterate<Source -> Item, State>`: key parameters, then optionally
+    // `->` and the parameters they determine (spec §5.6.6).
+    effect_type_parameters: ($) => seq(
+      '<',
+      commaSep1(field('key', $.type_identifier)),
+      optional(seq('->', commaSep1(field('determined', $.type_identifier)))),
+      optional(','),
+      '>',
+    ),
 
     parameters: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
 

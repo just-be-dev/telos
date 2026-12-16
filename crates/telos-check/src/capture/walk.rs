@@ -1072,7 +1072,11 @@ impl<'p> Analyzer<'p> {
                 self.expr(c);
             }
             if let (LoopKind::For { binder, .. }, Some(v)) = (&l.kind, &item) {
-                self.bind(&binder.name, Binding::Val(v.clone()));
+                match &binder.kind {
+                    PatternKind::Bind(name) => self.bind(&name.name, Binding::Val(v.clone())),
+                    PatternKind::Wild => self.bind("_", Binding::Val(v.clone())),
+                    _ => self.bind_pattern(binder, v),
+                }
             }
             self.block(&l.body);
             self.scopes.truncate(base);
@@ -1225,6 +1229,11 @@ impl<'p> Analyzer<'p> {
                 }
                 Some("List") if !self.fns.contains_key("List") => {
                     return self.list_call(&name.name, args, open);
+                }
+                // Traversal views (§2.3.8) hold only their source's data.
+                Some("Range" | "String") => {
+                    self.args(args);
+                    return Val::owned();
                 }
                 Some("Op") if name.name == "invoke" => {
                     for a in args {
@@ -1583,7 +1592,9 @@ impl<'p> Analyzer<'p> {
             }
             TypeKind::Union(items) => items.iter().all(|t| self.plain(t, depth + 1)),
             TypeKind::Name { name, args } => match name.name.as_str() {
-                "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" => true,
+                "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" | "Range" | "Stepped"
+                | "Scalars" => true,
+                "Reversed" => args.iter().all(|t| self.plain(t, depth + 1)),
                 "List" | "Option" | "Result" => args.iter().all(|t| self.plain(t, depth + 1)),
                 n => {
                     if let Some(fields) = self.errors.get(n) {

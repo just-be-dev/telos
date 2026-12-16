@@ -1,0 +1,40 @@
+// §2.2, §5.6.1: a for loop's evidence is chosen at the loop like any request's.
+// A `given` around the loop in the same body wins over the canonical
+// implementation; a loop in a called function is unaffected unless that function
+// declares the requirement.
+impl backwards<T>() for Iterate<List<T>, T, Int> {
+    Start(xs) => List.length(xs) - 1
+    Next(xs, i) => {
+        if i < 0 { None } else { (xs[i], i - 1) }
+    }
+}
+
+fn digits(xs: List<Int>) -> Int {
+    mut t = 0
+    for x in xs {
+        t = t * 10 + x
+    }
+    t
+}
+
+fn declared(xs: List<Int>) -> Int requires Iterate<List<Int>, Int> {
+    mut t = 0
+    for x in xs {
+        t = t * 10 + x
+    }
+    t
+}
+
+fn scoped() -> (Int, Int, Int) {
+    {
+        mut t = 0
+        for x in [1, 2, 3] {
+            t = t * 10 + x
+        }
+        (t, digits([1, 2, 3]), declared([1, 2, 3]))
+    } given backwards()
+}
+
+fn canonical() -> (Int, Int) {
+    (digits([1, 2, 3]), declared([1, 2, 3]))
+}

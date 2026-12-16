@@ -1,0 +1,42 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Inferred requirements whose arguments a caller or an installation determines are accepted",
+  "source": "determined-instances.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.3"],
+  "note": "Positive counterpart of undetermined-instance: an argument variable in the signature is exported (§5.6.3), an annotation determines it, and a `given` around the call can take an argument the callee left open (§5.6.1 step 2).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "exported, annotated and installed instances",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "decimal"
+            },
+            {
+              "tuple": [
+                {
+                  "string": "decimal"
+                },
+                {
+                  "string": "decimal"
+                }
+              ]
+            },
+            {
+              "string": "none"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

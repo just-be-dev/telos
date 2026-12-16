@@ -1,0 +1,287 @@
+{
+  "format": "telos-conformance/1",
+  "title": "the generic consumers traverse lists, ranges, scalars and user sources, stop early on infinite sources, and forward evidence",
+  "source": "consumers.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.3", "§5.6.6"],
+  "note": "Proposed, iteration design phase 4: the prelude's generic consumers count, any, all, find, fold and collect are ordinary functions over Iterate evidence (§2.2, §5.6.6); a program that declares one of these names keeps its own.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "count over a list, a range, a user source, scalars and an empty list",
+      "mode": "call",
+      "entry": "counts",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "10"
+            },
+            {
+              "int": "4"
+            },
+            {
+              "int": "5"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "fold with a shared step, digits and reversed scalars",
+      "mode": "call",
+      "entry": "sums",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "6"
+            },
+            {
+              "int": "10"
+            },
+            {
+              "int": "321"
+            },
+            {
+              "string": "cba"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "any, all and find return from an infinite source",
+      "mode": "call",
+      "entry": "short_circuit",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "6"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty sources",
+      "mode": "call",
+      "entry": "empty",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": false
+            },
+            {
+              "bool": true
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "list": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the closure parameter is typed by the source's evidence",
+      "mode": "call",
+      "entry": "third_row",
+      "args": [],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "tuple": [
+                  {
+                    "int": "2"
+                  },
+                  {
+                    "int": "1"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "collect keeps the traversal order",
+      "mode": "call",
+      "entry": "collected",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "7"
+                },
+                {
+                  "int": "8"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "ñ"
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "optional items are visited and found",
+      "mode": "call",
+      "entry": "optional_items",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "variant": {
+                      "family": "Option",
+                      "tag": "None",
+                      "fields": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "int": "3"
+            },
+            {
+              "list": [
+                {
+                  "variant": {
+                    "family": "Option",
+                    "tag": "Some",
+                    "fields": [
+                      {
+                        "int": "1"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "variant": {
+                    "family": "Option",
+                    "tag": "None",
+                    "fields": []
+                  }
+                },
+                {
+                  "variant": {
+                    "family": "Option",
+                    "tag": "Some",
+                    "fields": [
+                      {
+                        "int": "3"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "evidence forwarded through two generic functions",
+      "mode": "call",
+      "entry": "forwarded",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

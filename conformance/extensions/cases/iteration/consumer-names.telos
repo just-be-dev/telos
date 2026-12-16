@@ -1,0 +1,22 @@
+// The consumers never shadow a program's names. A program that declares count
+// keeps its own; a local named find hides the library's like any outer name; the
+// consumers it does not declare are still available.
+fn count(label: String) -> String {
+    "count {label}"
+}
+
+impl any() for Iterate<List<Int>, Int, Int> {
+    Start(_) => 0
+    Next(xs, i) => {
+        if i >= List.length(xs) { None } else { (xs[i] * 10, i + 1) }
+    }
+}
+
+fn names() -> (String, Int, Int, Bool) {
+    let find = fn(x: Int) { x + 1 }
+    (count("ours"), find(1), fold([1, 2], 0, fn(t, x) { t + x }), all([1, 2], fn(x) { x > 0 }))
+}
+
+fn named_evidence() -> Int {
+    { fold([1, 2], 0, fn(t, x) { t + x }) } given any()
+}

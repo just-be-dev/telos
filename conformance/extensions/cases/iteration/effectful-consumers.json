@@ -1,0 +1,534 @@
+{
+  "format": "telos-conformance/1",
+  "title": "consumers keep the effects of their callbacks and of their source's evidence, and request nothing after the answer is known",
+  "source": "effectful-consumers.telos",
+  "tier": "normative",
+  "spec": ["§2.2", "§5.6.2", "§5.6.6"],
+  "note": "Proposed, iteration design phase 4: the prelude's generic consumers count, any, all, find, fold and collect are ordinary functions over Iterate evidence (§2.2, §5.6.6); a program that declares one of these names keeps its own.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "find requests no item after the match",
+      "mode": "start",
+      "entry": "first_urgent",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "hi"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "urgent"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "string": "urgent"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "find reaches the end of the source",
+      "mode": "start",
+      "entry": "first_urgent",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "hi"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "any stops at the first item that holds",
+      "mode": "start",
+      "entry": "any_logged",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      ],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "saw 1"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "saw 2"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "all stops at the first item that fails",
+      "mode": "start",
+      "entry": "all_logged",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "check 1"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "check 2"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": false
+        }
+      }
+    },
+    {
+      "name": "fold interleaves Next with the step's requests",
+      "mode": "start",
+      "entry": "tally",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Log", "Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "x"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "x"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "y"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Note",
+            "args": [
+              {
+                "string": "y"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "collect traverses an effectful source once",
+      "mode": "start",
+      "entry": "drain",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "a"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "string": "c"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "string": "a"
+            },
+            {
+              "string": "b"
+            },
+            {
+              "string": "c"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "count of an empty effectful source",
+      "mode": "start",
+      "entry": "size",
+      "args": [
+        {
+          "string": "in"
+        }
+      ],
+      "capabilities": ["Mail"],
+      "script": [
+        {
+          "request": {
+            "effect": "Mail",
+            "op": "Receive",
+            "args": [
+              {
+                "string": "in"
+              }
+            ]
+          },
+          "resume": {
+            "variant": {
+              "family": "Option",
+              "tag": "None",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "a given around the call chooses the consumer's evidence",
+      "mode": "call",
+      "entry": "scoped",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "3"
+                  }
+                ]
+              }
+            },
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

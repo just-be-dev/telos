@@ -114,6 +114,242 @@ pub fn link(program: &mut Program) -> bool {
     used
 }
 
+// --- std/iterate ---------------------------------------------------------------
+
+/// The traversal effect `for` loops use (spec §2.2, §5.6.6).
+pub const ITERATE: &str = "Iterate";
+
+/// The prefix of the names of the standard `Iterate` implementations, which `for`
+/// may lower to the runtime's built-in traversal (iteration design D.9). No program
+/// can write a name with `#`.
+pub const STANDARD_ITERATE: &str = "impl Iterate#std/";
+
+/// The built-in first state of a standard traversal: `0` for a list or the scalars
+/// of a string (an index, a byte offset), the first integer of a range or an `Int`
+/// view. Reachable only from the declarations below.
+pub const ITERATE_START: &str = "#iterate_start";
+/// The built-in step of a standard traversal: `(item, next state)` or `None`.
+pub const ITERATE_STEP: &str = "#iterate_step";
+
+const ITERATE_DECLARATIONS: &str = "\
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+impl<T> Iterate<List<T>, T, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Range, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Stepped, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Reversed<Range>, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Reversed<Stepped>, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Scalars, String, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+";
+
+/// The names of the standard implementations, in declaration order.
+const STANDARD_SOURCES: [&str; 6] =
+    ["List", "Range", "Stepped", "Reversed<Range>", "Reversed<Stepped>", "Scalars"];
+
+/// The `std/iterate` declarations: the effect and the standard implementations, with
+/// spans from `base` on.
+///
+/// # Panics
+///
+/// Never: the text is fixed and parses (a test checks it).
+#[must_use]
+pub fn iterate_declarations(base: u32) -> Vec<Decl> {
+    #[allow(clippy::expect_used)]
+    let source = Source::new("<telos library: std/iterate>", ITERATE_DECLARATIONS).expect("small");
+    #[allow(clippy::expect_used)]
+    let mut program =
+        crate::parse_with(&source, crate::ParseOptions::default().at_base(base)).expect("parses");
+    let mut sources = STANDARD_SOURCES.iter();
+    for decl in &mut program.decls {
+        if let Decl::Impl(d) = decl
+            && let Some(name) = sources.next()
+        {
+            d.name.name = format!("{STANDARD_ITERATE}{name}");
+        }
+    }
+    visit_expressions(&mut program, &mut |e| {
+        if let ExprKind::Var(name) = &mut e.kind
+            && let Some(hidden) = match name.as_str() {
+                "iterate_start" => Some(ITERATE_START),
+                "iterate_step" => Some(ITERATE_STEP),
+                _ => None,
+            }
+        {
+            *name = hidden.to_owned();
+        }
+    });
+    program.decls
+}
+
+/// The generic consumers of `std/iterate` (iteration design phase 4): ordinary
+/// functions over any source with `Iterate` evidence. Each traverses its source at
+/// most once (one `Start`, then `Next` until `None` or until the answer is known),
+/// calls its callback once per item it visits, in order, and keeps the callback's
+/// effects (`requires R`).
+const CONSUMER_DECLARATIONS: &str = "\
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    for _ in source {
+        n += 1
+    }
+    n
+}
+
+fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+    for item in source {
+        if test(item) {
+            return true
+        }
+    }
+    false
+}
+
+fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+    for item in source {
+        if test(item) == false {
+            return false
+        }
+    }
+    true
+}
+
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R {
+    for item in source {
+        if wanted(item) {
+            return Some(item)
+        }
+    }
+    None
+}
+
+fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
+    requires Iterate<S, T> | R {
+    mut acc = initial
+    for item in source {
+        acc = step(acc, item)
+    }
+    acc
+}
+
+fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
+    mut n = 0
+    mut buffer = []
+    for item in source {
+        if n == List.length(buffer) {
+            mut grown = List.filled(2 * n + 1, item)
+            mut i = 0
+            while i < n {
+                grown[i] = buffer[i]
+                i += 1
+            }
+            buffer = grown
+        }
+        buffer[n] = item
+        n += 1
+    }
+    match List.get(buffer, 0) {
+        None => []
+        Some(first) => {
+            mut out = List.filled(n, first)
+            mut i = 0
+            while i < n {
+                out[i] = buffer[i]
+                i += 1
+            }
+            out
+        }
+    }
+}
+";
+
+/// The names of the generic consumers, in declaration order.
+pub const CONSUMERS: [&str; 6] = ["count", "any", "all", "find", "fold", "collect"];
+
+/// The generic consumers, with spans from `base` on.
+///
+/// # Panics
+///
+/// Never: the text is fixed and parses (a test checks it).
+#[must_use]
+pub fn consumer_declarations(base: u32) -> Vec<Decl> {
+    #[allow(clippy::expect_used)]
+    let source = Source::new("<telos library: std/iterate>", CONSUMER_DECLARATIONS).expect("small");
+    #[allow(clippy::expect_used)]
+    let program =
+        crate::parse_with(&source, crate::ParseOptions::default().at_base(base)).expect("parses");
+    program.decls
+}
+
+/// Add the `std/iterate` declarations to `program`, after its own, with spans past
+/// the end of its text. Does nothing when they are there already, or when the
+/// program declares `Iterate` itself (the checker rejects that declaration).
+///
+/// A consumer ([`CONSUMERS`]) is added only when the program refers to its name
+/// and declares nothing of that name itself: a program's own `count` is never
+/// shadowed, replaced or reported as a duplicate, and a program that uses no
+/// consumer is checked and run exactly as before. Returns the consumers added, which
+/// are the library's, not the program's (the checker does not report their types).
+pub fn link_iterate(program: &mut Program) -> Vec<String> {
+    let declares = |d: &Decl| match d {
+        Decl::Effect(e) => e.name.name == ITERATE,
+        Decl::Impl(i) => i.name.name.starts_with(STANDARD_ITERATE),
+        _ => false,
+    };
+    if program.decls.iter().any(declares) {
+        return Vec::new();
+    }
+    let declared: std::collections::HashSet<String> =
+        program.decls.iter().filter_map(declared_name).map(str::to_owned).collect();
+    let mut referred = std::collections::HashSet::new();
+    visit_expressions(program, &mut |e| {
+        if let ExprKind::Var(name) = &e.kind
+            && CONSUMERS.contains(&name.as_str())
+            && !declared.contains(name)
+        {
+            referred.insert(name.clone());
+        }
+    });
+    let base = program.decls.iter().map(|d| d.span().end).max().unwrap_or(0).saturating_add(1);
+    let standard = iterate_declarations(base);
+    let next = standard.iter().map(|d| d.span().end).max().unwrap_or(base).saturating_add(1);
+    program.decls.extend(standard);
+    let mut added = Vec::new();
+    for decl in consumer_declarations(next) {
+        if let Some(name) = declared_name(&decl)
+            && referred.contains(name)
+        {
+            added.push(name.to_owned());
+            program.decls.push(decl);
+        }
+    }
+    added
+}
+
 /// Visit every expression in the program, children before parents.
 pub fn visit_expressions(program: &mut Program, f: &mut dyn FnMut(&mut Expr)) {
     for decl in &mut program.decls {
@@ -323,7 +559,13 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
             match &mut l.kind {
                 LoopKind::Loop => {}
                 LoopKind::While(c) => expr(c, f),
-                LoopKind::For { items, .. } => expr(items, f),
+                LoopKind::For { items, traversal, .. } => {
+                    expr(items, f);
+                    if let Some(t) = traversal {
+                        expr(&mut t.start, f);
+                        expr(&mut t.next, f);
+                    }
+                }
             }
             block(&mut l.body, f);
         }
@@ -395,6 +637,54 @@ mod tests {
             "effect File =\n    | Open(p: String) -> Unit\n\nfn main() { File.open(1, 2) }\n",
         );
         assert!(!used);
+    }
+
+    fn consumers_linked(text: &str) -> (Vec<String>, Vec<String>) {
+        let source = Source::new("t", text).expect("small");
+        let mut program = crate::parse(&source).expect("parses");
+        let added = link_iterate(&mut program);
+        let fns = program
+            .decls
+            .iter()
+            .filter(|d| matches!(d, Decl::Fn(_)))
+            .filter_map(declared_name)
+            .map(str::to_owned)
+            .collect();
+        (added, fns)
+    }
+
+    #[test]
+    fn the_consumers_parse() {
+        let names: Vec<_> =
+            consumer_declarations(0).iter().filter_map(declared_name).map(str::to_owned).collect();
+        assert_eq!(names, CONSUMERS);
+    }
+
+    #[test]
+    fn only_the_consumers_a_program_refers_to_are_linked() {
+        let (added, fns) = consumers_linked("fn main() { fold([1], 0, fn(a, x) { count(a) }) }\n");
+        assert_eq!(added, ["count", "fold"]);
+        assert_eq!(fns, ["main", "count", "fold"]);
+        let (added, _) = consumers_linked("fn main() { 1 }\n");
+        assert!(added.is_empty());
+    }
+
+    #[test]
+    fn a_program_declaring_a_consumer_name_keeps_it() {
+        let text = "fn count(x: Int) -> Int { x }\n\nimpl find() for Iterate<Int, Int, Int> {\n    Start(n) => n\n    Next(_, n) => None\n}\n\nfn main() { (count(1), find, any) }\n";
+        let (added, fns) = consumers_linked(text);
+        assert_eq!(added, ["any"]);
+        assert_eq!(fns, ["count", "main", "any"]);
+    }
+
+    #[test]
+    fn linking_twice_adds_nothing() {
+        let source = Source::new("t", "fn main() { count([1]) }\n").expect("small");
+        let mut program = crate::parse(&source).expect("parses");
+        assert_eq!(link_iterate(&mut program), ["count"]);
+        let before = program.decls.len();
+        assert!(link_iterate(&mut program).is_empty());
+        assert_eq!(program.decls.len(), before);
     }
 
     #[test]

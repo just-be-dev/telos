@@ -1,0 +1,480 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Range.by, reversed and String.scalars traverse lazily, by Unicode scalar value, with invalid steps as defects; List.length counts items",
+  "source": "iteration-views.telos",
+  "tier": "normative",
+  "spec": ["§2.3.8", "§2.3.7", "§5.3.1", "§2.4"],
+  "note": "§2.3.8 (proposed) specifies traversal views: Range.by(range, step) returns a Stepped view of every step-th Int from the first bound, a step under 1 being a defect at the call; reversed(r) returns a Reversed<Range> or Reversed<Stepped> view; String.scalars(text) returns a Scalars view whose items are one-scalar Strings. Views follow §2.3.7's loop rules and cross the host boundary as opaque renderings. §5.3.1 adds List.length.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "Range.by steps from the first bound, a final partial step included",
+      "mode": "call",
+      "entry": "stepped",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "1,3,5,7,"
+            },
+            {
+              "string": "1,3,5,7,"
+            },
+            {
+              "string": "5,"
+            },
+            {
+              "string": ""
+            },
+            {
+              "string": "-7,-4,-1,"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reversed visits a range or a Range.by view last first; an empty range stays empty",
+      "mode": "call",
+      "entry": "backwards",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "4,3,2,1,"
+            },
+            {
+              "string": ""
+            },
+            {
+              "string": "7,4,1,"
+            },
+            {
+              "string": "-1,-4,-7,"
+            },
+            {
+              "string": "0,"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "stepped and reversed bounds beyond any machine width",
+      "mode": "call",
+      "entry": "beyond_machine_width",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "9223372036854775800,9223372036854775805,9223372036854775810,9223372036854775815,18446744073709551618,18446744073709551614,18446744073709551610,"
+        }
+      }
+    },
+    {
+      "name": "return from a huge stepped range",
+      "mode": "call",
+      "entry": "first_multiple_over",
+      "args": [
+        {
+          "int": "50"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "56"
+        }
+      }
+    },
+    {
+      "name": "break out of a huge reversed range",
+      "mode": "call",
+      "entry": "countdown_until",
+      "args": [
+        {
+          "int": "999999999990"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "11"
+        }
+      }
+    },
+    {
+      "name": "continue in a reversed range argument",
+      "mode": "call",
+      "entry": "odd_only",
+      "args": [
+        {
+          "range": {
+            "first": "1",
+            "last": "10"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "25"
+        }
+      }
+    },
+    {
+      "name": "reversed empty range argument",
+      "mode": "call",
+      "entry": "odd_only",
+      "args": [
+        {
+          "range": {
+            "first": "10",
+            "last": "1"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "ASCII scalars",
+      "mode": "call",
+      "entry": "scalars",
+      "args": [
+        {
+          "string": "abc"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[a][b][c]"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "multi-byte scalars are whole, not bytes",
+      "mode": "call",
+      "entry": "scalars",
+      "args": [
+        {
+          "string": "hé€😀"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[h][é][€][😀]"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a combining sequence is two scalars, not one grapheme",
+      "mode": "call",
+      "entry": "scalars",
+      "args": [
+        {
+          "string": "é"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[e][́]"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the empty string has no scalars",
+      "mode": "call",
+      "entry": "scalars",
+      "args": [
+        {
+          "string": ""
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": ""
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "views are values: bound, reused, reversed and rendered",
+      "mode": "call",
+      "entry": "views_are_values",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "opaque": "Range.by(1..9, 4)"
+            },
+            {
+              "opaque": "reversed(Range.by(1..9, 4))"
+            },
+            {
+              "opaque": "reversed(1..2)"
+            },
+            {
+              "opaque": "String.scalars(\"ab\")"
+            },
+            {
+              "int": "30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List.length counts items; 0..List.length(xs) - 1 is every index",
+      "mode": "call",
+      "entry": "lengths",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a zero step is a defect at the Range.by call",
+      "mode": "call",
+      "entry": "zero_step",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 137,
+            "col": 21
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative step is a defect at the Range.by call",
+      "mode": "call",
+      "entry": "zero_step",
+      "args": [
+        {
+          "int": "-2"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 137,
+            "col": 21
+          }
+        }
+      }
+    },
+    {
+      "name": "range bounds, then the step, each once",
+      "mode": "start",
+      "entry": "step_once",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "first"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "1"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "last"
+              },
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "int": "9"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "step"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "4"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "15"
+        }
+      }
+    },
+    {
+      "name": "a request suspends each scalar and each reversed stepped item",
+      "mode": "start",
+      "entry": "ask_each",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "a"
+              },
+              {
+                "int": "0"
+              }
+            ]
+          },
+          "resume": {
+            "int": "1"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "b"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "2"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "n"
+              },
+              {
+                "int": "5"
+              }
+            ]
+          },
+          "resume": {
+            "int": "10"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "n"
+              },
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "int": "20"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "n"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "30"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "63"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+// §2.2 `for` over Iterate evidence. A source with a canonical implementation of
+// Iterate<Source -> Item, State> is traversed by its Start and Next: Start once,
+// then Next until it answers None. The implementation determines the item and
+// state types, so the loop variable's type never depends on the body. break,
+// continue and return leave the loop without another Next, and an infinite
+// traversal ends when the body leaves it.
+type Countdown = | Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        if n <= 0 { None } else { (n, n - 1) }
+    }
+}
+
+fn first_small(limit: Int) -> Int? {
+    for n in Countdown(5) {
+        if n <= limit {
+            return Some(n)
+        }
+    }
+    None
+}
+
+fn countdown(n: Int) -> Int {
+    mut digits = 0
+    for d in Countdown(n) {
+        digits = digits * 10 + d
+    }
+    digits
+}
+
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+fn root(limit: Int) -> Int {
+    mut last = 0
+    for n in Naturals {
+        if n * n > limit {
+            break
+        }
+        last = n
+    }
+    last
+}
+
+fn even_sum(limit: Int) -> Int {
+    mut sum = 0
+    for n in Naturals {
+        if n > limit {
+            break
+        }
+        if n % 2 == 1 {
+            continue
+        }
+        sum = sum + n
+    }
+    sum
+}
+
+// A recursive structure: the state is the stack of subtrees still to visit, and
+// Next may request Next again for the same source.
+type Tree =
+    | Empty
+    | Node(Tree, Int, Tree)
+
+type Pending = | Done | Visit(Tree, Pending) | Emit(Int, Pending)
+
+impl Iterate<Tree, Int, Pending> {
+    Start(tree) => Visit(tree, Done)
+    Next(source, state) => match state {
+        Done => None
+        Emit(value, rest) => (value, rest)
+        Visit(Empty, rest) => Iterate.Next(source, rest)
+        Visit(Node(left, value, right), rest) =>
+            Iterate.Next(source, Visit(left, Emit(value, Visit(right, rest))))
+    }
+}
+
+fn in_order() -> String {
+    let tree = Node(Node(Empty, 1, Empty), 5, Node(Node(Empty, 7, Empty), 9, Empty))
+    mut out = ""
+    for value in tree {
+        out = "{out}{value} "
+    }
+    out
+}
+
+// Views: a wrapper type selects another traversal of the same data.
+type Evens = | Evens(List<Int>)
+
+impl Iterate<Evens, Int, Int> {
+    Start(_) => 0
+    Next(Evens(xs), i) => {
+        if i >= List.length(xs) {
+            None
+        } else if xs[i] % 2 == 0 {
+            (xs[i], i + 1)
+        } else {
+            Iterate.Next(Evens(xs), i + 1)
+        }
+    }
+}
+
+fn views(xs: List<Int>) -> (Int, Int) {
+    mut all = 0
+    for x in xs {
+        all = all + x
+    }
+    mut evens = 0
+    for x in Evens(xs) {
+        evens = evens + x
+    }
+    (all, evens)
+}
+
+// Nested loops over one source: each loop has its own state.
+fn nested() -> Int {
+    mut n = 0
+    for a in Countdown(3) {
+        for b in Countdown(3) {
+            n = n + a * b
+        }
+    }
+    n
+}
+
+// N7: the binder is an irrefutable pattern.
+type Indexed = | Indexed(List<String>)
+
+impl Iterate<Indexed, (Int, String), Int> {
+    Start(_) => 0
+    Next(Indexed(xs), i) => {
+        if i >= List.length(xs) { None } else { ((i, xs[i]), i + 1) }
+    }
+}
+
+fn labels(names: List<String>) -> String {
+    mut out = ""
+    for (i, name) in Indexed(names) {
+        out = "{out}{i}={name};"
+    }
+    for _ in Countdown(2) {
+        out = "{out}!"
+    }
+    out
+}
+
+fn pairs(xs: List<(Int, Int)>) -> Int {
+    mut t = 0
+    for (a, b) in xs {
+        t = t + a * b
+    }
+    t
+}
+
+// A generic consumer: Item and State are determined by Source.
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    for _ in source {
+        n = n + 1
+    }
+    n
+}
+
+fn counts() -> (Int, Int, Int, Int) {
+    (count(Countdown(4)), count([1, 2]), count(1..10), count(Evens([1, 2, 4, 5])))
+}

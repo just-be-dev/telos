@@ -162,12 +162,15 @@ fn grid_demo() -> (Int, Int, Int?) {
 }
 ```
 
-The prelude adds two functions to the `List` namespace of `List.each` and `List.map`. Like those, they are available while no binding or declaration named `List` hides the prelude name. They are ordinary function values that can be passed, partially applied and piped, as in `xs |> List.get(0)`. Both require nothing.
+The prelude adds three functions to the `List` namespace of `List.each` and `List.map`. Like those, they are available while no binding or declaration named `List` hides the prelude name. They are ordinary function values that can be passed, partially applied and piped, as in `xs |> List.get(0)`. All three require nothing.
 
 ```text
 List.filled<T>(count: Int, value: T) -> List<T>
 List.get<T>(list: List<T>, index: Int) -> T?
+List.length<T>(list: List<T>) -> Int
 ```
+
+**Length.** `List.length(list)` is the number of elements, `0` for `[]`. It never fails. The valid indices of `xs` are `0..List.length(xs) - 1`, which is empty for an empty list (§2.3.7).
 
 **Construction.** `List.filled(count, value)` evaluates its arguments in order (§2.3). It returns a list of `count` elements, each equal to `value`. A zero count yields the empty list. A negative count is a defect at the call (see *Failure* below). The value has already been evaluated by then. A count too large to allocate is a host execution limit (§2.5), not an expected error. The element type is inferred from `value`, so `List.filled(8, List.filled(8, 0))` has type `List<List<Int>>`.
 

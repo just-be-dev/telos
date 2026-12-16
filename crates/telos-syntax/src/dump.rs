@@ -547,9 +547,13 @@ impl Printer<'_> {
                         self.sp();
                         self.expr(cond);
                     }
-                    LoopKind::For { binder, items } => {
+                    LoopKind::For { binder, items, .. } => {
                         self.open("for ");
-                        self.w(&binder.name);
+                        match &binder.kind {
+                            PatternKind::Bind(name) => self.w(&name.name),
+                            PatternKind::Wild => self.w("_"),
+                            _ => self.pattern(binder),
+                        }
                         self.at(at);
                         self.sp();
                         self.expr(items);

@@ -66,6 +66,8 @@ pub const DIVISION_BY_ZERO: Code = Code::new("division-by-zero");
 pub const INDEX_OUT_OF_RANGE: Code = Code::new("index-out-of-range");
 /// `List.filled` with a negative count (spec §5.3.1).
 pub const NEGATIVE_COUNT: Code = Code::new("negative-count");
+/// `Range.by` with a step of zero or less (spec §2.3.8).
+pub const INVALID_STEP: Code = Code::new("invalid-step");
 /// `List.filled` with a count over [`Limits::max_list_items`](crate::Limits::max_list_items)
 /// or one the host cannot allocate: an execution limit (spec §2.5).
 pub const LIST_LIMIT: Code = Code::new("list-limit");

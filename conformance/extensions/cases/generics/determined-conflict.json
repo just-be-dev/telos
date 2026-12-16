@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A requirement that names a determined argument the evidence does not fix is a type error",
+  "source": "determined-conflict.telos",
+  "tier": "normative",
+  "spec": ["\u00a75.6.6"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 20,
+          "col": 25
+        },
+        "message": "The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec \u00a75.6.6)"
+      }
+    ]
+  },
+  "runs": []
+}

@@ -1,4 +1,4 @@
-//! Indexed lists (spec §5.3.1): `List.filled`, `List.get` and the bounds rule shared
+//! Indexed lists (spec §5.3.1): `List.filled`, `List.get`, `List.length` and the bounds rule shared
 //! by reads `xs[i]` and indexed places `xs[i] = v` ([`data::check_place`]).
 //!
 //! An index is in range when `0 <= i < length`; anything else, including a negative
@@ -75,6 +75,18 @@ pub(crate) fn get(list: &Value, index: &Value, site: Option<Span>) -> Result<Val
         Some(at) => Value::some(t.items()[at].clone()),
         None => Value::none(),
     })
+}
+
+/// `List.length(list)`: the number of items.
+pub(crate) fn length(list: &Value, site: Option<Span>) -> Result<Value, Diagnostic> {
+    let Value::List(t) = list else {
+        return Err(defect(
+            codes::TYPE_MISMATCH,
+            format!("List.length expects a List, got {}", format_value(list)),
+            site,
+        ));
+    };
+    Ok(Value::Int(Int::from(i64::try_from(t.items().len()).unwrap_or(i64::MAX))))
 }
 
 /// `List.filled(count, value)`: `count` copies of `value`, at most `max` items.

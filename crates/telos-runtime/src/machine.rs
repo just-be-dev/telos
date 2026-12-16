@@ -16,7 +16,7 @@
 use std::rc::Rc;
 
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
-use telos_syntax::ast::BinaryOp;
+use telos_syntax::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
 
 use crate::Int;
 use crate::builtins::{self, BuiltinFrame, Next};
@@ -28,10 +28,10 @@ use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
 use crate::ir::{Code, InterpNode, LoopNode, Node, NodeId, PlaceStep, Stmt, StmtKind};
 use crate::lists;
 use crate::lower::{Global, Globals};
-use crate::patterns::{self, PatternFrame};
+use crate::patterns::{self, Pat, PatternFrame};
 use crate::stack::Stack;
 use crate::value::{
-    Closure, Family, IntRange, Partial, Tuple, Value, Variant, format_float, format_value,
+    Closure, Family, IntRange, Partial, Tuple, Value, Variant, View, format_float, format_value,
     is_comparable, values_equal,
 };
 
@@ -150,16 +150,34 @@ pub(crate) enum LoopPhase {
     Body,
     /// Running the body of a `for` on the item before `next`.
     Iter { list: Rc<Tuple>, next: u32 },
-    /// Running the body of a `for` over a range, on the integer before `next`;
-    /// the loop ends after `last` (spec §2.3.7).
-    Count { next: Int, last: Int },
+    /// Running the body of a `for` over a range or an `Int` view, on the integer
+    /// before `next`; the loop ends once `next` passes `bound`: above it for a positive
+    /// `step`, below it for a negative one (spec §2.3.7, §2.3.8).
+    Count { next: Int, bound: Int, step: Int },
+    /// Running the body of a `for` over `String.scalars(text)`, on the scalar value
+    /// before byte offset `next` (spec §2.3.8).
+    Scalars { text: Rc<str>, next: usize },
+    /// Evaluating the `Iterate.Start` request of a `for` over evidence; the frame's
+    /// environment binds the evaluated source (spec §2.2).
+    Start,
+    /// Evaluating its `Iterate.Next` request.
+    Next,
+    /// Running the body of a `for` over evidence; `state` is the next `Next`'s.
+    Step { state: Value },
 }
 
 impl LoopPhase {
     /// Whether a `break` or `continue` here targets this loop: not from its
     /// condition or list, which belong to the enclosing loop.
     fn in_body(&self) -> bool {
-        matches!(self, Self::Body | Self::Iter { .. } | Self::Count { .. })
+        matches!(
+            self,
+            Self::Body
+                | Self::Iter { .. }
+                | Self::Count { .. }
+                | Self::Scalars { .. }
+                | Self::Step { .. }
+        )
     }
 }
 
@@ -713,16 +731,46 @@ impl Machine {
         self.for_body(node, env, item)
     }
 
-    /// Run the next iteration of `for` loop `node` over a range on `next`, or complete
-    /// it with `()` once `next` is past `last`. Counts without building the items.
-    fn count(&mut self, node: NodeId, env: Env, next: Int, last: Int) -> Result<(), Diagnostic> {
-        if next > last {
+    /// Run the next iteration of `for` loop `node` over a range or an `Int` view on
+    /// `next`, or complete it with `()` once `next` is past `bound` in the direction of
+    /// `step`. Counts without building the items; `Int`s are exact, so stepping past
+    /// any machine width cannot wrap.
+    fn count(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        next: Int,
+        bound: Int,
+        step: Int,
+    ) -> Result<(), Diagnostic> {
+        let past = if step.is_negative() { next < bound } else { next > bound };
+        if past {
             self.give(Value::Unit);
             return Ok(());
         }
-        let after = next.add(&Int::from(1));
-        self.push(Frame::Loop { node, env, phase: LoopPhase::Count { next: after, last } });
+        let after = next.add(&step);
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Count { next: after, bound, step } });
         self.for_body(node, env, Value::Int(next))
+    }
+
+    /// Run the next iteration of `for` loop `node` over the scalar values of `text`
+    /// from byte offset `next`, or complete it with `()` at its end. Each item is a
+    /// `String` of one Unicode scalar value: not a byte, not a grapheme cluster.
+    fn scalars(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        text: Rc<str>,
+        next: usize,
+    ) -> Result<(), Diagnostic> {
+        let Some(ch) = text.get(next..).and_then(|rest| rest.chars().next()) else {
+            self.give(Value::Unit);
+            return Ok(());
+        };
+        let end = next + ch.len_utf8();
+        let item = Value::str(&text[next..end]);
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Scalars { text, next: end } });
+        self.for_body(node, env, item)
     }
 
     /// Start the body of `for` loop `node` with its binder bound to `item`. The loop's
@@ -732,17 +780,74 @@ impl Machine {
         let Node::Loop { kind: LoopNode::For { binder, .. }, body } = code.node(node) else {
             return Err(internal("not a for loop"));
         };
-        match binder {
-            Some(name) => {
-                let binding = Binding { name: name.clone(), value: item, mutable: false };
-                let scope = Some(self.heap.alloc(env, vec![binding]));
-                self.start_block(*body, scope, true)
-            }
-            None => {
+        let bindings = match binder {
+            Pat::Wild => {
                 self.eval_next(*body, env, false);
-                Ok(())
+                return Ok(());
             }
-        }
+            Pat::Bind(name) => vec![Binding { name: name.clone(), value: item, mutable: false }],
+            pattern => {
+                let mut bindings = Vec::new();
+                if !patterns::match_pattern(pattern, &item, &mut bindings) {
+                    return Err(defect(
+                        codes::NON_EXHAUSTIVE,
+                        format!("Defect: the for pattern does not match {}", format_value(&item)),
+                        Some(code.span(node)),
+                    ));
+                }
+                bindings
+            }
+        };
+        let scope = Some(self.heap.alloc(env, bindings));
+        self.start_block(*body, scope, true)
+    }
+
+    /// Request the next item of `for` loop `node` over evidence with `state`; `env`
+    /// binds the source (spec §2.2, step 3).
+    fn advance(&mut self, node: NodeId, env: Env, state: Value) -> Result<(), Diagnostic> {
+        let code = Rc::clone(&self.code);
+        let Node::Loop { kind: LoopNode::For { traversal: Some((_, next)), .. }, .. } =
+            code.node(node)
+        else {
+            return Err(internal("not a for loop over evidence"));
+        };
+        let binding = Binding { name: TRAVERSAL_STATE.into(), value: state, mutable: false };
+        let scope = Some(self.heap.alloc(env, vec![binding]));
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Next });
+        self.eval_next(*next, scope, false);
+        Ok(())
+    }
+
+    /// The answer of a `for` loop's `Next` request: `None` completes the loop, and
+    /// `Some((item, state))` runs the body on `item` (spec §2.2).
+    fn stepped(&mut self, node: NodeId, env: Env, answer: Value) -> Result<(), Diagnostic> {
+        let step = match &answer {
+            Value::Variant(v) if v.tag() == "None" => None,
+            Value::Variant(v) if v.tag() == "Some" => match v.fields().first() {
+                Some(Value::Tuple(pair)) if pair.items().len() == 2 => {
+                    Some((pair.items()[0].clone(), pair.items()[1].clone()))
+                }
+                _ => return Err(self.bad_step(node, &answer)),
+            },
+            _ => return Err(self.bad_step(node, &answer)),
+        };
+        let Some((item, state)) = step else {
+            self.give(Value::Unit);
+            return Ok(());
+        };
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Step { state } });
+        self.for_body(node, env, item)
+    }
+
+    fn bad_step(&self, node: NodeId, answer: &Value) -> Diagnostic {
+        defect(
+            codes::TYPE_MISMATCH,
+            format!(
+                "Iterate.Next must answer (item, state)? but answered {}",
+                format_value(answer)
+            ),
+            Some(self.code.span(node)),
+        )
     }
 
     /// Unwind the control transfer `t` to its target, ending the installations it
@@ -1216,21 +1321,47 @@ impl Machine {
                     (LoopNode::For { .. }, LoopPhase::Iter { list, next }) => {
                         self.iterate(node, env, list, next)?;
                     }
-                    (LoopNode::For { .. }, LoopPhase::Count { next, last }) => {
-                        self.count(node, env, next, last)?;
+                    (LoopNode::For { .. }, LoopPhase::Count { next, bound, step }) => {
+                        self.count(node, env, next, bound, step)?;
+                    }
+                    (LoopNode::For { .. }, LoopPhase::Scalars { text, next }) => {
+                        self.scalars(node, env, text, next)?;
+                    }
+                    // The body completed, or `continue`d: request the next item.
+                    (LoopNode::For { .. }, LoopPhase::Step { state }) => {
+                        self.advance(node, env, state)?;
+                    }
+                    // `Start` answered the first state.
+                    (LoopNode::For { .. }, LoopPhase::Start) => self.advance(node, env, value)?,
+                    (LoopNode::For { .. }, LoopPhase::Next) => self.stepped(node, env, value)?,
+                    (LoopNode::For { traversal: Some((start, _)), .. }, LoopPhase::Items) => {
+                        let binding =
+                            Binding { name: TRAVERSAL_SOURCE.into(), value, mutable: false };
+                        let scope = Some(self.heap.alloc(env, vec![binding]));
+                        self.push(Frame::Loop { node, env: scope, phase: LoopPhase::Start });
+                        self.eval_next(*start, scope, false);
                     }
                     (LoopNode::For { .. }, _) => match value {
                         Value::List(list) => self.iterate(node, env, list, 0)?,
                         Value::Range(r) => {
-                            self.count(node, env, r.first.clone(), r.last.clone())?;
+                            let (first, last) = (r.first.clone(), r.last.clone());
+                            self.count(node, env, first, last, Int::from(1))?;
                         }
+                        Value::View(view) => match view.progression() {
+                            Some((start, bound, step)) => {
+                                self.count(node, env, start, bound, step)?;
+                            }
+                            None => {
+                                let View::Scalars(text) = &*view else {
+                                    return Err(internal("a view without a progression"));
+                                };
+                                self.scalars(node, env, Rc::clone(text), 0)?;
+                            }
+                        },
                         other => {
                             return Err(defect(
                                 codes::TYPE_MISMATCH,
-                                format!(
-                                    "for expects a List or a Range, got {}",
-                                    format_value(&other)
-                                ),
+                                for_operand_message(&other),
                                 Some(code.span(node)),
                             ));
                         }
@@ -1637,8 +1768,12 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Interp { env, .. } => t.env(*env),
         Frame::Loop { env, phase, .. } => {
             t.env(*env);
+            // Traced as one value, not item by item: a list that holds no environment is
+            // skipped in constant time and a shared one is traced once per collection.
+            // Visiting every item here made each collection during a `for` cost the
+            // list's length, and a long loop quadratic.
             if let LoopPhase::Iter { list, .. } = phase {
-                list.items().iter().for_each(|v| t.value(v));
+                t.value(&Value::List(Rc::clone(list)));
             }
         }
         Frame::Builtin(f) => builtins::trace_frame(f, t),
@@ -1675,6 +1810,21 @@ fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Val
             },
             Err(early) => Ok(Err(early)),
         },
+    }
+}
+
+/// The defect message for a `for` operand that cannot be traversed (spec §2.2,
+/// §2.3.8). A `String` has no default traversal: the message names the view.
+fn for_operand_message(value: &Value) -> String {
+    match value {
+        Value::Str(_) => format!(
+            "for cannot traverse the String {}: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values",
+            format_value(value)
+        ),
+        other => format!(
+            "for expects a List, a Range, a Range.by or reversed view, or String.scalars(text), got {}",
+            format_value(other)
+        ),
     }
 }
 

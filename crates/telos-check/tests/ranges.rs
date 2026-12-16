@@ -85,7 +85,16 @@ fn bounds_and_operands_are_checked() {
     );
     assert_eq!(
         rejected("fn f() { for x in 3 { x } }"),
-        ["type-mismatch@1:19 for expects a List or a Range, found Int"]
+        [
+            "type-mismatch@1:19 for expects a source with an Iterate implementation, found Int: no implementation of Iterate<Int, _, _> is in scope (spec §2.2)"
+        ]
+    );
+    // §2.3.8: a String has no default traversal; the hint names String.scalars.
+    assert_eq!(
+        rejected("fn f(s: String) { for c in s { c } }"),
+        [
+            "type-mismatch@1:28 for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values"
+        ]
     );
     // A range is not a list.
     assert_eq!(

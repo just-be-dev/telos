@@ -307,7 +307,8 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (2, 5),
         ),
         ("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", (2, 7)),
-        ("fn main() { for 1 in xs { } }", "Expected ident but found '1'", (1, 17)),
+        // A `for` binder is a pattern (N7); the checker rejects a refutable one.
+        ("fn main() { for 1 xs { } }", "Expected in but found 'xs'", (1, 19)),
         (
             "impl h() for E { A as a => 1 }",
             "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)",

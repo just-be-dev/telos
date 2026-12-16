@@ -672,6 +672,27 @@ impl Checker<'_> {
         if matches!(self.store.prune(&t), Ty::Never) { Ty::Never } else { Ty::Unit }
     }
 
+    /// The binder of a `for` loop (N7): an irrefutable pattern matched against each
+    /// item, in the loop's scope.
+    pub(super) fn loop_binder(&mut self, binder: &Pattern, item: Ty) {
+        match &binder.kind {
+            PatternKind::Wild => {}
+            PatternKind::Bind(name) => self.scope.define(&name.name, item, false),
+            _ => {
+                if !irrefutable(binder) {
+                    let message = format!(
+                        "A for loop needs a pattern that always matches; match on the item in the body for {}",
+                        super::coverage::format_pattern(binder)
+                    );
+                    self.error(codes::PATTERN, message, binder.span);
+                }
+                if self.check_binders(std::slice::from_ref(binder), binder.span) {
+                    self.pattern(binder, &item);
+                }
+            }
+        }
+    }
+
     /// `root.a[i].b = value` (§5.3, §5.3.1): replace a field or element of the value
     /// in the `mut` binding `root`. Indices are checked before the value, in source
     /// order, as they run.
@@ -761,5 +782,8 @@ fn irrefutable(p: &Pattern) -> bool {
 }
 
 fn is_builtin_type(name: &str) -> bool {
-    matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never" | "Range")
+    matches!(
+        name,
+        "Int" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Reversed" | "Scalars"
+    )
 }
