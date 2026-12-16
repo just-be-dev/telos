@@ -43,7 +43,12 @@ pub(crate) fn load(file: &str, stdin: &mut dyn std::io::Read) -> Result<Graph, S
     let root = if file == input::STDIN {
         PathBuf::from(".")
     } else {
-        Path::new(file).parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        // `main.telos` has the parent `` (the working directory), which does not
+        // canonicalize; spell it `.` so containment holds as for `./main.telos`.
+        Path::new(file)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     };
     let id = Path::new(file)
         .file_stem()

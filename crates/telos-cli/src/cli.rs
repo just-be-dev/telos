@@ -24,7 +24,10 @@ run    Load FILE through the checker (only a verified program runs) and call its
        --grant EFFECT lets operations of EFFECT reach the host: each request is
        printed to stdout as `? Effect.Op(ARG, ...)` and answered by one line of
        standard input, a Telos literal like an ARG (a refused answer is reported
-       and asked again). End of input cancels the run.
+       and asked again). End of input cancels the run. An effect of an imported
+       module is named with its module path: --grant io.Ask, --grant
+       counters/local.Tick (or local.Tick when no other module's path ends in
+       local); a plain name only names an effect of FILE itself.
 
 exit status:
    0  verified (check) or a value returned (run)

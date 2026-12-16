@@ -22,6 +22,9 @@ telos help | --version
 ```
 
 `FILE` is a path, or `-` for standard input (diagnostics then name `<stdin>`).
+Imports resolve against the directory of `FILE` (`main.telos` and `./main.telos` both
+mean the working directory) and cannot leave it; standard input resolves against the
+working directory. See [docs/module-loading.md](../../docs/module-loading.md#the-cli-host).
 
 **`check`** parses and checks each file without running it. It prints
 every diagnostic as `FILE:LINE:COL: SEVERITY[CODE]: MESSAGE` (UTF-16 columns),
@@ -37,7 +40,14 @@ runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flag
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
 
 **Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host
-capability `EFFECT`, which must be an effect the program declares. The entry's checked
+capability `EFFECT`, which must be an effect the program declares. An effect of the
+entry script (or of `std/module`) is named plainly (`Ask`). An effect declared in an
+imported module is named by its module path and name, `io.Ask` or
+`counters/local.Tick`; the path's last segment alone (`local.Tick`) also works when
+exactly one imported module with that segment declares the effect, and the linked name
+(`Tick@counters/local`) is accepted too. A plain name never selects an imported effect,
+and an ambiguous spelling is refused (64). Requests print imported effects by module
+path (`? io.Ask.Question()`). The entry's checked
 requirement row must be granted in full, or `run` refuses before any script code runs
 (64). An operation that reaches the host prints as `? Effect.Op(args)` on stdout, and
 `run` reads the answer, one Telos literal per line, from standard input. The answer is

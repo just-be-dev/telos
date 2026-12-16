@@ -19,7 +19,7 @@ use telos_modules::Linked;
 use crate::cli::{Io, RunOptions, usage};
 use crate::exit::Exit;
 use crate::modules::{self, Graph};
-use crate::{args, input};
+use crate::{args, grants, input};
 
 /// Evaluation steps per [`Execution::step`]; the slice only bounds how long the host
 /// goes without control.
@@ -61,7 +61,14 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
             Err(message) => return usage(io.err, &message),
         }
     }
-    let grants: Vec<&str> = options.grants.iter().map(String::as_str).collect();
+    let grants = match grants::resolve(&program, &options.grants) {
+        Ok(grants) => grants,
+        Err(message) => {
+            writeln!(io.err, "{}: error[host-call]: {message}", source.name())?;
+            return Ok(Exit::Usage);
+        }
+    };
+    let grants: Vec<&str> = grants.iter().map(String::as_str).collect();
     let mut answers = BufReader::new(&mut *io.stdin);
     let ended = program
         .start(&options.entry, &values, &grants)
@@ -134,7 +141,8 @@ fn drive(
                         writeln!(
                             err,
                             "telos: cleanup abandoned: a release waits on {}.{} and no answer can follow; the remaining releases do not run",
-                            request.effect, request.op
+                            grants::spell(&request.effect),
+                            request.op
                         )?;
                         execution.abandon();
                         return Ok(None);
@@ -163,7 +171,7 @@ fn answer(
     let args: Vec<String> = request.args.iter().map(|v| args::render(program, v)).collect();
     let mut line = String::new();
     loop {
-        writeln!(out, "? {}.{}({})", request.effect, request.op, args.join(", "))?;
+        writeln!(out, "? {}.{}({})", grants::spell(&request.effect), request.op, args.join(", "))?;
         out.flush()?;
         line.clear();
         if answers.read_line(&mut line)? == 0 {

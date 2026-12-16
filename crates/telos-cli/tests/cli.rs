@@ -19,9 +19,14 @@ fn fixtures() -> PathBuf {
 
 /// Run `telos args...` in `tests/fixtures`, with `stdin` as standard input.
 fn telos_with(args: &[&str], stdin: &str) -> Output {
+    telos_in(&fixtures(), args, stdin)
+}
+
+/// Run `telos args...` in `dir`, with `stdin` as standard input.
+fn telos_in(dir: &std::path::Path, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_telos"))
         .args(args)
-        .current_dir(fixtures())
+        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -416,6 +421,92 @@ fn module_examples_check_and_run() {
         expect(&telos(&["run", &path]), 0, &format!("{value}\n"), "");
         expect(&telos(&["check", &path]), 0, &format!("{path}: verified\n"), "");
     }
+}
+
+#[test]
+fn a_bare_entry_file_name_resolves_imports_in_the_working_directory() {
+    // `main.telos` and `./main.telos` name one root, the working directory.
+    let counter = PathBuf::from(examples("counter"));
+    for entry in ["main.telos", "./main.telos"] {
+        expect(&telos_in(&counter, &["run", entry], ""), 0, "(10, 11)\n", "");
+        expect(&telos_in(&counter, &["check", entry], ""), 0, &format!("{entry}: verified\n"), "");
+    }
+    // Containment holds for a bare name too: a link out of the root does not resolve.
+    #[cfg(unix)]
+    {
+        let dir = std::env::temp_dir().join(format!("telos-cli-bare-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        let outside = std::env::temp_dir()
+            .join(format!("telos-cli-bare-outside-{}.telos", std::process::id()));
+        std::fs::write(&outside, "pub fn x() { 1 }\n").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("lib/escape.telos")).unwrap();
+        std::fs::write(dir.join("main.telos"), "import lib/escape\nfn main() { escape.x() }\n")
+            .unwrap();
+        let out = telos_in(&dir, &["check", "main.telos"], "");
+        assert_eq!(out.code, 1);
+        assert!(
+            out.out.contains(
+                "main.telos:1:8: error[unresolved-module]: cannot resolve module lib/escape: \
+                 ./lib/escape.telos is outside ."
+            ),
+            "{}",
+            out.out
+        );
+        std::fs::remove_file(&outside).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn an_imported_effect_is_granted_by_module_and_name() {
+    let dir = fixtures().join("modules");
+    let run = |args: &[&str], stdin: &str| telos_in(&dir, args, stdin);
+    // The module path, or the linked name; requests print the module path.
+    for grant in ["io.Ask", "Ask@io"] {
+        expect(
+            &run(&["run", "--grant", grant, "main.telos"], "41\n"),
+            0,
+            "? io.Ask.Question()\n42\n",
+            "",
+        );
+    }
+    expect(
+        &run(
+            &["run", "--grant=a/util.Log", "--grant=b/util.Log", "--entry", "logged", "main.telos"],
+            "1\n2\n",
+        ),
+        0,
+        "? a/util.Log.Note(1)\n? b/util.Log.Note(2)\n2\n",
+        "",
+    );
+    // The last segment selects a module only when it names exactly one.
+    expect(
+        &run(&["run", "--grant", "util.Log", "--entry", "logged", "main.telos"], ""),
+        64,
+        "",
+        "main.telos: error[host-call]: Capability util.Log is ambiguous: it could be \
+         a/util.Log or b/util.Log; write the module path\n",
+    );
+    // Nothing is granted implicitly: a plain name does not reach into a module.
+    expect(
+        &run(&["run", "--grant", "Ask", "main.telos"], ""),
+        64,
+        "",
+        "main.telos: error[host-call]: Capability Ask is not an effect declared by the \
+         script; an imported effect is granted as io.Ask\n",
+    );
+    expect(
+        &run(&["run", "main.telos"], ""),
+        64,
+        "",
+        "main.telos: error[host-call]: main requires io.Ask, which the host does not provide\n",
+    );
+    expect(
+        &run(&["run", "--grant", "a/util.Log", "--entry", "logged", "main.telos"], ""),
+        64,
+        "",
+        "main.telos: error[host-call]: logged requires util.Log, which the host does not provide\n",
+    );
 }
 
 #[test]
