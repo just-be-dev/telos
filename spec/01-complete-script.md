@@ -27,7 +27,7 @@ fn two_pairs() {
 }
 
 fn main() {
-    two_pairs() with counting_from(10)
+    two_pairs() given counting_from(10)
 }
 ```
 
@@ -39,7 +39,7 @@ fn main() {
 | `two_pairs` | `fn() -> ((Int, Int), (Int, Int)) requires Counter` |
 | `main` | `fn() -> ((Int, Int), (Int, Int)) requires {}` |
 
-Each call of `pair` gets the same implicit `Counter` implementation from `two_pairs`. The expression `two_pairs() with counting_from(10)` supplies that implementation for both calls. An earlier binding `let value = two_pairs()` would need its own counter at the binding site.
+Each call of `pair` gets the same implicit `Counter` implementation from `two_pairs`. The expression `two_pairs() given counting_from(10)` supplies that implementation for both calls. An earlier binding `let value = two_pairs()` would need its own counter at the binding site.
 
 ### 1.1 Checkout with interchangeable implementations
 
@@ -85,11 +85,11 @@ impl expect_charge(expected: Int) for Payments {
 }
 
 fn main() {
-    checkout(true) with cafe() with wallet(1000)
+    checkout(true) given cafe() given wallet(1000)
 }
 
 fn test_member_discount() {
-    checkout(true) with cafe() with expect_charge(720)
+    checkout(true) given cafe() given expect_charge(720)
 }
 ```
 

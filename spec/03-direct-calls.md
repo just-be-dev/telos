@@ -16,7 +16,7 @@ let a = again()                // Draw again.
 let b = later()                // Draw again.
 ```
 
-A reference to a function retains its invocation contract. Creating a closure checks its captures now and records its body requirements for invocation. A closure referencing an explicitly bound instance retains evidence from that scope and must obey §6.4. A `with` expression supplies implementations for calls made within its scope (§3.4). A stored answer never repeats the call that produced it.
+A reference to a function retains its invocation contract. Creating a closure checks its captures now and records its body requirements for invocation. A closure referencing an explicitly bound instance retains evidence from that scope and must obey §6.4. A `given` expression supplies implementations for calls made within its scope (§3.4). A stored answer never repeats the call that produced it.
 
 To return delayed work, return a function. For example, `fn later() { fn() { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.
 
@@ -50,7 +50,7 @@ Evaluate the callee first, then each supplied argument once in source order, ski
 
 Preserve the result, completion layers, symbolic rows and invocation requirements of the original callable after substitution. Check captures, lifetimes, ownership and sharing at every step (§6.4). Partial application preserves any restriction on reuse and inherits restrictions from the stored arguments. Filling the last open slot calls the original function.
 
-Implementation values have their own contract (§6.1.8). To save a configuration, write `let rng = seeded_random(42)` and later evaluate `roll() with rng`.
+Implementation values have their own contract (§6.1.8). To save a configuration, write `let rng = seeded_random(42)` and later evaluate `roll() given rng`.
 
 A closure that captures a one-shot continuation by ownership is itself usable at most once. A combinator that repeats a callback, such as `retry`, requires a reusable closure. Reusability makes another call legal. It gives no guarantee that repeating external actions is safe.
 
@@ -141,7 +141,7 @@ Each pair shows equivalent expressions. In the first pair, calling the body twic
 
 Evaluate the expanded call normally. The callee and configuration arguments are evaluated before the body can run. The callee decides whether and when to call the closure. Apply ordinary `fn()` rules for capture, control transfers, lifetime and reuse. No pipe implicitly unwraps a result or invokes a returned closure.
 
-Closure pipes create ordinary callbacks. Use `with` to supply an implementation. For example, `fetch() <- retry(3) with client(config)` installs one client around the entire retry operation.
+Closure pipes create ordinary callbacks. Use `given` to supply an implementation. For example, `fetch() <- retry(3) given client(config)` installs one client around the entire retry operation.
 
 ### 3.3 Operations and answers
 
@@ -155,9 +155,9 @@ Logger.Info(user.name)
 
 Each lookup returns its declared result. Neither an ordinary call nor a pipe implicitly unwraps an answer. Postfix propagation and recovery follow §§7–8.
 
-### 3.4 Supplying implementations with `with`
+### 3.4 Supplying implementations with `given`
 
-**Core.** `expression with implementation` is a primitive expression. A function’s `requires` row declares implicit implementation parameters. Inferred requirements have the same meaning. A `with` expression supplies a matching implementation to operations and calls in its left operand. This rule specifies dispatch directly. It introduces no ordinary function, callback, return target or implicit result conversion.
+**Core.** `expression given implementation` is a primitive expression. A function’s `requires` row declares implicit implementation parameters. Inferred requirements have the same meaning. A `given` expression supplies a matching implementation to operations and calls in its left operand. This rule specifies dispatch directly. It introduces no ordinary function, callback, return target or implicit result conversion.
 
 ```text
 fn pair() -> (Int, Int) requires Counter {
@@ -166,7 +166,7 @@ fn pair() -> (Int, Int) requires Counter {
 
 fn four() { (pair(), pair()) }
 
-let values = four() with counting_from(10)
+let values = four() given counting_from(10)
 ```
 
 `four` inherits one `Counter` parameter. The installation supplies that parameter when `four` is called. Each call to `pair` forwards the same instance. Each `Counter.Next` selects the `Next` clause on that instance, and its answer becomes the value of that operation. The result is `((10, 11), (12, 13))`. An unrelated requirement, such as `Logger`, would remain on the enclosing function unless separately satisfied.
@@ -174,34 +174,37 @@ let values = four() with counting_from(10)
 #### 3.4.1 Syntax and grouping
 
 ```ebnf
-handled_expression = pipeline { "with" implementation_operand [ "as" identifier ] }
+handled_expression = pipeline { "given" ( provision_list | implementation_operand [ "as" identifier ] ) }
+provision_expression = "given" provision_list
+provision_list = "{" [ entry { "," entry } [ "," ] ] "}"
+entry = [ ".." ] expression
 implementation_operand = primary { selection | arguments }
 ```
 
-The operand on the right must yield a fully configured `Impl` or a live capability reference. A name can supply a zero-configuration implementation directly. Empty configuration parentheses are also allowed. Parenthesize a compound implementation expression. The clause marker `with resume` in an operation pattern remains distinct (§7). An optional `as name` introduces a lexical reference to the selected instance only in the left operand. The name is out of scope in its own configuration and after the expression. A live reference is supplied directly, without configuration parentheses.
+A provision expression is a primary expression. Immediately after infix `given`, braces introduce a provision list (§3.4.4). Parenthesize a block used to compute the operand. The right operand must supply a configured installer, a provision or a live capability reference. Reserve `as` for a single installer or live reference. A name can supply a zero-configuration implementation directly. Empty configuration parentheses are also allowed. Parenthesize a compound implementation expression. An optional `as name` introduces a lexical reference to the selected instance only in the left operand. The name is out of scope in its own configuration and after the expression. A live reference is supplied directly, without configuration parentheses.
 
-`with` binds below all four pipes and above assignment. A leading `with` on the next line continues the preceding expression in the same block. Chains group left. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
+`given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. Chains group left. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
 ```text
-fetch() <- retry(3) with client(config)
-(fetch() with client(config)) <- retry(3)
+fetch() <- retry(3) given client(config)
+(fetch() given client(config)) <- retry(3)
 
 {
     let first = Counter.Next
     (first, Counter.Next)
-} with counting_from(10)
+} given counting_from(10)
 ```
 
 The first form installs one client for the retry loop. The second installs a fresh client for each attempt. The block returns `(10, 11)`. A following statement is outside its scope.
 
 #### 3.4.2 Evaluation, dispatch and exit
 
-1. Evaluate the right operand once in the outer environment. For a configured implementation, check prerequisites there and initialize a fresh instance. Configuration, setup and forwarding cannot select the new instance as their own default. On acquisition failure skip the left operand and release completed acquisitions. For a live reference, check its lifetime and permissions, then select the existing instance without initialization.
+1. Evaluate the right operand once in the outer environment. For a provision apply these rules to the surviving entries as specified in §3.4.4. For a configured implementation, check prerequisites there and initialize a fresh instance. Configuration, setup and forwarding cannot select the new instance as their own default. On acquisition failure skip the left operand and release completed acquisitions. For a live reference, check its lifetime and permissions, then select the existing instance without initialization.
 2. Evaluate the left operand with that instance available for the supplied interface and its declared projections. Resolve each operation and each implicit parameter of a call by §5.6.1. Explicit receivers keep their identity. For a selected operation, use the route for its nominal identity, match the evaluated arguments against the selected clauses and return the operation answer or follow the clause’s control behavior (§7). A forwarded route retains its original destination.
 3. Account for the requirements of configuration, setup, clauses, forwarding and cleanup. A fresh installation discharges the uses it supplies. Rebinding resolves the corresponding default to the existing identity and records use of that identity whenever the supplied capability is used. It cannot erase the dependency on its owner. Preserve all other requirements and the handler’s answer contract. A returned function keeps its own invocation requirements. The scope does not extend to later calls merely because the function value was produced inside it.
 4. Restore the outer environment on exit. Rebinding ends only the temporary default selection. The original owner retains cleanup responsibility. For a fresh installation honor cleanup exactly once on completion, failure, transfer, cancellation or abandonment. A suspension retains the live scope until resumed or discarded. Lexical `return`, `break`, `continue` and propagation keep their existing targets. A source block retains its own cleanup rules.
 
-`e with a with b` groups as `(e with a) with b`. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
+`e given a given b` groups as `(e given a) given b`. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
 
 **Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The models in §§10.7–10.9 must preserve the behavior above.
 
@@ -219,20 +222,85 @@ fn save_users(rows) requires Database {
 }
 
 fn migrate(source: Database, destination: Database) {
-    let rows = get_users() with source
-    save_users(rows) with destination
+    let rows = get_users() given source
+    save_users(rows) given destination
 }
 
 fn main() {
     migrate(old, new_db)
-        with postgres(old_url) as old
-        with postgres(new_url) as new_db
+        given postgres(old_url) as old
+        given postgres(new_url) as new_db
 }
 ```
 
 The two Postgres installations each own one connection. The read and write reuse those connections. Neither helper knows the role of its database. `migrate` takes two ordinary arguments and needs no additional implicit `Database`. Renaming either parameter or either local alias cannot affect dispatch. Two arguments can refer to the same instance. Separate installations here establish distinct identities.
 
 `as` also leaves the selected instance available as the default. In the example, an unqualified database operation directly in `main`’s handled expression would select the nearer `old` installation. In `migrate`, an unqualified operation outside the two rebindings would introduce a separate implicit `Database` requirement. The compiler never chooses an explicit parameter by its name or position.
+
+
+#### 3.4.4 Reusable provisions
+
+**Core.** A prefix `given { ... }` constructs a provision whose reuse depends on its captures (§6.1.8). An infix
+`given` supplies its right operand to its left operand. Both forms use the same
+rules for a braced list. Extracting the list into a binding at the same evaluation
+point preserves behavior. The type of the left operand never changes the meaning
+of infix `given`, even when that operand returns an installer.
+
+```text
+fn defaults() {
+    given { counting_from(10), seeded_random(42) }
+}
+
+fn example() {
+    let test = given { ..defaults(), counting_from(0) }
+    (pair() given test, pair() given test)
+}
+```
+
+With the counter and `pair` of §1, the result is `((0, 1), (0, 1))`.
+Writing `pair() given { ..defaults(), counting_from(0) }` directly has the
+same effect as one of those calls. Constructing `test` runs no counter setup.
+Each installation creates a fresh counter.
+
+**Expansion.** Evaluate entries once from left to right in the surrounding
+environment. An ordinary entry contributes one configured installer. A spread
+`..p` contributes the surviving entries of an already constructed provision
+in their relative order, without repeating their configuration. Use the exact
+instantiated effect identity as the key. Keep the last occurrence of each key
+at its final position. Replacement is shallow and leaves the source unchanged.
+An empty provision supplies nothing.
+
+Configuration calls and arguments can perform effects or fail, even for an entry
+later replaced. A failure stops construction. Superseded installers contribute
+no setup, clause, forwarding or cleanup requirements and never acquire resources.
+Recompute dependencies after expansion. These replacement rules apply only inside
+a provision. They do not change interface inclusion, canonical selection or type
+row expansion.
+
+**Proposed installation rules.** Match each surviving installer's outstanding
+implicit prerequisites against the other survivors. Prefer an exact key, then a
+unique eligible projection (§5.6). Reject ambiguous projections. Leave unmatched
+requirements to the surrounding scope. Preserve explicit references and evidence
+already selected inside checked bodies. Never use an installer to satisfy its own
+prerequisite. A wrapper may still request an outer implementation of its effect.
+
+Install prerequisites before their consumers, choosing the earliest surviving
+entry among those ready at each step. Reject dependency cycles. Each consumer
+shares the same installed instance of a prerequisite. Supply all surviving keys
+to the body as one scope, applying the same exact-key and projection rules.
+On failed acquisition, skip the body and unwind successful installations. On all
+exits release acquired instances in reverse installation order (§3.4.2).
+
+For example, if `payments` requires `Http`, spreading `given { payments, client }`
+and replacing `client` with a mock for `Http` routes payments through the mock.
+Replacing `payments` with a self-contained wallet in `given { payments, wallet }`
+removes its `Http` prerequisite entirely.
+
+**Nesting.** `Counter.Next given counting_from(1) given counting_from(8)`
+installs both counters and returns `1`. In contrast,
+`Counter.Next given { counting_from(1), counting_from(8) }` installs only
+the second counter and returns `8`. Use nested scopes for explicit instance
+aliases, live rebinding or deliberate shadowing.
 
 
 <!-- spec-nav:start -->

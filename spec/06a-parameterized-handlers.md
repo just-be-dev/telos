@@ -6,7 +6,14 @@
 
 **Core.** A named `impl name(parameters) for Effect` declares a configurable implementation. Its operation clauses define the responses to requests routed to an installed instance.
 
-Write operation clauses directly in the implementation body after initialization and any forwarding declarations. Each clause consists of an operation pattern, `=>` and one expression or block. No leading `|`, enclosing `match` or method declaration is used. The same syntax applies to named, canonical, anonymous, inline and parameterized implementations. At the top level of the body, the first operation pattern followed by `=>` or `with resume =>` begins the clause list. After that point, only clauses are allowed. A block on the right can contain ordinary statements and nested matches. In clause position the target interface supplies the constructor namespace. Qualify ambiguous names (§5.6.5). The explicit resumption form places `with resume` before `=>` (§7).
+Write operation clauses directly in the implementation body after initialization and any forwarding declarations. An operation pattern can be followed by a comma and a continuation binding (§7). No leading `|`, enclosing `match` or method declaration is used. The same syntax applies to named, canonical, anonymous, inline and parameterized implementations. At the top level of the body, the first complete clause head through `=>` begins the clause list. After that point, only clauses are allowed. A block on the right can contain ordinary statements and nested matches. In clause position the target interface supplies the constructor namespace. Qualify ambiguous names (§5.6.5).
+
+```ebnf
+impl_clause = operation_pattern [ "," continuation_binding ] "=>" ( expression | block )
+continuation_binding = identifier | "_"
+```
+
+In `Find(id), k => k(lookup(id))`, only `id` matches a request argument. The binding after the closing parenthesis belongs to the clause. It does not change the operation's arity, dispatch, coverage or usefulness. Reject a continuation name already bound in the same pattern.
 
 ```text
 impl mock_directory() for Directory {
@@ -29,27 +36,27 @@ impl seeded_random(seed: Int) for Random {
 }
 
 fn roll_pair() -> (Int, Int) requires Logger {
-    (roll(), roll()) with seeded_random(42)
+    (roll(), roll()) given seeded_random(42)
 }
 ```
 
 The example assumes total helper functions `next_random` and `scale`. The generator algorithm is unspecified. `roll_pair` still requires `Logger`.
 
-A configured implementation can be named and reused. For example, `let rng = seeded_random(42)` followed by `roll() with rng` supplies `Random` and leaves `Logger` outstanding. Each separate installation initializes fresh state.
+A configured implementation can be named and reused. For example, `let rng = seeded_random(42)` followed by `roll() given rng` supplies `Random` and leaves `Logger` outstanding. Each separate installation initializes fresh state.
 
 ### 6.1 Installation and lookup
 
 **Core.** An effect defines an interface and a default name for requesting its operations. Supplying an `Impl` creates a fresh installation. Supplying a live reference reuses the selected installation. Both establish a default for the visible interface and its projections in the handled expression (§3.4).
 
-**Core.** In `expr with implementation as name`, the local name and the default refer to the same instance. With a live operand, this introduces another alias. Neither aliasing nor rebinding widens the instance’s lifetime.
+**Core.** In `expr given implementation as name`, the local name and the default refer to the same instance. With a live operand, this introduces another alias. Neither aliasing nor rebinding widens the instance’s lifetime.
 
 ```text
 fn sample() {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
         (a, middle, Counter.Next)
-    } with counting_from(10) as first
+    } given counting_from(10) as first
 }
 ```
 
@@ -119,9 +126,9 @@ Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a di
     let b = Storage.Read("name")
     let c = inspect(store)
     Storage.Write("name", "Alice")
-} with cached_reader as cache
-  with audited(raw) as store
-  with memory_storage as raw
+} given cached_reader as cache
+  given audited(raw) as store
+  given memory_storage as raw
 ```
 
 The first read selects `cache`. The other two select the audited interface and follow its read route to `raw`. The write logs once and explicitly writes to `raw`. A later default installation cannot redirect any route already selected by a spread.
@@ -139,8 +146,8 @@ fn compare_views() {
     {
         let bound = store.Read
         let current = read_default()
-        (bound("name"), current("name")) with memory_storage as other
-    } with memory_storage as store
+        (bound("name"), current("name")) given memory_storage as other
+    } given memory_storage as store
 }
 ```
 
@@ -157,7 +164,7 @@ Selecting through `store` fixes the receiver immediately. Neither `store.Read` n
 
 #### 6.1.4 Implementation contracts
 
-**Core.** An `Impl` contract records configuration parameters, supplied interfaces and projections, prerequisites, capture and reuse constraints, and the relationship between the handled expression’s outcome and the installation’s answer. The expression governed by `with` is a syntactic operand. It occupies no parameter in the implementation’s configuration.
+**Core.** An `Impl` contract records configuration parameters, supplied interfaces and projections, prerequisites, capture and reuse constraints, and the relationship between the handled expression’s outcome and the installation’s answer. The expression governed by `given` is a syntactic operand. It occupies no parameter in the implementation’s configuration.
 
 Forming a configured value evaluates the configuration arguments once in source order. Setup occurs only on installation. Check retained dependencies including forwarded bases even when the expression never performs an operation. A handler can change or abandon the expression’s answer under §7. The dispatch and exit rules of §3.4 apply equally to named, anonymous and computed implementations.
 
@@ -171,7 +178,7 @@ fn as_reader(store: Storage) -> Reader {
 }
 
 fn invalid_reader() {
-    as_reader(store) with memory_storage as store
+    as_reader(store) given memory_storage as store
 }
 ```
 
@@ -196,12 +203,12 @@ fn make_counter(start: Int) {
 
 fn sample_counts() {
     let install = make_counter(10)
-    let first = (Counter.Next, Counter.Next) with install
-    (first, Counter.Next) with install
+    let first = (Counter.Next, Counter.Next) given install
+    (first, Counter.Next) given install
 }
 ```
 
-The result is `((11, 12), 11)`. Calling `make_counter` evaluates the factory and captures `start`. Each `with install` evaluates the inner initializer once and creates a fresh identity. A `mut` declared outside the expression belongs to the enclosing execution. Capturing it can share state across invocations and triggers the ordinary escape and fiber checks (§5.2). Construction itself performs no clause, acquisition or installation. Evaluating surrounding expressions can still have effects.
+The result is `((11, 12), 11)`. Calling `make_counter` evaluates the factory and captures `start`. Each `given install` evaluates the inner initializer once and creates a fresh identity. A `mut` declared outside the expression belongs to the enclosing execution. Capturing it can share state across invocations and triggers the ordinary escape and fiber checks (§5.2). Construction itself performs no clause, acquisition or installation. Evaluating surrounding expressions can still have effects.
 
 A factory may return an installer when its captures permit escape. Acquire resources around the installation (§6.2). Returning an installer retaining a file after its scope ends would violate §6.3. Resolve an outer-default spread such as `..Logger` at installation, before exposing the new default. An explicit spread such as `..base` retains the lexical capability.
 
@@ -230,10 +237,10 @@ let log = impl Logger {
     Info(message) => Console.Print(message)
 }
 
-Logger.Info("ready") with log
+Logger.Info("ready") given log
 ```
 
-A factory can compute the right operand, as in `app() with make_logger(debug)`. Calling the factory produces the implementation value. The `with` expression installs it.
+A factory can compute the right operand, as in `app() given make_logger(debug)`. Calling the factory produces the implementation value. The `given` expression installs it.
 
 At module declaration position, `impl Logger { ... }` instead declares a canonical implementation under §5.6. The initializer in a module-level `let install = impl Logger { ... }` remains an expression. It creates no canonical entry. A local implementation expression has no effect on resolution until invoked.
 
@@ -257,7 +264,7 @@ let counter = impl(start: Int) for Counter {
 }
 
 fn sample_pair() {
-    (c.Next, Counter.Next) with counter(10) as c
+    (c.Next, Counter.Next) given counter(10) as c
 }
 ```
 
@@ -275,7 +282,7 @@ fn make_logger_for(environment: String) {
 }
 
 let log = make_logger_for("production")
-Logger.Info("ready") with log("API: ")
+Logger.Info("ready") given log("API: ")
 ```
 
 The factory captures the environment once. Each configuration binds its own prefix.
@@ -293,11 +300,11 @@ Infer `T` from the explicit argument and context at each valid instantiation. `f
 
 #### 6.1.8 First-class installer types
 
-**Core.** Write `Impl<…>` in type position and `impl` in declarations and expressions. Configuration binds the explicit parameters. Only installation establishes a scope.
+**Core.** Use `impl` to define operation clauses, `given` to compose or supply implementations (§3.4), and `Impl<…>` in type position. Configuration binds the explicit parameters. Only installation establishes a scope.
 
 ```text
 fn simulate(random: Impl<Int, Random>, seed: Int) -> Int {
-    Random.Int(1, 6) with random(seed)
+    Random.Int(1, 6) given random(seed)
 }
 
 let result = simulate(seeded_random, 42)
@@ -307,10 +314,20 @@ let result = simulate(seeded_random, 42)
 
 | Type | Contract |
 | --- | --- |
+| `Impl<{ Counter, Random }>` | A provision supplying both interfaces (§3.4.4). |
 | `Impl<Logger>` | Install a logger without explicit arguments. |
 | `Impl<String, Int, Logger>` | Accept two arguments. A single tuple argument would use `Impl<(String, Int), Logger>`. |
 | `Impl<String, Result<Logger, FileError> requires File>` | Accept a path. Installation requires file access and can fail. |
 | `fn() -> Impl<Logger requires Console> requires Config` | The factory requires configuration. Installing the returned logger requires the console. |
+
+**Proposed.** A braced provision row lists the exposed keys. An inner `requires`
+bounds remaining installation prerequisites after composition. Retain per-entry
+contracts for spreading, including dependencies, capture restrictions, failures and
+ordering. The exposed row alone cannot determine which requirements reappear after
+replacement. Reject a spread if the necessary contracts are unavailable. Preserve
+the ordinary lifetime and reuse restrictions of surviving captures. Initially allow
+only fully configured, answer-preserving installers in lists. Use nested scopes for
+live references and answer-changing handlers.
 
 The ordinary contract accepts arbitrary compatible expression answers and preserves their successful payloads. Discharge only the requests actually supplied, retain the expression’s remaining requirements and combine any additional failures with its designated completion row. Preserve nested payload data. Check captures, reusability and the installation contract independently. An implementation restricted to a particular answer type cannot satisfy the unrestricted form.
 

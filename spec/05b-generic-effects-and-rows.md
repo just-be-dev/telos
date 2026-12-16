@@ -34,7 +34,7 @@ fn configurable(value: Int) -> String requires Display<Int> {
 Assume the two pure intrinsics render `42` as `"42"` and `"0x2A"` respectively. With no installation, all three calls below use decimal formatting. Inside this block the result is `("0x2A", "42", "0x2A")`.
 
 ```text
-(render(42), decimal(42), configurable(42)) with hexadecimal
+(render(42), decimal(42), configurable(42)) given hexadecimal
 ```
 
 The eager body of `decimal` resolves its own execution of the call to `render` using the canonical implementation. The declared requirement of `configurable` reserves a slot for its caller to fill. Both choices survive inlining.
@@ -46,7 +46,7 @@ The eager body of `decimal` resolves its own execution of the call to `render` u
 | Order | Source | Rule |
 | --- | --- | --- |
 | 1 | Explicit receiver such as `fmt.Show(x)` | Use that identity exclusively. Reject an invalid reference. |
-| 2 | Matching `with` in this body | Select the innermost eligible fresh installation or rebound view. |
+| 2 | Matching `given` in this body | Select the innermost eligible fresh installation or rebound view. |
 | 3 | Declared incoming requirement | Forward the implementation supplied at invocation, including when a canonical match exists. |
 | 4 | Unique matching canonical implementation | Select it and recursively resolve its prerequisites in the same environment. |
 | 5 | Unresolved requirement | Include it in the inferred row or reject it if the declared row excludes it. |
@@ -125,7 +125,7 @@ Deduplicate a diamond when both paths contribute the same nominal operation with
 
 **Resolution.** Select the requested interface first, then look up the operation on that view. Apply §5.6.1 in order.
 
-- Each `with` offers its operand’s visible interface and declared projections. Rebinding a projected reference never recovers the wider interface. The nearest eligible binding wins. Installing a narrower default leaves requests through a larger interface and all explicit references unchanged.
+- Each `given` offers the visible interfaces of its operand and their declared projections. Within one provision apply the exact-key and unique-projection rules of §3.4.4. Rebinding a projected reference never recovers the wider interface. The nearest eligible binding wins. Installing a narrower default leaves requests through a larger interface and all explicit references unchanged.
 - Among incoming requirements, prefer an exact interface. Otherwise require a unique eligible projection after accounting for proven aliases. Diagnose ambiguity between independent sources. Do not choose by order or fall back to a canonical implementation.
 - Search canonical implementations only by the exact requested head. A canonical `Storage` implementation does not register a second canonical `Reader`. Once supplied, its evidence can be projected just like other evidence. Apply §5.6.3 to any explicit reuse of canonical evidence.
 

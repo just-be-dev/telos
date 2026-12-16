@@ -23,8 +23,8 @@ chapter file and every `##` and `###` heading.
 - **Errors and concurrency**: chapters [8](08-errors.md) and [9](09-concurrency.md).
 - **Embedding, lowering and the library boundary**: chapters
   [10](10a-embedding-contract.md) ([lowering and SSA](10b-lowering-and-ssa.md)) and
-  [11](11-library-and-dsl.md).
-- **Acceptance cases**: chapter 12, grouped by subject in the `12a`..`12i` files, starting at
+  [11](11-library-and-dsl.md), including [modules and dynamic loading](11b-modules.md).
+- **Acceptance cases**: chapter 12, grouped by subject in the `12a`..`12j` files, starting at
   [the base cases](12a-acceptance-basic.md).
 - **Open questions and references**: chapter 13
   ([decisions](13-decisions-and-references.md#13-decisions-for-the-next-revision),
@@ -48,7 +48,7 @@ chapter file and every `##` and `###` heading.
     - [3.1 Partial application and closures](03-direct-calls.md#31-partial-application-and-closures)
     - [3.2 Pipelines](03-direct-calls.md#32-pipelines)
     - [3.3 Operations and answers](03-direct-calls.md#33-operations-and-answers)
-    - [3.4 Supplying implementations with `with`](03-direct-calls.md#34-supplying-implementations-with-with)
+    - [3.4 Supplying implementations with `given`](03-direct-calls.md#34-supplying-implementations-with-given)
 - [`04-scoped-calls.md`](04-scoped-calls.md): 4. Scoped calls
   - [4. Scoped calls](04-scoped-calls.md#4-scoped-calls)
     - [4.1 Returning and propagating results](04-scoped-calls.md#41-returning-and-propagating-results)
@@ -111,6 +111,9 @@ chapter file and every `##` and `###` heading.
     - [11.2 Testing a component](11-library-and-dsl.md#112-testing-a-component)
     - [11.3 Time, exploration and replay](11-library-and-dsl.md#113-time-exploration-and-replay)
     - [11.4 Typed expectations and commands](11-library-and-dsl.md#114-typed-expectations-and-commands)
+- [`11b-modules.md`](11b-modules.md): 11.5–11.6 Modules and dynamic loading
+    - [11.5 Static modules](11b-modules.md#115-static-modules)
+    - [11.6 Dynamic loading](11b-modules.md#116-dynamic-loading)
 - [`12a-acceptance-basic.md`](12a-acceptance-basic.md): 12. Acceptance examples: base cases
   - [12. Acceptance examples](12a-acceptance-basic.md#12-acceptance-examples)
 - [`12b-acceptance-durability-determinism-targets.md`](12b-acceptance-durability-determinism-targets.md): 12.1–12.3 Durability, determinism, cross-target
@@ -149,6 +152,8 @@ chapter file and every `##` and `###` heading.
     - [12.26 Direct calls and inferred requirements](12i-acceptance-patterns-machines-aliases.md#1226-direct-calls-and-inferred-requirements)
     - [12.27 Machines](12i-acceptance-patterns-machines-aliases.md#1227-machines)
     - [12.28 Alias patterns](12i-acceptance-patterns-machines-aliases.md#1228-alias-patterns)
+- [`12j-acceptance-modules.md`](12j-acceptance-modules.md): 12.29 Modules and dynamic loading
+    - [12.29 Modules and dynamic loading](12j-acceptance-modules.md#1229-modules-and-dynamic-loading)
 - [`13-decisions-and-references.md`](13-decisions-and-references.md): 13. Decisions for the next revision; design references
   - [13. Decisions for the next revision](13-decisions-and-references.md#13-decisions-for-the-next-revision)
     - [Design references](13-decisions-and-references.md#design-references)

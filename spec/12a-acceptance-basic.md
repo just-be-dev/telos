@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+[Index](README.md) · Previous: [11.5–11.6 Modules and dynamic loading](11b-modules.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
 <!-- spec-nav:end -->
 
 ## 12. Acceptance examples
@@ -53,10 +53,10 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Drop a failed child handle | The owning scope still accounts for failure. |
 | Invoke `main` from §1 twice | Both calls return `((10, 11), (12, 13))`. |
 | Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
-| Bind `let f = pair` and evaluate `f() with counting_from(5)` | Return `(5, 6)`. |
-| Evaluate `roll() with seeded_random(42)` | Supply `Random` and retain `Logger`. |
+| Bind `let f = pair` and evaluate `f() given counting_from(5)` | Return `(5, 6)`. |
+| Evaluate `roll() given seeded_random(42)` | Supply `Random` and retain `Logger`. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
-| Supply an ordinary callback as the right operand of `with` | Reject the missing implementation contract. |
+| Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |
 | Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |
 | Remove an unused binding from a handler installation | Default routing and initialization count stay unchanged. |
 | Return the closures in §6.3 | Accept `snapshot` and reject `invalid`. |
@@ -67,6 +67,13 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Invoke a parent boundary exit in a forked child | Reject the cross-fiber transfer. |
 | Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
 | Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |
+| Evaluate `(Counter.Next * 2)` with the three installers of §7 | Obtain `20`, `21` and `7` respectively. |
+| Rename `resume` to `k` consistently in `add_one` | Preserve the result. A local function named `resume` in an ordinary clause has no special meaning. |
+| Compare `Find(_), k` and `Find(_), _` for a unary operation | Each covers every argument. Reject the second as unreachable if both appear in that order. |
+| Write `Find(id), id => id` | Reject the duplicate binding. |
+| Use `Next, k => k(10)` in a body returning a string | Accept. The argument is an integer and the clause answer is a string. Reject `Next, _ => 10` in that context. |
+| Discard with `Next, _ => 7` while the suspended computation owns a resource | Complete its cleanup once before entering the clause body. Skip the suspended remainder. |
+| Return from a named clause without using its continuation | Discard exactly once on exit. Never insert an implicit resume. |
 | Resume once on each of two mutually exclusive branches | Accept if neither branch otherwise consumes the continuation. |
 | Resume twice on one reachable path | Reject the second use. |
 | Return a child handle from its scope | Reject the escaping handle. |
@@ -75,5 +82,5 @@ These are expected outcomes for a future implementation. Cases involving propose
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [11. Library and DSL boundary](11-library-and-dsl.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
+[Index](README.md) · Previous: [11.5–11.6 Modules and dynamic loading](11b-modules.md) · Next: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md)
 <!-- spec-nav:end -->

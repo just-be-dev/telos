@@ -6,23 +6,33 @@
 
 | Case | Required outcome |
 | --- | --- |
+| Run `example()` in §3.4.4 | Return `((0, 1), (0, 1))`. Initialize only the winning counter on each use. |
+| Compare `Counter.Next given { counting_from(1), counting_from(8) }` with the nested form in §3.4.4 | Return `8` for the list and `1` for the chain. |
+| Spread a provision before and after an entry with the same key | The final occurrence wins in either order. Preserve the original provision. |
+| Replace an installer whose argument logs during construction | Keep the log. Skip the replaced installer's setup and cleanup. |
+| Replace a required client after spreading two consumers and the client | Both consumers share the replacement. Initialize it first and release it last. |
+| Replace the only consumer requiring an external logger with a self-contained installer | Remove the installation requirement. Preserve any logger use during configuration. |
+| Supply distinct generic keys, then repeat one | Retain both instantiated keys. Replace only the repeated one. |
+| Fail setup of the third entry after two successful acquisitions | Skip the body and release the second acquisition before the first. |
+| Form a cycle between two surviving installers | Reject the cycle after expansion. |
+| Evaluate `make_logger() given config` when the function returns an installer | Supply configuration to the factory call. Install no logger. |
 | Call `migrate(old, new_db)` in §3.4.3 | Read from the old connection and write to the new one. Open and close each exactly once. |
 | Rename both explicit parameters and both aliases consistently | Preserve implicit requirements and dispatch. |
-| Check `requires source: Database` or `with source = db` | Reject named implicit dependencies. |
-| Evaluate `(Counter.Next, pair() with c, Counter.Next) with counting_from(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
-| Evaluate `(Counter.Next, Counter.Next with outer, Counter.Next) with counting_from(50) with counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
+| Check `requires source: Database` or `given source = db` | Reject named implicit dependencies. |
+| Evaluate `(Counter.Next, pair() given c, Counter.Next) given counting_from(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
+| Evaluate `(Counter.Next, Counter.Next given outer, Counter.Next) given counting_from(50) given counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
 | Rebind a projected reader and request its hidden writer | Leave the writer requirement unsatisfied absent another provider. |
 | Rebind a forwarding instance under a different outer default | Keep the original forwarding destination and clause environment. |
 | Leave a rebinding by failure caught inside the owner | Restore the previous default. The owner remains usable and cleans up once at its own exit. |
 | Export a rebound reference past its original owner | Reject the escape. |
 | Use an explicit counter under `requires {}` | Track the counter use even though no implicit parameter is requested. |
-| Reuse `let rng = seeded_random(42)` in two separate `with` expressions | Evaluate configuration once. Initialize two fresh instances. |
-| Evaluate `Counter.Next with counting_from(1) with counting_from(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
-| Evaluate `Counter.Next with counting_from(Counter.Next) with counting_from(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
-| Evaluate `checkout(true) with cafe()` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
-| Evaluate `fetch() <- retry(3) with client(config)` across three attempts | Use one client for all three attempts. |
-| Return from a block on the left of `with` | Exit the enclosing function after cleanup. Do not continue after the handled expression. |
-| Evaluate `pair with counting_from(1)` and call the returned function elsewhere | Calling the function still requires a counter. |
+| Reuse `let rng = seeded_random(42)` in two separate `given` expressions | Evaluate configuration once. Initialize two fresh instances. |
+| Evaluate `Counter.Next given counting_from(1) given counting_from(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
+| Evaluate `Counter.Next given counting_from(Counter.Next) given counting_from(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
+| Evaluate `checkout(true) given cafe()` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
+| Evaluate `fetch() <- retry(3) given client(config)` across three attempts | Use one client for all three attempts. |
+| Return from a block on the left of `given` | Exit the enclosing function after cleanup. Do not continue after the handled expression. |
+| Evaluate `pair given counting_from(1)` and call the returned function elsewhere | Calling the function still requires a counter. |
 | Evaluate `pair() <- counting_from(1)` | Reject the extra closure argument. Closure pipes do not supply implementations. |
 | Return a projected reader from a caller-owned store | Keep the original lifetime and restrict access to reader operations. |
 | Return a method of an expired decorator over a live base | Reject the escape even if that method forwards directly. |
@@ -39,7 +49,7 @@
 | Move the counter's mutable binding outside the expression | Subject to escaping state rules, return `((11, 12), 13)` when both invocations share the same cell. |
 | Choose between a console logger and a silent logger at runtime | Run only the selected setup. Retain the possible console requirement at installation. |
 | Return an installer borrowing a file acquired inside the factory | Reject the escape. Acquisition inside the installer instead encloses the handled expression. |
-| Compare `with` expressions with and without an explicit receiver | Both select the same default and preserve the answer. |
+| Compare `given` expressions with and without an explicit receiver | Both select the same default and preserve the answer. |
 | Put an implementation expression in a module-level initializer | Do not register a canonical implementation. |
 | Use a factory taking one configuration argument as `make_logger(debug, fn() { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
 
@@ -52,7 +62,7 @@
 | Invoke the two zero-parameter expression spellings | Produce equivalent deferred installers and no canonical registration. |
 | Invoke `make_logger_for` once and its result with two different prefixes | Keep the captured environment and bind a new prefix per installation. |
 | Instantiate `fixed_source` at integer and string types | Infer independent types when generalization is permitted. Reject a value that cannot be returned repeatedly. |
-| Omit a required configuration argument when supplying an implementation with `with` | Diagnose the missing argument. |
+| Omit a required configuration argument when supplying an implementation with `given` | Diagnose the missing argument. |
 
 ### 12.19 Testing contracts
 

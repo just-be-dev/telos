@@ -1,0 +1,40 @@
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+<!-- spec-nav:end -->
+
+### 12.29 Modules and dynamic loading
+
+Use the modules and contracts of §§11.5–11.6. The following fixture exercises the
+effect without filesystem access or a native loader.
+
+```text
+impl fixture() for Module<Plugin> {
+    Load("echo") => { name: "echo", transform: fn(s) { s } }
+    Load(path) => LoadError(path, "missing")
+}
+
+fn check() {
+    apply("echo", "hello") given fixture()
+}
+```
+
+| Case | Expected behavior |
+| --- | --- |
+| Call the static counter example twice | Each call returns `(10, 11)`. No setup occurs at import. |
+| Re-export `Counter` and import it under another qualifier | One installation satisfies requests through both paths. |
+| Import a private member, collide two local names, form a cycle or use a wildcard | Reject during static checking. |
+| Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
+| Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
+| Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
+| Evaluate `check()` and then `apply("absent", "hello") given fixture()` | Return `Ok("hello")` and `Err(LoadError("absent", "missing"))`. Neither call needs a host loader. |
+| Call `apply` at a closed entry with no loader | Report the missing `Module<Plugin>` even for a literal path. |
+| Load a record with extra exports, then one missing `transform` | Project the first. Return a load error for the second before invoking any plugin code. |
+| Supply a transform requiring network access or retaining a forbidden handle | Reject the load even if the field names match. |
+| Load an installer for an unrelated effect also named `Counter` | Fail the nominal identity check. |
+| Run `sample` with a logging installer | Fail the original contract. With the wider contract in §11.6, require a logger at installation. |
+| Load a plugin with private canonical choices | Preserve caller selections before and after loading. Reject conflicting shared evidence. |
+| Replace a plugin at its path between recording and replay | Recover the pinned version or stop recovery. A recorded missing-module failure stays a failure. |
+
+<!-- spec-nav:start -->
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+<!-- spec-nav:end -->

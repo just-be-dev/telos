@@ -8,7 +8,7 @@ A scoped call takes a callback as an ordinary argument. The callee controls when
 
 ```text
 let doubled = List.map([1, 2], fn(x) { x * 2 })
-let n = Counter.Next with counting_from(10)
+let n = Counter.Next given counting_from(10)
 ```
 
 The first expression calls a function with a callback and returns `[2, 4]`. The second supplies a counter for one operation and yields `10`. Only the explicit callback establishes a fresh return target (§2.2).

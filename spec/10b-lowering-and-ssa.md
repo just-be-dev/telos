@@ -135,6 +135,8 @@ Write `B` for the normal body type, `A` for the handler answer and `T` for one o
 | `discard r -> done` | Consume `r` and unwind its abandoned scopes before transferring `()` to `done`. Cleanup can suspend. |
 | `abort p(v)` | Abandon the intervening computation and deliver an answer to the targeted escape boundary after cleanup. No resumption right is produced. |
 
+Lower `Op(args), k => body` by binding the owned handle to `k`. A call through that binding lowers to the IR resumption instruction regardless of the source spelling. For `Op(args), _ => body`, discard the handle and enter the body at the discard destination. On every exit from a named clause discard any handle still owned there. A resumed or transferred handle is no longer owned by the clause.
+
 An implicit-resumption clause can use an ordinary call when its control behavior permits. Closing a resumed segment must leave the installation's outer resource owner alive until the original handler invocation finishes. Cleanup belongs to one owner at a time, including during cancellation.
 
 #### 10.8.3 Worked example — returning to a handler
@@ -144,14 +146,14 @@ effect Choose =
     | Value -> Int
 
 impl add_one() for Choose {
-    Value with resume => {
+    Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 
 fn main() -> Int {
-    (Choose.Value * 2) with add_one
+    (Choose.Value * 2) given add_one
 }
 ```
 
@@ -203,7 +205,9 @@ A backend returning `20` skipped the rest of the clause. A backend returning `21
 | `mut` | Private state operations, optimized to block arguments when confined |
 | Handler with implicit resumption | An operation clause ending in tail resumption |
 | Explicit operation description | Evaluate arguments and retain the nominal tag, answer contract and payload |
-| `e with h` | Install a configuration or rebind a live instance for the implicit parameters and operations of `e` |
+| `given { ..p, h }` | Evaluate entries in order and retain winning configurations and dependency contracts without setup (§3.4.4). |
+| `e given p` for a provision | Install the surviving entries in dependency order, share their identities and unwind in reverse order. |
+| `e given h` | Install a configuration or rebind a live instance for the implicit parameters and operations of `e` |
 | `fn f(x) -> A requires R` | Resolve the implicit parameters of `R` at the call and return the answer directly |
 | `let x = F.Name(a)` | Dispatch with the current evidence and bind the resumed answer |
 | High-level concurrency combinators | Functions over trusted scheduler operations and scoped cleanup |
@@ -306,7 +310,7 @@ Suppose an outer handler for `D` returns 1. Install `C` inside it. Its operation
 {
     let from_clause = C.Read
     (from_clause, D.Read)
-} with fixed_d(2) with read_d_through_c with fixed_d(1)
+} given fixed_d(2) given read_d_through_c given fixed_d(1)
 ```
 
 The correct result is `(1, 2)`. The clause runs outside the `C` prompt and sees the outer `D`. Resumption restores the inner `D`. Inlining the clause with the caller's current defaults would produce `(2, 2)`. A direct-call optimization must preserve the clause environment, the resumption environment and any intervening transfers. Tail resumption alone is insufficient evidence.
