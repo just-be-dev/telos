@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An installation of a same-named effect does not answer another module's effect",
+  "source": "effect-identity-mismatch.telos",
+  "modules": {
+    "counters": "effect-identity-mismatch/counters.telos",
+    "other": "effect-identity-mismatch/other.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "requirements",
+        "severity": "error",
+        "loc": {
+          "line": 9,
+          "col": 1
+        },
+        "message": "main requires counters.Counter outside its declared requirements"
+      }
+    ]
+  },
+  "runs": []
+}

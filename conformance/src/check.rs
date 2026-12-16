@@ -111,6 +111,50 @@ impl Checker for TelosChecker {
             types: Some(report.types),
         })
     }
+
+    /// `telos-check` on the linked graph; a linking error is a rejection with the
+    /// linker's diagnostics. Spans are entry-local ([`crate::modules::entry_span`]);
+    /// `types` lists the entry's own declarations.
+    fn check_modules(
+        &mut self,
+        source: &Source,
+        modules: &[(String, Source)],
+    ) -> Step<CheckReport> {
+        let entry_diagnostic = |sources: &telos_core::SourceMap, d: &telos_core::Diagnostic| {
+            CheckDiagnostic { span: crate::modules::entry_span(sources, d.span), ..d.into() }
+        };
+        let linked = match crate::modules::link(source, modules) {
+            Ok(linked) => linked,
+            Err(rejected) => {
+                if rejected.diagnostics.iter().any(crate::modules::is_parse_error) {
+                    return Err(Pending::new(Component::Parser, "check: a module does not parse"));
+                }
+                return Ok(CheckReport {
+                    status: CheckStatus::Rejected,
+                    diagnostics: rejected
+                        .diagnostics
+                        .iter()
+                        .map(|d| entry_diagnostic(&rejected.sources, d))
+                        .collect(),
+                    types: None,
+                });
+            }
+        };
+        let report = telos_check::check(&linked.program);
+        Ok(CheckReport {
+            status: match report.status {
+                Status::Verified => CheckStatus::Verified,
+                Status::Incomplete => CheckStatus::Incomplete,
+                Status::Rejected => CheckStatus::Rejected,
+            },
+            diagnostics: report
+                .diagnostics
+                .iter()
+                .map(|d| entry_diagnostic(&linked.sources, d))
+                .collect(),
+            types: Some(report.types.into_iter().filter(|(name, _)| !name.contains('@')).collect()),
+        })
+    }
 }
 
 #[cfg(test)]

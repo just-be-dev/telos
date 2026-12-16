@@ -6,7 +6,7 @@
 //! that yet. Items carry their [`Tier`], so callers can keep legacy divergences apart from
 //! normative failures (see [`Summary`]).
 
-use telos_core::Source;
+use telos_core::{Source, Span};
 
 use crate::adapter::{
     CheckReport, Checker, Component, Failed, Implementation, Parser, Pending, Runtime, State, Step,
@@ -14,7 +14,8 @@ use crate::adapter::{
 use crate::compare::{Mismatch, Strictness, compare, compare_plain, show};
 use crate::corpus::LoadedCase;
 use crate::format::{
-    CheckExpect, Diagnostic, Exchange, Failure, LoadOutcome, Outcome, ReuseKind, Run, Tier, Value,
+    CheckExpect, Diagnostic, Exchange, Failure, LoadOutcome, Loc, Outcome, ReuseKind, Run, Tier,
+    Value,
 };
 use crate::loc::loc_of_span;
 
@@ -145,13 +146,17 @@ where
     R: Runtime<P::Program>,
 {
     let Settings { strictness, load_locations } = settings;
-    let LoadedCase { id, case, source } = loaded;
+    let LoadedCase { id, case, source, modules } = loaded;
     let judge = Judge { source, strictness };
     let mut items = Vec::new();
     let mut item = |subject, tier, verdict| items.push(Item { subject, tier, verdict });
 
     // Load.
-    let program = match imp.parser.load(source) {
+    // A case with `modules` (even none: built-in modules only) is a module graph.
+    let graph = case.modules.is_some();
+    let loaded_program =
+        if graph { imp.parser.load_modules(source, modules) } else { imp.parser.load(source) };
+    let program = match loaded_program {
         Err(pending) => {
             item(Subject::Load, case.tier, Verdict::Pending(pending.clone()));
             Err(Blocked::Pending(pending))
@@ -177,7 +182,12 @@ where
 
     // Check, independent of loading.
     if let Some(expected) = &case.check {
-        let verdict = match imp.checker.check(source) {
+        let report = if graph {
+            imp.checker.check_modules(source, modules)
+        } else {
+            imp.checker.check(source)
+        };
+        let verdict = match report {
             Err(pending) => Verdict::Pending(pending),
             Ok(report) => Verdict::from_mismatches(compare(
                 "$.check",
@@ -249,12 +259,15 @@ struct Judge<'a> {
 }
 
 impl Judge<'_> {
+    /// The location of `span` in the case's source; `None` for a span of another module
+    /// of its graph, which lies past the entry in one span space (§11.5).
+    fn loc(&self, span: Span) -> Option<Loc> {
+        let len = u32::try_from(self.source.text().len()).unwrap_or(u32::MAX);
+        (span.start <= len).then(|| loc_of_span(self.source, span))
+    }
+
     fn failure(&self, f: &Failed) -> Failure {
-        Failure {
-            kind: f.kind,
-            loc: f.span.map(|s| loc_of_span(self.source, s)),
-            message: f.message.clone(),
-        }
+        Failure { kind: f.kind, loc: f.span.and_then(|s| self.loc(s)), message: f.message.clone() }
     }
 
     fn check(&self, report: CheckReport) -> CheckExpect {
@@ -266,7 +279,7 @@ impl Judge<'_> {
                 .map(|d| Diagnostic {
                     code: d.code,
                     severity: d.severity,
-                    loc: d.span.map(|s| loc_of_span(self.source, s)),
+                    loc: d.span.and_then(|s| self.loc(s)),
                     message: d.message,
                 })
                 .collect(),

@@ -1,0 +1,16 @@
+// Two effects spelled `Counter` in two modules stay distinct (§11.5): each
+// installation answers only its own.
+import counters
+import other
+
+impl hundred() for other.Counter {
+    Next => 100
+}
+
+fn both() -> (Int, Int) requires counters.Counter | other.Counter {
+    (counters.Counter.Next, other.Counter.Next)
+}
+
+fn main() {
+    both() given { counters.one(), hundred() }
+}

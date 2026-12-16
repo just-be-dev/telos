@@ -33,6 +33,8 @@ pub struct LoadedCase {
     pub case: Case,
     /// The Telos source, named by its path relative to the corpus directory.
     pub source: Source,
+    /// The case's other modules (`Case::modules`) by logical path, named like `source`.
+    pub modules: Vec<(String, Source)>,
 }
 
 /// Why the corpus cannot be read. Always the corpus's or the file system's fault, never
@@ -123,13 +125,23 @@ pub fn read(root: &Path, file: &CaseFile) -> Result<LoadedCase, CorpusError> {
     let case =
         Case::from_json(&text).map_err(|error| CorpusError::Case { id: file.id.clone(), error })?;
     let dir = file.path.parent().unwrap_or(root);
-    let source_path = dir.join(&case.source);
-    let source_text = fs::read_to_string(&source_path)
-        .map_err(|error| CorpusError::Io { path: source_path.clone(), error })?;
-    let name = source_path.strip_prefix(root).unwrap_or(&source_path).to_string_lossy();
-    let source = Source::new(name.replace('\\', "/"), source_text)
-        .map_err(|_| CorpusError::TooLarge { id: file.id.clone() })?;
-    Ok(LoadedCase { id: file.id.clone(), case, source })
+    let source = read_source(root, &dir.join(&case.source), &file.id)?;
+    let modules = case
+        .modules
+        .iter()
+        .flatten()
+        .map(|(path, name)| Ok((path.clone(), read_source(root, &dir.join(name), &file.id)?)))
+        .collect::<Result<_, CorpusError>>()?;
+    Ok(LoadedCase { id: file.id.clone(), case, source, modules })
+}
+
+/// The Telos file at `path`, named by its path relative to `root`.
+fn read_source(root: &Path, path: &Path, id: &str) -> Result<Source, CorpusError> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| CorpusError::Io { path: path.to_owned(), error })?;
+    let name = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+    Source::new(name.replace('\\', "/"), text)
+        .map_err(|_| CorpusError::TooLarge { id: id.to_owned() })
 }
 
 /// List and read every case below `dir` whose id starts with one of `filters` (all when

@@ -1,0 +1,38 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Overlapping canonical implementations across modules are rejected",
+  "source": "canonical-overlap.telos",
+  "modules": {
+    "lib": "canonical-overlap/lib.telos",
+    "other": "canonical-overlap/other.telos"
+  },
+  "tier": "normative",
+  "spec": ["§5.6", "§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 17
+        },
+        "message": "2 canonical implementations of lib.Counter match this requirement; it is ambiguous (spec §5.6.3)"
+      },
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": null,
+        "message": "This canonical implementation of lib.Counter overlaps an earlier one: both can match the same request (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

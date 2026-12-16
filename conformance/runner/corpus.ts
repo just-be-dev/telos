@@ -70,6 +70,9 @@ const decode = <S extends Schema.Constraint>(schema: S, file: CaseFile, json: un
 export const validate = Effect.fn("Conformance.validate")(function* (file: CaseFile) {
   const stored = yield* decode(Fixture.Case, file, yield* readJson(file));
   yield* readSource(file, stored.source);
+  for (const module of Object.values(stored.modules ?? {})) {
+    yield* readSource(file, module);
+  }
   return stored;
 });
 

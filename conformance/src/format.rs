@@ -732,6 +732,9 @@ pub struct CheckExpect {
     pub types: Option<BTreeMap<String, String>>,
 }
 
+/// The logical path of a case's own source in its module graph (`Case::modules`).
+pub const ENTRY_MODULE: &str = "main";
+
 /// One case: a Telos source and what loading, checking and running it does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -740,8 +743,14 @@ pub struct Case {
     pub format: FormatTag,
     /// What the case shows.
     pub title: String,
-    /// The Telos file, relative to the JSON file.
+    /// The Telos file, relative to the JSON file. With `modules` it is the entry module
+    /// `main` of a module graph (§11.5).
     pub source: String,
+    /// The other modules of the graph: logical path (as an `import` writes it) to the
+    /// Telos file, relative to the JSON file. The runner is the host: it resolves
+    /// exactly these paths and nothing else.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub modules: Option<BTreeMap<String, String>>,
     /// The tier of the case's own expectations and the default of its runs.
     pub tier: Tier,
     /// Spec sections or acceptance rows backing it.
@@ -828,6 +837,22 @@ impl Case {
         let mut bad = |path: String, rule: &'static str| out.push(Invalid { path, rule });
         if self.source.is_empty() {
             bad("$.source".into(), "the source path is empty");
+        }
+        for (path, file) in self.modules.iter().flatten() {
+            let at = format!("$.modules.{path}");
+            let identifier = |s: &str| {
+                s.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+                    && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            };
+            if !path.split('/').all(identifier) {
+                bad(at.clone(), "a module path is lower-case identifiers separated by /");
+            }
+            if path == ENTRY_MODULE {
+                bad(at.clone(), "the entry is the module main");
+            }
+            if file.is_empty() {
+                bad(at, "the module's file path is empty");
+            }
         }
         if matches!(self.load, LoadOutcome::Failure(_)) {
             if !self.runs.is_empty() {

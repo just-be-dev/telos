@@ -1,0 +1,31 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Another module's opaque type cannot be matched",
+  "source": "opaque-match.telos",
+  "modules": {
+    "ids": "opaque-match/ids.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "opaque-type",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 9
+        },
+        "message": "ids.UserId is opaque: only module ids constructs or matches it"
+      }
+    ]
+  },
+  "runs": []
+}

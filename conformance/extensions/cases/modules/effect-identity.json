@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Same-named effects of two modules stay distinct",
+  "source": "effect-identity.telos",
+  "modules": {
+    "counters": "effect-identity/counters.telos",
+    "other": "effect-identity/other.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each installation answers its own effect",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "100"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

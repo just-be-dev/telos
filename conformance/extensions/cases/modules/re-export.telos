@@ -1,0 +1,18 @@
+// `facade` re-exports `Counter`; every path names the one effect, so one
+// installation answers requests through each of them.
+import counters
+import facade
+import facade.{Counter as Tally}
+
+impl ones() for facade.Counter {
+    mut n = 0
+
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn main() {
+    (counters.Counter.Next, facade.Counter.Next, Tally.Next, facade.base.Counter.Next) given ones()
+}

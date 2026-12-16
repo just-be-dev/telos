@@ -125,6 +125,25 @@ impl<S: SemanticLoad> Parser for SyntaxParser<S> {
             Ok(parsed) => self.semantics.load_parsed(source, parsed),
         }
     }
+
+    /// Link the graph ([`crate::modules::link`]), then hand the linked program to the
+    /// semantic gate like a parsed one. A linking error is the load outcome: `syntax`
+    /// for a parse error in any module, `runtime` for resolution and name errors.
+    fn load_modules(
+        &mut self,
+        source: &Source,
+        modules: &[(String, Source)],
+    ) -> Step<Result<S::Program, Failed>> {
+        let linked = match crate::modules::link(source, modules) {
+            Ok(linked) => linked,
+            Err(rejected) => return Ok(Err(crate::modules::rejection(&rejected))),
+        };
+        let sources = linked.sources;
+        Ok(self.semantics.load_parsed(source, linked.program)?.map_err(|mut f| {
+            f.span = crate::modules::entry_span(&sources, f.span);
+            f
+        }))
+    }
 }
 
 #[cfg(test)]

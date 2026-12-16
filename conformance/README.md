@@ -110,8 +110,8 @@ component 0; 55 overrides applied. Effects, handlers and machines run, host requ
 included (`TelosRuntime` answers them through one-shot tokens). `--spec --strict`
 passes.
 
-Extensions (`--extensions`), 115 cases: items normative 390 / 0 / 0; runs normative
-213 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
+Extensions (`--extensions`), 134 cases: items normative 429 / 0 / 0; runs normative
+221 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
 `--extensions --strict` passes.
 
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails
@@ -215,6 +215,7 @@ serde's default enum encoding), so a Rust runner can derive `Deserialize`.
 | `format` | `"telos-conformance/1"` |
 | `title` | what the case shows |
 | `source` | Telos file, relative to the JSON file |
+| `modules` | optional module graph (§11.5): `{ "counters/local": "name/counters/local.telos" }`, logical import path to Telos file, relative to the JSON file; `source` is the entry module |
 | `tier` | `normative` (the spec requires this outcome) or `legacy` (recorded behavior, see `quirk`) |
 | `spec` | spec sections or acceptance rows backing it (`§6.5`, `12.27`) |
 | `quirk` | for legacy: how a conforming implementation should differ |
@@ -226,6 +227,20 @@ serde's default enum encoding), so a Rust runner can derive `Deserialize`.
 
 A run may override `tier`, `spec`, `quirk` and `note`; otherwise it
 inherits the case's.
+
+### Module graphs
+
+A case with `modules` is a static module graph: the runner is the host
+(§11.5) and resolves an import to exactly the files the case lists, or to
+the built-in `std/...` modules; nothing else is read while linking, and an
+unlisted path is an unresolved module. A path is `/`-separated lowercase
+identifiers and never `main` (the entry's name). The graph is linked before
+checking and runs in one span space with the entry first, so locations in
+`load`, `check` and run failures are entry locations; a diagnostic in
+another module has `loc: null`. `"modules": {}` links the entry alone (built-in
+modules only). Link errors of the graph (unresolved module, import cycle)
+fail the load as `runtime`, like other static rejections; only a parse error
+is `syntax`.
 
 ### Run
 

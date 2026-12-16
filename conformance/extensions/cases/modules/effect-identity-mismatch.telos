@@ -1,0 +1,11 @@
+// `other.zero()` answers `other.Counter`, not the `Counter` of `counters`.
+import counters.{Counter}
+import other
+
+fn next() -> Int requires Counter {
+    Counter.Next
+}
+
+fn main() -> Int requires {} {
+    next() given other.zero()
+}

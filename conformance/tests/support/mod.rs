@@ -33,7 +33,12 @@ pub fn mutate(loaded: &LoadedCase, edit: impl FnOnce(&mut Case)) -> LoadedCase {
     let mut case = loaded.case.clone();
     edit(&mut case);
     assert!(case.validate().is_empty(), "mutation keeps the case valid: {:?}", case.validate());
-    LoadedCase { id: loaded.id.clone(), case, source: loaded.source.clone() }
+    LoadedCase {
+        id: loaded.id.clone(),
+        case,
+        source: loaded.source.clone(),
+        modules: loaded.modules.clone(),
+    }
 }
 
 fn span(source: &Source, f: &Failure) -> Option<Span> {
@@ -86,6 +91,15 @@ impl Parser for OracleParser {
             }),
         })
     }
+
+    /// The oracle answers from the case, so a module graph loads like its entry.
+    fn load_modules(
+        &mut self,
+        source: &Source,
+        _modules: &[(String, Source)],
+    ) -> Step<Result<Program, Failed>> {
+        self.load(source)
+    }
 }
 
 pub struct OracleChecker(pub Case);
@@ -109,6 +123,14 @@ impl Checker for OracleChecker {
                 .collect(),
             types: c.types.clone(),
         })
+    }
+
+    fn check_modules(
+        &mut self,
+        source: &Source,
+        _modules: &[(String, Source)],
+    ) -> Step<CheckReport> {
+        self.check(source)
     }
 }
 

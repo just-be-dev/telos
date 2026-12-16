@@ -1,0 +1,31 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An import and a declaration of one name collide",
+  "source": "binding-collision.telos",
+  "modules": {
+    "lib": "binding-collision/lib.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "duplicate-binding",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 13
+        },
+        "message": "shown is bound twice in this module"
+      }
+    ]
+  },
+  "runs": []
+}

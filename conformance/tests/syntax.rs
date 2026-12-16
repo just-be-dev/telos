@@ -83,7 +83,8 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
     }
     // The passes are syntax rejections (`while` is a reserved word: audit decision P2;
     // only a name or field path is interpolated: audit decision P7; places and index
-    // brackets: §5.3.1).
+    // brackets: §5.3.1), plus the module graphs the linker rejects before any checking
+    // (names, privacy, opaque types and the graph itself: §11.5).
     assert_eq!(
         pass,
         [
@@ -93,7 +94,16 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
             "data/indexed-optional",
             "data/indexed-parenthesized-target",
             "guards/guard-on-impl-clause",
-            "interpolation/escape-and-rejection"
+            "interpolation/escape-and-rejection",
+            "modules/binding-collision",
+            "modules/import-cycle",
+            "modules/opaque-construct",
+            "modules/opaque-match",
+            "modules/private-member",
+            "modules/private-qualified",
+            "modules/unknown-member",
+            "modules/unresolved-module",
+            "modules/wildcard"
         ]
     );
     // Records, tagged unions and Option parse. No totals: other features add parses.

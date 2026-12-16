@@ -1,0 +1,53 @@
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+effect Store =
+    | Put(n: Int)
+    | Get -> Int
+
+impl cell() for Store {
+    mut value = 0
+
+    Put(n) => {
+        value = n
+    }
+    Get => value
+}
+
+impl doubling(base: Store) for Store {
+    ..base
+
+    Put(n) => base.Put(n * 2)
+}
+
+fn stored<A>(request: Op<Store, A>) -> Int {
+    match request {
+        Store.Put(n) => n
+        Store.Get => 0
+    }
+}
+
+pub fn described() -> Int requires {} {
+    stored(describe Store.Put(4))
+}
+
+pub fn doubled() -> Int {
+    ({
+        Store.Put(21)
+        Store.Get
+    } given doubling(inner)) given cell() as inner
+}

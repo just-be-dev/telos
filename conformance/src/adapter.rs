@@ -176,12 +176,35 @@ pub trait Parser {
 
     /// Parse `source` and build its declarations.
     fn load(&mut self, source: &Source) -> Step<Result<Self::Program, Failed>>;
+
+    /// Load the module graph whose entry is `source` (the module `main`) and whose
+    /// other modules are `modules`, by logical path (§11.5); the runner is the host.
+    /// Spans are in `source`'s own space; a span in another module is `None`.
+    fn load_modules(
+        &mut self,
+        source: &Source,
+        modules: &[(String, Source)],
+    ) -> Step<Result<Self::Program, Failed>> {
+        let _ = (source, modules);
+        Err(Pending::new(Component::Parser, "modules"))
+    }
 }
 
 /// The static checker.
 pub trait Checker {
     /// Check `source`. Only called for cases whose source parses.
     fn check(&mut self, source: &Source) -> Step<CheckReport>;
+
+    /// Check the module graph of `source` and `modules`, as [`Parser::load_modules`]
+    /// loads it: linking errors are reported like the checker's.
+    fn check_modules(
+        &mut self,
+        source: &Source,
+        modules: &[(String, Source)],
+    ) -> Step<CheckReport> {
+        let _ = (source, modules);
+        Err(Pending::new(Component::Checker, "modules"))
+    }
 }
 
 /// Runs programs loaded by a [`Parser`] whose `Program` is `P`.

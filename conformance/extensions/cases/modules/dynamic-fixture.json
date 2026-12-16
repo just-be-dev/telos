@@ -1,0 +1,48 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Module<T> answered by a scoped fixture, with no host loader",
+  "source": "dynamic-fixture.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§11.6", "12.29"],
+  "note": "No module of the case's own: `std/module` is supplied by the language. A host that loads code for Module<T> is not specified as a protocol yet.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a known plugin",
+      "mode": "call",
+      "entry": "check",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "an absent plugin",
+      "mode": "call",
+      "entry": "absent",
+      "args": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "LoadError",
+              "fields": [
+                {
+                  "string": "absent"
+                },
+                {
+                  "string": "missing"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Static modules: importing runs no code; each call creates its own counter",
+  "source": "static-counter.telos",
+  "modules": {
+    "counters": "static-counter/counters.telos",
+    "counters/local": "static-counter/counters/local.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "first call",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "11"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "second call",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "11"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

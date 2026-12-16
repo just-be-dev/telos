@@ -1,0 +1,31 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A selective import of a member the module does not declare is rejected",
+  "source": "unknown-member.telos",
+  "modules": {
+    "lib": "unknown-member/lib.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "unknown-member",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 13
+        },
+        "message": "module lib has no member absent"
+      }
+    ]
+  },
+  "runs": []
+}

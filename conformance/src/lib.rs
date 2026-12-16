@@ -37,6 +37,7 @@ pub mod files;
 pub mod format;
 pub mod host;
 pub mod loc;
+pub mod modules;
 pub mod runner;
 pub mod runtime;
 pub mod spec;

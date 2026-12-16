@@ -12,6 +12,7 @@ conformance/extensions/
   index.json                 README bullet -> positive, negative and pending cases
   cases/<area>/<name>.telos  source
   cases/<area>/<name>.json   telos-conformance/1 expectations
+  cases/<area>/<name>/...    the other modules of a module-graph case (`modules`)
   pending/<area>/<name>.telos  programs whose outcome needs a host protocol or a spec decision
   check.ts                   structural check (does not run anything)
 ```
@@ -173,8 +174,9 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `concurrency-cleanup-durability` | 5 | 7 | 10 |
 | `numerics` | 5 | 1 | 0 |
 | `indexed-lists` (added) | 6 | 10 | 0 |
+| `modules` (added) | 6 | 13 | 0 |
 
-115 cases (213 runs) and 12 pending files (all need a host protocol).
+134 cases (221 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 

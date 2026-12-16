@@ -82,6 +82,12 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
   if (c.source !== `${id.split("/").at(-1)}.telos`)
     out.push(`source should be ${id.split("/").at(-1)}.telos`);
   if (!existsSync(join(CASES, dirname(id), c.source))) out.push(`missing source ${c.source}`);
+  const name = id.split("/").at(-1);
+  for (const [path, file] of Object.entries(c.modules ?? {})) {
+    if (file !== `${name}/${path}.telos`)
+      out.push(`module ${path} should be ${name}/${path}.telos`);
+    if (!existsSync(join(CASES, dirname(id), file))) out.push(`missing module ${file}`);
+  }
   if (c.tier !== "normative") out.push("extension cases are normative");
   if ((c.spec ?? []).length === 0) out.push("no spec reference");
   if (c.check !== undefined && c.load === "ok")
@@ -118,6 +124,8 @@ const program = Effect.gen(function* () {
   const problems: Array<string> = [];
   const loads = new Map<string, boolean>();
   let runs = 0;
+  // A case's other modules (`modules`) are sources without a JSON of their own.
+  const moduleIds = new Set<string>();
 
   const caseIds = list(CASES, ".json");
   for (const id of caseIds) {
@@ -134,9 +142,13 @@ const program = Effect.gen(function* () {
     }
     problems.push(...caseProblems(id, decoded.ok).map((p) => `${id}: ${p}`));
     loads.set(id, decoded.ok.load === "ok");
+    for (const file of Object.values(decoded.ok.modules ?? {}))
+      moduleIds.add(join(dirname(id), file).replace(/\.telos$/, ""));
     runs += decoded.ok.runs.length;
   }
-  const strayTelos = list(CASES, ".telos").filter((id) => !caseIds.includes(id));
+  const strayTelos = list(CASES, ".telos").filter(
+    (id) => !caseIds.includes(id) && !moduleIds.has(id),
+  );
   problems.push(...strayTelos.map((id) => `cases/${id}.telos has no JSON`));
 
   const pendingIds = list(PENDING, ".telos");

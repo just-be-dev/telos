@@ -193,11 +193,21 @@ export const CheckExpect = Schema.Struct({
 }).annotate({ identifier: "CheckExpect" });
 export interface CheckExpect extends Schema.Schema.Type<typeof CheckExpect> {}
 
+/** A logical module path: lower-case identifiers separated by `/`, never `main`. */
+const ModulePath = /^(?!main$)[a-z_][A-Za-z0-9_]*(\/[a-z_][A-Za-z0-9_]*)*$/;
+
 export const Case = Schema.Struct({
   format: Schema.Literal(FORMAT),
   title: Schema.String,
-  /** The Telos source, relative to this file. */
+  /** The Telos source, relative to this file; with `modules`, the entry module `main`. */
   source: Schema.String,
+  /**
+   * The other modules of the case's module graph (§11.5): logical path, as an
+   * `import` writes it, to a Telos file relative to this file.
+   */
+  modules: Schema.optionalKey(
+    Schema.Record(Schema.String.check(Schema.isPattern(ModulePath)), Schema.String),
+  ),
   tier: Tier,
   spec: Schema.optionalKey(Schema.Array(Schema.String)),
   quirk: Schema.optionalKey(Schema.String),

@@ -275,6 +275,7 @@ fn boom_case() -> LoadedCase {
         id: "synthetic/boom".into(),
         case: telos_conformance::format::Case::from_json(&json.to_string()).expect("valid"),
         source: Source::new("t.telos", text).expect("small"),
+        modules: Vec::new(),
     }
 }
 

@@ -1,0 +1,31 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A qualified name reaches only public members",
+  "source": "private-qualified.telos",
+  "modules": {
+    "lib": "private-qualified/lib.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "private-member",
+        "severity": "error",
+        "loc": {
+          "line": 5,
+          "col": 9
+        },
+        "message": "hidden is private to module lib"
+      }
+    ]
+  },
+  "runs": []
+}

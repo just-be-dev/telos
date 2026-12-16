@@ -1,0 +1,40 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A selective import of a private member is rejected",
+  "source": "private-member.telos",
+  "modules": {
+    "lib": "private-member/lib.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "private-member",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 13
+        },
+        "message": "hidden is private to module lib"
+      },
+      {
+        "code": "unknown-name",
+        "severity": "error",
+        "loc": {
+          "line": 5,
+          "col": 5
+        },
+        "message": "hidden is not declared or imported in module main (it is declared in lib)"
+      }
+    ]
+  },
+  "runs": []
+}

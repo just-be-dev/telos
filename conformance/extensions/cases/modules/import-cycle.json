@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Import cycles are rejected in this revision",
+  "source": "import-cycle.telos",
+  "modules": {
+    "a": "import-cycle/a.telos",
+    "b": "import-cycle/b.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "import-cycle",
+        "severity": "error",
+        "loc": null,
+        "message": "import cycle: a -> b -> a"
+      }
+    ]
+  },
+  "runs": []
+}
