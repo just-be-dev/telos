@@ -57,7 +57,7 @@ Players who want a draw can quit.
 | Telos (`checkers.telos`) | JavaScript host (`checkers.js`) |
 |---|---|
 | Opening position (`new_board`, `fill_rows`) | An 8x8 array behind `Board.At` / `Board.Put` |
-| Move legality and the message for each refusal (`check_move`) | Drawing the board for `Screen.Show`, printing `Screen.Say` text |
+| Move legality and the message for each refusal (`check_squares`, `check_path`, `Game.Move`) | Drawing the board for `Screen.Show`, printing `Screen.Say` text |
 | Mandatory jumps, scanning the board (`any_jump`, `any_move`) | Reading a line, the prompt text, parsing `f6-e5` into numbers |
 | Applying a move, captures, crowning (`apply_move`) | One call: `play()` (or `play_from(player)` on a prepared board) |
 | Whose turn it is, the forced piece, win/loss, resigning (the `game` machine) | |
@@ -72,23 +72,26 @@ Turn control is a §6.5 machine, based on the example in §6.5.1.
 Players and squares use integers:
 
 ```telos
+type TurnState =
+    | Choosing(player: Int)
+    | Jumping(player: Int, row: Int, col: Int)
+    | Over(winner: Int)
+
 machine game(first: Int) for Game {
-    state =
-        | Choosing(player: Int)
-        | Jumping(player: Int, row: Int, col: Int)
-        | Over(winner: Int)
-
-    initial if any_move(first) { Choosing(first) } else { Over(opponent(first)) }
-
-    Choosing(player), Move(from_row, from_col, to_row, to_col) => { ... }
-    Jumping(player, row, col), Move(from_row, from_col, to_row, to_col) => { ... }
-    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
+    state = TurnState
+    initial start_turn(first)
 
     Choosing(player) as s {
+        Move(fr, fc, tr, tc) => { ... }
         Winner => InProgress
         Turn => (s, (player, 0, 0))
     }
-    Jumping(player, row, col) as s { ... }
+    Jumping(player, row, col) as s {
+        Move(fr, fc, tr, tc) => { ... }
+        Winner => InProgress
+        Turn => (s, (player, row, col))
+    }
+    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
     Over(winner) as s {
         Move(_, _, _, _) => GameOver
         Resign => s
@@ -99,7 +102,7 @@ machine game(first: Int) for Game {
 ```
 
 - `Game.Move` answers `Result<Unit, IllegalMove | GameOver>`. A refused
-  move fails with `IllegalMove(reason)` before anything touches the board,
+  move fails with `IllegalMove(reason)` before any board writes,
   so the state and the board stay as they were.
 - A jump that can continue moves to `Jumping` with the piece's square; only
   that piece may move until the jump ends. Otherwise the turn passes, or the
@@ -122,10 +125,13 @@ answers commands inside that one installation until the game is over.
   the refusal text, and `Ok(1)` picks the winner's message. The board lives in the host behind the `Board`
   effect, and a typed move comes back one field at a time (`Input.FromRow`,
   `FromCol`, `ToRow`, `ToCol`) after `Input.Read` returns the command code.
-- **Grouped clauses.** Read-only replies (`Winner`, `Turn`) sit in groups
-  that share a state head and its `as s` alias, so each reply returns `s`
-  unchanged. The `Resign` clause stays paired because one alternative
-  pattern covers both live states.
+- **Move rules.** `check_path` returns a `Step` or a `Jump` carrying the
+  captured square. Only `Choosing` scans for mandatory jumps on a step.
+  `Jumping` checks the source square and rejects every step. The `(0, 0)`
+  convention belongs to the prompt, not to move validation.
+- **Transitions.** Naming `TurnState` lets both clauses share `apply_move`,
+  which returns the next state. `start_turn` checks for a loss both at the
+  opening and when play passes to the opponent.
 - **Prompts.** The host formats the turn tuple as a message such as
   `jump again from e5`.
 - **Board scans.** Dark squares alternate between rows, so the next row

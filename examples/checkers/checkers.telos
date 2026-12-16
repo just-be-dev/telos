@@ -159,60 +159,75 @@ fn any_move(player: Int) -> Bool requires Board {
 
 // --- rules for one typed move --------------------------------------------------
 
-// "" when the move is legal, otherwise the reason it is not.
-fn check_move(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> String requires Board {
-    let dr = to_row - from_row
-    let dc = to_col - from_col
+error IllegalMove(reason: String)
+
+fn check_squares(from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Result<Unit, IllegalMove> {
     if on_board(from_row, from_col) == false || on_board(to_row, to_col) == false {
-        "That square is off the board."
-    } else if forced_row > 0 && (from_row != forced_row || from_col != forced_col) {
-        "You must keep jumping with the piece that just jumped."
-    } else {
-        let piece = Board.At(from_row, from_col)
-        let target = Board.At(to_row, to_col)
-        if owns(player, piece) == false {
-            "You have no piece on that square."
-        } else if dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 {
-            "Move diagonally: one square, or two to jump."
-        } else if may_go(piece, player, dr) == false {
-            "Only kings move backward."
-        } else if target != 0 {
-            "That square is occupied."
-        } else if abs(dr) == 1 {
-            if forced_row > 0 {
-                "You must jump again with this piece."
-            } else if any_jump(player) {
-                "A jump is available, and jumping is mandatory."
-            } else {
-                ""
-            }
-        } else {
-            let jumped = Board.At(from_row + unit_step(dr), from_col + unit_step(dc))
-            if owns(opponent(player), jumped) { "" } else { "You can only jump over an opponent's piece." }
-        }
+        IllegalMove("That square is off the board.")
     }
 }
 
-// Apply a legal move. True when the same piece must jump again.
-fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Bool requires Board | Screen {
+// Both live states check the same path. Only the turn decides whether a step is allowed.
+type Path = | Step | Jump(row: Int, col: Int)
+
+fn check_path(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) -> Result<Path, IllegalMove> requires Board {
+    let piece = Board.At(from_row, from_col)
+    if owns(player, piece) == false {
+        IllegalMove("You have no piece on that square.")
+    }
+    let dr = to_row - from_row
+    let dc = to_col - from_col
+    if dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 {
+        IllegalMove("Move diagonally: one square, or two to jump.")
+    }
+    if may_go(piece, player, dr) == false {
+        IllegalMove("Only kings move backward.")
+    }
+    if (Board.At(to_row, to_col)) != 0 {
+        IllegalMove("That square is occupied.")
+    }
+    if abs(dr) == 1 { return Step }
+    let row = from_row + unit_step(dr)
+    let col = from_col + unit_step(dc)
+    if owns(opponent(player), Board.At(row, col)) == false {
+        IllegalMove("You can only jump over an opponent's piece.")
+    }
+    Jump(row, col)
+}
+
+type TurnState =
+    | Choosing(player: Int)
+    | Jumping(player: Int, row: Int, col: Int)
+    | Over(winner: Int)
+
+fn start_turn(player: Int) -> TurnState requires Board {
+    if any_move(player) { Choosing(player) } else { Over(opponent(player)) }
+}
+
+// All fallible checks finish before the first write.
+fn apply_move(player: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int, path: Path) -> TurnState requires Board | Screen {
     let piece = Board.At(from_row, from_col)
     let crowned = is_king(piece) == false && to_row == crown_row(player)
-    let jumped = abs(to_row - from_row) == 2
     Board.Put(from_row, from_col, 0)
     Board.Put(to_row, to_col, if crowned { piece + piece } else { piece })
-    if jumped {
-        Board.Put(from_row + unit_step(to_row - from_row), from_col + unit_step(to_col - from_col), 0)
+    match path {
+        Step => ()
+        Jump(row, col) => {
+            Board.Put(row, col, 0)
+            // Crowning ends the turn even when the new king could jump again.
+            if crowned == false && has_jump(player, to_row, to_col) {
+                return Jumping(player, to_row, to_col)
+            }
+        }
     }
     if crowned {
         Screen.Say("Crowned! That piece is now a king.")
     }
-    // Crowning ends the turn even when the new king could jump again.
-    if jumped && crowned == false { has_jump(player, to_row, to_col) } else { false }
+    start_turn(opponent(player))
 }
 
 // --- the turn machine (spec §6.5.1) ---------------------------------------------
 
-error IllegalMove(reason: String)
 error GameOver
 error InProgress
 
@@ -225,58 +240,42 @@ effect Game =
     | Winner -> Result<Int, InProgress>
     | Turn -> (Int, Int, Int)
 
-// Fails with the reason when check_move refuses the move. Runs before
-// apply_move, so a refused move writes nothing to the Board.
-fn legal(player: Int, forced_row: Int, forced_col: Int, from_row: Int, from_col: Int, to_row: Int, to_col: Int) requires Board {
-    let problem = check_move(player, forced_row, forced_col, from_row, from_col, to_row, to_col)
-    if problem != "" {
-        IllegalMove(problem)
-    }
-}
-
-// `first` moves first. A player who cannot move at the start has lost.
 machine game(first: Int) for Game {
-    state =
-        | Choosing(player: Int)
-        | Jumping(player: Int, row: Int, col: Int)
-        | Over(winner: Int)
+    state = TurnState
+    initial start_turn(first)
 
-    initial if any_move(first) { Choosing(first) } else { Over(opponent(first)) }
-
-    Choosing(player), Move(from_row, from_col, to_row, to_col) => {
-        legal(player, 0, 0, from_row, from_col, to_row, to_col)!
-        if apply_move(player, from_row, from_col, to_row, to_col) {
-            Jumping(player, to_row, to_col)
-        } else if any_move(opponent(player)) {
-            Choosing(opponent(player))
-        } else {
-            Over(player)
-        }
-    }
-    Jumping(player, row, col), Move(from_row, from_col, to_row, to_col) => {
-        legal(player, row, col, from_row, from_col, to_row, to_col)!
-        if apply_move(player, from_row, from_col, to_row, to_col) {
-            Jumping(player, to_row, to_col)
-        } else if any_move(opponent(player)) {
-            Choosing(opponent(player))
-        } else {
-            Over(player)
-        }
-    }
-
-    // Resigning mid-game hands the win to the other side; once the game is
-    // over it changes nothing.
-    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
-
-    // The read-only replies share a state head and keep the state as it was.
     Choosing(player) as s {
+        Move(fr, fc, tr, tc) => {
+            check_squares(fr, fc, tr, tc)!
+            let path = check_path(player, fr, fc, tr, tc)!
+            match path {
+                Step => {
+                    if any_jump(player) {
+                        IllegalMove("A jump is available, and jumping is mandatory.")
+                    }
+                }
+                Jump(_, _) => ()
+            }
+            apply_move(player, fr, fc, tr, tc, path)
+        }
         Winner => InProgress
         Turn => (s, (player, 0, 0))
     }
     Jumping(player, row, col) as s {
+        Move(fr, fc, tr, tc) => {
+            check_squares(fr, fc, tr, tc)!
+            if fr != row || fc != col {
+                IllegalMove("You must keep jumping with the piece that just jumped.")
+            }
+            match check_path(player, fr, fc, tr, tc)! {
+                Step => IllegalMove("You must jump again with this piece.")
+                Jump(_, _) as path => apply_move(player, fr, fc, tr, tc, path)
+            }
+        }
         Winner => InProgress
         Turn => (s, (player, row, col))
     }
+    Choosing(player) | Jumping(player, _, _), Resign => Over(opponent(player))
     Over(winner) as s {
         Move(_, _, _, _) => GameOver
         Resign => s
@@ -325,16 +324,14 @@ fn new_board() -> Unit requires Board {
 
 // Read one command and answer it. True while the game goes on.
 fn step() -> Bool requires Board | Screen | Input | Game {
-    let command = Input.Read(Game.Turn)
-    if command == 1 {
-        Game.Resign
-        Screen.Say(quit_message(Game.Winner))
-    } else if command == 2 {
-        help()
-    } else if command == 3 {
-        Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
-    } else {
-        match Game.Move(Input.FromRow, Input.FromCol, Input.ToRow, Input.ToCol) {
+    match Input.Read(Game.Turn) {
+        1 => {
+            Game.Resign
+            Screen.Say(quit_message(Game.Winner))
+        }
+        2 => help()
+        3 => Screen.Say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
+        _ => match Game.Move(Input.FromRow, Input.FromCol, Input.ToRow, Input.ToCol) {
             Ok(_) => {
                 Screen.Show
                 if finished(Game.Winner) {

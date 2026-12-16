@@ -65,8 +65,12 @@ ${telos}
   return { value: formatValue(value), said };
 }
 
-const check = (board, player, from, to, forced = [0n, 0n]) =>
-  rules(board, "check_move", [player, ...forced, ...sq(from), ...sq(to)]).then((r) => r.value);
+// A successful Game.Move writes to the board. Probe each candidate on a fresh copy.
+async function check(board, player, from, to, refusal) {
+  const move = `Game.Move(${[...sq(from), ...sq(to)].join(", ")})`;
+  const { value } = await inGame(boardWith(pieces(board)), player, move);
+  assert.equal(value, refusal ? `Err(IllegalMove("${refusal}"))` : "Ok(())", `${from}-${to}`);
+}
 
 // Feed scripted lines to the real host loop and collect everything printed.
 async function play(lines, options = {}) {
@@ -103,35 +107,34 @@ test("new_board sets up 12 men each on the dark squares", async () => {
 // --- move legality -----------------------------------------------------------
 
 test("a simple forward step is legal", async () => {
-  assert.equal(await check(boardWith({ f6: BLACK }), BLACK, "f6", "e5"), "");
-  assert.equal(await check(boardWith({ c3: WHITE }), WHITE, "c3", "d4"), "");
+  await check(boardWith({ f6: BLACK }), BLACK, "f6", "e5");
+  await check(boardWith({ c3: WHITE }), WHITE, "c3", "d4");
 });
 
 test("illegal moves are rejected with a reason", async () => {
   const board = boardWith({ f6: BLACK, e5: WHITE, d4: WHITE, c3: WHITE });
-  assert.equal(await check(board, BLACK, "a1", "b2"), "You have no piece on that square.");
-  assert.equal(await check(board, BLACK, "e5", "f4"), "You have no piece on that square.");
-  assert.equal(await check(board, BLACK, "f6", "f5"), "Move diagonally: one square, or two to jump.");
-  assert.equal(await check(board, BLACK, "f6", "c3"), "Move diagonally: one square, or two to jump.");
-  assert.equal(await check(board, BLACK, "f6", "g7"), "Only kings move backward.");
-  assert.equal(await check(board, WHITE, "d4", "e5"), "That square is occupied.");
-  assert.equal(await check(board, WHITE, "c3", "a5"), "You can only jump over an opponent's piece.");
-  const off = await rules(board, "check_move", [BLACK, 0n, 0n, 6n, 6n, 9n, 7n]);
-  assert.equal(off.value, "That square is off the board.");
+  await check(board, BLACK, "a1", "b2", "You have no piece on that square.");
+  await check(board, BLACK, "e5", "f4", "You have no piece on that square.");
+  await check(board, BLACK, "f6", "f5", "Move diagonally: one square, or two to jump.");
+  await check(board, BLACK, "f6", "c3", "Move diagonally: one square, or two to jump.");
+  await check(board, BLACK, "f6", "g7", "Only kings move backward.");
+  await check(board, WHITE, "d4", "e5", "That square is occupied.");
+  await check(board, WHITE, "c3", "a5", "You can only jump over an opponent's piece.");
+  await check(board, BLACK, "f6", "g9", "That square is off the board.");
 });
 
 test("kings move and jump backward", async () => {
   const board = boardWith({ d4: 2n, e5: WHITE });
-  assert.equal(await check(board, BLACK, "d4", "c5"), "A jump is available, and jumping is mandatory.");
-  assert.equal(await check(board, BLACK, "d4", "f6"), "");
-  assert.equal(await check(boardWith({ d4: 2n }), BLACK, "d4", "c5"), "");
+  await check(board, BLACK, "d4", "c5", "A jump is available, and jumping is mandatory.");
+  await check(board, BLACK, "d4", "f6");
+  await check(boardWith({ d4: 2n }), BLACK, "d4", "c5");
 });
 
 test("jumps are mandatory, but any available jump may be chosen", async () => {
   const board = boardWith({ f6: BLACK, b6: BLACK, a5: BLACK, e5: WHITE, c5: WHITE });
-  assert.equal(await check(board, BLACK, "a5", "b4"), "A jump is available, and jumping is mandatory.");
-  assert.equal(await check(board, BLACK, "f6", "d4"), "");
-  assert.equal(await check(board, BLACK, "b6", "d4"), "");
+  await check(board, BLACK, "a5", "b4", "A jump is available, and jumping is mandatory.");
+  await check(board, BLACK, "f6", "d4");
+  await check(board, BLACK, "b6", "d4");
 });
 
 // --- the game machine: applying moves and whose turn it is -------------------
@@ -168,6 +171,21 @@ test("a multi-jump keeps the same player on the jumping piece (Jumping state)", 
       "Ok(()), Ok(()), (1, 0, 0))",
   );
   assert.deepEqual(pieces(board), { c3: BLACK, a5: BLACK, g3: WHITE });
+});
+
+test("during a multi-jump, bounds precede the forced piece and path checks precede step refusal", async () => {
+  const board = boardWith({ c7: BLACK, d6: WHITE, d4: WHITE });
+  const { value } = await inGame(board, BLACK, `
+        let first = Game.Move("c7", "e5")
+        let off = Game.Move(7, 3, 9, 5)
+        let wrong = Game.Move("c7", "d6")
+        let occupied = Game.Move("e5", "d4")
+        (first, off, wrong, occupied, Game.Turn)`);
+  assert.equal(value,
+    '(Ok(()), Err(IllegalMove("That square is off the board.")), ' +
+    'Err(IllegalMove("You must keep jumping with the piece that just jumped.")), ' +
+    'Err(IllegalMove("That square is occupied.")), (1, 5, 5))');
+  assert.deepEqual(pieces(board), { e5: BLACK, d4: WHITE });
 });
 
 test("an illegal move changes neither the board nor whose turn it is", async () => {

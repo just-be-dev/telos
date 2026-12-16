@@ -53,6 +53,9 @@
 (machine_clause
   operation: (type_identifier) @function.definition)
 
+(group_clause
+  operation: (type_identifier) @function.definition)
+
 (constructor_pattern
   name: (type_identifier) @constructor)
 
