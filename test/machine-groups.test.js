@@ -74,7 +74,7 @@ fn flows() {
     let f = ATM.Withdraw(8)
     (a, b, c, d, e, f)
 }
-fn entry() { flows() given atm() given test_bank("1234") }
+fn entry() { flows() given { atm(), test_bank("1234") } }
 `;
 
 const outcomes = (clauses) => {
@@ -109,7 +109,7 @@ fn flow() {
     let refused = ATM.Withdraw(50)
     (refused, ATM.Withdraw(5)!)
 }
-fn entry() { flow() given atm() given picky_bank() }
+fn entry() { flow() given { atm(), picky_bank() } }
 `;
   assert.equal(show(load(source).call("entry")), "Ok((Err(BankError), (7, 5)))");
 });

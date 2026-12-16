@@ -66,7 +66,7 @@ fn flow() {
     let d = ATM.Withdraw(7)
     (a, b, c, d)
 }
-fn entry() { flow() given atm() given test_bank("1234") }
+fn entry() { flow() given { atm(), test_bank("1234") } }
 `;
   assert.equal(
     run(source, "entry"),
@@ -82,7 +82,7 @@ fn flow() {
     let c = ATM.Authenticate("1234")
     (a, b, c, ATM.Withdraw(2))
 }
-fn entry() { flow() given atm() given test_bank("1234") }
+fn entry() { flow() given { atm(), test_bank("1234") } }
 `;
   assert.equal(
     run(source, "entry"),
@@ -98,7 +98,7 @@ fn flow() {
     let paid = ATM.Withdraw(5)!
     (refused, paid)
 }
-fn entry() { flow() given atm() given audited_bank(100) }
+fn entry() { flow() given { atm(), audited_bank(100) } }
 `;
   // The refused withdrawal still reached the bank; the machine stays
   // Authenticated, so the next withdrawal needs no new authentication.
@@ -138,7 +138,7 @@ fn flow() {
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
-fn entry() { flow() given atm() given test_bank("1234") }
+fn entry() { flow() given { atm(), test_bank("1234") } }
 `;
   assert.equal(run(source, "entry"), "Ok((Err(NotAuthenticated), (7, 2)))");
 });
@@ -413,7 +413,7 @@ fn main() {
         let before = Game.Winner
         Game.Resign
         (illegal, before, Game.Winner, Game.Move(1, 2), Board.Moves)
-    } given game() given board()
+    } given { game(), board() }
 }
 `;
   assert.equal(
@@ -432,7 +432,7 @@ fn main() {
         let step = Game.Move(5, 6)
         Game.Resign
         (jump, elsewhere, again, step, Game.Winner, Board.Moves)
-    } given game() given board()
+    } given { game(), board() }
 }
 `;
   // Black jumps twice, steps, then White resigns.
@@ -541,7 +541,7 @@ test("a clause value must have the shape its operation declares", () => {
 // §6.5: the reply is the plain success payload; an already wrapped `Ok(…)` is not one.
 test("a reply is written plain, not wrapped in Ok", () => {
   const source = `${ATM}
-fn entry() { session() given atm() given test_bank("1234") }
+fn entry() { session() given { atm(), test_bank("1234") } }
 `.replace("(Authenticated(account), receipt)", "(Authenticated(account), Ok(receipt))");
   throwsTelos(() => load(source), "load", /write the reply itself, not Ok/);
 });

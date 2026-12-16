@@ -121,5 +121,6 @@ fixture checks on a module built from that checkout.
   (external scanner). `.`, a binary operator, a pipe or
   `given` at the start of a line continues the previous expression.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
-  expression). The grammar also accepts a lambda in this position.
+  expression), or a braced provision list such as `given { a(), b() }`. A second
+  unparenthesized `given` is invalid; use explicit parentheses for nesting.
 - No language server: no diagnostics, go-to-definition or completion.

@@ -168,7 +168,8 @@ impl Program {
     ///
     /// A runtime [`Diagnostic`] for a duplicate declaration.
     pub fn load(program: &ast::Program) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program, Completions::Inferred, Rows::default())?;
+        let program = telos_check::prepare_provisions(program)?;
+        let (code, globals) = lower::load(&program, Completions::Inferred, Rows::default())?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 

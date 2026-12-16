@@ -492,6 +492,8 @@ pub enum ExprKind {
     },
     /// `body given implementation as alias`: run `body` handled by `implementation`.
     With(Box<With>),
+    /// A braced list of implementation operands, used as the right side of `given`.
+    Provision(Vec<Expr>),
     /// `impl Effect { ... }` or `impl<T>(params) for Effect<T> { ... }`: an
     /// implementation expression (spec §6.1.5, §6.1.7), of kind
     /// [`ImplKind::Expression`].

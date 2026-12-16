@@ -29,7 +29,7 @@ fn arguments_once() {
     {
         let request = describe Directory.Find(Counter.Next)
         (Op.invoke(request), Op.invoke(request), Counter.Next)
-    } given counting_from(1) given directory()
+    } given { counting_from(1), directory() }
 }
 
 fn answer<A>(request: Op<Directory, A>) -> A {

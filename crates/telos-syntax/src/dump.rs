@@ -675,6 +675,15 @@ impl Printer<'_> {
                 self.w(")");
             }
             ExprKind::Impl(d) => self.impl_decl(d),
+            ExprKind::Provision(items) => {
+                self.open("provision");
+                self.at(at);
+                for item in items {
+                    self.sp();
+                    self.expr(item);
+                }
+                self.w(")");
+            }
             ExprKind::With(with) => {
                 self.open("given");
                 self.at(at);

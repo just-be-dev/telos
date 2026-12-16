@@ -751,12 +751,12 @@ fn main() {
           (identifier))))))
 
 ============================================================
-Given chains group left and take an alias
+Explicitly nested given scopes take aliases
 ============================================================
 
 fn main() {
-    migrate(old, new_db)
-        given postgres(old_url) as old
+    (migrate(old, new_db)
+        given postgres(old_url) as old)
         given postgres(new_url) as new_db
 }
 
@@ -769,17 +769,18 @@ fn main() {
     (block
       (expression_statement
         (given_expression
-          (given_expression
-            (call_expression
-              (identifier)
-              (arguments
+          (parenthesized_expression
+            (given_expression
+              (call_expression
                 (identifier)
-                (identifier)))
-            (call_expression
-              (identifier)
-              (arguments
-                (identifier)))
-            (identifier))
+                (arguments
+                  (identifier)
+                  (identifier)))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))
+              (identifier)))
           (call_expression
             (identifier)
             (arguments
@@ -1667,6 +1668,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: nested clause group
 :error
@@ -1689,6 +1691,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: alias on an operation head
 :error
@@ -1705,6 +1708,7 @@ machine g() for G {
 }
 
 ------------------------------------------------------------
+
 
 
 ============================================================
@@ -1727,6 +1731,7 @@ machine g() for G {
 ------------------------------------------------------------
 
 
+
 ============================================================
 Rejected: given inside a pattern
 :error
@@ -1736,3 +1741,49 @@ fn f(x) { match x { A given h => 1 } }
 
 ------------------------------------------------------------
 
+
+============================================================
+Braced provisions bind below pipes
+============================================================
+
+fn main() {
+    work() |> transform given { a(), b, }
+    work() given {}
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (given_expression
+          (pipe_expression
+            (call_expression
+              (identifier)
+              (arguments))
+            (identifier))
+          (provision_list
+            (call_expression
+              (identifier)
+              (arguments))
+            (identifier))))
+      (expression_statement
+        (given_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (provision_list))))))
+
+============================================================
+Rejected: unparenthesized given chain
+:error
+============================================================
+
+fn main() {
+    work() given a() given b()
+}
+
+------------------------------------------------------------

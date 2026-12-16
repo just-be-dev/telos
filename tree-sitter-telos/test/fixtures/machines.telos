@@ -38,7 +38,7 @@ fn session() {
     receipt
 }
 
-fn main() { session() given atm() given bank(connection) }
+fn main() { session() given { atm(), bank(connection) } }
 
 effect Game =
     | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>

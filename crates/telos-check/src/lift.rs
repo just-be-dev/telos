@@ -518,7 +518,7 @@ impl Walker {
                     }
                 }
             }
-            ExprKind::List(items) | ExprKind::Tuple(items) => {
+            ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
                 for i in items {
                     self.expr(i);
                 }
@@ -936,7 +936,7 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
                 }
             }
         }
-        ExprKind::List(items) | ExprKind::Tuple(items) => {
+        ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
             for i in items {
                 visit(i, f);
             }

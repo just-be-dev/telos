@@ -37,8 +37,8 @@ fn migrate(source: Counter, dest: Counter) {
     (next() given source, next() given dest, source.Next)
 }
 fn main() {
-    (migrate(a, b), migrate(b, b), next())
-      given count(1) as a
+    ((migrate(a, b), migrate(b, b), next())
+      given count(1) as a)
       given count(10) as b
 }
 `);

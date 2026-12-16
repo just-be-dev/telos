@@ -1714,17 +1714,13 @@ impl Parser<'_> {
             let stage = self.binary(0)?;
             left = self.lower_pipe(op, op_span, left, stage)?;
         }
-        while self.is_kw(Keyword::Given) {
+        if self.is_kw(Keyword::Given) {
             self.enter()?;
             wraps += 1;
             let with_span = self.next().span;
-            if self.is_sym(Symbol::LBrace) {
-                return Err(self.error_here(
-                    "Provision lists are not implemented; parenthesize a block that computes one implementation",
-                ));
-            }
-            let implementation = self.postfix()?;
-            let alias = if self.is_kw(Keyword::As) {
+            let braced = self.is_sym(Symbol::LBrace);
+            let implementation = if braced { self.provision_list()? } else { self.postfix()? };
+            let alias = if !braced && self.is_kw(Keyword::As) {
                 self.next();
                 Some(self.expect_ident()?)
             } else {
@@ -1732,9 +1728,38 @@ impl Parser<'_> {
             };
             let with = With { body: left, implementation, alias, with_span, only: None };
             left = Expr { kind: ExprKind::With(Box::new(with)), span: self.span_from(start) };
+            if self.is_kw(Keyword::Given) {
+                return Err(self.error_here(
+                    "Use given { a, b } to combine implementations, or parentheses for nested installations",
+                ));
+            }
         }
         self.depth -= wraps;
         Ok(left)
+    }
+
+    /// The braced form of a single provision, including an empty or trailing-comma list.
+    fn provision_list(&mut self) -> PResult<Expr> {
+        self.nested(|p| {
+            let start = p.expect_sym(Symbol::LBrace)?.start;
+            let mut items = Vec::new();
+            while !p.is_sym(Symbol::RBrace) {
+                if p.is_sym(Symbol::DotDot) {
+                    return Err(p.error_here("Reusable provision spreads are not implemented yet"));
+                }
+                // Each surviving entry can become one nested installation in
+                // the elaborated tree. Keep that worst case within the depth limit.
+                p.enter()?;
+                items.push(p.expression()?);
+                if !p.is_sym(Symbol::Comma) {
+                    break;
+                }
+                p.next();
+            }
+            p.expect_sym(Symbol::RBrace)?;
+            p.depth -= items.len() as u32;
+            Ok(Expr { kind: ExprKind::Provision(items), span: p.span_from(start) })
+        })
     }
 
     fn pipe_operator(&self) -> Option<Symbol> {

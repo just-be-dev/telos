@@ -107,25 +107,29 @@ pub fn link(program: &mut Program) -> bool {
         return false;
     }
     let mut used = false;
+    visit_expressions(program, &mut |e| used |= lower(e));
+    if used {
+        program.decls.extend(declarations());
+    }
+    used
+}
+
+/// Visit every expression in the program, children before parents.
+pub fn visit_expressions(program: &mut Program, f: &mut dyn FnMut(&mut Expr)) {
     for decl in &mut program.decls {
-        let mut f = |e: &mut Expr| used |= lower(e);
         match decl {
-            Decl::Fn(d) => block(&mut d.body, &mut f),
-            Decl::Impl(d) => impl_(d, &mut f),
+            Decl::Fn(d) => block(&mut d.body, f),
+            Decl::Impl(d) => impl_(d, f),
             Decl::Machine(MachineDecl { init, initial, clauses, .. }) => {
-                stmts(init, &mut f);
-                expr(initial, &mut f);
+                stmts(init, f);
+                expr(initial, f);
                 for c in clauses {
-                    expr(&mut c.body, &mut f);
+                    expr(&mut c.body, f);
                 }
             }
             Decl::Effect(_) | Decl::Error(_) | Decl::ErrorSet(_) | Decl::Type(_) => {}
         }
     }
-    if used {
-        program.decls.extend(declarations());
-    }
-    used
 }
 
 fn declared_name(d: &Decl) -> Option<&str> {
@@ -244,7 +248,9 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
                 }
             }
         }
-        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter_mut().for_each(|i| expr(i, f)),
+        ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
+            items.iter_mut().for_each(|i| expr(i, f))
+        }
         ExprKind::Block(b) => block(b, f),
         ExprKind::Lambda(l) => block(&mut l.body, f),
         ExprKind::If(i) => if_(i, f),

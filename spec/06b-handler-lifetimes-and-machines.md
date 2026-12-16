@@ -236,7 +236,7 @@ fn session() {
     receipt
 }
 
-fn main() { session() given atm() given bank(connection) }
+fn main() { session() given { atm(), bank(connection) } }
 ```
 
 The machine requires `Bank` (supplied by the outer `given`) and discharges `ATM`. `session` requires `ATM`. `main` returns `Result<Receipt, BankError | NotAuthenticated>` with nothing outstanding. A bank failure in `Authenticate` leaves the state `Locked`. `Withdraw` before `Authenticate` fails with `NotAuthenticated` and the machine stays `Locked`.

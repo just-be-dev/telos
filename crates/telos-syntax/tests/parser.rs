@@ -364,7 +364,7 @@ fn deep_cases(n: usize) -> Vec<(&'static str, String)> {
         ("members", around("", "x", ".y")),
         ("propagation", around("", "x", "!")),
         ("pipes", around("", "x", " |> f")),
-        ("with", around("", "x", " given h")),
+        ("given", around("(", "x", " given h)")),
         ("lambdas", around("fn() { ", "1", " }")),
         ("ifs", around("if a { ", "1", " }")),
         ("matches", around("match x { _ => ", "1", " }")),
@@ -518,4 +518,21 @@ fn given_and_continuations_use_the_current_spelling() {
         rendered("machine m() for Ask {\n state = Int\n initial 0\n _, Get, _ => 1\n}")
             .contains("explicit continuation")
     );
+}
+
+#[test]
+fn provisions_replace_chains_in_surface_syntax() {
+    ok("fn f() { work() given { a(), b, } }");
+    ok("fn f() { work() given {} }");
+    ok("fn f() { work()\n given {\n a(),\n b()\n } }");
+    ok("fn f() { (work() given a()) given b() }");
+    ok("fn f() { work() given { (choose() given a()), b() } }");
+    for source in [
+        "fn f() { work() given a() given b() }",
+        "fn f() { work() given a()\n given b() }",
+        "fn f() { work() given { a(), b() } given c() }",
+    ] {
+        assert!(rendered(source).contains("Use given { a, b }"), "{source}");
+    }
+    assert!(rendered("fn f() { work() given { a(), b() } as x }").contains("error[syntax]"));
 }

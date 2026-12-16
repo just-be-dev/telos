@@ -39,6 +39,7 @@ mod checker;
 pub mod codes;
 mod gate;
 mod lift;
+mod provisions;
 mod report;
 mod requirements;
 mod types;
@@ -60,7 +61,31 @@ pub fn check(program: &Program) -> CheckReport {
 
 /// Check a desugared program ([`lift`]); returns it with its report.
 pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
-    let lift::Lifted { program, diagnostics, includes } = lifted;
-    let report = checker::Checker::new(&program).with_lift(diagnostics, includes).run();
+    let lift::Lifted { mut program, diagnostics, includes } = lifted;
+    let (report, plans) = checker::Checker::new(&program).with_lift(diagnostics, includes).run();
+    provisions::lower(&mut program, &plans);
     (program, report)
+}
+
+/// Elaborate direct provision lists for the unchecked runtime entrypoint.
+/// Other expressions are left untouched; provision ordering itself needs type
+/// and requirement information. Programs without lists bypass checking here.
+///
+/// # Errors
+/// A diagnostic if a list has no statically valid installation plan.
+pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diagnostic> {
+    let mut result = program.clone();
+    if !provisions::has_lists(&mut result) {
+        return Ok(result);
+    }
+    let lift::Lifted { program, diagnostics, includes } = lift::lift(&result);
+    let (report, plans) = checker::Checker::new(&program).with_lift(diagnostics, includes).run();
+    if report.status == Status::Rejected
+        && let Some(d) =
+            report.diagnostics.into_iter().find(|d| d.severity == telos_core::Severity::Error)
+    {
+        return Err(d);
+    }
+    provisions::lower(&mut result, &plans);
+    Ok(result)
 }

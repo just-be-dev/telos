@@ -62,9 +62,11 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `3`).
 
 ## Known gaps
 
-- **Provision composition (§3.4.4):** single-implementation `given` and scoped
-  aliases/rebinding are supported; reusable braced provision values, spreads and
-  dependency-ordered installation are not implemented yet.
+- **Provision composition (§3.4.4):** single-implementation `given`, direct braced lists
+  with left-to-right configuration, last-wins replacement and dependency-ordered
+  installation, and scoped aliases/rebinding are supported. Reusable provision values,
+  spreads, overlapping effect projections and multiple generic instances in one list
+  are not implemented yet; use explicit parentheses for nested scopes.
 
 - **Concurrency is provisional** (see the ledger): the multi-request host protocol is
   not part of `telos-conformance/1`, and `Wait` has no logical clock or typed sources.

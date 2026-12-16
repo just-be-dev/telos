@@ -121,13 +121,13 @@ impl audit_writes() for Storage {
 Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a distinct reader.
 
 ```text
-{
+(({
     let a = Reader.Read("name")
     let b = Storage.Read("name")
     let c = inspect(store)
     Storage.Write("name", "Alice")
-} given cached_reader as cache
-  given audited(raw) as store
+} given cached_reader as cache)
+  given audited(raw) as store)
   given memory_storage as raw
 ```
 

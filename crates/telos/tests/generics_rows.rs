@@ -318,10 +318,10 @@ fn inferred() {{ Display.Show(1) }}
 
 fn main() {{
     (
-        {{ Display.Show(1) }} given optd given intd,
-        {{ Display.Show(Some(1)) }} given optd given intd,
-        {{ shown() }} given optd given intd,
-        {{ inferred() }} given optd given intd
+        ({{ Display.Show(1) }} given optd) given intd,
+        ({{ Display.Show(Some(1)) }} given optd) given intd,
+        ({{ shown() }} given optd) given intd,
+        ({{ inferred() }} given optd) given intd
     )
 }}
 "
@@ -460,7 +460,7 @@ fn main() {{
     let h = fn(s: String) {{ Display.Show(s) }}
     let o = fn() {{ Display.Show(Some(1)) }}
     let g = fn(y: Int) {{ f(y) }}
-    {{ (f(1), h(\"s\"), o(), {{ f(1) }} given intd2, {{ g(1) }} given intd2) }} given intd given strd given optd
+    (({{ (f(1), h(\"s\"), o(), {{ f(1) }} given intd2, {{ g(1) }} given intd2) }} given intd) given strd) given optd
 }}
 "
     );
@@ -481,7 +481,7 @@ fn main() {{
 fn main() {{
     let show = Display.Show
     let again = Display.Show
-    (show(1), again(\"s\")) given intd given strd
+    ((show(1), again(\"s\")) given intd) given strd
 }}
 "
     );
@@ -523,7 +523,7 @@ fn forward(g: fn(Int) -> String requires Display<Int>) -> (String, String) requi
 
 fn main() {{
     let c = fn(x: Int) {{ Display.Show(x) }}
-    (apply(c, 1), apply(show, 1), applys(show, \"s\"), forward(fn(x: Int) {{ Display.Show(x) }})) given intd given strd
+    ((apply(c, 1), apply(show, 1), applys(show, \"s\"), forward(fn(x: Int) {{ Display.Show(x) }})) given intd) given strd
 }}
 "
     );
@@ -534,7 +534,7 @@ fn main() {{
 fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> String requires Display<Int> {{ f(x) }}
 
 fn main() {{
-    apply(fn(x: Int) {{ Display.Show(\"s\") }}, 1) given intd given strd
+    (apply(fn(x: Int) {{ Display.Show(\"s\") }}, 1) given intd) given strd
 }}
 "
     );
@@ -606,7 +606,7 @@ fn main() {{
         "{INSTANCES}
 fn main() {{
     let f = fn(x: Int, s: String) {{ (Display.Show(x), Display.Show(s)) }}
-    f(1, \"s\") given intd given strd
+    (f(1, \"s\") given intd) given strd
 }}
 "
     );
@@ -617,7 +617,7 @@ fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
     Display.Show(a)
 }}
 
-fn main() {{ f(1, \"s\") given intd given strd }}
+fn main() {{ (f(1, \"s\") given intd) given strd }}
 "
     );
     rejected(&twice, "Display is required more than once");

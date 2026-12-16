@@ -3,7 +3,7 @@
  *
  * It follows the canonical Telos specification (spec.md in the Telos vault
  * notes): direct calls (no `run`, no trailing closures), `requires` rows,
- * scoped `given ... as ...`, delayed work through `fn() { ... }` and the four
+ * scoped `given ... as ...` and braced provisions, delayed work through `fn() { ... }` and the four
  * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
  * `!?`, `match`, `error` declarations and `machine` declarations (spec 6.5:
  * external or inline effect, `state`, `initial`, paired `state, Op` clause
@@ -60,12 +60,13 @@ module.exports = grammar({
   extras: ($) => [/\s/, $.comment],
 
   word: ($) => $.identifier,
+  reserved: { global: ($) => ['given'] },
 
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],
 
   conflicts: ($) => [
     // `Op(` in an impl body: an operation clause head or a call statement.
-    [$._expression, $.operation_clause],
+    [$._unhandled_expression, $.operation_clause],
   ],
 
   rules: {
@@ -395,7 +396,9 @@ module.exports = grammar({
 
     // --- expressions --------------------------------------------------------
 
-    _expression: ($) => choice(
+    _expression: ($) => choice($._unhandled_expression, $.given_expression),
+
+    _unhandled_expression: ($) => choice(
       $.identifier,
       $.type_identifier,
       $.hole,
@@ -416,7 +419,6 @@ module.exports = grammar({
       $.unary_expression,
       $.binary_expression,
       $.pipe_expression,
-      $.given_expression,
     ),
 
     // `_` in an argument slot leaves a parameter open (spec 3.1).
@@ -477,7 +479,7 @@ module.exports = grammar({
     ),
 
     member_expression: ($) => prec(PREC.member, seq(
-      field('object', $._expression),
+      field('object', $._unhandled_expression),
       '.',
       field('member', choice($.identifier, $.type_identifier)),
     )),
@@ -485,7 +487,7 @@ module.exports = grammar({
     // Direct call (spec 3): evaluating it performs the work. A following block
     // never supplies an argument.
     call_expression: ($) => prec(PREC.call, seq(
-      field('function', $._expression),
+      field('function', $._unhandled_expression),
       field('arguments', $.arguments),
     )),
 
@@ -498,13 +500,13 @@ module.exports = grammar({
 
     // x!  x?  x!?  propagate failure, absence or both (spec 8).
     postfix_expression: ($) => prec(PREC.postfix, seq(
-      field('operand', $._expression),
+      field('operand', $._unhandled_expression),
       field('operator', choice('!', '?', '!?')),
     )),
 
     unary_expression: ($) => prec(PREC.unary, seq(
       field('operator', '-'),
-      field('operand', $._expression),
+      field('operand', $._unhandled_expression),
     )),
 
     binary_expression: ($) => {
@@ -518,28 +520,40 @@ module.exports = grammar({
         [PREC.multiplicative, choice('*', '/', '%')],
       ];
       return choice(...table.map(([p, op]) => prec.left(p, seq(
-        field('left', $._expression),
+        field('left', $._unhandled_expression),
         // @ts-ignore
         field('operator', op),
-        field('right', $._expression),
+        field('right', $._unhandled_expression),
       ))));
     },
 
     // x |> f(a)   f(x, a)         x <| f(a)   f(a, x)
     // x -> f(a)   f(fn() { x }, a)   x <- f(a)   f(a, fn() { x })
     pipe_expression: ($) => prec.left(PREC.pipe, seq(
-      field('left', $._expression),
+      field('left', $._unhandled_expression),
       field('operator', choice('|>', '<|', '->', '<-')),
-      field('right', $._expression),
+      field('right', $._unhandled_expression),
     )),
 
-    // e given impl      e given impl(config) as name
+    // e given impl      e given impl(config) as name      e given { i, j }
+    // No unparenthesized chain: use a list or explicitly nested expressions.
     given_expression: ($) => prec.left(PREC.given, seq(
-      field('body', $._expression),
+      field('body', $._unhandled_expression),
       'given',
-      field('implementation', $._implementation_operand),
-      optional(seq('as', field('alias', $.identifier))),
+      choice(
+        field('implementation', $.provision_list),
+        seq(
+          field('implementation', $._implementation_operand),
+          optional(seq('as', field('alias', $.identifier))),
+        ),
+      ),
     )),
+
+    provision_list: ($) => seq(
+      '{',
+      optional(seq(commaSep1($._expression), optional(','))),
+      '}',
+    ),
 
     // The right operand is a primary with selections and arguments (spec
     // 3.4.1). It is built from its own rules, so no pipe or operator can start

@@ -84,7 +84,7 @@ fn locked_flow() {
     let d = ATM.Withdraw(7)
     (a, b, c, d)
 }
-fn withdraw_while_locked() { locked_flow() given atm() given test_bank("1234") }
+fn withdraw_while_locked() { locked_flow() given { atm(), test_bank("1234") } }
 
 fn auth_failure_flow() {
     let a = ATM.Authenticate("0000")
@@ -92,7 +92,7 @@ fn auth_failure_flow() {
     let c = ATM.Authenticate("1234")
     (a, b, c, ATM.Withdraw(2))
 }
-fn bank_fails_in_authenticate() { auth_failure_flow() given atm() given test_bank("1234") }
+fn bank_fails_in_authenticate() { auth_failure_flow() given { atm(), test_bank("1234") } }
 
 fn refused_flow() {
     ATM.Authenticate("1234")!
@@ -100,7 +100,7 @@ fn refused_flow() {
     let paid = ATM.Withdraw(5)!
     (refused, paid)
 }
-fn bank_fails_in_withdraw() { refused_flow() given atm() given audited_bank(100) }
+fn bank_fails_in_withdraw() { refused_flow() given { atm(), audited_bank(100) } }
 
 fn nested_flow() {
     ATM.Authenticate("1234")!
@@ -108,4 +108,4 @@ fn nested_flow() {
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
-fn nested_installations() { nested_flow() given atm() given test_bank("1234") }
+fn nested_installations() { nested_flow() given { atm(), test_bank("1234") } }

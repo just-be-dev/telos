@@ -187,12 +187,12 @@ impl test_bank(pin: String) for Bank {
     ATM.Logout
     receipt
 }`,
-      'session() given atm() given test_bank("1234")',
+      'session() given { atm(), test_bank("1234") }',
       `// Withdrawing while Locked fails; the machine stays Locked.
 fn locked() {
     ATM.Withdraw(50)
 }`,
-      `locked() given atm() given test_bank("1234")`,
+      `locked() given { atm(), test_bank("1234") }`,
     ],
   },
   {

@@ -109,6 +109,7 @@ pub(crate) struct Analyzer<'p> {
     scopes: Vec<Entry>,
     frames: Vec<Frame>,
     withs: Vec<WithEntry>,
+    provisions: Option<&'p crate::provisions::Plans>,
     loops: Vec<LoopEntry>,
     next_id: u32,
     pub(super) state: State,
@@ -155,6 +156,7 @@ impl<'p> Analyzer<'p> {
             scopes: Vec::new(),
             frames: Vec::new(),
             withs: Vec::new(),
+            provisions: None,
             loops: Vec::new(),
             next_id: 1,
             state: State::default(),
@@ -212,6 +214,11 @@ impl<'p> Analyzer<'p> {
 
     /// Summarize every function to a fixed point, then analyze every declaration once
     /// more and report.
+    pub(crate) fn with_provisions(mut self, plans: &'p crate::provisions::Plans) -> Self {
+        self.provisions = Some(plans);
+        self
+    }
+
     pub(crate) fn run(mut self, program: &'p Program) -> Found {
         let fns: Vec<&FnDecl> = self.fns.values().copied().collect();
         for f in &fns {
@@ -783,7 +790,7 @@ impl<'p> Analyzer<'p> {
                 }
                 Val::owned()
             }
-            ExprKind::List(items) => {
+            ExprKind::List(items) | ExprKind::Provision(items) => {
                 let vals: Vec<Val> = items.iter().map(|i| self.expr(i).opaque()).collect();
                 Val::join_all(&vals).via("an item").opaque()
             }
@@ -1075,6 +1082,34 @@ impl<'p> Analyzer<'p> {
     }
 
     fn with(&mut self, w: &telos_syntax::ast::With) -> Val {
+        if let ExprKind::Provision(entries) = &w.implementation.kind {
+            for entry in entries {
+                self.expr(entry);
+            }
+            let outside = self.ctx();
+            let base = self.withs.len();
+            let effects: Vec<_> =
+                if let Some(plan) = self.provisions.and_then(|p| p.get(&w.implementation.span)) {
+                    plan.effects.iter().cloned().map(Some).collect()
+                } else {
+                    entries
+                        .iter()
+                        .map(|entry| {
+                            handler_name(entry)
+                                .and_then(|n| self.handlers.get(n))
+                                .map(|e| (*e).to_owned())
+                        })
+                        .collect()
+                };
+            for effect in effects {
+                let id = self.fresh_id();
+                self.withs.push(WithEntry { id, effect });
+            }
+            let v = self.expr(&w.body);
+            self.withs.truncate(base);
+            let reported = self.transfer(&v, &outside, w.with_span, "The result of this `given`");
+            return v.without(&reported);
+        }
         let handler = self.expr(&w.implementation);
         let effect = handler_name(&w.implementation)
             .and_then(|n| self.handlers.get(n))
