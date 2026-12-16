@@ -1,0 +1,87 @@
+// §6.5 with §8.3.1: the declared success payload decides the clause value, whatever
+// the state's shape. Tuple states of two and three items, nested and behind aliases;
+// `Unit` payloads behind an alias, a result and an option; a failure leaves the state.
+error Full(at: (Int, Int))
+type Done = Unit
+type Pair<A> = (A, A)
+
+effect Tally =
+    | Bump -> Unit
+    | Note -> Done
+    | Try(limit: Int) -> Result<Unit, Full>
+    | Maybe -> Unit?
+    | Both -> Result<Unit?, Full>
+    | Read -> Int
+    | Whole -> Pair<Int>
+
+machine tally() for Tally {
+    state = Pair<Int>
+    initial (0, 0)
+    (a, b), Bump => (a + 1, b)
+    (a, b), Note => (a, b + 10)
+    (a, b), Try(limit) => if a >= limit { Full((a, b)) } else { (a + 1, b) }
+    (a, b), Maybe => (a, b + 1)
+    (a, b), Both => (a + 100, b)
+    (a, b), Read => ((a, b), a)
+    s, Whole => (s, s)
+}
+
+effect Walk =
+    | Step(dx: Int, dy: Int) -> Unit
+    | Where -> ((Int, Int), Int)
+
+machine walk() for Walk {
+    state = ((Int, Int), Int)
+    initial ((0, 0), 0)
+    ((x, y), n), Step(dx, dy) => ((x + dx, y + dy), n + 1)
+    s, Where => (s, s)
+}
+
+effect Acc =
+    | Push(n: Int) -> Unit
+    | Snapshot -> (Int, Bool, Int)
+
+machine acc() for Acc {
+    state = (Int, Bool, Int)
+    initial (0, false, 0)
+    (sum, _, count), Push(n) => (sum + n, true, count + 1)
+    s, Snapshot => (s, s)
+}
+
+fn present(o: Unit?) -> Bool {
+    match o {
+        Some(_) => true
+        None => false
+    }
+}
+
+fn tally_run() -> (Result<Unit, Full>, Result<Unit, Full>, Bool, Bool, Int, Pair<Int>) {
+    {
+        Tally.Bump
+        Tally.Note
+        let first = Tally.Try(2)
+        let second = Tally.Try(2)
+        let maybe = present(Tally.Maybe)
+        let both = match Tally.Both {
+            Ok(o) => present(o)
+            Err(_) => false
+        }
+        (first, second, maybe, both, Tally.Read, Tally.Whole)
+    } given tally()
+}
+
+fn walk_run() -> ((Int, Int), Int) {
+    {
+        Walk.Step(1, 2)
+        Walk.Step(3, 4)
+        Walk.Where
+    } given walk()
+}
+
+fn acc_run() -> (Int, Bool, Int) {
+    {
+        Acc.Push(2)
+        Acc.Push(3)
+        Acc.Snapshot
+    } given acc()
+}

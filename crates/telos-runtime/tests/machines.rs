@@ -270,6 +270,36 @@ fn a_reply_insertion_names_the_clause_body_even_when_it_is_a_block() {
 }
 
 #[test]
+fn a_unit_transition_from_a_tuple_state_keeps_the_whole_tuple() {
+    // §6.5: the declared `Unit` payload, not the value's shape, says the clause value
+    // is the next state; aliases of the payload and the state are seen through.
+    let text = "error Full
+         type Done = Unit
+         type Pair<A> = (A, A)
+         effect C =
+            | Bump -> Done
+            | Try -> Result<Unit, Full>
+            | Maybe -> Unit?
+            | Read -> Pair<Int>
+         machine m() for C {
+            state = Pair<Int>
+            initial (0, 0)
+            (a, b), Bump => (a + 1, b)
+            (a, b), Try => if a > 1 { Full } else { (a + 1, b + 1) }
+            (a, b), Maybe => (a, b + 10)
+            s, Read => (s, s)
+         }
+         fn main() { { C.Bump
+            let t = C.Try
+            let u = C.Try
+            let o = C.Maybe
+            (t, u, o, C.Read) } given m() }";
+    let expected = "(Ok(()), Err(Full), Some(()), (2, 11))";
+    assert_eq!(call(&program(text), "main"), expected);
+    assert_eq!(call(&Program::load_elaborated(&parse(text), []).expect("loads"), "main"), expected);
+}
+
+#[test]
 fn a_reply_insertion_on_a_non_pair_is_a_defect() {
     let text = "effect E =
             | Get -> Int

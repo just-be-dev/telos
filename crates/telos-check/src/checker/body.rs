@@ -597,8 +597,11 @@ impl Checker<'_> {
         }
     }
 
-    /// §6.5: a clause's value is the next state, or `(next state, reply)` when the answer
-    /// has a payload. The reply completes the answer as a return does (§8.3.2).
+    /// §6.5: a clause's value is the next state when the declared success payload
+    /// (§8.3.1: under at most one `Result`, then at most one `Option`) is `Unit`, and
+    /// `(next state, reply)` otherwise. The rule keys on the declaration, never on the
+    /// shape of the value, so a state that is itself a tuple is still just the state.
+    /// The reply completes the answer as a return does (§8.3.2).
     fn transition(
         &mut self,
         machine: &str,
@@ -609,17 +612,32 @@ impl Checker<'_> {
         at: Span,
     ) {
         let answer = self.store.prune(&op.answer);
-        let payload = match &answer {
+        let mut payload = match &answer {
             Ty::Result(ok, _) => self.store.prune(ok),
             other => other.clone(),
         };
+        if let Ty::Option(item) = &payload {
+            payload = self.store.prune(item);
+        }
         let what = format!("{machine}: the {} clause", op.name);
         let b = self.store.prune(body);
         if matches!(b, Ty::Never | Ty::Unknown) {
             return;
         }
         if matches!(payload, Ty::Unit) {
-            if matches!(b, Ty::Tuple(_)) {
+            // Ordinary compatibility with the state type decides; the trial store keeps
+            // a failed attempt from binding anything.
+            let mut trial = self.store.clone();
+            if trial.flow(body, state).is_ok() {
+                self.store = trial;
+                return;
+            }
+            // A pair whose first item is a state reads as `(next state, reply)` written
+            // for an operation without a reply: say so rather than report the mismatch.
+            if let Ty::Tuple(items) = &b
+                && let [first, _] = items.as_slice()
+                && self.store.clone().flow(first, state).is_ok()
+            {
                 let message = format!(
                     "{what} must return the next state, not a pair; {} has no reply",
                     op.name
@@ -636,14 +654,21 @@ impl Checker<'_> {
             );
             return;
         }
-        if !matches!(b, Ty::Tuple(_) | Ty::Var(_)) {
+        let next = self.store.fresh();
+        let reply = self.store.fresh();
+        let pair = Ty::tuple(vec![next.clone(), reply.clone()]);
+        // A bare state where a pair is required: name the missing reply rather than
+        // report a mismatch inside a state that happens to be a tuple.
+        let mut trial = self.store.clone();
+        let pairs = trial.unify(body, &pair).is_ok() && trial.flow(&next, state).is_ok();
+        if !pairs
+            && (!matches!(b, Ty::Tuple(_) | Ty::Var(_))
+                || self.store.clone().flow(body, state).is_ok())
+        {
             let message = format!("{what} must return (next state, reply), got {}", self.fmt(&b));
             self.error(codes::MACHINE, message, at);
             return;
         }
-        let next = self.store.fresh();
-        let reply = self.store.fresh();
-        let pair = Ty::tuple(vec![next.clone(), reply.clone()]);
         if !self.unify(
             codes::MACHINE,
             at,

@@ -382,10 +382,10 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
     }
     // None is left: every normative item of the checker passes or is pending.
     assert_eq!(failing, BTreeMap::new());
-    assert_eq!(summary.cases, 98);
+    assert_eq!(summary.cases, 102);
     assert_eq!(
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
-        (173, 0, 89)
+        (181, 0, 93)
     );
     // Legacy aliases/type-alias-declaration, failures/catch-block and patterns/guard
     // expect the prototype's rejection of `type` declarations, `catch` and match guards;

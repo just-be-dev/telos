@@ -56,7 +56,7 @@ fn the_core_corpus_passes_every_syntax_case_and_leaves_the_rest_pending() {
             pending += 1;
         }
     }
-    assert_eq!((pass, pending), ((8, 0), 75));
+    assert_eq!((pass, pending), ((8, 0), 79));
 }
 
 /// The extension corpus is spec-derived syntax the TS-parity parser mostly rejects: those

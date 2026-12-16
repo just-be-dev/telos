@@ -8,9 +8,9 @@ use telos_conformance::format::{Case, CaseError, Mode, Tier};
 use telos_conformance::{Component, Implementation, Policy, Strictness, Verdict, run_all};
 
 /// Update these when the corpus grows (`node conformance/run.ts` prints the same totals).
-const CASES: usize = 83;
-const RUNS: usize = 95;
-const NORMATIVE_RUNS: usize = 73;
+const CASES: usize = 87;
+const RUNS: usize = 99;
+const NORMATIVE_RUNS: usize = 77;
 const LEGACY_RUNS: usize = 22;
 
 #[test]
@@ -68,7 +68,7 @@ fn every_fixture_location_lies_in_its_source() {
             }
         }
     }
-    assert_eq!(count, 136, "locations in the corpus");
+    assert_eq!(count, 140, "locations in the corpus");
 }
 
 #[test]

@@ -98,7 +98,7 @@ mise run conformance:rust --quiet           # reference mode: exits 1, 39 cases 
 mise run conformance:rust --spec --strict   # spec mode: reviewed overrides, exits 0
 ```
 
-Why does the first command exit with 1? In the 83 reference cases, 34
+Why does the first command exit with 1? In the 87 reference cases, 38
 normative runs pass and 39 fail. Of the legacy runs, 1 passes and 21 fail.
 All 39 failing cases have reviewed overrides. Load-time type checking
 accounts for 33. The other six cover completion, discarded results,
@@ -106,8 +106,8 @@ ambiguity, installation failure, static ownership and generic completion.
 See the [case breakdown](../conformance/README.md#static-rejection-at-load)
 and [reviewed overrides](../conformance/spec/overrides.json).
 
-Spec mode splits mixed cases into separate fixtures, giving 98 cases.
-All 69 normative runs and 262 normative items pass.
+Spec mode splits mixed cases into separate fixtures, giving 102 cases.
+All 73 normative runs and 274 normative items pass.
 
 Telos checks the entire program at load time. An ill-typed function can
 prevent loading even if the program never calls it. An incomplete check also

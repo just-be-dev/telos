@@ -217,8 +217,8 @@ fn start_turn(board: Board, player: Player) -> TurnState {
     Over(Won(opponent(player), NoLegalMoves))
 }
 
-// A transition returns the next position and a reply for the caller.
-type Position = | Position(TurnState, Board)
+// The machine's state: whose turn it is, and the board.
+type Position = (TurnState, Board)
 
 fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path) -> (Position, MoveResult) {
     let piece = cell(board, from)
@@ -231,12 +231,12 @@ fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path
             let after = put(landed, captured, None)
             // Crowning ends the turn even if the new king could jump again.
             if crowned == false && can_move_from(after, player, to, JumpsOnly) {
-                return (Position(Jumping(player, to), after), Moved)
+                return ((Jumping(player, to), after), Moved)
             }
             after
         }
     }
-    (Position(start_turn(next, opponent(player)), next), if crowned { Crowned } else { Moved })
+    ((start_turn(next, opponent(player)), next), if crowned { Crowned } else { Moved })
 }
 
 // --- the turn machine (spec §6.5.1) ---------------------------------------------
@@ -251,9 +251,9 @@ effect Game =
 
 machine game(first: Player, opening: Board) for Game {
     state = Position
-    initial Position(start_turn(opening, first), opening)
+    initial (start_turn(opening, first), opening)
 
-    Position(Choosing(player), board), Move(from, to) => {
+    (Choosing(player), board), Move(from, to) => {
         check_squares(from, to)!
         let path = check_path(board, player, from, to)!
         if path == Step && can_move(board, player, JumpsOnly) {
@@ -261,7 +261,7 @@ machine game(first: Player, opening: Board) for Game {
         }
         apply_move(board, player, from, to, path)
     }
-    Position(Jumping(player, forced), board), Move(from, to) => {
+    (Jumping(player, forced), board), Move(from, to) => {
         check_squares(from, to)!
         if from != forced {
             IllegalMove("You must keep jumping with the piece that just jumped.")
@@ -271,13 +271,13 @@ machine game(first: Player, opening: Board) for Game {
             Jump(_) as path => apply_move(board, player, from, to, path)
         }
     }
-    Position(Over(_), _), Move(_, _) => GameOver
-    Position(Choosing(player) | Jumping(player, _), board), Resign => {
-        Position(Over(Won(opponent(player), Resignation)), board)
+    (Over(_), _), Move(_, _) => GameOver
+    (Choosing(player) | Jumping(player, _), board), Resign => {
+        (Over(Won(opponent(player), Resignation)), board)
     }
-    Position(Over(_), _) as s, Resign => s
-    Position(turn, _) as s, Turn => (s, turn)
-    Position(_, board) as s, Snapshot => (s, board)
+    (Over(_), _) as s, Resign => s
+    (turn, _) as s, Turn => (s, turn)
+    (_, board) as s, Snapshot => (s, board)
 }
 
 // --- drawing the board and prompt --------------------------------------------
