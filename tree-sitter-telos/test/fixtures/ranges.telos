@@ -1,0 +1,59 @@
+// Inclusive Int ranges: `a..b` holds a, a + 1, ..., b (empty when b < a).
+// Arithmetic binds tighter than `..`, comparison looser, and ranges do not
+// chain. Patterns take integer literal bounds, negative ones included.
+// Statement counts here are compared with the Rust parser.
+fn sum_to(n: Int) -> Int {
+    mut total = 0
+    for i in 1..n {
+        total = total + i
+    }
+    total
+}
+
+fn bounds(lo: Int, hi: Int, xs: List<Int>) -> Int {
+    let all = lo..hi
+    let inner = lo + 1..hi - 1
+    let scaled = lo * 2..hi * 2
+    let negative = -3..-1
+    let empty = 3..1
+    let first = xs[0]..xs[1]
+    let wide = lo..(List.get(xs, 0) ?? hi)
+    mut count = 0
+    for _ in all {
+        count = count + 1
+    }
+    for k in lo..hi {
+        count = count + k
+    }
+    count
+}
+
+fn same(a: Int, b: Int) -> Bool {
+    a..b == 1..3
+}
+
+fn classify(n: Int) -> String {
+    match n {
+        -9..-1 => "negative"
+        0 => "zero"
+        1..9 => "digit"
+        10..99 | 100..999 => "several digits"
+        _ => "large"
+    }
+}
+
+fn pairs() {
+    for i in 1..3 {
+        for j in i..3 {
+            Console.Print("{i} {j}")
+        }
+    }
+}
+
+effect Reader =
+    | Read -> Int
+
+fn rows(game: Game) -> Int requires ..R {
+    let r = game.row..game.row + game.height
+    r
+}
