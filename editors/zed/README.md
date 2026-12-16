@@ -65,8 +65,7 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
   `direct.telos`) are exempt from the parity check. `indexing.telos` is not:
-  until the Rust parser accepts indexing it is counted as rejected, after that
-  its statement counts must match;
+  the Rust parser accepts it, and its statement counts must match;
 - parser parity: for the other fixtures and the programs of the Rust parser's
   frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
   every program the Rust parser accepts
