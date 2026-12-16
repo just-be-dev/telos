@@ -14,7 +14,8 @@
 // in crates/telos-wasm/README.md. Values are those of src/values.ts: Int is a BigInt
 // (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms
 // added here: Float is a JS number and List a frozen JS array (provisional,
-// P6/P9), and a record is a `RecordValue` (its fields by name). A union
+// P6/P9), a record is a `RecordValue` (its fields by name) and a `Range` a
+// `RangeValue` (its two BigInt bounds, spec §2.3.7). A union
 // value is a `Variant` whose `family` is the union that declares its constructor
 // (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
 // Functions and other values that cannot leave the runtime arrive as `Opaque`.
@@ -81,6 +82,47 @@ function compareNames(a: string, b: string): number {
   return x.length - y.length;
 }
 
+/**
+ * A `Range` (spec §2.3.7): the `Int`s from `first` to `last`, both included, held
+ * as its two bounds and never materialized. Empty when `first > last`; two ranges
+ * are the same value when their bounds are (`1..0` and `2..0` differ). It crosses
+ * the boundary as `{"t":"range","first":"-5","last":"3"}`.
+ */
+export class RangeValue {
+  readonly first: bigint;
+  readonly last: bigint;
+  constructor(first: bigint, last: bigint) {
+    if (typeof first !== "bigint" || typeof last !== "bigint") {
+      throw new TelosError(
+        "host",
+        `A Range has Int (BigInt) bounds, got ${describeJs(first)} and ${describeJs(last)}`,
+      );
+    }
+    this.first = first;
+    this.last = last;
+    Object.freeze(this);
+  }
+  /** Whether no integer lies in the range (`first > last`). */
+  get isEmpty(): boolean {
+    return this.first > this.last;
+  }
+  /** Whether `n` lies in the range, as a range pattern matches it. */
+  includes(n: bigint): boolean {
+    return this.first <= n && n <= this.last;
+  }
+  /** Whether `other` is a range with the same bounds (Telos `==`). */
+  equals(other: unknown): boolean {
+    return other instanceof RangeValue && other.first === this.first && other.last === this.last;
+  }
+  /** As Telos writes it: `-5..3`. */
+  toString(): string {
+    return `${this.first}..${this.last}`;
+  }
+}
+
+/** The protocol's decimal text for an `Int`, as the runtime reads it (`-?[0-9]+`). */
+const DECIMAL = /^-?[0-9]+$/;
+
 export const OPTION_FAMILY = "Option";
 /** `Some(value)`. */
 export const some = (value: Value): Variant => new Variant(OPTION_FAMILY, "Some", [value]);
@@ -104,7 +146,9 @@ export function encodeValue(value: unknown): Json {
     else if (typeof v === "boolean") put({ t: "bool", v });
     else if (typeof v === "string") put({ t: "string", v });
     else if (v === UNIT) put({ t: "unit" });
-    else if (v instanceof RecordValue) {
+    else if (v instanceof RangeValue) {
+      put({ t: "range", first: v.first.toString(), last: v.last.toString() });
+    } else if (v instanceof RecordValue) {
       const out: Record<string, Json> = {};
       for (const [name, item] of Object.entries(v.fields)) {
         // defineProperty: `__proto__` is a field name like any other.
@@ -154,6 +198,7 @@ type JsonValue =
   | { readonly t: "int"; readonly v: string }
   | { readonly t: "float"; readonly v: string }
   | { readonly t: "string"; readonly v: string }
+  | { readonly t: "range"; readonly first: string; readonly last: string }
   | { readonly t: "list"; readonly items: ReadonlyArray<JsonValue> }
   | { readonly t: "tuple"; readonly items: ReadonlyArray<JsonValue> }
   | {
@@ -179,6 +224,8 @@ export function decodeValue(j: JsonValue): Value {
       return Number(j.v);
     case "string":
       return j.v;
+    case "range":
+      return new RangeValue(decimal(j, "first"), decimal(j, "last"));
     case "list":
       return Object.freeze(j.items.map(decodeValue));
     case "tuple":
@@ -194,6 +241,17 @@ export function decodeValue(j: JsonValue): Value {
     default:
       throw new Error(`telos-wasm sent an unknown value ${JSON.stringify(j)}`);
   }
+}
+
+/** One bound of a `range` value, checked to be the decimal text of an `Int`. */
+function decimal(j: JsonValue & { readonly t: "range" }, name: "first" | "last"): bigint {
+  const text: unknown = j[name];
+  if (typeof text !== "string" || !DECIMAL.test(text)) {
+    throw new Error(
+      `telos-wasm sent a range whose ${name} is not decimal digits: ${JSON.stringify(j)}`,
+    );
+  }
+  return BigInt(text);
 }
 
 /**
@@ -217,11 +275,12 @@ export function formatFloat(x: number): string {
 /**
  * A value as Telos writes it (the runtime's `format_value`): src/values.ts's
  * `formatValue`, plus the value forms defined here: a Float (a JS
- * number) and a List (a JS array), `[1, 2]`.
+ * number), a List (a JS array), `[1, 2]`, and a Range, `-5..3`.
  */
 export function formatValue(v: Value): string {
   if (typeof v === "number") return formatFloat(v);
   if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
+  if (v instanceof RangeValue) return v.toString();
   if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
   if (v instanceof Variant) {
     return v.fields.length ? `${v.tag}(${v.fields.map(formatValue).join(", ")})` : v.tag;

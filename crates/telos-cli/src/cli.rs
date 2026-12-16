@@ -19,8 +19,8 @@ check  Statically check each FILE without running it. Prints every diagnostic as
 run    Load FILE through the checker (only a verified program runs) and call its
        entry (default main) with the ARGs. Prints the result to stdout and
        diagnostics to stderr. Each ARG is one Telos literal: 42, -7,
-       123456789012345678901234567890, true, \"text\", (), (1, \"a\"), Some(1),
-       None, Ok(1), Err(NotFound(\"x\")).
+       123456789012345678901234567890, true, \"text\", (), (1, \"a\"), -5..3,
+       Some(1), None, Ok(1), Err(NotFound(\"x\")).
        --grant EFFECT lets operations of EFFECT reach the host: each request is
        printed to stdout as `? Effect.Op(ARG, ...)` and answered by one line of
        standard input, a Telos literal like an ARG (a refused answer is reported

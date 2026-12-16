@@ -152,3 +152,39 @@ fn constructors_resolve_by_declaration() {
     assert_eq!(refusal(p.constructor(Some("Shape"), "Star")), "No constructor Star in Shape");
     assert_eq!(refusal(p.constructor(None, "Nope")), "No constructor or error named Nope");
 }
+
+/// `Range` (spec §2.3.7) is checked like `Int`: a list, an `Int` or a tuple of two
+/// bounds is not a range, in an argument, an answer or inside another type.
+#[test]
+fn ranges_are_checked_as_ranges() {
+    let source = Source::new(
+        "ranges.telos",
+        "effect Pick =\n    | Span -> Range\n\
+         fn width(r: Range) -> Int { 0 }\n\
+         fn widths(rs: List<Range>) -> Int { 0 }\n\
+         fn asked() -> Range requires Pick { Pick.Span }\n",
+    )
+    .expect("source");
+    let p = load(&source).unwrap_or_else(|e| panic!("{e:?}"));
+    let range = |first: i64, last: i64| HostValue::Range { first: first.into(), last: last.into() };
+    assert_eq!(p.call("width", &[range(3, 1)]), Ok(HostValue::int(0)));
+    for (wrong, got) in [
+        (HostValue::List(vec![HostValue::int(1), HostValue::int(2)]), "[1, 2]"),
+        (HostValue::int(1), "1"),
+        (HostValue::Tuple(vec![HostValue::int(1), HostValue::int(2)]), "(1, 2)"),
+    ] {
+        assert_eq!(
+            refusal(p.call("width", &[wrong])),
+            format!("Expected Range for argument r of width, got {got}")
+        );
+    }
+    assert_eq!(
+        refusal(p.call("widths", &[HostValue::List(vec![range(1, 2), HostValue::int(3)])])),
+        "Expected Range for argument rs of widths, got 3"
+    );
+    let mut run = p.start("asked", &[], &["Pick"]).expect("starts");
+    let state = run.run().expect("runs");
+    let (refused, state) = answer(&mut run, &state, &HostValue::int(1), &range(-1, 1));
+    assert_eq!(refused, "Expected Range for answer to Pick.Span, got 1");
+    assert!(matches!(state, State::Done(v) if v == range(-1, 1)), "the range comes back");
+}

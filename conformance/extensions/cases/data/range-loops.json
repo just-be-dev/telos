@@ -1,0 +1,221 @@
+{
+  "format": "telos-conformance/1",
+  "title": "for over a range evaluates its bounds once, left to right, iterates lazily, and supports break, continue, return and suspension",
+  "source": "range-loops.telos",
+  "tier": "normative",
+  "spec": ["§2.3.7", "§2.2", "§2.4"],
+  "note": "§2.3.7 (proposed) specifies integer ranges: a..b holds the Ints from a to b inclusive, is empty when a > b, evaluates its bounds once in order, iterates lazily in ascending order and matches as a pattern whose bounds are integer literals. Ranges cross the host boundary as their two bounds.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "return from a huge range",
+      "mode": "call",
+      "entry": "first_square_over",
+      "args": [
+        {
+          "int": "50"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "8"
+        }
+      }
+    },
+    {
+      "name": "break out of a huge range",
+      "mode": "call",
+      "entry": "until_break",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "continue, with a range argument",
+      "mode": "call",
+      "entry": "odd_sum",
+      "args": [
+        {
+          "range": {
+            "first": "1",
+            "last": "10"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "25"
+        }
+      }
+    },
+    {
+      "name": "an empty range argument",
+      "mode": "call",
+      "entry": "odd_sum",
+      "args": [
+        {
+          "range": {
+            "first": "10",
+            "last": "1"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "a range is reusable",
+      "mode": "call",
+      "entry": "reuse",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "4"
+            },
+            {
+              "int": "4"
+            },
+            {
+              "range": {
+                "first": "1",
+                "last": "4"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ranges in a list, one empty",
+      "mode": "call",
+      "entry": "nested",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "13"
+        }
+      }
+    },
+    {
+      "name": "bounds once, first then last",
+      "mode": "start",
+      "entry": "once",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "first"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "2"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "last"
+              },
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "int": "4"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "9"
+        }
+      }
+    },
+    {
+      "name": "a request suspends each iteration",
+      "mode": "start",
+      "entry": "ask_each",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "item"
+              },
+              {
+                "int": "1"
+              }
+            ]
+          },
+          "resume": {
+            "int": "10"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "item"
+              },
+              {
+                "int": "2"
+              }
+            ]
+          },
+          "resume": {
+            "int": "20"
+          }
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Bound",
+            "args": [
+              {
+                "string": "item"
+              },
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": {
+            "int": "30"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "60"
+        }
+      }
+    }
+  ]
+}

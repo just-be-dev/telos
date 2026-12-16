@@ -110,8 +110,8 @@ component 0; 55 overrides applied. Effects, handlers and machines run, host requ
 included (`TelosRuntime` answers them through one-shot tokens). `--spec --strict`
 passes.
 
-Extensions (`--extensions`), 115 cases: items normative 390 / 0 / 0; runs normative
-213 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
+Extensions (`--extensions`), 128 cases: items normative 452 / 0 / 0; runs normative
+255 / 0 / 0; 12 pending programs, whose 33 host-check scenarios all pass.
 `--extensions --strict` passes.
 
 `tests/runtime.rs` pins the façade: in both corpora no signature or run fails
@@ -268,6 +268,7 @@ After the script, the run's `expect` is checked. An `Outcome` is one of:
 | `"unit"` | `()` |
 | `{ "tuple": [v, ...] }` | tuple |
 | `{ "list": [v, ...] }` | `List<T>`, items in order. Provisional: P6 |
+| `{ "range": { "first": "-5", "last": "3" } }` | `Range` (§2.3.7): both bounds included, exact, as `int` text; empty when `first > last` |
 | `{ "ok": v }` / `{ "err": v }` | `Ok(v)` / `Err(v)` |
 | `{ "error": { "name": "NotFound", "fields": [v] } }` | an error value |
 | `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type or machine state |
@@ -309,4 +310,4 @@ behavior; a conforming implementation may differ as their `quirk` says.
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
 - The `variant` and `opaque` value forms are defined but no case returns
-  one yet. `float` and `list` are used by extension cases only.
+  one yet. `float`, `list` and `range` are used by extension cases only.

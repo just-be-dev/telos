@@ -17,12 +17,15 @@ import { loadTelosWasm, readWasm } from "telos-js/wasm/node";
 import {
   ABI_VERSION,
   Opaque,
+  RangeValue,
   TelosError,
   TelosWasm,
   TelosWasmError,
   Tuple,
   UNIT,
   Variant,
+  decodeValue,
+  encodeValue,
   err,
   errorValue,
   formatFloat,
@@ -284,6 +287,97 @@ describe("the JS adapter", () => {
       assert.throws(() => program.call("same", x), /A Float must be finite/);
     }
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  // Spec §2.3.7: a Range crosses as its two bounds, decimal strings both ways.
+  it("passes Range as a RangeValue with exact BigInt bounds", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      [
+        "effect Pick =",
+        "    | Span(around: Range) -> Range",
+        "fn span(a: Int, b: Int) -> Range { a..b }",
+        "fn total(r: Range) -> Int {",
+        "    mut t = 0",
+        "    for n in r {",
+        "        t = t + n",
+        "    }",
+        "    t",
+        "}",
+        "fn same(a: Range, b: Range) -> Bool { a == b }",
+        "fn id(x) { x }",
+        "fn asked() -> (Range, Int) requires Pick {",
+        "    let r = Pick.Span(-1..1)",
+        "    (r, total(r))",
+        "}",
+      ].join("\n"),
+    );
+    const r = program.call("span", -5n, 3n);
+    assert.instanceOf(r, RangeValue);
+    if (!(r instanceof RangeValue)) return;
+    assert.deepStrictEqual([r.first, r.last, r.isEmpty], [-5n, 3n, false]);
+    assert.ok(Object.isFrozen(r));
+    assert.strictEqual(formatValue(r), "-5..3");
+    assert.strictEqual(String(r), "-5..3");
+    assert.ok(r.includes(-5n) && r.includes(3n) && !r.includes(4n));
+    // Exact past 64 bits, and empty ranges keep their bounds.
+    const big = 2n ** 100n;
+    const huge = program.call("id", new RangeValue(-big, big));
+    assert.ok(huge instanceof RangeValue && huge.first === -big && huge.last === big);
+    const empty = program.call("span", 3n, 1n);
+    assert.ok(empty instanceof RangeValue && empty.isEmpty);
+    assert.strictEqual(formatValue(empty), "3..1");
+    assert.strictEqual(program.call("total", new RangeValue(1n, 100n)), 5050n);
+    assert.strictEqual(program.call("total", new RangeValue(1n, 0n)), 0n);
+    assert.strictEqual(program.call("same", new RangeValue(1n, 0n), new RangeValue(2n, 0n)), false);
+    assert.strictEqual(program.call("same", r, new RangeValue(-5n, 3n)), true);
+    assert.ok(r.equals(new RangeValue(-5n, 3n)) && !r.equals(new RangeValue(-5n, 4n)));
+    assert.strictEqual(
+      formatValue(program.call("id", [new RangeValue(0n, 0n), new Tuple([r, 1n])])),
+      "[0..0, (-5..3, 1)]",
+    );
+    // Typed both ways: a Range is not an Int nor a list, and its bounds are BigInts.
+    assert.throws(() => program.call("total", [1n, 2n]), /Expected Range/);
+    assert.throws(() => program.call("span", r, 1n), /Expected Int/);
+    assert.throws(() => Reflect.construct(RangeValue, [1, 2n]), /Range has Int \(BigInt\) bounds/);
+    // A request carries a range and a range answers it, through start and run.
+    const s = program.start("asked", [], { capabilities: ["Pick"] });
+    assert.strictEqual(s.status, "suspended");
+    if (s.status !== "suspended") return;
+    assert.strictEqual(formatValue(s.request.args), "[-1..1]");
+    assert.throws(() => s.resume(5n), /Expected Range/);
+    const done = s.resume(new RangeValue(-2n, 5n));
+    assert.ok(done.status === "done" && formatValue(done.value) === "(-2..5, 12)");
+    const ran = await program.run("asked", [], {
+      Pick: { Span: async (around: Value) => around },
+    });
+    assert.strictEqual(formatValue(ran), "(-1..1, 0)");
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0 });
+  });
+
+  it("encodes and decodes a range as decimal strings and validates the bounds", () => {
+    const r = new RangeValue(-5n, 3n);
+    assert.deepStrictEqual(encodeValue(r), { t: "range", first: "-5", last: "3" });
+    const back = decodeValue({ t: "range", first: "-5", last: "3" });
+    assert.ok(back instanceof RangeValue && back.equals(r));
+    const big = "-123456789012345678901234567890";
+    const wide = decodeValue({ t: "range", first: big, last: "0" });
+    assert.ok(wide instanceof RangeValue && wide.first === BigInt(big));
+    for (const bad of [
+      { t: "range", first: "1" },
+      { t: "range", first: 1, last: "3" },
+      { t: "range", first: "1", last: "x" },
+      { t: "range", first: "", last: "3" },
+      { t: "range", first: "+1", last: "3" },
+      { t: "range", first: "1.0", last: "3" },
+      { t: "range", first: " 1", last: "3" },
+    ]) {
+      assert.throws(
+        () => Reflect.apply(decodeValue, undefined, [bad]),
+        /range whose (first|last) is not decimal digits/,
+        JSON.stringify(bad),
+      );
+    }
   });
 
   it("formats Floats as the runtime does", () => {

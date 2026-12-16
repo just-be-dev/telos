@@ -624,6 +624,50 @@ fn list_limit(r: &mut Recorder) {
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
+/// A `Range` (spec §2.3.7) crosses as `{"t":"range","first":..,"last":..}` both
+/// ways: a result, an argument, a request's argument and an answer, exact past
+/// 64 bits; a wrongly typed or malformed range is refused and the run continues.
+fn ranges(r: &mut Recorder) {
+    let source = quote(
+        "effect Pick =\n    | Span(around: Range) -> Range\n\
+         fn span(a: Int, b: Int) -> Range { a..b }\n\
+         fn total(r: Range) -> Int {\n    mut t = 0\n    for n in r {\n        t = t + n\n    }\n    t\n}\n\
+         fn asked() -> (Range, Int) requires Pick {\n    let r = Pick.Span(-1..1)\n    (r, total(r))\n}\n",
+    );
+    let p = number(&r.ok("load", &format!(r#"{{"source":{source}}}"#)), "program");
+    let range =
+        |first: &str, last: &str| format!(r#"{{"t":"range","first":"{first}","last":"{last}"}}"#);
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"span","args":[{},{}]}}"#, int(-5), int(3)));
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"span","args":[{},{}]}}"#, int(3), int(1)));
+    let big = "123456789012345678901234567890";
+    for arg in [range("1", "100"), range("1", "0"), range(&format!("-{big}"), &format!("-{big}"))] {
+        r.ask("call", &format!(r#"{{"program":{p},"entry":"total","args":[{arg}]}}"#));
+    }
+    for bad in [
+        int(1),
+        r#"{"t":"list","items":[]}"#.to_owned(),
+        r#"{"t":"range","first":"1"}"#.to_owned(),
+        r#"{"t":"range","first":1,"last":"3"}"#.to_owned(),
+        r#"{"t":"range","first":"1","last":"x"}"#.to_owned(),
+    ] {
+        r.ask("call", &format!(r#"{{"program":{p},"entry":"total","args":[{bad}]}}"#));
+    }
+    let e = number(
+        &r.ok("start", &format!(r#"{{"program":{p},"entry":"asked","capabilities":["Pick"]}}"#)),
+        "execution",
+    );
+    let s = r.ok("step", &format!(r#"{{"execution":{e}}}"#));
+    let token = text(&s, "token");
+    r.ask("complete", &format!(r#"{{"execution":{e},"token":"{token}","answer":{}}}"#, int(5)));
+    r.ask(
+        "complete",
+        &format!(r#"{{"execution":{e},"token":"{token}","answer":{}}}"#, range("-2", "5")),
+    );
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+}
+
 fn transcript() -> String {
     let mut r = Recorder { session: Session::new(), lines: String::new() };
     approval(&mut r);
@@ -636,6 +680,7 @@ fn transcript() -> String {
     abandonment(&mut r);
     tasks(&mut r);
     list_limit(&mut r);
+    ranges(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
     r.lines

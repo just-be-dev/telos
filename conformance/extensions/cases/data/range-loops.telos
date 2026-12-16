@@ -1,0 +1,69 @@
+// §2.3.7 Iteration. `for x in a..b` evaluates a, then b, each exactly once,
+// and visits the Ints in ascending order without building a list, so a huge
+// range costs nothing until it is visited. break, continue and return work as
+// in a list loop, a request inside the body suspends the loop, and a range is
+// an ordinary value that can be bound, passed and looped over again.
+effect Log =
+    | Bound(which: String, n: Int) -> Int
+
+fn first_square_over(limit: Int) -> Int {
+    for n in 1..1000000000000 {
+        if n * n > limit {
+            return n
+        }
+    }
+    -1
+}
+
+fn until_break() -> Int {
+    mut last = -1
+    for n in 0..1000000000000 {
+        if n == 5 {
+            break
+        }
+        last = n
+    }
+    last
+}
+
+fn odd_sum(r: Range) -> Int {
+    mut total = 0
+    for n in r {
+        if n % 2 == 0 {
+            continue
+        }
+        total = total + n
+    }
+    total
+}
+
+fn reuse() -> (Int, Int, Range) {
+    let r = 1..4
+    (odd_sum(r), odd_sum(r), r)
+}
+
+fn nested() -> Int {
+    mut total = 0
+    for r in [1..2, 3..1, 10..10] {
+        for n in r {
+            total = total + n
+        }
+    }
+    total
+}
+
+fn once() -> Int requires Log {
+    mut total = 0
+    for n in Log.Bound("first", 1)..Log.Bound("last", 3) {
+        total = total + n
+    }
+    total
+}
+
+fn ask_each() -> Int requires Log {
+    mut total = 0
+    for n in 1..3 {
+        total = total + Log.Bound("item", n)
+    }
+    total
+}

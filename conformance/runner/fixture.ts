@@ -45,6 +45,7 @@ export type Value =
   | "unit"
   | { readonly tuple: ReadonlyArray<Value> }
   | { readonly list: ReadonlyArray<Value> }
+  | { readonly range: { readonly first: string; readonly last: string } }
   | { readonly ok: Value }
   | { readonly err: Value }
   | { readonly error: { readonly name: string; readonly fields: ReadonlyArray<Value> } }
@@ -67,6 +68,7 @@ export const Value: Schema.Codec<Value> = Schema.Union([
   Schema.Literal("unit"),
   Schema.Struct({ tuple: Schema.Array(ValueRef) }),
   Schema.Struct({ list: Schema.Array(ValueRef) }),
+  Schema.Struct({ range: Schema.Struct({ first: IntText, last: IntText }) }),
   Schema.Struct({ ok: ValueRef }),
   Schema.Struct({ err: ValueRef }),
   Schema.Struct({ error: Schema.Struct({ name: Schema.String, fields: Schema.Array(ValueRef) }) }),

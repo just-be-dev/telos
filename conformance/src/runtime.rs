@@ -9,6 +9,7 @@
 //! | `int`, `bool`, `string`, `unit`, `tuple` | the same, `Int` unbounded |
 //! | `float` | [`HostValue::Float`], finite binary64 (provisional: P9) |
 //! | `list` | [`HostValue::List`] (provisional: P6) |
+//! | `range` | [`HostValue::Range`], bounds unbounded (spec §2.3.7) |
 //! | `ok`, `err` | [`Family::Result`] `Ok`, `Err` |
 //! | `error` | [`Family::Error`] |
 //! | `variant` with family `Option` | [`Family::Option`] `Some`, `None` (the reference has no `Option`) |
@@ -188,6 +189,10 @@ fn host_args(args: &[Value]) -> Result<Vec<HostValue>, Failed> {
     args.iter().map(to_host).collect()
 }
 
+fn int(text: &IntText) -> Result<Int, Failed> {
+    Int::parse(text.as_str()).ok_or_else(|| Failed::host(format!("Not an Int: {}", text.as_str())))
+}
+
 /// A fixture value as a host value. Fixture values are small; this recurses.
 ///
 /// # Errors
@@ -197,10 +202,8 @@ fn host_args(args: &[Value]) -> Result<Vec<HostValue>, Failed> {
 pub fn to_host(value: &Value) -> Result<HostValue, Failed> {
     let all = |values: &[Value]| values.iter().map(to_host).collect::<Result<Vec<_>, _>>();
     Ok(match value {
-        Value::Int(text) => HostValue::Int(
-            Int::parse(text.as_str())
-                .ok_or_else(|| Failed::host(format!("Not an Int: {}", text.as_str())))?,
-        ),
+        Value::Int(text) => HostValue::Int(int(text)?),
+        Value::Range { first, last } => HostValue::Range { first: int(first)?, last: int(last)? },
         Value::Float(x) => HostValue::Float(x.get()),
         Value::Bool(b) => HostValue::Bool(*b),
         Value::String(s) => HostValue::String(s.clone()),
@@ -231,17 +234,16 @@ pub fn to_fixture(value: &HostValue) -> Value {
     match value {
         HostValue::Unit => Value::Unit,
         HostValue::Bool(b) => Value::Bool(*b),
-        HostValue::Int(n) => {
-            Value::Int(IntText::new(n.to_string()).unwrap_or_else(|_| IntText::from(0_i64)))
-        }
+        HostValue::Int(n) => Value::Int(int_text(n)),
         // The façade only produces finite floats; a non-finite one (a façade bug)
         // has no fixture form and stays visible as an opaque rendering.
         HostValue::Float(x) => {
             FloatText::finite(*x).map_or_else(|| Value::Opaque(value.to_string()), Value::Float)
         }
         HostValue::String(s) => Value::String(s.clone()),
-        // Fixtures have no range form yet: compared by its rendering, `1..3`.
-        HostValue::Range { .. } => Value::Opaque(value.to_string()),
+        HostValue::Range { first, last } => {
+            Value::Range { first: int_text(first), last: int_text(last) }
+        }
         HostValue::Tuple(items) => Value::Tuple(all(items)),
         HostValue::List(items) => Value::List(all(items)),
         HostValue::Variant { family: Family::Result, tag, fields } if fields.len() == 1 => {
@@ -267,6 +269,11 @@ pub fn to_fixture(value: &HostValue) -> Value {
     }
 }
 
+/// An `Int` as fixture text (an `Int` always renders as `-?(0|[1-9][0-9]*)`).
+fn int_text(n: &Int) -> IntText {
+    IntText::new(n.to_string()).unwrap_or_else(|_| IntText::from(0_i64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +296,10 @@ mod tests {
             },
             Value::Variant { family: "Door".into(), tag: "Open".into(), fields: vec![] },
             Value::Opaque("<fn f>".into()),
+            Value::Range {
+                first: IntText::new("-98765432109876543210987654321").expect("int"),
+                last: IntText::from(3_i64),
+            },
             Value::List(vec![
                 Value::Float(FloatText::new("-0.0").expect("float")),
                 Value::Float(FloatText::new("0.30000000000000004").expect("float")),

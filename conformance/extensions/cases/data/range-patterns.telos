@@ -1,0 +1,53 @@
+// §2.3.7 Range patterns. `lo..hi` matches every Int n with lo <= n <= hi;
+// its bounds are integer literals, each optionally negated. They compose with
+// or-patterns, aliases and tuples. A guarded arm does not count toward
+// covering later arms, and an arm that only partly overlaps earlier ones is
+// still reachable.
+fn size(n: Int) -> String {
+    match n {
+        -9..-1 => "negative digit"
+        0 => "zero"
+        5..5 => "five"
+        1..9 => "digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}
+
+fn parity(n: Int) -> String {
+    match n {
+        1..9 if n % 2 == 0 => "even digit"
+        1..9 => "odd digit"
+        _ => "other"
+    }
+}
+
+fn overlap(n: Int) -> Int {
+    match n {
+        1..5 => 1
+        3..9 => 2
+        8..12 => 3
+        _ => 0
+    }
+}
+
+fn alias(n: Int) -> Int {
+    match n {
+        1..3 as small => small * 10
+        m => m
+    }
+}
+
+fn cell(p: (Int, Int)) -> String {
+    match p {
+        (0..7, 0..7) => "on board"
+        (_, _) => "off board"
+    }
+}
+
+fn huge(n: Int) -> Bool {
+    match n {
+        9223372036854775807..18446744073709551616 => true
+        _ => false
+    }
+}
