@@ -44,6 +44,9 @@ pub enum Value {
     /// `first..last`: the `Int`s from `first` to `last` inclusive, not materialized
     /// (spec §2.3.7). Empty when `first > last`.
     Range(Rc<IntRange>),
+    /// A traversal view: `Range.by(r, step)`, `reversed(r)` or `String.scalars(text)`
+    /// (spec §2.3.8). Holds its source's bounds or text, never its items.
+    View(Rc<View>),
     /// `Ok(v)`, `Err(e)`, an `error` value, a union constructor, and later machine
     /// states.
     Variant(Rc<Variant>),
@@ -76,6 +79,57 @@ impl IntRange {
     #[must_use]
     pub fn contains(&self, n: &Int) -> bool {
         &self.first <= n && n <= &self.last
+    }
+}
+
+/// What a [`Value::View`] traverses (spec §2.3.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum View {
+    /// `Range.by(range, step)`: `range.first`, then every `step`-th `Int` up to
+    /// `range.last`. `step` is at least 1.
+    Stepped {
+        /// The range it steps through.
+        range: IntRange,
+        /// The distance between items.
+        step: Int,
+    },
+    /// `reversed(range)` (`step` `None`) or `reversed(Range.by(range, step))`: the same
+    /// items in descending order.
+    Reversed {
+        /// The range of the source.
+        range: IntRange,
+        /// The source's step, when it is a `Range.by` view.
+        step: Option<Int>,
+    },
+    /// `String.scalars(text)`: the Unicode scalar values of `text`, in order, each as a
+    /// one-scalar `String`.
+    Scalars(Rc<str>),
+}
+
+impl View {
+    /// The integers an `Int` view visits as `(start, bound, step)`: from `start`, adding
+    /// `step` (never 0) while the value has not passed `bound` (above it for a positive
+    /// step, below it for a negative one). `None` for [`View::Scalars`].
+    #[must_use]
+    pub fn progression(&self) -> Option<(Int, Int, Int)> {
+        match self {
+            Self::Stepped { range, step } => {
+                Some((range.first.clone(), range.last.clone(), step.clone()))
+            }
+            Self::Reversed { range, step } => {
+                let step = step.clone().unwrap_or_else(|| Int::from(1));
+                // The last item of the ascending view: first + ⌊(last - first) / step⌋ * step.
+                let start = if range.first > range.last {
+                    range.last.clone()
+                } else {
+                    let span = range.last.sub(&range.first);
+                    let count = span.div(&step).unwrap_or_else(|| Int::from(0));
+                    range.first.add(&count.mul(&step))
+                };
+                Some((start, range.first.clone(), step.neg()))
+            }
+            Self::Scalars(_) => None,
+        }
     }
 }
 
@@ -384,6 +438,7 @@ impl Value {
             | Self::Float(_)
             | Self::Str(_)
             | Self::Range(_)
+            | Self::View(_)
             | Self::Constructor(_)
             | Self::Builtin(_) => false,
         }
@@ -577,11 +632,8 @@ pub fn format_value(value: &Value) -> String {
             Value::Unit => out.push_str("()"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Int(n) => out.push_str(&n.to_string()),
-            Value::Range(r) => {
-                out.push_str(&r.first.to_string());
-                out.push_str("..");
-                out.push_str(&r.last.to_string());
-            }
+            Value::Range(r) => push_range(&mut out, r),
+            Value::View(v) => format_view(&mut out, v),
             Value::Float(x) => out.push_str(&format_float(*x)),
             Value::Str(s) => write_json_string(&mut out, s),
             Value::List(t) => {
@@ -634,6 +686,40 @@ pub fn format_value(value: &Value) -> String {
         }
     }
     out
+}
+
+fn push_range(out: &mut String, r: &IntRange) {
+    out.push_str(&r.first.to_string());
+    out.push_str("..");
+    out.push_str(&r.last.to_string());
+}
+
+/// A view prints as the call that builds it: `Range.by(1..8, 2)`, `reversed(1..8)`,
+/// `String.scalars("abc")`.
+fn format_view(out: &mut String, view: &View) {
+    let stepped = |out: &mut String, range: &IntRange, step: &Int| {
+        out.push_str("Range.by(");
+        push_range(out, range);
+        out.push_str(", ");
+        out.push_str(&step.to_string());
+        out.push(')');
+    };
+    match view {
+        View::Stepped { range, step } => stepped(out, range, step),
+        View::Reversed { range, step } => {
+            out.push_str("reversed(");
+            match step {
+                Some(step) => stepped(out, range, step),
+                None => push_range(out, range),
+            }
+            out.push(')');
+        }
+        View::Scalars(text) => {
+            out.push_str("String.scalars(");
+            write_json_string(out, text);
+            out.push(')');
+        }
+    }
 }
 
 /// How a float prints and displays (provisional: audit decision P9): Rust's shortest

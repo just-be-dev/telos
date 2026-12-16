@@ -1062,6 +1062,7 @@ fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
         | (Ty::Unit, Ty::Unit)
         | (Ty::Range, Ty::Range)
         | (Ty::Never, Ty::Never) => true,
+        (Ty::View(x), Ty::View(y)) => x == y,
         (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => same(store, x, y),
         (Ty::Tuple(xs), Ty::Tuple(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same(store, x, y))

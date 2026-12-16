@@ -31,7 +31,7 @@ use crate::lower::{Global, Globals};
 use crate::patterns::{self, PatternFrame};
 use crate::stack::Stack;
 use crate::value::{
-    Closure, Family, IntRange, Partial, Tuple, Value, Variant, format_float, format_value,
+    Closure, Family, IntRange, Partial, Tuple, Value, Variant, View, format_float, format_value,
     is_comparable, values_equal,
 };
 
@@ -150,16 +150,20 @@ pub(crate) enum LoopPhase {
     Body,
     /// Running the body of a `for` on the item before `next`.
     Iter { list: Rc<Tuple>, next: u32 },
-    /// Running the body of a `for` over a range, on the integer before `next`;
-    /// the loop ends after `last` (spec §2.3.7).
-    Count { next: Int, last: Int },
+    /// Running the body of a `for` over a range or an `Int` view, on the integer
+    /// before `next`; the loop ends once `next` passes `bound`: above it for a positive
+    /// `step`, below it for a negative one (spec §2.3.7, §2.3.8).
+    Count { next: Int, bound: Int, step: Int },
+    /// Running the body of a `for` over `String.scalars(text)`, on the scalar value
+    /// before byte offset `next` (spec §2.3.8).
+    Scalars { text: Rc<str>, next: usize },
 }
 
 impl LoopPhase {
     /// Whether a `break` or `continue` here targets this loop: not from its
     /// condition or list, which belong to the enclosing loop.
     fn in_body(&self) -> bool {
-        matches!(self, Self::Body | Self::Iter { .. } | Self::Count { .. })
+        matches!(self, Self::Body | Self::Iter { .. } | Self::Count { .. } | Self::Scalars { .. })
     }
 }
 
@@ -713,16 +717,46 @@ impl Machine {
         self.for_body(node, env, item)
     }
 
-    /// Run the next iteration of `for` loop `node` over a range on `next`, or complete
-    /// it with `()` once `next` is past `last`. Counts without building the items.
-    fn count(&mut self, node: NodeId, env: Env, next: Int, last: Int) -> Result<(), Diagnostic> {
-        if next > last {
+    /// Run the next iteration of `for` loop `node` over a range or an `Int` view on
+    /// `next`, or complete it with `()` once `next` is past `bound` in the direction of
+    /// `step`. Counts without building the items; `Int`s are exact, so stepping past
+    /// any machine width cannot wrap.
+    fn count(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        next: Int,
+        bound: Int,
+        step: Int,
+    ) -> Result<(), Diagnostic> {
+        let past = if step.is_negative() { next < bound } else { next > bound };
+        if past {
             self.give(Value::Unit);
             return Ok(());
         }
-        let after = next.add(&Int::from(1));
-        self.push(Frame::Loop { node, env, phase: LoopPhase::Count { next: after, last } });
+        let after = next.add(&step);
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Count { next: after, bound, step } });
         self.for_body(node, env, Value::Int(next))
+    }
+
+    /// Run the next iteration of `for` loop `node` over the scalar values of `text`
+    /// from byte offset `next`, or complete it with `()` at its end. Each item is a
+    /// `String` of one Unicode scalar value: not a byte, not a grapheme cluster.
+    fn scalars(
+        &mut self,
+        node: NodeId,
+        env: Env,
+        text: Rc<str>,
+        next: usize,
+    ) -> Result<(), Diagnostic> {
+        let Some(ch) = text.get(next..).and_then(|rest| rest.chars().next()) else {
+            self.give(Value::Unit);
+            return Ok(());
+        };
+        let end = next + ch.len_utf8();
+        let item = Value::str(&text[next..end]);
+        self.push(Frame::Loop { node, env, phase: LoopPhase::Scalars { text, next: end } });
+        self.for_body(node, env, item)
     }
 
     /// Start the body of `for` loop `node` with its binder bound to `item`. The loop's
@@ -1216,21 +1250,33 @@ impl Machine {
                     (LoopNode::For { .. }, LoopPhase::Iter { list, next }) => {
                         self.iterate(node, env, list, next)?;
                     }
-                    (LoopNode::For { .. }, LoopPhase::Count { next, last }) => {
-                        self.count(node, env, next, last)?;
+                    (LoopNode::For { .. }, LoopPhase::Count { next, bound, step }) => {
+                        self.count(node, env, next, bound, step)?;
+                    }
+                    (LoopNode::For { .. }, LoopPhase::Scalars { text, next }) => {
+                        self.scalars(node, env, text, next)?;
                     }
                     (LoopNode::For { .. }, _) => match value {
                         Value::List(list) => self.iterate(node, env, list, 0)?,
                         Value::Range(r) => {
-                            self.count(node, env, r.first.clone(), r.last.clone())?;
+                            let (first, last) = (r.first.clone(), r.last.clone());
+                            self.count(node, env, first, last, Int::from(1))?;
                         }
+                        Value::View(view) => match view.progression() {
+                            Some((start, bound, step)) => {
+                                self.count(node, env, start, bound, step)?;
+                            }
+                            None => {
+                                let View::Scalars(text) = &*view else {
+                                    return Err(internal("a view without a progression"));
+                                };
+                                self.scalars(node, env, Rc::clone(text), 0)?;
+                            }
+                        },
                         other => {
                             return Err(defect(
                                 codes::TYPE_MISMATCH,
-                                format!(
-                                    "for expects a List or a Range, got {}",
-                                    format_value(&other)
-                                ),
+                                for_operand_message(&other),
                                 Some(code.span(node)),
                             ));
                         }
@@ -1675,6 +1721,21 @@ fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Val
             },
             Err(early) => Ok(Err(early)),
         },
+    }
+}
+
+/// The defect message for a `for` operand that cannot be traversed (spec §2.2,
+/// §2.3.8). A `String` has no default traversal: the message names the view.
+fn for_operand_message(value: &Value) -> String {
+    match value {
+        Value::Str(_) => format!(
+            "for cannot traverse the String {}: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values",
+            format_value(value)
+        ),
+        other => format!(
+            "for expects a List, a Range, a Range.by or reversed view, or String.scalars(text), got {}",
+            format_value(other)
+        ),
     }
 }
 

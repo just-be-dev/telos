@@ -72,8 +72,9 @@ pub enum HostValue {
     },
     /// A record (spec §2.3.2): its fields by name.
     Record(BTreeMap<String, HostValue>),
-    /// A function, partial application, constructor, handler or prelude function
-    /// (`List.map`, `boundary`): the host may look at
+    /// A function, partial application, constructor, handler, prelude function
+    /// (`List.map`, `boundary`) or traversal view (`Range.by(1..8, 2)`,
+    /// `String.scalars("abc")`): the host may look at
     /// its rendering (`<fn f>`, `<closure>`) but cannot pass it back.
     Opaque(String),
 }
@@ -213,7 +214,10 @@ impl HostValue {
                         work.push(Out::Record(r));
                         work.extend(r.fields().iter().rev().map(|(_, v)| Out::Visit(v)));
                     }
-                    Value::Constructor(_)
+                    // A traversal view (§2.3.8) has no host form: the host sees how it
+                    // was built, `Range.by(1..8, 2)`, and cannot pass it back.
+                    Value::View(_)
+                    | Value::Constructor(_)
                     | Value::Closure(_)
                     | Value::Partial(_)
                     | Value::Handler(_)

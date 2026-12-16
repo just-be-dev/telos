@@ -83,6 +83,7 @@ pub(crate) fn load(
     globals.insert("bracket".into(), Global::Value(Value::Builtin(Builtin::Bracket)));
     globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
     globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
+    globals.insert("reversed".into(), Global::Value(Value::Builtin(Builtin::Reversed)));
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
     // Declarations are mutually visible: a pattern may name an error declared later.
     for (name, global) in data::globals(program) {
@@ -441,6 +442,16 @@ impl Lowerer {
                 match (&object.kind, Builtin::list_function(&name.name)) {
                     (ExprKind::Var(list), Some(b)) if list == "List" => {
                         Node::Const(Value::Builtin(b))
+                    }
+                    (ExprKind::Var(range), _)
+                        if range == "Range" && Builtin::range_function(&name.name).is_some() =>
+                    {
+                        Node::Const(Value::Builtin(Builtin::RangeBy))
+                    }
+                    (ExprKind::Var(string), _)
+                        if string == "String" && Builtin::string_function(&name.name).is_some() =>
+                    {
+                        Node::Const(Value::Builtin(Builtin::StringScalars))
                     }
                     (ExprKind::Var(op), _)
                         if op == "Op" && name.name == "invoke" && self.effect("Op").is_none() =>

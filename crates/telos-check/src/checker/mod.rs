@@ -34,7 +34,7 @@ use telos_syntax::ast::{
 use crate::codes;
 use crate::report::{CheckReport, DeclKind, Elaboration, Insertion, Signature, Status};
 use crate::requirements::{HEAP, Origin, ReqId};
-use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty};
+use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty, ViewTy};
 
 // --- scopes ------------------------------------------------------------------------------
 
@@ -1193,6 +1193,8 @@ impl<'p> Checker<'p> {
             "Unit" => Some(Ty::Unit),
             "Never" => Some(Ty::Never),
             "Range" => Some(Ty::Range),
+            "Stepped" => Some(Ty::View(ViewTy::Stepped)),
+            "Scalars" => Some(Ty::View(ViewTy::Scalars)),
             _ => None,
         };
         if let Some(ty) = simple {
@@ -1204,6 +1206,22 @@ impl<'p> Checker<'p> {
         }
         match name {
             "Impl" => return self.resolve_installer(args, span),
+            // `Reversed<Range>` or `Reversed<Stepped>` (spec §2.3.8).
+            "Reversed" => {
+                if !arity(self, 1) {
+                    return Ty::Unknown;
+                }
+                return match self.resolve(&args[0]) {
+                    Ty::Range => Ty::View(ViewTy::Reversed { stepped: false }),
+                    Ty::View(ViewTy::Stepped) => Ty::View(ViewTy::Reversed { stepped: true }),
+                    Ty::Unknown => Ty::Unknown,
+                    _ => {
+                        let message = "Reversed takes Range or Stepped: only ranges and Range.by views can be reversed";
+                        self.error(codes::UNKNOWN_TYPE, message, span);
+                        Ty::Unknown
+                    }
+                };
+            }
             // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
             "Op" => {
                 if !arity(self, 2) {

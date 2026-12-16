@@ -12,7 +12,7 @@ use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, SiteKind, Tail, T
 use crate::codes;
 use crate::report::{Insertion, Target, Wrap};
 use crate::requirements::Origin;
-use crate::types::{ConfigTy, RowId, Ty};
+use crate::types::{ConfigTy, RowId, Ty, ViewTy};
 
 impl Checker<'_> {
     // --- statements and blocks ------------------------------------------------------------------
@@ -374,13 +374,22 @@ impl Checker<'_> {
             }
             LoopKind::For { binder, items } => {
                 let t = self.expr(items);
-                // A `Range` yields its `Int`s (spec §2.3.7); anything else must be a list.
+                // A `Range` and the `Int` views yield `Int`s, `String.scalars` one-scalar
+                // `String`s (spec §2.3.7, §2.3.8); anything else must be a list.
                 let pruned = self.store.prune(&t);
                 let item = if matches!(pruned, Ty::Range) {
                     Ty::Int
+                } else if let Ty::View(view) = pruned {
+                    view.item()
                 } else if !matches!(pruned, Ty::List(_) | Ty::Var(_) | Ty::Unknown | Ty::Never) {
-                    let message =
-                        format!("for expects a List or a Range, found {}", self.fmt(&pruned));
+                    let message = if matches!(pruned, Ty::Str) {
+                        "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values".to_owned()
+                    } else {
+                        format!(
+                            "for expects a List, a Range or a traversal view, found {}",
+                            self.fmt(&pruned)
+                        )
+                    };
                     self.error(codes::TYPE_MISMATCH, message, items.anchor());
                     Ty::Unknown
                 } else {
@@ -538,6 +547,11 @@ impl Checker<'_> {
             "None" => Ty::option(self.store.fresh()),
             // Provisional (§9.5): a duration in whole seconds of the host's time.
             "seconds" => self.store.pure_fn(vec![Ty::Int], Ty::Int),
+            // Spec §2.3.8. Called directly it also takes a `Range.by` view
+            // ([`Self::reversed`]); as a value it is the function on ranges.
+            "reversed" => {
+                self.store.pure_fn(vec![Ty::Range], Ty::View(ViewTy::Reversed { stepped: false }))
+            }
             "actor" => {
                 let message = "actor must be called directly: actor(implementation, fn() { ... })";
                 self.error(codes::NOT_CALLABLE, message, span);
@@ -762,6 +776,29 @@ impl Checker<'_> {
         if matches!(&object.kind, ExprKind::Var(n) if n == "List") && self.is_prelude("List") {
             return self.list_function(name, at);
         }
+        if matches!(&object.kind, ExprKind::Var(n) if n == "Range") && self.is_prelude("Range") {
+            if name == "by" {
+                let stepped = Ty::View(ViewTy::Stepped);
+                return self.store.pure_fn(vec![Ty::Range, Ty::Int], stepped);
+            }
+            self.error(
+                codes::UNKNOWN_NAME,
+                format!("Range has no function {name}; it has Range.by(range, step)"),
+                at,
+            );
+            return Ty::Unknown;
+        }
+        if matches!(&object.kind, ExprKind::Var(n) if n == "String") && self.is_prelude("String") {
+            if name == "scalars" {
+                return self.store.pure_fn(vec![Ty::Str], Ty::View(ViewTy::Scalars));
+            }
+            self.error(
+                codes::UNKNOWN_NAME,
+                format!("String has no function {name}; it has String.scalars(text)"),
+                at,
+            );
+            return Ty::Unknown;
+        }
         if matches!(&object.kind, ExprKind::Var(n) if n == "Op") && self.is_prelude("Op") {
             let message = if name == "invoke" {
                 "Op.invoke must be called directly with one request description".to_owned()
@@ -953,7 +990,8 @@ impl Checker<'_> {
     }
 
     /// `List.each` and `List.map` (provisional: audit decision P6), whose callback's
-    /// requirements are the call's, and `List.filled` and `List.get` (§5.3.1).
+    /// requirements are the call's, and `List.filled`, `List.get` and `List.length`
+    /// (§5.3.1).
     fn list_function(&mut self, name: &str, at: Span) -> Ty {
         let item = self.store.fresh();
         let req = self.store.req();
@@ -970,6 +1008,7 @@ impl Checker<'_> {
             // §5.3.1: both require nothing.
             "filled" => Ty::func(vec![Ty::Int, item.clone()], Ty::list(item), req),
             "get" => Ty::func(vec![Ty::list(item.clone()), Ty::Int], Ty::option(item), req),
+            "length" => Ty::func(vec![Ty::list(item)], Ty::Int, req),
             _ => {
                 self.error(codes::UNKNOWN_NAME, format!("List has no function {name}"), at);
                 Ty::Unknown
@@ -1112,6 +1151,36 @@ impl Checker<'_> {
     /// `use` nor `release` runs); `release(r)` gives `()` or `Result<(), E2>`;
     /// `use(r)` gives `B`. The call gives `B`, or a result whose error set adds `E1`
     /// and `E2` when either can fail. The callbacks' requirements are the call's.
+    /// `reversed(source)` (spec §2.3.8): a range or a `Range.by` view, in descending
+    /// order. A source of unknown type is taken to be a `Range`, as a `for` operand of
+    /// unknown type is taken to be a `List`.
+    fn reversed(&mut self, source: &Expr) -> Ty {
+        let t = self.expr(source);
+        match self.store.prune(&t) {
+            Ty::Range => Ty::View(ViewTy::Reversed { stepped: false }),
+            Ty::View(ViewTy::Stepped) => Ty::View(ViewTy::Reversed { stepped: true }),
+            t @ (Ty::Never | Ty::Unknown) => t,
+            Ty::Var(_) => {
+                self.flow(
+                    codes::TYPE_MISMATCH,
+                    source.anchor(),
+                    "Argument 1 of reversed",
+                    &t,
+                    &Ty::Range,
+                );
+                Ty::View(ViewTy::Reversed { stepped: false })
+            }
+            other => {
+                let message = format!(
+                    "reversed expects a Range or a Range.by(range, step) view, found {}",
+                    self.fmt(&other)
+                );
+                self.error(codes::TYPE_MISMATCH, message, source.anchor());
+                Ty::Unknown
+            }
+        }
+    }
+
     fn bracket(&mut self, args: &[Arg], at: Span) -> Ty {
         let [Arg::Expr(acquire), Arg::Expr(release), Arg::Expr(body)] = args else {
             self.error(codes::ARITY, "bracket takes acquire, release and use, written out", at);
@@ -1220,6 +1289,12 @@ impl Checker<'_> {
         if matches!(&callee.kind, ExprKind::Var(n) if n == "bracket") && self.is_prelude("bracket")
         {
             return self.bracket(args, at);
+        }
+        if let [Arg::Expr(source)] = args
+            && matches!(&callee.kind, ExprKind::Var(n) if n == "reversed")
+            && self.is_prelude("reversed")
+        {
+            return self.reversed(source);
         }
         let direct = matches!(&callee.kind, ExprKind::Var(n)
             if self.full_rows.contains_key(n.as_str()) && self.scope.lookup(n).is_none());

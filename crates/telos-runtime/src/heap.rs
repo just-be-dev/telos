@@ -279,6 +279,7 @@ impl Tracer {
                 | Value::Float(_)
                 | Value::Str(_)
                 | Value::Range(_)
+                | Value::View(_)
                 | Value::Constructor(_)
                 | Value::Builtin(_) => {}
             }

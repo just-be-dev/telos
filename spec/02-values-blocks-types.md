@@ -253,7 +253,7 @@ match event {
 
 **Precedence.** `..` binds looser than `+`, `-`, `*`, `/` and `%` and tighter than the comparisons, `==`, `!=`, `&&` and `||`. It does not associate: `a..b..c` is a syntax error. `0..n - 1` is `0..(n - 1)`, and `0..n - 1 == r` is `(0..(n - 1)) == r`. A prefix minus binds tighter still, so `-3..-1` runs from `-3` to `-1`.
 
-**Iteration.** `for x in a..b` binds `x` to each `Int` from `a` to `b` in ascending order, one per iteration, and runs no iteration when the range is empty. The range is evaluated once before the first iteration. Advancing the loop computes the next integer from the previous one. It holds no list. `break` and `continue` behave as in a list loop (§2.2). `for` accepts a `List<T>` or a `Range` and rejects any other operand.
+**Iteration.** `for x in a..b` binds `x` to each `Int` from `a` to `b` in ascending order, one per iteration, and runs no iteration when the range is empty. The range is evaluated once before the first iteration. Advancing the loop computes the next integer from the previous one. It holds no list. `break` and `continue` behave as in a list loop (§2.2). `for` accepts a `List<T>`, a `Range` or a traversal view (§2.3.8) and rejects any other operand.
 
 **Values.** A range is an ordinary immutable value. It can be bound, passed, returned and stored. Two ranges are equal under `==` when their bounds are equal, so `1..0 == 2..0` is `false` although both are empty. A range renders as `a..b` and crosses the host boundary as its two bounds (§10.1).
 
@@ -272,6 +272,47 @@ fn describe(n: Int) -> String {
 ```
 
 **Coverage.** `Int` has no finite set of cases, so a `match` on an `Int` still needs a final wildcard or binder (§2.3.4). Within that rule, the unreachable-arm check compares integer patterns as sets. An arm is unreachable when the integers it matches are covered by earlier unguarded arms, even when no single earlier arm covers them. After `1..5` and `6..9`, a later `3..7` is unreachable.
+
+#### 2.3.8 Traversal views
+
+**Proposed.** Three prelude functions return views: values that `for` traverses and that hold only their source's bounds or text. No view materializes its items, so `Range.by(0..1000000000000, 7)` costs the same as `Range.by(0..1, 7)`. A view loop follows the rules of §2.3.7: the operand is evaluated once, before the first iteration, each item is computed from the previous one, and `break`, `continue`, `return` and requests inside the body behave as in a list loop.
+
+```text
+Range.by(range: Range, step: Int) -> Stepped
+reversed(range: Range) -> Reversed<Range>
+reversed(view: Stepped) -> Reversed<Stepped>
+String.scalars(text: String) -> Scalars
+```
+
+`Range.by` and `String.scalars` are available while no binding or declaration named `Range` or `String` hides the prelude name, and `reversed` while no binding or declaration named `reversed` does. Each is an ordinary function value. Called directly, `reversed` takes either source; as a value it is the function on `Range`.
+
+**Steps.** `Range.by(a..b, step)` yields `a`, `a + step`, `a + 2 * step` and so on while the item is at most `b`, so the last item is `b` only when `step` divides `b - a`. It is empty when `a > b`. Arguments are evaluated in order (§2.3). A step of zero or less is a defect at the call, before any loop runs, like a negative `List.filled` count (§5.3.1). There is no descending step: write `reversed(Range.by(r, n))`.
+
+**Reversal.** `reversed(a..b)` yields `b` down to `a`, and is empty when `a > b`. `reversed(Range.by(a..b, step))` yields the items of `Range.by(a..b, step)` in the opposite order, starting from the last item, not from `b`: `reversed(Range.by(1..8, 3))` yields `7, 4, 1`. A `Reversed` view cannot be reversed again, and `reversed` of any other value is a type error. Items are exact `Int`s (§2.4), so every view works past any machine width.
+
+**Scalars.** `String.scalars(text)` yields the Unicode scalar values of `text` in order, each as a `String` of one scalar; there is no character type. It does not yield bytes or grapheme clusters: `String.scalars("héllo")` yields five items, the string of an `e` followed by U+0301 COMBINING ACUTE ACCENT, one grapheme cluster, yields two, and `String.scalars("")` none.
+
+**No default traversal for `String`.** `for ch in text` with `text: String` is a type error, because a string has no single obvious traversal. The diagnostic names `String.scalars(text)`.
+
+**Values.** A view is an immutable value. It can be bound, passed, returned, stored and traversed more than once. Its type is one of `Stepped`, `Reversed<Range>`, `Reversed<Stepped>` and `Scalars`. Views are not comparable with `==`: compare their sources. A view renders as the call that built it, such as `reversed(Range.by(1..8, 3))` or `String.scalars("ab")`. It crosses the host boundary as that opaque rendering and cannot be passed back (§10.1).
+
+```text
+fn dark_columns(row: Int) -> String {
+    mut out = ""
+    for col in reversed(Range.by(row % 2..7, 2)) {
+        out = "{out}{col} "
+    }
+    out                                         // dark_columns(1) is "7 5 3 1 "
+}
+
+fn count_scalars(text: String) -> Int {
+    mut n = 0
+    for ch in String.scalars(text) {
+        n = n + 1
+    }
+    n                                           // count_scalars("héllo") is 5
+}
+```
 
 ### 2.4 Deterministic execution
 

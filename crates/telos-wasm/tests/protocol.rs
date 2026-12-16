@@ -668,6 +668,57 @@ fn ranges(r: &mut Recorder) {
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
+/// Traversal views (spec §2.3.8): `Range.by`, `reversed` and `String.scalars`
+/// iterate the same through the protocol, scalars are Unicode scalar values (not
+/// bytes or grapheme clusters), a view result crosses as its opaque rendering, a
+/// step under 1 is a defect at the call, and a request suspends a scalar loop.
+fn views(r: &mut Recorder) {
+    let source = quote(
+        "effect Pick =\n    | Each(ch: String) -> Int\n\
+         fn walk(r: Range, step: Int) -> String {\n    mut out = \"\"\n    for n in Range.by(r, step) {\n        out = \"{out}{n},\"\n    }\n    for n in reversed(Range.by(r, step)) {\n        out = \"{out}{n};\"\n    }\n    out\n}\n\
+         fn scalars(text: String) -> (String, Int) {\n    mut out = \"\"\n    mut n = 0\n    for ch in String.scalars(text) {\n        out = \"{out}[{ch}]\"\n        n = n + 1\n    }\n    (out, n + List.length([n]) - 1)\n}\n\
+         fn view() -> Stepped { Range.by(1..8, 2) }\n\
+         fn asked(text: String) -> Int requires Pick {\n    mut t = 0\n    for ch in String.scalars(text) {\n        t = t + Pick.Each(ch)\n    }\n    t\n}\n",
+    );
+    let p = number(&r.ok("load", &format!(r#"{{"source":{source}}}"#)), "program");
+    let range =
+        |first: &str, last: &str| format!(r#"{{"t":"range","first":"{first}","last":"{last}"}}"#);
+    let big = "123456789012345678901234567890";
+    for (arg, step) in [
+        (range("1", "8"), int(2)),
+        (range("8", "1"), int(2)),
+        (range(&format!("-{big}"), &format!("-{big}")), int(3)),
+        (range("1", "3"), int(0)),
+        (range("1", "3"), int(-1)),
+    ] {
+        r.ask("call", &format!(r#"{{"program":{p},"entry":"walk","args":[{arg},{step}]}}"#));
+    }
+    for t in ["", "abc", "h\u{e9}\u{20ac}\u{1F600}", "e\u{301}"] {
+        let arg = format!(r#"{{"t":"string","v":{}}}"#, quote(t));
+        r.ask("call", &format!(r#"{{"program":{p},"entry":"scalars","args":[{arg}]}}"#));
+    }
+    r.ask("call", &format!(r#"{{"program":{p},"entry":"view","args":[]}}"#));
+    let arg = format!(r#"{{"t":"string","v":{}}}"#, quote("\u{e9}\u{1F600}"));
+    let e = number(
+        &r.ok(
+            "start",
+            &format!(r#"{{"program":{p},"entry":"asked","args":[{arg}],"capabilities":["Pick"]}}"#),
+        ),
+        "execution",
+    );
+    for answer in [1, 2] {
+        let s = r.ok("step", &format!(r#"{{"execution":{e}}}"#));
+        let token = text(&s, "token");
+        r.ask(
+            "complete",
+            &format!(r#"{{"execution":{e},"token":"{token}","answer":{}}}"#, int(answer)),
+        );
+    }
+    r.ask("step", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("drop_execution", &format!(r#"{{"execution":{e}}}"#));
+    r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
+}
+
 fn transcript() -> String {
     let mut r = Recorder { session: Session::new(), lines: String::new() };
     approval(&mut r);
@@ -681,6 +732,7 @@ fn transcript() -> String {
     tasks(&mut r);
     list_limit(&mut r);
     ranges(&mut r);
+    views(&mut r);
     let stats = r.ok("stats", "{}");
     assert_eq!((number(&stats, "programs"), number(&stats, "executions")), (0, 0), "leak");
     r.lines

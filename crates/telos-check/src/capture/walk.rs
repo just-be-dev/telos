@@ -1226,6 +1226,11 @@ impl<'p> Analyzer<'p> {
                 Some("List") if !self.fns.contains_key("List") => {
                     return self.list_call(&name.name, args, open);
                 }
+                // Traversal views (§2.3.8) hold only their source's data.
+                Some("Range" | "String") => {
+                    self.args(args);
+                    return Val::owned();
+                }
                 Some("Op") if name.name == "invoke" => {
                     for a in args {
                         if let Arg::Expr(a) = a {
@@ -1583,7 +1588,9 @@ impl<'p> Analyzer<'p> {
             }
             TypeKind::Union(items) => items.iter().all(|t| self.plain(t, depth + 1)),
             TypeKind::Name { name, args } => match name.name.as_str() {
-                "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" => true,
+                "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" | "Range" | "Stepped"
+                | "Scalars" => true,
+                "Reversed" => args.iter().all(|t| self.plain(t, depth + 1)),
                 "List" | "Option" | "Result" => args.iter().all(|t| self.plain(t, depth + 1)),
                 n => {
                     if let Some(fields) = self.errors.get(n) {

@@ -174,8 +174,9 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `numerics` | 5 | 1 | 0 |
 | `indexed-lists` (added) | 6 | 10 | 0 |
 | `ranges` (added) | 3 | 10 | 0 |
+| `iteration-views` (added) | 1 | 6 | 0 |
 
-128 cases (255 runs) and 12 pending files (all need a host protocol).
+135 cases (272 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 

@@ -139,7 +139,7 @@ fn the_extension_corpus_runs_by_feature() {
     let o = run(&["--extensions", "--quiet"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("128 cases"), "{out}");
+    assert!(out.contains("135 cases"), "{out}");
     assert!(out.contains("pending programs (not cases; never pass): 12"), "{out}");
     assert!(out.contains("\nPASS"), "{out}");
 
@@ -164,7 +164,7 @@ fn the_extension_corpus_runs_by_feature() {
     assert!(stdout(&o).contains("6 cases"), "{}", stdout(&o));
 
     let listed = stdout(&run(&["--list-features"]));
-    assert_eq!(listed.lines().count(), 12, "{listed}");
+    assert_eq!(listed.lines().count(), 13, "{listed}");
 }
 
 /// An extension root whose index lists one `host-protocol` pending program that has no
