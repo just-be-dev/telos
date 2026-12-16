@@ -3,14 +3,17 @@
 // The Telos prototype parser ends an expression at a line break, so
 // `f\n(x)` and `a\n-1` are two statements each, not a call and a subtraction.
 // This scanner emits CALL_OPEN for a `(` and BINARY_MINUS for a `-` only when
-// it sits on the same line as the preceding token. After a newline the
-// character is lexed as an ordinary `(` or `-` and starts a new expression.
+// it sits on the same line as the preceding token, and INDEX_OPEN for a `[`
+// on the same line (postfix indexing, spec 5.3.1). After a newline the
+// character is lexed as an ordinary `(`, `-` or `[` and starts a new
+// expression (a tuple, a negation or a list literal).
 
 #include "tree_sitter/parser.h"
 
 enum TokenType {
   CALL_OPEN,
   BINARY_MINUS,
+  INDEX_OPEN,
   ERROR_SENTINEL,
 };
 
@@ -34,7 +37,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   (void)payload;
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
-  if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS]) return false;
+  if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN]) return false;
 
   // Skip horizontal whitespace only: a newline (or a comment, which runs to
   // the end of the line) means the expression has ended.
@@ -46,6 +49,17 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
     lexer->result_symbol = CALL_OPEN;
+    return true;
+  }
+
+  // A same-line `[` after a complete expression is always an index. Where the
+  // grammar allows no index (after `e?` or `e!?`: there is no optional
+  // indexing), it is still lexed as one, so `xs?[0]` is a syntax error instead
+  // of `xs?` followed by the list literal `[0]`.
+  if (lexer->lookahead == '[') {
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    lexer->result_symbol = INDEX_OPEN;
     return true;
   }
 

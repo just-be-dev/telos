@@ -24,6 +24,14 @@ import { readWasm } from "../src/wasm/node.ts";
 const module = new WebAssembly.Module(readWasm(process.env["TELOS_WASM"]));
 const newEngine = (): ReplEngine => ReplEngine.fromModule(module);
 
+/**
+ * Whether the module has indexed lists (spec 5.3.1). The REPL gets them from the
+ * Rust runtime's Wasm alone; built from a tree without them, their tests are
+ * skipped rather than failed. Remove the gate once every build has them.
+ */
+const INDEXING =
+  TelosWasm.instantiateSync(module).check("fn f() -> Int { [1][0] }").status === "verified";
+
 const text = (o: Outcome): string => {
   if (o.type === "value") return o.text;
   throw new Error(
@@ -397,11 +405,117 @@ describe("classification", () => {
   });
 });
 
+describe.runIf(INDEXING)("REPL engine: indexed lists", () => {
+  it("reads elements, with selectors and postfix operators chaining left to right", () => {
+    const repl = newEngine();
+    expect(text(repl.submit("let grid = [[1, 2], [3, 4]]\ngrid[1][0]"))).toBe("3");
+    expect(text(repl.submit("let fs = [fn(x: Int) -> Int { x + 1 }]\nfs[0](41)"))).toBe("42");
+    expect(text(repl.submit("let r = { rows: [[1, 2]] }\nr.rows[0][1]"))).toBe("2");
+    expect(text(repl.submit("-[1, 2][0]"))).toBe("-1");
+    expect(text(repl.submit("List.filled(2, List.filled(3, 0))"))).toBe("[[0, 0, 0], [0, 0, 0]]");
+    expect(text(repl.submit("(List.filled(0, 1), [7][0])"))).toBe("([], 7)");
+    expect(text(repl.submit("([1, 2] |> List.get(1), List.get([1], -1), List.get([1], 1))"))).toBe(
+      "(Some(2), None, None)",
+    );
+  });
+
+  it("reads a [ that starts a line as a list literal", () => {
+    const repl = newEngine();
+    expect(text(repl.submit("let xs = [1, 2]\nxs\n[0]"))).toBe("[0]");
+    expect(text(repl.submit("let xs = [1, 2]\nlet y = xs[1]\n[y]"))).toBe("[2]");
+    expect(text(repl.submit("let xs = [1, 2]\nxs[\n    1\n]"))).toBe("2");
+  });
+
+  it("updates places through mut bindings without touching copies", () => {
+    const repl = newEngine();
+    expect(text(repl.submit("let a = [1, 2]\nmut b = a\nb[0] = 9\n(a, b)"))).toBe(
+      "([1, 2], [9, 2])",
+    );
+    expect(
+      text(repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][0] = 1\ngrid")),
+    ).toBe("[[1, 0], [0, 0]]");
+    expect(text(repl.submit("mut g = { rows: [[1, 2]] }\ng.rows[0][1] = 5\ng.rows"))).toBe(
+      "[[1, 5]]",
+    );
+    expect(text(repl.submit('mut people = [{ name: "a" }]\npeople[0].name = "b"\npeople'))).toBe(
+      '[{ name: "b" }]',
+    );
+    const order = [
+      'mut order = ""',
+      "mut grid = List.filled(2, List.filled(2, 0))",
+      "let mark = fn(label: String, n: Int) -> Int {",
+      '    order = "{order}{label}"',
+      "    n",
+      "}",
+      'grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)',
+      "(order, grid)",
+    ].join("\n");
+    expect(text(repl.submit(order))).toBe('("rcv", [[0, 0], [5, 0]])');
+  });
+
+  it("reports out-of-range indices and negative counts at the input's [ and (", () => {
+    const repl = newEngine();
+    expect(errorOf(repl.submit("[10, 20, 30][3]"))).toMatchObject({
+      kind: "runtime",
+      line: 1,
+      col: 13,
+    });
+    expect(errorOf(repl.submit("let xs = [1]\nxs[-1]"))).toMatchObject({
+      kind: "runtime",
+      line: 2,
+      col: 3,
+    });
+    expect(
+      errorOf(repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][2] = 1")),
+    ).toMatchObject({ kind: "runtime", line: 2, col: 8 });
+    expect(errorOf(repl.submit("List.filled(-1, 0)"))).toMatchObject({
+      kind: "runtime",
+      line: 1,
+      col: 12,
+    });
+    // Inside an earlier definition: attributed to it.
+    repl.submit("fn at(xs: List<Int>, i: Int) -> Int {\n    xs[i]\n}");
+    expect(errorOf(repl.submit("at([1], 1)"))).toMatchObject({
+      kind: "runtime",
+      inDefinition: "at",
+      line: 2,
+      col: 7,
+    });
+  });
+
+  it("rejects bad indexing before anything runs", () => {
+    const repl = newEngine();
+    expect(errorOf(repl.submit('"abc"[0]'))).toMatchObject({ kind: "check", line: 1, col: 6 });
+    expect(errorOf(repl.submit("[1][true]"))).toMatchObject({ kind: "check", line: 1 });
+    expect(errorOf(repl.submit("List.filled(true, 0)"))).toMatchObject({ kind: "check", line: 1 });
+    const immutable = errorOf(repl.submit("let xs = [1]\nxs[0] = 2"));
+    expect(immutable).toMatchObject({ kind: "check", line: 2 });
+    expect(immutable.message).toMatch(/mut/);
+    expect(errorOf(repl.submit('mut xs = [1]\nxs[0] = "a"'))).toMatchObject({
+      kind: "check",
+      line: 2,
+    });
+  });
+
+  it("rejects optional indexing, two indices and targets that are not places", () => {
+    const repl = newEngine();
+    expect(errorOf(repl.submit("let xs = Some([1])\nxs?[0]"))).toMatchObject({
+      kind: "syntax",
+      line: 2,
+    });
+    expect(errorOf(repl.submit("let g = [[1]]\ng[0, 0]"))).toMatchObject({
+      kind: "syntax",
+      line: 2,
+    });
+    expect(errorOf(repl.submit("[1][0] = 2"))).toMatchObject({ kind: "syntax", line: 1 });
+  });
+});
+
 describe("starter examples", () => {
   // Steps that are meant to fail, hang or ask are listed explicitly.
   const answers: Record<string, string> = { host: "true", data: "Rect(3, 4)" };
   const expectedErrors = new Set(EXAMPLES.filter((e) => e.expectsErrors).map((e) => e.id));
-  const skipped = new Set(["slow"]);
+  const skipped = new Set(["slow", ...(INDEXING ? [] : ["lists"])]);
 
   for (const example of EXAMPLES.filter((e) => !skipped.has(e.id))) {
     it(`runs every step of "${example.title}"`, () => {
@@ -431,6 +545,14 @@ describe("starter examples", () => {
     expect(run("effects").at(-2)).toEqual({ type: "value", text: "(10, 11)" });
     expect(run("machine").at(-3)).toEqual({ type: "value", text: "Ok((7, 50))" });
     expect(run("host").at(-1)).toEqual({ type: "value", text: '("v1.2", "shipped")' });
+    if (INDEXING) {
+      expect(run("lists")).toEqual([
+        { type: "value", text: "(7, 0, None)" },
+        { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
+        { type: "defined", names: ["replaced"] },
+        { type: "value", text: '["a", "B", "c"]' },
+      ]);
+    }
     expect(run("recovery").slice(-2)).toEqual([
       { type: "value", text: "(Ok(40), Ok(-1), Err(Gone), Err(Gone))" },
       { type: "value", text: "3" },

@@ -6,7 +6,8 @@ Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
 The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
 direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
-`with ... as ...`, postfix `!` `?` `!?`, `match`, `error` declarations and
+`with ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
+field assignment `grid[r][c] = v` (spec 5.3.1), `match`, `error` declarations and
 `machine` declarations (external or inline effect, `state`, `initial`, paired
 `state, Operation` clause patterns; there is no `become`).
 The frozen Rust parser corpus provides a baseline for syntax coverage.
@@ -63,7 +64,9 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
 
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
-  `direct.telos`) are exempt from the parity check;
+  `direct.telos`) are exempt from the parity check. `indexing.telos` is not:
+  until the Rust parser accepts indexing it is counted as rejected, after that
+  its statement counts must match;
 - parser parity: for the other fixtures and the programs of the Rust parser's
   frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
   every program the Rust parser accepts
@@ -111,14 +114,17 @@ fixture checks on a module built from that checkout.
   transition shapes, explicit continuation clauses in a machine, mixed inline and external
   effects beyond what the syntax rules out, and `become` (which is simply not
   syntax and parses as an ordinary call) are left to the compiler.
-- Not covered yet: `catch`, `return`/`loop`, string interpolation, records and
+- Not covered yet: `catch`, `for`/`break`/`continue`, `return`/`loop`, string interpolation, records and
   type declarations, row/record spreads other than `| ..Interface` and
   `requires ..R`.
 - Legacy forms are no longer syntax: `run x` reads as an identifier `run`
   followed by an expression, and a block after a call is a separate block
   statement, never a trailing argument.
-- Newlines: `(` and `-` at the start of a line begin a new statement
-  (external scanner). `.`, a binary operator, a pipe or
+- Newlines: `(`, `-` and `[` at the start of a line begin a new statement
+  (external scanner), so a `[` on the next line is a list literal, not an
+  index. A same-line `[` after `e?` or `e!?` is a syntax error (no optional
+  indexing; write `(xs?)[i]`), as are `grid[r, c]` and an assignment target
+  that is not a name followed by `.field` and `[index]` selectors. `.`, a binary operator, a pipe or
   `given` at the start of a line continues the previous expression.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
   expression), or a braced provision list such as `given { a(), b() }`. A second

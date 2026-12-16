@@ -101,6 +101,31 @@ let s = Canvas.Pick("a shape?")
     ],
   },
   {
+    id: "lists",
+    title: "Lists and indexing",
+    blurb: "List.filled, xs[i], List.get, and updates through mut.",
+    steps: [
+      `// Indices start at 0. A [ at the start of a line begins a list literal.
+let zeros = List.filled(3, 0)
+mut grid = List.filled(2, List.filled(3, 0))
+grid[0][1] = 7
+let row = grid[1]
+(grid[0][1], row[1], List.get(zeros, 3))`,
+      `// An update replaces the value in one binding; copies keep theirs.
+let original = [1, 2, 3]
+mut copy = original
+copy[0] = 99
+(original, copy, List.get(copy, -1))`,
+      `fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
+    mut out = xs
+    out[i] = v
+    out
+}`,
+      `// Out of range is a runtime error at the [: try index 3.
+replaced(["a", "b", "c"], 1, "B")`,
+    ],
+  },
+  {
     id: "effects",
     title: "Effects and handlers",
     blurb: "Declare an effect, implement it, and handle it with `given`.",

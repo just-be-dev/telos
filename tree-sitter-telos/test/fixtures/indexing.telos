@@ -1,0 +1,73 @@
+// Indexed lists (spec 5.3.1): List.filled, List.get, postfix `xs[i]` and
+// indexed places. Statement counts here are compared with the Rust parser,
+// so the newline cases below check that a `[` starting a line begins a list
+// literal in both parsers.
+effect Board =
+    | At(row: Int, col: Int) -> Int
+    | Put(row: Int, col: Int, piece: Int)
+
+impl board() for Board {
+    mut rows = List.filled(8, List.filled(8, 0))
+    At(row, col) => rows[row - 1][col - 1]
+    Put(row, col, piece) => {
+        rows[row - 1][col - 1] = piece
+    }
+}
+
+fn grid_demo() -> (Int, Int, Int?) {
+    let zeros = List.filled(3, 0)
+    mut grid = List.filled(2, List.filled(3, 0))
+    grid[0][1] = 7
+    let row = grid[1]
+    (grid[0][1], row[1], List.get(zeros, 3))
+}
+
+fn order_demo() -> (String, List<List<Int>>) {
+    mut order = ""
+    mut grid = List.filled(2, List.filled(2, 0))
+    let mark = fn(label: String, n: Int) -> Int {
+        order = "{order}{label}"
+        n
+    }
+    grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
+    (order, grid)
+}
+
+fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
+    mut out = xs
+    out[i] = v
+    out
+}
+
+fn first<T>(xs: List<T>) -> T { xs[0] }
+
+fn chains(game: Game, handlers: List<fn(Int) -> Int>) {
+    let a = game.rows[0][1]
+    let b = handlers[0](1)
+    let c = -[1, 2][0]
+    let d = [1, 2] |> List.get(5)
+    let e = load()![0].name
+    let f = (lookup()?)[0]
+    let g = grid[
+        a
+    ][b]
+    (a, b, c, d, e, f, g)
+}
+
+fn places(start: Game, everyone: List<Person>) {
+    mut game = start
+    game.rows[1][0] = 9
+    game.turn = 1
+    mut people = everyone
+    people[0].name = "b"
+    (game, people)
+}
+
+fn newlines() {
+    let xs = load()
+    [1, 2]
+    xs
+    [0]
+    let y = xs[0]
+    [y]
+}
