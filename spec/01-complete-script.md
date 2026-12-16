@@ -85,11 +85,11 @@ impl expect_charge(expected: Int) for Payments {
 }
 
 fn main() {
-    checkout(true) given cafe() given wallet(1000)
+    checkout(true) given { cafe(), wallet(1000) }
 }
 
 fn test_member_discount() {
-    checkout(true) given cafe() given expect_charge(720)
+    checkout(true) given { cafe(), expect_charge(720) }
 }
 ```
 

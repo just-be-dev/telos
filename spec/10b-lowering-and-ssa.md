@@ -307,10 +307,10 @@ The compiler can project a small environment for known rows and forward an opaqu
 Suppose an outer handler for `D` returns 1. Install `C` inside it. Its operation clause asks the default `D` and resumes with that number. Now install another `D` returning 2 inside the body of `C`.
 
 ```text
-{
+(({
     let from_clause = C.Read
     (from_clause, D.Read)
-} given fixed_d(2) given read_d_through_c given fixed_d(1)
+} given fixed_d(2)) given read_d_through_c) given fixed_d(1)
 ```
 
 The correct result is `(1, 2)`. The clause runs outside the `C` prompt and sees the outer `D`. Resumption restores the inner `D`. Inlining the clause with the caller's current defaults would produce `(2, 2)`. A direct-call optimization must preserve the clause environment, the resumption environment and any intervening transfers. Tail resumption alone is insufficient evidence.

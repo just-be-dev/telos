@@ -8,7 +8,7 @@ effect Counter =
 // Resumes: the answer pairs the request count with the body's result.
 impl collect() for Counter {
     mut seen = 0
-    Next with resume => {
+    Next, resume => {
         seen = seen + 1
         resume(seen)
     }
@@ -20,7 +20,7 @@ effect Ask =
 
 // Discards: an answer of the installation's type, the continuation dropped.
 impl refuse(limit: Int) for Ask {
-    Question(n) with resume => {
+    Question(n), resume => {
         if n > limit { None } else { resume(n * 2) }
     }
     return(v) => Some(v)
@@ -28,7 +28,7 @@ impl refuse(limit: Int) for Ask {
 
 // Transforms: the clause rewrites the answer resume returns.
 impl doubling() for Counter {
-    Next with resume => {
+    Next, resume => {
         let rest = resume(1)
         rest * 10
     }
@@ -36,24 +36,24 @@ impl doubling() for Counter {
 }
 
 fn main() {
-    (Counter.Next + Counter.Next) with collect()
+    (Counter.Next + Counter.Next) given collect()
 }
 
 fn refused() {
-    (Ask.Question(1) + Ask.Question(5)) with refuse(3)
+    (Ask.Question(1) + Ask.Question(5)) given refuse(3)
 }
 
 fn accepted() {
-    (Ask.Question(1) + Ask.Question(2)) with refuse(3)
+    (Ask.Question(1) + Ask.Question(2)) given refuse(3)
 }
 
 fn transformed() {
-    Counter.Next with doubling()
+    Counter.Next given doubling()
 }
 
 // Without a completion clause the answer is the handled expression's value.
 fn identity() {
-    Counter.Next with counting()
+    Counter.Next given counting()
 }
 
 impl counting() for Counter {
@@ -68,5 +68,5 @@ impl tagging() for Counter {
 }
 
 fn outside() {
-    (Counter.Next with tagging()) with counting()
+    (Counter.Next given tagging()) given counting()
 }

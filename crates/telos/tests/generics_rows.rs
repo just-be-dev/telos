@@ -36,7 +36,7 @@ fn render<T>(value: T) -> String requires Display<T> {
 }
 
 fn main() {
-    (render(42) with hexadecimal, render("a") with quoted)
+    (render(42) given hexadecimal, render("a") given quoted)
 }
 "#;
 
@@ -56,7 +56,7 @@ fn none_int() -> Int? {
 }
 
 fn main() {
-    (Display.Show(Some(1)), Display.Show(none_int())) with optional
+    (Display.Show(Some(1)), Display.Show(none_int())) given optional
 }
 "#;
 
@@ -134,13 +134,13 @@ fn logged<A, R>(work: fn() -> A ..R, message: String) -> A ..R requires Logger {
 }
 
 fn with_log<R>(f: fn() -> Int requires Logger | ..R) -> Int requires R {
-    f() with quiet
+    f() given quiet
 }
 
 fn main() {
-    let a = logged(fn() { check(0) }, "x") with quiet
+    let a = logged(fn() { check(0) }, "x") given quiet
     let b = with_log(fn() { Logger.Info("hi")
-        Counter.Next }) with counting_from(4)
+        Counter.Next }) given counting_from(4)
     (a, b)
 }
 "#;
@@ -224,7 +224,7 @@ fn show<T>(value: T) -> String {{
 }}
 
 fn main() {{
-    (show(1), show(1) with hexadecimal, show(Some(1)), show(Some(1)) with hexadecimal)
+    (show(1), show(1) given hexadecimal, show(Some(1)), show(Some(1)) given hexadecimal)
 }}
 "
     );
@@ -240,7 +240,7 @@ fn fixed() -> String {{
 }}
 
 fn main() {{
-    fixed() with hexadecimal
+    fixed() given hexadecimal
 }}
 "
     );
@@ -318,10 +318,10 @@ fn inferred() {{ Display.Show(1) }}
 
 fn main() {{
     (
-        {{ Display.Show(1) }} with optd with intd,
-        {{ Display.Show(Some(1)) }} with optd with intd,
-        {{ shown() }} with optd with intd,
-        {{ inferred() }} with optd with intd
+        ({{ Display.Show(1) }} given optd) given intd,
+        ({{ Display.Show(Some(1)) }} given optd) given intd,
+        ({{ shown() }} given optd) given intd,
+        ({{ inferred() }} given optd) given intd
     )
 }}
 "
@@ -334,11 +334,11 @@ fn a_declared_requirement_is_rebound_past_an_installation_in_the_body() {
     let text = format!(
         "{INSTANCES}
 fn f() -> String requires Display<Int> {{
-    {{ Display.Show(1) }} with optd
+    {{ Display.Show(1) }} given optd
 }}
 
 fn main() {{
-    f() with intd
+    f() given intd
 }}
 "
     );
@@ -353,7 +353,7 @@ effect Display<T> =
 
 impl<T> Display<T?> requires Display<T> {
     Show(value) => match value {
-        Some(v) => { Display.Show(v) } with optd
+        Some(v) => { Display.Show(v) } given optd
         None => "none"
     }
 }
@@ -367,7 +367,7 @@ impl optd() for Display<Int?> {
 }
 
 fn main() {
-    (Display.Show(Some(1)) with intd, Display.Show(None) with intd)
+    (Display.Show(Some(1)) given intd, Display.Show(None) given intd)
 }
 "#;
     assert_eq!(run(text), r#"("int", "none")"#);
@@ -390,7 +390,7 @@ impl intd() for Display<Int> {
 }
 
 fn main() {
-    Display.Show(Display.Show(1)) with intd
+    Display.Show(Display.Show(1)) given intd
 }
 "#;
     assert_eq!(run(text), r#""canon:intd""#);
@@ -408,7 +408,7 @@ effect Log =
     | Say(value: Int) -> Unit
 
 fn g() -> String requires Log {{
-    f(1) with strd
+    f(1) given strd
 }}
 
 fn main() {{ \"x\" }}
@@ -423,7 +423,7 @@ fn f<T>(x: T) -> String requires Display<T> {{
 }}
 
 fn main() {{
-    f(1) with strd
+    f(1) given strd
 }}
 "
     );
@@ -441,10 +441,10 @@ fn closures_and_function_values_carry_generic_evidence() {
         "{INSTANCES}
 fn f() -> String requires Display<Int> {{
     let g = fn() {{ Display.Show(1) }}
-    g() with optd
+    g() given optd
 }}
 
-fn main() {{ f() with intd }}
+fn main() {{ f() given intd }}
 "
     );
     assert_eq!(run(&closure), r#""int""#);
@@ -460,7 +460,7 @@ fn main() {{
     let h = fn(s: String) {{ Display.Show(s) }}
     let o = fn() {{ Display.Show(Some(1)) }}
     let g = fn(y: Int) {{ f(y) }}
-    {{ (f(1), h(\"s\"), o(), {{ f(1) }} with intd2, {{ g(1) }} with intd2) }} with intd with strd with optd
+    (({{ (f(1), h(\"s\"), o(), {{ f(1) }} given intd2, {{ g(1) }} given intd2) }} given intd) given strd) given optd
 }}
 "
     );
@@ -471,7 +471,7 @@ fn shown() -> String requires Display<Int> {{ Display.Show(1) }}
 
 fn main() {{
     let g = shown
-    g() with intd
+    g() given intd
 }}
 "
     );
@@ -481,7 +481,7 @@ fn main() {{
 fn main() {{
     let show = Display.Show
     let again = Display.Show
-    (show(1), again(\"s\")) with intd with strd
+    ((show(1), again(\"s\")) given intd) given strd
 }}
 "
     );
@@ -492,7 +492,7 @@ fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
 
 fn main() {{
     let p = two(_, 1)
-    p(2) with intd
+    p(2) given intd
 }}
 "
     );
@@ -510,7 +510,7 @@ impl intd2() for Display<Int> {{
 fn show<T>(x: T) -> String requires Display<T> {{ Display.Show(x) }}
 
 fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> (String, String) requires Display<Int> {{
-    (f(x), {{ f(x) }} with intd2)
+    (f(x), {{ f(x) }} given intd2)
 }}
 
 fn applys(f: fn(String) -> String requires Display<String>, x: String) -> String requires Display<String> {{
@@ -523,7 +523,7 @@ fn forward(g: fn(Int) -> String requires Display<Int>) -> (String, String) requi
 
 fn main() {{
     let c = fn(x: Int) {{ Display.Show(x) }}
-    (apply(c, 1), apply(show, 1), applys(show, \"s\"), forward(fn(x: Int) {{ Display.Show(x) }})) with intd with strd
+    ((apply(c, 1), apply(show, 1), applys(show, \"s\"), forward(fn(x: Int) {{ Display.Show(x) }})) given intd) given strd
 }}
 "
     );
@@ -534,7 +534,7 @@ fn main() {{
 fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> String requires Display<Int> {{ f(x) }}
 
 fn main() {{
-    apply(fn(x: Int) {{ Display.Show(\"s\") }}, 1) with intd with strd
+    (apply(fn(x: Int) {{ Display.Show(\"s\") }}, 1) given intd) given strd
 }}
 "
     );
@@ -550,7 +550,7 @@ fn mk() -> fn(Int) -> String requires Display<Int> {{
     fn(x: Int) {{ Display.Show(x) }}
 }}
 
-fn main() {{ mk()(1) with intd }}
+fn main() {{ mk()(1) given intd }}
 "
     );
     rejected(&returned, escape);
@@ -558,7 +558,7 @@ fn main() {{ mk()(1) with intd }}
         "{INSTANCES}
 fn main() {{
     mut f = fn(x: Int) {{ Display.Show(x) }}
-    f(1) with intd
+    f(1) given intd
 }}
 "
     );
@@ -569,7 +569,7 @@ type Box = {{ f: fn(Int) -> String }}
 
 fn main() {{
     let b: Box = {{ f: fn(x: Int) {{ Display.Show(x) }} }}
-    b.f(1) with intd
+    b.f(1) given intd
 }}
 "
     );
@@ -578,7 +578,7 @@ fn main() {{
         "{INSTANCES}
 fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> {{ f }}
 
-fn main() {{ keep(fn(x: Int) {{ Display.Show(x) }})(1) with intd }}
+fn main() {{ keep(fn(x: Int) {{ Display.Show(x) }})(1) given intd }}
 "
     );
     rejected(&parameter, "f, used as a value, requires the generic effect Display");
@@ -606,7 +606,7 @@ fn main() {{
         "{INSTANCES}
 fn main() {{
     let f = fn(x: Int, s: String) {{ (Display.Show(x), Display.Show(s)) }}
-    f(1, \"s\") with intd with strd
+    (f(1, \"s\") given intd) given strd
 }}
 "
     );
@@ -617,7 +617,7 @@ fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
     Display.Show(a)
 }}
 
-fn main() {{ f(1, \"s\") with intd with strd }}
+fn main() {{ (f(1, \"s\") given intd) given strd }}
 "
     );
     rejected(&twice, "Display is required more than once");
@@ -689,12 +689,12 @@ fn main() {{
     {{
         let f = d.Show
         (d.Show(1), d.Show(_)(2), f(3))
-    }} with plus as d
+    }} given plus as d
 }}"
     );
     assert_eq!(run(&ok), "(\"2\", \"3\", \"4\")");
     for call in ["d.Show(\"s\")", "d.Show(_)(\"s\")", "{ let f = d.Show\n f(\"s\") }"] {
-        let program = format!("{PLUS}\nfn main() {{\n    {{ {call} }} with plus as d\n}}");
+        let program = format!("{PLUS}\nfn main() {{\n    {{ {call} }} given plus as d\n}}");
         rejected(&program, "expected Int, found String");
     }
 }
@@ -708,7 +708,7 @@ fn rejects_requests_through_an_untracked_generic_reference() {
         "{PLUS}
 fn show_through(r) {{ r.Show(\"s\") }}
 fn main() {{
-    {{ show_through(d) }} with plus as d
+    {{ show_through(d) }} given plus as d
 }}"
     );
     rejected(&passed, "does not say which instance it is");
@@ -718,7 +718,7 @@ fn main() {{
     {{
         let e = d
         e.Show(1)
-    }} with plus as d
+    }} given plus as d
 }}"
     );
     rejected(&rebound, "does not say which instance it is");

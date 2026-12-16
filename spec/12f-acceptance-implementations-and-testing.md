@@ -17,18 +17,19 @@
 | Form a cycle between two surviving installers | Reject the cycle after expansion. |
 | Evaluate `make_logger() given config` when the function returns an installer | Supply configuration to the factory call. Install no logger. |
 | Call `migrate(old, new_db)` in §3.4.3 | Read from the old connection and write to the new one. Open and close each exactly once. |
+| Parse a second unparenthesized `given` after an infix installation | Reject it; use a braced provision or explicit nesting. |
 | Rename both explicit parameters and both aliases consistently | Preserve implicit requirements and dispatch. |
 | Check `requires source: Database` or `given source = db` | Reject named implicit dependencies. |
 | Evaluate `(Counter.Next, pair() given c, Counter.Next) given counting_from(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
-| Evaluate `(Counter.Next, Counter.Next given outer, Counter.Next) given counting_from(50) given counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
+| Evaluate `((Counter.Next, Counter.Next given outer, Counter.Next) given counting_from(50)) given counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
 | Rebind a projected reader and request its hidden writer | Leave the writer requirement unsatisfied absent another provider. |
 | Rebind a forwarding instance under a different outer default | Keep the original forwarding destination and clause environment. |
 | Leave a rebinding by failure caught inside the owner | Restore the previous default. The owner remains usable and cleans up once at its own exit. |
 | Export a rebound reference past its original owner | Reject the escape. |
 | Use an explicit counter under `requires {}` | Track the counter use even though no implicit parameter is requested. |
 | Reuse `let rng = seeded_random(42)` in two separate `given` expressions | Evaluate configuration once. Initialize two fresh instances. |
-| Evaluate `Counter.Next given counting_from(1) given counting_from(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
-| Evaluate `Counter.Next given counting_from(Counter.Next) given counting_from(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
+| Evaluate `(Counter.Next given counting_from(1)) given counting_from(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
+| Evaluate `(Counter.Next given counting_from(Counter.Next)) given counting_from(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
 | Evaluate `checkout(true) given cafe()` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
 | Evaluate `fetch() <- retry(3) given client(config)` across three attempts | Use one client for all three attempts. |
 | Return from a block on the left of `given` | Exit the enclosing function after cleanup. Do not continue after the handled expression. |

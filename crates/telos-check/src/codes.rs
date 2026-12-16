@@ -44,7 +44,7 @@ pub const PATTERN: Code = Code::new("pattern");
 pub const NON_EXHAUSTIVE: Code = Code::new("non-exhaustive");
 /// An arm or clause that earlier ones shadow (reserved for the coverage analysis).
 pub const UNREACHABLE: Code = Code::new("unreachable");
-/// A `with` operand that is not a configured implementation.
+/// A `given` operand that is not a configured implementation.
 pub const HANDLER: Code = Code::new("handler");
 /// A machine's `initial` state or a transition of the wrong shape.
 pub const MACHINE: Code = Code::new("machine");

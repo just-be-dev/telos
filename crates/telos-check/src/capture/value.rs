@@ -12,14 +12,14 @@ pub(crate) struct RootId(pub(crate) u32);
 /// What a root stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RootKind {
-    /// A scoped instance, `with h as c` (§6.3): valid only inside its installation.
+    /// A scoped instance, `given h as c` (§6.3): valid only inside its installation.
     Instance,
     /// A task scope (the parameter of a `Task.scope` callback) or a task handle
     /// (`tasks.Fork(f)`): valid only inside its `Task.scope` call (§9).
     Handle,
     /// A `mut` location (§5.1): private to its frame unless promoted (§5.2).
     Cell,
-    /// A one-shot continuation, `Op with resume => ...` (§7): affine, and valid only
+    /// A one-shot continuation, `Op, k => ...` (§7): affine, and valid only
     /// inside its clause while the transfer API is open.
     Continuation,
     /// A parameter of a function or closure being summarized: a stand-in for whatever
@@ -31,7 +31,7 @@ pub(crate) enum RootKind {
 }
 
 /// The lexical context a root lives in, or a destination must outlive: the frames
-/// (function, closure, handler or clause bodies) and `with` installations around it,
+/// (function, closure, handler or clause bodies) and `given` installations around it,
 /// outermost first. Ids are unique across one analysis, so membership is meaningful
 /// between any two contexts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub(crate) struct RootInfo {
     pub(crate) name: String,
     /// Where it is introduced.
     pub(crate) intro: Span,
-    /// Where it lives: its innermost frame owns it; an instance's innermost `with` is
+    /// Where it lives: its innermost frame owns it; an instance's innermost `given` is
     /// its own installation.
     pub(crate) ctx: Ctx,
 }

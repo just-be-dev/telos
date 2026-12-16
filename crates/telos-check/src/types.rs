@@ -42,11 +42,11 @@ pub(crate) enum Ty {
     State(String),
     /// An effect name used as a value: `Bank.Withdraw` selects through the default route.
     Effect(String),
-    /// A live installation reference (`with h as r`, or a parameter typed with an effect).
+    /// A live installation reference (`given h as r`, or a parameter typed with an effect).
     Live(String),
     /// An `impl` or `machine` before configuration.
     Handler(Box<HandlerTy>),
-    /// A configured implementation, ready for `with`.
+    /// A configured implementation, ready for `given`.
     Config(Box<ConfigTy>),
     /// A record: its known fields, and the remainder `..r` (a variable later bound to
     /// another record) or `None` when closed (§2.3.2).
@@ -78,7 +78,7 @@ pub(crate) struct HandlerTy {
     /// The implemented effect's type arguments (spec §5.6): `Int` of `Display<Int>`.
     pub(crate) args: Vec<Ty>,
     pub(crate) params: Vec<Ty>,
-    /// The installation answer of `with resume` clauses and the completion clause.
+    /// The installation answer of explicit continuation clauses and the completion clause.
     pub(crate) answer: Option<Ty>,
     /// What the completion clause takes: the handled expression's value. `None`
     /// without one (the answer is then the handled expression's type).

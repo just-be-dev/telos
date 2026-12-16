@@ -13,8 +13,8 @@ fn make_counter(start: Int) {
 
 fn sample_counts() {
     let install = make_counter(10)
-    let first = (Counter.Next, Counter.Next) with install
-    (first, Counter.Next) with install
+    let first = (Counter.Next, Counter.Next) given install
+    (first, Counter.Next) given install
 }
 
 let counter = impl(start: Int) for Counter {
@@ -26,7 +26,7 @@ let counter = impl(start: Int) for Counter {
 }
 
 fn sample_pair() {
-    (c.Next, Counter.Next) with counter(10) as c
+    (c.Next, Counter.Next) given counter(10) as c
 }
 
 fn choose(first: Bool) {
@@ -42,7 +42,7 @@ fn choose(first: Bool) {
 }
 
 fn chosen() {
-    (Counter.Next with choose(true), Counter.Next with choose(false))
+    (Counter.Next given choose(true), Counter.Next given choose(false))
 }
 
 effect Source<T> =
@@ -53,5 +53,5 @@ let fixed_source = impl<T>(value: T) for Source<T> {
 }
 
 fn sourced() {
-    (Source.Get, Source.Get) with fixed_source(42)
+    (Source.Get, Source.Get) given fixed_source(42)
 }

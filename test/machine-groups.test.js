@@ -74,7 +74,7 @@ fn flows() {
     let f = ATM.Withdraw(8)
     (a, b, c, d, e, f)
 }
-fn entry() { flows() with atm() with test_bank("1234") }
+fn entry() { flows() given { atm(), test_bank("1234") } }
 `;
 
 const outcomes = (clauses) => {
@@ -109,7 +109,7 @@ fn flow() {
     let refused = ATM.Withdraw(50)
     (refused, ATM.Withdraw(5)!)
 }
-fn entry() { flow() with atm() with picky_bank() }
+fn entry() { flow() given { atm(), picky_bank() } }
 `;
   assert.equal(show(load(source).call("entry")), "Ok((Err(BankError), (7, 5)))");
 });
@@ -212,7 +212,7 @@ fn main() {
         let mid = Tally.Peek
         Tally.Reset
         (before, mid, Tally.Peek)
-    } with tally()
+    } given tally()
 }
 `;
   assert.equal(show(load(source).call("main")), "((0, 0), (7, 2), (0, 0))");
@@ -240,7 +240,7 @@ machine light() for Light {
     Dim(level) as s | On(level) as s, Look => (s, level)
 }
 
-fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) with light() }
+fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) given light() }
 `;
   assert.equal(show(load(machine("Dim(_) as s | On(_) as s")).call("main")), "(0, 9, 9, 0, 0)");
   assert.equal(show(load(machine("(Dim(_) | On(_)) as s")).call("main")), "(0, 9, 9, 0, 0)");
@@ -294,9 +294,9 @@ test("empty and nested groups, state patterns and with resume inside a group are
     /takes no state pattern/,
   );
   throwsTelos(
-    () => load(atmWith(GROUPED.replace("Authenticate(_) => s", "Authenticate(_) with resume => s"))),
+    () => load(atmWith(GROUPED.replace("Authenticate(_) => s", "Authenticate(_), resume => s"))),
     "syntax",
-    /cannot take `with resume`/,
+    /cannot take an explicit continuation/,
   );
   throwsTelos(
     () => load(atmWith(`    Locked Logout => Locked\n${EXPANDED}`)),
@@ -336,7 +336,7 @@ machine count() for Count {
     }
 }
 
-fn main() { Count.Get with count() }
+fn main() { Count.Get given count() }
 `;
   assert.equal(show(load(piped).call("main")), "42");
 });
@@ -358,8 +358,8 @@ machine echo(value: Int) for Echo {
     }
 }
 
-fn other() { (Echo.Ask(outer) with echo(2)) with echo(1) as outer }
-fn own() { Echo.Ask(me) with echo(1) as me }
+fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
+fn own() { Echo.Ask(me) given echo(1) as me }
 `;
   const program = load(source);
   assert.equal(show(program.call("other")), "1");
@@ -384,7 +384,7 @@ machine door() for Door {
     }
 }
 
-fn main() { (Door.Flip, Door.Flip) with door() }
+fn main() { (Door.Flip, Door.Flip) given door() }
 `;
   assert.equal(show(load(source).call("main")), "(1, 1)");
   throwsTelos(

@@ -22,7 +22,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } with counting_from(start)
+        } given counting_from(start)
     }
     result
 }
@@ -30,28 +30,28 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
         (a, middle, Counter.Next)
-    } with counting_from(10) as first
+    } given counting_from(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
 impl add_one() for Choose {
-    Value with resume => {
+    Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
-fn explicit_resume() -> Int { Choose.Value * 2 with add_one }
+fn explicit_resume() -> Int { Choose.Value * 2 given add_one }
 
 impl fixed(value: Int) for Counter {
-    Next with resume => {
+    Next, resume => {
         resume(value)
     }
 }
-fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next) with fixed(7) }
+fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next) given fixed(7) }
 
 
 
@@ -63,7 +63,7 @@ fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next)
 
 
 impl stop() for Counter {
-    Next with resume => {
+    Next, resume => {
         0
     }
 }
@@ -73,7 +73,7 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } with stop
+    } given stop
 }
 
 effect Directory =
@@ -84,7 +84,7 @@ impl mock_directory() for Directory {
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) with mock_directory
+    (Directory.Find(42), Directory.Find(7)) given mock_directory
 }
 
 effect Two =
@@ -106,4 +106,4 @@ effect Two =
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires Logger | Counter { b(3) }
-fn rows_bound_recursion() requires {} { b(3) with counting_from(4) }
+fn rows_bound_recursion() requires {} { b(3) given counting_from(4) }

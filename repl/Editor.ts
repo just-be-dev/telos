@@ -38,7 +38,7 @@ const KEYWORDS = new Set([
   "if",
   "else",
   "match",
-  "with",
+  "given",
 ]);
 const ATOMS = new Set(["true", "false"]);
 

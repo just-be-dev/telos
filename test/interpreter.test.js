@@ -62,7 +62,7 @@ fn result() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } with counting_from(start)
+        } given counting_from(start)
     }
     result
 }
@@ -75,9 +75,9 @@ test("§6.1 nested installations and scoped references", () => {
 fn sample() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) with counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
         (a, middle, Counter.Next)
-    } with counting_from(10) as first
+    } given counting_from(10) as first
 }
 `);
   assert.equal(show(program.call("sample")), "(10, (50, 11, 51), 12)");
@@ -89,14 +89,14 @@ effect Choose =
     | Value -> Int
 
 impl add_one() for Choose {
-    Value with resume => {
+    Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 
 fn main() -> Int {
-    Choose.Value * 2 with add_one
+    Choose.Value * 2 given add_one
 }
 `);
   assert.equal(program.call("main"), 21n);
@@ -105,13 +105,13 @@ fn main() -> Int {
 test("§7 fixed(value) resumes once per request", () => {
   const program = load(`${COUNTER}
 impl fixed(value: Int) for Counter {
-    Next with resume => {
+    Next, resume => {
         resume(value)
     }
 }
 
 fn main() -> (Int, Int) {
-    (Counter.Next, Counter.Next) with fixed(7)
+    (Counter.Next, Counter.Next) given fixed(7)
 }
 `);
   assert.equal(show(program.call("main")), "(7, 7)");
@@ -122,7 +122,7 @@ fn main() -> (Int, Int) {
 test("a script continuation that is resumed twice is rejected at load (§7)", () => {
   rejectedAtLoad(`${COUNTER}
 impl twice() for Counter {
-    Next with resume => {
+    Next, resume => {
         let a = resume(1)
         let b = resume(2)
         a + b
@@ -130,7 +130,7 @@ impl twice() for Counter {
 }
 
 fn main() -> Int {
-    Counter.Next with twice()
+    Counter.Next given twice()
 }
 `, /one-shot continuation `resume` again/);
 });
@@ -138,7 +138,7 @@ fn main() -> Int {
 test("a clause that does not resume discards the rest of the body", () => {
   const program = load(`${COUNTER}${LOGGER}
 impl stop() for Counter {
-    Next with resume => {
+    Next, resume => {
         0
     }
 }
@@ -149,7 +149,7 @@ fn main() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } with stop
+    } given stop
 }
 `);
   const log = [];
@@ -198,7 +198,7 @@ fn main() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } with counting_from(0)
+    } given counting_from(0)
 }
 `);
   assert.equal(show(program.call("main")), "((0, 1), (0, 2))");
@@ -209,8 +209,8 @@ test("a returned closure uses the invocation site's default", () => {
 fn draw() -> Int requires Counter { Counter.Next }
 fn later() requires {} { fn() { draw() } }
 fn main() {
-    let work = later() with counting_from(1)
-    (work() with counting_from(10), work() with counting_from(20), draw() with counting_from(1))
+    let work = later() given counting_from(1)
+    (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
 }
 `);
   assert.deepEqual(program.signature("later").requirements, []);
@@ -223,7 +223,7 @@ fn main() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } with counting_from(5)
+    } given counting_from(5)
 }
 `);
   assert.equal(show(program.call("main")), "(5, 5, 6)");
@@ -253,7 +253,7 @@ fn review(text: String) -> (Int, Bool) requires Approval {
         let n = Counter.Next
         let ok = Approval.Wait(text)
         if ok { (n, true) } else { (0 - n, false) }
-    } with counting_from(1)
+    } given counting_from(1)
 }
 `;
 
@@ -319,7 +319,7 @@ test("explicit rows bound inferred dependencies, including recursive calls", () 
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires Logger | Counter { b(3) }
-fn main() requires {} { b(3) with counting_from(4) }
+fn main() requires {} { b(3) given counting_from(4) }
 `);
   assert.deepEqual(p.signature("b").requirements, ["Counter"]);
   assert.deepEqual(p.signature("c").requirements, ["Logger","Counter"]);
@@ -331,15 +331,15 @@ fn bad() -> Int requires {} { Counter.Next }
 
 test("answers are not callable", () => {
   rejectedAtLoad(`${COUNTER}
-fn main() { Counter.Next() with counting_from(0) }
+fn main() { Counter.Next() given counting_from(0) }
 `, /Int is not callable/);
 });
 
 test("an installation reference cannot escape its scope (§6.3)", () => {
   rejectedAtLoad(`${COUNTER}
 fn main() -> Int {
-    let escaped = fn() { c.Next } with counting_from(0) as c
-    escaped() with counting_from(5)
+    let escaped = fn() { c.Next } given counting_from(0) as c
+    escaped() given counting_from(5)
 }
 `, /valid only inside its installation/);
 });
@@ -355,7 +355,7 @@ impl only_a() for Two {
 }
 
 fn main() -> Int {
-    Two.A + Two.B with only_a()
+    Two.A + Two.B given only_a()
 }
 `, /impl only_a has no clause for Two.B/);
 });
@@ -371,7 +371,7 @@ impl mock_directory() for Directory {
 }
 
 fn main() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) with mock_directory
+    (Directory.Find(42), Directory.Find(7)) given mock_directory
 }
 `);
   assert.equal(show(program.call("main")), '("alice", "nobody")');

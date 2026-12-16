@@ -50,7 +50,7 @@ under the spec, which would hide every run of its well-typed part. Five cases do
 (lines are only blanked, so locations do not move), into `cases/<case>/typed`
 (the ill-typed functions blanked) and one fixture per ill-typed function.
 `effects/handlers` also splits out the two functions the spec rejects for
-ownership (a second `resume`, an instance reference escaping its `with`). The
+ownership (a second `resume`, an instance reference escaping its `given`). The
 splits are ordinary corpus cases captured from the reference, so their runs and
 signatures are reference observations too.
 

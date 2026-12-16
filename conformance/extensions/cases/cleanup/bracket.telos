@@ -52,9 +52,9 @@ effect Ask =
     | Question -> Int
 
 impl abort() for Ask {
-    Question with resume => 0
+    Question, resume => 0
 }
 
 fn discarded() requires Log {
-    open("acq", "rel", fn(_) { Ask.Question + 1 }) with abort()
+    open("acq", "rel", fn(_) { Ask.Question + 1 }) given abort()
 }

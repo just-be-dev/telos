@@ -43,13 +43,13 @@ impl counting_from(start: Int) for Counter {
 //                          ^ number
         current
     }
-    Wait(_) with resume => resume(true)
+    Wait(_), resume => resume(true)
 //  ^ function.definition
 //       ^ variable.special
-//          ^ keyword
-//               ^ variable.special
-//                         ^ function.special
-//                                ^ boolean
+//         ^ punctuation.delimiter
+//           ^ variable.special
+//                     ^ function
+//                            ^ boolean
 }
 
 fn draw(f: fn() -> Int requires Clock) -> Int requires Random | Logger {
@@ -93,11 +93,11 @@ fn flows() requires {} {
 //    ^ operator
     x <- f(a, b)
 //    ^ operator
-    migrate(old, new_db) with postgres(url) as old
+    migrate(old, new_db) given postgres(url) as old
 //                       ^ keyword
-//                            ^ function
-//                                          ^ keyword
-//                                             ^ variable.definition
+//                             ^ function
+//                                           ^ keyword
+//                                              ^ variable.definition
     match step() {
 //  ^ keyword.control
         Again(at) => at

@@ -457,6 +457,17 @@ impl Lowerer {
                 data::lower_coalesce(self, value, fallback)
             }
             ExprKind::With(w) => handlers::lower_with(self, w),
+            ExprKind::Provision(_) => {
+                self.reject(
+                    Diagnostic::error(
+                        Phase::Runtime,
+                        codes::UNSUPPORTED,
+                        "Provision list needs a checked installation plan",
+                    )
+                    .with_span(span),
+                );
+                Node::Const(Value::Unit)
+            }
             ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
             ExprKind::Evidence(effect) => handlers::lower_evidence(effect),
             // The checker lifts implementation expressions to declarations before load.

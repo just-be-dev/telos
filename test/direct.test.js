@@ -22,7 +22,7 @@ fn save() -> _ requires _ { pair }
 fn draw() -> (Int, Int) { save()() }
 fn main() {
     let f = save()
-    (next(), f() with count(8), next()) with count(1)
+    (next(), f() given count(8), next()) given count(1)
 }
 `);
   assert.deepEqual(p.signature("save").requirements, []);
@@ -34,12 +34,12 @@ fn main() {
 test("two explicit arguments may select distinct instances or alias one", () => {
   const p = load(`${counter}
 fn migrate(source: Counter, dest: Counter) {
-    (next() with source, next() with dest, source.Next)
+    (next() given source, next() given dest, source.Next)
 }
 fn main() {
-    (migrate(a, b), migrate(b, b), next())
-      with count(1) as a
-      with count(10) as b
+    ((migrate(a, b), migrate(b, b), next())
+      given count(1) as a)
+      given count(10) as b
 }
 `);
   assert.deepEqual(p.signature("migrate").requirements, []);
@@ -56,8 +56,8 @@ fn main() {
     {
         let c = wrapped(next())
         let f = pair
-        (f() with c, (next() with a, next()) with c as a, next())
-    } with count(1)
+        (f() given c, (next() given a, next()) given c as a, next())
+    } given count(1)
 }
 `);
   assert.equal(formatValue(p.call("main")), "((6, 7), (12, 13), 8)");
@@ -74,7 +74,7 @@ impl logged(n) for Counter {
         seed
     }
 }
-fn flow() { next() with logged(next()) }
+fn flow() { next() given logged(next()) }
 `);
   // A requirement row is a set: compare its members, not the order they are listed in.
   assert.deepEqual([...p.signature("flow").requirements].sort(), ["Counter", "Log", "Seed"]);
@@ -97,8 +97,8 @@ fn main() {
     {
         let bound = a.Read(_)
         let current = read()
-        (bound(1), current(1)) with store(10)
-    } with store(5) as a
+        (bound(1), current(1)) given store(10)
+    } given store(5) as a
 }
 fn unhandled() { read()(1) }
 `);
@@ -108,11 +108,11 @@ fn unhandled() { read()(1) }
 
 test("rebound operations still transfer to their original owner", () => {
   const p = load(`${counter}
-impl stop() for Counter { Next with resume => 42 }
-fn main() { (1 + (next() with c)) with stop as c }
+impl stop() for Counter { Next, resume => 42 }
+fn main() { (1 + (next() given c)) given stop as c }
 `);
   assert.equal(p.call("main"), 42n);
-  assert.throws(() => load(`fn f() { 1 with fn() { 2 } }`).call("f"), /configured implementation/);
+  assert.throws(() => load(`fn f() { 1 given fn() { 2 } }`).call("f"), /configured implementation/);
 });
 
 test("value pipes: order across suspension, grouping, holes and nested partials", () => {
@@ -152,7 +152,7 @@ fn flow() { next() |> double <- twice() }
 fn nested() { next() -> twice -> twice }
 fn ignored() requires {} { next() -> skip(5) }
 fn main() {
-    (flow() with count(2), (next() with count(2)) -> twice, next() <- wrap(next()) with count(1))
+    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
 }
 `);
   assert.deepEqual(p.signature("flow").requirements, ["Counter"]);

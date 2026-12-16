@@ -9,7 +9,7 @@
 //! group, when inference has settled its arguments, in the order of §5.6.1:
 //!
 //! 1. an explicit receiver is not a site;
-//! 2. a matching `with` around it in this body, or
+//! 2. a matching `given` around it in this body, or
 //! 3. a matching declared requirement of the enclosing declaration (the incoming
 //!    evidence);
 //! 4. the unique canonical implementation whose head matches: the site is elaborated
@@ -21,7 +21,7 @@
 //! The runtime finds evidence by effect name, nearest first. Where a nearer
 //! installation of the same effect (another instance: `Display<Int?>` around a request
 //! for `Display<Int>`) would answer instead of the chosen evidence, the site is
-//! wrapped in a rebinding of that evidence: the chosen `with`'s installation, or the
+//! wrapped in a rebinding of that evidence: the chosen `given`'s installation, or the
 //! evidence captured when the body was entered. A requirement whose instance cannot
 //! be followed (through a closure, a function value, a live reference or an
 //! installer's dependencies) is rejected rather than routed by name.
@@ -80,7 +80,7 @@ pub(super) enum BodyKind {
 /// An installation around a site in its body.
 #[derive(Clone, Debug)]
 pub(super) struct WithFrame {
-    /// The `with`'s [`telos_syntax::ast::Expr::anchor`].
+    /// The `given`'s [`telos_syntax::ast::Expr::anchor`].
     pub(super) anchor: Span,
     pub(super) effect: String,
     /// The implemented effect's arguments; `None` for a live reference, whose
@@ -169,7 +169,7 @@ pub(super) struct Site {
 enum Target {
     /// A layer added around the site.
     Layer(usize),
-    /// The `with` at this index of the site's environment.
+    /// The `given` at this index of the site's environment.
     With(usize),
     /// The evidence supplied to the body.
     Incoming,

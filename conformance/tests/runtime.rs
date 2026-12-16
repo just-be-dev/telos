@@ -134,7 +134,7 @@ fn machine_runs_pass() {
 /// rows. `telos-check` checks those rows, so the program loads; every signature
 /// (including the effectful entries' requirements) and the pure host-call runs
 /// (entry arguments, arity, argument types, missing entries, an eager call of an
-/// entry with requirements) pass. Runs that reach `with` or an operation stay
+/// entry with requirements) pass. Runs that reach `given` or an operation stay
 /// pending on the runtime.
 #[test]
 fn typed_splits_load_with_checked_requirement_rows() {

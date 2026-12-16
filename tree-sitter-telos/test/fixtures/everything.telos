@@ -18,8 +18,8 @@ impl console(prefix: String,) for Logger {
     }
     Pair(0, "zero") => ()
     Pair(-1, _) => ()
-    Pair(n, text) with k => k(())
-    Flush with resume => resume(())
+    Pair(n, text), k => k(())
+    Flush, resume => resume(())
 }
 
 impl always(answer: Bool) for Choose {
@@ -67,13 +67,13 @@ fn pipes(xs) requires {} {
 }
 
 fn installs() -> Int requires Logger | Choose {
-    let first = closures() with console("log")
-    let second = closures() with console("a") with console("b") as inner
+    let first = closures() given console("log")
+    let second = (closures() given console("a")) given console("b") as inner
     (first, second)
     {
         Logger.Flush
         first
-    } with console("block")
+    } given console("block")
 }
 
 fn tuples() -> ((Int, Int), Unit) {

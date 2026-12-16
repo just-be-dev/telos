@@ -9,7 +9,7 @@ unsupported forms before the program runs.
 ```telos
 impl collect() for Counter {
     mut seen = 0
-    Next with resume => {
+    Next, resume => {
         seen = seen + 1
         resume(seen)
     }

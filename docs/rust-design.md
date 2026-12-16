@@ -20,18 +20,18 @@ JS adapter     -> telos-wasm       (TypeScript and Effect, loads the module)
 Each line lists what a crate depends on. Every crate except `telos-cli`
 builds for `wasm32-unknown-unknown`.
 
-| Crate               | Owns |
+| Crate               | Owns                                                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| `telos-core`        | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token` |
-| `telos-syntax`      | Lexer, AST with a `Span` on every node, parser returning the AST and its `Diagnostic`s |
-| `telos-check`       | Load-time requirement analysis and type checking |
+| `telos-core`        | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`            |
+| `telos-syntax`      | Lexer, AST with a `Span` on every node, parser returning the AST and its `Diagnostic`s                   |
+| `telos-check`       | Load-time requirement analysis and type checking                                                         |
 | `telos-runtime`     | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers |
-| `telos`             | The host API: load, signatures, start, step, complete, cancel |
-| `telos-cli`         | `telos run` and `telos check` |
-| `telos-journal`     | Durable execution, replay and recovery |
-| `telos-conformance` | Portable cases and host checks |
-| `telos-wasm`        | A wasm32 module exporting the host API over linear memory |
-| JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect` |
+| `telos`             | The host API: load, signatures, start, step, complete, cancel                                            |
+| `telos-cli`         | `telos run` and `telos check`                                                                            |
+| `telos-journal`     | Durable execution, replay and recovery                                                                   |
+| `telos-conformance` | Portable cases and host checks                                                                           |
+| `telos-wasm`        | A wasm32 module exporting the host API over linear memory                                                |
+| JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`            |
 
 `telos-runtime` does not depend on `telos-check`; the `telos` crate runs the
 checker at load and passes its elaboration to the interpreter.
@@ -117,14 +117,14 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   owner's service loop runs one clause at a time, in arrival order, to completion,
   and replies. Provisional result shape (the spec leaves it open): the wrapper
   returns `f`'s value once the owner has finished queued calls, run its cleanup and
-  settled, as `f() with implementation` would (conformance case
+  settled, as `f() given implementation` would (conformance case
   `cases/concurrency/actor`). Rules: a
   setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
   owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
   cancellation) cancels the owner and its cleanup runs; a caller cancelled before
   acceptance is withdrawn, after acceptance its reply is dropped (§9.4.2). The
-  checker types it like `f() with implementation` and rejects implementations with
-  `with resume` or completion clauses. Example:
+  checker types it like `f() given implementation` and rejects implementations with
+  explicit continuation clauses or completion clauses. Example:
 
   ```telos
   actor(counter(0), fn() {

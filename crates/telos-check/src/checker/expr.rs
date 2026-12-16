@@ -71,6 +71,14 @@ impl Checker<'_> {
             ExprKind::Block(b) => {
                 self.block(b, true);
             }
+            ExprKind::With(w) if matches!(&w.implementation.kind, ExprKind::Provision(xs) if xs.is_empty()) =>
+            {
+                self.provision_plans.insert(
+                    w.implementation.span,
+                    crate::provisions::Plan { order: Vec::new(), effects: Vec::new() },
+                );
+                self.tail(&w.body);
+            }
             ExprKind::If(i) if i.otherwise.is_some() => {
                 self.if_(i, true);
             }
@@ -271,7 +279,8 @@ impl Checker<'_> {
             ExprKind::Propagate { operand, .. } => self.propagate(operand, e.anchor()),
             ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => self.call(callee, args, e.anchor(), capture),
-            ExprKind::With(w) => self.with(w),
+            ExprKind::With(w) => self.with(w, e.span),
+            ExprKind::Provision(_) => Ty::Unknown, // checked by with()
             ExprKind::Match(m) => self.match_(m, e.span, false),
             ExprKind::Catch { operand, arms, .. } => self.catch(operand, arms, e.span),
             ExprKind::CausedBy { error, cause, .. } => {
@@ -1424,7 +1433,143 @@ impl Checker<'_> {
         }
     }
 
-    fn with(&mut self, w: &With) -> Ty {
+    fn with_provision(&mut self, w: &With, entries: &[Expr], span: Span) -> Ty {
+        let at = w.implementation.span;
+        // Evaluate/configure all entries in the enclosing requirement context.
+        let types: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                let t = self.expr(entry);
+                self.store.prune(&t)
+            })
+            .collect();
+        let diverges = types.iter().any(|t| matches!(t, Ty::Never));
+        let mut survivors: Vec<crate::provisions::Entry> = Vec::new();
+        for (i, ty) in types.iter().enumerate() {
+            let (effect, args, deps) = match ty {
+                Ty::Config(c) => (&c.effect, Some(&c.args), Some(c.deps)),
+                Ty::Handler(h) if h.params.is_empty() => (&h.effect, Some(&h.args), Some(h.deps)),
+                Ty::Live(e) => (e, None, None),
+                Ty::Never => continue,
+                _ => {
+                    let message = format!(
+                        "A provision entry must be a configured implementation or live reference, got {}",
+                        self.fmt(ty)
+                    );
+                    self.error(codes::HANDLER, message, entries[i].anchor());
+                    continue;
+                }
+            };
+            // The current backend erases effect type arguments. Refuse duplicate
+            // generic keys rather than accidentally replacing different instances.
+            if let Some(old) = survivors.iter().position(|(_, e, _)| e == effect) {
+                let previous = &types[survivors[old].0];
+                let prev_args = match previous {
+                    Ty::Config(c) => Some(&c.args),
+                    Ty::Handler(h) => Some(&h.args),
+                    _ => None,
+                };
+                if args.is_some_and(|a| !a.is_empty()) || prev_args.is_some_and(|a| !a.is_empty()) {
+                    let same_key = match (prev_args, args) {
+                        (Some(a), Some(b)) => {
+                            a.iter()
+                                .chain(b)
+                                .all(|t| !self.store.contains_var(t) && !self.store.has_unknown(t))
+                                && self.store.format_many(a) == self.store.format_many(b)
+                        }
+                        _ => false,
+                    };
+                    if !same_key {
+                        self.error(codes::HANDLER,
+                            "Multiple distinct or unresolved instances of a generic effect in a provision are not supported yet",
+                            entries[i].anchor());
+                    }
+                }
+                survivors.remove(old);
+            }
+            survivors.push((i, effect.clone(), deps));
+        }
+        let order = match self.provision_order(&survivors) {
+            Ok(order) => order,
+            Err(message) => {
+                self.error(codes::HANDLER, message, at);
+                return self.expr(&w.body);
+            }
+        };
+        let effects = order
+            .iter()
+            .filter_map(|i| survivors.iter().find(|(j, _, _)| i == j).map(|(_, e, _)| e.clone()))
+            .collect();
+        self.provision_checks.push((at, survivors, order.clone()));
+        self.provision_plans.insert(at, crate::provisions::Plan { order: order.clone(), effects });
+        // Check the same nesting used by the runtime, using the already
+        // evaluated operand types; no setup is checked for overwritten entries.
+        self.scope.push();
+        for (i, ty) in types.into_iter().enumerate() {
+            self.define_value(&crate::provisions::name(at, i), ty, None);
+        }
+        let body = crate::provisions::body(w, entries, &order, span);
+        let result = self.expr(&body);
+        self.scope.pop();
+        if diverges { Ty::Never } else { result }
+    }
+
+    fn provision_order(&self, entries: &[crate::provisions::Entry]) -> Result<Vec<usize>, String> {
+        // Distinct effect interfaces must not overlap on this backend: nested
+        // scopes dispatch by proximity, unlike the spec's exact-key-first rule.
+        let provides = |e: &str, need: &str| {
+            e == need || self.store.includes.get(e).is_some_and(|xs| xs.iter().any(|x| x == need))
+        };
+        for (i, (_, e, _)) in entries.iter().enumerate() {
+            for (_, other, _) in &entries[..i] {
+                if provides(e, other)
+                    || provides(other, e)
+                    || self
+                        .store
+                        .includes
+                        .get(e)
+                        .is_some_and(|xs| xs.iter().any(|x| provides(other, x)))
+                {
+                    return Err("Overlapping effect projections in a provision are not supported yet; use explicit nesting".to_owned());
+                }
+            }
+        }
+        let mut remaining: Vec<usize> = (0..entries.len()).collect();
+        let mut order = Vec::new();
+        while !remaining.is_empty() {
+            let ready = remaining.iter().position(|&i| {
+                let (_, _, deps) = &entries[i];
+                let Some(deps) = deps else { return true };
+                let needs = self.store.reqs.effects(*deps);
+                !remaining
+                    .iter()
+                    .any(|&j| i != j && needs.iter().any(|need| provides(&entries[j].1, need)))
+            });
+            let Some(ready) = ready else {
+                return Err("Cyclic implementation dependencies in provision".to_owned());
+            };
+            order.push(entries[remaining.remove(ready)].0);
+        }
+        Ok(order)
+    }
+
+    /// Requirements in recursive declaration groups can grow after the first
+    /// encounter. Never emit a plan that is stale once inference has finished.
+    pub(super) fn validate_provisions(&mut self) {
+        for (at, entries, checked) in std::mem::take(&mut self.provision_checks) {
+            match self.provision_order(&entries) {
+                Ok(order) if order == checked => {}
+                Ok(_) => self.error(codes::HANDLER,
+                    "Provision dependency order is not known until after recursive inference; annotate dependencies explicitly", at),
+                Err(message) => self.error(codes::HANDLER, message, at),
+            }
+        }
+    }
+
+    fn with(&mut self, w: &With, span: Span) -> Ty {
+        if let ExprKind::Provision(entries) = &w.implementation.kind {
+            return self.with_provision(w, entries, span);
+        }
         let impl_ty = self.expr(&w.implementation);
         let impl_ty = self.store.prune(&impl_ty);
         let at = w.implementation.anchor();
@@ -1459,7 +1604,7 @@ impl Checker<'_> {
             }
             other => {
                 let message = format!(
-                    "with expects a configured implementation or live reference, got {}",
+                    "given expects a configured implementation or live reference, got {}",
                     self.fmt(other)
                 );
                 self.error(codes::HANDLER, message, at);

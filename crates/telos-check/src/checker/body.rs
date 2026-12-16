@@ -134,7 +134,7 @@ impl Checker<'_> {
     /// The setup statements of an `impl` or machine. Their failures go to the function
     /// that installs it (§6.1.8: installation can fail; §6.5: a failure in setup or
     /// `initial` skips the left operand), so they are collected in the declaration's
-    /// setup failure set, which each `with` raises at its installation.
+    /// setup failure set, which each `given` raises at its installation.
     fn setup(&mut self, stmts: &[Stmt], name: &str) {
         let row = self.setup_fails.get(name).copied();
         self.push_boundary(BoundaryOpts { row, ..BoundaryOpts::default() });
@@ -285,14 +285,25 @@ impl Checker<'_> {
             for (p, ty) in clause.patterns.iter().zip(&op.params) {
                 ok &= self.pattern(p, ty);
             }
-            self.check_binders(&clause.patterns, clause.span);
+            let mut binders = clause.patterns.clone();
+            if let Some(k) = &clause.resume
+                && k.name != "_"
+            {
+                binders.push(telos_syntax::ast::Pattern {
+                    kind: telos_syntax::ast::PatternKind::Bind(k.clone()),
+                    span: k.span,
+                });
+            }
+            self.check_binders(&binders, clause.span);
             if let Some(resume) = &clause.resume {
                 let result = answer.clone().unwrap_or_else(|| self.store.fresh());
                 let continuation = self.store.pure_fn(vec![op.answer.clone()], result.clone());
-                self.scope.define(&resume.name, continuation, false);
+                if resume.name != "_" {
+                    self.scope.define(&resume.name, continuation, false);
+                }
                 self.push_boundary(BoundaryOpts {
                     dynamic: Some(format!(
-                        "A failure in the {} clause with resume propagates to the function that installs {name}; that destination is not checked",
+                        "A failure in the {} clause with an explicit continuation propagates to the function that installs {name}; that destination is not checked",
                         op.name
                     )),
                     ..BoundaryOpts::default()

@@ -174,7 +174,7 @@ let values = four() given counting_from(10)
 #### 3.4.1 Syntax and grouping
 
 ```ebnf
-handled_expression = pipeline { "given" ( provision_list | implementation_operand [ "as" identifier ] ) }
+handled_expression = pipeline [ "given" ( provision_list | implementation_operand [ "as" identifier ] ) ]
 provision_expression = "given" provision_list
 provision_list = "{" [ entry { "," entry } [ "," ] ] "}"
 entry = [ ".." ] expression
@@ -183,7 +183,7 @@ implementation_operand = primary { selection | arguments }
 
 A provision expression is a primary expression. Immediately after infix `given`, braces introduce a provision list (§3.4.4). Parenthesize a block used to compute the operand. The right operand must supply a configured installer, a provision or a live capability reference. Reserve `as` for a single installer or live reference. A name can supply a zero-configuration implementation directly. Empty configuration parentheses are also allowed. Parenthesize a compound implementation expression. An optional `as name` introduces a lexical reference to the selected instance only in the left operand. The name is out of scope in its own configuration and after the expression. A live reference is supplied directly, without configuration parentheses.
 
-`given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. Chains group left. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
+`given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. A handled expression takes at most one infix `given`. To supply several implementations, write `expression given { a, b }`; reject a second unparenthesized `given`. Explicitly parenthesize an inner handled expression to nest installation scopes. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
 ```text
 fetch() <- retry(3) given client(config)
@@ -204,7 +204,7 @@ The first form installs one client for the retry loop. The second installs a fre
 3. Account for the requirements of configuration, setup, clauses, forwarding and cleanup. A fresh installation discharges the uses it supplies. Rebinding resolves the corresponding default to the existing identity and records use of that identity whenever the supplied capability is used. It cannot erase the dependency on its owner. Preserve all other requirements and the handler’s answer contract. A returned function keeps its own invocation requirements. The scope does not extend to later calls merely because the function value was produced inside it.
 4. Restore the outer environment on exit. Rebinding ends only the temporary default selection. The original owner retains cleanup responsibility. For a fresh installation honor cleanup exactly once on completion, failure, transfer, cancellation or abandonment. A suspension retains the live scope until resumed or discarded. Lexical `return`, `break`, `continue` and propagation keep their existing targets. A source block retains its own cleanup rules.
 
-`e given a given b` groups as `(e given a) given b`. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
+For explicit nesting, `(e given a) given b` establishes two scopes. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
 
 **Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The models in §§10.7–10.9 must preserve the behavior above.
 
@@ -227,8 +227,8 @@ fn migrate(source: Database, destination: Database) {
 }
 
 fn main() {
-    migrate(old, new_db)
-        given postgres(old_url) as old
+    (migrate(old, new_db)
+        given postgres(old_url) as old)
         given postgres(new_url) as new_db
 }
 ```
@@ -296,7 +296,7 @@ and replacing `client` with a mock for `Http` routes payments through the mock.
 Replacing `payments` with a self-contained wallet in `given { payments, wallet }`
 removes its `Http` prerequisite entirely.
 
-**Nesting.** `Counter.Next given counting_from(1) given counting_from(8)`
+**Nesting.** `(Counter.Next given counting_from(1)) given counting_from(8)`
 installs both counters and returns `1`. In contrast,
 `Counter.Next given { counting_from(1), counting_from(8) }` installs only
 the second counter and returns `8`. Use nested scopes for explicit instance

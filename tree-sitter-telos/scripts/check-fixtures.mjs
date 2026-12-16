@@ -447,7 +447,7 @@ if (queries.indents) {
   const wanted = ["inline_effect", "state_declaration", "machine_body", "inline_machine_body", "match_expression"];
   const direct = parser.parse(readFileSync(join(fixtureDir, "direct.telos"), "utf8"));
   const found = new Set([...indents, ...queries.indents.captures(direct.rootNode).filter((c) => c.name === "indent")].map((c) => c.node.type));
-  for (const kind of [...wanted, "pipe_expression", "with_expression"]) {
+  for (const kind of [...wanted, "pipe_expression", "given_expression"]) {
     if (!found.has(kind)) fail(`indents: expected @indent on ${kind}`);
   }
 }

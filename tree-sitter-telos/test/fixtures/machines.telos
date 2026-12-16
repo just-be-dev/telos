@@ -38,7 +38,7 @@ fn session() {
     receipt
 }
 
-fn main() { session() with atm() with bank(connection) }
+fn main() { session() given { atm(), bank(connection) } }
 
 effect Game =
     | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
@@ -110,8 +110,8 @@ machine toggle() {
 
 // A live reference shared through `as`.
 fn shared() {
-    let a = ATM.Logout with atm() as machine_ref
-    ATM.Logout with machine_ref
+    let a = ATM.Logout given atm() as machine_ref
+    ATM.Logout given machine_ref
 }
 
 // Grouped clauses, aliases and mixed layouts.

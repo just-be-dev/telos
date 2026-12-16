@@ -15,7 +15,7 @@ effect Ask =
 effect Counter =
     | Next -> Int
 impl resuming() for Ask {
-    Get(_) with resume => resume(1)
+    Get(_), resume => resume(1)
 }
 impl counting_from(start: Int) for Counter {
     mut current = start
@@ -165,7 +165,7 @@ fn main() {
             let b = Task.Fork(fn() { Counter.Next })
             (a.Join, b.Join)
         })
-    } with counting_from(10)
+    } given counting_from(10)
 }
 ";
     assert_eq!(call(src), "Ok((10, 11))");
@@ -178,7 +178,7 @@ fn kid() {
     Task.scope(fn() { Task.Fork(fn() { Ask.Get(\"y\") }).Join })
 }
 fn run_kid() {
-    kid() with resuming()
+    kid() given resuming()
 }
 ";
     let p = program(src);
@@ -454,7 +454,7 @@ fn main() {
         Counter.Next
         fn() { Counter.Next }
     })
-    next() with counting_from(5)
+    next() given counting_from(5)
 }
 ";
     assert_eq!(call(src), "5");

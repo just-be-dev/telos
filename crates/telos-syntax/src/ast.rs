@@ -15,7 +15,7 @@
 //! The reference's `loc` is the start of one token, not always the node's first.
 //! [`Expr::anchor`] and [`Pattern::anchor`] return the span whose start is that
 //! `loc` (the operator of a binary expression, the `(` of a call, the name of a
-//! member access, the `!` of a propagation, the `with` of a handler and the `as` of
+//! member access, the `!` of a propagation, the `given` of a handler and the `as` of
 //! an alias); for every other node it is the node's own span. Diagnostics that must
 //! render exactly as the reference does should point at the anchor.
 //!
@@ -490,8 +490,10 @@ pub enum ExprKind {
         /// The `(` (the reference's `loc`), or the pipe operator.
         open: Span,
     },
-    /// `body with implementation as alias`: run `body` handled by `implementation`.
+    /// `body given implementation as alias`: run `body` handled by `implementation`.
     With(Box<With>),
+    /// A braced list of implementation operands, used as the right side of `given`.
+    Provision(Vec<Expr>),
     /// `impl Effect { ... }` or `impl<T>(params) for Effect<T> { ... }`: an
     /// implementation expression (spec §6.1.5, §6.1.7), of kind
     /// [`ImplKind::Expression`].
@@ -594,7 +596,7 @@ pub enum LoopKind {
     },
 }
 
-/// `body with implementation as alias`.
+/// `body given implementation as alias`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct With {
     /// The handled computation.
@@ -603,7 +605,7 @@ pub struct With {
     pub implementation: Expr,
     /// `as name`, if written.
     pub alias: Option<Ident>,
-    /// The `with` keyword (the reference's `loc`).
+    /// The `given` keyword (the reference's `loc`).
     pub with_span: Span,
     /// Not written: an elaborated rebinding of a live reference that answers only
     /// this effect (spec §5.6.1).
@@ -780,14 +782,14 @@ pub struct ErrorSetMember {
     pub spread: bool,
 }
 
-/// `Op(patterns) with resume => body`: one clause of an impl.
+/// `Op(patterns), k => body`: one clause of an impl.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clause {
     /// The handled operation.
     pub op: Ident,
     /// The argument patterns; empty without parentheses.
     pub patterns: Vec<Pattern>,
-    /// `with name`, if written.
+    /// The explicit continuation binder, if written; `_` discards without binding.
     pub resume: Option<Ident>,
     /// The body.
     pub body: Expr,

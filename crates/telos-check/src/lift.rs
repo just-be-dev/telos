@@ -8,7 +8,7 @@
 //!   expression position becomes a declaration with a made-up name whose parameters
 //!   are the local bindings it captures, and the expression a call to it with those
 //!   bindings (a fresh configuration per evaluation, installed freshly by each
-//!   `with`). `impl(params) for E { ... }` becomes a reference to the declaration.
+//!   `given`). `impl(params) for E { ... }` becomes a reference to the declaration.
 //! - **Spreads** (spec §6.1.2): `..base` and `..Effect` before the first clause add, for
 //!   each operation without a clause, a clause forwarding the request to `base` or to
 //!   the outer `Effect` evidence; the forwarded request is checked like a written one.
@@ -477,7 +477,9 @@ impl Walker {
             for p in &c.patterns {
                 self.pattern(p);
             }
-            if let Some(r) = &c.resume {
+            if let Some(r) = &c.resume
+                && r.name != "_"
+            {
                 self.bind(&r.name, false);
             }
             self.expr(&mut c.body);
@@ -516,7 +518,7 @@ impl Walker {
                     }
                 }
             }
-            ExprKind::List(items) | ExprKind::Tuple(items) => {
+            ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
                 for i in items {
                     self.expr(i);
                 }
@@ -727,7 +729,7 @@ impl Walker {
 /// its operands are evaluated first, then it runs inside its layers, the first
 /// innermost. A canonical layer installs the implementation; a rebinding layer
 /// rebinds, for one effect only, evidence captured where a body started (the body of
-/// a `with`, a function or an implementation clause):
+/// a `given`, a function or an implementation clause):
 ///
 /// ```text
 /// fn f() requires Display<Int> {         fn f() { let #ev0 = <evidence Display>
@@ -776,7 +778,7 @@ pub(crate) fn install_canonical(
     };
     let mut temps = 0usize;
     let mut wrap = |e: &mut Expr| {
-        // A `with` whose installation is rebound: capture it where its body starts.
+        // A `given` whose installation is rebound: capture it where its body starts.
         if let ExprKind::With(w) = &mut e.kind
             && let Some(list) = captures.get(&w.with_span)
         {
@@ -934,7 +936,7 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
                 }
             }
         }
-        ExprKind::List(items) | ExprKind::Tuple(items) => {
+        ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
             for i in items {
                 visit(i, f);
             }

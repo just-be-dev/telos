@@ -2,7 +2,7 @@
 //!
 //! A separate pass over the AST, run after type checking. It computes for every value
 //! the *tracked roots* it can retain ([`value::Val`]): scoped instances
-//! (`with h as c`), `mut` cells and one-shot continuations. Each move of a value into
+//! (`given h as c`), `mut` cells and one-shot continuations. Each move of a value into
 //! a place that outlives a root is checked:
 //!
 //! - an instance must not outlive its installation (§6.3): `capture`;
@@ -53,7 +53,11 @@ pub struct Ownership {
 /// Run the pass over `program`, which should have type checked.
 #[must_use]
 pub fn analyze(program: &Program) -> Ownership {
-    let found = walk::Analyzer::new(program).run(program);
+    analyze_with_plans(program, &Default::default())
+}
+
+pub(crate) fn analyze_with_plans(program: &Program, plans: &crate::provisions::Plans) -> Ownership {
+    let found = walk::Analyzer::new(program).with_provisions(plans).run(program);
     let mut diagnostics = found.diagnostics;
     diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
     Ownership { diagnostics, promoted: found.promoted }

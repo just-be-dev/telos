@@ -81,7 +81,7 @@ export const Landing = LandingDef.make({
                 Point(
                   h,
                   "Scoped implementations.",
-                  "Define a handler with impl … for Effect. Use with to install it for one expression.",
+                  "Define a handler with impl … for Effect. Use given to install it for one expression.",
                 ),
                 Point(
                   h,

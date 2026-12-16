@@ -271,7 +271,7 @@ impl Analysis {
                 }
                 Fallible::any(items)
             }
-            ExprKind::List(items) => {
+            ExprKind::List(items) | ExprKind::Provision(items) => {
                 let items = items.iter().map(|i| self.expr(i)).collect();
                 Fallible::any(items)
             }

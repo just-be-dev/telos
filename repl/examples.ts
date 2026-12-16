@@ -103,7 +103,7 @@ let s = Canvas.Pick("a shape?")
   {
     id: "effects",
     title: "Effects and handlers",
-    blurb: "Declare an effect, implement it, and handle it with `with`.",
+    blurb: "Declare an effect, implement it, and handle it with `given`.",
     steps: [
       `effect Counter =
     | Next -> Int
@@ -121,8 +121,8 @@ impl counting_from(start: Int) for Counter {
 fn pair() -> (Int, Int) {
     (Counter.Next, Counter.Next)
 }`,
-      "pair() with counting_from(10)",
-      `(pair(), pair()) with counting_from(100)`,
+      "pair() given counting_from(10)",
+      `(pair(), pair()) given counting_from(100)`,
     ],
   },
   {
@@ -178,7 +178,7 @@ machine atm() for ATM {
 }
 
 impl test_bank(pin: String) for Bank {
-    Authenticate(given) => if given == pin { 7 } else { BankError }
+    Authenticate(provided) => if provided == pin { 7 } else { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }`,
       `fn session() {
@@ -187,12 +187,12 @@ impl test_bank(pin: String) for Bank {
     ATM.Logout
     receipt
 }`,
-      'session() with atm() with test_bank("1234")',
+      'session() given { atm(), test_bank("1234") }',
       `// Withdrawing while Locked fails; the machine stays Locked.
 fn locked() {
     ATM.Withdraw(50)
 }`,
-      `locked() with atm() with test_bank("1234")`,
+      `locked() given { atm(), test_bank("1234") }`,
     ],
   },
   {

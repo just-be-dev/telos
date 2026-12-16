@@ -7,7 +7,7 @@
 //! commit 899777c, so the fixture is a frozen snapshot that nothing regenerates.
 //!
 //! Cases this runtime cannot run yet are counted, not compared: the Rust run fails
-//! with `unsupported` (effects, `with`, machines), or the reference reports a host error
+//! with `unsupported` (effects, `given`, machines), or the reference reports a host error
 //! or a load-time requirement error (that analysis belongs to `telos-check`). Every other case must match
 //! exactly, except the [`SPEC_DELTAS`], where this runtime follows the specification
 //! and the reference prototype does not.

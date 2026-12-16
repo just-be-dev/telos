@@ -32,15 +32,15 @@ impl audit_writes() for Kv {
 }
 
 fn explicit_base() -> Int requires Log {
-    {
+    ({
         Kv.Write("a", 5)
         Kv.Read("a")
-    } with audited(raw) with memory() as raw
+    } given audited(raw)) given memory() as raw
 }
 
 fn outer_default() -> Int requires Log {
-    {
+    ({
         Kv.Write("b", 6)
         Kv.Read("b")
-    } with audit_writes() with memory()
+    } given audit_writes()) given memory()
 }

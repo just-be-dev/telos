@@ -27,7 +27,7 @@
 (impl_declaration
   effect: (type_identifier) @type)
 
-; Next with resume => ...
+; Next, resume => ...
 (operation_clause
   operation: (type_identifier) @function.definition)
 
@@ -94,24 +94,16 @@
 ; `_` in an argument slot leaves a parameter open: add(1, _).
 (hole) @variable.special
 
-; two_pairs() with counting_from(10) as counter
-(with_expression
+; two_pairs() given counting_from(10) as counter
+(given_expression
   alias: (identifier) @variable.definition)
 
-(with_expression
+(given_expression
   implementation: (identifier) @function)
 
-(with_expression
+(given_expression
   implementation: (call_expression
     function: (identifier) @function))
-
-; The conventional continuation name, also where it is called.
-((identifier) @variable.special
-  (#eq? @variable.special "resume"))
-
-(call_expression
-  function: (identifier) @function.special
-  (#eq? @function.special "resume"))
 
 ; --- literals -----------------------------------------------------------
 
@@ -143,7 +135,7 @@
   "fn"
   "let"
   (mutable_specifier)
-  "with"
+  "given"
   "as"
   "requires"
 ] @keyword

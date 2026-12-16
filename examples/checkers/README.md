@@ -109,7 +109,7 @@ machine game(first: Int) for Game {
 - `Game.Turn` answers `(player, forced_row, forced_col)`, which `step` hands
   to `Input.Read` unopened so the host can word the prompt.
 
-`play` installs the machine once (`... with game(1)`) and
+`play` installs the machine once (`... given game(1)`) and
 answers commands inside that one installation until the game is over.
 
 ## Why it is shaped this way

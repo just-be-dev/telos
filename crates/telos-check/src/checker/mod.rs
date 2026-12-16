@@ -196,7 +196,7 @@ struct Boundary {
     fallible: bool,
     /// Set when failing here is an error: the destination has no error layer.
     no_layer: Option<String>,
-    /// Set when the destination is only known at run time (setup, `initial`, `with resume`).
+    /// Set when the destination is only known at run time (setup, `initial`, explicit continuation clauses).
     dynamic: Option<String>,
     reported_dynamic: bool,
     /// Whether `expr?` may exit here with absence (§2.3.1).
@@ -423,6 +423,8 @@ pub(crate) struct Checker<'p> {
     /// declaration is in the same group); re-checked at the end of the group.
     deferred_setup: Vec<DeferredSetup>,
     insertions: Vec<Insertion>,
+    provision_plans: crate::provisions::Plans,
+    provision_checks: Vec<crate::provisions::DeferredPlan>,
     /// Named error sets (§8.5), expanded to their member errors.
     error_sets: BTreeMap<String, Vec<String>>,
     /// The failure rows of the block `catch`es being checked, innermost last, with the
@@ -433,7 +435,7 @@ pub(crate) struct Checker<'p> {
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
     cells: usize,
-    /// `with`s of implementations with `mut` state: the body's row, the effect, the
+    /// `given`s of implementations with `mut` state: the body's row, the effect, the
     /// implementation and where it is installed (§9.2, see
     /// [`Checker::report_shared_installs`]).
     shared_installs: Vec<(ReqId, String, String, Span)>,
@@ -540,6 +542,8 @@ impl<'p> Checker<'p> {
             setup_fails: HashMap::new(),
             deferred_setup: Vec::new(),
             insertions: Vec::new(),
+            provision_plans: Default::default(),
+            provision_checks: Vec::new(),
             error_sets: BTreeMap::new(),
             catches: Vec::new(),
             req_frames: Vec::new(),
@@ -574,11 +578,12 @@ impl<'p> Checker<'p> {
         self
     }
 
-    pub(crate) fn run(mut self) -> CheckReport {
+    pub(crate) fn run(mut self) -> (CheckReport, crate::provisions::Plans) {
         self.declare();
         self.check_requires();
         self.collect_canonicals();
         self.check_groups();
+        self.validate_provisions();
         let mut types = BTreeMap::new();
         let mut signatures = BTreeMap::new();
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
@@ -597,7 +602,7 @@ impl<'p> Checker<'p> {
         let mut diagnostics = self.diags;
         // The ownership pass reads only the syntax tree, so it runs on ill-typed
         // programs too: a load is rejected at the first error of either kind.
-        let ownership = crate::capture::analyze(self.program);
+        let ownership = crate::capture::analyze_with_plans(self.program, &self.provision_plans);
         diagnostics.extend(ownership.diagnostics);
         let promoted = ownership.promoted;
         diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
@@ -614,14 +619,23 @@ impl<'p> Checker<'p> {
         row_tails.dedup();
         let mut canonical = self.canonical_wraps;
         canonical.sort_by_key(|w| (w.span.start, w.span.end));
-        CheckReport {
-            status: Status::of(&diagnostics),
-            diagnostics,
-            types,
-            signatures,
-            elaboration: Elaboration { insertions, row_functions, evidence, row_tails, canonical },
-            promoted,
-        }
+        (
+            CheckReport {
+                status: Status::of(&diagnostics),
+                diagnostics,
+                types,
+                signatures,
+                elaboration: Elaboration {
+                    insertions,
+                    row_functions,
+                    evidence,
+                    row_tails,
+                    canonical,
+                },
+                promoted,
+            },
+            self.provision_plans,
+        )
     }
 
     // --- diagnostics ----------------------------------------------------------------------------
@@ -1786,7 +1800,9 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         ExprKind::Var(name) => {
             out.insert(name.clone());
         }
-        ExprKind::Tuple(items) => items.iter().for_each(|i| mention_expr(i, out)),
+        ExprKind::Tuple(items) | ExprKind::Provision(items) => {
+            items.iter().for_each(|i| mention_expr(i, out))
+        }
         ExprKind::Block(b) => mention_stmts(&b.stmts, out),
         ExprKind::Lambda(l) => mention_stmts(&l.body.stmts, out),
         ExprKind::If(i) => {

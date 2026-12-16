@@ -91,7 +91,7 @@ pub(crate) enum Node {
     RowComplete(NodeId),
     /// `callee(args)`; `None` is a hole.
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
-    /// Effects, operations and `with`, owned by [`handlers`](crate::handlers).
+    /// Effects, operations and `given`, owned by [`handlers`](crate::handlers).
     Handler(HandlerNode),
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),

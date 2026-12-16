@@ -372,7 +372,7 @@ pub(crate) fn close(m: &mut Machine, scope: ScopeId, next: Next) -> Result<(), D
     // Leaving early (a failure or a transfer) cancels the children first.
     let early = match &next {
         Next::Value(v) => err_payload(v).is_some(),
-        Next::Transfer(_) | Next::Fail(_) | Next::Give { .. } => true,
+        Next::Transfer(_) | Next::Fail(_) | Next::Give { .. } | Next::Eval { .. } => true,
     };
     if early {
         t.sched.cancel_scope(scope).map_err(misuse)?;

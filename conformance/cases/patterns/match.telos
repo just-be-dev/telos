@@ -59,7 +59,7 @@ fn scrutinee_once() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } with counting()
+    } given counting()
 }
 
 // A host value matches like a script value.
@@ -92,7 +92,7 @@ machine unit_state() for Cell {
 }
 fn unit_patterns() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) with cell(), Cell.Put((), 2) with unit_state(), Cell.Get with unit_state())
+    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
 }
 
 // Untyped error sets are open: an unlisted error reaches no arm.

@@ -3,7 +3,7 @@
 //! Every function, closure, `impl`, machine and operation clause body is a frame.
 //! Each expression gets a [`Val`]: the roots a retained copy keeps reachable. Values
 //! that move somewhere are checked against the destination's lifetime
-//! ([`Analyzer::transfer`]): the result of a `with`, a frame's result (also through
+//! ([`Analyzer::transfer`]): the result of a `given`, a frame's result (also through
 //! `return`, `!`, `?` and `*`), a `break` value, a store into a `mut` cell, an
 //! operation argument and a retaining callee parameter. Affine roots are consumed
 //! along paths ([`super::affine`]).
@@ -109,6 +109,7 @@ pub(crate) struct Analyzer<'p> {
     scopes: Vec<Entry>,
     frames: Vec<Frame>,
     withs: Vec<WithEntry>,
+    provisions: Option<&'p crate::provisions::Plans>,
     loops: Vec<LoopEntry>,
     next_id: u32,
     pub(super) state: State,
@@ -155,6 +156,7 @@ impl<'p> Analyzer<'p> {
             scopes: Vec::new(),
             frames: Vec::new(),
             withs: Vec::new(),
+            provisions: None,
             loops: Vec::new(),
             next_id: 1,
             state: State::default(),
@@ -212,6 +214,11 @@ impl<'p> Analyzer<'p> {
 
     /// Summarize every function to a fixed point, then analyze every declaration once
     /// more and report.
+    pub(crate) fn with_provisions(mut self, plans: &'p crate::provisions::Plans) -> Self {
+        self.provisions = Some(plans);
+        self
+    }
+
     pub(crate) fn run(mut self, program: &'p Program) -> Found {
         let fns: Vec<&FnDecl> = self.fns.values().copied().collect();
         for f in &fns {
@@ -400,7 +407,7 @@ impl<'p> Analyzer<'p> {
                 RootKind::Instance => self.diag(
                     "capture",
                     format!(
-                        "{what} retains `{}`{via}, but `{}` is valid only inside its installation `with ... as {}` (§6.3)",
+                        "{what} retains `{}`{via}, but `{}` is valid only inside its installation `given ... as {}` (§6.3)",
                         info.name, info.name, info.name
                     ),
                     site,
@@ -592,7 +599,9 @@ impl<'p> Analyzer<'p> {
             for p in &c.patterns {
                 self.bind_pattern(p, &Val::owned());
             }
-            if let Some(k) = &c.resume {
+            if let Some(k) = &c.resume
+                && k.name != "_"
+            {
                 let ctx = self.ctx();
                 let r = self.new_root(RootKind::Continuation, &k.name, k.span, ctx);
                 self.bind(&k.name, Binding::Val(Val::root(r, Rc::new(Vec::new()))));
@@ -781,7 +790,7 @@ impl<'p> Analyzer<'p> {
                 }
                 Val::owned()
             }
-            ExprKind::List(items) => {
+            ExprKind::List(items) | ExprKind::Provision(items) => {
                 let vals: Vec<Val> = items.iter().map(|i| self.expr(i).opaque()).collect();
                 Val::join_all(&vals).via("an item").opaque()
             }
@@ -1073,6 +1082,34 @@ impl<'p> Analyzer<'p> {
     }
 
     fn with(&mut self, w: &telos_syntax::ast::With) -> Val {
+        if let ExprKind::Provision(entries) = &w.implementation.kind {
+            for entry in entries {
+                self.expr(entry);
+            }
+            let outside = self.ctx();
+            let base = self.withs.len();
+            let effects: Vec<_> =
+                if let Some(plan) = self.provisions.and_then(|p| p.get(&w.implementation.span)) {
+                    plan.effects.iter().cloned().map(Some).collect()
+                } else {
+                    entries
+                        .iter()
+                        .map(|entry| {
+                            handler_name(entry)
+                                .and_then(|n| self.handlers.get(n))
+                                .map(|e| (*e).to_owned())
+                        })
+                        .collect()
+                };
+            for effect in effects {
+                let id = self.fresh_id();
+                self.withs.push(WithEntry { id, effect });
+            }
+            let v = self.expr(&w.body);
+            self.withs.truncate(base);
+            let reported = self.transfer(&v, &outside, w.with_span, "The result of this `given`");
+            return v.without(&reported);
+        }
         let handler = self.expr(&w.implementation);
         let effect = handler_name(&w.implementation)
             .and_then(|n| self.handlers.get(n))
@@ -1092,7 +1129,7 @@ impl<'p> Analyzer<'p> {
         let v = self.expr(&w.body);
         self.scopes.truncate(base);
         self.withs.pop();
-        let reported = self.transfer(&v, &outside, w.with_span, "The result of this `with`");
+        let reported = self.transfer(&v, &outside, w.with_span, "The result of this `given`");
         let _ = handler;
         v.without(&reported)
     }
@@ -1244,7 +1281,7 @@ impl<'p> Analyzer<'p> {
 
     /// `Task.scope(f)`: children forked inside live until the call completes.
     /// The scope and the handles of its children are valid only inside the call:
-    /// it is a `with` of no effect for the lifetime checks.
+    /// it is a `given` of no effect for the lifetime checks.
     fn task_scope(&mut self, callee: &Expr, args: &[Arg], open: Span) -> Val {
         let outside = self.ctx();
         if let [Arg::Expr(f)] = args
@@ -1498,7 +1535,7 @@ impl<'p> Analyzer<'p> {
     }
 
     /// The context a handler for this receiver lives in: the installation of a local
-    /// instance, or of a local `with` handling the effect; otherwise a handler outside
+    /// instance, or of a local `given` handling the effect; otherwise a handler outside
     /// the current function, which may outlive anything.
     fn handler_ctx(&self, object: &Expr, receiver: &Val) -> Ctx {
         for r in receiver.roots.keys() {
