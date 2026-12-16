@@ -6,6 +6,9 @@
 //! root-relative, so it is also the module's canonical id. A script on standard input
 //! resolves its imports against the working directory. The core (`telos-modules`)
 //! asks; this host is the only part that reads files.
+//!
+//! Imports stay under the root: a logical path has no `.` or `..` segment, and a
+//! file reached through a symbolic link that leaves the root does not resolve.
 
 use std::path::{Path, PathBuf};
 
@@ -82,11 +85,22 @@ impl ModuleHost for FileHost {
             return Err(format!("{specifier} is not a logical module path"));
         }
         let id = ModuleId::new(specifier);
+        if id == self.entry_id {
+            return Ok(id);
+        }
         let path = self.path(&id);
-        if id == self.entry_id || path.is_file() {
+        if !path.is_file() {
+            return Err(format!("no file {}", path.display()));
+        }
+        // Containment: the file itself, symbolic links followed, is under the root.
+        let inside = match (self.root.canonicalize(), path.canonicalize()) {
+            (Ok(root), Ok(file)) => file.starts_with(root),
+            _ => false,
+        };
+        if inside {
             Ok(id)
         } else {
-            Err(format!("no file {}", path.display()))
+            Err(format!("{} is outside {}", path.display(), self.root.display()))
         }
     }
 

@@ -13,7 +13,8 @@ telos run examples/modules/plugin-loading.telos       # ("hello", "hello!", "can
 The CLI resolves imports against the directory of the entry script: in
 `counter/main.telos`, `import counters/local` names `counter/counters/local.telos`.
 That path (`counters/local`) is the module's id, so every module that imports it
-shares one module. Importing runs no code.
+shares one module. Importing runs no code. Imports stay under that directory: a path has no `.` or
+`..` segment, and a symbolic link that leads outside it does not resolve.
 
 ## [`counter/`](counter/)
 
@@ -40,14 +41,24 @@ Names and visibility:
 ## [`plugin-loading.telos`](plugin-loading.telos)
 
 Dynamic loading, acceptance case [§12.29](../../spec/12j-acceptance-modules.md).
-`import std/module.{Module, LoadError}` brings in the generic effect `Module<T>` and
-its error; `std/module` is supplied by the language, not the host. The caller asks for
-a `Plugin` record, and a scoped fixture (`given registry()`) answers with plugins or a
-`LoadError`. The fixture is an in-memory `impl` that matches on the path: no code is
-fetched, checked against the contract or pinned for replay. The checker holds the
-fixture to the contract: an answer that lacks `transform` is rejected with a
-`type-mismatch`. If no fixture is installed, `run` exits with status 64 and reports
-that `main requires Module`.
+This example shows the part of §11.6 that is implemented; static imports do not
+depend on any of it.
+
+Supported today:
+
+- `import std/module.{Module, LoadError}` brings in the generic effect `Module<T>` and
+  its error. `std/module` is supplied by the language, not the host.
+- The caller asks for a `Plugin` record; the expected type selects `Module<Plugin>`.
+- A scoped Telos implementation (`given registry()`) answers with plugins or a
+  `LoadError`. The checker holds it to the contract: an answer that lacks
+  `transform` is rejected with a `type-mismatch`.
+- With no implementation installed, `run` exits with status 64 and reports that
+  `main requires Module`.
+
+Proposed, not implemented: a host-backed `Module<T>` that fetches a module, checks
+it against `T` and records it for replay. The `registry` fixture matches on the path;
+no code is fetched, compiled or pinned. See
+[Dynamic loading is separate work](../../docs/module-loading.md#dynamic-loading-is-separate-work).
 
 ## Not implemented
 
@@ -56,4 +67,4 @@ that `main requires Module`.
 - Only union types can be `pub opaque`.
 - The CLI's root is the entry's directory: checking `shapes/geometry/ids.telos` on its
   own looks for its imports under `shapes/geometry/`.
-- No host loads code for `Module<T>`.
+- No host loads code for `Module<T>` (above).

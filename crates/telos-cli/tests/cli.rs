@@ -450,6 +450,30 @@ fn module_errors_name_the_file_they_are_in() {
         "{}",
         out.out
     );
+    // A symbolic link that leaves the root does not resolve.
+    #[cfg(unix)]
+    {
+        let outside = std::env::temp_dir()
+            .join(format!("telos-cli-modules-outside-{}.telos", std::process::id()));
+        std::fs::write(&outside, "pub fn x() { 1 }\n").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("lib/escape.telos")).unwrap();
+        write("escape.telos", "import lib/escape\nfn main() { escape.x() }\n");
+        let out = telos(&["run", &path("escape.telos")]);
+        assert_eq!(out.code, 1);
+        assert!(
+            out.err.contains(":1:8: error[unresolved-module]: cannot resolve module lib/escape: ")
+                && out.err.contains("is outside"),
+            "{}",
+            out.err
+        );
+        // A link that stays inside the root is an ordinary module.
+        std::os::unix::fs::symlink(dir.join("lib/util.telos"), dir.join("lib/alias.telos"))
+            .unwrap();
+        write("alias.telos", "import lib/alias\nfn main() { 2 }\n");
+        let out = telos(&["check", &path("alias.telos")]);
+        assert!(out.out.contains("error[type-mismatch]: f returns"), "{}", out.out);
+        std::fs::remove_file(&outside).unwrap();
+    }
     // Standard input resolves imports against the working directory.
     let stdin = telos_with(&["run", "-"], "import data_lib\nfn main() { data_lib.x() }\n");
     assert!(stdin.err.starts_with("<stdin>:1:8: error[unresolved-module]"), "{}", stdin.err);

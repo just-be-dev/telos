@@ -122,7 +122,9 @@ pub opaque type UserId = | UserId(String)   // exported type, private constructo
 `telos check` and `telos run` load every script as a module graph. Imports resolve
 against the entry's directory: in `app/main.telos`, `import counters/local` is
 `app/counters/local.telos`, and that root-relative path is the module's id. Standard
-input resolves against the working directory. A script without imports links to
+input resolves against the working directory. Imports cannot leave the root:
+specifiers have no `.` or `..` segments, and a file whose real path (symbolic links
+followed) is outside the root does not resolve. A script without imports links to
 exactly the program it parsed to before, with the same diagnostics.
 
 ## JS/Wasm hosts
@@ -190,5 +192,11 @@ synchronous loader such as `memoryModules`.
 `Module<T>.Load(path)` (§11.6) is an ordinary effect request at run time. A host that
 serves it would reuse the same resolve/load hooks to find code, then must check the
 loaded module against the requested contract, record and pin it for replay
-(§10, §11.6). None of that is implemented: `std/module` only declares the effect, and
-a scoped `impl ... for Module<T>` fixture is the way to answer it today.
+(§10, §11.6). None of that is implemented.
+
+| | Status |
+| --- | --- |
+| Static imports (§11.5): CLI, Rust, JS/Wasm, Effect hosts | implemented; never use `Module<T>` |
+| `std/module`: `Module<T>`, `LoadError`, typed `Module.Load(path)` | implemented |
+| Answering `Module<T>` with a scoped Telos `impl` (a fixture) | implemented ([example](../examples/modules/plugin-loading.telos)) |
+| A host answering `Module<T>` by loading, checking against `T`, pinning for replay | proposed |
