@@ -1,0 +1,48 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A [ that starts a line begins a list literal; an index may span lines",
+  "source": "indexed-newline.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a", "§2.3"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "xs and [0] on separate lines are two statements",
+      "mode": "call",
+      "entry": "two_statements",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "line breaks inside the brackets",
+      "mode": "call",
+      "entry": "broken_index",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "6"
+        }
+      }
+    },
+    {
+      "name": "a [ after an operator begins a list literal",
+      "mode": "call",
+      "entry": "operator",
+      "args": [],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    }
+  ]
+}

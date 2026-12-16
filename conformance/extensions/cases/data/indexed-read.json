@@ -1,0 +1,328 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Postfix xs[i] reads from zero on any list expression; an index out of range is a defect at the [",
+  "source": "indexed-read.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a", "§2.3"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "index 0",
+      "mode": "call",
+      "entry": "read",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "10"
+        }
+      }
+    },
+    {
+      "name": "the last index",
+      "mode": "call",
+      "entry": "read",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    },
+    {
+      "name": "-1 does not count from the end",
+      "mode": "call",
+      "entry": "read",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 9,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "the length is out of range",
+      "mode": "call",
+      "entry": "read",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 9,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "far past the end",
+      "mode": "call",
+      "entry": "read",
+      "args": [
+        {
+          "int": "100"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 9,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "index 0 of an empty list",
+      "mode": "call",
+      "entry": "read_empty",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 14,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "-1 of an empty list",
+      "mode": "call",
+      "entry": "read_empty",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 14,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "a nested read",
+      "mode": "call",
+      "entry": "row",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    },
+    {
+      "name": "an inner index out of range fails at the second [",
+      "mode": "call",
+      "entry": "row",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 19,
+            "col": 12
+          }
+        }
+      }
+    },
+    {
+      "name": "an outer index out of range fails at the first [",
+      "mode": "call",
+      "entry": "row",
+      "args": [
+        {
+          "int": "2"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 19,
+            "col": 9
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative outer index fails at the first [",
+      "mode": "call",
+      "entry": "row",
+      "args": [
+        {
+          "int": "-1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 19,
+            "col": 9
+          }
+        }
+      }
+    },
+    {
+      "name": "a generic read with rigid T",
+      "mode": "call",
+      "entry": "generic",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "string": "a"
+            },
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "computed indices; lists from a call, a field and a literal",
+      "mode": "call",
+      "entry": "computed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "30"
+            },
+            {
+              "int": "4"
+            },
+            {
+              "int": "9"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "postfix operators apply left to right; -xs[0] is -(xs[0])",
+      "mode": "call",
+      "entry": "postfix",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "int": "-10"
+              },
+              {
+                "int": "8"
+              },
+              {
+                "int": "2"
+              },
+              {
+                "int": "4"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "xs[i]? propagates absence of the element",
+      "mode": "call",
+      "entry": "optional",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

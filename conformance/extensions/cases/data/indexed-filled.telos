@@ -1,0 +1,33 @@
+// §5.3.1 Construction. List.filled(count, value) repeats one value. A zero
+// count gives the empty list. A negative count is a defect at the call's `(`,
+// after both arguments ran. The element type comes from the value, also when
+// the value is itself a list or a type parameter.
+fn zeros() -> List<Int> {
+    List.filled(3, 0)
+}
+
+fn empty() -> List<String> {
+    List.filled(0, "x")
+}
+
+fn count(n: Int) -> List<Int> {
+    List.filled(n, 7)
+}
+
+fn negative() -> List<Int> {
+    List.filled(-1, 0)
+}
+
+// No annotation on g: its type is inferred from the nested call.
+fn grid() -> (List<List<Int>>, Int) {
+    let g = List.filled(2, List.filled(3, 0))
+    (g, g[1][2] + 1)
+}
+
+fn fill<T>(n: Int, value: T) -> List<T> {
+    List.filled(n, value)
+}
+
+fn generic() -> (List<String>, List<Bool>, List<List<Int>>) {
+    (fill(2, "a"), fill(1, true), fill(2, []))
+}

@@ -1,0 +1,225 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Indices, then the value, each once; the commit reads the root last and stores nothing when it fails",
+  "source": "indexed-order.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a", "§2.3", "§7.1"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "order_demo from §5.3.1",
+      "mode": "call",
+      "entry": "order_demo",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "rcv"
+            },
+            {
+              "list": [
+                {
+                  "list": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                },
+                {
+                  "list": [
+                    {
+                      "int": "5"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a failed nested write ran each operand once and stored nothing",
+      "mode": "start",
+      "entry": "failed_write",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "r"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "c"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "v"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Seen",
+            "args": [
+              {
+                "int": "1"
+              },
+              {
+                "int": "0"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 32,
+            "col": 27
+          }
+        }
+      }
+    },
+    {
+      "name": "a read evaluates the list, then the index",
+      "mode": "start",
+      "entry": "read_order",
+      "args": [],
+      "capabilities": ["Log"],
+      "script": [
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "list"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Log",
+            "op": "Ev",
+            "args": [
+              {
+                "string": "index"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    },
+    {
+      "name": "a write made while the value runs is kept",
+      "mode": "call",
+      "entry": "late_root",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "9"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bounds are checked against the list read at the commit",
+      "mode": "call",
+      "entry": "shrink",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 62,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "an index valid only after the value ran succeeds",
+      "mode": "call",
+      "entry": "grow",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

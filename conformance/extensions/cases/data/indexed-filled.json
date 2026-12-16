@@ -1,0 +1,198 @@
+{
+  "format": "telos-conformance/1",
+  "title": "List.filled repeats a value; a zero count gives [] and a negative count is a defect at the call",
+  "source": "indexed-filled.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a", "§2.3"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "List.filled(3, 0)",
+      "mode": "call",
+      "entry": "zeros",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a zero count is the empty list",
+      "mode": "call",
+      "entry": "empty",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    },
+    {
+      "name": "a count from the host",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a zero count from the host",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    },
+    {
+      "name": "a negative count from the host fails at the call",
+      "mode": "call",
+      "entry": "count",
+      "args": [
+        {
+          "int": "-3"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 14,
+            "col": 16
+          }
+        }
+      }
+    },
+    {
+      "name": "List.filled(-1, 0) loads and fails at the call",
+      "mode": "call",
+      "entry": "negative",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 18,
+            "col": 16
+          }
+        }
+      }
+    },
+    {
+      "name": "nested construction is inferred as List<List<Int>>",
+      "mode": "call",
+      "entry": "grid",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "list": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                },
+                {
+                  "list": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "generic and nested element types",
+      "mode": "call",
+      "entry": "generic",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "a"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "bool": true
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "list": []
+                },
+                {
+                  "list": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

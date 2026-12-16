@@ -1,0 +1,16 @@
+// §5.3.1 List.get(list, index) never fails: Some(element) in range, None for
+// every other Int, including negative indices and any index of an empty list.
+// It is an ordinary function value, so it can be piped.
+fn get(i: Int) -> Int? {
+    List.get([10, 20, 30], i)
+}
+
+fn get_empty(i: Int) -> String? {
+    let xs: List<String> = []
+    List.get(xs, i)
+}
+
+fn piped() -> (Int?, Int?) {
+    let grid = List.filled(2, List.filled(2, 5))
+    (grid[1] |> List.get(0), [1, 2] |> List.get(-1))
+}

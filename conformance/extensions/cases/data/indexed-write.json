@@ -1,0 +1,380 @@
+{
+  "format": "telos-conformance/1",
+  "title": "xs[i] = v updates one element of a mut root; copies and other rows keep their values",
+  "source": "indexed-write.telos",
+  "tier": "normative",
+  "spec": ["§5.3.1", "12a", "§5.3"],
+  "note": "Decision 20 (§13) settles zero-based List indexing, List.filled, List.get and indexed places (§5.3.1). Out-of-range indices and negative counts are defects: the run fails with kind runtime at the location given.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "xs[1] = 42",
+      "mode": "call",
+      "entry": "write",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "10"
+            },
+            {
+              "int": "42"
+            },
+            {
+              "int": "30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a copy of [1, 2, 3] changed at 0 leaves the original",
+      "mode": "call",
+      "entry": "copy",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "99"
+            },
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "grid[0][0] = 1 in a filled 8x8 grid leaves grid[1][0]",
+      "mode": "call",
+      "entry": "filled_grid",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nested writes; the value may read the root",
+      "mode": "call",
+      "entry": "nested",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "list": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "8"
+                },
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "7"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "field and index selectors in either order",
+      "mode": "call",
+      "entry": "mixed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "list": [
+                    {
+                      "int": "0"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                },
+                {
+                  "list": [
+                    {
+                      "int": "5"
+                    },
+                    {
+                      "int": "0"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "int": "9"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a functional update through a generic mut copy",
+      "mode": "call",
+      "entry": "generic",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "z"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "2"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a write in range",
+      "mode": "call",
+      "entry": "write_at",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "writing at the length fails at the [",
+      "mode": "call",
+      "entry": "write_at",
+      "args": [
+        {
+          "int": "3"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 52,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "writing at -1 fails at the [",
+      "mode": "call",
+      "entry": "write_at",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 52,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "writing into an empty list fails at the [",
+      "mode": "call",
+      "entry": "write_empty",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 58,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "a nested write in range",
+      "mode": "call",
+      "entry": "write_cell",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "list": [
+                {
+                  "int": "0"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "0"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an outer index out of range fails at the first [",
+      "mode": "call",
+      "entry": "write_cell",
+      "args": [
+        {
+          "int": "2"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 64,
+            "col": 9
+          }
+        }
+      }
+    },
+    {
+      "name": "an inner index out of range fails at the second [",
+      "mode": "call",
+      "entry": "write_cell",
+      "args": [
+        {
+          "int": "0"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 64,
+            "col": 12
+          }
+        }
+      }
+    }
+  ]
+}

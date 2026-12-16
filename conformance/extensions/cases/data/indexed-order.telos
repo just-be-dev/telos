@@ -1,0 +1,74 @@
+// §5.3.1 Evaluation order and atomicity. An assignment evaluates its indices
+// left to right, then the value, each once, then commits: it reads the root,
+// checks every index and stores. Because the root is read last, a write made
+// while the operands run is kept, and bounds are checked against the list
+// actually updated. A failed commit stores nothing, even as seen by cleanup.
+effect Log =
+    | Ev(label: String) -> Unit
+    | Seen(first: Int, second: Int) -> Unit
+
+fn order_demo() -> (String, List<List<Int>>) {
+    mut order = ""
+    mut grid = List.filled(2, List.filled(2, 0))
+    let mark = fn(label: String, n: Int) -> Int {
+        order = "{order}{label}"
+        n
+    }
+    grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
+    (order, grid)
+}
+
+fn mark(label: String, n: Int) -> Int requires Log {
+    Log.Ev(label)
+    n
+}
+
+// Each index and the value run once, in source order, before the commit
+// fails at the second `[`. The release sees the grid before the assignment.
+fn failed_write() -> Unit requires Log {
+    mut grid = List.filled(2, List.filled(2, 0))
+    grid[0][0] = 1
+    bracket(fn() { () }, fn(_) { Log.Seen(grid[0][0], grid[1][1]) }, fn(_) {
+        grid[mark("r", 1)][mark("c", 2)] = mark("v", 9)
+    })
+}
+
+// A read evaluates the list, then the index, each once.
+fn read_order() -> Int requires Log {
+    let xs = [10, 20, 30]
+    let pick = fn() -> List<Int> {
+        Log.Ev("list")
+        xs
+    }
+    pick()[mark("index", 2)]
+}
+
+fn late_root() -> List<List<Int>> {
+    mut grid = List.filled(2, List.filled(2, 0))
+    let bump = fn() -> Int {
+        grid[1][1] = 9
+        1
+    }
+    grid[0][0] = bump()
+    grid
+}
+
+fn shrink() -> List<Int> {
+    mut xs = [1, 2, 3]
+    let cut = fn() -> Int {
+        xs = [1]
+        0
+    }
+    xs[2] = cut()
+    xs
+}
+
+fn grow() -> List<Int> {
+    mut xs: List<Int> = []
+    let fill = fn() -> Int {
+        xs = [0, 0, 0]
+        7
+    }
+    xs[2] = fill()
+    xs
+}

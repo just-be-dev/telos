@@ -1,7 +1,8 @@
 # Extension acceptance cases
 
 These tests cover the features listed under "Not implemented" in the README
-at `41710c4`. The core fixtures in `conformance/cases/` predate these features.
+at `41710c4`, and features specified since (indexed lists, §5.3.1). The core
+fixtures in `conformance/cases/` predate these features.
 
 Use these cases to check a new implementation of a feature. The expected
 results come from the spec (`spec/`, §2–§13) and the provisional decisions in `index.json`.
@@ -156,7 +157,9 @@ them. `host::validate` checks the catalogue against `index.json`.
 `index.json` has one entry per README bullet: the bullet text, its spec
 sections, and the ids of positive cases, negative cases and pending files
 (with `needs` and a one-line `gap`). `provisional` holds the text of the
-decisions the cases cite.
+decisions the cases cite. Features specified after the README's revision
+follow the bullets as entries marked `added` (the commit that specified
+them), with a summary in place of the bullet text; `--readme` skips them.
 
 | feature (`--feature`) | positive | negative | pending |
 |---|---:|---:|---:|
@@ -169,10 +172,11 @@ decisions the cases cite.
 | `contracts-descriptions` | 2 | 5 | 0 |
 | `concurrency-cleanup-durability` | 5 | 7 | 10 |
 | `numerics` | 5 | 1 | 0 |
+| `indexed-lists` (added) | 6 | 10 | 0 |
 
-99 cases (161 runs) and 12 pending files (all need a host protocol).
+115 cases (212 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
-`41710c4`, whose nine bullets the entries quote verbatim.
+`41710c4`, whose nine bullets the first nine entries quote verbatim.
 
 ## Reading a case
 

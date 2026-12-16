@@ -1,0 +1,66 @@
+// §5.3.1 Writing and value semantics. `root[i] = v`, and any mix of `.f` and
+// `[i]` selectors, stores in a `mut` root a copy that differs at one place.
+// Copies, other rows and the original value never change. An index out of
+// range at the commit is a defect at that selector's `[`.
+fn write() -> List<Int> {
+    mut xs = [10, 20, 30]
+    xs[1] = 42
+    xs
+}
+
+fn copy() -> (Int, Int, List<Int>) {
+    let original = [1, 2, 3]
+    mut copy = original
+    copy[0] = 99
+    (original[0], copy[0], original)
+}
+
+fn filled_grid() -> (Int, Int, Int) {
+    mut grid = List.filled(8, List.filled(8, 0))
+    grid[0][0] = 1
+    (grid[0][0], grid[1][0], grid[7][7])
+}
+
+fn nested() -> List<List<Int>> {
+    mut grid = List.filled(3, List.filled(4, 0))
+    grid[2][3] = 7
+    grid[0][1] = grid[2][3] + 1
+    grid
+}
+
+fn mixed() -> (List<List<Int>>, Int, Int) {
+    mut game = { rows: [[0, 0], [0, 0]], turn: 1 }
+    game.rows[1][0] = 5
+    mut points = [{ x: 1, y: 2 }, { x: 3, y: 4 }]
+    points[1].x = 9
+    (game.rows, points[1].x, points[0].x)
+}
+
+fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
+    mut out = xs
+    out[i] = v
+    out
+}
+
+fn generic() -> (List<String>, List<Int>) {
+    let names = ["a", "b"]
+    (replaced(names, 1, "z"), replaced([1], 0, 2))
+}
+
+fn write_at(i: Int) -> List<Int> {
+    mut xs = [1, 2, 3]
+    xs[i] = 0
+    xs
+}
+
+fn write_empty(i: Int) -> List<Int> {
+    mut xs: List<Int> = []
+    xs[i] = 0
+    xs
+}
+
+fn write_cell(r: Int, c: Int) -> List<List<Int>> {
+    mut grid = List.filled(2, List.filled(2, 0))
+    grid[r][c] = 1
+    grid
+}
