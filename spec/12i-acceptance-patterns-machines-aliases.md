@@ -55,14 +55,14 @@ These cases are provisional (§6.5 is **Proposed**).
 | Return a pair from a `Unit` operation | Reject. The clause returns the next state. |
 | Return `Ok(receipt)` as the reply of a `Result<Receipt, E>` operation | Reject. Write `receipt`. |
 | A bare error escaping a clause whose operation has no error layer | Reject the undeclared failure. |
-| Use `with resume` in a machine clause | Reject. |
+| Append `, k` or `, _` after the operation in a paired machine clause | Reject. |
 | Use `become`, an assignment to the state or a separate event declaration | Reject. These forms do not exist. |
 | Write `Locked { Authenticate(pin) => … Logout => … }` and the equivalent paired `Locked, …` clauses | Identical dispatch, answers, coverage and diagnostics except for the source location. |
 | Mix groups and paired clauses, with a paired clause between two groups | Accept. Clause order is the expanded source order. Earlier clauses shadow later ones as usual. |
 | Group `Authenticated(account) as s { Withdraw(amount) => (s, receipt) }` | Accept. `s` is the current `Authenticated` state and `(s, receipt)` is a valid `(S, T)`. |
 | Omit `Withdraw` for `Locked` when only groups are written | Reject the same incomplete coverage as for paired clauses. |
 | Repeat `Withdraw(_)` twice in one group, or after a covering paired clause | Reject the unreachable clause. |
-| Empty group, nested group, state pattern or `with resume` in a group clause | Reject. |
+| Empty group, nested group, state pattern or continuation binding in a group clause | Reject. |
 | A group clause that fails, or whose `Bank` call fails | The caller gets the failure and the state is unchanged, as for a paired clause. |
 | A group clause that calls the machine's own operation | Reject or defect as for a paired clause. |
 | Bind `account` in the head and again in `Withdraw(account)` inside the group | Reject the duplicate name. |

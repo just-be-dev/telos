@@ -6,7 +6,14 @@
 
 **Core.** A named `impl name(parameters) for Effect` declares a configurable implementation. Its operation clauses define the responses to requests routed to an installed instance.
 
-Write operation clauses directly in the implementation body after initialization and any forwarding declarations. Each clause consists of an operation pattern, `=>` and one expression or block. No leading `|`, enclosing `match` or method declaration is used. The same syntax applies to named, canonical, anonymous, inline and parameterized implementations. At the top level of the body, the first operation pattern followed by `=>` or `with resume =>` begins the clause list. After that point, only clauses are allowed. A block on the right can contain ordinary statements and nested matches. In clause position the target interface supplies the constructor namespace. Qualify ambiguous names (§5.6.5). The explicit resumption form places `with resume` before `=>` (§7).
+Write operation clauses directly in the implementation body after initialization and any forwarding declarations. An operation pattern can be followed by a comma and a continuation binding (§7). No leading `|`, enclosing `match` or method declaration is used. The same syntax applies to named, canonical, anonymous, inline and parameterized implementations. At the top level of the body, the first complete clause head through `=>` begins the clause list. After that point, only clauses are allowed. A block on the right can contain ordinary statements and nested matches. In clause position the target interface supplies the constructor namespace. Qualify ambiguous names (§5.6.5).
+
+```ebnf
+impl_clause = operation_pattern [ "," continuation_binding ] "=>" ( expression | block )
+continuation_binding = identifier | "_"
+```
+
+In `Find(id), k => k(lookup(id))`, only `id` matches a request argument. The binding after the closing parenthesis belongs to the clause. It does not change the operation's arity, dispatch, coverage or usefulness. Reject a continuation name already bound in the same pattern.
 
 ```text
 impl mock_directory() for Directory {

@@ -135,6 +135,8 @@ Write `B` for the normal body type, `A` for the handler answer and `T` for one o
 | `discard r -> done` | Consume `r` and unwind its abandoned scopes before transferring `()` to `done`. Cleanup can suspend. |
 | `abort p(v)` | Abandon the intervening computation and deliver an answer to the targeted escape boundary after cleanup. No resumption right is produced. |
 
+Lower `Op(args), k => body` by binding the owned handle to `k`. A call through that binding lowers to the IR resumption instruction regardless of the source spelling. For `Op(args), _ => body`, discard the handle and enter the body at the discard destination. On every exit from a named clause discard any handle still owned there. A resumed or transferred handle is no longer owned by the clause.
+
 An implicit-resumption clause can use an ordinary call when its control behavior permits. Closing a resumed segment must leave the installation's outer resource owner alive until the original handler invocation finishes. Cleanup belongs to one owner at a time, including during cancellation.
 
 #### 10.8.3 Worked example — returning to a handler
@@ -144,7 +146,7 @@ effect Choose =
     | Value -> Int
 
 impl add_one() for Choose {
-    Value with resume => {
+    Value, resume => {
         let answer = resume(10)
         answer + 1
     }

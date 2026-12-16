@@ -6,17 +6,47 @@
 
 **Core.** A continuation represents the rest of one suspended execution up to its handler. It is affine. It may be resumed once or discarded. Moving it transfers the right to resume. Copying it, resuming it twice or using it after transfer is invalid.
 
-**Proposed.** A normal clause returns the operation's result and resumes implicitly. An explicit clause takes responsibility for the continuation.
+**Core.** The clause head determines who resumes the suspended computation.
+For an operation returning `T` inside a result-preserving handler whose body
+returns `A`, the three forms have these contracts.
+
+| Clause | Expected body type | Behavior |
+| --- | --- | --- |
+| `Next => value` | `T` | Supply the operation result and resume implicitly once on success. |
+| `Next, k => body` | `A` | Bind the one-shot continuation as `k`. The clause supplies the handled answer. |
+| `Next, _ => body` | `A` | Discard the continuation without binding it. The clause supplies the handled answer. |
+
+The name after the comma is local to the clause body. `resume` is an ordinary
+identifier. Calling `k(value)` consumes the continuation, supplies a `T` at the
+operation site and returns the resumed computation's answer `A` with its remaining
+effects. Neither explicit form inserts a resumption on any path. A named continuation
+still owned on exit is discarded (§10.8.2). The wildcard gives up the right to resume
+on entry. Both forms obey the same cleanup and borrowing rules.
 
 ```text
 impl fixed(value: Int) for Counter {
-    Next with resume => {
-        resume(value)
+    Next => value
+}
+
+impl add_one() for Counter {
+    Next, resume => {
+        let answer = resume(10)
+        answer + 1
     }
+}
+
+impl stop() for Counter {
+    Next, _ => 7
 }
 ```
 
-For a result-preserving handler around a body returning `A`, an operation returning `T` gives the clause a continuation accepting `T` and producing `A` with the remaining effects. The clause itself must produce `A`. A handler that changes the answer type also needs a rule for normal body completion. The surface syntax for this rule is open.
+For the body `(Counter.Next * 2)`, `given fixed(10)` yields `20`.
+Replacing the ordinary clause with `Next, k => k(value)` gives the same result.
+With `given add_one()`, the multiplication yields `20` and the clause returns `21`.
+With `given stop()`, the multiplication never runs and the result is `7`.
+The last two implementations require an integer answer (§6.1.8).
+
+A handler that changes the answer type also needs a rule for normal body completion. The surface syntax for this rule is open.
 
 Discarding a continuation must unwind its suspended scopes and run pending cleanup once. A scheduler may own a suspended computation while waiting for the host. Cancellation and completion must compete for the same one-shot right. A late completion cannot resume cancelled work. The API for transferring ownership out of a clause remains open.
 

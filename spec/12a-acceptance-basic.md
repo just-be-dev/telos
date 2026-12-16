@@ -67,6 +67,13 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Invoke a parent boundary exit in a forked child | Reject the cross-fiber transfer. |
 | Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
 | Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |
+| Evaluate `(Counter.Next * 2)` with the three installers of §7 | Obtain `20`, `21` and `7` respectively. |
+| Rename `resume` to `k` consistently in `add_one` | Preserve the result. A local function named `resume` in an ordinary clause has no special meaning. |
+| Compare `Find(_), k` and `Find(_), _` for a unary operation | Each covers every argument. Reject the second as unreachable if both appear in that order. |
+| Write `Find(id), id => id` | Reject the duplicate binding. |
+| Use `Next, k => k(10)` in a body returning a string | Accept. The argument is an integer and the clause answer is a string. Reject `Next, _ => 10` in that context. |
+| Discard with `Next, _ => 7` while the suspended computation owns a resource | Complete its cleanup once before entering the clause body. Skip the suspended remainder. |
+| Return from a named clause without using its continuation | Discard exactly once on exit. Never insert an implicit resume. |
 | Resume once on each of two mutually exclusive branches | Accept if neither branch otherwise consumes the continuation. |
 | Resume twice on one reachable path | Reject the second use. |
 | Return a child handle from its scope | Reject the escaping handle. |
