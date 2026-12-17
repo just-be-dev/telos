@@ -47,7 +47,7 @@ module instead.
 | Export | Signature | Meaning |
 | --- | --- | --- |
 | `memory` | memory | The module's linear memory. |
-| `telos_abi_version` | `() -> i32` | The protocol version, currently `5` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`; 4 added module graphs: `graph_*`, `origin`; 5 added the bundled standard library: `std`). The adapter refuses any other. |
+| `telos_abi_version` | `() -> i32` | The protocol version, currently `5` (3 added tasks: `outstanding`, `complete_together`, `task` and `withdrawn`; 4 added module graphs: `graph_*`, `origin`; 5 added the bundled standard library: `std`, and later `contract`). The adapter refuses any other version; `telos_contract` is optional within 5, so a module built before it still loads and only `contract` fails (`TelosWasm#supports`). |
 | `telos_input` | `(len) -> ptr` | Size the input buffer to `len` bytes; its address. |
 | `telos_<op>` | `(len) -> out_len` | Run `<op>` on the first `len` bytes of the input buffer; the response's length. |
 | `telos_output` | `() -> ptr` | The address of the last response. |

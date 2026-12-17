@@ -1,0 +1,6 @@
+// The imported module: an effect named like one of the entry module's, generic here.
+pub effect Log<T> = Write(entry: T) -> Unit
+
+pub fn audit(line: String) requires Log<String> {
+    Log.Write(line)
+}

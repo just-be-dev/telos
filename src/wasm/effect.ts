@@ -59,6 +59,7 @@ import {
   type ResolveAnswer,
   type SyncModuleLoader,
 } from "./modules.ts";
+import { HostContract } from "./contract.ts";
 import { defaultTelosModule } from "./shared.ts";
 
 export {
@@ -69,6 +70,16 @@ export {
 } from "../failures.ts";
 export { TelosHostError };
 export type { HostRequest, Program, Signature, StartOptions, Value };
+export {
+  ContractEffect,
+  ContractEntry,
+  ContractErrorDecl,
+  ContractField,
+  ContractOrigin,
+  ContractType,
+  ContractTypeDecl,
+  HostContract,
+} from "./contract.ts";
 export { memoryModules, moduleDenied, moduleFailed } from "./modules.ts";
 export type {
   LoadAnswer,
@@ -229,6 +240,43 @@ export const signature = (
     attemptExec(() => program.signature(name)),
     "TelosRuntimeError",
     (e) => Effect.die(e),
+  );
+
+/** A host contract document did not decode: another format version, or not a contract. */
+export class HostContractInvalid extends Schema.TaggedError<
+  HostContractInvalid,
+  { readonly brand: unique symbol }
+>()("HostContractInvalid", { message: Schema.String, cause: Schema.Unknown }) {}
+
+const decodeContract = Schema.decodeUnknownEffect(HostContract);
+
+/**
+ * Validate a host contract document (`telos inspect` output, parsed) against format
+ * `telos.host-contract` version 1. Unknown fields are dropped.
+ */
+export const decodeHostContract = (
+  document: unknown,
+): Effect.Effect<HostContract, HostContractInvalid> =>
+  Effect.mapError(
+    decodeContract(document),
+    (cause) => new HostContractInvalid({ message: cause.message, cause }),
+  );
+
+/**
+ * The program's host contract (docs/host-contract.md): every function of the entry
+ * module, or the named `entries`, decoded with `HostContract`. Fails with
+ * `TelosHostError` for a name that is not a function of the entry module, for a
+ * disposed program (after its scope closed) and for a module built before the
+ * `contract` operation; with `HostContractInvalid` when the module's document is
+ * not version 1.
+ */
+export const contract = (
+  program: Program,
+  entries?: ReadonlyArray<string>,
+): Effect.Effect<HostContract, TelosHostError | HostContractInvalid> =>
+  attemptExec(() => program.contract(entries)).pipe(
+    Effect.catchTag("TelosRuntimeError", (e) => Effect.die(e)),
+    Effect.flatMap(decodeHostContract),
   );
 
 /** Call an entry with no host requirements. */

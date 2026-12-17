@@ -439,14 +439,23 @@ const OPERATIONS = [
 ] as const;
 type Operation = (typeof OPERATIONS)[number];
 
+/**
+ * Operations added within ABI 5: a module built before them still loads, and only
+ * these operations fail (`TelosWasm#supports` tells).
+ */
+const OPTIONAL_OPERATIONS: ReadonlySet<Operation> = new Set(["contract"]);
+
 interface Exports {
   readonly memory: WebAssembly.Memory;
   /** `telos_input(len)`: the address of a `len`-byte input buffer. */
   readonly input: (len: number) => number;
   /** `telos_output()`: the address of the last response. */
   readonly output: () => number;
-  /** `telos_<op>(len)`: handle the request in the input buffer; the response length. */
-  readonly ops: Readonly<Record<Operation, (len: number) => number>>;
+  /**
+   * `telos_<op>(len)`: handle the request in the input buffer; the response length.
+   * An `OPTIONAL_OPERATIONS` member the module does not export is absent.
+   */
+  readonly ops: Readonly<Partial<Record<Operation, (len: number) => number>>>;
 }
 
 const isOperation = (op: string): op is Operation => OPERATIONS.some((o) => o === op);
@@ -466,36 +475,14 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
   if (version !== ABI_VERSION) {
     throw new Error(`telos-wasm speaks protocol ${version}; this adapter speaks ${ABI_VERSION}`);
   }
-  const op = (name: Operation): ((len: number) => number) => fn(`telos_${name}`);
-  return {
-    memory,
-    input: fn("telos_input"),
-    output: fn("telos_output"),
-    ops: {
-      load: op("load"),
-      check: op("check"),
-      outline: op("outline"),
-      std: op("std"),
-      signature: op("signature"),
-      contract: op("contract"),
-      call: op("call"),
-      start: op("start"),
-      step: op("step"),
-      pending: op("pending"),
-      outstanding: op("outstanding"),
-      complete: op("complete"),
-      complete_together: op("complete_together"),
-      cancel: op("cancel"),
-      abandon: op("abandon"),
-      drop_program: op("drop_program"),
-      drop_execution: op("drop_execution"),
-      graph_begin: op("graph_begin"),
-      graph_answer: op("graph_answer"),
-      graph_link: op("graph_link"),
-      graph_drop: op("graph_drop"),
-      stats: op("stats"),
-    },
-  };
+  const ops: Partial<Record<Operation, (len: number) => number>> = {};
+  for (const name of OPERATIONS) {
+    if (OPTIONAL_OPERATIONS.has(name) && typeof instance.exports[`telos_${name}`] !== "function") {
+      continue;
+    }
+    ops[name] = fn(`telos_${name}`);
+  }
+  return { memory, input: fn("telos_input"), output: fn("telos_output"), ops };
 }
 
 /** What `check` reports without loading: the checker's status and diagnostics. */
@@ -608,13 +595,20 @@ export class TelosWasm {
   raw(op: string, request: string | Uint8Array): string {
     if (!isOperation(op)) throw new Error(`telos-wasm has no operation ${op}`);
     if (this.#trapped !== null) throw this.#trapped;
-    const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
     const e = this.#exports;
+    const handle = e.ops[op];
+    if (handle === undefined) {
+      throw new TelosError(
+        "host",
+        `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
+      );
+    }
+    const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
     try {
       // usize is an i32 across the boundary: `>>> 0` reads addresses above 2 GiB.
       const input = e.input(bytes.length) >>> 0;
       new Uint8Array(e.memory.buffer, input, bytes.length).set(bytes);
-      const length = e.ops[op](bytes.length) >>> 0;
+      const length = handle(bytes.length) >>> 0;
       // Memory may have grown during the call: take a fresh view.
       const output = e.output() >>> 0;
       return this.#decoder.decode(new Uint8Array(e.memory.buffer, output, length));
@@ -643,6 +637,15 @@ export class TelosWasm {
   /** @internal */
   untrack(owner: object): void {
     this.#finalizer.unregister(owner);
+  }
+
+  /**
+   * Whether the module has operation `op`. Every operation of protocol
+   * `ABI_VERSION` is required except those added within it (`contract`): a module
+   * built before one still loads, and only that operation throws.
+   */
+  supports(op: string): boolean {
+    return isOperation(op) && this.#exports.ops[op] !== undefined;
   }
 
   /** True once the instance trapped; every later call throws `TelosWasmTrap`. */
@@ -844,6 +847,10 @@ export class Program {
   /**
    * The program's host contract (docs/host-contract.md): every function of the entry
    * module, or the named `entries`, with the effects, types and errors they reach.
+   * The module is trusted, so the document is not validated here (the Effect API's
+   * `contract` decodes it). Throws `TelosWasmError` (kind "host") for a name that is
+   * not a function of the entry module, and `TelosError` (kind "host") when the module
+   * predates the operation (`TelosWasm#supports("contract")` is false).
    */
   contract(entries?: ReadonlyArray<string>): HostContract {
     const request =
