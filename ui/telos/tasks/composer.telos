@@ -27,13 +27,13 @@ pub fn init() -> ComposerModel {
 
 pub fn update(model: ComposerModel, message: ComposerMessage) -> Step<ComposerModel, ComposerEvent> {
     match message {
-        UpdatedNewTitle(text) => ui.stay({ draft: text, invalid: false })
+        UpdatedNewTitle(text) => ui.set({ draft: text, invalid: false })
         SubmittedNewTask => {
             let title = search.trim(model.draft)
             if search.is_blank(title) {
-                ui.stay({ ..model, invalid: true }) |> ui.focus(field_id())
+                ui.set({ ..model, invalid: true }) |> ui.focus(field_id())
             } else {
-                ui.stay(init()) |> ui.emit(Submitted(title)) |> ui.focus(field_id())
+                ui.set(init()) |> ui.emit(Submitted(title)) |> ui.focus(field_id())
             }
         }
     }

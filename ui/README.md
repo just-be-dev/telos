@@ -55,7 +55,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Node<M>
   type (`composer.view(model.composer, SentComposer)`) or a closure that adds a key
   (`fn(m) { SentRow(key, m) }`).
 - **`update` returns a `Step`**: the next Model, the events for the parent, and
-  `Command`s for the host (`ui.stay(model) |> ui.emit(Toggled(done)) |> ui.focus("id")`).
+  `Command`s for the host (`ui.set(model) |> ui.emit(Toggled(done)) |> ui.focus("id")`).
 - **Parents handle child events in `update`.** `ui.adopt(child_step, parent_model, on_event)`
   keeps the child's commands and folds its events into the parent's step, in order.
 - **Keyed children** (`List<Child<S>>`): `ui.keep(children, keys, init)` keeps exactly
@@ -126,7 +126,7 @@ and nothing about reduced motion (there is no motion).
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | `Component.define({ props, model, message, events })`  | A module with a Model, message and event type; props are `update`/`view` arguments    |
 | `init`, `update`, `view` (pure)                        | The same, as plain Telos functions                                                   |
-| `$.set`, `$.emit`, `$.run(command)`                    | `ui.stay`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
+| `$.set`, `$.emit`, `$.run(command)`                    | `ui.set`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
 | `h.el("li").on("click", Msg()).children(...)`          | `ui.li() \|> ui.on_click(Msg) \|> ui.children([...])`                                  |
 | Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and calls the child's `view` |
 | `events` reported to the parent                        | `Step.events`, folded by `ui.adopt`                                                  |

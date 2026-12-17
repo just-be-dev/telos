@@ -36,25 +36,25 @@ fn element_id(task: Task, part: String) -> String {
 }
 
 fn stop_editing(model: TaskRowModel, task: Task) -> Step<TaskRowModel, TaskRowEvent> {
-    ui.stay({ editing: false, draft: "" }) |> ui.focus(element_id(task, "edit"))
+    ui.set({ editing: false, draft: "" }) |> ui.focus(element_id(task, "edit"))
 }
 
 pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<TaskRowModel, TaskRowEvent> {
     match message {
-        ToggledDone(done) => ui.stay(model) |> ui.emit(Toggled(done))
-        ClickedEdit => ui.stay({ editing: true, draft: task.title }) |> ui.focus(element_id(task, "title"))
-        UpdatedDraft(text) => ui.stay({ ..model, draft: text })
-        PressedDraftKey(key) => if key == "Escape" { stop_editing(model, task) } else { ui.stay(model) }
+        ToggledDone(done) => ui.set(model) |> ui.emit(Toggled(done))
+        ClickedEdit => ui.set({ editing: true, draft: task.title }) |> ui.focus(element_id(task, "title"))
+        UpdatedDraft(text) => ui.set({ ..model, draft: text })
+        PressedDraftKey(key) => if key == "Escape" { stop_editing(model, task) } else { ui.set(model) }
         ClickedCancelEdit => stop_editing(model, task)
         SubmittedDraft => {
             let title = search.trim(model.draft)
             if search.is_blank(title) {
-                ui.stay(model) |> ui.focus(element_id(task, "title"))
+                ui.set(model) |> ui.focus(element_id(task, "title"))
             } else {
                 stop_editing(model, task) |> ui.emit(RequestedRename(title))
             }
         }
-        ClickedRemove => ui.stay(model) |> ui.emit(RequestedRemove)
+        ClickedRemove => ui.set(model) |> ui.emit(RequestedRemove)
     }
 }
 

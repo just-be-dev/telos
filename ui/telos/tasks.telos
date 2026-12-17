@@ -51,7 +51,7 @@ pub fn init() -> Step<TaskListModel, TaskListEvent> {
         { id: 2, title: "Write the view in Telos", done: false },
         { id: 3, title: "Check focus and labels", done: false },
     ]
-    ui.stay({
+    ui.set({
         tasks: tasks,
         next_id: 4,
         filter: All,
@@ -90,7 +90,7 @@ fn composer_reported(model: TaskListModel, event: ComposerEvent) -> Step<TaskLis
         Submitted(title) => {
             let added = { id: model.next_id, title: title, done: false }
             let next = with_tasks(model, list.append(model.tasks, added), "Added “{title}”.")
-            ui.stay({ ..next, next_id: model.next_id + 1 })
+            ui.set({ ..next, next_id: model.next_id + 1 })
         }
     }
 }
@@ -106,18 +106,18 @@ fn row_reported(model: TaskListModel, key: String, event: TaskRowEvent) -> Step<
                 }
                 None => ""
             }
-            ui.stay(with_tasks(model, tasks, status))
+            ui.set(with_tasks(model, tasks, status))
         }
         RequestedRename(title) => {
             let tasks = change_task(model.tasks, key, fn(t: Task) -> Task { { ..t, title: title } })
-            ui.stay(with_tasks(model, tasks, "Renamed to “{title}”."))
+            ui.set(with_tasks(model, tasks, "Renamed to “{title}”."))
         }
         RequestedRemove => {
             let title = match find_task(model.tasks, key) {
                 Some(t) => t.title
                 None => ""
             }
-            ui.stay(with_tasks(model, without_task(model.tasks, key), "Deleted “{title}”."))
+            ui.set(with_tasks(model, without_task(model.tasks, key), "Deleted “{title}”."))
                 |> ui.focus(composer.field_id())
         }
     }
@@ -138,17 +138,17 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
                     row_reported(current, key, event)
                 })
             }
-            None => ui.stay(model)
+            None => ui.set(model)
         }
-        UpdatedQuery(query) => ui.stay({ ..model, query: query })
-        PickedFilter(filter) => ui.stay({ ..model, filter: filter })
+        UpdatedQuery(query) => ui.set({ ..model, query: query })
+        PickedFilter(filter) => ui.set({ ..model, filter: filter })
         ClickedClearDone => {
             mut kept: List<Task> = []
             mut cleared = 0
             for t in model.tasks {
                 if t.done { cleared += 1 } else { kept = list.append(kept, t) }
             }
-            ui.stay(with_tasks(model, kept, "Cleared {cleared} done."))
+            ui.set(with_tasks(model, kept, "Cleared {cleared} done."))
         }
     }
 }

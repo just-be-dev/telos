@@ -205,7 +205,9 @@ pub type Command =
 // (in order) and the commands to perform.
 pub type Step<S, E> = { model: S, events: List<E>, commands: List<Command> }
 
-pub fn stay<S, E>(model: S) -> Step<S, E> {
+// A Step with the next Model and nothing else (Effect UI's `$.set`); pipe on
+// `emit`, `focus` or `command` to add more.
+pub fn set<S, E>(model: S) -> Step<S, E> {
     { model: model, events: [], commands: [] }
 }
 
