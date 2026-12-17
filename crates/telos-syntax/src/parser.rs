@@ -123,6 +123,8 @@ pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Modul
         depth: 0,
         max_depth: options.max_depth,
         grouped: HashSet::new(),
+        header: Header::None,
+        trailing: HashSet::new(),
     };
     parser.module()
 }
@@ -154,6 +156,24 @@ struct Parser<'s> {
     max_depth: u32,
     /// Spans of parenthesized calls, which a pipe calls as a whole.
     grouped: HashSet<Span>,
+    /// Parsing the header of an `if`, `while`, `for` or `match`, outside any
+    /// bracket: a `{` after a call ends the header instead of starting a
+    /// trailing closure (spec §3.1.1).
+    header: Header,
+    /// Spans of calls written with a trailing closure, which must stay their last
+    /// argument: a `<|` or `<-` stage cannot append after it.
+    trailing: HashSet<Span>,
+}
+
+/// Where an expression is parsed, for trailing closures (spec §3.1.1).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Header {
+    /// Anywhere a trailing closure may follow a call.
+    None,
+    /// The header of an `if`, `while` or `for`: a `{` after a call starts the body.
+    Block,
+    /// The scrutinee of a `match`: a `{` after a call starts the arms.
+    Match,
 }
 
 /// The header of an `impl`, before its body.
@@ -317,6 +337,23 @@ impl Parser<'_> {
         result
     }
 
+    /// Run `f` with trailing closures off (`header`) or on again inside brackets.
+    fn with_header<T>(
+        &mut self,
+        header: Header,
+        f: impl FnOnce(&mut Self) -> PResult<T>,
+    ) -> PResult<T> {
+        let saved = std::mem::replace(&mut self.header, header);
+        let result = f(self);
+        self.header = saved;
+        result
+    }
+
+    /// The expression in the header of an `if`, `while`, `for` or `match`.
+    fn header_expression(&mut self, header: Header) -> PResult<Expr> {
+        self.with_header(header, Self::expression)
+    }
+
     fn expect_new_line(&self) -> PResult<()> {
         if !self.is_sym(Symbol::RBrace) && !self.peek().newline_before {
             return Err(self.expected_new_line());
@@ -331,7 +368,11 @@ impl Parser<'_> {
     }
 
     /// `( item, ... )` with an optional trailing comma, after the `(` was seen.
-    fn comma_list<T>(&mut self, mut item: impl FnMut(&mut Self) -> PResult<T>) -> PResult<Vec<T>> {
+    fn comma_list<T>(&mut self, item: impl FnMut(&mut Self) -> PResult<T>) -> PResult<Vec<T>> {
+        self.with_header(Header::None, |p| p.comma_items(item))
+    }
+
+    fn comma_items<T>(&mut self, mut item: impl FnMut(&mut Self) -> PResult<T>) -> PResult<Vec<T>> {
         self.expect_sym(Symbol::LParen)?;
         let mut items = Vec::new();
         while !self.is_sym(Symbol::RParen) {
@@ -1778,25 +1819,28 @@ impl Parser<'_> {
     /// `{ name: e, ..r }`, entries in source order.
     #[inline(never)]
     fn record_expr(&mut self) -> PResult<Expr> {
-        self.nested(|p| {
-            let start = p.next().span.start;
-            let mut entries = Vec::new();
-            while !p.is_sym(Symbol::RBrace) {
-                if p.is_sym(Symbol::DotDot) {
-                    p.next();
-                    entries.push(RecordEntry::Spread(p.expression()?));
-                } else {
-                    let name = p.expect_ident()?;
-                    p.expect_sym(Symbol::Colon)?;
-                    entries.push(RecordEntry::Field { name, value: p.expression()? });
-                }
-                if !p.is_sym(Symbol::RBrace) {
-                    p.expect_sym(Symbol::Comma)?;
-                }
+        self.with_header(Header::None, |p| p.nested(Self::record_entries))
+    }
+
+    fn record_entries(&mut self) -> PResult<Expr> {
+        let p = self;
+        let start = p.next().span.start;
+        let mut entries = Vec::new();
+        while !p.is_sym(Symbol::RBrace) {
+            if p.is_sym(Symbol::DotDot) {
+                p.next();
+                entries.push(RecordEntry::Spread(p.expression()?));
+            } else {
+                let name = p.expect_ident()?;
+                p.expect_sym(Symbol::Colon)?;
+                entries.push(RecordEntry::Field { name, value: p.expression()? });
             }
-            p.expect_sym(Symbol::RBrace)?;
-            Ok(Expr { kind: ExprKind::Record(entries), span: p.span_from(start) })
-        })
+            if !p.is_sym(Symbol::RBrace) {
+                p.expect_sym(Symbol::Comma)?;
+            }
+        }
+        p.expect_sym(Symbol::RBrace)?;
+        Ok(Expr { kind: ExprKind::Record(entries), span: p.span_from(start) })
     }
 
     /// `name` followed by `.field` and same-line `[index]` selectors, then `=`, at the
@@ -1859,7 +1903,7 @@ impl Parser<'_> {
     /// allowed inside. Returns the index and the `[`.
     fn index_brackets(&mut self) -> PResult<(Expr, Span)> {
         let open = self.expect_sym(Symbol::LBracket)?;
-        let index = self.expression()?;
+        let index = self.with_header(Header::None, Self::expression)?;
         if self.is_sym(Symbol::Comma) {
             return Err(self.error_here(
                 "An index takes exactly one expression: write `grid[r][c]`, not `grid[r, c]`",
@@ -1900,7 +1944,7 @@ impl Parser<'_> {
     fn block(&mut self) -> PResult<Block> {
         self.enter()?;
         let open = self.expect_sym(Symbol::LBrace)?;
-        let stmts = self.block_body()?;
+        let stmts = self.with_header(Header::None, Self::block_body)?;
         self.expect_sym(Symbol::RBrace)?;
         self.depth -= 1;
         Ok(Block { stmts, span: self.span_from(open.start) })
@@ -2104,6 +2148,16 @@ impl Parser<'_> {
     /// Lower `left op stage` to a call before evaluation (see [`crate::ast`]).
     fn lower_pipe(&self, op: Symbol, at: Span, left: Expr, stage: Expr) -> PResult<Expr> {
         let delayed = matches!(op, Symbol::Arrow | Symbol::ArrowLeft);
+        if matches!(op, Symbol::PipeLeft | Symbol::ArrowLeft)
+            && self.trailing.contains(&stage.span)
+            && !self.grouped.contains(&stage.span)
+        {
+            return Err(syntax_error(
+                "A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot \
+                 add one after it: pass the closure inside the parentheses",
+                at,
+            ));
+        }
         let (callee, mut args) = match stage.kind {
             ExprKind::Call { callee, args, .. } if !self.grouped.contains(&stage.span) => {
                 (*callee, args)
@@ -2310,7 +2364,21 @@ impl Parser<'_> {
                 }
                 Symbol::LParen => {
                     self.enter()?;
-                    let args = self.call_args()?;
+                    let mut args = self.call_args()?;
+                    if self.header == Header::Block
+                        && self.is_sym(Symbol::LBrace)
+                        && !self.peek().newline_before
+                        && self.at_closure_bindings()
+                    {
+                        return Err(self.error_here(
+                            "A `{` after a call in the header of an `if`, `while` or `for` \
+                             starts its body, not a trailing closure: parenthesize the call",
+                        ));
+                    }
+                    if self.at_trailing_closure() {
+                        args.push(Arg::Expr(self.trailing_closure()?));
+                        self.trailing.insert(self.span_from(start));
+                    }
                     ExprKind::Call { callee: Box::new(expr), args, open: span }
                 }
                 Symbol::LBracket => {
@@ -2380,6 +2448,78 @@ impl Parser<'_> {
         }
     }
 
+    /// A `{` on the line of a call's `)`, outside the header of an `if`, `while`,
+    /// `for` or `match`: a trailing closure (spec §3.1.1).
+    fn at_trailing_closure(&self) -> bool {
+        self.header == Header::None && self.is_sym(Symbol::LBrace) && !self.peek().newline_before
+    }
+
+    /// Whether the tokens after a trailing closure's `{` are its bindings: names or
+    /// `_`, separated by commas, then `=>`.
+    fn at_closure_bindings(&self) -> bool {
+        let mut i = 1;
+        loop {
+            if !(self.peek_at(i).kind == TokenKind::Ident || self.is_sym_at(Symbol::Underscore, i))
+            {
+                return false;
+            }
+            i += 1;
+            if self.is_sym_at(Symbol::FatArrow, i) {
+                return true;
+            }
+            if !self.is_sym_at(Symbol::Comma, i) {
+                return false;
+            }
+            i += 1;
+        }
+    }
+
+    /// `{ a, b => body }` or `{ body }` after a call's arguments: the call's last
+    /// argument, the closure `fn(a, b) { body }`. The closure and its body have
+    /// the span of the braces, distinct from the call's `(` and from every other site.
+    #[inline(never)]
+    fn trailing_closure(&mut self) -> PResult<Expr> {
+        if self.at_record() {
+            return Err(self.error_here(
+                "A `{` after a call's arguments starts a trailing closure, not a record: pass \
+                 the record inside the parentheses. Trailing closure bindings take no \
+                 annotations: write `fn(name: Type) { ... }` for those",
+            ));
+        }
+        self.with_header(Header::None, |p| {
+            p.enter()?;
+            let bound = p.at_closure_bindings();
+            let open = p.expect_sym(Symbol::LBrace)?;
+            let mut params = Vec::new();
+            if bound {
+                loop {
+                    let name = if p.is_sym(Symbol::Underscore) {
+                        Ident { name: "_".into(), span: p.next().span }
+                    } else {
+                        p.expect_ident()?
+                    };
+                    params.push(Param { span: name.span, name, ty: None });
+                    if p.is_sym(Symbol::FatArrow) {
+                        break;
+                    }
+                    p.expect_sym(Symbol::Comma)?;
+                }
+                p.expect_sym(Symbol::FatArrow)?;
+            }
+            let stmts = p.block_body()?;
+            p.expect_sym(Symbol::RBrace)?;
+            p.depth -= 1;
+            let span = p.span_from(open.start);
+            if p.is_sym(Symbol::LBrace) && !p.peek().newline_before {
+                return Err(p.error_here(
+                    "A call takes one trailing closure: pass the others inside the parentheses",
+                ));
+            }
+            let lambda = Lambda { params, ret: None, requires: None, body: Block { stmts, span } };
+            Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span })
+        })
+    }
+
     fn member_name(&mut self) -> PResult<Ident> {
         let token = self.peek();
         if !matches!(token.kind, TokenKind::Upper | TokenKind::Ident) {
@@ -2447,7 +2587,7 @@ impl Parser<'_> {
                     ExprKind::Loop(Box::new(Loop { kind: LoopKind::Loop, body }))
                 }
                 Keyword::While => {
-                    let cond = p.expression()?;
+                    let cond = p.header_expression(Header::Block)?;
                     let body = p.block()?;
                     ExprKind::Loop(Box::new(Loop { kind: LoopKind::While(cond), body }))
                 }
@@ -2456,7 +2596,7 @@ impl Parser<'_> {
                     // irrefutable (spec §2.2).
                     let binder = p.pattern()?;
                     p.expect_kw(Keyword::In)?;
-                    let items = p.expression()?;
+                    let items = p.header_expression(Header::Block)?;
                     let body = p.block()?;
                     let kind = LoopKind::For { binder, items, traversal: None };
                     ExprKind::Loop(Box::new(Loop { kind, body }))
@@ -2489,7 +2629,7 @@ impl Parser<'_> {
             let start = p.expect_sym(Symbol::LBracket)?.start;
             let mut items = Vec::new();
             while !p.is_sym(Symbol::RBracket) {
-                items.push(p.expression()?);
+                items.push(p.with_header(Header::None, Self::expression)?);
                 if !p.is_sym(Symbol::Comma) {
                     break;
                 }
@@ -2539,6 +2679,10 @@ impl Parser<'_> {
     }
 
     fn parenthesized(&mut self) -> PResult<Expr> {
+        self.with_header(Header::None, Self::parenthesized_inner)
+    }
+
+    fn parenthesized_inner(&mut self) -> PResult<Expr> {
         let open = self.expect_sym(Symbol::LParen)?;
         if self.is_sym(Symbol::RParen) {
             self.next();
@@ -2569,7 +2713,7 @@ impl Parser<'_> {
     fn if_expr(&mut self) -> PResult<If> {
         self.nested(|p| {
             let start = p.expect_kw(Keyword::If)?.start;
-            let cond = p.expression()?;
+            let cond = p.header_expression(Header::Block)?;
             let then = p.block()?;
             let otherwise = if p.is_kw(Keyword::Else) {
                 p.next();
@@ -2589,7 +2733,7 @@ impl Parser<'_> {
     fn match_expr(&mut self) -> PResult<Expr> {
         self.nested(|p| {
             let start = p.expect_kw(Keyword::Match)?.start;
-            let scrutinee = p.expression()?;
+            let scrutinee = p.header_expression(Header::Match)?;
             let arms = p.arms("match")?;
             let kind = ExprKind::Match(Box::new(Match { scrutinee, arms }));
             Ok(Expr { kind, span: p.span_from(start) })
@@ -2604,6 +2748,10 @@ impl Parser<'_> {
     /// `{ pattern [if guard] => body ... }`, one arm per line: the arms of a `match` or
     /// a `catch` (`what`). Guards are provisional (audit decision P1).
     fn arms(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
+        self.with_header(Header::None, |p| p.arm_list(what))
+    }
+
+    fn arm_list(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
         let open = self.expect_sym(Symbol::LBrace)?;
         if self.is_sym(Symbol::RBrace) {
             return Err(syntax_error(format!("A {what} needs at least one arm"), open));

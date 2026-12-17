@@ -127,8 +127,12 @@ fixture checks on a module built from that checkout.
   compound assignment (`+=`), row/record spreads other than `| ..Interface`
   and `requires ..R`.
 - Legacy forms are no longer syntax: `run x` reads as an identifier `run`
-  followed by an expression, and a block after a call is a separate block
-  statement, never a trailing argument.
+  followed by an expression.
+- Trailing closures (spec §3.1.1): a `{` on the line of a call's `)` is a
+  `trailing_closure` (the call's `closure` field), with optional
+  `closure_parameters` before `=>`; a `{` on a later line is a block statement.
+  In an `if`, `for` or `match` header the `{` after a call starts the body or
+  the arms.
 - Newlines: `(`, `-` and `[` at the start of a line begin a new statement
   (external scanner), so a `[` on the next line is a list literal, not an
   index. A same-line `[` after `e?` or `e!?` is a syntax error (no optional

@@ -1,0 +1,160 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A trailing closure is the call's last argument, an ordinary fn",
+  "source": "trailing-closures.telos",
+  "tier": "normative",
+  "spec": ["§3.1.1", "12.21"],
+  "note": "`f(a) { x, y => body }` is `f(a, fn(x, y) { body })` and `f(a) { body }` is `f(a, fn() { body })`: same scope, captures, control transfers, effects and evaluation order.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "several, one, ignored and no bindings, pipes and nesting",
+      "mode": "call",
+      "entry": "values",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "6"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "int": "40"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "94"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "return leaves the closure, not the enclosing function",
+      "mode": "call",
+      "entry": "control",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "callee and arguments before the body, which runs when the callee calls it",
+      "mode": "start",
+      "entry": "ordered",
+      "args": [],
+      "capabilities": ["Counter"],
+      "script": [
+        {
+          "request": {
+            "effect": "Counter",
+            "op": "Next",
+            "args": []
+          },
+          "resume": {
+            "int": "1"
+          }
+        },
+        {
+          "request": {
+            "effect": "Counter",
+            "op": "Next",
+            "args": []
+          },
+          "resume": {
+            "int": "2"
+          }
+        },
+        {
+          "request": {
+            "effect": "Counter",
+            "op": "Next",
+            "args": []
+          },
+          "resume": {
+            "int": "3"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "tuple": [
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a discarded closure never runs its body",
+      "mode": "call",
+      "entry": "ignored",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "an implementation supplied around the call reaches each run of the body",
+      "mode": "call",
+      "entry": "handled",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "nested closures under a generic effect inside if and for keep their handlers",
+      "mode": "call",
+      "entry": "views",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "312"
+        }
+      }
+    }
+  ]
+}

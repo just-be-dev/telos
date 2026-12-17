@@ -160,6 +160,182 @@ fn pipes_lower_to_calls_at_the_operator() {
     assert!(matches!(&args[0], Arg::Expr(Expr { kind: ExprKind::Lambda(_), .. })));
 }
 
+/// The closure argument of the call `e`, and the call's other arguments.
+fn trailing(e: &Expr) -> (&Lambda, &[Arg]) {
+    let ExprKind::Call { args, .. } = &e.kind else { panic!("call, got {e:?}") };
+    let Some((Arg::Expr(Expr { kind: ExprKind::Lambda(l), .. }), rest)) = args.split_last() else {
+        panic!("closure argument")
+    };
+    (l, rest)
+}
+
+#[test]
+fn trailing_closures_are_the_last_argument() {
+    let (s, program) = ok("fn main() { List.map(xs) { n => n * 2 } }");
+    let call = last_expr(&program);
+    assert_eq!(slice(&s, call.span), "List.map(xs) { n => n * 2 }");
+    assert_eq!(slice(&s, call.anchor()), "(");
+    let ExprKind::Call { args, .. } = &call.kind else { panic!("call") };
+    let Arg::Expr(closure) = &args[1] else { panic!("closure") };
+    // The closure has its own site, distinct from the call's.
+    assert_eq!(slice(&s, closure.span), "{ n => n * 2 }");
+    assert_ne!(closure.anchor(), call.anchor());
+    let (lambda, rest) = trailing(call);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(lambda.params.len(), 1);
+    assert_eq!(slice(&s, lambda.params[0].span), "n");
+    assert!(lambda.params[0].ty.is_none() && lambda.ret.is_none() && lambda.requires.is_none());
+    assert_eq!(slice(&s, lambda.body.span), "{ n => n * 2 }");
+    assert_eq!(lambda.body.stmts.len(), 1);
+
+    // Several bindings, `_`, and bindings across lines.
+    let (s, program) = ok("fn main() { fold(xs, 0) { sum,\n _ =>\n sum\n } }");
+    let (lambda, rest) = trailing(last_expr(&program));
+    assert_eq!(rest.len(), 2);
+    let names: Vec<_> = lambda.params.iter().map(|p| slice(&s, p.span)).collect();
+    assert_eq!(names, ["sum", "_"]);
+
+    // No bindings, an empty body, and an empty argument list.
+    let (_, program) = ok("fn main() {\n transaction(db) { save(user) }\n f() {}\n}");
+    let body = main_body(&program);
+    for stmt in &body.stmts {
+        let StmtKind::Expr(e) = &stmt.kind else { panic!("expr") };
+        assert!(trailing(e).0.params.is_empty());
+    }
+
+    // A first statement that is not a binding list stays a statement.
+    let (_, program) = ok("fn main() { f() { a\n b } }");
+    let (lambda, _) = trailing(last_expr(&program));
+    assert!(lambda.params.is_empty());
+    assert_eq!(lambda.body.stmts.len(), 2);
+
+    // Selections and postfix operators after the `}` apply to the call's result.
+    let (s, program) = ok("fn main() { load(p) { f => f }.size }");
+    let ExprKind::Member { object, .. } = &last_expr(&program).kind else { panic!("member") };
+    assert_eq!(slice(&s, object.span), "load(p) { f => f }");
+    trailing(object);
+
+    // Nested calls each take their own closure.
+    let (s, program) = ok("fn main() { outer(a) { x =>\n inner(x) { y => y }\n} }");
+    let (lambda, _) = trailing(last_expr(&program));
+    let StmtKind::Expr(inner) = &lambda.body.stmts[0].kind else { panic!("expr") };
+    let (inner_lambda, _) = trailing(inner);
+    assert_eq!(slice(&s, inner_lambda.body.span), "{ y => y }");
+}
+
+#[test]
+fn trailing_closures_need_the_same_line() {
+    // On the next line, a `{` starts a block statement.
+    let (_, program) = ok("fn main() {\n f(x)\n { 1 }\n}");
+    let body = main_body(&program);
+    assert_eq!(body.stmts.len(), 2);
+    let StmtKind::Expr(call) = &body.stmts[0].kind else { panic!("expr") };
+    let ExprKind::Call { args, .. } = &call.kind else { panic!("call") };
+    assert_eq!(args.len(), 1);
+    let StmtKind::Expr(block) = &body.stmts[1].kind else { panic!("expr") };
+    assert!(matches!(block.kind, ExprKind::Block(_)));
+}
+
+#[test]
+fn headers_end_before_a_block() {
+    for text in [
+        "fn main() { if ready(x) { 1 } else { 2 } }",
+        "fn main() { while more(it) { step(it) } }",
+        "fn main() { for x in items(xs) { use(x) } }",
+        "fn main() { match find(x) { Some(v) => v\n None => 0\n } }",
+        "fn main() { if a |> ready() { 1 } }",
+        "fn main() { if ready(x) { 1 } else if ready(y) { 2 } }",
+    ] {
+        let (_, program) = ok(text);
+        let e = last_expr(&program);
+        let header = match &e.kind {
+            ExprKind::If(i) => &i.cond,
+            ExprKind::Match(m) => &m.scrutinee,
+            ExprKind::Loop(l) => match &l.kind {
+                LoopKind::While(cond) => cond,
+                LoopKind::For { items, .. } => items,
+                LoopKind::Loop => panic!("loop"),
+            },
+            other => panic!("{text}: {other:?}"),
+        };
+        let mut calls = vec![header];
+        while let Some(e) = calls.pop() {
+            match &e.kind {
+                ExprKind::Call { args, .. } => {
+                    assert!(
+                        !args.iter().any(|a| matches!(
+                            a,
+                            Arg::Expr(Expr { kind: ExprKind::Lambda(_), .. })
+                        )),
+                        "{text}"
+                    );
+                }
+                ExprKind::Block(b) => {
+                    for st in &b.stmts {
+                        if let StmtKind::Expr(e) | StmtKind::Let { init: e, .. } = &st.kind {
+                            calls.push(e);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // Inside brackets of a header, and in the body, trailing closures are back.
+    let (_, program) = ok("fn main() { if (any(xs) { x => x }) { all(xs) { x => x } } }");
+    let ExprKind::If(i) = &last_expr(&program).kind else { panic!("if") };
+    trailing(&i.cond);
+    let StmtKind::Expr(e) = &i.then.stmts[0].kind else { panic!("expr") };
+    trailing(e);
+    let (_, program) = ok("fn main() { if any(xs, fn(x) { f(x) { y => y } }) { 1 } }");
+    let ExprKind::If(i) = &last_expr(&program).kind else { panic!("if") };
+    let ExprKind::Call { args, .. } = &i.cond.kind else { panic!("call") };
+    assert_eq!(args.len(), 2);
+    // A match arm's value is not a header.
+    let (_, program) = ok("fn main() { match x { Some(v) => f(v) { w => w }\n None => 0\n } }");
+    let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
+    trailing(&m.arms[0].body);
+}
+
+#[test]
+fn trailing_closures_in_pipes() {
+    // `|>` and `->` insert before the closure, which stays last.
+    let (s, program) = ok("fn main() { xs |> List.map() { n => n } }");
+    let ExprKind::Block(block) = &last_expr(&program).kind else { panic!("block") };
+    let StmtKind::Expr(call) = &block.stmts[1].kind else { panic!("call") };
+    let (lambda, rest) = trailing(call);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(slice(&s, lambda.params[0].span), "n");
+    let (_, program) = ok("fn main() { work() -> retry(3) { e => e } }");
+    let (_, rest) = trailing(last_expr(&program));
+    assert_eq!(rest.len(), 2);
+    // `<|` and `<-` would append after it.
+    for text in ["fn main() { xs <| f() { n => n } }", "fn main() { x <- f() { 1 } }"] {
+        assert!(rendered(text).contains("trailing closure is its call's last argument"), "{text}");
+    }
+    // A parenthesized stage is called as a whole.
+    ok("fn main() { x <| (f() { 1 }) }");
+}
+
+#[test]
+fn trailing_closure_errors() {
+    assert!(rendered("fn main() { f() { a: 1 } }").contains("not a record"));
+    assert!(rendered("fn main() { f() { ..r } }").contains("not a record"));
+    assert!(rendered("fn main() { f() { n: Int => n } }").contains("no annotations"));
+    assert!(rendered("fn main() { f() { 1 } { 2 } }").contains("one trailing closure"));
+    // Bindings need `=>`; a bare list is not a statement.
+    assert!(rendered("fn main() { f() { a, b } }").contains("new line"));
+    // In a header a `{` after a call starts the body; bindings there are a mistake.
+    let header = rendered("fn main() { if ready() { n => n } { 1 } }");
+    assert!(header.contains("parenthesize the call"), "{header}");
+    let header = rendered("fn main() { for x in items() { n => n } {} }");
+    assert!(header.contains("parenthesize the call"), "{header}");
+    // ...but a `match` scrutinee's `{` starts arms, whose patterns may be names.
+    ok("fn main() { match find() { v => v\n } }");
+    // There is no closure without an argument list.
+    assert!(rendered("fn main() { f { 1 } }").contains("new line"));
+}
+
 #[test]
 fn patterns_keep_aliases_alternatives_and_negative_literals() {
     let (s, program) =

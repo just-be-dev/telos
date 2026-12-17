@@ -2453,7 +2453,6 @@ fn name(id: ids.UserId) -> String {
               (identifier))
             (identifier)))))))
 
-
 ============================================================
 Inclusive range expressions
 ============================================================
@@ -2847,3 +2846,53 @@ fn main() {
           (integer)
           (unary_expression
             (integer)))))))
+
+============================================================
+Trailing closures
+============================================================
+
+fn f() {
+    fold(xs, 0) { sum, _ => sum }
+    twice() { 1 }
+    xs |> fold(0) { s, n => s }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (integer))
+          (trailing_closure
+            (closure_parameters
+              (closure_parameter)
+              (wildcard_pattern))
+            (expression_statement
+              (identifier)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments)
+          (trailing_closure
+            (expression_statement
+              (integer)))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (identifier)
+            (arguments
+              (integer))
+            (trailing_closure
+              (closure_parameters
+                (closure_parameter)
+                (closure_parameter))
+              (expression_statement
+                (identifier)))))))))

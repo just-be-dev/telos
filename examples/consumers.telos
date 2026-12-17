@@ -33,19 +33,21 @@ impl Iterate<Naturals, Int, Int> {
 // A generic function of your own forwards the evidence to the consumers it calls.
 fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
     let n = count(source)
-    if n == 0 { 0 } else { fold(source, 0, fn(total, x) { total + x }) / n }
+    if n == 0 { 0 } else { fold(source, 0) { total, x => total + x } / n }
 }
 
 // Callbacks keep their effects: a price lookup the caller decides how to answer.
+// A trailing closure (`all(items) { item => ... }`) is the last argument, an
+// ordinary `fn(item) { ... }`.
 effect Prices = Of(item: String) -> Int?
 
 fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
-    all(items, fn(item: String) {
+    all(items) { item =>
         match Prices.Of(item) {
             Some(price) => price <= budget
             None => false
         }
-    })
+    }
 }
 
 fn priced(item: String) -> Int? {
@@ -59,6 +61,8 @@ fn priced(item: String) -> Int? {
 fn main() -> String {
     let board = DarkSquares(4)
     let dark = count(board)
+    // In a `match` or `if` header, a `{` after a call starts the arms or the
+    // body, so the callback goes inside the parentheses there.
     let third_col = match find(board, fn(sq) { sq.row == 2 }) {
         Some(sq) => sq.col
         None => -1
@@ -69,8 +73,8 @@ fn main() -> String {
     }
     let letters = List.length(collect(String.scalars("añb")))
     let average = mean([2, 4, 9])
-    let digits = fold(reversed(1..5), 0, fn(acc, d) { acc * 10 + d })
-    let gap = any([Some(1), None, Some(3)], fn(x) { x == None })
+    let digits = fold(reversed(1..5), 0) { acc, d => acc * 10 + d }
+    let gap = any([Some(1), None, Some(3)]) { x => x == None }
     let prices = impl Prices {
         Of(item) => priced(item)
     }

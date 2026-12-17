@@ -1,0 +1,29 @@
+{
+  "format": "telos-conformance/1",
+  "title": "break cannot leave a trailing closure to reach an outer loop",
+  "source": "trailing-closure-break.telos",
+  "tier": "normative",
+  "spec": ["§3.1.1", "12.21", "§2.2"],
+  "note": "A trailing closure is an ordinary `fn`: as with `fn(y) { break }`, a transfer cannot cross it. Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line).",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "control",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 26
+        },
+        "message": "break outside a loop"
+      }
+    ]
+  },
+  "runs": []
+}

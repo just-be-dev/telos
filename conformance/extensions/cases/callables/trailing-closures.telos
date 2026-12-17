@@ -1,0 +1,96 @@
+// Trailing closures (spec §3.1.1): `f(a) { x => body }` is `f(a, fn(x) { body })`.
+
+effect Counter = | Next -> Int
+impl count(n: Int) for Counter {
+    mut i = n
+    Next => {
+        let value = i
+        i = i + 1
+        value
+    }
+}
+fn next() -> Int { Counter.Next }
+
+fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
+    mut acc = init
+    for x in xs { acc = f(acc, x) }
+    acc
+}
+fn apply(n: Int, f: fn(Int) -> Int) -> Int { f(n) }
+fn pair(a: Int, b: Int, f: fn(Int, Int) -> Int) -> Int { f(a, b) }
+fn twice(body: fn() -> Int) -> (Int, Int) { (body(), body()) }
+fn wrap(n: Int, body: fn() -> Int) -> (Int, Int) { (n, body()) }
+fn skip(n: Int, body: fn() -> Int) -> Int { n }
+
+// Several, one, ignored and no bindings, each beside its explicit spelling.
+fn values() -> (Int, Int, Int, Int, Int, Int, Int) {
+    let k = 10
+    (
+        fold([1, 2, 3], 0) { sum, n => sum + n },
+        fold([1, 2, 3], 0, fn(sum, n) { sum + n }),
+        apply(4) { n => n * k },
+        pair(1, 2) { _, b => b },
+        [1, 2, 3] |> fold(100) { sum, n => sum - n },
+        apply(apply(1) { a => a + 1 }) { b => b * 3 },
+        skip(7) { k }
+    )
+}
+
+// `return` leaves the closure, as in `fn`, not the enclosing function.
+fn early(n: Int) -> Int {
+    let r = apply(n) { m =>
+        if m > 0 { return m * 2 }
+        0
+    }
+    r + 1
+}
+fn control() -> (Int, Int) { (early(3), early(-1)) }
+
+// The callee and arguments are evaluated first; the callee decides when the body runs.
+fn ordered() -> (Int, (Int, Int)) { (next(), wrap(next()) { next() }) }
+
+// A discarded closure never runs its body.
+fn ignored() -> Int { skip(5) { next() } }
+
+// An implementation supplied around the call reaches the body each time it runs.
+fn handled() -> (Int, Int) { twice() { next() } given count(1) }
+
+// Nested trailing closures under a generic effect, inside `if` and `for`.
+// A group records each node as a decimal digit; an element adds its child count.
+effect Build<M> =
+    | Add(node: Int) -> Unit
+    | Built -> Int
+impl collecting<M>() for Build<M> {
+    mut out = 0
+    Add(n) => { out = out * 10 + n }
+    Built => out
+}
+fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
+    {
+        body()
+        Build.Built
+    } given collecting()
+}
+fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
+    Build.Add(digits(group(body)))
+}
+fn digits(n: Int) -> Int { if n < 10 { 1 } else { 1 + digits(n / 10) } }
+fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
+fn views() -> Int {
+    group() {
+        Build.Add(0)
+        if true {
+            el() {
+                add(1)
+                add(2)
+                add(3)
+            }
+        }
+        for i in [1, 2] {
+            el() {
+                add(i)
+                if i > 1 { el() { add(9) } }
+            }
+        }
+    }
+}

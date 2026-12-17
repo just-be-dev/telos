@@ -20,20 +20,21 @@ import std/list
 // element function takes a body, and each statement in the body adds an
 // attribute, a handler or a child to the nearest enclosing element:
 //
-//     ui.li(fn() {
+//     ui.li() {
 //         ui.class("task")
 //         ui.on_click(send(ClickedEdit))
-//         ui.span(fn() { ui.text("Edit") })
-//     })
+//         ui.span() { ui.text("Edit") }
+//     }
 //
 // The statements are requests of the `View<M>` effect; each element answers
 // those of its own body (`building`), so ordinary `if`, `for`, `let`, `match`
 // and function calls (a child component's view) work inside a view. The result
 // is still a value, `Node<M>`, which `render` lowers for the host.
 //
-// The closure pipe would read better (`{ ... } <- ui.li()`), but the current
-// runtime loses the `View` handler for some `<-` bodies inside `for` or `if`:
-// see "Language notes" in ui/README.md. Write `fn() { ... }` until it is fixed.
+// The body is a trailing closure (spec §3.1.1): `ui.li() { ... }` is
+// `ui.li(fn() { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
+// which the current runtime can run without the `View` handler inside `for` or
+// `if`: see "Language notes" in ui/README.md.
 
 // What a DOM event reports: the target's value, the key pressed, the box's state.
 pub type Event = { value: String, key: String, checked: Bool }

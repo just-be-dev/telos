@@ -10,6 +10,11 @@
     (_)* @function.inside
     "}")) @function.around
 
+(trailing_closure
+  "{"
+  (_)* @function.inside
+  "}") @function.around
+
 (operation_clause
   body: (_) @function.inside) @function.around
 
