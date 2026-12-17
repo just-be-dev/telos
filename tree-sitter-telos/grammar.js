@@ -68,7 +68,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -184,13 +184,15 @@ module.exports = grammar({
       $._operation_cases,
     ),
 
-    // The `|` before the first case is optional (`effect Default<T> = Value -> T`);
-    // every later case needs its own. A first case without one is still an
+    // The `|` before the first case may be left out only when that case is on
+    // the line of the `=` (`effect Default<T> = Value -> T`): _same_line, a
+    // zero-width token from the scanner, says so. A case on its own line, and
+    // every later case, needs its own `|`. A first case without one is still an
     // operation_declaration or operation_inclusion node, just without the `|`.
     _operation_cases: ($) => seq(
       choice(
-        field('operation', alias($._operation_signature, $.operation_declaration)),
-        field('inclusion', alias($._inclusion_body, $.operation_inclusion)),
+        seq($._same_line, field('operation', alias($._operation_signature, $.operation_declaration))),
+        seq($._same_line, field('inclusion', alias($._inclusion_body, $.operation_inclusion))),
         $._operation_case,
       ),
       repeat($._operation_case),

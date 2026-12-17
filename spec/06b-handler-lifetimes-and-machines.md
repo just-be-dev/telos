@@ -142,7 +142,7 @@ group_clause     = operation_pattern "=>" ( expression | block )
 
 `state_pattern` is an ordinary pattern (§2.3), so it may carry an alias: `Authenticated(account) as s`. `as` binds tighter than `|` (§2.3.6). Write `A as s | B as s` or `(A | B) as s`.
 
-`operation_case` and `operation_pattern` are the forms of §§5 and 6. `machine atm() for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name with an upper-case first letter, so `machine atm()` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
+`operation_case` and `operation_pattern` are the forms of §§5 and 6. As in §5, the first `|` of `inline_effect` may be left out only when the first case is on the line of `effect =`. `machine atm() for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name with an upper-case first letter, so `machine atm()` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
 
 **State.** `state = | A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
 

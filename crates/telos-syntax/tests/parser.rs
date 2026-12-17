@@ -217,8 +217,8 @@ fn the_first_operation_case_may_omit_its_pipe() {
     let pairs = [
         ("effect Default<T> =   Value -> T", "effect Default<T> = | Value -> T"),
         (
-            "effect E =\n      A(x: Int) -> Int\n    | B\n    | C(String)",
-            "effect E =\n    | A(x: Int) -> Int\n    | B\n    | C(String)",
+            "effect E =   A(x: Int) -> Int\n    | B\n    | C(String)",
+            "effect E = | A(x: Int) -> Int\n    | B\n    | C(String)",
         ),
         ("effect E =   A -> Int | B", "effect E = | A -> Int | B"),
         ("effect E =   ..F\n    | A", "effect E = | ..F\n    | A"),
@@ -357,6 +357,15 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             "effect E = A\nB",
             "Expected a declaration (effect, error, impl, machine or fn) but found 'B'",
             (2, 1),
+        ),
+        // A case on its own line keeps its `|`, the first one included.
+        ("effect E =\n    A -> Int", "An operation case on its own line starts with `|`", (2, 5)),
+        ("effect E =\n    A\n    | B", "An operation case on its own line starts with `|`", (2, 5)),
+        ("effect E =\n    ..F", "An operation case on its own line starts with `|`", (2, 5)),
+        (
+            "machine m() {\n  effect =\n    Inc -> Int\n  state = Int\n  initial 0\n  n, Inc => (n + 1, n)\n}",
+            "An operation case on its own line starts with `|`",
+            (3, 5),
         ),
         ("effect E =", "Effect E declares no operations", (1, 1)),
         ("effect E = a", "Effect E declares no operations", (1, 1)),

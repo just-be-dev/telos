@@ -542,8 +542,9 @@ impl Parser<'_> {
     }
 
     /// The `| Op ...` cases; `| ..Name` inclusions go to `includes`, where allowed.
-    /// The `|` before the first case is optional (`effect E = Op -> T`); every
-    /// later case needs its own.
+    /// The `|` before the first case may be left out only when that case is on
+    /// the line of the `=` (`effect E = Op -> T`); a case on its own line, and
+    /// every later case, needs its own.
     fn op_cases(
         &mut self,
         effect: &str,
@@ -554,7 +555,13 @@ impl Parser<'_> {
         loop {
             if self.is_sym(Symbol::Bar) {
                 self.next();
-            } else if !(first && (self.is_upper_at(0) || self.is_sym(Symbol::DotDot))) {
+            } else if first && (self.is_upper_at(0) || self.is_sym(Symbol::DotDot)) {
+                if self.peek().newline_before {
+                    return Err(
+                        self.error_here("An operation case on its own line starts with `|`")
+                    );
+                }
+            } else {
                 break;
             }
             first = false;

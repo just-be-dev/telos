@@ -69,6 +69,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Bind `let f = pair` and evaluate `f() given counting_from(5)` | Return `(5, 6)`. |
 | Evaluate `roll() given seeded_random(42)` | Supply `Random` and retain `Logger`. |
 | Declare `effect Default<T> = Value -> T` (§5) | Accept. Identical to `effect Default<T> = \| Value -> T`. |
+| Declare `effect E =` with `A -> Int` on the next line (§5) | Reject the syntax. A case on its own line starts with `\|`. |
 | Declare `effect E = A B`, `effect E = \| \| A`, `effect E = A \| \| B` or `effect E = A \|` | Reject the syntax. Only the first `\|` is optional. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
 | Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |

@@ -7,6 +7,10 @@
 // on the same line (postfix indexing, spec 5.3.1). After a newline the
 // character is lexed as an ordinary `(`, `-` or `[` and starts a new
 // expression (a tuple, a negation or a list literal).
+//
+// SAME_LINE is zero-width: it is emitted before an uppercase name or `..` on
+// the line of the preceding token, where an effect's first operation case may
+// leave out its `|` (spec 5). A case on its own line needs the `|`.
 
 #include "tree_sitter/parser.h"
 
@@ -14,6 +18,7 @@ enum TokenType {
   CALL_OPEN,
   BINARY_MINUS,
   INDEX_OPEN,
+  SAME_LINE,
   ERROR_SENTINEL,
 };
 
@@ -37,12 +42,22 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   (void)payload;
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
-  if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN]) return false;
+  if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
+      !valid_symbols[SAME_LINE]) {
+    return false;
+  }
 
   // Skip horizontal whitespace only: a newline (or a comment, which runs to
   // the end of the line) means the expression has ended.
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
     lexer->advance(lexer, true);
+  }
+
+  if (valid_symbols[SAME_LINE] &&
+      ((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') || lexer->lookahead == '.')) {
+    lexer->mark_end(lexer);
+    lexer->result_symbol = SAME_LINE;
+    return true;
   }
 
   if (valid_symbols[CALL_OPEN] && lexer->lookahead == '(') {

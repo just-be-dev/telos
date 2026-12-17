@@ -218,8 +218,7 @@ Effect without a leading pipe
 
 effect Default<T> = Value -> T
 
-effect Reader =
-    Read(key: String) -> String
+effect Reader = Read(key: String) -> String
     | Ping
 
 effect Full = ..Reader | Close
@@ -258,6 +257,49 @@ Rejected: effect cases without a separator
 ============================================================
 
 effect E = A B
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: a first case on its own line without a pipe
+:error
+============================================================
+
+effect Reader =
+    Read(key: String) -> String
+    | Ping
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: a first inclusion on its own line without a pipe
+:error
+============================================================
+
+effect Full =
+    ..Reader
+    | Close
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: an inline machine effect on its own line without a pipe
+:error
+============================================================
+
+machine m() {
+    effect =
+        Inc -> Int
+    state = Int
+    initial 0
+    n, Inc => (n + 1, n)
+}
 
 ------------------------------------------------------------
 

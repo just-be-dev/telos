@@ -1,11 +1,11 @@
-// The `|` before the first operation case is optional (§5): each pair below
-// declares the same shape with and without it.
+// The `|` before the first operation case is optional when that case is on the
+// line of the `=` (§5): each pair below declares the same shape with and
+// without it. Later cases may still follow on their own lines.
 effect Default<T> = Value -> T
 
 effect Fallback<T> = | Value -> T
 
-effect Reader =
-    Read(key: String) -> Int
+effect Reader = Read(key: String) -> Int
     | Size -> Int
 
 effect Store = ..Reader | Clear -> Unit

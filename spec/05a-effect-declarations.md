@@ -4,7 +4,7 @@
 
 ## 5. Effect declarations and requirements
 
-**Core.** Declare an effect as a family of named requests with typed answers. Each alternative is an uppercase constructor, and `|` separates the alternatives. A `|` before the first alternative is optional, so `effect Default<T> = Value -> T` and `effect Default<T> = | Value -> T` declare the same effect. The arrow declares the answer delivered on execution. A nullary case omits parentheses. A payload can use named, typed parameters or positional types such as `Set(Int)`. Parameter names document positions. Argument application and matching are positional. Interface inclusions use `| ..Reader` (§5.6.5).
+**Core.** Declare an effect as a family of named requests with typed answers. Each alternative is an uppercase constructor, and `|` separates the alternatives. A `|` before the first alternative is optional when that alternative is on the line of the `=`, so `effect Default<T> = Value -> T` and `effect Default<T> = | Value -> T` declare the same effect. The arrow declares the answer delivered on execution. A nullary case omits parentheses. A payload can use named, typed parameters or positional types such as `Set(Int)`. Parameter names document positions. Argument application and matching are positional. Interface inclusions use `| ..Reader` (§5.6.5).
 
 Applying a constructor evaluates its arguments and immediately dispatches. Dispatch selects an implementation under §5.6. An effect can describe an ordinary dependency or an operation that transfers control. Both use the same declaration form. A line-leading `|` at declaration depth starts the next case. A `|` inside the error argument of `Result` joins error alternatives.
 
@@ -30,7 +30,7 @@ operation_case   = Constructor [ "(" operation_param { "," operation_param } ")"
 operation_param  = [ identifier ":" ] type
 ```
 
-`effect_parameters` are the type parameters of §5.6 and §5.6.6. Only the first `|` is optional. Every later alternative needs its own `|`. Reject `effect E = A B`, `effect E = | | A`, `effect E = A | | B` and a trailing `|`. The leading `|` changes nothing else: one-line and multi-line forms, payloads, answers and inclusions (§5.6.5) read the same either way. A declaration that declares no alternative is still rejected.
+`effect_parameters` are the type parameters of §5.6 and §5.6.6. Only the first `|` is optional, and only when the first alternative follows the `=` on the same line. An alternative that starts its own line begins with `|`, the first one included, so `effect E =` followed by `A -> Int` on the next line is rejected. Every later alternative needs its own `|`. Reject `effect E = A B`, `effect E = | | A`, `effect E = A | | B` and a trailing `|`. The leading `|` changes nothing else: payloads, answers and inclusions (§5.6.5) read the same either way, and later alternatives may follow on the same line or on their own lines. A declaration that declares no alternative is still rejected.
 
 ### Function signatures
 
