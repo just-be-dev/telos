@@ -4,11 +4,12 @@ use std::io::{self, Read, Write};
 
 use crate::exit::Exit;
 use crate::input::STDIN;
-use crate::{check, run};
+use crate::{check, inspect, run};
 
 pub(crate) const USAGE: &str = "\
 usage: telos check [--types] [--allow-incomplete] FILE...
        telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos inspect [--entry NAME]... FILE
        telos help | --version
 
 FILE is a Telos script, or - for standard input.
@@ -28,6 +29,12 @@ run    Load FILE through the checker (only a verified program runs) and call its
        module is named with its module path: --grant io.Ask, --grant
        counters/local.Tick (or local.Tick when no other module's path ends in
        local); a plain name only names an effect of FILE itself.
+inspect
+       Load FILE through the checker, as run does, and print its host contract as
+       JSON (format telos.host-contract version 1, docs/host-contract.md): the
+       entries (every function of FILE, or each --entry NAME) with their
+       parameter and result types and required effects, and the effects, types
+       and errors they reach, by module. Nothing runs.
 
 exit status:
    0  verified (check) or a value returned (run)
@@ -57,6 +64,15 @@ pub(crate) enum Command {
     Version,
     Check(CheckOptions),
     Run(RunOptions),
+    Inspect(InspectOptions),
+}
+
+/// `telos inspect`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct InspectOptions {
+    /// The entries asked for with `--entry`, in order; empty for every function.
+    pub(crate) entries: Vec<String>,
+    pub(crate) file: String,
 }
 
 /// `telos check`.
@@ -91,6 +107,7 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
         .map(|()| Exit::Ok),
         Ok(Command::Check(options)) => check::check(&options, io),
         Ok(Command::Run(options)) => run::run(&options, io),
+        Ok(Command::Inspect(options)) => inspect::inspect(&options, io),
         Err(message) => usage(io.err, &message),
     };
     result.unwrap_or_else(|e| {
@@ -103,7 +120,7 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
 /// Report a usage error.
 pub(crate) fn usage(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
     writeln!(err, "telos: {message}")?;
-    writeln!(err, "{}", USAGE.lines().take(3).collect::<Vec<_>>().join("\n"))?;
+    writeln!(err, "{}", USAGE.lines().take(4).collect::<Vec<_>>().join("\n"))?;
     writeln!(err, "Run `telos help` for more.")?;
     Ok(Exit::Usage)
 }
@@ -122,6 +139,7 @@ pub(crate) fn parse(argv: &[String]) -> Result<Command, String> {
         "--version" | "-V" => Ok(Command::Version),
         "check" => parse_check(rest).map(Command::Check),
         "run" => parse_run(rest).map(Command::Run),
+        "inspect" => parse_inspect(rest).map(Command::Inspect),
         other => Err(format!("unknown command `{other}`")),
     }
 }
@@ -192,6 +210,38 @@ fn parse_run(rest: &[String]) -> Result<RunOptions, String> {
         return Err("standard input (-) cannot be both the script and the host's answers".into());
     }
     Ok(RunOptions { entry, grants, file, args: iter.cloned().collect() })
+}
+
+fn parse_inspect(rest: &[String]) -> Result<InspectOptions, String> {
+    let mut entries = Vec::new();
+    let mut file = None;
+    let mut iter = rest.iter();
+    let mut flags = true;
+    while let Some(arg) = iter.next() {
+        let entry = match arg.as_str() {
+            "--" if flags => {
+                flags = false;
+                continue;
+            }
+            "--entry" if flags => iter.next().cloned().unwrap_or_default(),
+            flag if flags && flag.starts_with("--entry=") => flag["--entry=".len()..].to_owned(),
+            flag if flags && flag.starts_with('-') && flag != STDIN => {
+                return Err(format!("unknown flag `{flag}` for inspect"));
+            }
+            other => {
+                if file.replace(other.to_owned()).is_some() {
+                    return Err("inspect takes one FILE".into());
+                }
+                continue;
+            }
+        };
+        if entry.is_empty() {
+            return Err("--entry needs a NAME".into());
+        }
+        entries.push(entry);
+    }
+    let file = file.ok_or("inspect needs a FILE")?;
+    Ok(InspectOptions { entries, file })
 }
 
 #[cfg(test)]

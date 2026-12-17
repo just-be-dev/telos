@@ -1093,6 +1093,64 @@ impl Store {
         }
     }
 
+    /// The type as data ([`crate::interface::TypeTerm`]), its variables named as
+    /// [`Store::write`] names them; `names` is shared across the types of one
+    /// signature.
+    pub(crate) fn term(
+        &self,
+        t: &Ty,
+        names: &mut HashMap<VarId, String>,
+    ) -> crate::interface::TypeTerm {
+        use crate::interface::TypeTerm as T;
+        let internal = |kind: &'static str, names: &mut HashMap<VarId, String>| {
+            let mut text = String::new();
+            self.write(t, names, &mut text);
+            T::Internal { kind, text }
+        };
+        let row = |r: RowId| self.row_names(r).iter().cloned().collect::<Vec<_>>();
+        match self.prune(t) {
+            Ty::Int => T::Int,
+            Ty::Float => T::Float,
+            Ty::Str => T::String,
+            Ty::Bool => T::Bool,
+            Ty::Unit => T::Unit,
+            Ty::Never => T::Never,
+            Ty::Range => T::Range,
+            Ty::View(v) => T::View(v.name().to_owned()),
+            Ty::Tuple(items) => T::Tuple(items.iter().map(|i| self.term(i, names)).collect()),
+            Ty::List(item) => T::List(Box::new(self.term(&item, names))),
+            Ty::Option(item) => T::Option(Box::new(self.term(&item, names))),
+            Ty::Result(ok, r) => T::Result(Box::new(self.term(&ok, names)), row(r)),
+            Ty::Error(r) => T::Error(row(r)),
+            Ty::Record(..) => {
+                let Some((fields, rest)) = self.record_view(t) else { return T::Unknown };
+                let fields = fields.iter().map(|(k, v)| (k.clone(), self.term(v, names))).collect();
+                let rest = rest.map(|r| Box::new(self.term(&r, names)));
+                T::Record { fields, rest }
+            }
+            Ty::Union(name, args) => {
+                T::Union(name, args.iter().map(|a| self.term(a, names)).collect())
+            }
+            Ty::Fn(params, ret, q) => T::Fn {
+                params: params.iter().map(|p| self.term(p, names)).collect(),
+                result: Box::new(self.term(&ret, names)),
+                requires: self.reqs.effects(q),
+            },
+            Ty::Effect(e) | Ty::Live(e) => T::Capability(e),
+            Ty::Handler(_) => internal("handler", names),
+            Ty::Config(_) => internal("configuration", names),
+            Ty::State(_) => internal("state", names),
+            Ty::Op(..) => internal("request", names),
+            Ty::Full(..) | Ty::Shape(..) => internal("row", names),
+            Ty::Unknown => T::Unknown,
+            Ty::Var(v) => {
+                let mut text = String::new();
+                self.write(&Ty::Var(v), names, &mut text);
+                T::Var(text)
+            }
+        }
+    }
+
     /// True when the type, once resolved, mentions `Unknown`.
     pub(crate) fn has_unknown(&self, t: &Ty) -> bool {
         match self.prune(t) {

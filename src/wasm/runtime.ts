@@ -24,6 +24,7 @@
 // to fall back to.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
+import type { HostContract } from "./contract.ts";
 import {
   Tuple,
   UNIT,
@@ -418,6 +419,7 @@ const OPERATIONS = [
   "outline",
   "std",
   "signature",
+  "contract",
   "call",
   "start",
   "step",
@@ -475,6 +477,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
       outline: op("outline"),
       std: op("std"),
       signature: op("signature"),
+      contract: op("contract"),
       call: op("call"),
       start: op("start"),
       step: op("step"),
@@ -836,6 +839,16 @@ export class Program {
       workflow: s.requirements.length > 0,
       requirements: Object.freeze(s.requirements),
     });
+  }
+
+  /**
+   * The program's host contract (docs/host-contract.md): every function of the entry
+   * module, or the named `entries`, with the effects, types and errors they reach.
+   */
+  contract(entries?: ReadonlyArray<string>): HostContract {
+    const request =
+      entries === undefined ? { program: this.#handle } : { program: this.#handle, entries };
+    return this.#telos.request<{ contract: HostContract }>("contract", request).contract;
   }
 
   /** Call an entry with no host requirements; its answer. */

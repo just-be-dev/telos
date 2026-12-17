@@ -606,3 +606,64 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
     expect(&stdin, 0, "6\n", "");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- inspect: host contracts ----
+
+/// `inspect` of `inventory/main.telos` against the recorded contract
+/// (`TELOS_BLESS=1` re-records it).
+#[test]
+fn inspect_prints_the_recorded_contract() {
+    let golden = fixtures().join("inventory/contract.json");
+    let output = telos(&["inspect", "inventory/main.telos"]);
+    assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
+    if std::env::var_os("TELOS_BLESS").is_some() {
+        std::fs::write(&golden, &output.out).unwrap();
+        return;
+    }
+    let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
+    assert!(
+        recorded == output.out,
+        "inventory/contract.json is stale; re-record with \
+         TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
+        output.out
+    );
+    // The same program prints the same bytes.
+    assert_eq!(telos(&["inspect", "inventory/main.telos"]).out, output.out);
+}
+
+#[test]
+fn inspect_selects_entries() {
+    let output = telos(&["inspect", "--entry", "account", "inventory/main.telos"]);
+    assert_eq!(output.code, 0, "{}", output.err);
+    assert!(output.out.contains("\"name\": \"account\""), "{}", output.out);
+    assert!(!output.out.contains("\"name\": \"restock\""), "{}", output.out);
+    // Only what the entry reaches: the opaque type, without its constructors.
+    assert!(output.out.contains("\"Account@ledger\""), "{}", output.out);
+    assert!(output.out.contains("\"alternatives\": null"), "{}", output.out);
+    assert!(output.out.contains("\"effects\": {}"), "{}", output.out);
+    assert!(!output.out.contains("\"Missing\""), "{}", output.out);
+}
+
+#[test]
+fn inspect_refuses_unknown_entries_and_unverified_programs() {
+    expect(
+        &telos(&["inspect", "--entry", "nope", "effects.telos"]),
+        64,
+        "",
+        "effects.telos: error[host-call]: no function nope in the entry module\n",
+    );
+    // An imported function is not an entry of the contract.
+    assert_eq!(telos(&["inspect", "--entry", "open", "inventory/main.telos"]).code, 64);
+    expect(
+        &telos(&["inspect", "rejected.telos"]),
+        1,
+        "",
+        "rejected.telos:1:20: error[unknown-name]: Unknown name missing\nrejected.telos: rejected\n",
+    );
+    let incomplete = telos(&["inspect", "incomplete.telos"]);
+    assert_eq!((incomplete.code, incomplete.out.as_str()), (2, ""));
+    assert!(incomplete.err.ends_with("incomplete.telos: incomplete\n"), "{}", incomplete.err);
+    let bare = telos(&["inspect"]);
+    assert_eq!(bare.code, 64);
+    assert!(bare.err.starts_with("telos: inspect needs a FILE\n"), "{}", bare.err);
+}

@@ -107,6 +107,10 @@ fn approval(r: &mut Recorder) {
     r.ask("call", &format!(r#"{{"program":{p},"entry":"main"}}"#));
     r.ask("signature", &format!(r#"{{"program":{p},"entry":"ticket_review"}}"#));
     r.ask("signature", &format!(r#"{{"program":{p},"entry":"nope"}}"#));
+    // The host contract: one entry, then an unknown one and a malformed request.
+    r.ask("contract", &format!(r#"{{"program":{p},"entries":["ticket_review"]}}"#));
+    r.ask("contract", &format!(r#"{{"program":{p},"entries":["nope"]}}"#));
+    r.ask("contract", &format!(r#"{{"program":{p},"entries":"main"}}"#));
     // Needs the host: refused as an eager call, and without the capability.
     r.ask(
         "call",
@@ -951,6 +955,10 @@ fn modules(r: &mut Recorder) {
         let linked = drive_graph(r, &begun, &root_relative, &example_files(dir));
         let p = number(linked.get("ok").expect("linked"), "program");
         let value = r.ok("call", &format!(r#"{{"program":{p},"entry":"main"}}"#));
+        if dir == "shapes" {
+            // Declarations named by module, the opaque type without constructors.
+            r.ask("contract", &format!(r#"{{"program":{p}}}"#));
+        }
         if !expected.is_empty() {
             assert!(format!("{value:?}").contains("\"10\""), "{value:?}");
         }

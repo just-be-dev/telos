@@ -17,6 +17,7 @@ mod canonical;
 mod complete;
 mod coverage;
 mod data;
+mod export;
 mod expr;
 mod pattern;
 mod rows;
@@ -680,6 +681,7 @@ impl<'p> Checker<'p> {
             signatures.insert(name.clone(), self.interface(decl, &ty, formatted.clone()));
             types.insert(name, formatted);
         }
+        let interfaces = self.export_interfaces();
         let mut diagnostics = self.diags;
         // The ownership pass reads only the syntax tree, so it runs on ill-typed
         // programs too: a load is rejected at the first error of either kind.
@@ -714,6 +716,7 @@ impl<'p> Checker<'p> {
                     canonical,
                 },
                 promoted,
+                interfaces,
             },
             self.provision_plans,
         )
@@ -2010,6 +2013,7 @@ impl<'p> Checker<'p> {
                 .collect(),
             _ => Vec::new(),
         };
+        let exported = self.export_signature(decl, ty);
         Signature {
             kind,
             ty: formatted,
@@ -2019,6 +2023,11 @@ impl<'p> Checker<'p> {
             requires,
             declared,
             callback_params,
+            fields: exported.fields,
+            result_type: exported.result_type,
+            written_result: exported.written_result,
+            type_vars: exported.type_vars,
+            instances: exported.instances,
         }
     }
 }

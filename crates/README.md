@@ -18,6 +18,7 @@ expectations. Nothing regenerates them.
 | [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions and the load gate; see its `COVERAGE.md` | native, wasm32 |
 | [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler | native, wasm32 |
 | [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
+| [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
 | [`telos-cli`](telos-cli) | The `telos` binary: `telos check` and `telos run` for pure entries and host requests; see its `README.md` | native only |
 | [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
