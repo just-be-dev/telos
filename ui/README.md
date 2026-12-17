@@ -41,15 +41,45 @@ parent), and pure functions:
 ```telos
 pub fn init(...) -> Model
 pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
-pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Node<M>
+pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires ui.View<M>
 ```
 
-- **Views are values.** `Node<M>` is a tree of `Text`, `El`, `Fragment` and
-  `Empty`. Builders chain with `|>`: `ui.button() |> ui.on_click(Saved) |> ui.content("Save")`.
-- **Handlers are typed.** `on_click(node, m: M)`, `on_input(node, fn(String) -> M)`,
-  `on_toggle(node, fn(Bool) -> M)`, `on_key(node, fn(String) -> M?)` (return `None` to
-  ignore a key), `on_submit`, `on_blur`, or `on(node, event, fn(Event) -> M?)`. A view
-  that produces the wrong message type is a check error when the program loads.
+- **Views are written in an embedded DSL** (the style of spec §11). An element
+  function takes a body, and each statement in the body adds an attribute, a handler
+  or a child to the nearest enclosing element:
+
+  ```telos
+  ui.li(fn() {
+      ui.key(domain.key_of(task))
+      ui.class(if task.done { "task done" } else { "task" })
+      ui.input(fn() {
+          ui.attr("type", "checkbox")
+          ui.checked(task.done)
+          ui.on_toggle(fn(done: Bool) -> M { send(ToggledDone(done)) })
+      })
+      ui.button(fn() {
+          ui.on_click(send(ClickedRemove))
+          ui.text("Delete")
+      })
+  })
+  ```
+
+  The statements are requests of the `View<M>` effect. Each element installs a
+  handler (`building`) that collects its own body's requests into an `Element<M>`, so
+  ordinary control flow and function calls work in a view: `if` for optional
+  parts, `for` for lists, `match`, `let`, and calling a child component's `view`.
+  `ui.build(body)` runs a view and returns the value it drew, a `Node<M>` tree.
+  A repeated attribute replaces the earlier one, so `ui.attr("type", "submit")`
+  overrides `ui.button`'s default `type="button"`.
+- **Views are still values.** `View<M>` never reaches the host: `mount` runs the view
+  with `ui.build` and lowers the `Node<M>` it returns. The program needs only `Dom`
+  from the host (checked in the tests).
+- **Handlers are typed.** `on_click(m: M)`, `on_input(fn(String) -> M)`,
+  `on_toggle(fn(Bool) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
+  key), `on_submit`, `on_blur`, or `on(event, fn(Event) -> M?)`. A handler with the
+  wrong message type makes the program fail to check when it loads. The error
+  reads "No declared key matches ui.View<task.Filter>", reported at several call
+  sites, among them the wrong one.
 - **Children are embedded by mapping their messages.** A child's `view` takes
   `send: fn(ChildMessage) -> M`. The parent passes a constructor of its own message
   type (`composer.view(model.composer, SentComposer)`) or a closure that adds a key
@@ -127,7 +157,7 @@ and nothing about reduced motion (there is no motion).
 | `Component.define({ props, model, message, events })`  | A module with a Model, message and event type; props are `update`/`view` arguments    |
 | `init`, `update`, `view` (pure)                        | The same, as plain Telos functions                                                   |
 | `$.set`, `$.emit`, `$.run(command)`                    | `ui.set`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
-| `h.el("li").on("click", Msg()).children(...)`          | `ui.li() \|> ui.on_click(Msg) \|> ui.children([...])`                                  |
+| `h.el("li").on("click", Msg()).children(...)`          | `ui.li(fn() { ui.on_click(Msg) ... })`: statements answered by the `View<M>` effect  |
 | Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and calls the child's `view` |
 | `events` reported to the parent                        | `Step.events`, folded by `ui.adopt`                                                  |
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
@@ -154,7 +184,9 @@ The prototype needed no runtime or language changes. It ran into the following
    fails with "other returns: expected Int, found S". With the parameter renamed, it
    works. `ui.keep`, `ui.forward` and `ui.mount` name their function parameters
    `start_child`, `update_child`, `step_with` and `draw` so they do not collide with
-   the usual `init`/`update`/`view`.
+   the usual `init`/`update`/`view`. The same thing happens with a pattern
+   binding: a `Property(p) => ...` clause in `building` broke every caller of the
+   element function `ui.p` ("No declared key matches View<M>", reported at `ui.el`).
 3. **Rebuilding a recursive generic variant at a new type is rejected.** A
    `map_tree<A, B>(t: Tree<A>, f) -> Tree<B>` that matches `Branch(kids)` and returns
    `Branch(...)` fails: with `List.map` it fails on the constructor's argument; with
@@ -162,12 +194,64 @@ The prototype needed no runtime or language changes. It ran into the following
    (Elm's `Html.map`). Children map messages through their `send` argument instead,
    which avoids it.
 4. **Type errors are reported where inference meets them, not where they start.** A
-   wrong message in `filter_bar.view` (`on_click(filter)`) is reported in
-   `tasks.telos` at a different child's call ("row_view returns: expected
-   TaskListMessage, found task.Filter"). The program is still refused at load, but the
-   location misleads.
+   wrong message in `filter_bar.view` (`ui.on_click(filter)`) yields 13 errors,
+   mostly in `tasks.telos` ("No declared key matches ui.View<task.Filter>", and
+   "SentComposer is not a case of task.Filter" at `composer.view`). The line that is
+   wrong is among them, but nothing marks it as the cause. The program is still
+   refused at load.
 5. **No tuple patterns in `let`.** `let (a, b) = t` is a syntax error. Records with
    named fields (`Lowered<M>`) work instead.
+6. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
+   `f(fn() { body })` (spec §3.2.3), and the views would read best as
+   `{ ... } <- ui.li()`. But a `<-` body inside an `if` or `for` that is itself inside
+   another `<-` body fails at run time with "Unhandled operation". In the repro below
+   this happens when the inner body makes three requests through a generic helper.
+   With two, or with `Build.Add` called directly, it works, and writing `fn() { ... }`
+   works too. The views use `fn() { ... }` for that reason. Repro (prints 1 with
+   `el(fn() { ... })` in place of the inner `<-`):
+
+   ```telos
+   import std/list
+   effect Build<M> =
+       | Add(node: Int) -> Unit
+       | Built -> List<Int>
+   impl collecting<M>() for Build<M> {
+       mut out: List<Int> = []
+       Add(n) => { out = list.append(out, n) }
+       Built => out
+   }
+   fn group<M>(body: fn() -> Unit requires Build<M>) -> List<Int> {
+       {
+           body()
+           Build.Built
+       } given collecting()
+   }
+   fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
+       Build.Add(List.length(group(body)))
+   }
+   fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
+   fn main() -> Int {
+       let out = group(fn() -> Unit requires Build<Int> {
+           {
+               Build.Add(0)
+               if true {
+                   {
+                       add(1)
+                       add(2)
+                       add(3)
+                   } <- el()
+               }
+           } <- el()
+       })
+       List.length(out)
+   }
+   ```
+
+   The parser gives the generated closure and its call the same span, the `<-`
+   operator's (`lower_pipe` in `crates/telos-syntax/src/parser.rs`). That may be
+   the cause, but I have not confirmed it.
+7. **A view's closures cannot capture a `mut`** (that needs `Heap`, §5.2). Copy it
+   into a `let` first, as `task_list` does with the filtered tasks.
 
 Capabilities that would make the library closer to Effect UI:
 
@@ -175,6 +259,9 @@ Capabilities that would make the library closer to Effect UI:
   runtime, not the parent, hold heterogeneous child instances. Effect UI's
   `Editor(h, { key, props })` call depends on this.
 - **`ui.map` over `Node<M>`** needs (3) fixed.
+- **Closure pipes in views** need (6) fixed. Then `{ ... } <- ui.li()` would replace
+  `ui.li(fn() { ... })`. A custom grammar (spec §11 defers these) could go further,
+  toward JSX-like markup.
 - **Host commands with answers.** A `Command` today returns nothing to `update`. A
   `Dom.Perform` that answers with a message, or update running Telos effects directly
   and returning their results as messages, would cover fetches and timers
@@ -189,6 +276,9 @@ Capabilities that would make the library closer to Effect UI:
 - Each event renders the whole tree and reconciles it. There is no memoization or
   per-component re-render. That is fast enough for a list of dozens of tasks; no one
   has measured more.
+- Every element runs its body under its own `View` handler, so building a view
+  costs one handler installation per element plus one request per attribute,
+  handler and child. Nobody has measured what that costs.
 - The renderer allows a fixed set of tags, attributes and events (see
   `host/renderer.ts`). Adding one means adding it there.
 - State is not persisted; a reload starts from the seeded tasks.

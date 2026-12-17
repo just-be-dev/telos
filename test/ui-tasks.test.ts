@@ -57,8 +57,9 @@ const add = async (page: Page, title: string): Promise<void> => {
 };
 
 describe("task list demo", () => {
-  it("links with the Dom effect as its only host capability", () => {
-    expect(program.effects.filter((e) => e !== "Wait")).toEqual(["Dom@ui"]);
+  it("needs the Dom effect as its only host capability", () => {
+    // `View` (how views are written) is declared too, but answered inside Telos.
+    expect(program.signature("main").requirements).toEqual(["Dom@ui"]);
   });
 
   it("draws the seeded tasks, counts and an empty status", async () => {
@@ -266,7 +267,7 @@ describe("ui library", () => {
       ),
     });
     expect(() => telos.loadModulesSync(ENTRY, memoryModules(broken))).toThrow(
-      /expected TaskListMessage, found task.Filter/,
+      /ui\.View<task\.Filter>/,
     );
   });
 });

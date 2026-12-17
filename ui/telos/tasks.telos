@@ -10,7 +10,7 @@
 
 import std/list
 import ui
-import ui.{Node, Step, Child}
+import ui.{Step, Child}
 import tasks/task.{Task, Filter, All, Active, Done}
 import tasks/task as domain
 import tasks/task_row
@@ -162,52 +162,65 @@ fn counts(tasks: List<Task>) -> Counts {
     { all: all, active: all - done, done: done }
 }
 
-fn row_view(model: TaskListModel, t: Task) -> Node<TaskListMessage> {
-    let key = domain.key_of(t)
-    match ui.child(model.rows, key) {
-        Some(row) => task_row.view(row, t, fn(m: TaskRowMessage) -> TaskListMessage { SentRow(key, m) })
-        None => ui.none()
-    }
-}
-
-fn task_list(model: TaskListModel) -> Node<TaskListMessage> {
-    mut rows: List<Node<TaskListMessage>> = []
+fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
+    mut matching: List<Task> = []
     for t in model.tasks {
         if domain.shows(model.filter, model.query, t) {
-            rows = list.append(rows, row_view(model, t))
+            matching = list.append(matching, t)
         }
     }
-    if List.length(rows) == 0 {
-        let message = if List.length(model.tasks) == 0 { "Nothing to do. Add a task above." } else { "No task matches this filter." }
-        ui.p() |> ui.class("empty") |> ui.content(message)
+    // A view's closures may not capture a `mut` (that would need Heap).
+    let shown = matching
+    if List.length(shown) == 0 {
+        ui.p(fn() {
+            ui.class("empty")
+            ui.text(if List.length(model.tasks) == 0 { "Nothing to do. Add a task above." } else { "No task matches this filter." })
+        })
     } else {
-        ui.ul() |> ui.class("tasks") |> ui.aria("label", "Tasks") |> ui.children(rows)
+        ui.ul(fn() {
+            ui.class("tasks")
+            ui.aria("label", "Tasks")
+            for t in shown {
+                let key = domain.key_of(t)
+                match ui.child(model.rows, key) {
+                    Some(row) => task_row.view(row, t, fn(m: TaskRowMessage) -> TaskListMessage { SentRow(key, m) })
+                    None => {}
+                }
+            }
+        })
     }
 }
 
-pub fn view(model: TaskListModel) -> Node<TaskListMessage> {
+pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     let c = counts(model.tasks)
     let active = c.active
     let done = c.done
-    ui.main_()
-        |> ui.class("app")
-        |> ui.children([
-            ui.header() |> ui.children([
-                ui.h1() |> ui.content("Tasks"),
-                ui.p() |> ui.class("lede") |> ui.content("Model, update and view written in Telos; the host only draws."),
-            ]),
-            composer.view(model.composer, SentComposer),
-            filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter),
-            task_list(model),
-            ui.footer() |> ui.children([
-                ui.span() |> ui.content(if active == 1 { "1 task left" } else { "{active} tasks left" }),
-                ui.button()
-                    |> ui.disabled(done == 0)
-                    |> ui.on_click(ClickedClearDone)
-                    |> ui.content("Clear done ({done})"),
-            ]),
-            ui.p() |> ui.class("status") |> ui.attr("role", "status") |> ui.content(model.status),
-        ])
+    ui.main_(fn() {
+        ui.class("app")
+        ui.header(fn() {
+            ui.h1(fn() { ui.text("Tasks") })
+            ui.p(fn() {
+                ui.class("lede")
+                ui.text("Model, update and view written in Telos; the host only draws.")
+            })
+        })
+        composer.view(model.composer, SentComposer)
+        filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter)
+        task_list(model)
+        ui.footer(fn() {
+            ui.span(fn() { ui.text(if active == 1 { "1 task left" } else { "{active} tasks left" }) })
+            ui.button(fn() {
+                ui.disabled(done == 0)
+                ui.on_click(ClickedClearDone)
+                ui.text("Clear done ({done})")
+            })
+        })
+        ui.p(fn() {
+            ui.class("status")
+            ui.attr("role", "status")
+            ui.text(model.status)
+        })
+    })
 }
 
 pub fn main() -> Unit requires ui.Dom {

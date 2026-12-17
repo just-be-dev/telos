@@ -4,7 +4,7 @@
 // itself and keeps focus in its field so the next task can be typed at once.
 
 import ui
-import ui.{Node, Step}
+import ui.{Step}
 import tasks/search
 
 pub type ComposerModel = { draft: String, invalid: Bool }
@@ -39,31 +39,40 @@ pub fn update(model: ComposerModel, message: ComposerMessage) -> Step<ComposerMo
     }
 }
 
-pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Node<M> {
-    let field = ui.input()
-        |> ui.id(field_id())
-        |> ui.attr("type", "text")
-        |> ui.attr("autocomplete", "off")
-        |> ui.attr("placeholder", "e.g. Write the handler")
-        |> ui.value(model.draft)
-        |> ui.on_input(fn(text: String) -> M { send(UpdatedNewTitle(text)) })
-    ui.form()
-        |> ui.class("composer")
-        |> ui.aria("label", "Add a task")
-        |> ui.on_submit(send(SubmittedNewTask))
-        |> ui.children([
-            ui.label() |> ui.attr("for", field_id()) |> ui.content("New task"),
-            ui.div() |> ui.class("row") |> ui.children([
+pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit requires ui.View<M> {
+    ui.form(fn() {
+        ui.class("composer")
+        ui.aria("label", "Add a task")
+        ui.on_submit(send(SubmittedNewTask))
+        ui.label(fn() {
+            ui.attr("for", field_id())
+            ui.text("New task")
+        })
+        ui.div(fn() {
+            ui.class("row")
+            ui.input(fn() {
+                ui.id(field_id())
+                ui.attr("type", "text")
+                ui.attr("autocomplete", "off")
+                ui.attr("placeholder", "e.g. Write the handler")
                 if model.invalid {
-                    field |> ui.aria("invalid", "true") |> ui.aria("describedby", "new-task-error")
-                } else {
-                    field
-                },
-                ui.el("button") |> ui.attr("type", "submit") |> ui.content("Add"),
-            ]),
-            ui.when(
-                model.invalid,
-                ui.p() |> ui.id("new-task-error") |> ui.class("error") |> ui.content("Write a title first."),
-            ),
-        ])
+                    ui.aria("invalid", "true")
+                    ui.aria("describedby", "new-task-error")
+                }
+                ui.value(model.draft)
+                ui.on_input(fn(text: String) -> M { send(UpdatedNewTitle(text)) })
+            })
+            ui.button(fn() {
+                ui.attr("type", "submit")
+                ui.text("Add")
+            })
+        })
+        if model.invalid {
+            ui.p(fn() {
+                ui.id("new-task-error")
+                ui.class("error")
+                ui.text("Write a title first.")
+            })
+        }
+    })
 }
