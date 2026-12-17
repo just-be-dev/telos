@@ -1006,3 +1006,49 @@ fn main() { both([1, 2, 3], ["a", "b"]) }
 "#;
     assert_eq!(run(text), "(6, 2)");
 }
+
+#[test]
+fn a_closure_calls_an_inferred_member_of_its_group_by_key() {
+    let program = |closure: &str| {
+        format!(
+            r#"{INSTANCES}
+impl boold() for Display<Bool> {{ Show(value) => "bool" }}
+impl intd2() for Display<Int> {{ Show(value) => "INT" }}
+fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+    let k = {closure}
+    if n == 0 {{ Display.Show("s") }} else {{ k(n) given boold }}
+}}
+fn g(n: Int) -> String {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+        )
+    };
+    // The closure lists the callee's keys in another order.
+    let reordered = program("fn(m: Int) requires Display<String> | Display<Int> { g(m) }");
+    assert_eq!(run(&reordered), r#"("int", "str", "int", "str")"#);
+    // An extra key before the callee's, in either order.
+    for keys in [
+        "Display<Bool> | Display<Int> | Display<String>",
+        "Display<Bool> | Display<String> | Display<Int>",
+    ] {
+        let extra = program(&format!(
+            "fn(m: Int) requires {keys} {{\n        let b = Display.Show(true)\n        let r = g(m)\n        \"{{b}}/{{r}}\"\n    }}"
+        ));
+        assert_eq!(run(&extra), r#"("bool/int", "bool/str", "int", "str")"#);
+    }
+    // One key from an installation around the call, the other from the closure.
+    let installed = program("fn(m: Int) requires Display<String> { g(m) given intd2 }");
+    assert_eq!(run(&installed), r#"("INT", "str", "int", "str")"#);
+    // An inferred closure whose own requests already have the callee's keys.
+    let inferred = program(
+        "fn(m: Int) {\n        let a = Display.Show(\"x\")\n        let b = Display.Show(1)\n        let r = g(m)\n        \"{a}{b}{r}\"\n    }",
+    );
+    assert_eq!(run(&inferred), r#"("strintint", "strintstr", "int", "str")"#);
+    // A key the closure has no slot for is still rejected.
+    rejected(
+        &program("fn(m: Int) { g(m) }"),
+        "it needs Display<Int>, which the closure neither requires nor installs around the call",
+    );
+}

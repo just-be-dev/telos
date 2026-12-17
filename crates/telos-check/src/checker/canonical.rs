@@ -1027,9 +1027,8 @@ impl Checker<'_> {
     /// known only now (spec §5.6.1). The inferred members share one layout, so their
     /// calls of each other pass their evidence on unchanged. A caller with a written
     /// `requires` clause has its own layout: the callee's requirements are decided at
-    /// the call as a named callee's are. A closure's layout may already have been
-    /// passed to its calls, so a call from one is accepted only when the closure's
-    /// slots start with the callee's keys, in order, with no installation between.
+    /// the call as a named callee's are, and so are a closure's, by key, as long as
+    /// they need no slot the closure's invocations did not already pass.
     pub(super) fn route_group_calls(&mut self) {
         for (callee, env, span, row) in std::mem::take(&mut self.group_calls) {
             let Some(shared) = self.group_alias.get(&callee).cloned() else { continue };
@@ -1050,42 +1049,38 @@ impl Checker<'_> {
                 }
                 continue;
             };
-            let mut effects: Vec<String> = Vec::new();
-            for (e, _, _) in &needed {
-                if self.generic_effect(e) && !effects.contains(e) {
-                    effects.push(e.clone());
+            // The closure's slots were passed to its invocations when its sites were
+            // decided, so the callee's keys are routed to slots the closure already
+            // has (by key, in any order, §5.6.1), to its written requirements or to an
+            // installation of that key around the call; a key none of them supplies
+            // would need a slot the invocations did not pass.
+            let mut group = Vec::new();
+            for (effect, args, _) in needed {
+                if !self.generic_effect(&effect) {
+                    continue;
                 }
-            }
-            for effect in effects {
-                let keys: Vec<Vec<Ty>> = needed
-                    .iter()
-                    .filter(|(e, _, _)| *e == effect)
-                    .map(|(_, a, _)| a.clone())
-                    .collect();
-                let caller: Vec<Vec<Ty>> = self.closures[closure]
-                    .iter()
-                    .filter(|(e, _, _)| *e == effect)
-                    .map(|(_, a, _)| a.clone())
-                    .collect();
-                let installed = env.withs.iter().any(|w| self.offers(&w.effect, &effect));
-                let matches = !installed
-                    && keys.len() <= caller.len()
-                    && keys.iter().zip(&caller).all(|(a, b)| {
-                        let k = self.keys_of(&effect, a.len());
-                        a.len() == b.len()
-                            && a[..k].iter().zip(&b[..k]).all(|(x, y)| same(&self.store, x, y))
-                    });
-                if !matches {
-                    let shown = keys
-                        .iter()
-                        .map(|a| self.fmt_instance(&effect, a))
-                        .collect::<Vec<_>>()
-                        .join(" | ");
+                let k = self.keys_of(&effect, args.len());
+                let installed =
+                    env.withs.iter().filter_map(|w| Some((&w.effect, w.args.as_ref()?)));
+                let declared = env.declared.iter().map(|(e, a)| (e, a));
+                let slots = self.closures[closure].iter().map(|(e, a, _)| (e, a));
+                let known = installed.chain(declared).chain(slots).any(|(e, a)| {
+                    *e == effect
+                        && a.len() == args.len()
+                        && a[..k].iter().zip(&args).all(|(x, y)| same(&self.store, x, y))
+                });
+                if !known {
+                    let shown = self.fmt_instance(&effect, &args);
                     let message = format!(
-                        "This closure calls {callee}, which is in the recursion group being checked and whose requirements {shown} are inferred; this prototype cannot route them to the closure's instances of {effect}. Write a requires clause for {callee} (spec §5.6.1)"
+                        "This closure calls {callee}, which is in the recursion group being checked and whose requirements are inferred; it needs {shown}, which the closure neither requires nor installs around the call, and this prototype cannot add it to the closure's instances of {effect} after the closure's calls were decided. Write a requires clause for {callee} or the closure (spec §5.6.1)"
                     );
                     self.error(codes::CANONICAL, message, span);
+                    continue;
                 }
+                group.push(Site { effect, args, row, span, env: env.clone() });
+            }
+            if !group.is_empty() {
+                self.decide_group(group);
             }
         }
     }
