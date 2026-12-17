@@ -281,6 +281,21 @@ description = "Bundle the browser REPL into dist/repl"
 depends = ["deps"]
 run = "bun repl/build.ts"
 
+[tasks."ui:build"]
+description = "Bundle the Telos UI prototype (ui/, the task list demo) into dist/ui"
+depends = ["deps"]
+run = "bun ui/build.ts"
+
+[tasks."ui:serve"]
+description = "Build and serve the Telos UI prototype on http://127.0.0.1:4180/ (PORT overrides)"
+depends = ["deps"]
+run = "bun ui/serve.ts"
+
+[tasks."ui:e2e"]
+description = "Build the Telos UI prototype and drive it in headless Chrome (CHROME overrides the browser path)"
+depends = ["deps"]
+run = ["bun ui/build.ts", "node ui/e2e.ts"]
+
 [tasks."build:site"]
 description = "Build the static site into dist/ (landing page + REPL; what Projects deploys, no Cargo needed)"
 depends = ["deps"]

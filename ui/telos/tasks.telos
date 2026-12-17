@@ -1,0 +1,215 @@
+// The task list demo: a root component built from three others.
+//
+// - TaskComposer (tasks/composer): a child with its own Model, reports Submitted.
+// - TaskRow (tasks/task_row): one keyed child per task, reports Toggled,
+//   RequestedRename and RequestedRemove. Rows stay alive while a filter hides
+//   them, so a half-edited title survives a filter change.
+// - FilterBar (tasks/filter_bar): a stateless view function.
+//
+// `main` hands the page to `ui.mount`, which runs until the host stops it.
+
+import std/list
+import ui
+import ui.{Node, Step, Child}
+import tasks/task.{Task, Filter, All, Active, Done}
+import tasks/task as domain
+import tasks/task_row
+import tasks/task_row.{TaskRowModel, TaskRowMessage, TaskRowEvent, Toggled, RequestedRename, RequestedRemove}
+import tasks/composer
+import tasks/composer.{ComposerModel, ComposerMessage, ComposerEvent, Submitted}
+import tasks/filter_bar
+import tasks/filter_bar.{Counts}
+
+pub type TaskListModel = {
+    tasks: List<Task>,
+    next_id: Int,
+    filter: Filter,
+    query: String,
+    rows: List<Child<TaskRowModel>>,
+    composer: ComposerModel,
+    status: String,
+}
+
+pub type TaskListMessage =
+    | SentComposer(ComposerMessage)
+    | SentRow(String, TaskRowMessage)
+    | UpdatedQuery(String)
+    | PickedFilter(Filter)
+    | ClickedClearDone
+
+// The root reports nothing; it has no parent.
+pub type TaskListEvent =
+    | Unreported
+
+fn task_keys(tasks: List<Task>) -> List<String> {
+    List.map(tasks, domain.key_of)
+}
+
+pub fn init() -> Step<TaskListModel, TaskListEvent> {
+    let tasks = [
+        { id: 1, title: "Read the Effect UI docs", done: true },
+        { id: 2, title: "Write the view in Telos", done: false },
+        { id: 3, title: "Check focus and labels", done: false },
+    ]
+    ui.stay({
+        tasks: tasks,
+        next_id: 4,
+        filter: All,
+        query: "",
+        rows: ui.keep([], task_keys(tasks), task_row.init),
+        composer: composer.init(),
+        status: "",
+    })
+}
+
+fn find_task(tasks: List<Task>, key: String) -> Task? {
+    for t in tasks {
+        if domain.key_of(t) == key { return Some(t) }
+    }
+    None
+}
+
+fn with_tasks(model: TaskListModel, tasks: List<Task>, status: String) -> TaskListModel {
+    { ..model, tasks: tasks, rows: ui.keep(model.rows, task_keys(tasks), task_row.init), status: status }
+}
+
+fn change_task(tasks: List<Task>, key: String, change: fn(Task) -> Task) -> List<Task> {
+    List.map(tasks, fn(t: Task) -> Task { if domain.key_of(t) == key { change(t) } else { t } })
+}
+
+fn without_task(tasks: List<Task>, key: String) -> List<Task> {
+    mut out: List<Task> = []
+    for t in tasks {
+        if domain.key_of(t) != key { out = list.append(out, t) }
+    }
+    out
+}
+
+fn composer_reported(model: TaskListModel, event: ComposerEvent) -> Step<TaskListModel, TaskListEvent> {
+    match event {
+        Submitted(title) => {
+            let added = { id: model.next_id, title: title, done: false }
+            let next = with_tasks(model, list.append(model.tasks, added), "Added “{title}”.")
+            ui.stay({ ..next, next_id: model.next_id + 1 })
+        }
+    }
+}
+
+fn row_reported(model: TaskListModel, key: String, event: TaskRowEvent) -> Step<TaskListModel, TaskListEvent> {
+    match event {
+        Toggled(done) => {
+            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task { { ..t, done: done } })
+            let status = match find_task(tasks, key) {
+                Some(t) => {
+                    let title = t.title
+                    if done { "Marked “{title}” done." } else { "Marked “{title}” active." }
+                }
+                None => ""
+            }
+            ui.stay(with_tasks(model, tasks, status))
+        }
+        RequestedRename(title) => {
+            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task { { ..t, title: title } })
+            ui.stay(with_tasks(model, tasks, "Renamed to “{title}”."))
+        }
+        RequestedRemove => {
+            let title = match find_task(model.tasks, key) {
+                Some(t) => t.title
+                None => ""
+            }
+            ui.stay(with_tasks(model, without_task(model.tasks, key), "Deleted “{title}”."))
+                |> ui.focus(composer.field_id())
+        }
+    }
+}
+
+pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListModel, TaskListEvent> {
+    match message {
+        SentComposer(m) => {
+            let sent = composer.update(model.composer, m)
+            ui.adopt(sent, { ..model, composer: sent.model }, composer_reported)
+        }
+        SentRow(key, m) => match find_task(model.tasks, key) {
+            Some(t) => {
+                let sent = ui.forward(model.rows, key, fn(row: TaskRowModel) -> Step<TaskRowModel, TaskRowEvent> {
+                    task_row.update(row, m, t)
+                })
+                ui.adopt(sent, { ..model, rows: sent.model }, fn(current: TaskListModel, event: TaskRowEvent) -> Step<TaskListModel, TaskListEvent> {
+                    row_reported(current, key, event)
+                })
+            }
+            None => ui.stay(model)
+        }
+        UpdatedQuery(query) => ui.stay({ ..model, query: query })
+        PickedFilter(filter) => ui.stay({ ..model, filter: filter })
+        ClickedClearDone => {
+            mut kept: List<Task> = []
+            mut cleared = 0
+            for t in model.tasks {
+                if t.done { cleared += 1 } else { kept = list.append(kept, t) }
+            }
+            ui.stay(with_tasks(model, kept, "Cleared {cleared} done."))
+        }
+    }
+}
+
+fn counts(tasks: List<Task>) -> Counts {
+    mut done = 0
+    for t in tasks {
+        if t.done { done += 1 }
+    }
+    let all = List.length(tasks)
+    { all: all, active: all - done, done: done }
+}
+
+fn row_view(model: TaskListModel, t: Task) -> Node<TaskListMessage> {
+    let key = domain.key_of(t)
+    match ui.child(model.rows, key) {
+        Some(row) => task_row.view(row, t, fn(m: TaskRowMessage) -> TaskListMessage { SentRow(key, m) })
+        None => ui.none()
+    }
+}
+
+fn task_list(model: TaskListModel) -> Node<TaskListMessage> {
+    mut rows: List<Node<TaskListMessage>> = []
+    for t in model.tasks {
+        if domain.shows(model.filter, model.query, t) {
+            rows = list.append(rows, row_view(model, t))
+        }
+    }
+    if List.length(rows) == 0 {
+        let message = if List.length(model.tasks) == 0 { "Nothing to do. Add a task above." } else { "No task matches this filter." }
+        ui.p() |> ui.class("empty") |> ui.content(message)
+    } else {
+        ui.ul() |> ui.class("tasks") |> ui.aria("label", "Tasks") |> ui.children(rows)
+    }
+}
+
+pub fn view(model: TaskListModel) -> Node<TaskListMessage> {
+    let c = counts(model.tasks)
+    let active = c.active
+    let done = c.done
+    ui.main_()
+        |> ui.class("app")
+        |> ui.children([
+            ui.header() |> ui.children([
+                ui.h1() |> ui.content("Tasks"),
+                ui.p() |> ui.class("lede") |> ui.content("Model, update and view written in Telos; the host only draws."),
+            ]),
+            composer.view(model.composer, SentComposer),
+            filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter),
+            task_list(model),
+            ui.footer() |> ui.children([
+                ui.span() |> ui.content(if active == 1 { "1 task left" } else { "{active} tasks left" }),
+                ui.button()
+                    |> ui.disabled(done == 0)
+                    |> ui.on_click(ClickedClearDone)
+                    |> ui.content("Clear done ({done})"),
+            ]),
+            ui.p() |> ui.class("status") |> ui.attr("role", "status") |> ui.content(model.status),
+        ])
+}
+
+pub fn main() -> Unit requires ui.Dom {
+    ui.mount(init(), update, view)
+}

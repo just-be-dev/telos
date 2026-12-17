@@ -1,0 +1,33 @@
+// The task domain: what the list holds and how a filter selects from it.
+
+import tasks/search
+
+pub type Task = { id: Int, title: String, done: Bool }
+
+pub type Filter =
+    | All
+    | Active
+    | Done
+
+// The key a task's row is rendered and kept under.
+pub fn key_of(task: Task) -> String {
+    let id = task.id
+    "task-{id}"
+}
+
+pub fn shows(filter: Filter, query: String, task: Task) -> Bool {
+    let by_state = match filter {
+        All => true
+        Active => task.done == false
+        Done => task.done
+    }
+    by_state && search.matches(task.title, query)
+}
+
+pub fn filter_name(filter: Filter) -> String {
+    match filter {
+        All => "All"
+        Active => "Active"
+        Done => "Done"
+    }
+}

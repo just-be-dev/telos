@@ -1,0 +1,196 @@
+# Telos UI prototype
+
+A small UI library written in Telos (`ui/telos/ui.telos`) and a task list demo
+built with it (`ui/telos/tasks.telos` and `ui/telos/tasks/`). Components, state,
+event handlers and messages are all Telos. The host (TypeScript with Effect) draws
+trees and reports DOM events. Nothing else crosses the boundary.
+
+This is a prototype. It is not linked from the site or the REPL, and nothing here
+is published.
+
+```sh
+mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
+mise run ui:e2e       # build, then drive the demo in headless Chrome (CHROME=path to override)
+npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
+target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
+```
+
+## Layout
+
+| Path                            | What                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `telos/ui.telos`                | The library: views, handlers, `Step`, child wiring, the `Dom` effect, `mount` |
+| `telos/tasks.telos`             | The root component (`TaskList`) and `main`                                |
+| `telos/tasks/composer.telos`    | `TaskComposer`: a child with its own Model, reports `Submitted`           |
+| `telos/tasks/task_row.telos`    | `TaskRow`: a keyed child per task, with in-place editing                  |
+| `telos/tasks/filter_bar.telos`  | `FilterBar`: a stateless view function                                    |
+| `telos/tasks/task.telos`        | The domain: `Task`, `Filter`, `shows`                                     |
+| `telos/tasks/search.telos`      | Trimming and case-insensitive matching on Unicode scalars                 |
+| `host/protocol.ts`              | Schemas for what crosses `Dom`, and Telos values to plain data            |
+| `host/mount.ts`                 | `mount(program, entry, port)`: answers `Dom` with a `DomPort`             |
+| `host/renderer.ts`              | The browser port: audit, keyed reconciliation, delegated events          |
+| `host/main.ts`                  | Browser entry: fetch and check the runtime, link the modules, mount       |
+| `host/testing.ts`               | A headless `DomPort` for tests (`Page`)                                   |
+| `build.ts`, `serve.ts`, `e2e.ts`| Bundle, loopback server, browser smoke test                               |
+
+## The model
+
+A component is a Model type, a message type, an event type (what it reports to its
+parent), and pure functions:
+
+```telos
+pub fn init(...) -> Model
+pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
+pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Node<M>
+```
+
+- **Views are values.** `Node<M>` is a tree of `Text`, `El`, `Fragment` and
+  `Empty`. Builders chain with `|>`: `ui.button() |> ui.on_click(Saved) |> ui.content("Save")`.
+- **Handlers are typed.** `on_click(node, m: M)`, `on_input(node, fn(String) -> M)`,
+  `on_toggle(node, fn(Bool) -> M)`, `on_key(node, fn(String) -> M?)` (return `None` to
+  ignore a key), `on_submit`, `on_blur`, or `on(node, event, fn(Event) -> M?)`. A view
+  that produces the wrong message type is a check error when the program loads.
+- **Children are embedded by mapping their messages.** A child's `view` takes
+  `send: fn(ChildMessage) -> M`. The parent passes a constructor of its own message
+  type (`composer.view(model.composer, SentComposer)`) or a closure that adds a key
+  (`fn(m) { SentRow(key, m) }`).
+- **`update` returns a `Step`**: the next Model, the events for the parent, and
+  `Command`s for the host (`ui.stay(model) |> ui.emit(Toggled(done)) |> ui.focus("id")`).
+- **Parents handle child events in `update`.** `ui.adopt(child_step, parent_model, on_event)`
+  keeps the child's commands and folds its events into the parent's step, in order.
+- **Keyed children** (`List<Child<S>>`): `ui.keep(children, keys, init)` keeps exactly
+  the listed keys, reusing existing Models. `ui.forward(children, key, update)` steps
+  one child. `ui.child(children, key)` reads one. A row hidden by a filter keeps its
+  Model (try it: start editing a title, switch to Done, back to All).
+- **`ui.key(name)`** tells the renderer which DOM element a node is, so focus and the
+  caret survive reordering and removal of siblings.
+
+`ui.mount(init, update, view)` runs the root: render, perform commands, wait for an
+event, dispatch it to a message, update, repeat.
+
+## The host boundary
+
+```telos
+pub effect Dom =
+    | Render(nodes: List<HostNode>) -> Unit
+    | Next -> DomEvent
+    | Perform(command: Command) -> Unit
+```
+
+`render` lowers a `Node<M>` to `HostNode`s, which hold no functions. Each handler
+becomes a number (its position in a list that stays inside Telos), and the host sends
+that number back in `DomEvent`. The host never sees a closure or a message. A stale or
+forged number does nothing, and so does a key that the handler ignores. The program
+links with `Dom@ui` as its only capability (checked in the tests).
+
+On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the
+three operations with an Effect `DomPort`. Trees and commands are decoded with Schema
+before the port sees them, and a malformed tree fails the run with
+`HostProtocolError`. The browser port (`host/renderer.ts`):
+
+- **renders safely.** Text becomes `Text` nodes and is never parsed. Only listed tags,
+  attributes (plus `aria-*`) and events are drawn: no `script`, no `on*`, no URL
+  attributes, no `style`. Any other tree is refused whole (`UnsafeTree`) before the
+  document changes.
+- **reconciles by key, then by position and tag.** `value` and `checked` are written
+  only when they differ, so typing is never interrupted.
+- **delegates events.** There is one capture listener per event type on the root.
+  The nearest drawn element with a handler for the type answers. `submit` and
+  `Escape` have their default prevented.
+
+## Accessibility
+
+The demo has one `h1` and a `main` landmark. Every input has a `label` (the edit
+field's label is visually hidden) and every icon-free button has text or an
+`aria-label` that names its task ("Delete “Ship it”"). The state filters are a
+labelled `group` of `aria-pressed` toggle buttons with counts. The new-task field
+gets `aria-invalid` and `aria-describedby` when its title is blank. Changes are
+announced in a `role="status"` region.
+
+Focus is managed from `update` with `ui.focus(id)`:
+- after adding a task, focus stays in the new-task field;
+- Edit moves focus into the title field;
+- Escape and Save return it to that row's Edit button;
+- Delete moves it to the new-task field.
+
+Everything works from the keyboard: Enter submits, Escape cancels, and Tab order is
+document order. `test/ui-tasks.test.ts` checks the labels, and `ui/e2e.ts` checks
+focus with real key events.
+
+Not covered: no automated axe-style audit, no live announcement of filter results,
+and nothing about reduced motion (there is no motion).
+
+## Correspondence to Effect UI
+
+| `@effect/ui`                                           | Here                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `Component.define({ props, model, message, events })`  | A module with a Model, message and event type; props are `update`/`view` arguments    |
+| `init`, `update`, `view` (pure)                        | The same, as plain Telos functions                                                   |
+| `$.set`, `$.emit`, `$.run(command)`                    | `ui.stay`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
+| `h.el("li").on("click", Msg()).children(...)`          | `ui.li() \|> ui.on_click(Msg) \|> ui.children([...])`                                  |
+| Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and calls the child's `view` |
+| `events` reported to the parent                        | `Step.events`, folded by `ui.adopt`                                                  |
+| Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
+| `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
+| `@effect/ui/testing`                                   | `host/testing.ts` (`Page`): fire events, read trees and commands, without a DOM       |
+| `Command.Service` run in the instance's Scope          | Only `Focus`, performed by the host after the render                                 |
+| `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
+
+The largest difference is that Effect UI's runtime keeps each child instance's Model
+for you. Here the parent keeps it. That wiring is explicit, but it is ordinary typed
+data: each kind of child needs its own Model field or `List<Child<S>>` and its own
+message case. See the language notes below for why.
+
+## Language notes
+
+The prototype needed no runtime or language changes. It ran into the following
+(repros are minimal files that reproduce with `target/debug/telos run`):
+
+1. **Type parameters of a generic type alias are not substituted capture-free.**
+   `fn swap<S, E>(p: Pair<E, S>) -> Pair<S, E>` with `type Pair<S, E> = {...}` is
+   rejected ("expected S, found E"). `ui.adopt` uses `P, D, C, F` to avoid it.
+2. **A generic function's parameter name collides with the caller's name.**
+   `fn apply<S>(other: fn(String) -> S) -> S` called from a function named `other`
+   fails with "other returns: expected Int, found S". With the parameter renamed, it
+   works. `ui.keep`, `ui.forward` and `ui.mount` name their function parameters
+   `start_child`, `update_child`, `step_with` and `draw` so they do not collide with
+   the usual `init`/`update`/`view`.
+3. **Rebuilding a recursive generic variant at a new type is rejected.** A
+   `map_tree<A, B>(t: Tree<A>, f) -> Tree<B>` that matches `Branch(kids)` and returns
+   `Branch(...)` fails: with `List.map` it fails on the constructor's argument; with
+   a `for` loop it fails on the `Iterate` item. So there is no `ui.map(node, f)`
+   (Elm's `Html.map`). Children map messages through their `send` argument instead,
+   which avoids it.
+4. **Type errors are reported where inference meets them, not where they start.** A
+   wrong message in `filter_bar.view` (`on_click(filter)`) is reported in
+   `tasks.telos` at a different child's call ("row_view returns: expected
+   TaskListMessage, found task.Filter"). The program is still refused at load, but the
+   location misleads.
+5. **No tuple patterns in `let`.** `let (a, b) = t` is a syntax error. Records with
+   named fields (`Lowered<M>`) work instead.
+
+Capabilities that would make the library closer to Effect UI:
+
+- **Existential or trait-object types** (a "some component" value) would let the
+  runtime, not the parent, hold heterogeneous child instances. Effect UI's
+  `Editor(h, { key, props })` call depends on this.
+- **`ui.map` over `Node<M>`** needs (3) fixed.
+- **Host commands with answers.** A `Command` today returns nothing to `update`. A
+  `Dom.Perform` that answers with a message, or update running Telos effects directly
+  and returning their results as messages, would cover fetches and timers
+  (`Subscription`).
+- **Preemption or a step budget.** The demo runs the runtime on the page's thread,
+  as `Program.run` is synchronous between host requests. A long `update` blocks the
+  page. The REPL moves the runtime to a worker for this reason; the same would work
+  here, with the renderer staying on the page.
+
+## Limits of the prototype
+
+- Each event renders the whole tree and reconciles it. There is no memoization or
+  per-component re-render. That is fast enough for a list of dozens of tasks; no one
+  has measured more.
+- The renderer allows a fixed set of tags, attributes and events (see
+  `host/renderer.ts`). Adding one means adding it there.
+- State is not persisted; a reload starts from the seeded tasks.
+- The page CSP allows `'wasm-unsafe-eval'` and `connect-src 'self'` because the
+  runtime runs on the page, not in a worker.

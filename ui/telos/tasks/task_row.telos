@@ -1,0 +1,108 @@
+// TaskRow: one task, with its own editing state.
+//
+// Props: the `Task` the parent owns. Model: whether the row is editing and the
+// draft title. The row never changes the task itself: it reports `Toggled`,
+// `RequestedRename` and `RequestedRemove`, and the parent decides.
+
+import ui
+import ui.{Node, Step}
+import tasks/task as domain
+import tasks/task.{Task}
+import tasks/search
+
+pub type TaskRowModel = { editing: Bool, draft: String }
+
+pub type TaskRowMessage =
+    | ToggledDone(Bool)
+    | ClickedEdit
+    | UpdatedDraft(String)
+    | PressedDraftKey(String)
+    | SubmittedDraft
+    | ClickedCancelEdit
+    | ClickedRemove
+
+pub type TaskRowEvent =
+    | Toggled(Bool)
+    | RequestedRename(String)
+    | RequestedRemove
+
+pub fn init(key: String) -> TaskRowModel {
+    { editing: false, draft: "" }
+}
+
+fn element_id(task: Task, part: String) -> String {
+    let id = task.id
+    "task-{id}-{part}"
+}
+
+fn stop_editing(model: TaskRowModel, task: Task) -> Step<TaskRowModel, TaskRowEvent> {
+    ui.stay({ editing: false, draft: "" }) |> ui.focus(element_id(task, "edit"))
+}
+
+pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<TaskRowModel, TaskRowEvent> {
+    match message {
+        ToggledDone(done) => ui.stay(model) |> ui.emit(Toggled(done))
+        ClickedEdit => ui.stay({ editing: true, draft: task.title }) |> ui.focus(element_id(task, "title"))
+        UpdatedDraft(text) => ui.stay({ ..model, draft: text })
+        PressedDraftKey(key) => if key == "Escape" { stop_editing(model, task) } else { ui.stay(model) }
+        ClickedCancelEdit => stop_editing(model, task)
+        SubmittedDraft => {
+            let title = search.trim(model.draft)
+            if search.is_blank(title) {
+                ui.stay(model) |> ui.focus(element_id(task, "title"))
+            } else {
+                stop_editing(model, task) |> ui.emit(RequestedRename(title))
+            }
+        }
+        ClickedRemove => ui.stay(model) |> ui.emit(RequestedRemove)
+    }
+}
+
+pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -> Node<M> {
+    let row = ui.li() |> ui.key(domain.key_of(task)) |> ui.class(if task.done { "task done" } else { "task" })
+    if model.editing {
+        row |> ui.children([
+            ui.form()
+                |> ui.class("edit")
+                |> ui.aria("label", "Edit task")
+                |> ui.on_submit(send(SubmittedDraft))
+                |> ui.children([
+                    ui.label()
+                        |> ui.class("visually-hidden")
+                        |> ui.attr("for", element_id(task, "title"))
+                        |> ui.content("Task title"),
+                    ui.input()
+                        |> ui.id(element_id(task, "title"))
+                        |> ui.attr("type", "text")
+                        |> ui.attr("autocomplete", "off")
+                        |> ui.value(model.draft)
+                        |> ui.on_input(fn(text: String) -> M { send(UpdatedDraft(text)) })
+                        |> ui.on_key(fn(key: String) -> M? {
+                            if key == "Escape" { Some(send(PressedDraftKey(key))) } else { None }
+                        }),
+                    ui.el("button") |> ui.attr("type", "submit") |> ui.content("Save"),
+                    ui.button() |> ui.on_click(send(ClickedCancelEdit)) |> ui.content("Cancel"),
+                ]),
+        ])
+    } else {
+        let title = task.title
+        row |> ui.children([
+            ui.input()
+                |> ui.id(element_id(task, "done"))
+                |> ui.attr("type", "checkbox")
+                |> ui.checked(task.done)
+                |> ui.on_toggle(fn(done: Bool) -> M { send(ToggledDone(done)) }),
+            ui.label() |> ui.class("title") |> ui.attr("for", element_id(task, "done")) |> ui.content(title),
+            ui.button()
+                |> ui.id(element_id(task, "edit"))
+                |> ui.aria("label", "Edit “{title}”")
+                |> ui.on_click(send(ClickedEdit))
+                |> ui.content("Edit"),
+            ui.button()
+                |> ui.class("remove")
+                |> ui.aria("label", "Delete “{title}”")
+                |> ui.on_click(send(ClickedRemove))
+                |> ui.content("Delete"),
+        ])
+    }
+}
