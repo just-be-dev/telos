@@ -26,10 +26,10 @@ const first: Lesson = {
   slug: "",
   group: "Start here",
   title: "What is an effect?",
-  intro: "This program wants to greet you, but it doesn’t know your name. It has to ask.",
+  intro: "Programs need to talk to the outside world. Usually the way that happens is hidden from you. Telos makes it explicit.",
   explanation:
-    "The program has paused at `Host.AskName`. This is an effect: a request for someone else, the host, to supply a value. You’re the host. Your answer becomes `name` and the program continues.",
-  challenge: "Type a name (in quotes, like `\"Ada\"`), then press Run and try a different one. What does the program return each time?",
+    "An effect is a declaration of something that will happen outside a function’s control. It happens either in the host, as here where the JS runs it, or somewhere else in the program. `Host.AskName` is an effect. The host here is this page, so you supply the value, and it becomes `name`.",
+  challenge: "Answer `Host.AskName` with a name in quotes, like `\"Ada\"`, then press Run. Try a different name. What does the program return each time?",
   source: `${greeter}\n\n${greet}`,
 };
 
@@ -40,10 +40,10 @@ export const lessons: ReadonlyArray<Lesson> = [
     group: "Basics",
     title: "Values and names",
     intro:
-      "How many seats are in a theatre with six rows of seven seats? Give each number a name with `let` and multiply them.",
+      "A theatre has six rows of seven seats. How many seats is that? Name each number with `let` and multiply them.",
     explanation:
-      "The last expression is the result. Here it’s a tuple: a pair of values in parentheses. You get the seat count and the answer to a question: is the layout square?",
-    challenge: "Change `rows` to `7`. Watch both parts of the result update as you edit.",
+      "The last expression is the result. Here it’s a tuple, a pair of values in parentheses: the seat count, and whether the layout is square.",
+    challenge: "Change `rows` to `7`. Both parts of the result update.",
     source: `let rows = 6
 let seats = 7
 (rows * seats, rows == seats)`,
@@ -53,10 +53,10 @@ let seats = 7
     group: "Basics",
     title: "Making a choice",
     intro:
-      "A party of four wants tickets. We need a message that depends on how many seats are left.",
+      "A party of four wants tickets. The message depends on how many seats are left.",
     explanation:
-      "The comparison produces a `Bool`, either `true` or `false`. Just like the multiplication in the last lesson, `if` produces a value. You can give it a name and use it later.",
-    challenge: "Set `left` to `4`, then replace `>=` with `>`. Would the last group get in?",
+      "A comparison gives a `Bool`, either `true` or `false`. `if` is an expression too, like the multiplication in the last lesson, so its value can be named and used later.",
+    challenge: "Set `left` to `4`, then replace `>=` with `>`. Does the party still get in?",
     source: `let left = 6
 let party = 4
 let message = if left >= party {
@@ -71,11 +71,11 @@ message`,
     group: "Basics",
     title: "Functions",
     intro:
-      "We have two theatres. Rather than work out capacity by hand for each one, put the calculation in a function with `fn`.",
+      "There are two theatres. Instead of working out each capacity by hand, write the calculation once as a function with `fn`.",
     explanation:
-      "Each call gives `rows` and `seats` fresh values. `Int` means integer, and `-> Int` tells us what comes back. For a program of definitions, the tour calls `main()` for you.",
+      "Each call gets its own `rows` and `seats`. `Int` is an integer, and `-> Int` is the return type. If a program only defines functions, the tour calls `main()` for you.",
     challenge:
-      "Add a third call inside `main` for a theatre with ten rows of eight seats. Can you get `142`?",
+      "Add a third call in `main` for a theatre with ten rows of eight seats. The total should be `142`.",
     source: `fn capacity(rows: Int, seats: Int) -> Int {
     rows * seats
 }
@@ -89,11 +89,11 @@ fn main() {
     group: "Basics",
     title: "Pattern matching",
     intro:
-      "Two reviewers cast their votes. Instead of nesting one `if` inside another, list the possible pairs of votes.",
+      "Two reviewers each vote. Instead of nesting `if`s, list the possible pairs of votes.",
     explanation:
-      "`match` tries patterns from top to bottom. The first one that fits decides the result. The `|` lets two different pairs share the same answer.",
+      "`match` tries patterns from top to bottom, and the first one that fits decides the result. `|` lets two patterns share one answer.",
     challenge:
-      "Change the votes to get a unanimous decision. Then replace the last pattern with `_`, which matches anything.",
+      "Change the votes so the result is unanimous. Then replace the last pattern with `_`, which matches anything.",
     source: `let votes = (true, false)
 match votes {
     (true, true) => "ship"
@@ -106,10 +106,10 @@ match votes {
     group: "Basics",
     title: "Tagged unions",
     intro:
-      "A stage can be round or rectangular. Each shape needs different measurements. A union lets us say exactly which ones.",
+      "A stage is round or rectangular, and each shape has different measurements. A union lets you say which measurements go with which shape.",
     explanation:
-      "`Circle` and `Rect` construct values of type `Shape`. Matching a constructor also unpacks its contents. In the second arm, `w` and `h` are the two sides.",
-    challenge: "Replace `Rect(3, 4)` with `Circle(3)`. What width does the round stage need?",
+      "`Circle` and `Rect` build values of type `Shape`. Matching a constructor also unpacks its contents. In the second arm, `w` and `h` are the width and height.",
+    challenge: "Replace `Rect(3, 4)` with `Circle(3)`. What width does the round stage have?",
     source: `type Shape =
     | Circle(radius: Int)
     | Rect(width: Int, height: Int)
@@ -128,11 +128,11 @@ fn main() { width(Rect(3, 4)) }`,
     group: "Effects",
     title: "Ask the host",
     intro:
-      "How many tickets can we sell? The venue knows how many seats are free. Our script just needs a way to ask.",
+      "How many tickets can we sell? Only the venue knows how many seats are free, so the script has to get that number from outside.",
     explanation:
-      "The effect declares an operation, `Free`, and the type of answer it needs, `Int`. Without a handler in the program, Telos asks the host running it. In this tour, that’s your browser.",
+      "The effect declares an operation, `Free`, and the type of its answer, `Int`. With no handler in the program, the request goes to the host. In this tour the host is your browser.",
     challenge:
-      "Answer `42`. Now replace `n > 0` with `Seats.Free`. Try giving a different answer each time.",
+      "Answer `42`. Then replace `n > 0` with `Seats.Free` and answer with a different number each time.",
     source: `effect Seats =
     | Free -> Int
 
@@ -146,11 +146,11 @@ fn main() {
     group: "Effects",
     title: "Install a handler",
     intro:
-      "Back to the greeting. How would you test it without someone sitting at the keyboard to type a name?",
+      "Back to the greeting. How do you test it without someone typing a name?",
     explanation:
-      "`impl` defines a handler. This one answers every request with the same name. `given` installs it just for the expression on its left. The call to `Host.AskName` hasn’t changed.",
+      "`impl` defines a handler. This one answers every request with the same name. `given` installs it for the expression on its left only. The `Host.AskName` call is unchanged.",
     challenge:
-      "Change the name passed to `fixed`. Then remove the whole `given` clause to answer the question yourself again.",
+      "Change the name passed to `fixed`. Then remove the `given` clause to answer it yourself again.",
     source: `${greeter}
 
 impl fixed(answer: String) for Host {
@@ -167,10 +167,10 @@ fn main() {
     group: "Effects",
     title: "Shared state",
     intro:
-      "A ticket dispenser needs to remember the last number it gave out. A handler can keep that memory private.",
+      "A ticket dispenser has to remember the last number it gave out. A handler can hold that state privately.",
     explanation:
-      "`mut` makes `current` changeable. Each call to `Next` saves its old value, increments it and returns the old value. Both calls to `pair()` use the same handler.",
-    challenge: "Start the counter at `100`. Predict the second pair before you look at the result.",
+      "`mut` makes `current` changeable. Each `Next` call increments it and returns the old value. Both calls in `pair()` use the same handler.",
+    challenge: "Start the counter at `100`. Work out the second pair before you look at the result.",
     source: LANDING_SOURCE,
   },
   {
@@ -178,10 +178,10 @@ fn main() {
     group: "Effects",
     title: "State machines",
     intro:
-      "A turnstile has two states. A ticket unlocks it. One person can pass before it locks again.",
+      "A turnstile has two states. A ticket unlocks it, one person can pass, and then it locks again.",
     explanation:
-      "A `machine` handles effects by matching the current state and the operation together. `initial` sets the starting state. Each `Pass` rule returns a pair: the next state and the answer for the caller.",
-    challenge: "Remove `Gate.Ticket`. Can either person get through? Then try starting in `Open`.",
+      "A `machine` handles effects by matching on the current state and the operation together. `initial` sets the starting state. Each `Pass` rule returns a pair: the next state and the answer to the caller.",
+    challenge: "Remove `Gate.Ticket`. Does either person get through? Then try starting in `Open`.",
     source: `effect Gate =
     | Ticket -> Unit
     | Pass -> Bool
@@ -209,11 +209,11 @@ fn main() { visit() given gate() }`,
     group: "Errors",
     title: "Passing errors on",
     intro:
-      "There’s a price for ticket 1, but ticket 2 doesn’t exist. A missing price is different from a free ticket.",
+      "Ticket 1 has a price, but ticket 2 doesn’t exist. A missing price is not the same as a free ticket.",
     explanation:
-      "`Result<Int, Missing>` tells callers about both possibilities. The `!` unwraps a success so we can multiply it. On failure, it sends the error straight out of `total` instead.",
+      "`Result<Int, Missing>` tells callers about both outcomes. `!` unwraps a success so it can be multiplied. On failure, it returns the error from `total` immediately.",
     challenge:
-      "Change the second call to `total(1)`. Then change the price to zero and compare that result with a missing ticket.",
+      "Change the second call to `total(1)`. Then set the price to zero and compare that with a missing ticket.",
     source: `${lookup}
 
 fn total(id: Int) -> Result<Int, Missing> {
@@ -228,11 +228,11 @@ fn main() { (total(1), total(2)) }`,
     group: "Errors",
     title: "Recovering with catch",
     intro:
-      "The box office wants to show a fallback price when the lookup fails. This time we’ll handle the error right here.",
+      "The box office should show a fallback price when the lookup fails. Here the error is handled on the spot.",
     explanation:
-      "`catch` matches errors from the block on its left. If the price exists we keep it. If `!` raises `Missing`, the matching arm provides a replacement. Either way, `quote` returns an integer.",
+      "`catch` matches errors from the block on its left. If the price exists, it is kept. If `!` raises `Missing`, the matching arm supplies a replacement. Either way `quote` returns an integer.",
     challenge:
-      "Give `quote` a second parameter for the fallback price. Open your version in the REPL and try a few more calls.",
+      "Give `quote` a second parameter for the fallback price. Open it in the REPL and try a few more calls.",
     source: `${lookup}
 
 fn quote(id: Int) -> Int {
