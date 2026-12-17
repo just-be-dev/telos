@@ -19,8 +19,9 @@ expectations. Nothing regenerates them.
 | [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler | native, wasm32 |
 | [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
 | [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
+| [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
-| [`telos-cli`](telos-cli) | The `telos` binary: `telos check` and `telos run` for pure entries and host requests; see its `README.md` | native only |
+| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
 | [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
 | [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 

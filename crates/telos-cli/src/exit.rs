@@ -29,6 +29,12 @@ pub(crate) enum Exit {
     /// The runtime refused a program the checker admitted: a bug in `telos`
     /// (`EX_SOFTWARE`).
     Internal,
+    /// `bind --check`: the output directory does not hold the bindings `bind` would
+    /// write.
+    Stale,
+    /// `bind`: files in the output directory are in the way; nothing was written
+    /// (`EX_CANTCREAT`).
+    Conflict,
     /// Writing the output failed (`EX_IOERR`).
     Io,
 }
@@ -38,7 +44,7 @@ impl Exit {
     pub(crate) const fn code(self) -> u8 {
         match self {
             Self::Ok => 0,
-            Self::Rejected => 1,
+            Self::Rejected | Self::Stale => 1,
             Self::Incomplete => 2,
             Self::ErrValue => 3,
             Self::Defect => 4,
@@ -46,6 +52,7 @@ impl Exit {
             Self::Usage => 64,
             Self::Unsupported => 69,
             Self::Internal => 70,
+            Self::Conflict => 73,
             Self::Io => 74,
         }
     }
