@@ -20,6 +20,8 @@ expectations. Nothing regenerates them.
 | [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
 | [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
 | [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |
+| [`telos-bindgen-rust`](telos-bindgen-rust) | The `rust` target of `telos bind`: a typed module per program (entry methods, effect traits, types, codecs, dispatch) over `telos-host`; its tests compile and run the recorded output | native |
+| [`telos-host`](telos-host) | Runtime support for generated Rust bindings: codecs, `load` with the contract check, `call`/`run` with request dispatch, cancellation and cleanup | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
 | [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
 | [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |

@@ -13,19 +13,20 @@ use telos_bindgen::{
     Contract, GenerateError, Generator, Input, Manifest, Options, Outline, Program, Registry,
     SourceFile,
 };
+use telos_bindgen_rust::Rust;
 
 use crate::cli::{BindOptions, Io};
 use crate::exit::Exit;
 use crate::inspect;
 
-/// Targets later work adds; named so `--target rust` says "not yet" rather than
-/// "unknown".
-const PLANNED: &[&str] = &["rust", "typescript", "effect-ts"];
+/// Targets later work adds; named so `--target typescript` says "not yet" rather
+/// than "unknown".
+const PLANNED: &[&str] = &["typescript", "effect-ts"];
 
 /// The targets compiled into this binary. A backend crate adds one line here.
 pub(crate) fn registry() -> Registry {
     let mut registry = Registry::new();
-    let builtins: Vec<Box<dyn Generator>> = vec![Box::new(Outline)];
+    let builtins: Vec<Box<dyn Generator>> = vec![Box::new(Outline), Box::new(Rust)];
     for generator in builtins {
         // Built-in names are fixed and distinct; a clash is caught by the tests.
         let _ = registry.register(generator);
@@ -237,11 +238,12 @@ mod tests {
     fn builtin_targets_register_and_planned_ones_are_not_yet_built() {
         let registry = registry();
         let names: Vec<&str> = registry.iter().map(Generator::target).collect();
-        assert_eq!(names, ["outline"]);
+        assert_eq!(names, ["outline", "rust"]);
         // Every built-in registered (a duplicate or bad name would be dropped).
         let mut fresh = Registry::new();
         assert!(fresh.register(Box::new(Outline)).is_ok());
         assert!(fresh.register(Box::new(Outline)).is_err());
+        assert!(fresh.register(Box::new(Rust)).is_ok());
         assert!(PLANNED.iter().all(|p| registry.get(p).is_none()));
     }
 }

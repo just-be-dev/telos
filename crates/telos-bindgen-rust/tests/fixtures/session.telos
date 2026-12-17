@@ -1,0 +1,39 @@
+// A host session: a resource released by `bracket`, whose release makes a request
+// of its own, so a host that fails a request still sees the cleanup run.
+effect Journal = Note(text: String) -> Unit
+
+effect Ask = Question(prompt: String) -> Int | Stop -> Never
+
+type Tree = | Leaf(Int) | Node(left: Tree, right: Tree)
+
+type Pair<A, B> = | Pair(A, B)
+
+error Refused(reason: String)
+
+fn session(prompt: String) -> Result<Int, Refused> requires Journal | Ask {
+    bracket(fn() { Journal.Note("open") }, fn(_) { Journal.Note("close") }, fn(_) {
+        let n = Ask.Question(prompt)
+        if n < 0 { Err(Refused("negative")) } else { Ok(n * 2) }
+    })
+}
+
+fn halt() -> Int requires Ask {
+    Ask.Stop
+}
+
+fn sum(t: Tree) -> Int {
+    match t {
+        Leaf(n) => n
+        Node(l, r) => sum(l) + sum(r)
+    }
+}
+
+fn swap(p: Pair<Int, String>) -> Pair<String, Int> {
+    match p {
+        Pair(a, b) => Pair(b, a)
+    }
+}
+
+fn origin() -> { x: Int, y: Int } {
+    { x: 0, y: 0 }
+}

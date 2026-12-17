@@ -11,6 +11,7 @@ command, the output directory it manages, and the interface a target implements.
 mise run telos:bind --target outline --out gen/ app/main.telos
 mise run telos:bind --target outline --out gen/ --entry checkout app/main.telos
 mise run telos:bind --target outline --out gen/ --check app/main.telos   # CI
+mise run telos:bind --target rust --out src/gen/ app/main.telos
 mise run telos:bind --list-targets
 ```
 
@@ -19,8 +20,8 @@ Targets in this build:
 | Target       | Status                                                                            |
 | ------------ | --------------------------------------------------------------------------------- |
 | `outline`    | Markdown description of the host surface and its host names; the reference target |
-| `rust`       | planned (exits 69 "not available in this build yet")                              |
-| `typescript` | planned                                                                           |
+| `rust`       | Rust host bindings over the `telos-host` crate ([below](#the-rust-target))        |
+| `typescript` | planned (exits 69 "not available in this build yet")                              |
 | `effect-ts`  | planned                                                                           |
 
 ## The command
@@ -126,6 +127,80 @@ A generator reads contract version 1. A document of another version is refused
 (`host contract version N is not supported`), and unknown fields are ignored, so a
 field added within a version does not break existing targets; a change existing readers
 would misread bumps the version (see [host-contract.md](host-contract.md#format)).
+
+## The rust target
+
+`--target rust` writes one module, `bindings.rs` (`--option module=NAME` writes
+`NAME.rs`), for a host to include with `mod bindings;`. It depends on the
+`telos-host` crate alone, which re-exports `telos` and holds the shared runtime
+support (codecs for primitives and containers, `load`, `call`, `run`, the error
+types); the module holds only what is particular to the program.
+
+```rust
+mod bindings;
+use bindings::{Script, Terminal};
+use telos_host::HostResult;
+
+struct Console;
+
+impl Terminal for Console {
+    fn read_line(&mut self) -> HostResult<Option<Vec<String>>> { /* ... */ Ok(None) }
+    fn write(&mut self, text: String) -> HostResult<()> { print!("{text}"); Ok(()) }
+}
+
+let script = Script::load(&[("checkers", include_str!("checkers.telos"))])?;
+let outcome = script.play(&mut Console)?;            // bindings::Outcome
+let board = script.new_board()?;                      // Vec<Vec<Option<Piece>>>
+```
+
+What it writes, from the contract:
+
+| Contract                                          | Rust                                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| the program                                       | `Script`: `load(sources)`, `from_program`, `program`; consts `MODULE`, `MODULES`, `ENTRIES`, `FINGERPRINT`         |
+| an entry                                          | a `Script` method; with requirements it takes `host: &mut H` where `H` implements each required effect's trait     |
+| an effect                                         | a trait, one `&mut self` method per operation returning `HostResult<Answer>`; included operations are flattened in |
+| a union                                           | an enum (fieldless, tuple or struct variants); a variant that reaches its own type is `Box`ed                      |
+| an opaque type of another module                  | a newtype over the `HostValue`: held and passed back, never built or opened                                        |
+| a closed record shape                             | a struct named after the alias that stands for it, or after its fields (`{ x, y }` is `RecordXY`)                  |
+| an error                                          | a struct with `Display` and `std::error::Error`                                                                    |
+| a set of two or more errors                       | an enum `AOrB` with `From` for each member                                                                         |
+| an alias                                          | `pub type`                                                                                                         |
+| `Int`, `Float`, `String`, `Bool`, `Unit`, `Never` | `telos_host::Int`, `f64`, `String`, `bool`, `()`, `Infallible`                                                     |
+| `List<T>`, `T?`, `Result<T, E>`, tuples, ranges   | `Vec<T>`, `Option<T>`, `Result<T, E>`, tuples (up to 12), `RangeInclusive<Int>`                                    |
+
+Type parameters stay generic (`Store<K, V>`, `Line<T>`, `fn peek<A, B, H: Reader<A, B>>`),
+with a `Codec` bound; the runtime still checks every value against the program's types.
+A type with no Rust form (a function, an open record) fails generation with
+`GenerateError::Unsupported`, naming the entry; nothing is stubbed. Entries the contract
+already marks unsupported are skipped as for every target.
+
+**Calls, requests and failure.** An entry without requirements is one `call`. One with
+requirements starts an execution granting exactly its effects, and answers each request
+in order by decoding its payload and calling the trait method; the answer is encoded
+back and the runtime checks it. When a request cannot be answered (the method returns
+`Err(HostFailure)`, the payload does not decode, the operation is unknown, or the runtime
+refuses the answer), the execution is **cancelled at that request**: its `bracket`
+releases run, and requests they make go to the same host. The call returns
+`Error::Request { effect, op, failure, cleanup }`, where `cleanup` says whether the
+releases completed, were abandoned, or failed. Other failures are `Error::Load`,
+`Error::Call` (a defect or a refused call) and `Error::Decode` (a result of another
+shape).
+
+**Compatibility.** `Script::load` links and checks the sources through the checker gate,
+derives the loaded program's contract for the bound entries, and compares its
+fingerprint with `FINGERPRINT`; a difference is `Error::Incompatible { expected, found }`
+("run telos bind again"). A body change that keeps the interface still loads. As
+everywhere, the fingerprint is a change detector, not an authorization or integrity
+check: the runtime type-checks every argument and answer, and each codec refuses a
+value of another shape regardless.
+
+**Limits.** Calls are synchronous: a trait method blocks the execution until it
+returns, and there is no async trait or executor in the bindings (a host with async
+work answers from its own runtime, e.g. `block_on`). One host value implements all
+the traits an entry requires; to split them, implement the traits on a tuple or
+wrapper that delegates. Names follow [Naming and escaping](#naming-and-escaping): a Rust
+keyword gets a trailing `_` (`Game.Move` is `move_`).
 
 ## Writing a target
 
@@ -241,6 +316,7 @@ names, so a Rust host and a TypeScript host of one script read alike:
 ```sh
 cargo test -p telos-bindgen   # the model, names, manifest and overwrite rules
 cargo test -p telos-cli       # the command, end to end, on the fixtures
+cargo test -p telos-bindgen-rust   # the rust target: recorded output, compiled and run
 ```
 
 The model is tested against two recorded contracts: the inventory fixture
@@ -250,3 +326,11 @@ imported opaque type, aliases, errors and an unsupported entry) and the checkers
 `telos inspect` with `TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect`, and the
 outline with `TELOS_BLESS=1 cargo test -p telos-bindgen --test output outline`. A new
 target should bind both fixtures and compile (or type-check) what it writes.
+
+The rust target records its output for both fixtures and for
+`crates/telos-bindgen-rust/tests/fixtures/session.telos` (cleanup after a failed
+request, a `Never` answer, a recursive and a generic union, a record result) as
+`tests/fixtures/*.rs`; `tests/run.rs` compiles those files as modules and runs them
+against their scripts, and `telos-cli`'s `bind_rust_*` test checks that the command
+writes exactly those files. Re-record with
+`TELOS_BLESS=1 cargo test -p telos-bindgen-rust --test generate`.
