@@ -615,10 +615,12 @@ impl Checker<'_> {
         let param_needs = std::mem::take(&mut self.param_needs_here);
         let mark = self.effect_args_here.len();
         let req = self.closure_row(l.requires.as_ref(), span);
-        // The instances its own `requires` clause writes come first for its requests.
+        // The instances its own `requires` clause writes are the keys of its requests
+        // of those effects; the enclosing declaration's apply to the others.
         let written = self.effect_args_here.split_off(mark);
         let outer_args = self.effect_args_here.clone();
-        self.effect_args_here = written.iter().cloned().chain(outer_args.iter().cloned()).collect();
+        let outer_rest = outer_args.iter().filter(|(e, _)| !written.iter().any(|(w, _)| w == e));
+        self.effect_args_here = written.iter().cloned().chain(outer_rest.cloned()).collect();
         // A closure runs where it is called: the installations around it here are not
         // its evidence (§5.6.1). What it leaves unresolved, its callers supply.
         let closure = self.new_closure();
@@ -1482,6 +1484,14 @@ impl Checker<'_> {
                 .filter(|(e, _)| self.tracked_effect(e))
                 .collect();
             if tracked.is_empty() {
+                if let ExprKind::Var(n) = &callee.kind
+                    && self.scope.lookup(n).is_none()
+                    && self.group_alias.contains_key(n)
+                    && let Some(here) = self.current_req()
+                {
+                    let env = self.site_env.clone();
+                    self.group_calls.push((n.clone(), env, at, here));
+                }
                 self.require_row(req);
             } else if let Some(here) = self.current_req() {
                 let except = tracked.iter().map(|(e, _)| e.clone()).collect();
@@ -1630,6 +1640,22 @@ impl Checker<'_> {
             .iter()
             .filter_map(|i| survivors.iter().find(|(j, _, _)| i == j).map(|(_, e, _)| e.clone()))
             .collect();
+        let mut keyed: Vec<(String, Vec<Ty>, Span)> = Vec::new();
+        for (i, effect, _) in &survivors {
+            let keys = self.key_count(effect).unwrap_or(0);
+            let args = match &types[*i] {
+                Ty::Config(c) => &c.args,
+                Ty::Handler(h) => &h.args,
+                _ => continue,
+            };
+            if keys > 0 && args.len() >= keys {
+                keyed.push((effect.clone(), args[..keys].to_vec(), entries[*i].anchor()));
+            }
+        }
+        if keyed.iter().enumerate().any(|(i, (e, _, _))| keyed[..i].iter().any(|(o, _, _)| o == e))
+        {
+            self.provision_keys.push(keyed);
+        }
         self.provision_checks.push((at, survivors, order.clone()));
         self.provision_plans.insert(at, crate::provisions::Plan { order: order.clone(), effects });
         // Check the same nesting used by the runtime, using the already
@@ -1689,6 +1715,39 @@ impl Checker<'_> {
     /// Requirements in recursive declaration groups can grow after the first
     /// encounter. Never emit a plan that is stale once inference has finished.
     pub(super) fn validate_provisions(&mut self) {
+        // Last entry wins per key, decided when the provision was checked. Keys that
+        // inference made equal, or that are still open and may be equal, would leave
+        // both entries installed, in dependency order rather than written order.
+        for keyed in std::mem::take(&mut self.provision_keys) {
+            for (i, (effect, keys, at)) in keyed.iter().enumerate() {
+                for (other, earlier, _) in &keyed[..i] {
+                    if other != effect || earlier.len() != keys.len() {
+                        continue;
+                    }
+                    let equal = earlier
+                        .iter()
+                        .zip(keys)
+                        .all(|(a, b)| super::canonical::same(&self.store, a, b));
+                    let mut trial = self.store.clone();
+                    let unify = earlier.iter().zip(keys).all(|(a, b)| trial.unify(a, b).is_ok());
+                    if !unify {
+                        continue;
+                    }
+                    let shown = format!("{effect}<{}>", self.store.format_many(keys).join(", "));
+                    let message = if equal {
+                        format!(
+                            "Two entries of this provision install {shown}, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)"
+                        )
+                    } else {
+                        format!(
+                            "Two entries of this provision install {effect} with keys that are not known to differ; annotate the entries' types so that each installs a distinct instance (spec §5.6.1)"
+                        )
+                    };
+                    self.error(codes::HANDLER, message, *at);
+                    break;
+                }
+            }
+        }
         for (at, entries, checked) in std::mem::take(&mut self.provision_checks) {
             match self.provision_order(&entries) {
                 Ok(order) if order == checked => {}

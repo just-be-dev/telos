@@ -546,7 +546,9 @@ impl Checker<'_> {
                 }
             }
         }
-        for (e, args, span) in self.inferred_exports.remove(name).unwrap_or_default() {
+        let shared = self.group_alias.get(name).map_or(name, String::as_str);
+        let exports = self.inferred_exports.get(shared).cloned().unwrap_or_default();
+        for (e, args, span) in exports {
             // Only the keys need a caller: the evidence chosen by key fixes the
             // determined arguments (§5.6.6).
             let k = self.keys_of(&e, args.len());
@@ -591,7 +593,14 @@ impl Checker<'_> {
     /// Instantiate the signature of global `name` with its tracked requirements and
     /// the instances its callable parameters declare.
     pub(super) fn instantiate_tracked(&mut self, name: &str) -> Option<(Ty, Tracked, ParamNeeds)> {
-        let (names, scheme) = self.req_arg_schemes.get(name)?.clone();
+        let Some((names, scheme)) = self.req_arg_schemes.get(name).cloned() else {
+            // A member of the group being checked: its signature is not generalized
+            // yet, so its written requirements are used as they are.
+            let tracked = self.group_tracked.get(name)?.clone();
+            let sig = self.store.instantiate(self.globals.get(name)?);
+            let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+            return Some((sig, tracked, params));
+        };
         let mut parts = parts(self.store.instantiate(&scheme)).into_iter();
         let sig = parts.next()?;
         let tracked = names.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
@@ -1014,12 +1023,80 @@ impl Checker<'_> {
         }
     }
 
+    /// Route the calls of the group to its inferred members, whose requirements are
+    /// known only now (spec §5.6.1). The inferred members share one layout, so their
+    /// calls of each other pass their evidence on unchanged. A caller with a written
+    /// `requires` clause has its own layout: the callee's requirements are decided at
+    /// the call as a named callee's are. A closure's layout may already have been
+    /// passed to its calls, so a call from one is accepted only when the closure's
+    /// slots start with the callee's keys, in order, with no installation between.
+    pub(super) fn route_group_calls(&mut self) {
+        for (callee, env, span, row) in std::mem::take(&mut self.group_calls) {
+            let Some(shared) = self.group_alias.get(&callee).cloned() else { continue };
+            let needed = self.inferred_exports.get(&shared).cloned().unwrap_or_default();
+            if let Some(owner) = &env.inferred_owner
+                && self.group_alias.get(owner) == Some(&shared)
+            {
+                continue;
+            }
+            let Some(closure) = env.closure else {
+                let group: Vec<Site> = needed
+                    .into_iter()
+                    .filter(|(e, _, _)| self.tracked_effect(e))
+                    .map(|(effect, args, _)| Site { effect, args, row, span, env: env.clone() })
+                    .collect();
+                if !group.is_empty() {
+                    self.decide_group(group);
+                }
+                continue;
+            };
+            let mut effects: Vec<String> = Vec::new();
+            for (e, _, _) in &needed {
+                if self.generic_effect(e) && !effects.contains(e) {
+                    effects.push(e.clone());
+                }
+            }
+            for effect in effects {
+                let keys: Vec<Vec<Ty>> = needed
+                    .iter()
+                    .filter(|(e, _, _)| *e == effect)
+                    .map(|(_, a, _)| a.clone())
+                    .collect();
+                let caller: Vec<Vec<Ty>> = self.closures[closure]
+                    .iter()
+                    .filter(|(e, _, _)| *e == effect)
+                    .map(|(_, a, _)| a.clone())
+                    .collect();
+                let installed = env.withs.iter().any(|w| self.offers(&w.effect, &effect));
+                let matches = !installed
+                    && keys.len() <= caller.len()
+                    && keys.iter().zip(&caller).all(|(a, b)| {
+                        let k = self.keys_of(&effect, a.len());
+                        a.len() == b.len()
+                            && a[..k].iter().zip(&b[..k]).all(|(x, y)| same(&self.store, x, y))
+                    });
+                if !matches {
+                    let shown = keys
+                        .iter()
+                        .map(|a| self.fmt_instance(&effect, a))
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    let message = format!(
+                        "This closure calls {callee}, which is in the recursion group being checked and whose requirements {shown} are inferred; this prototype cannot route them to the closure's instances of {effect}. Write a requires clause for {callee} (spec §5.6.1)"
+                    );
+                    self.error(codes::CANONICAL, message, span);
+                }
+            }
+        }
+    }
+
     /// Allocate a slot only for a new key. In particular, two unsolved key
     /// variables are distinct until ordinary inference proves them equal.
     fn residual_slot(&mut self, env: &SiteEnv, effect: &str, args: &[Ty], span: Span) -> usize {
         let k = self.keys_of(effect, args.len());
         let exports = if let Some(owner) = &env.inferred_owner {
-            self.inferred_exports.entry(owner.clone()).or_default()
+            let shared = self.group_alias.get(owner).unwrap_or(owner).clone();
+            self.inferred_exports.entry(shared).or_default()
         } else if let Some(closure) = env.closure {
             &mut self.closures[closure]
         } else {
@@ -1177,6 +1254,25 @@ impl Checker<'_> {
                     && w[..k].iter().zip(args).all(|(a, b)| same(&self.store, a, b))
             })
             .map(|(index, (_, w))| (index, w.clone()));
+        // A flexible key takes the one declared key it can be (the check above
+        // rejected several), as it takes an installation of this body.
+        let declared = declared.or_else(|| {
+            if !args[..k].iter().any(|a| self.has_flexible(a)) {
+                return None;
+            }
+            let (slot, written) = env
+                .declared
+                .iter()
+                .filter(|(e, _)| e == effect)
+                .enumerate()
+                .find(|(_, (_, w))| {
+                    let mut trial = self.store.clone();
+                    w.len() == args.len()
+                        && w[..k].iter().zip(args).all(|(a, b)| trial.unify(a, b).is_ok())
+                })
+                .map(|(index, (_, w))| (index, w.clone()))?;
+            self.unify_args(&written[..k], &args[..k]).then_some((slot, written))
+        });
         if let Some((slot, written)) = declared {
             self.improve(effect, args, &written, "The declared requirement", span);
             if generic && env.kind == BodyKind::Installer {

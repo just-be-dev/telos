@@ -1,0 +1,49 @@
+// §5.6.1: a row may hold several keys of one generic effect. Each request takes
+// the slot of its own key, whatever order the rows list them in, including calls
+// between the functions of one recursion group and from a closure that writes
+// its own key.
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl intd() for Display<Int> {
+    Show(value) => "int"
+}
+
+impl strd() for Display<String> {
+    Show(value) => "str"
+}
+
+effect Default<T> = | Value -> T
+
+impl five() for Default<Int> {
+    Value => 5
+}
+
+fn pair<A, B>(a: A, b: B) -> (String, String) requires Display<A> | Display<B> {
+    (Display.Show(a), Display.Show(b))
+}
+
+fn pairs() -> ((String, String), (String, String), (String, String)) {
+    (pair(1, "s"), pair("s", 1), pair(1, 2)) given {intd, strd}
+}
+
+fn f(n: Int) -> String requires Display<Int> | Display<String> {
+    if n == 0 { Display.Show("s") } else { g(n) }
+}
+
+fn g(n: Int) -> String requires Display<String> | Display<Int> {
+    if n > 5 { f(0) } else { Display.Show(n) }
+}
+
+fn recursion() -> (String, String) {
+    (f(1), f(7)) given {intd, strd}
+}
+
+fn closure() -> Int requires Default<Int> {
+    let get = fn() requires Default<Int> { Default.Value }
+    get() + 1
+}
+
+fn closures() -> Int {
+    closure() given five()
+}

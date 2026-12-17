@@ -273,6 +273,11 @@ impl Checker<'_> {
         requires: Option<&telos_syntax::ast::Requires>,
         span: Span,
     ) -> ReqId {
+        // The type arguments it writes (`requires Default<Int>`) are the closure's
+        // keys (spec §5.6.1): resolved into `effect_args_here` like a declaration's.
+        if let Some(r) = requires {
+            self.at_site(span, |this| this.written_effects(r, &mut Vec::new()));
+        }
         self.declared_row(requires, "closure".to_owned(), span)
     }
 }

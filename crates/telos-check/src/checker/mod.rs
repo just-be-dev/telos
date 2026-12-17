@@ -412,6 +412,20 @@ pub(crate) struct Checker<'p> {
     /// For a function whose row has requirements tracked per site: those effects, and
     /// `Tuple([signature, Tuple(args of each)])` generalized together.
     req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
+    /// While a group is checked: the tracked requirements its members write in their
+    /// `requires` clauses, by name, unchanged for calls within the group. Their
+    /// [`Checker::req_arg_schemes`] exist only after the group is generalized, so a
+    /// call between members uses these to route each request to the callee's own
+    /// slot rather than to the caller's slot of the same effect (spec §5.6.1).
+    group_tracked: HashMap<String, canonical::Tracked>,
+    /// While a group is checked: for each member whose row is inferred, the member
+    /// whose [`Checker::inferred_exports`] it shares. The inferred members of a group
+    /// call each other by name, so they share one slot layout (spec §5.6.1).
+    group_alias: HashMap<String, String>,
+    /// The calls of the group to its inferred members, whose requirements are known
+    /// only at the end of the group: the callee, the caller's environment, the call
+    /// and the caller's row.
+    group_calls: Vec<(String, canonical::SiteEnv, Span, ReqId)>,
     /// After those requirements in the scheme: the effects whose instances each
     /// callable parameter declares, by parameter index.
     param_need_layout: HashMap<String, Vec<(usize, Vec<String>)>>,
@@ -463,6 +477,10 @@ pub(crate) struct Checker<'p> {
     insertions: Vec<Insertion>,
     provision_plans: crate::provisions::Plans,
     provision_checks: Vec<crate::provisions::DeferredPlan>,
+    /// Per provision with several surviving entries of one generic effect: each
+    /// entry's effect, keys and anchor. Their keys were distinct when the provision
+    /// was checked; they are checked again once inference has finished.
+    provision_keys: Vec<Vec<(String, Vec<Ty>, Span)>>,
     /// Named error sets (§8.5), expanded to their member errors.
     error_sets: BTreeMap<String, Vec<String>>,
     /// The failure rows of the block `catch`es being checked, innermost last, with the
@@ -565,6 +583,9 @@ impl<'p> Checker<'p> {
             inferred_exports: HashMap::new(),
             traversal_sources: HashMap::new(),
             req_arg_schemes: HashMap::new(),
+            group_tracked: HashMap::new(),
+            group_alias: HashMap::new(),
+            group_calls: Vec::new(),
             param_need_layout: HashMap::new(),
             op_callee: false,
             want_callee_args: false,
@@ -593,6 +614,7 @@ impl<'p> Checker<'p> {
             insertions: Vec::new(),
             provision_plans: Default::default(),
             provision_checks: Vec::new(),
+            provision_keys: Vec::new(),
             error_sets: BTreeMap::new(),
             catches: Vec::new(),
             req_frames: Vec::new(),
@@ -941,9 +963,17 @@ impl<'p> Checker<'p> {
         let (sig, args) = self.effect_sig(effect)?;
         let mut candidates = self.effect_args_here.iter().filter(|(e, _)| e == effect);
         let written = candidates.next().map(|(_, a)| a.clone());
+        // Entries that write the same instance (a closure's and its enclosing
+        // declaration's, say) are one key.
+        let several = candidates.any(|(_, a)| {
+            written.as_ref().is_none_or(|w| {
+                w.len() != a.len()
+                    || w.iter().zip(a).any(|(x, y)| !canonical::same(&self.store, x, y))
+            })
+        });
         // An operation with several possible keys gets fresh arguments. Its
         // operands and expected answer identify its slot after inference.
-        if candidates.next().is_none()
+        if !several
             && let Some(written) = written
             && written.len() == args.len()
         {
@@ -1115,6 +1145,38 @@ impl<'p> Checker<'p> {
         Some(r)
     }
 
+    /// The effects a `requires` clause lists, with their type arguments resolved and
+    /// checked and added to [`Checker::effect_args_here`]; a listed row parameter is
+    /// added to `spreads` instead.
+    pub(super) fn written_effects(
+        &mut self,
+        r: &telos_syntax::ast::Requires,
+        spreads: &mut Vec<ReqId>,
+    ) -> BTreeSet<String> {
+        let mut set = BTreeSet::new();
+        let Some(effects) = &r.effects else { return set };
+        let mark = self.effect_args_here.len();
+        for (i, e) in effects.iter().enumerate() {
+            if let Some(q) = self.row_param(&e.name) {
+                spreads.push(q);
+                continue;
+            }
+            let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
+            let omit = if self.omit_rigid { Omit::Rigid } else { Omit::Fresh };
+            let args = self.effect_args_omitting(&e.name, args, e.span, omit);
+            // §5.6.6: requirements of one declaration with equal keys are one
+            // requirement; their determined arguments are unified.
+            if set.contains(&e.name) && self.merge_same_key(mark, &e.name, &args, e.span) {
+                continue;
+            }
+            if !args.is_empty() {
+                self.effect_args_here.push((e.name.clone(), args));
+            }
+            set.insert(e.name.clone());
+        }
+        set
+    }
+
     /// The effect names and row variables a `requires` clause writes, plus the
     /// requirement projections of `full` rows. Type arguments of generic effects are
     /// resolved and checked; rows hold effect names only.
@@ -1139,28 +1201,8 @@ impl<'p> Checker<'p> {
                     }
                 }
             }
-            if let Some(effects) = &r.effects {
-                let mut set = BTreeSet::new();
-                let mark = self.effect_args_here.len();
-                for (i, e) in effects.iter().enumerate() {
-                    if let Some(q) = self.row_param(&e.name) {
-                        spreads.push(q);
-                        continue;
-                    }
-                    let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
-                    let omit = if self.omit_rigid { Omit::Rigid } else { Omit::Fresh };
-                    let args = self.effect_args_omitting(&e.name, args, e.span, omit);
-                    // §5.6.6: requirements of one declaration with equal keys are one
-                    // requirement; their determined arguments are unified.
-                    if set.contains(&e.name) && self.merge_same_key(mark, &e.name, &args, e.span) {
-                        continue;
-                    }
-                    if !args.is_empty() {
-                        self.effect_args_here.push((e.name.clone(), args));
-                    }
-                    set.insert(e.name.clone());
-                }
-                names = Some(set);
+            if r.effects.is_some() {
+                names = Some(self.written_effects(r, &mut spreads));
             }
         }
         for row in &full {
@@ -1620,6 +1662,28 @@ impl<'p> Checker<'p> {
             self.globals.insert(decl.name().to_owned(), Scheme::mono(sig.clone()));
             sigs.push(sig);
         }
+        self.group_tracked.clear();
+        self.group_alias.clear();
+        self.group_calls.clear();
+        for decl in group {
+            if let Checked::Fn(d) = decl
+                && telos_syntax::ast::Requires::bound(d.requires.as_ref()).is_none()
+            {
+                let shared = self.group_alias.values().next().cloned();
+                let shared = shared.unwrap_or_else(|| decl.name().to_owned());
+                self.group_alias.insert(decl.name().to_owned(), shared);
+            }
+            if let Checked::Fn(d) = decl
+                && telos_syntax::ast::Requires::bound(d.requires.as_ref()).is_some()
+            {
+                let written = self.decl_effect_args.get(decl.name()).cloned().unwrap_or_default();
+                let mut tracked = canonical::requirements(d.requires.as_ref(), &written);
+                tracked.retain(|(e, _)| self.tracked_effect(e));
+                if !tracked.is_empty() {
+                    self.group_tracked.insert(decl.name().to_owned(), tracked);
+                }
+            }
+        }
         for (decl, sig) in group.iter().zip(&sigs) {
             match decl {
                 Checked::Fn(d) => self.check_fn(d, sig),
@@ -1639,6 +1703,7 @@ impl<'p> Checker<'p> {
             }
         }
         self.decide_sites();
+        self.route_group_calls();
         self.check_deferred();
         self.report_violations();
         self.report_shared_installs();
@@ -1656,11 +1721,15 @@ impl<'p> Checker<'p> {
             self.store.reqs.release(r);
         }
         self.store.level = 0;
+        self.group_tracked.clear();
         for (decl, sig) in group.iter().zip(sigs) {
             if let Checked::Fn(d) = decl {
                 self.export_requirements(d, &sig);
             }
             self.globals.insert(decl.name().to_owned(), Scheme { level: 0, ty: sig });
+        }
+        for shared in std::mem::take(&mut self.group_alias).into_values() {
+            self.inferred_exports.remove(&shared);
         }
     }
 

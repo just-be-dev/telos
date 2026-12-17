@@ -858,3 +858,151 @@ fn main() { size([1,2]) }
 "#;
     assert_eq!(run(text), "2");
 }
+
+#[test]
+fn calls_within_a_recursion_group_route_by_the_callees_keys() {
+    // Written layouts that list the keys in different orders.
+    let written = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String requires Display<String> | Display<Int> {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&written), r#"("int", "str", "int", "str")"#);
+    // Inferred rows: the members share one layout.
+    let inferred = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&inferred), r#"("int", "str", "int", "str")"#);
+    // A written caller of an inferred member whose layout differs from its own.
+    let mixed = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String requires Display<String> | Display<Int> {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String {{
+    if n < 5 {{ Display.Show(n) }} else {{ f(0) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&mixed), r#"("int", "str", "int", "str")"#);
+}
+
+#[test]
+fn a_flexible_key_takes_the_one_declared_key_it_can_be() {
+    let closure = r#"
+effect Default<T> = | Value -> T
+impl five() for Default<Int> { Value => 5 }
+impl word() for Default<String> { Value => "w" }
+fn outer() -> Int requires Default<Int> {
+    let g = fn() requires Default<Int> { Default.Value }
+    g() + 1
+}
+fn mixed() -> String requires Default<String> | Default<Int> {
+    let g = fn() requires Default<Int> { Default.Value }
+    let v = g()
+    let w: String = Default.Value
+    "{v} {w}"
+}
+fn main() { (outer(), mixed()) given {five(), word()} }
+"#;
+    assert_eq!(run(closure), r#"(6, "5 w")"#);
+    let structural = r#"
+effect Default<T> = | Value -> T
+impl five() for Default<Int> { Value => 5 }
+impl maybe() for Default<Int?> { Value => Some(7) }
+fn pick() -> (Int, Bool) requires Default<Int> | Default<Int?> {
+    let n: Int = Default.Value
+    let present = match Default.Value {
+        Some(_) => true
+        None => false
+    }
+    (n, present)
+}
+fn main() { pick() given {five(), maybe()} }
+"#;
+    assert_eq!(run(structural), "(5, true)");
+}
+
+#[test]
+fn reject_provision_keys_that_inference_makes_equal() {
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+impl constant<T>(v: T) for Default<T> { Value => v }
+impl sequence() for Default<Int> {
+    mut n = 0
+    Value => {
+        n += 1
+        n
+    }
+}
+fn main() -> Int {
+    let run = fn(v) {
+        let x: Int = Default.Value given {sequence(), constant(v)}
+        x
+    }
+    run(7)
+}
+"#,
+        "Two entries of this provision install Default<Int>",
+    );
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+impl constant<T>(v: T) for Default<T> { Value => v }
+impl five() for Default<Int> { Value => 5 }
+fn pick<T>(v: T) -> Int {
+    (fn() { 0 })() given {five(), constant(v)}
+}
+"#,
+        "Two entries of this provision install Default with keys that are not known to differ",
+    );
+}
+
+#[test]
+fn a_callback_may_need_a_subset_of_its_parameters_instances() {
+    let text = format!(
+        r#"{INSTANCES}
+fn apply(f: fn(Int, String) -> String requires Display<Int> | Display<String>)
+    requires Display<Int> | Display<String> {{
+    f(1, "s")
+}}
+fn only_text(i: Int, s: String) requires Display<String> {{ Display.Show(s) }}
+fn main() {{
+    let g = fn(i: Int, s: String) {{ Display.Show(s) }}
+    (apply(only_text), apply(g)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"("str", "str")"#);
+}
+
+#[test]
+fn two_loops_over_different_sources_use_their_own_iterate() {
+    let text = r#"
+fn both<A, B>(a: A, b: B) -> (Int, Int) requires Iterate<A, Int> | Iterate<B, String> {
+    mut n = 0
+    for x in a { n += x }
+    mut m = 0
+    for s in b { m += 1 }
+    (n, m)
+}
+fn main() { both([1, 2, 3], ["a", "b"]) }
+"#;
+    assert_eq!(run(text), "(6, 2)");
+}
