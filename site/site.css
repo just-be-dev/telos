@@ -183,7 +183,7 @@ p {
    the hero lockup reaches the header: one value fits both the one-row (27px) and the
    wrapped two-row (52px) bar. The hidden brand keeps its box, so the nav links never
    move, and `visibility` keeps it out of the tab order while it is hidden. Browsers
-   without scroll-driven animations keep the header lockup visible as before. */
+   without scroll-driven animations get the fallback below. */
 @supports (animation-timeline: view()) and (timeline-scope: --hero-lockup) {
   .home {
     timeline-scope: --hero-lockup;
@@ -215,6 +215,41 @@ p {
     .home .hero h1 img,
     .home .brand img {
       animation-name: none;
+    }
+  }
+}
+/* Fallback: site/lockup.ts marks the page `hero-out` once the hero heading is half
+   under the header, and the header lockup fades and shrinks into place over 200ms.
+   It starts hidden so it never flashes in beside the hero lockup before the script
+   runs; without scripting it stays visible as before. Keep the condition identical
+   to SCROLL_TIMELINES in site/home.ts. */
+@supports not ((animation-timeline: view()) and (timeline-scope: --hero-lockup)) {
+  @media (scripting: enabled) {
+    .home .brand {
+      visibility: hidden;
+      opacity: 0;
+      transition:
+        opacity 0.2s ease-out,
+        visibility 0s 0.2s;
+    }
+    .home .brand img {
+      transform: scale(1.25);
+      transform-origin: left center;
+      transition: transform 0.2s ease-out;
+    }
+    .home.hero-out .brand {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity 0.2s ease-out;
+    }
+    .home.hero-out .brand img {
+      transform: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .home .brand img {
+        transform: none;
+        transition: none;
+      }
     }
   }
 }

@@ -9,6 +9,7 @@ declare const Bun: {
     minify: boolean;
     sourcemap: "linked";
     naming: string;
+    splitting?: boolean;
     define?: Record<string, string>;
   }): Promise<{ success: boolean; logs: Array<unknown> }>;
   file(path: string): Blob & { exists(): Promise<boolean> };

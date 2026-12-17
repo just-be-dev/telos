@@ -22,6 +22,7 @@ export const buildSite = Effect.fn("Site.build")(function* () {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${page.head}
+<script type="module" src="/home.js"></script>
 </head>
 <body>${page.html}</body>
 </html>
@@ -40,6 +41,19 @@ ${page.head}
       `${here}../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-700-normal.woff2`,
       `${dist}fonts/plex-700.woff2`,
     );
+    // The homepage script; its fallback is a separate chunk that only browsers
+    // without CSS scroll-driven animations load.
+    const home = await Bun.build({
+      entrypoints: [`${here}home.ts`],
+      outdir: dist,
+      target: "browser",
+      format: "esm",
+      splitting: true,
+      minify: true,
+      sourcemap: "linked",
+      naming: "[name].js",
+    });
+    if (!home.success) throw new AggregateError(home.logs, "Homepage script build failed");
     await buildRepl();
     const tour = await Bun.build({
       entrypoints: [`${here}tour/main.ts`],

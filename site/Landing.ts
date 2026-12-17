@@ -1,5 +1,7 @@
-// The landing page at `/`. Static: site/build.ts renders it to dist/index.html
-// with no script, so it works under the strictest CSP.
+// The landing page at `/`. Static: site/build.ts renders it to dist/index.html.
+// Its one script (site/home.ts, same-origin, so the strict CSP holds) only adds the
+// lockup handoff in browsers without CSS scroll-driven animations; the page works
+// without it.
 import { Head } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
 import { Schema } from "effect";
