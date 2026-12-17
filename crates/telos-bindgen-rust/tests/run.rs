@@ -126,20 +126,37 @@ fn a_changed_contract_is_refused_at_load() {
         .replace("Info(message: String)", "Info(message: String, level: Int)")
         .replace("Log.Info(\"restock\")", "Log.Info(\"restock\", 1)");
     match inventory::Script::load(&[("main", &changed), ("ledger", LEDGER)]) {
-        Err(Error::Incompatible { expected, found }) => {
+        Err(Error::Incompatible { expected, found, differences }) => {
             assert_eq!(expected, inventory::FINGERPRINT);
             assert_ne!(found, expected);
+            assert_eq!(differences, ["effect Log changed at operations[0].params (length 1 -> 2)"]);
         }
         other => panic!("expected an incompatible contract, got {:?}", other.err()),
     }
     // A removed entry too, and a missing module is a load error.
     let removed = MAIN.replace("fn charge(", "fn charge_now(");
-    assert!(matches!(
-        inventory::Script::load(&[("main", &removed), ("ledger", LEDGER)]),
-        Err(Error::Incompatible { .. })
-    ));
+    match inventory::Script::load(&[("main", &removed), ("ledger", LEDGER)]) {
+        Err(Error::Incompatible { differences, .. }) => {
+            assert_eq!(differences, ["entry charge is gone"]);
+        }
+        other => panic!("expected an incompatible contract, got {:?}", other.err()),
+    }
     assert!(matches!(inventory::Script::load(&[("main", MAIN)]), Err(Error::Load(_))));
     assert_eq!(inventory::MODULES, ["main", "ledger"]);
+}
+
+#[test]
+fn stale_checkers_bindings_name_the_sections_as_the_typescript_ones_do() {
+    // The same edits and the same lines as `test/bind.test.ts` ("stale bindings").
+    let differences = |source: &str| match checkers::Script::load(&[("checkers", source)]) {
+        Err(Error::Incompatible { differences, .. }) => differences,
+        other => panic!("expected an incompatible contract, got {:?}", other.err()),
+    };
+    let from = "    | Write(text: String) -> Unit\n";
+    assert!(CHECKERS.contains(from));
+    let beep = CHECKERS.replace(from, "    | Write(text: String) -> Unit\n    | Beep -> Unit\n");
+    assert_eq!(differences(&beep), ["effect Terminal changed at operations (length 2 -> 3)"]);
+    assert_eq!(differences(&CHECKERS.replace("abs(", "absolute(")), ["entry abs is gone"]);
 }
 
 // --- checkers: records, recursive unions, error sets, a host-implemented game ------

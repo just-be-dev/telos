@@ -121,10 +121,14 @@ pub enum Error {
     /// The loaded script's host contract is not the one the bindings were generated
     /// from (see [`crate::load`]).
     Incompatible {
-        /// The fingerprint the bindings record.
+        /// The fingerprint of the contract the bindings embed (for reference; the
+        /// check compares the contracts themselves).
         expected: String,
         /// The loaded script's.
         found: String,
+        /// One line per section that differs: `entry play changed at params[0].type`,
+        /// `effect Terminal is gone`, `type Piece is new`.
+        differences: Vec<String>,
     },
     /// The runtime refused the call or a defect ended the run.
     Call(Box<CallError>),
@@ -149,10 +153,11 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Load(message) => write!(f, "the script did not load:\n{message}"),
-            Self::Incompatible { expected, found } => write!(
+            Self::Incompatible { expected, found, differences } => write!(
                 f,
                 "the script's host contract changed since the bindings were generated \
-                 (bound {expected}, loaded {found}); run telos bind again"
+                 (bound {expected}, loaded {found}): {}; run telos bind again",
+                differences.join("; ")
             ),
             Self::Call(e) => fmt::Display::fmt(e, f),
             Self::Decode(e) => write!(f, "the result does not fit the binding: {e}"),

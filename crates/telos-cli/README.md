@@ -103,7 +103,7 @@ escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 | 4      | `run`: a defect ended the run (§8), e.g. `error[frame-limit]`                           |
 | 5      | `run`: standard input ended while a host request was pending; the execution was cancelled |
 | 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit, a capability not granted or not declared (`error[host-call]`) |
-| 69     | not supported yet: a construct the runtime does not implement; `bind`: a target not in this build, or an entry it cannot bind |
+| 69     | not supported yet: a construct the runtime does not implement; `bind`: an entry or type the target cannot bind |
 | 70     | internal: the runtime refused a program the checker admitted                            |
 | 73     | `bind`: files in the way in `DIR`; nothing was written                                  |
 | 74     | output could not be written                                                             |

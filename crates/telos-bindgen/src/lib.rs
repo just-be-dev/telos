@@ -18,6 +18,7 @@
 //! `docs/telos-bind.md`.
 
 pub mod canonical;
+pub mod compat;
 pub mod generator;
 pub mod model;
 pub mod names;

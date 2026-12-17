@@ -64,7 +64,7 @@ bindings that fell behind their script.
 | 1      | `FILE` rejected or unreadable; `--check`: stale                                |
 | 2      | `FILE` incomplete                                                              |
 | 64     | usage: a bad flag, an unknown target, entry or option, an invalid option value |
-| 69     | a target not in this build, or an entry or type the target cannot bind         |
+| 69     | an entry or type the target cannot bind                                        |
 | 70     | internal error (a generator broke its contract)                                |
 | 73     | files in the way in `DIR`; nothing was written                                 |
 | 74     | writing `DIR` failed                                                           |
@@ -119,7 +119,9 @@ A contract's **fingerprint** is `fnv1a64:` and 16 hex digits over its canonical 
 (keys sorted, no whitespace) without the `compatibility` field. It changes when the
 interface changes (an entry, a parameter's name or type, an effect, a type, an error)
 and not when formatting or the producing implementation does. FNV-1a 64 is a change
-detector, not a security boundary. Every generated file starts with a header naming the
+detector, not a security boundary, and no binding relies on it: the `rust`, `typescript`
+and `effect-ts` bindings embed the canonical contract and compare it with the loaded
+program's section by section (see each target). Every generated file starts with a header naming the
 target, module, entries, contract version and fingerprint, and the implementation and
 `std` versions (`telos_bindgen::header`).
 
@@ -187,13 +189,17 @@ releases completed, were abandoned, or failed. Other failures are `Error::Load`,
 `Error::Call` (a defect or a refused call) and `Error::Decode` (a result of another
 shape).
 
-**Compatibility.** `Script::load` links and checks the sources through the checker gate,
-derives the loaded program's contract for the bound entries, and compares its
-fingerprint with `FINGERPRINT`; a difference is `Error::Incompatible { expected, found }`
-("run telos bind again"). A body change that keeps the interface still loads. As
-everywhere, the fingerprint is a change detector, not an authorization or integrity
-check: the runtime type-checks every argument and answer, and each codec refuses a
-value of another shape regardless.
+**Compatibility.** The module embeds the contract it was generated from (`CONTRACT`,
+canonical JSON). `Script::load` links and checks the sources through the checker gate,
+derives the loaded program's contract for the bound entries, and compares the two
+section by section with the same rules as the TypeScript targets
+([below](#typescript-and-effect-ts); `telos_bindgen::compat`). A difference is
+`Error::Incompatible { expected, found, differences }`, `differences` naming each
+section (`effect Log changed at operations[0].params (length 1 -> 2)`,
+`entry charge is gone`); `expected` and `found` are the two fingerprints, for
+reference only. A body change that keeps the interface still loads. The check is not
+an authorization or integrity check: the runtime type-checks every argument and
+answer, and each codec refuses a value of another shape regardless.
 
 **Limits.** Calls are synchronous: a trait method blocks the execution until it
 returns, and there is no async trait or executor in the bindings (a host with async
@@ -286,6 +292,36 @@ bound (its values are raw `Value`s); an alias is used by name only where the sou
 wrote it directly (`sku: Sku`, not inside `List<Sku>`); `typescript` and `effect-ts`
 bindings are regenerated, never edited: `mise run bind:examples` regenerates the
 committed ones, and `test/bind.test.ts` fails when one is stale.
+
+## Remaining limitations
+
+What the targets do not do yet, across the board:
+
+- **No host value for some types.** Functions, capabilities, views and open records
+  cannot cross the boundary: an entry with one is skipped with a note (refused, 69,
+  with `--entry`). The `rust` target also fails generation (69) for a type it has no
+  Rust form for, naming the entry; nothing is stubbed.
+- **Generic entries.** Type parameters of an entry are not bound in `typescript` and
+  `effect-ts` (the values are raw `Value`s); `rust` keeps them generic with a `Codec`
+  bound. The runtime still checks every value.
+- **Effect TS: one instance per effect.** An `effect-ts` service has one shape, so a
+  generic effect used at two instances (`Store<String, Int>` by one entry,
+  `Store<Int, String>` by another) is refused (69) for the whole bind, even without
+  `--entry`; bind those entries into separate directories. `typescript` and `rust`
+  keep such effects generic.
+- **Effect TS: one program per context.** Service keys are
+  `telos-bind/<module>/<effect>` and the bound API is one `<Module>Service`, so an
+  Effect context holds one loaded program per binding: two programs bound with the
+  same bindings (two games, say), or two scripts whose module ids and effect names
+  coincide, cannot be provided side by side in one context. Use `bind(program)`
+  directly per program, or provide each layer in its own scope.
+- **Rust is synchronous.** A trait method blocks the execution until it returns; one
+  host value implements every trait an entry requires.
+- **Module ids.** A program has to be loaded under the module id `telos bind` saw (the
+  file's stem). A stem that is not a usable identifier still binds: names are escaped
+  in comments and string literals ([Naming and escaping](#naming-and-escaping)).
+- **The contract check is about shape.** It catches a stale binding, not a script
+  that keeps the interface and changes behavior; it is not an integrity check.
 
 ## Writing a target
 
@@ -395,6 +431,11 @@ names, so a Rust host and a TypeScript host of one script read alike:
    `Account`.
 7. **Positional fields** are `_0`, `_1`, ... by position; named fields go through
    rules 2 to 4.
+8. **Text from the contract** in generated code is escaped: in a string literal by the
+   language's escapes (Rust `{:?}`, JSON for TypeScript, which also escapes U+2028 and
+   U+2029), and in a comment by `names::comment`, which writes control characters and
+   line separators as `\u{XXXX}` (TypeScript also breaks `*/`). A module id comes
+   from a file's stem and may hold any character; it can end neither.
 
 ## Testing
 
@@ -423,3 +464,7 @@ request, a `Never` answer, a recursive and a generic union, a record result) as
 against their scripts, and `telos-cli`'s `bind_rust_*` test checks that the command
 writes exactly those files. Re-record with
 `TELOS_BLESS=1 cargo test -p telos-bindgen-rust --test generate`.
+
+`mise run bind:examples` regenerates every committed binding (the TypeScript and
+Effect ones and the Rust fixtures); after it, `git status` shows nothing when the
+committed files are current.

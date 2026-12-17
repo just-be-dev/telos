@@ -138,14 +138,18 @@ fn generate(input: &Input<'_>, flavor: Flavor, target: &str) -> Result<Bindings,
     Ok(out)
 }
 
-/// A JS string literal (JSON's escapes are JS's).
+/// A JS string literal (JSON's escapes are JS's). U+2028 and U+2029, valid in a
+/// string literal since ES2019, are escaped too, so no line terminator is raw.
 fn js(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned())
+    serde_json::to_string(s)
+        .unwrap_or_else(|_| "\"\"".to_owned())
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 /// Text for a `/** */` comment.
 fn doc(s: &str) -> String {
-    s.replace("*/", "*\\/")
+    names::comment(s).replace("*/", "*\\/")
 }
 
 type Why = String;

@@ -320,7 +320,7 @@ pub fn header(target: &str, contract: &Contract, comment: &str) -> String {
         ),
     ]
     .iter()
-    .map(|line| format!("{comment} {line}\n"))
+    .map(|line| format!("{comment} {}\n", crate::names::comment(line)))
     .collect()
 }
 

@@ -13,17 +13,21 @@
 //!   function, and when a request cannot be answered, cancel the execution there and
 //!   run its cleanup ([`Error::Request`], [`Cleanup`]).
 //!
-//! # The contract check is a change detector
+//! # The contract check
 //!
-//! The fingerprint (`fnv1a64:...`) is a digest of the script's host contract, so a
-//! changed interface (an entry, a parameter's type, an operation, a type) is caught
-//! at load with a clear error instead of surfacing later as a decode failure. It is
-//! not an authentication or integrity check: FNV-1a is not a cryptographic hash, and
-//! a script with the same interface but different behavior has the same fingerprint.
-//! Nothing relies on it for safety: every argument and answer is still checked by the
-//! runtime against the program's declared types, and every value coming back is
-//! decoded by a [`Codec`] that refuses a value of another shape. Load scripts you
-//! trust, as with any embedded code.
+//! The bindings embed the host contract they were generated from (`CONTRACT`, in
+//! canonical JSON). [`load`] derives the loaded program's contract for the same
+//! entries and compares the two section by section (`telos_bindgen::compat`, the
+//! rules telos-js's TypeScript bindings follow): each entry, effect, type and error
+//! as a host depends on it. A stale binding fails with [`Error::Incompatible`],
+//! naming every section that differs. The fingerprint (`fnv1a64:...`) is reported
+//! alongside for reference only; the check does not rely on it.
+//!
+//! It is not an authentication or integrity check: a script with the same interface
+//! but different behavior passes. Nothing relies on it for safety: every argument and
+//! answer is still checked by the runtime against the program's declared types, and
+//! every value coming back is decoded by a [`Codec`] that refuses a value of another
+//! shape. Load scripts you trust, as with any embedded code.
 
 pub mod codec;
 mod error;
@@ -43,8 +47,8 @@ pub type HostResult<T> = Result<T, HostFailure>;
 
 /// Load the program whose entry module is `module` from `sources` (module id and
 /// text: `checkers`, `ledger`, `geometry/shapes`; `std/...` modules are bundled),
-/// through the checker gate, and check that the host contract of `entries` has
-/// `fingerprint`.
+/// through the checker gate, and check that the host contract of `entries` is
+/// `contract` (the canonical document the bindings embed), section by section.
 ///
 /// # Errors
 ///
@@ -54,17 +58,36 @@ pub fn load(
     module: &str,
     sources: &[(&str, &str)],
     entries: &[&str],
-    fingerprint: &str,
+    contract: &str,
 ) -> Result<Program, Error> {
-    let (program, found) = load_unchecked(module, sources, entries)?;
-    if found != fingerprint {
-        return Err(Error::Incompatible { expected: fingerprint.to_owned(), found });
+    let (program, origins) = link(module, sources)?;
+    let names: Vec<String> = entries.iter().map(|e| (*e).to_owned()).collect();
+    let incompatible = |found: String, differences: Vec<String>| Error::Incompatible {
+        expected: fingerprint_of(contract),
+        found,
+        differences,
+    };
+    let found = match telos_contract::contract(program.report(), &origins, Some(&names)) {
+        Ok(json) => json.encode(),
+        Err(telos_contract::ContractError::UnknownEntry(entry)) => {
+            return Err(incompatible("none".to_owned(), vec![format!("entry {entry} is gone")]));
+        }
+        Err(e) => return Err(Error::Load(e.to_string())),
+    };
+    match telos_bindgen::compat::differences(contract, &found) {
+        Ok(differences) if differences.is_empty() => Ok(program),
+        Ok(differences) => Err(incompatible(fingerprint_of(&found), differences)),
+        Err(why) => Err(incompatible(fingerprint_of(&found), vec![why])),
     }
-    Ok(program)
 }
 
-/// [`load`] without the contract check: the program and the fingerprint of the
-/// host contract of `entries` (or why there is none, such as a missing entry).
+fn fingerprint_of(document: &str) -> String {
+    telos_bindgen::Contract::parse(document)
+        .map_or_else(|e| format!("unreadable ({e})"), |c| c.fingerprint().to_owned())
+}
+
+/// [`load`] without the contract check: the program and the host contract of
+/// `entries` as JSON, or why there is none (such as a missing entry).
 ///
 /// # Errors
 ///
@@ -73,16 +96,12 @@ pub fn load_unchecked(
     module: &str,
     sources: &[(&str, &str)],
     entries: &[&str],
-) -> Result<(Program, String), Error> {
+) -> Result<(Program, Result<String, String>), Error> {
     let (program, origins) = link(module, sources)?;
     let names: Vec<String> = entries.iter().map(|e| (*e).to_owned()).collect();
-    let found = match telos_contract::contract(program.report(), &origins, Some(&names)) {
-        Ok(json) => match telos_bindgen::Contract::parse(&json.encode()) {
-            Ok(contract) => contract.fingerprint().to_owned(),
-            Err(e) => format!("unreadable ({e})"),
-        },
-        Err(e) => format!("none ({e})"),
-    };
+    let found = telos_contract::contract(program.report(), &origins, Some(&names))
+        .map(|json| json.encode())
+        .map_err(|e| e.to_string());
     Ok((program, found))
 }
 

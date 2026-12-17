@@ -914,3 +914,31 @@ fn bind_typescript_targets_write_bindings_and_refuse_what_they_cannot_bind() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bind_escapes_a_module_id_that_could_end_a_comment() {
+    // The module id is the file's stem, which may hold any character; in generated
+    // code it appears in comments and string literals, and must not end either.
+    let dir = scratch("escape");
+    let name = "new\nline\u{2028}*";
+    std::fs::write(dir.join(format!("{name}.telos")), "fn add(a: Int, b: Int) -> Int { a + b }\n")
+        .unwrap();
+    for (target, file) in
+        [("rust", "bindings.rs"), ("typescript", "index.ts"), ("effect-ts", "index.ts")]
+    {
+        let out = dir.join(target);
+        let run = telos_in(
+            &dir,
+            &["bind", "--target", target, "--out", out.to_str().unwrap(), &format!("{name}.telos")],
+            "",
+        );
+        assert_eq!(run.code, 0, "{}", run.err);
+        let text = std::fs::read_to_string(out.join(file)).unwrap();
+        for line in text.lines() {
+            assert!(!line.starts_with("line"), "{target}: a comment was ended:\n{text}");
+        }
+        assert!(!text.contains('\u{2028}'), "{target}: a raw line separator:\n{text}");
+        assert!(text.contains("new\\u{000A}line"), "{target}: the escaped id is shown:\n{text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

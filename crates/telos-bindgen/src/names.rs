@@ -25,8 +25,27 @@
 //!    position ([`field`]); the name is used as is, not cased.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use crate::model::Contract;
+
+/// `text` made safe inside a line comment of any target (`//`, `///`, `#`, or a
+/// `/** */` line): a control character or a line or paragraph separator (which end
+/// a JavaScript comment) is written as a `\u{XXXX}` escape, so a name from outside
+/// the language (a module id is a file's stem) cannot end the comment and become
+/// code. Block-comment terminators are the target's concern (`*/` in TypeScript).
+#[must_use]
+pub fn comment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+            let _ = write!(out, "\\u{{{:04X}}}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 /// A case convention.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,6 +342,12 @@ impl DeclarationNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_text_cannot_end_a_line_comment() {
+        assert_eq!(comment("main"), "main");
+        assert_eq!(comment("a\nb\r\u{2028}c\u{7}é"), "a\\u{000A}b\\u{000D}\\u{2028}c\\u{0007}é");
+    }
 
     fn w(name: &str) -> Vec<String> {
         words(name)

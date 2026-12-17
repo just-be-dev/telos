@@ -426,13 +426,16 @@ impl<'c> Gen<'c> {
              \n/// The modules whose sources [`Script::load`] needs, entry first (`std/...` \
              modules are bundled).\npub const MODULES: &[&str] = &[{}];\n\
              \n/// The bound entries.\npub const ENTRIES: &[&str] = &[{}];\n\
-             \n/// The fingerprint of the bound host contract. A change detector, not an \
-             authentication:\n/// see the `telos-host` crate docs.\n\
-             pub const FINGERPRINT: &str = {:?};\n",
+             \n/// The fingerprint of the bound host contract, for reference: [`Script::load`] \
+             compares\n/// [`CONTRACT`] itself (see the `telos-host` crate docs).\n\
+             pub const FINGERPRINT: &str = {:?};\n\
+             \n/// The host contract these bindings were generated from (canonical JSON).\n\
+             pub const CONTRACT: &str = {:?};\n",
             c.module,
             modules.join(", "),
             entries.join(", "),
-            c.fingerprint()
+            c.fingerprint(),
+            c.canonical()
         );
     }
 
@@ -457,7 +460,7 @@ impl Script {{
     /// [`rt::Error::Load`] when it does not load or is not verified;
     /// [`rt::Error::Incompatible`] when its contract changed since `telos bind` ran.
     pub fn load(sources: &[(&str, &str)]) -> Result<Self, rt::Error> {{
-        rt::load(MODULE, sources, ENTRIES, FINGERPRINT).map(|program| Self {{ program }})
+        rt::load(MODULE, sources, ENTRIES, CONTRACT).map(|program| Self {{ program }})
     }}
 
     /// Wrap a program loaded elsewhere, without the contract check.
@@ -472,7 +475,7 @@ impl Script {{
         &self.program
     }}
 "#,
-            module = c.module
+            module = names::comment(&c.module)
         );
         let mut methods = Scope::with(SCRIPT_METHODS);
         for e in &c.entries {
@@ -619,7 +622,7 @@ impl Script {{
             "\n/// The effect `{}` of module `{}`: implement it to answer its requests.\n\
              /// A method's `Err` cancels the execution at that request.\npub trait {name}{} {{\n",
             e.name,
-            e.module,
+            names::comment(&e.module),
             angle(&generics)
         );
         let mut methods = Scope::new();
@@ -762,7 +765,7 @@ impl Script {{
                     out,
                     "\n/// The alias `{}` of module `{}`: `{target}`.\npub type {name}{} = {target_ty};\n",
                     decl.name,
-                    decl.module,
+                    names::comment(&decl.module),
                     angle(&generics)
                 );
             }
@@ -786,7 +789,7 @@ impl Script {{
                      fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{\n        \
                      rt::codec::opaque(value, {key:?}).map({ctor})\n    }}\n}}\n",
                     decl.name,
-                    decl.module,
+                    names::comment(&decl.module),
                     g = angle(&generics),
                     gb = angle(&generics),
                 );
@@ -932,7 +935,7 @@ impl Script {{
                     "\n/// The union `{}` of module `{}`.\n#[derive(Clone, Debug, PartialEq)]\npub enum {name}{g} {{\n{body}}}\n\
                      \nimpl{b} rt::Codec for {name}{g} {{\n    fn encode(&self) -> rt::HostValue {{\n",
                     decl.name,
-                    decl.module,
+                    names::comment(&decl.module),
                     g = angle(&generics),
                     b = angle(&bounds),
                 );
@@ -1042,7 +1045,7 @@ impl Script {{
         let _ = write!(
             out,
             "\n/// The error `{telos}` of module `{}`.\n#[derive(Clone, Debug, PartialEq)]\n",
-            e.module
+            names::comment(&e.module)
         );
         let n = fields.len();
         let build = if fields.is_empty() {
@@ -1161,7 +1164,7 @@ fn module_doc(c: &Contract) -> String {
          //! with the `Script` method of its name. Entries with requirements take a `host`\n\
          //! that implements the traits of their effects. The generated code needs the\n\
          //! `telos-host` crate.\n\n",
-        c.module
+        names::comment(&c.module)
     )
 }
 

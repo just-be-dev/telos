@@ -250,7 +250,7 @@ fn atm(r: &mut Recorder) {
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
-/// Play through Terminal alone, as examples/checkers/checkers.js does.
+/// Play through Terminal alone, as examples/checkers/checkers.ts does.
 fn checkers(r: &mut Recorder) {
     let source = quote(&example("examples/checkers/checkers.telos"));
     let p = number(
