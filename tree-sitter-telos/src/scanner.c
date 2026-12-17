@@ -11,6 +11,11 @@
 // SAME_LINE is zero-width: it is emitted before an uppercase name or `..` on
 // the line of the preceding token, where an effect's first operation case may
 // leave out its `|` (spec 5). A case on its own line needs the `|`.
+//
+// BRACE_SAME_LINE is a `{` on the line of the preceding token where a trailing
+// closure may start (after a call's `)`, spec 3.1.1). The body of an `if` or
+// `for` and the arms of a `match` accept it too, so a header call followed by
+// its body stays ambiguous for the grammar to resolve.
 
 #include "tree_sitter/parser.h"
 
@@ -19,6 +24,7 @@ enum TokenType {
   BINARY_MINUS,
   INDEX_OPEN,
   SAME_LINE,
+  BRACE_SAME_LINE,
   ERROR_SENTINEL,
 };
 
@@ -43,7 +49,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
   if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
-      !valid_symbols[SAME_LINE]) {
+      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE]) {
     return false;
   }
 
@@ -57,6 +63,13 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       ((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') || lexer->lookahead == '.')) {
     lexer->mark_end(lexer);
     lexer->result_symbol = SAME_LINE;
+    return true;
+  }
+
+  if (valid_symbols[BRACE_SAME_LINE] && lexer->lookahead == '{') {
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    lexer->result_symbol = BRACE_SAME_LINE;
     return true;
   }
 

@@ -84,11 +84,16 @@ fn extension_loads_fail_on_unsupported_syntax_and_never_pass_on_a_parse() {
     // The passes are syntax rejections (`while` is a reserved word: audit decision P2;
     // only a name or field path is interpolated: audit decision P7; places and index
     // brackets: §5.3.1; chained ranges and non-literal or open range patterns:
-    // §2.3.7; a missing or doubled `|` between operation cases, or a missing one before a case on its own line: §5), plus the module graphs the linker rejects before any checking
+    // §2.3.7; a missing or doubled `|` between operation cases, or a missing one before a case on its own line: §5;
+    // a trailing closure in a header, twice, as a record or before `<|`: §3.1.1), plus the module graphs the linker rejects before any checking
     // (names, privacy, opaque types and the graph itself: §11.5).
     assert_eq!(
         pass,
         [
+            "callables/trailing-closure-in-header",
+            "callables/trailing-closure-left-pipe",
+            "callables/trailing-closure-record",
+            "callables/trailing-closure-twice",
             "control/reserved-keyword",
             "data/indexed-call-target",
             "data/indexed-comma",

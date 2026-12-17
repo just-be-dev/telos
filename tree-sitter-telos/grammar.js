@@ -2,7 +2,7 @@
  * Tree-sitter grammar for the Telos JS prototype.
  *
  * It follows the canonical Telos specification (spec.md in the Telos vault
- * notes): direct calls (no `run`, no trailing closures), `requires` rows,
+ * notes): direct calls (no `run`), trailing closures, `requires` rows,
  * scoped `given ... as ...` and braced provisions, delayed work through `fn() { ... }` and the four
  * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
  * `!?`, inclusive ranges `a..b`, `for` loops, `match`, `error` declarations and `machine` declarations (spec 6.5:
@@ -25,8 +25,10 @@
  * is a `let` followed by a tuple, as in the prototype, and a `[` that starts
  * a line begins a list literal. Other binary operators
  * and `.` cannot start a statement, so treating them as continuations across a
- * newline only changes how invalid code is parsed. A trailing-closure `{` on
- * the next line is still read as a trailing closure (see README).
+ * newline only changes how invalid code is parsed. A `{` after a call's `)`
+ * starts a trailing closure only on the same line (spec 3.1.1): the scanner
+ * emits it as _brace_same_line, and a `{` on a later line starts a block
+ * statement.
  */
 
 /// <reference types="tree-sitter-cli/dsl" />
@@ -68,7 +70,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -84,6 +86,10 @@ module.exports = grammar({
     // the parser sees whether `=` follows (spec 5.3.1).
     [$._place_member, $._indexable_expression],
     [$._place_index, $._indexable_expression],
+    // `if ready() {` / `for x in xs() {` / `match find() {`: the `{` after a
+    // header call starts the body, not a trailing closure (spec 3.1.1). Both
+    // readings are explored; the trailing one has lower dynamic precedence.
+    [$.call_expression],
   ],
 
   rules: {
@@ -629,14 +635,14 @@ module.exports = grammar({
     if_expression: ($) => prec.right(seq(
       'if',
       field('condition', $._expression),
-      field('consequence', $.block),
+      field('consequence', alias($._header_block, $.block)),
       optional(seq('else', field('alternative', choice($.block, $.if_expression)))),
     )),
 
     match_expression: ($) => seq(
       'match',
       field('scrutinee', $._expression),
-      '{',
+      $._header_brace,
       repeat($.match_arm),
       '}',
     ),
@@ -653,7 +659,7 @@ module.exports = grammar({
       field('binder', choice($.identifier, $.wildcard_pattern)),
       'in',
       field('iterable', $._expression),
-      field('body', $.block),
+      field('body', alias($._header_block, $.block)),
     ),
 
     lambda_expression: ($) => seq(
@@ -670,12 +676,38 @@ module.exports = grammar({
       field('member', choice($.identifier, $.type_identifier)),
     )),
 
-    // Direct call (spec 3): evaluating it performs the work. A following block
-    // never supplies an argument.
-    call_expression: ($) => prec(PREC.call, seq(
-      field('function', $._tight_expression),
-      field('arguments', $.arguments),
+    // Direct call (spec 3): evaluating it performs the work. A block on the
+    // line of the `)` is a trailing closure, the last argument (spec 3.1.1):
+    // `fold(xs, 0) { sum, n => sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
+    call_expression: ($) => choice(
+      prec(PREC.call, seq(
+        field('function', $._tight_expression),
+        field('arguments', $.arguments),
+      )),
+      prec.dynamic(-1, prec(PREC.call, seq(
+        field('function', $._tight_expression),
+        field('arguments', $.arguments),
+        field('closure', $.trailing_closure),
+      ))),
+    ),
+
+    // `{ body }` (no parameters) or `{ a, _ => body }`.
+    trailing_closure: ($) => seq(
+      alias($._brace_same_line, '{'),
+      optional(seq(field('parameters', $.closure_parameters), '=>')),
+      repeat($._statement),
+      '}',
+    ),
+
+    closure_parameters: ($) => commaSep1(choice(
+      alias($.identifier, $.closure_parameter),
+      $.wildcard_pattern,
     )),
+
+    // The body of an `if` or `for` and the arms of a `match`: the scanner lexes
+    // a same-line `{` after a call as _brace_same_line, which may open either.
+    _header_brace: ($) => choice('{', alias($._brace_same_line, '{')),
+    _header_block: ($) => seq($._header_brace, repeat($._statement), '}'),
 
     arguments: ($) => seq(
       alias($._call_open, '('),

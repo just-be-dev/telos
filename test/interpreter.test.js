@@ -380,7 +380,8 @@ fn main() -> (String, String) {
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
   throwsTelos(() => load(`fn f() -> Effect<Int, E> { g() }`), "syntax", /requires/);
   throwsTelos(() => load(`fn f() { run g() }`), "syntax", /new line/);
-  throwsTelos(() => load(`fn f() { g() {} }`), "syntax", /new line/);
+  throwsTelos(() => load(`fn f() { g() {} {} }`), "syntax", /one trailing closure/);
+  throwsTelos(() => load(`fn f() { g() { a: 1 } }`), "syntax", /not a record/);
   throwsTelos(() => load(`fn f() { 1 |> g(_, _) }`), "syntax", /one hole/);
   throwsTelos(() => load(`fn f() { 1 <- g(_) }`), "syntax", /immediate holes/);
   throwsTelos(() => load(`fn f() -> Int { let x = 1 2 }`), "syntax", /new line/);

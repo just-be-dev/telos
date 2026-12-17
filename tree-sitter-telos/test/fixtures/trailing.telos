@@ -1,0 +1,35 @@
+// Trailing closures (spec 3.1.1): a block on the line of a call's `)` is its
+// last argument, with optional parameter names before `=>`.
+fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
+    mut acc = init
+    for x in xs { acc = f(acc, x) }
+    acc
+}
+
+fn apply(n: Int, f: fn(Int) -> Int) -> Int { f(n) }
+
+fn twice(body: fn() -> Int) -> (Int, Int) { (body(), body()) }
+
+fn ready() -> Bool { true }
+
+fn items() -> List<Int> { [1, 2] }
+
+fn main() -> Int {
+    let total = fold([1, 2, 3], 0) { sum, n => sum + n }
+    let piped = [1, 2, 3] |> fold(0) { sum, n => sum - n }
+    let nested = apply(apply(1) { a => a + 1 }) { b => b * 3 }
+    let ignored = apply(1) { _ => 0 }
+    let pair = twice() {
+        let n = total + 1
+        n
+    }
+    if ready() { 1 } else { 0 }
+    for x in items() { apply(x) { y => y } }
+    let found = match apply(2) { n => n } {
+        2 => true
+        _ => false
+    }
+    let block = items()
+    { 0 }
+    if (apply(1) { n => n } > 0) { total } else { piped + nested + ignored }
+}

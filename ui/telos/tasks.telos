@@ -172,22 +172,22 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     // A view's closures may not capture a `mut` (that would need Heap).
     let shown = matching
     if List.length(shown) == 0 {
-        ui.p(fn() {
+        ui.p() {
             ui.class("empty")
             ui.text(if List.length(model.tasks) == 0 { "Nothing to do. Add a task above." } else { "No task matches this filter." })
-        })
+        }
     } else {
-        ui.ul(fn() {
+        ui.ul() {
             ui.class("tasks")
             ui.aria("label", "Tasks")
             for t in shown {
                 let key = domain.key_of(t)
                 match ui.child(model.rows, key) {
-                    Some(row) => task_row.view(row, t, fn(m: TaskRowMessage) -> TaskListMessage { SentRow(key, m) })
+                    Some(row) => task_row.view(row, t) { m => SentRow(key, m) }
                     None => {}
                 }
             }
-        })
+        }
     }
 }
 
@@ -195,32 +195,32 @@ pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     let c = counts(model.tasks)
     let active = c.active
     let done = c.done
-    ui.main_(fn() {
+    ui.main_() {
         ui.class("app")
-        ui.header(fn() {
-            ui.h1(fn() { ui.text("Tasks") })
-            ui.p(fn() {
+        ui.header() {
+            ui.h1() { ui.text("Tasks") }
+            ui.p() {
                 ui.class("lede")
                 ui.text("Model, update and view written in Telos; the host only draws.")
-            })
-        })
+            }
+        }
         composer.view(model.composer, SentComposer)
         filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter)
         task_list(model)
-        ui.footer(fn() {
-            ui.span(fn() { ui.text(if active == 1 { "1 task left" } else { "{active} tasks left" }) })
-            ui.button(fn() {
+        ui.footer() {
+            ui.span() { ui.text(if active == 1 { "1 task left" } else { "{active} tasks left" }) }
+            ui.button() {
                 ui.disabled(done == 0)
                 ui.on_click(ClickedClearDone)
                 ui.text("Clear done ({done})")
-            })
-        })
-        ui.p(fn() {
+            }
+        }
+        ui.p() {
             ui.class("status")
             ui.attr("role", "status")
             ui.text(model.status)
-        })
-    })
+        }
+    }
 }
 
 pub fn main() -> Unit requires ui.Dom {

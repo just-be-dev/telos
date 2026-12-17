@@ -14,7 +14,7 @@ use telos_syntax::{dump::dump, parse};
 
 /// Cases the reference rejects for a construct it does not support and this parser
 /// accepts (lists, floats, `/` and `%`, loops and transfers, interpolation,
-/// `catch`, named error sets and match guards): the
+/// `catch`, named error sets, match guards and trailing closures): the
 /// case name and the reference's error, to notice when the fixture changes. Past
 /// that error this parser may accept the program or stop at a later one.
 const EXTENSIONS: &[(&str, &str)] = &[
@@ -77,6 +77,8 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("spec/08-errors.md:209", "Expected a new line before the next declaration"),
     ("hand-written:44", "Match guards are not supported by this prototype"),
     ("examples/recovery.telos", "Expected a new line before the next declaration"),
+    // Trailing closures (§3.1.1): `g() {}` passes `fn() {}` as the last argument.
+    ("test/interpreter.test.js:377", "Expected a new line but found '{'"),
 ];
 
 struct Case {
