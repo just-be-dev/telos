@@ -68,6 +68,8 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
 | Bind `let f = pair` and evaluate `f() given counting_from(5)` | Return `(5, 6)`. |
 | Evaluate `roll() given seeded_random(42)` | Supply `Random` and retain `Logger`. |
+| Declare `effect Default<T> = Value -> T` (§5) | Accept. Identical to `effect Default<T> = \| Value -> T`. |
+| Declare `effect E = A B`, `effect E = \| \| A`, `effect E = A \| \| B` or `effect E = A \|` | Reject the syntax. Only the first `\|` is optional. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
 | Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |
 | Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |

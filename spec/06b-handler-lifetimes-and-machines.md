@@ -128,7 +128,7 @@ Run these checks before erasing capability identities. Capture tracking bounds r
 ```ebnf
 machine_decl     = "machine" identifier parameters "for" effect_interface "{" machine_body "}"
                  | "machine" identifier parameters "{" inline_effect machine_body "}"
-inline_effect    = "effect" "=" operation_case { operation_case }
+inline_effect    = "effect" "=" [ "|" ] operation_case { "|" operation_case }
 machine_body     = state_decl { statement } initial_decl machine_item { machine_item }
 machine_item     = machine_clause | clause_group
 state_decl       = "state" "=" ( state_case { state_case } | type )
