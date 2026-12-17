@@ -32,14 +32,14 @@ describe("landing example", () => {
 
 describe("language tour", () => {
   const results: Record<string, string> = {
-    "": '"shipped"',
+    "": '"Hello, Ada!"',
     values: "(42, false)",
     choices: '"come in"',
     functions: "62",
     patterns: '"discuss"',
     unions: "3",
     effects: "(42, true)",
-    handlers: '"held"',
+    handlers: '"Hello, Ada!"',
     state: LANDING_RESULT,
     machines: "(true, false)",
     errors: "(Ok(40), Err(Missing))",
@@ -57,8 +57,8 @@ describe("language tour", () => {
         out = repl.submit("main()");
       }
       if (slug === "" || slug === "effects") {
-        expect(out).toMatchObject({ type: "request", effect: slug === "" ? "Approval" : "Seats" });
-        out = repl.answer(slug === "" ? "true" : "42");
+        expect(out).toMatchObject({ type: "request", effect: slug === "" ? "Host" : "Seats" });
+        out = repl.answer(slug === "" ? '"Ada"' : "42");
       }
       expect(out).toEqual({ type: "value", text: results[slug] });
     });

@@ -10,11 +10,11 @@ export interface Lesson {
   readonly source: string;
 }
 
-const approval = `effect Approval =
-    | Wait(version: String) -> Bool`;
-const review = `fn main() {
-    let ready = Approval.Wait("v1.2")
-    if ready { "shipped" } else { "held" }
+const greeter = `effect Host =
+    | AskName -> String`;
+const greet = `fn main() {
+    let name = Host.AskName
+    "Hello, {name}!"
 }`;
 const lookup = `error Missing
 
@@ -25,13 +25,12 @@ fn price(id: Int) -> Result<Int, Missing> {
 const first: Lesson = {
   slug: "",
   group: "Start here",
-  title: "Should we ship?",
-  intro: "Version 1.2 is ready. Choose `true` to ship it or `false` to hold it.",
+  title: "What is an effect?",
+  intro: "This program wants to greet you, but it doesn’t know your name. It has to ask.",
   explanation:
-    "The program has paused at `Approval.Wait`. This is an effect: a request for someone else to supply a value. You’re the handler. Your answer becomes `ready` and the program continues.",
-  challenge:
-    "Choose an answer, then press Run and try the other one. Which branch of `if` runs each time?",
-  source: `${approval}\n\n${review}`,
+    "The program has paused at `Host.AskName`. This is an effect: a request for someone else, the host, to supply a value. You’re the host. Your answer becomes `name` and the program continues.",
+  challenge: "Type a name (in quotes, like `\"Ada\"`), then press Run and try a different one. What does the program return each time?",
+  source: `${greeter}\n\n${greet}`,
 };
 
 export const lessons: ReadonlyArray<Lesson> = [
@@ -147,20 +146,20 @@ fn main() {
     group: "Effects",
     title: "Install a handler",
     intro:
-      "Back to the release. How would you test the “held” branch without someone sitting at the keyboard?",
+      "Back to the greeting. How would you test it without someone sitting at the keyboard to type a name?",
     explanation:
-      "`impl` defines a handler. This one answers every request with the same vote. `given` installs it just for the expression on its left. The call to `Approval.Wait` hasn’t changed.",
+      "`impl` defines a handler. This one answers every request with the same name. `given` installs it just for the expression on its left. The call to `Host.AskName` hasn’t changed.",
     challenge:
-      "Change `vote(false)` to `vote(true)`. Then remove the whole `given` clause to take the decision back yourself.",
-    source: `${approval}
+      "Change the name passed to `fixed`. Then remove the whole `given` clause to answer the question yourself again.",
+    source: `${greeter}
 
-impl vote(answer: Bool) for Approval {
-    Wait(_) => answer
+impl fixed(answer: String) for Host {
+    AskName => answer
 }
 
 fn main() {
-    let ready = Approval.Wait("v1.2") given vote(false)
-    if ready { "shipped" } else { "held" }
+    let name = Host.AskName given fixed("Ada")
+    "Hello, {name}!"
 }`,
   },
   {
