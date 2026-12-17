@@ -792,20 +792,22 @@ fn bind_reports_targets_entries_and_options() {
     let out = scratch("usage").join("gen");
     let listed = telos(&["bind", "--list-targets"]);
     assert_eq!(listed.code, 0);
-    assert!(listed.out.starts_with("outline "), "{}", listed.out);
+    assert!(listed.out.starts_with("effect-ts "), "{}", listed.out);
+    assert!(listed.out.contains("\noutline "), "{}", listed.out);
+    assert!(listed.out.contains("\ntypescript "), "{}", listed.out);
     assert!(listed.out.contains("rust         (planned; not in this build)\n"), "{}", listed.out);
     let o = out.to_str().unwrap();
     expect(
         &telos(&["bind", "--target", "rust", "--out", o, "effects.telos"]),
         69,
         "",
-        "telos: the rust target is not available in this build yet (available: outline)\n",
+        "telos: the rust target is not available in this build yet (available: effect-ts, outline, typescript)\n",
     );
     expect(
         &telos(&["bind", "--target", "cobol", "--out", o, "effects.telos"]),
         64,
         "",
-        "telos: unknown target `cobol` (available: outline)\n",
+        "telos: unknown target `cobol` (available: effect-ts, outline, typescript)\n",
     );
     expect(
         &bind(&out, &["--option", "x=1", "inventory/main.telos"]),
@@ -840,5 +842,52 @@ fn bind_covers_the_checkers_example() {
     let outline = std::fs::read_to_string(out.join("outline.md")).unwrap();
     assert!(outline.contains("### `Terminal` (module `checkers`, host `Terminal`)"), "{outline}");
     assert!(outline.contains("- starts: an execution granting `Terminal`"), "{outline}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bind_typescript_targets_write_bindings_and_refuse_what_they_cannot_bind() {
+    let dir = scratch("typescript");
+    for target in ["typescript", "effect-ts"] {
+        let out = dir.join(target);
+        let o = out.to_str().unwrap();
+        let run = telos(&[
+            "bind",
+            "--target",
+            target,
+            "--out",
+            o,
+            "--option",
+            "package=@acme/telos",
+            "same-name/main.telos",
+        ]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        let index = std::fs::read_to_string(out.join("index.ts")).unwrap();
+        let import =
+            if target == "typescript" { "@acme/telos/bind\"" } else { "@acme/telos/bind/effect\"" };
+        assert!(index.contains(import), "{index}");
+        // The imported `Log` is keyed `Log@audit` and named `AuditLog` on the host.
+        assert!(index.contains("\"Log@audit\": AuditLog$d"), "{index}");
+        assert!(index.contains("const $contract: unknown = JSON.parse("), "{index}");
+        let bad = dir.join(format!("{target}-bad"));
+        expect(
+            &telos(&[
+                "bind",
+                "--target",
+                target,
+                "--out",
+                bad.to_str().unwrap(),
+                "--option",
+                "package=a\"b",
+                "same-name/main.telos",
+            ]),
+            64,
+            "",
+            &format!(
+                "same-name/main.telos: error[bind]: {target}: option package: `a\"b` is not a module specifier\n"
+            ),
+        );
+        assert!(!bad.exists());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

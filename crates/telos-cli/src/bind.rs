@@ -20,12 +20,16 @@ use crate::inspect;
 
 /// Targets later work adds; named so `--target rust` says "not yet" rather than
 /// "unknown".
-const PLANNED: &[&str] = &["rust", "typescript", "effect-ts"];
+const PLANNED: &[&str] = &["rust"];
 
 /// The targets compiled into this binary. A backend crate adds one line here.
 pub(crate) fn registry() -> Registry {
     let mut registry = Registry::new();
-    let builtins: Vec<Box<dyn Generator>> = vec![Box::new(Outline)];
+    let builtins: Vec<Box<dyn Generator>> = vec![
+        Box::new(Outline),
+        Box::new(telos_bindgen_typescript::TypeScript),
+        Box::new(telos_bindgen_typescript::EffectTs),
+    ];
     for generator in builtins {
         // Built-in names are fixed and distinct; a clash is caught by the tests.
         let _ = registry.register(generator);
@@ -237,7 +241,7 @@ mod tests {
     fn builtin_targets_register_and_planned_ones_are_not_yet_built() {
         let registry = registry();
         let names: Vec<&str> = registry.iter().map(Generator::target).collect();
-        assert_eq!(names, ["outline"]);
+        assert_eq!(names, ["effect-ts", "outline", "typescript"]);
         // Every built-in registered (a duplicate or bad name would be dropped).
         let mut fresh = Registry::new();
         assert!(fresh.register(Box::new(Outline)).is_ok());

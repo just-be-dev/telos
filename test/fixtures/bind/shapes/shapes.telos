@@ -1,0 +1,63 @@
+// A `telos bind` fixture for test/bind.test.ts: what crosses the boundary beyond
+// checkers and the contract fixtures: records with reserved names, tuples,
+// floats, positional fields, several errors, zero-argument operations and entries,
+// and a bracket whose release asks the host while a run is cancelled.
+type Point = { x: Float, y: Float, class: String }
+
+type Shape = | Circle(Point, Float) | Poly(points: List<Point>) | Empty
+
+error TooBig(limit: Int, got: Int)
+
+error Invalid
+
+effect Clock = Now -> Int
+
+effect Log = Ev(label: String) -> Unit
+
+effect Ask = Question(prompt: String) -> Result<Int, Invalid>
+
+pub fn origin() -> Point {
+    { x: 0.0, y: 0.0, class: "origin" }
+}
+
+pub fn pair(n: Int, label: String) -> (Int, String) {
+    (n * 2, label)
+}
+
+pub fn count(shape: Shape) -> Int {
+    match shape {
+        Circle(_, _) => 1
+        Poly(points) => {
+            mut n = 0
+            for p in points {
+                n += 1
+            }
+            n
+        }
+        Empty => 0
+    }
+}
+
+pub fn check(n: Int, ok: Bool) -> Result<Int, TooBig | Invalid> {
+    if ok == false { Err(Invalid) } else if n > 10 { Err(TooBig(10, n)) } else { Ok(n) }
+}
+
+pub fn tick() -> Int requires Clock {
+    Clock.Now + 1
+}
+
+pub fn ask(prompt: String) -> Result<Int, Invalid> requires Ask {
+    match Ask.Question(prompt) {
+        Ok(n) => Ok(n * 2)
+        Err(e) => Err(e)
+    }
+}
+
+pub fn guarded() -> Int requires Log | Ask {
+    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) {
+        match Ask.Question("q") {
+            Ok(n) => n
+            Err(_) => 0
+        }
+    })
+}

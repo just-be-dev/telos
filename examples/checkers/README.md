@@ -54,8 +54,11 @@ Players who want a draw can quit.
 
 ## What the host does
 
-[checkers.js](checkers.js) loads the script, runs `play()` once and connects
-two operations to stdin and stdout:
+[checkers.ts](checkers.ts) loads the script, runs `play()` once through the
+bindings `telos bind --target typescript` generated in [bindings/](bindings/) (and
+`--target effect-ts` beside them; `mise run bind:examples` regenerates both, see
+[telos-bind.md](../../docs/telos-bind.md#typescript-and-effect-ts)) and connects two
+operations to stdin and stdout:
 
 ```telos
 effect Terminal =

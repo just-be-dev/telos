@@ -121,6 +121,19 @@ raw = true
 quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- bind"
 
+[tasks."bind:examples"]
+description = "Regenerate the committed TypeScript and Effect bindings (examples/checkers/bindings, test/fixtures/bind) after their scripts change"
+run = """
+set -e
+bind() { cargo run -q --locked -p telos-cli -- bind --target "$1" --out "$3/$1" "$2"; }
+for t in typescript effect-ts; do
+  bind $t examples/checkers/checkers.telos examples/checkers/bindings
+  bind $t crates/telos-cli/tests/fixtures/inventory/main.telos test/fixtures/bind/inventory
+  bind $t crates/telos-cli/tests/fixtures/same-name/main.telos test/fixtures/bind/same-name
+  bind $t test/fixtures/bind/shapes/shapes.telos test/fixtures/bind/shapes
+done
+"""
+
 [tasks."build:cli"]
 description = "Build the native CLI into target/debug/telos (pass --release for target/release/telos)"
 run = "cargo build --locked -p telos-cli"
@@ -180,7 +193,7 @@ run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p tel
 description = "Play two-player checkers (examples/checkers) in the terminal"
 depends = ["deps"]
 raw = true
-run = "node examples/checkers/checkers.js"
+run = "node examples/checkers/checkers.ts"
 
 # --- standard library (std/) ------------------------------------------------------
 # std/*.telos is compiled into telos-modules: the CLI and the Wasm module answer

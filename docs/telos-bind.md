@@ -16,12 +16,12 @@ mise run telos:bind --list-targets
 
 Targets in this build:
 
-| Target       | Status                                                                            |
-| ------------ | --------------------------------------------------------------------------------- |
-| `outline`    | Markdown description of the host surface and its host names; the reference target |
-| `rust`       | planned (exits 69 "not available in this build yet")                              |
-| `typescript` | planned                                                                           |
-| `effect-ts`  | planned                                                                           |
+| Target       | Status                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| `outline`    | Markdown description of the host surface and its host names; the reference target                 |
+| `typescript` | TypeScript on telos-js: Promises, `AbortSignal` cancellation ([below](#typescript-and-effect-ts)) |
+| `effect-ts`  | Effect on telos-js: services, typed errors, interruption ([below](#typescript-and-effect-ts))     |
+| `rust`       | planned (exits 69 "not available in this build yet")                                              |
 
 ## The command
 
@@ -126,6 +126,91 @@ A generator reads contract version 1. A document of another version is refused
 (`host contract version N is not supported`), and unknown fields are ignored, so a
 field added within a version does not break existing targets; a change existing readers
 would misread bumps the version (see [host-contract.md](host-contract.md#format)).
+
+## `typescript` and `effect-ts`
+
+Both targets write one file, `index.ts`, on the telos-js runtime (the Wasm build of
+the Rust runtime): `typescript` imports `telos-js/bind`, `effect-ts` imports
+`telos-js/bind/effect` and `effect`. `--option package=SPECIFIER` replaces `telos-js`
+(a workspace alias, say). `examples/checkers/checkers.ts` is a host on the
+`typescript` bindings in `examples/checkers/bindings/`.
+
+```ts
+import { sharedTelosWasm, memoryModules } from "telos-js";
+import { bind } from "./bindings/typescript/index.ts";
+
+// Load the script under the module id `telos bind` used (the file's stem).
+const program = sharedTelosWasm().loadModulesSync("checkers", memoryModules({ checkers: source }));
+const checkers = bind(program); // throws ContractMismatch when the bindings are stale
+const board = checkers.newBoard(); // pure entries are synchronous
+await checkers.play({ Terminal: { readLine: () => none, write: (t) => void out.push(t) } });
+```
+
+**Values.** `Int` is `bigint` (no precision is lost), `Float` is `number`, `String`,
+`Bool` as themselves, `Unit` is `undefined` (`void` as a result), a tuple is a readonly
+array, a list a `ReadonlyArray`, a record a readonly object with camelCase keys (a
+reserved key gets `_`: `class` is `class_`). A union is a tagged object
+(`{ _tag: "Man", _0: Player }`) with a constructor object of the same name
+(`Piece.Man(Player.White)`, `Player.White`); an error is the same in `typescript` and a
+`Schema.TaggedError` class in `effect-ts`. An option and a result are `$t.Option` /
+`$t.Result` tagged objects in `typescript` and Effect's `Option` / `Result` in
+`effect-ts`. An opaque type of another module (`Account@ledger`) is an
+`Opaque<"Account@ledger">`: the host holds it and passes it back, and cannot build or
+open it. A type variable the contract leaves open is the raw runtime `Value`.
+
+**Codecs.** Every declaration gets a codec (`Piece$`) that checks a value both ways:
+an argument or an operation's answer the host builds wrong (`row: 1` for a `bigint`
+field, a tag the union lacks) is refused with its path (`square.row: expected an Int`)
+before the program sees it, and a value the program sends that the binding cannot read
+is an error rather than a cast.
+
+**Entries.** One method per entry, named by the [naming rules](#naming-and-escaping).
+An entry that needs no host effects is a synchronous call (`checkers.cell(board, sq)`).
+One that requires effects takes its handlers keyed by the effects' host names, then
+`{ signal?, limits? }`, and returns a `Promise`. The program is granted exactly the
+effects the entry requires. In `effect-ts` an entry is an `Effect` (a zero-argument
+entry is the `Effect` itself, not a function returning one), requiring the services of
+its effects; an entry returning `Result<A, E>` succeeds with `A` and fails with `E`,
+beside `TelosRuntimeError` (the script failed) and `TelosHostError` (a value did not
+fit, a service failed outside its typed errors).
+
+**Effects.** `typescript`: an interface per effect (generic ones keep their parameters),
+one method per operation taking the payload and an `OperationContext` whose `signal`
+aborts when the run is cancelled; it returns the answer or a `Promise` of it.
+`effect-ts`: a `Context.Service` per effect an entry requires, its members `Effect`s
+(an operation without parameters is an `Effect` value); an operation answering
+`Result<A, E>` is an `Effect<A, E>`, its failure the `Err`. A generic effect's service
+has the arguments the entries use it with (`Store<Sku, Int>` gives
+`get_: (key: string) => Effect<Option<bigint>>`), so `effect-ts` refuses (69) entries
+that use one effect at two instances: bind them into separate directories with
+`--entry`. Effects of other modules keep their identity: the same-name fixture's
+`Log@audit` is `AuditLog`, granted under the key `Log@audit`.
+
+**Cancellation and cleanup.** Aborting `options.signal` (`typescript`) or interrupting
+the fiber (`effect-ts`) cancels the run: the script's releases (`bracket`) run, and the
+requests they make are answered by the same handlers, with a fresh signal; the call then
+rejects with the signal's reason. A handler that throws or fails cancels the run the same
+way and its error is the run's. The execution is freed however the run ends.
+
+**The contract check.** `bind(program)` (`effect-ts`: the `bind` Effect, or `layer`
+giving the `<Module>Service`) first compares the program's host contract for the bound
+entries with the one embedded in the file, section by section: the module, each entry,
+effect, type and error, as a host depends on them (names, parameters, types,
+alternatives, owners, instances). The fingerprint is not trusted for this: a stale
+binding or the wrong program fails with `ContractMismatch`, whose `differences` name
+each section (`entry abs changed at params[0].name`, `effect Terminal changed at
+operations (length 2 -> 3)`, `entry abs is gone`), before anything runs. Descriptions
+the contract carries only for readers (`compatibility`, printed types, `written`
+aliases, visibility) and fields added within contract version 1 are ignored, as are
+entries the binding does not hold. The program has to be loaded under the module id
+`telos bind` saw: `load(source)` names its module `main`.
+
+Limits: functions, capabilities, views and open records have no host value, so an entry
+with one is skipped (or refused with `--entry`); type parameters of an entry are not
+bound (its values are raw `Value`s); an alias is used by name only where the source
+wrote it directly (`sku: Sku`, not inside `List<Sku>`); `typescript` and `effect-ts`
+bindings are regenerated, never edited: `mise run bind:examples` regenerates the
+committed ones, and `test/bind.test.ts` fails when one is stale.
 
 ## Writing a target
 
@@ -241,6 +326,7 @@ names, so a Rust host and a TypeScript host of one script read alike:
 ```sh
 cargo test -p telos-bindgen   # the model, names, manifest and overwrite rules
 cargo test -p telos-cli       # the command, end to end, on the fixtures
+vitest run test/bind.test.ts  # typescript and effect-ts bindings, executed
 ```
 
 The model is tested against two recorded contracts: the inventory fixture
@@ -249,4 +335,7 @@ imported opaque type, aliases, errors and an unsupported entry) and the checkers
 (`crates/telos-cli/tests/fixtures/checkers.contract.json`). Both are re-recorded from
 `telos inspect` with `TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect`, and the
 outline with `TELOS_BLESS=1 cargo test -p telos-bindgen --test output outline`. A new
-target should bind both fixtures and compile (or type-check) what it writes.
+target should bind both fixtures and compile (or type-check) what it writes. The
+`typescript` and `effect-ts` bindings of checkers, the inventory and same-name
+fixtures and `test/fixtures/bind/shapes` are committed, type-checked by
+`mise run typecheck` and run by `test/bind.test.ts`.
