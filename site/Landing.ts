@@ -5,6 +5,7 @@
 import { Head } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
 import { Schema } from "effect";
+import { classFor, tokenize } from "./highlight.ts";
 import { GITHUB_URL, LANDING_RESULT, LANDING_SOURCE, REPL_PATH } from "./source.ts";
 
 const TITLE = "Telos · a small language with direct effects";
@@ -16,6 +17,13 @@ const LandingDef = Html.component({
   model: Schema.Struct({}),
   message: Schema.Never,
 });
+
+/** Telos source as spans with token classes (colored in site.css), highlighted at build time. */
+const highlighted = <M>(h: Html.H<M>, source: string) =>
+  tokenize(source).map(({ text, style }) => {
+    const cls = classFor(style);
+    return cls === undefined ? text : h.span.class(cls).children(text);
+  });
 
 const Nav = <M>(h: Html.H<M>) =>
   h.header.class("top").children(
@@ -112,7 +120,10 @@ export const Landing = LandingDef.make({
             h.p.children(
               "Both pairs share the counter inside main. The second pair starts at 12 because the first pair already used 10 and 11.",
             ),
-            h.pre.class("code").attr("tabindex", "0").children(h.code.children(LANDING_SOURCE)),
+            h.pre
+              .class("code")
+              .attr("tabindex", "0")
+              .children(h.code.children(...highlighted(h, LANDING_SOURCE))),
             h.p
               .class("result")
               .children(

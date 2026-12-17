@@ -56,3 +56,14 @@ describe("REPL editor tokenizer", () => {
     expect(tokens("input")).toEqual(["input:variableName"]);
   });
 });
+
+describe("homepage highlighting", () => {
+  it("keeps the source text, newlines and indentation, and colors keywords", async () => {
+    const { tokenize } = await import("../site/highlight.ts");
+    const { LANDING_SOURCE } = await import("../site/source.ts");
+    const toks = tokenize(LANDING_SOURCE);
+    expect(toks.map((t) => t.text).join("")).toBe(LANDING_SOURCE);
+    expect(toks).toContainEqual({ text: "effect", style: "keyword" });
+    expect(toks).toContainEqual({ text: "Counter", style: "typeName" });
+  });
+});
