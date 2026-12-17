@@ -69,7 +69,7 @@ const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
               .value(model.answer)
               .on("input", ({ value }) => Message.TypeAnswer({ text: value }))
               .on("keydown", ({ key }) => (key === "Enter" ? submit : undefined)),
-            h.button.disabled(sending).on("click", submit).children("Answer"),
+            h.button.class("submit").disabled(sending).on("click", submit).children("Answer"),
           ],
     ),
   );
