@@ -609,26 +609,32 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
 
 // ---- inspect: host contracts ----
 
-/// `inspect` of `inventory/main.telos` against the recorded contract
-/// (`TELOS_BLESS=1` re-records it).
+/// `inspect` of each `<fixture>/main.telos` against its recorded `contract.json`
+/// (`TELOS_BLESS=1` re-records them). test/wasm-contract.test.ts checks that the Wasm
+/// module gives the same bytes. `inventory`: generic and included effects, an
+/// imported opaque type, errors and aliases; `same-name`: the entry module and an
+/// import both declare `Log`.
 #[test]
 fn inspect_prints_the_recorded_contract() {
-    let golden = fixtures().join("inventory/contract.json");
-    let output = telos(&["inspect", "inventory/main.telos"]);
-    assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
-    if std::env::var_os("TELOS_BLESS").is_some() {
-        std::fs::write(&golden, &output.out).unwrap();
-        return;
+    for fixture in ["inventory", "same-name"] {
+        let golden = fixtures().join(fixture).join("contract.json");
+        let main = format!("{fixture}/main.telos");
+        let output = telos(&["inspect", &main]);
+        assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
+        if std::env::var_os("TELOS_BLESS").is_some() {
+            std::fs::write(&golden, &output.out).unwrap();
+            continue;
+        }
+        let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
+        assert!(
+            recorded == output.out,
+            "{fixture}/contract.json is stale; re-record with \
+             TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
+            output.out
+        );
+        // The same program prints the same bytes.
+        assert_eq!(telos(&["inspect", &main]).out, output.out);
     }
-    let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
-    assert!(
-        recorded == output.out,
-        "inventory/contract.json is stale; re-record with \
-         TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
-        output.out
-    );
-    // The same program prints the same bytes.
-    assert_eq!(telos(&["inspect", "inventory/main.telos"]).out, output.out);
 }
 
 #[test]

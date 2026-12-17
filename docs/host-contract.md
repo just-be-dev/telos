@@ -19,6 +19,40 @@ not a function of the entry module exits 64. From JS, `Program#contract(entries?
 returns the same document (the `contract` operation of `telos-wasm`). The builder is
 the `telos-contract` crate.
 
+## From JavaScript and Effect
+
+The Wasm module sends the document compactly; `telos inspect` pretty-prints the same
+keys in the same order (test/wasm-contract.test.ts checks the recorded fixtures under
+`crates/telos-cli/tests/fixtures/*/contract.json` byte for byte).
+
+```ts
+import * as Telos from "telos-js/effect";
+
+const contract = Effect.gen(function* () {
+  const program = yield* Telos.loadModules("main", loader); // freed with the scope
+  return yield* Telos.contract(program, ["checkout"]);
+}).pipe(Effect.scoped, Effect.provide(Telos.layerDefault));
+```
+
+- `Program#contract(entries?)` ("telos-js/wasm") returns the document as the module
+  sends it, typed `HostContract`, without validating it.
+- `contract(program, entries?)` ("telos-js/effect") decodes it with the `HostContract`
+  schema: it fails with `HostContractInvalid` for another format version, and with
+  `TelosHostError` for a name that is not a function of the entry module or a
+  program whose scope has closed.
+- `decodeHostContract(json)` validates a document from elsewhere (a saved
+  `telos inspect` output). The schemas (`HostContract`, `ContractEntry`,
+  `ContractEffect`, `ContractType`, ...) ignore fields they do not know.
+
+The keys of `effects` are the capability names a host grants and handles: for an
+entry that reaches the entry module's `Log` and an imported `Log`, `requires` is
+`["Log", "Log@audit"]` and the host answers requests whose `effect` is `Log@audit`.
+
+`contract` was added to protocol 5 without a version bump. A module built before it
+still loads and runs; `TelosWasm#supports("contract")` is false and only
+`Program#contract` (and the Effect `contract`) fails, with a host error that says
+to rebuild the module.
+
 ## Format
 
 Format `telos.host-contract`, version **1**. The version changes when a field changes

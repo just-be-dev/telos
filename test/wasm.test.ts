@@ -88,6 +88,7 @@ describe("the module", () => {
       "outline",
       "std",
       "signature",
+      "contract",
       "call",
       "start",
       "step",
