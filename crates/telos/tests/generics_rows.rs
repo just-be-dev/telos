@@ -602,6 +602,10 @@ fn main() {{
 "
     );
     rejected(&operation, "Operation Show, used as a value, requires the generic effect Display");
+}
+
+#[test]
+fn multiple_instances_in_closures_and_declarations() {
     let two_types = format!(
         "{INSTANCES}
 fn main() {{
@@ -610,7 +614,7 @@ fn main() {{
 }}
 "
     );
-    rejected(&two_types, "at more than one type and leaves them to its callers");
+    assert_eq!(run(&two_types), r#"("int", "str")"#);
     let twice = format!(
         "{INSTANCES}
 fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
@@ -620,7 +624,7 @@ fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
 fn main() {{ (f(1, \"s\") given intd) given strd }}
 "
     );
-    rejected(&twice, "Display is required more than once");
+    assert_eq!(run(&twice), r#""int""#);
 }
 
 #[test]
@@ -722,4 +726,329 @@ fn main() {{
 }}"
     );
     rejected(&rebound, "does not say which instance it is");
+}
+
+#[test]
+fn keyed_calls_forward_in_callee_order_and_share_equal_keys() {
+    let text = format!(
+        r#"{INSTANCES}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x),Display.Show(y))
+}}
+fn swap<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    pair(y,x)
+}}
+fn inferred(x,y) {{ (Display.Show(x),Display.Show(y)) }}
+fn main() {{
+    (pair(1,"s"),swap(1,"s"),pair(1,2),inferred("s",1)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("int", "str"), ("str", "int"), ("int", "int"), ("str", "int"))"#);
+}
+
+#[test]
+fn canonical_and_scoped_slots_coexist() {
+    let text = format!(
+        r#"{INSTANCES}
+impl Display<Int> {{ Show(value) => "canonical" }}
+impl Display<String> {{ Show(value) => "text" }}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x),Display.Show(y))
+}}
+fn main() {{
+    (pair(1,"s"),pair(1,"s") given strd,pair("s",1) given {{strd, intd}})
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("canonical", "text"), ("canonical", "str"), ("str", "int"))"#);
+}
+
+#[test]
+fn callable_slot_order_is_local_to_each_signature() {
+    let text = format!(
+        r#"{INSTANCES}
+fn apply(f: fn(Int, String) -> (String, String) requires Display<Int> | Display<String>)
+    requires Display<String> | Display<Int> {{
+    f(1, "s")
+}}
+fn reverse(i: Int, s: String) requires Display<String> | Display<Int> {{
+    (Display.Show(s), Display.Show(i))
+}}
+fn main() {{
+    let f = fn(i: Int, s: String) {{ (Display.Show(s), Display.Show(i)) }}
+    (apply(f), apply(reverse)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("str", "int"), ("str", "int"))"#);
+}
+
+#[test]
+fn reject_unknown_and_ambiguous_keys() {
+    rejected(
+        &format!(
+            r#"{INSTANCES}
+fn bad() requires Display<Int> | Display<String> {{ Display.Show(true) }}
+"#
+        ),
+        "No declared key matches Display<Bool>",
+    );
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+fn bad() requires Default<Int> | Default<String> {{ Default.Value }}
+"#,
+        "Several keys of Default",
+    );
+    rejected(
+        r#"
+effect Read<S -> T> = | Get(source: S) -> T
+fn bad() requires Read<Int, Int> | Read<Int, String> {{ 0 }}
+"#,
+        "type-mismatch",
+    );
+}
+
+#[test]
+fn equal_keys_share_the_last_installed_instance() {
+    let text = format!(
+        r#"{INSTANCES}
+impl sequence() for Display<Int> {{
+    mut n = 0
+    Show(value) => {{
+        n += 1
+        "call {{n}}"
+    }}
+}}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x), Display.Show(y))
+}}
+fn main() {{
+    (pair(1,2),pair("s",3)) given {{intd, strd, sequence()}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("call 1", "call 2"), ("str", "call 3"))"#);
+}
+
+#[test]
+fn repeated_key_before_another_prerequisite_does_not_shift_slots() {
+    let text = format!(
+        r#"{INSTANCES}
+effect Pair = | Both -> (String,String)
+impl Pair requires Display<Int> | Display<Int> | Display<String> {{
+    Both => (Display.Show(1), Display.Show("s"))
+}}
+fn main() {{ Pair.Both given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&text), r#"("int", "str")"#);
+}
+
+#[test]
+fn repeated_abbreviated_keys_share_determined_types() {
+    let text = r#"
+fn size<S>(s:S) requires Iterate<S> | Iterate<S> {
+    mut n=0
+    for _ in s { n+=1 }
+    n
+}
+fn main() { size([1,2]) }
+"#;
+    assert_eq!(run(text), "2");
+}
+
+#[test]
+fn calls_within_a_recursion_group_route_by_the_callees_keys() {
+    // Written layouts that list the keys in different orders.
+    let written = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String requires Display<String> | Display<Int> {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&written), r#"("int", "str", "int", "str")"#);
+    // Inferred rows: the members share one layout.
+    let inferred = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&inferred), r#"("int", "str", "int", "str")"#);
+    // A written caller of an inferred member whose layout differs from its own.
+    let mixed = format!(
+        r#"{INSTANCES}
+fn f(n: Int) -> String requires Display<String> | Display<Int> {{
+    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+}}
+fn g(n: Int) -> String {{
+    if n < 5 {{ Display.Show(n) }} else {{ f(0) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&mixed), r#"("int", "str", "int", "str")"#);
+}
+
+#[test]
+fn a_flexible_key_takes_the_one_declared_key_it_can_be() {
+    let closure = r#"
+effect Default<T> = | Value -> T
+impl five() for Default<Int> { Value => 5 }
+impl word() for Default<String> { Value => "w" }
+fn outer() -> Int requires Default<Int> {
+    let g = fn() requires Default<Int> { Default.Value }
+    g() + 1
+}
+fn mixed() -> String requires Default<String> | Default<Int> {
+    let g = fn() requires Default<Int> { Default.Value }
+    let v = g()
+    let w: String = Default.Value
+    "{v} {w}"
+}
+fn main() { (outer(), mixed()) given {five(), word()} }
+"#;
+    assert_eq!(run(closure), r#"(6, "5 w")"#);
+    let structural = r#"
+effect Default<T> = | Value -> T
+impl five() for Default<Int> { Value => 5 }
+impl maybe() for Default<Int?> { Value => Some(7) }
+fn pick() -> (Int, Bool) requires Default<Int> | Default<Int?> {
+    let n: Int = Default.Value
+    let present = match Default.Value {
+        Some(_) => true
+        None => false
+    }
+    (n, present)
+}
+fn main() { pick() given {five(), maybe()} }
+"#;
+    assert_eq!(run(structural), "(5, true)");
+}
+
+#[test]
+fn reject_provision_keys_that_inference_makes_equal() {
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+impl constant<T>(v: T) for Default<T> { Value => v }
+impl sequence() for Default<Int> {
+    mut n = 0
+    Value => {
+        n += 1
+        n
+    }
+}
+fn main() -> Int {
+    let run = fn(v) {
+        let x: Int = Default.Value given {sequence(), constant(v)}
+        x
+    }
+    run(7)
+}
+"#,
+        "Two entries of this provision install Default<Int>",
+    );
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+impl constant<T>(v: T) for Default<T> { Value => v }
+impl five() for Default<Int> { Value => 5 }
+fn pick<T>(v: T) -> Int {
+    (fn() { 0 })() given {five(), constant(v)}
+}
+"#,
+        "Two entries of this provision install Default with keys that are not known to differ",
+    );
+}
+
+#[test]
+fn a_callback_may_need_a_subset_of_its_parameters_instances() {
+    let text = format!(
+        r#"{INSTANCES}
+fn apply(f: fn(Int, String) -> String requires Display<Int> | Display<String>)
+    requires Display<Int> | Display<String> {{
+    f(1, "s")
+}}
+fn only_text(i: Int, s: String) requires Display<String> {{ Display.Show(s) }}
+fn main() {{
+    let g = fn(i: Int, s: String) {{ Display.Show(s) }}
+    (apply(only_text), apply(g)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"("str", "str")"#);
+}
+
+#[test]
+fn two_loops_over_different_sources_use_their_own_iterate() {
+    let text = r#"
+fn both<A, B>(a: A, b: B) -> (Int, Int) requires Iterate<A, Int> | Iterate<B, String> {
+    mut n = 0
+    for x in a { n += x }
+    mut m = 0
+    for s in b { m += 1 }
+    (n, m)
+}
+fn main() { both([1, 2, 3], ["a", "b"]) }
+"#;
+    assert_eq!(run(text), "(6, 2)");
+}
+
+#[test]
+fn a_closure_calls_an_inferred_member_of_its_group_by_key() {
+    let program = |closure: &str| {
+        format!(
+            r#"{INSTANCES}
+impl boold() for Display<Bool> {{ Show(value) => "bool" }}
+impl intd2() for Display<Int> {{ Show(value) => "INT" }}
+fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+    let k = {closure}
+    if n == 0 {{ Display.Show("s") }} else {{ k(n) given boold }}
+}}
+fn g(n: Int) -> String {{
+    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+}}
+fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
+"#
+        )
+    };
+    // The closure lists the callee's keys in another order.
+    let reordered = program("fn(m: Int) requires Display<String> | Display<Int> { g(m) }");
+    assert_eq!(run(&reordered), r#"("int", "str", "int", "str")"#);
+    // An extra key before the callee's, in either order.
+    for keys in [
+        "Display<Bool> | Display<Int> | Display<String>",
+        "Display<Bool> | Display<String> | Display<Int>",
+    ] {
+        let extra = program(&format!(
+            "fn(m: Int) requires {keys} {{\n        let b = Display.Show(true)\n        let r = g(m)\n        \"{{b}}/{{r}}\"\n    }}"
+        ));
+        assert_eq!(run(&extra), r#"("bool/int", "bool/str", "int", "str")"#);
+    }
+    // One key from an installation around the call, the other from the closure.
+    let installed = program("fn(m: Int) requires Display<String> { g(m) given intd2 }");
+    assert_eq!(run(&installed), r#"("INT", "str", "int", "str")"#);
+    // An inferred closure whose own requests already have the callee's keys.
+    let inferred = program(
+        "fn(m: Int) {\n        let a = Display.Show(\"x\")\n        let b = Display.Show(1)\n        let r = g(m)\n        \"{a}{b}{r}\"\n    }",
+    );
+    assert_eq!(run(&inferred), r#"("strintint", "strintstr", "int", "str")"#);
+    // A key the closure has no slot for is still rejected.
+    rejected(
+        &program("fn(m: Int) { g(m) }"),
+        "it needs Display<Int>, which the closure neither requires nor installs around the call",
+    );
 }

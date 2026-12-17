@@ -75,3 +75,22 @@ fn test_map_filter() {
         |> iterate.take(3)
     (iterate.collect(odd_squares), iterate.count(odd_squares))
 }
+
+// Different keys can be installed together. The two Naturals traversals
+// share the selected handler but advance their own states.
+impl short_naturals() for Iterate<Naturals, Int, Int> {
+    Start(_) => 7
+    Next(_, n) => if n > 8 { None } else { Some((n, n + 1)) }
+}
+
+impl short_range() for Iterate<Range, Int, Int> {
+    Start(_) => 1
+    Next(_, n) => if n > 3 { None } else { Some((n, n + 1)) }
+}
+
+// expect: [(1, (7, 7)), (2, (8, 8))]
+fn test_nested_zip_scoped_keys() {
+    iterate.collect(iterate.zip(50..60, iterate.zip(Naturals, Naturals))) given {
+        short_naturals(), short_range()
+    }
+}

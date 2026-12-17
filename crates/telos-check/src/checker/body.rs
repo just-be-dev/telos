@@ -200,7 +200,11 @@ impl Checker<'_> {
         self.push_req_frame(handler_deps(sig));
         self.setup(&decl.init, &name);
         let mut answers = Vec::new();
+        // Clause patterns use the head even when the prerequisites have the same interface.
+        let all = self.effect_args_here.clone();
+        self.effect_args_here.truncate(1);
         let effect = self.effect_of("impl", &name, &decl.effect.name, decl.span);
+        self.effect_args_here = all;
         // The header's own arguments are first; in the clauses a request of the same
         // effect goes to the prerequisite (the clauses run outside the installation).
         let mut prereqs = self.effect_args_here.clone();

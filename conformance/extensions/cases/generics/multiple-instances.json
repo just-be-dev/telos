@@ -1,0 +1,81 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Several keys of one generic effect each take their own slot",
+  "source": "multiple-instances.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.6"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a call forwards in the callee's order and shares equal keys",
+      "mode": "call",
+      "entry": "pairs",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "string": "int"
+                },
+                {
+                  "string": "str"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "str"
+                },
+                {
+                  "string": "int"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "int"
+                },
+                {
+                  "string": "int"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "calls within a recursion group use the callee's keys",
+      "mode": "call",
+      "entry": "recursion",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "int"
+            },
+            {
+              "string": "str"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a closure's written key types its request",
+      "mode": "call",
+      "entry": "closures",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "6"
+        }
+      }
+    }
+  ]
+}

@@ -169,7 +169,7 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `data-and-errors` | 9 | 18 | 0 |
 | `control-transfers` | 3 | 6 | 1 |
 | `interpolation` | 2 | 2 | 0 |
-| `generics-rows-impls` | 10 | 18 | 0 |
+| `generics-rows-impls` | 11 | 18 | 0 |
 | `contracts-descriptions` | 2 | 5 | 0 |
 | `concurrency-cleanup-durability` | 5 | 7 | 10 |
 | `numerics` | 5 | 1 | 0 |

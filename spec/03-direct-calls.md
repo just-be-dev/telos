@@ -265,8 +265,8 @@ Each installation creates a fresh counter.
 **Expansion.** Evaluate entries once from left to right in the surrounding
 environment. An ordinary entry contributes one configured installer. A spread
 `..p` contributes the surviving entries of an already constructed provision
-in their relative order, without repeating their configuration. Use the exact
-instantiated effect identity as the key. Keep the last occurrence of each key
+in their relative order, without repeating their configuration. Use the nominal effect and its key
+type arguments (§5.6.6). Distinct keys of one effect coexist. Keep the last occurrence of each key
 at its final position. Replacement is shallow and leaves the source unchanged.
 An empty provision supplies nothing.
 

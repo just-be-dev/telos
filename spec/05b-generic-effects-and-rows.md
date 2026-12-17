@@ -57,6 +57,21 @@ At a call, resolve each required implicit implementation parameter in the callin
 
 Constructing `describe Storage.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
 
+**Core. Multiple requirements of one interface.** An implicit requirement's key consists of the nominal effect declaration and its key arguments (§5.6.6). A row may contain several keys of the same interface. This applies to written and inferred rows, callable parameters, row spreads and implementation prerequisites. Explicit identities remain separate (§6.1.1).
+
+```telos
+fn pair<A, B>(a: A, b: B) -> (String, String)
+    requires Display<A> | Display<B> {
+    (Display.Show(a), Display.Show(b))
+}
+```
+
+Check the body once. Each operation selects its slot by key, independently of request order. In an inferred version of `pair`, the two argument types remain independent. Unifiability alone never establishes key equality. When ordinary type constraints leave several eligible keys and no unique selection, reject the request as ambiguous and ask for a type annotation.
+
+Substitute the caller's types before merging equal keys. A call to `pair(1, "a")` needs both `Display<Int>` and `Display<String>`. A call to `pair(1, 2)` needs one `Display<Int>`. Supply that same evidence to both body slots, preserving the installation's identity and state. Unify the determined arguments of equal keys and reject a conflict. Repeating a requirement cannot request two independent installations of the same key.
+
+The same rule gives `std/iterate.zip` its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
+
 #### 5.6.2 Conditional implementations
 
 ```text
@@ -211,7 +226,7 @@ In §7.2 the callback captures failures as errors and returns absence as a succe
 Apply these rules when combining compatible row contributions at the same boundary. Union describes possible outcomes and requirements. It neither sequences operations nor authorizes reordering.
 
 - Keep one `Absent` if either contribution includes it. If either includes a failure layer, keep one `Fail` with the union of the contributed nominal error sets, even when that union is empty.
-- Merge equal capability requests using the entire interface and type arguments. Keep distinct explicit identities and default slots separate until identity or selection proves them equal (§6.1.1).
+- Merge implicit capability requests by nominal interface and equal key arguments (§5.6.6). Repeat after substitution and row expansion. Unify determined arguments only for equal keys. Keep distinct explicit identities and default slots separate until identity or selection proves them equal (§6.1.1).
 - Resolve capability entries under §5.6. Replace a selected canonical implementation's requirement with its unresolved prerequisites. Preserve unrelated entries. Apply the ordinary scope rules to any control transfers introduced by executing code.
 - Bound row variables by their allowed categories. The solver supports requirement-only, completion-only and full rows. Preserve these bounds on open tails and through substitution. Retain unresolved unions as constraints when a decomposition is undetermined. The row `R` in `A requires R` ranges over requirements only.
 - Fix the distinction between abstract payload data and recognized completion layers when checking a generic definition. Preserve it through specialization and separate compilation. For example, a callback checked as returning opaque `B` in an ordinary map still contributes a single element of type `B` when instantiated at `Int?`.

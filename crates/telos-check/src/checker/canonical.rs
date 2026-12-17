@@ -18,7 +18,10 @@
 //! 5. otherwise the requirement stays in the row (a residual), exported with its
 //!    arguments from an inferred function.
 //!
-//! The runtime finds evidence by effect name, nearest first. Where a nearer
+//! An interface's first implicit slot uses the default effect name. Further
+//! slots are private to the elaborated program. Calls bind these slots to the
+//! evidence selected by key, including a shared binding when keys coincide.
+//! The runtime finds evidence by slot name, nearest first. Where a nearer
 //! installation of the same effect (another instance: `Display<Int?>` around a request
 //! for `Display<Int>`) would answer instead of the chosen evidence, the site is
 //! wrapped in a rebinding of that evidence: the chosen `given`'s installation, or the
@@ -44,6 +47,27 @@ const MAX_DEPTH: usize = 64;
 
 /// Requirements with their type arguments: `[("Display", [Int])]`.
 pub(super) type Tracked = Vec<(String, Vec<Ty>)>;
+
+/// Preserve declaration order within each interface. Repeated equal keys
+/// have already been merged by row_parts.
+pub(super) fn requirements(
+    requires: Option<&telos_syntax::ast::Requires>,
+    written: &[(String, Vec<Ty>)],
+) -> Tracked {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for e in telos_syntax::ast::Requires::bound(requires).into_iter().flatten() {
+        if !seen.insert(&e.name) {
+            continue;
+        }
+        let before = out.len();
+        out.extend(written.iter().filter(|(n, _)| n == &e.name).cloned());
+        if before == out.len() {
+            out.push((e.name.clone(), vec![]));
+        }
+    }
+    out
+}
 
 /// The instances callable parameters declare, by parameter index.
 pub(super) type ParamNeeds = Vec<(usize, Tracked)>;
@@ -145,7 +169,8 @@ pub(super) enum Pending {
     },
     /// A closure passed for a parameter that declares these instances.
     Match {
-        closure: usize,
+        needs: Needs,
+        arity: usize,
         declared: Tracked,
         span: Span,
     },
@@ -174,7 +199,7 @@ enum Target {
     /// The `given` at this index of the site's environment.
     With(usize),
     /// The evidence supplied to the body.
-    Incoming,
+    Incoming(usize),
 }
 
 /// A request made from inside the layers around a site: the site's own (`start` 0)
@@ -195,6 +220,9 @@ struct Plan {
     /// The effect each layer provides.
     provides: Vec<String>,
     requests: Vec<Request>,
+    // Equal keys at one call share a canonical installation, even if the
+    // generic callee has separate slots for them.
+    selected: Vec<(usize, String, Vec<Ty>, usize)>,
     failed: bool,
 }
 
@@ -225,6 +253,20 @@ impl Checker<'_> {
                     let args = self.at_site(d.span, |this| {
                         this.effect_args_omitting(&e.name, args, e.span, super::Omit::Fresh)
                     });
+                    // Keep the canonical scheme in the same slot order as its body.
+                    let k = self.keys_of(&e.name, args.len());
+                    if let Some(Ty::Tuple(earlier)) =
+                        prereqs.iter().zip(&parts[1..]).find_map(|(n, part)| {
+                            let Ty::Tuple(a) = part else { return None };
+                            (n == &e.name
+                                && a.len() == args.len()
+                                && a[..k].iter().zip(&args).all(|(x, y)| same(&self.store, x, y)))
+                            .then_some(part)
+                        })
+                    {
+                        self.improve(&e.name, &args, earlier, "An earlier prerequisite", e.span);
+                        continue;
+                    }
                     parts.push(Ty::Tuple(args));
                     prereqs.push(e.name.clone());
                 }
@@ -489,19 +531,8 @@ impl Checker<'_> {
     pub(super) fn export_requirements(&mut self, decl: &telos_syntax::ast::FnDecl, sig: &Ty) {
         let name = decl.name.name.as_str();
         let written = self.decl_effect_args.get(name).cloned().unwrap_or_default();
-        let mut tracked: Vec<(String, Vec<Ty>)> = Vec::new();
-        if let Some(bound) = telos_syntax::ast::Requires::bound(decl.requires.as_ref()) {
-            for e in bound {
-                if self.tracked_effect(&e.name) && !tracked.iter().any(|(n, _)| *n == e.name) {
-                    let args = written
-                        .iter()
-                        .find(|(n, _)| *n == e.name)
-                        .map(|(_, a)| a.clone())
-                        .unwrap_or_default();
-                    tracked.push((e.name.clone(), args));
-                }
-            }
-        }
+        let mut tracked = requirements(decl.requires.as_ref(), &written);
+        tracked.retain(|(e, _)| self.tracked_effect(e));
         let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
         // A caller determines an exported requirement's arguments only through the
         // signature (and the instances its callable parameters declare): a variable
@@ -515,10 +546,9 @@ impl Checker<'_> {
                 }
             }
         }
-        for (e, args, span) in self.inferred_exports.remove(name).unwrap_or_default() {
-            if tracked.iter().any(|(n, _)| *n == e) {
-                continue;
-            }
+        let shared = self.group_alias.get(name).map_or(name, String::as_str);
+        let exports = self.inferred_exports.get(shared).cloned().unwrap_or_default();
+        for (e, args, span) in exports {
             // Only the keys need a caller: the evidence chosen by key fixes the
             // determined arguments (§5.6.6).
             let k = self.keys_of(&e, args.len());
@@ -563,7 +593,14 @@ impl Checker<'_> {
     /// Instantiate the signature of global `name` with its tracked requirements and
     /// the instances its callable parameters declare.
     pub(super) fn instantiate_tracked(&mut self, name: &str) -> Option<(Ty, Tracked, ParamNeeds)> {
-        let (names, scheme) = self.req_arg_schemes.get(name)?.clone();
+        let Some((names, scheme)) = self.req_arg_schemes.get(name).cloned() else {
+            // A member of the group being checked: its signature is not generalized
+            // yet, so its written requirements are used as they are.
+            let tracked = self.group_tracked.get(name)?.clone();
+            let sig = self.store.instantiate(self.globals.get(name)?);
+            let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
+            return Some((sig, tracked, params));
+        };
         let mut parts = parts(self.store.instantiate(&scheme)).into_iter();
         let sig = parts.next()?;
         let tracked = names.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
@@ -585,18 +622,8 @@ impl Checker<'_> {
         kind: BodyKind,
         entry: Option<Span>,
     ) -> SiteEnv {
-        let mut declared = Vec::new();
         let bound = telos_syntax::ast::Requires::bound(requires);
-        if let Some(bound) = bound {
-            for e in bound {
-                let args = written
-                    .iter()
-                    .find(|(n, _)| *n == e.name)
-                    .map(|(_, a)| a.clone())
-                    .unwrap_or_default();
-                declared.push((e.name.clone(), args));
-            }
-        }
+        let declared = requirements(requires, written);
         let env = SiteEnv {
             withs: Vec::new(),
             declared,
@@ -654,7 +681,9 @@ impl Checker<'_> {
             }
             _ => None,
         });
-        if let Some(earlier) = earlier {
+        if let Some(earlier) = earlier
+            && self.traversal_sources.contains_key(&span)
+        {
             let _ = self.unify_args(&earlier, &args);
             return;
         }
@@ -684,13 +713,14 @@ impl Checker<'_> {
         let declared = env
             .declared
             .iter()
-            .find(|(e, w)| {
-                e == effect
-                    && w.len() == args.len()
+            .filter(|(e, _)| e == effect)
+            .enumerate()
+            .find(|(_, (_, w))| {
+                w.len() == args.len()
                     && w[..k].iter().zip(args).all(|(a, b)| same(&self.store, a, b))
             })
-            .map(|(_, w)| w.clone());
-        if let Some(written) = declared {
+            .map(|(index, (_, w))| (index, w.clone()));
+        if let Some((_, written)) = declared {
             let _ = self.try_unify_all(&written[k..], &args[k..]);
             return;
         }
@@ -835,77 +865,68 @@ impl Checker<'_> {
         self.sites.push(Pending::Invoke { closure, row: here, span, env });
     }
 
-    /// A function value passed for a parameter whose callable type declares the
-    /// instances `declared`: each instance it needs must be one of them.
-    pub(super) fn match_needs(&mut self, value: ValueNeeds, declared: Tracked) {
-        match value.needs {
-            Needs::Fixed(needs) => {
-                for (effect, args) in needs {
-                    self.match_need(&effect, &args, &declared, value.span);
-                }
+    /// Match after ordinary argument inference. The parameter and its argument
+    /// may enumerate the same keys in different orders, or use only a subset.
+    fn match_needs(&mut self, needs: Needs, declared: Tracked, span: Span, arity: usize) {
+        let needs = match needs {
+            Needs::Fixed(n) => n,
+            Needs::Closure(c) => {
+                self.closures[c].iter().map(|(e, a, _)| (e.clone(), a.clone())).collect()
             }
-            Needs::Closure(closure) => {
-                self.sites.push(Pending::Match { closure, declared, span: value.span });
-            }
-        }
-    }
-
-    fn match_need(&mut self, effect: &str, args: &[Ty], declared: &Tracked, span: Span) {
-        let found = declared.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
-        let shown = self.fmt_instance(effect, args);
-        let k = self.keys_of(effect, args.len());
-        match found {
-            Some(written)
-                if k < args.len()
-                    && written.len() == args.len()
-                    && self.unify_args(&written[..k], &args[..k]) =>
-            {
-                self.improve(effect, args, &written, "The parameter's declared instance", span);
-            }
-            Some(written) if self.unify_args(&written, args) => {}
-            Some(written) => {
-                let declared = self.fmt_instance(effect, &written);
-                let message = format!(
-                    "This function value needs {shown}, but the parameter it is passed for declares {declared} (spec §5.6.1)"
+        };
+        let mut mapping = Vec::new();
+        let mut next = HashMap::new();
+        for (effect, args) in needs {
+            let k = self.keys_of(&effect, args.len());
+            let candidates: Vec<_> =
+                declared.iter().filter(|(e, _)| e == &effect).map(|(_, a)| a).collect();
+            let found = candidates
+                .iter()
+                .position(|a| {
+                    a.len() == args.len()
+                        && a[..k].iter().zip(&args).all(|(x, y)| same(&self.store, x, y))
+                })
+                .or_else(|| {
+                    (candidates.len() == 1
+                        && candidates[0].len() == args.len()
+                        && self.unify_args(&candidates[0][..k], &args[..k]))
+                    .then_some(0)
+                });
+            if let Some(i) = found {
+                self.improve(
+                    &effect,
+                    &args,
+                    candidates[i],
+                    "The parameter's declared instance",
+                    span,
                 );
+                let j = next.entry(effect.clone()).or_insert(0);
+                mapping.push((slot_name(&effect, i), slot_name(&effect, *j)));
+                *j += 1;
+            } else {
+                let shown = self.fmt_instance(&effect, &args);
+                let message = if candidates.is_empty() {
+                    format!(
+                        "This function value needs {shown}, which the type of the parameter it is passed for does not declare; this prototype passes the evidence of a generic effect to a function value only for the instances its parameter type writes (spec §5.6.1)"
+                    )
+                } else {
+                    let options = candidates
+                        .iter()
+                        .map(|a| self.fmt_instance(&effect, a))
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    format!(
+                        "This function value needs {shown}, but the parameter it is passed for declares {options} (spec §5.6.1)"
+                    )
+                };
                 self.error(codes::CANONICAL, message, span);
             }
-            None => {
-                let message = format!(
-                    "This function value needs {shown}, which the type of the parameter it is passed for does not declare; this prototype passes the evidence of a generic effect to a function value only for the instances its parameter type writes (spec §5.6.1)"
-                );
-                self.error(codes::CANONICAL, message, span);
-            }
         }
-    }
-
-    /// A requirement a closure leaves to its callers.
-    fn leave_to_callers(
-        &mut self,
-        closure: usize,
-        effect: &str,
-        args: &[Ty],
-        span: Span,
-        plan: &mut Plan,
-    ) {
-        let existing = self.closures[closure].iter().find(|(e, ..)| e == effect).cloned();
-        let k = self.keys_of(effect, args.len());
-        match existing {
-            Some((_, written, _))
-                if k < args.len()
-                    && written.len() == args.len()
-                    && self.unify_args(&written[..k], &args[..k]) =>
-            {
-                self.improve(effect, args, &written, "An earlier request of this closure", span);
-            }
-            Some((_, written, _)) if self.unify_args(&written, args) => {}
-            Some(_) => {
-                let message = format!(
-                    "This closure requests {effect} at more than one type and leaves them to its callers; this prototype tracks one instance of a generic effect per closure (spec §5.6.1)"
-                );
-                self.unroutable(message, span, plan);
-            }
-            None => self.closures[closure].push((effect.to_owned(), args.to_vec(), span)),
+        if mapping.iter().any(|(a, b)| a != b) {
+            self.canonical_wraps.push(CanonicalWrap {
+                span,
+                layers: vec![EvidenceLayer::Adapter { arity, mapping }],
+            });
         }
     }
 
@@ -952,10 +973,8 @@ impl Checker<'_> {
                         self.decide_group(group);
                     }
                 }
-                Step::Other(Pending::Match { closure, declared, span }) => {
-                    for (effect, args, _) in self.closures[closure].clone() {
-                        self.match_need(&effect, &args, &declared, span);
-                    }
+                Step::Other(Pending::Match { needs, declared, span, arity }) => {
+                    self.match_needs(needs, declared, span, arity);
                 }
                 Step::Other(Pending::Escape { closure }) => {
                     for (effect, args, at) in self.closures[closure].clone() {
@@ -1004,32 +1023,96 @@ impl Checker<'_> {
         }
     }
 
-    /// An unresolved requirement of an inferred declaration, exported with its
-    /// arguments so that each caller resolves it.
-    fn export(&mut self, owner: &str, effect: &str, args: Vec<Ty>, span: Span) {
-        let exports = self.inferred_exports.entry(owner.to_owned()).or_default();
-        if let Some((_, existing, _)) = exports.iter().find(|(e, ..)| e == effect) {
-            let existing = existing.clone();
-            let k = self.keys_of(effect, args.len());
-            // §5.6.6: requests with equal keys are one requirement.
-            if k < args.len()
-                && existing.len() == args.len()
-                && self.unify_args(&existing[..k], &args[..k])
+    /// Route the calls of the group to its inferred members, whose requirements are
+    /// known only now (spec §5.6.1). The inferred members share one layout, so their
+    /// calls of each other pass their evidence on unchanged. A caller with a written
+    /// `requires` clause has its own layout: the callee's requirements are decided at
+    /// the call as a named callee's are, and so are a closure's, by key, as long as
+    /// they need no slot the closure's invocations did not already pass.
+    pub(super) fn route_group_calls(&mut self) {
+        for (callee, env, span, row) in std::mem::take(&mut self.group_calls) {
+            let Some(shared) = self.group_alias.get(&callee).cloned() else { continue };
+            let needed = self.inferred_exports.get(&shared).cloned().unwrap_or_default();
+            if let Some(owner) = &env.inferred_owner
+                && self.group_alias.get(owner) == Some(&shared)
             {
-                self.improve(effect, &args, &existing, "An earlier request of this function", span);
-                return;
+                continue;
             }
-            if !self.unify_args(&existing, &args) {
-                self.incomplete(
-                    format!(
-                        "{owner} requires {effect} at more than one type; this prototype tracks one instance per effect"
-                    ),
-                    span,
-                );
+            let Some(closure) = env.closure else {
+                let group: Vec<Site> = needed
+                    .into_iter()
+                    .filter(|(e, _, _)| self.tracked_effect(e))
+                    .map(|(effect, args, _)| Site { effect, args, row, span, env: env.clone() })
+                    .collect();
+                if !group.is_empty() {
+                    self.decide_group(group);
+                }
+                continue;
+            };
+            // The closure's slots were passed to its invocations when its sites were
+            // decided, so the callee's keys are routed to slots the closure already
+            // has (by key, in any order, §5.6.1), to its written requirements or to an
+            // installation of that key around the call; a key none of them supplies
+            // would need a slot the invocations did not pass.
+            let mut group = Vec::new();
+            for (effect, args, _) in needed {
+                if !self.generic_effect(&effect) {
+                    continue;
+                }
+                let k = self.keys_of(&effect, args.len());
+                let installed =
+                    env.withs.iter().filter_map(|w| Some((&w.effect, w.args.as_ref()?)));
+                let declared = env.declared.iter().map(|(e, a)| (e, a));
+                let slots = self.closures[closure].iter().map(|(e, a, _)| (e, a));
+                let known = installed.chain(declared).chain(slots).any(|(e, a)| {
+                    *e == effect
+                        && a.len() == args.len()
+                        && a[..k].iter().zip(&args).all(|(x, y)| same(&self.store, x, y))
+                });
+                if !known {
+                    let shown = self.fmt_instance(&effect, &args);
+                    let message = format!(
+                        "This closure calls {callee}, which is in the recursion group being checked and whose requirements are inferred; it needs {shown}, which the closure neither requires nor installs around the call, and this prototype cannot add it to the closure's instances of {effect} after the closure's calls were decided. Write a requires clause for {callee} or the closure (spec §5.6.1)"
+                    );
+                    self.error(codes::CANONICAL, message, span);
+                    continue;
+                }
+                group.push(Site { effect, args, row, span, env: env.clone() });
             }
-            return;
+            if !group.is_empty() {
+                self.decide_group(group);
+            }
         }
-        exports.push((effect.to_owned(), args, span));
+    }
+
+    /// Allocate a slot only for a new key. In particular, two unsolved key
+    /// variables are distinct until ordinary inference proves them equal.
+    fn residual_slot(&mut self, env: &SiteEnv, effect: &str, args: &[Ty], span: Span) -> usize {
+        let k = self.keys_of(effect, args.len());
+        let exports = if let Some(owner) = &env.inferred_owner {
+            let shared = self.group_alias.get(owner).unwrap_or(owner).clone();
+            self.inferred_exports.entry(shared).or_default()
+        } else if let Some(closure) = env.closure {
+            &mut self.closures[closure]
+        } else {
+            return 0;
+        };
+        let mut index = 0;
+        for (e, existing, _) in exports.iter() {
+            if e != effect {
+                continue;
+            }
+            if existing.len() == args.len()
+                && existing[..k].iter().zip(args).all(|(x, y)| same(&self.store, x, y))
+            {
+                let prior = existing.clone();
+                self.improve(effect, args, &prior, "An earlier request of this body", span);
+                return index;
+            }
+            index += 1;
+        }
+        exports.push((effect.to_owned(), args.to_vec(), span));
+        index
     }
 
     /// Whether `t` is known: no inference variable and no unknown part.
@@ -1084,11 +1167,41 @@ impl Checker<'_> {
         let dynamic = |plan: &mut Plan, leftover: &mut Vec<(String, Option<ReqId>)>, target| {
             plan.requests.push(Request { start, effect: effect.to_owned(), target, rebind: None });
             let row = match target {
-                Target::Incoming => passed_on.flatten(),
+                Target::Incoming(_) => passed_on.flatten(),
                 _ => None,
             };
             leftover.push((effect.to_owned(), row));
         };
+        // A flexible key cannot be chosen by the order of unrelated defaults.
+        let k = self.keys_of(effect, args.len());
+        if args[..k].iter().any(|a| self.has_flexible(a)) {
+            let mut possible: Vec<&[Ty]> = Vec::new();
+            for candidate in env
+                .withs
+                .iter()
+                .filter(|w| w.effect == effect)
+                .filter_map(|w| w.args.as_ref())
+                .chain(env.declared.iter().filter(|(e, _)| e == effect).map(|(_, a)| a))
+            {
+                if candidate.len() != args.len() {
+                    continue;
+                }
+                let key = &candidate[..k];
+                let mut trial = self.store.clone();
+                if key.iter().zip(args).all(|(x, y)| trial.unify(x, y).is_ok())
+                    && !possible
+                        .iter()
+                        .any(|a| a.iter().zip(key).all(|(x, y)| same(&self.store, x, y)))
+                {
+                    possible.push(key);
+                }
+            }
+            if possible.len() > 1 {
+                self.error(codes::AMBIGUOUS,format!("Several keys of {effect} match this request. Annotate the argument or result type to select one (spec §5.6.1)"),span);
+                plan.failed = true;
+                return;
+            }
+        }
         // 2. The innermost matching installation of this body.
         for (i, w) in env.withs.iter().enumerate().rev() {
             if !self.offers(&w.effect, effect) {
@@ -1129,13 +1242,33 @@ impl Checker<'_> {
         let declared = env
             .declared
             .iter()
-            .find(|(e, w)| {
-                e == effect
-                    && w.len() == args.len()
+            .filter(|(e, _)| e == effect)
+            .enumerate()
+            .find(|(_, (_, w))| {
+                w.len() == args.len()
                     && w[..k].iter().zip(args).all(|(a, b)| same(&self.store, a, b))
             })
-            .map(|(_, w)| w.clone());
-        if let Some(written) = declared {
+            .map(|(index, (_, w))| (index, w.clone()));
+        // A flexible key takes the one declared key it can be (the check above
+        // rejected several), as it takes an installation of this body.
+        let declared = declared.or_else(|| {
+            if !args[..k].iter().any(|a| self.has_flexible(a)) {
+                return None;
+            }
+            let (slot, written) = env
+                .declared
+                .iter()
+                .filter(|(e, _)| e == effect)
+                .enumerate()
+                .find(|(_, (_, w))| {
+                    let mut trial = self.store.clone();
+                    w.len() == args.len()
+                        && w[..k].iter().zip(args).all(|(a, b)| trial.unify(a, b).is_ok())
+                })
+                .map(|(index, (_, w))| (index, w.clone()))?;
+            self.unify_args(&written[..k], &args[..k]).then_some((slot, written))
+        });
+        if let Some((slot, written)) = declared {
             self.improve(effect, args, &written, "The declared requirement", span);
             if generic && env.kind == BodyKind::Installer {
                 let message = format!(
@@ -1144,14 +1277,7 @@ impl Checker<'_> {
                 self.unroutable(message, span, plan);
                 return;
             }
-            // A closure's declared requirement is supplied by each of its calls.
-            if generic
-                && env.kind == BodyKind::Closure
-                && let Some(closure) = env.closure
-            {
-                self.leave_to_callers(closure, effect, args, span, plan);
-            }
-            dynamic(plan, leftover, Target::Incoming);
+            dynamic(plan, leftover, Target::Incoming(slot));
             return;
         }
         // 4. The unique matching canonical implementation.
@@ -1172,6 +1298,23 @@ impl Checker<'_> {
                     self.unroutable(message, span, plan);
                     return;
                 }
+                if let Some((_, _, prior, layer)) =
+                    plan.selected.iter().find(|(parent, e, a, _)| {
+                        *parent == start
+                            && e == effect
+                            && a.len() == args.len()
+                            && a[..k].iter().zip(args).all(|(x, y)| same(&self.store, x, y))
+                    })
+                {
+                    self.improve(effect, args, prior, "The same key at this call", span);
+                    plan.requests.push(Request {
+                        start,
+                        effect: effect.to_owned(),
+                        target: Target::Layer(*layer),
+                        rebind: None,
+                    });
+                    return;
+                }
                 let only = *only;
                 let parts = parts(self.store.instantiate(&self.canonicals[only].scheme));
                 let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
@@ -1183,6 +1326,7 @@ impl Checker<'_> {
                 plan.layers.push(EvidenceLayer::Canonical(name));
                 plan.provides.push(effect.to_owned());
                 let layer = plan.layers.len() - 1;
+                plan.selected.push((start, effect.to_owned(), args.to_vec(), layer));
                 plan.requests.push(Request {
                     start,
                     effect: effect.to_owned(),
@@ -1269,21 +1413,17 @@ impl Checker<'_> {
             plan.failed = true;
             return;
         }
+        // A name-only row bound cannot authorize a different key.
+        if generic && env.declared.iter().any(|(e, _)| e == effect) {
+            let shown = self.fmt_instance(effect, args);
+            self.unroutable(format!("No declared key matches {shown} (spec §5.6.1)"), span, plan);
+            return;
+        }
         // Otherwise it joins the row.
         match env.kind {
-            BodyKind::Fn => {
-                if let Some(owner) = &env.inferred_owner {
-                    self.export(owner, effect, args.to_vec(), span);
-                }
-                dynamic(plan, leftover, Target::Incoming);
-            }
-            // A closure's own implicit parameter: resolved at each of its calls
-            // (spec §5.6.1), which [`Pending::Invoke`] follows.
-            BodyKind::Closure if generic => {
-                if let Some(closure) = env.closure {
-                    self.leave_to_callers(closure, effect, args, span, plan);
-                }
-                dynamic(plan, leftover, Target::Incoming);
+            BodyKind::Fn | BodyKind::Closure if generic || env.kind == BodyKind::Fn => {
+                let slot = self.residual_slot(env, effect, args, span);
+                dynamic(plan, leftover, Target::Incoming(slot));
             }
             BodyKind::Installer if generic => {
                 let shown = self.fmt_instance(effect, args);
@@ -1301,7 +1441,7 @@ impl Checker<'_> {
                 self.unroutable(message, span, plan);
                 leftover.push((effect.to_owned(), None));
             }
-            _ => dynamic(plan, leftover, Target::Incoming),
+            _ => dynamic(plan, leftover, Target::Incoming(0)),
         }
     }
 
@@ -1343,6 +1483,18 @@ impl Checker<'_> {
     /// the runtime does; a plan whose layers capture each other's requests is
     /// rejected, never run.
     fn route(&mut self, env: &SiteEnv, span: Span, plan: &mut Plan) {
+        // The fast path below handles one slot per interface. When a boundary
+        // repeats an interface, materialize an explicit frame for each callee.
+        let mut seen = HashSet::new();
+        if plan.requests.iter().any(|r| {
+            matches!(r.target,Target::Incoming(i) if i>0) || !seen.insert((r.start, &r.effect))
+        }) {
+            match keyed_layers(plan, env, span, 0) {
+                Ok(layers) => plan.layers = layers,
+                Err(message) => self.unroutable(message, span, plan),
+            }
+            return;
+        }
         for r in 0..plan.requests.len() {
             let (start, target) = (plan.requests[r].start, plan.requests[r].target);
             let effect = plan.requests[r].effect.clone();
@@ -1351,9 +1503,9 @@ impl Checker<'_> {
                 Target::Layer(_) => continue,
                 Target::With(i) => (
                     layered || env.withs[i + 1..].iter().any(|w| self.offers(&w.effect, &effect)),
-                    Some(EvidenceSource::With(env.withs[i].anchor)),
+                    Some(EvidenceSource::With(env.withs[i].anchor, effect.clone())),
                 ),
-                Target::Incoming => (
+                Target::Incoming(_) => (
                     layered || env.withs.iter().any(|w| self.offers(&w.effect, &effect)),
                     env.entry.map(|entry| EvidenceSource::Incoming(entry, effect.clone())),
                 ),
@@ -1392,7 +1544,7 @@ impl Checker<'_> {
                 (r.start..plan.layers.len()).find(|&k| self.offers(&plan.provides[k], &r.effect));
             let expected = match r.target {
                 Target::Layer(k) => Some(k),
-                Target::With(_) | Target::Incoming => r.rebind,
+                Target::With(_) | Target::Incoming(_) => r.rebind,
             };
             if first != expected {
                 let message = format!(
@@ -1405,6 +1557,53 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// Slot zero is the ordinary default. Other slots are private to elaborated
+/// code and carry no types at runtime.
+fn slot_name(effect: &str, index: usize) -> String {
+    if index == 0 { effect.to_owned() } else { format!("{effect}#slot{index}") }
+}
+
+/// Build inside out: bind all the callee's slots together, then surround them
+/// with each canonical installation and its own prerequisite frame. Sibling
+/// prerequisites cannot redirect a request made through a captured slot.
+fn keyed_layers(
+    plan: &Plan,
+    env: &SiteEnv,
+    span: Span,
+    start: usize,
+) -> Result<Vec<EvidenceLayer>, String> {
+    let mut slots = HashMap::new();
+    let mut layers = Vec::new();
+    let mut outer = Vec::new();
+    let mut bound = HashSet::new();
+    for request in plan.requests.iter().filter(|r| r.start == start) {
+        let effect = &request.effect;
+        let index = slots.entry(effect).or_insert(0);
+        let slot = slot_name(effect, *index);
+        *index += 1;
+        let source = match request.target {
+            Target::Layer(i) => {
+                let alias = format!("#canonical{}_{}", span.start, i);
+                if bound.insert(i) {
+                    let EvidenceLayer::Canonical(name) = &plan.layers[i] else { unreachable!() };
+                    outer.push(EvidenceLayer::Bind { name: name.clone(), alias: alias.clone() });
+                    outer.extend(keyed_layers(plan, env, span, i + 1)?);
+                }
+                layers.push(EvidenceLayer::Forward { alias, slot });
+                continue;
+            }
+            Target::With(i) => EvidenceSource::With(env.withs[i].anchor, effect.clone()),
+            Target::Incoming(i) => EvidenceSource::Incoming(
+                env.entry.ok_or_else(|| format!("Cannot capture incoming {effect} here"))?,
+                slot_name(effect, i),
+            ),
+        };
+        layers.push(EvidenceLayer::Rebind { source, effect: slot });
+    }
+    layers.extend(outer);
+    Ok(layers)
 }
 
 /// The size of a type (constructors and variables) and how often each variable occurs.
@@ -1499,6 +1698,17 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
         | (Ty::Unit, Ty::Unit)
         | (Ty::Range, Ty::Range)
         | (Ty::Never, Ty::Never) => true,
+        (Ty::Fn(xs, x, r), Ty::Fn(ys, y, s)) => {
+            xs.len() == ys.len()
+                && xs.iter().zip(ys).all(|(a, b)| same(store, a, b))
+                && same(store, x, y)
+                && store.reqs.raw(*r) == store.reqs.raw(*s)
+        }
+        (Ty::Op(e, x), Ty::Op(f, y)) => e == f && same(store, x, y),
+        (Ty::Error(r), Ty::Error(s)) => store.find_row(*r) == store.find_row(*s),
+        (Ty::Live(x), Ty::Live(y))
+        | (Ty::State(x), Ty::State(y))
+        | (Ty::Effect(x), Ty::Effect(y)) => x == y,
         (Ty::View(x), Ty::View(y)) => x == y,
         (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => same(store, x, y),
         (Ty::Tuple(xs), Ty::Tuple(ys)) => {

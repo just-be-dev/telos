@@ -139,7 +139,7 @@ fn the_extension_corpus_runs_by_feature() {
     let o = run(&["--extensions", "--quiet"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     let out = stdout(&o);
-    assert!(out.contains("186 cases"), "{out}");
+    assert!(out.contains("187 cases"), "{out}");
     assert!(out.contains("pending programs (not cases; never pass): 12"), "{out}");
     assert!(out.contains("\nPASS"), "{out}");
 
