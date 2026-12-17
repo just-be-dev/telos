@@ -175,6 +175,70 @@ p {
   border-top: 1px solid var(--fg2);
   color: var(--fg2);
 }
+/* Home page: the header lockup waits while the hero lockup is on screen. As the hero
+   lockup slides under the sticky header, the header one fades in and shrinks into place
+   from slightly larger. Both follow the hero heading's position (a view
+   timeline), so the state is right on load, after a deep link, a restored scroll
+   position or a resize, with no script. The inset starts the handoff a little before
+   the hero lockup reaches the header: one value fits both the one-row (27px) and the
+   wrapped two-row (52px) bar. The hidden brand keeps its box, so the nav links never
+   move, and `visibility` keeps it out of the tab order while it is hidden. Browsers
+   without scroll-driven animations keep the header lockup visible as before. */
+@supports (animation-timeline: view()) and (timeline-scope: --hero-lockup) {
+  .home {
+    timeline-scope: --hero-lockup;
+  }
+  .home .hero h1 {
+    view-timeline: --hero-lockup block;
+    view-timeline-inset: 2.25rem 0;
+  }
+  .home .hero h1 img,
+  .home .brand,
+  .home .brand img {
+    animation-timeline: --hero-lockup;
+    animation-range: exit 0% exit 100%;
+    animation-fill-mode: both;
+    animation-timing-function: linear;
+    transform-origin: left center;
+  }
+  .home .hero h1 img {
+    animation-name: hero-lockup-out;
+  }
+  .home .brand {
+    animation-name: brand-in;
+  }
+  .home .brand img {
+    animation-name: brand-lockup-settle;
+    animation-timing-function: ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .home .hero h1 img,
+    .home .brand img {
+      animation-name: none;
+    }
+  }
+}
+@keyframes hero-lockup-out {
+  to {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+}
+@keyframes brand-in {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+@keyframes brand-lockup-settle {
+  from {
+    transform: scale(1.25);
+  }
+}
 @media (max-width: 600px) {
   h1 {
     font-size: 2rem;

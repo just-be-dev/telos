@@ -49,7 +49,7 @@ export const Landing = LandingDef.make({
     HtmlHead.link({ rel: "stylesheet", href: "/site.css" }),
   ],
   view: (h) =>
-    h.div.class("page").children(
+    h.div.class("page", "home").children(
       Nav(h),
       h.main.children(
         h.section
