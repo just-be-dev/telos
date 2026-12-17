@@ -3,6 +3,8 @@
 //! ```text
 //! telos check [--types] [--allow-incomplete] FILE...
 //! telos run [--entry NAME] FILE [ARG...]
+//! telos inspect [--entry NAME]... FILE
+//! telos bind --target TARGET --out DIR [--entry NAME]... FILE
 //! ```
 //!
 //! `check` is the Rust port of the TypeScript `telos-check` (`src/check/cli.ts`): same
@@ -11,11 +13,13 @@
 //! crate README for the interface and `telos help` for the exit statuses.
 
 mod args;
+mod bind;
 mod check;
 mod cli;
 mod exit;
 mod grants;
 mod input;
+mod inspect;
 mod modules;
 mod run;
 

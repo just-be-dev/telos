@@ -205,6 +205,7 @@ impl Session {
             "outline" => outline(request),
             "std" => Ok(standard_library()),
             "signature" => self.signature(request),
+            "contract" => self.contract(request),
             "call" => self.call(request),
             "start" => self.start(request),
             "step" => self.step(request),
@@ -422,6 +423,37 @@ impl Session {
             ("params", Json::strings(sig.params.iter().map(String::as_str))),
             ("requirements", Json::strings(sig.requirements.iter().map(String::as_str))),
         ]))
+    }
+
+    /// The program's host contract (`telos-contract`): every function of the entry
+    /// module, or those `entries` names.
+    fn contract(&self, request: &Json) -> Answer {
+        let loaded = self.program(request)?;
+        let entries = match request.get("entries") {
+            None | Some(Json::Null) => None,
+            Some(Json::Array(items)) => Some(
+                items
+                    .iter()
+                    .map(|c| match c {
+                        Json::String(s) => Ok(s.clone()),
+                        _ => fail(Failure::malformed("entries must be an array of strings")),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            Some(_) => return fail(Failure::malformed("entries must be an array of strings")),
+        };
+        let origins = match &loaded.located {
+            Located::Linked(linked) => telos_contract::Origins::linked(linked),
+            Located::One(_) | Located::Sources(_) => telos_contract::Origins::single("main"),
+        };
+        let report = loaded.program.report();
+        match telos_contract::contract(report, &origins, entries.as_deref()) {
+            Ok(contract) => Ok(Json::object([("contract", Json::Raw(contract.encode()))])),
+            Err(e) => {
+                Err(Failure::host(telos_runtime::codes::HOST_CALL, e.to_string())
+                    .at(&loaded.located))
+            }
+        }
     }
 
     fn call(&self, request: &Json) -> Answer {

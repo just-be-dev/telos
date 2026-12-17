@@ -38,6 +38,7 @@ export {
   type Suspended,
   type TogetherAnswer,
 } from "./runtime.ts";
+export type * from "./contract.ts";
 export {
   ModuleGraph,
   answerFor,

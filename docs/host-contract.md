@@ -1,0 +1,158 @@
+# Host contracts
+
+A host contract is what a host needs to know to call a checked Telos program: its
+entries, their parameter and result types, the effects the host must grant, and the
+effects, types and errors those entries reach. It is a JSON document, read off the
+checker's report without running anything, and the input for host bindings
+(Rust, TypeScript and Effect TS generators, through `telos bind`: see
+[telos-bind.md](telos-bind.md)) and for dynamic inspection from JS.
+
+```sh
+mise run telos:inspect app/main.telos                 # every function of main.telos
+mise run telos:inspect --entry checkout app/main.telos
+```
+
+`telos inspect` loads the program as `telos run` does (module graph, checker gate).
+Only a verified program (warnings allowed) has a contract; a rejected one prints its
+diagnostics on stderr and exits 1, an incomplete one exits 2, and an `--entry` that is
+not a function of the entry module exits 64. From JS, `Program#contract(entries?)`
+returns the same document (the `contract` operation of `telos-wasm`). The builder is
+the `telos-contract` crate.
+
+## Format
+
+Format `telos.host-contract`, version **1**. The version changes when a field changes
+meaning or is removed; new fields may be added within a version, so readers ignore
+fields they do not know. Output is deterministic: the same program gives the same
+bytes (`entries` are in name order, or in the order `--entry` / `entries` gives;
+the maps are sorted by key; fields and alternatives keep declaration order;
+operations list an effect's own, then its included ones).
+
+```jsonc
+{
+  "contract": "telos.host-contract",
+  "version": 1,
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.1.0" },
+  "module": "main", // the entry module
+  "modules": [
+    { "id": "main", "role": "entry" },
+    { "id": "ledger", "role": "import" },
+  ],
+  "entries": [/* Entry */],
+  "effects": { "Store": {/* Effect */} },
+  "types": { "Account@ledger": {/* Type */} },
+  "errors": { "Missing": {/* Error */} },
+}
+```
+
+`compatibility.implementation` names the implementation and version that produced
+the document; `compatibility.std` the bundled standard library. A generator records
+both next to the bindings it writes, so a later load can tell whether they still match.
+
+### Names and modules
+
+Keys of `effects`, `types` and `errors` (and every reference to them: `ref`, `errors`,
+`requires`, `effect`, `includes`, `owner`) are the declaration's name in the linked
+program: plain for the entry module and built-in modules, `name@module-id` for an
+imported module (`Account@ledger`, `Shape@geometry/shapes`). Each declaration also
+carries:
+
+| Field        | Meaning                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `name`       | the name its own module gives it                                                             |
+| `module`     | the module id; `telos` for the implementation's own declarations (`Wait`, `Iterate`, `File`) |
+| `visibility` | `public`, `private` or `opaque` (`pub opaque type`)                                          |
+
+`modules[].role` is `entry`, `import` or `builtin` (`std/...`).
+
+### Types
+
+A type is an object with a `kind`:
+
+| `kind`                                                     | Fields                            | Telos type                                                                         |
+| ---------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- |
+| `int`, `float`, `string`, `bool`, `unit`, `never`, `range` |                                   | the primitive                                                                      |
+| `tuple`                                                    | `items`                           | `(A, B)`                                                                           |
+| `list`                                                     | `item`                            | `List<T>`                                                                          |
+| `option`                                                   | `item`                            | `T?`                                                                               |
+| `result`                                                   | `ok`, `errors` (keys of `errors`) | `Result<T, E1 \| E2>`                                                              |
+| `error`                                                    | `errors`                          | a reified error value                                                              |
+| `record`                                                   | `fields` (sorted by name), `rest` | `{ a: Int, ..r }`; `rest` is `null` when closed                                    |
+| `named`                                                    | `ref` (key of `types`), `args`    | a tagged union applied to arguments                                                |
+| `var`                                                      | `name`                            | a type variable                                                                    |
+| `function`                                                 | `params`, `result`, `requires`    | a function value                                                                   |
+| `capability`                                               | `effect`                          | an effect used as a value                                                          |
+| `view`                                                     | `name`                            | `Stepped` or `Scalars`                                                             |
+| `internal`                                                 | `of`, `text`                      | a handler, configuration, machine state, request description or row: no host value |
+| `unknown`                                                  |                                   | not established (never in a verified program's entries)                            |
+
+Aliases are transparent: types are expanded. The annotation as its author wrote it
+is kept beside the type as `written` (parameters, payloads) or `written_result` /
+`written_answer`, with linked names; an alias it names is listed in `types`.
+
+Type variables: a declaration's written parameters keep their names (`K`, `V`); an
+inferred variable is `'a`, `'b`, ... in order of appearance, named consistently
+across one entry's `params`, `result` and `instances` and matching its `type`
+string.
+
+### Entry
+
+```jsonc
+{
+  "name": "restock", "module": "main", "visibility": "public",
+  "type": "fn(String, Int) -> Result<Int, Missing>",
+  "type_params": [],
+  "params": [{ "name": "sku", "type": { "kind": "string" }, "written": "Sku" }, ...],
+  "result": { "kind": "result", "ok": { "kind": "int" }, "errors": ["Missing"] },
+  "written_result": "Result<Int, Missing>",
+  "requires": ["Store", "Log"],
+  "row": "declared",
+  "instances": [{ "effect": "Store", "args": [{ "kind": "string" }, { "kind": "int" }] }],
+  "callback_params": [],
+  "start": "start",
+  "unsupported": []
+}
+```
+
+- `requires`: the effects the host grants to start the entry, as
+  `Program#signature` reports them: the written row in its order (`row: "declared"`)
+  or the inferred row sorted (`row: "inferred"`); `Heap` is never listed.
+- `instances`: the type arguments of each generic effect in the row
+  (`requires Store<Sku, Int>`, or exported by inference).
+- `callback_params`: parameter indexes whose callbacks' requirements become the
+  call's (the row is polymorphic in them).
+- `start`: `call` for an entry with no requirements (`Program#call`), else `start`.
+- `unsupported`: why a host cannot call the entry with host values, one reason per
+  parameter (a function, handler, capability or view parameter has no host value).
+  Empty for an ordinary entry. Generators skip or flag such entries rather than guess.
+
+Entries are the functions of the entry module, private ones included (a host may
+call any of them); `--entry` / `entries` selects some. Implementations and machines
+are not entries.
+
+### Effect
+
+`type_params`, `keys` (how many leading parameters are keys, §5.6.6), `includes`
+(the interfaces it includes, §5.6.5) and `operations`: `{name, params, answer,
+written_answer}`, the own and included operations, with type parameters as `var`s.
+A machine's inline effect is listed under its own name.
+
+### Type
+
+A tagged union: `kind: "union"`, `type_params`, and `alternatives`: `{name, owner,
+fields}` where `owner` is the union that declares the constructor (it differs after a
+spread). For an `opaque` type of another module `alternatives` is `null`: the host
+holds such values but cannot build or open them. An alias: `kind: "alias"`,
+`type_params`, `target`.
+
+### Error
+
+`fields`: the payload fields.
+
+## Reachability
+
+`effects`, `types` and `errors` hold exactly what the selected entries reach: the
+types of their parameters and results, the effects of their rows and instances, and
+from there operation payloads and answers, union alternatives, error payloads and
+included interfaces. The constructors of another module's opaque type are not
+followed. A declaration nothing reaches is left out.

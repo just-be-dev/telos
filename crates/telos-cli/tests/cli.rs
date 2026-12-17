@@ -606,3 +606,262 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
     expect(&stdin, 0, "6\n", "");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- inspect: host contracts ----
+
+/// `inspect` of `inventory/main.telos` against the recorded contract
+/// (`TELOS_BLESS=1` re-records it).
+#[test]
+fn inspect_prints_the_recorded_contract() {
+    let golden = fixtures().join("inventory/contract.json");
+    let output = telos(&["inspect", "inventory/main.telos"]);
+    assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
+    if std::env::var_os("TELOS_BLESS").is_some() {
+        std::fs::write(&golden, &output.out).unwrap();
+        return;
+    }
+    let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
+    assert!(
+        recorded == output.out,
+        "inventory/contract.json is stale; re-record with \
+         TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
+        output.out
+    );
+    // The same program prints the same bytes.
+    assert_eq!(telos(&["inspect", "inventory/main.telos"]).out, output.out);
+}
+
+#[test]
+fn inspect_selects_entries() {
+    let output = telos(&["inspect", "--entry", "account", "inventory/main.telos"]);
+    assert_eq!(output.code, 0, "{}", output.err);
+    assert!(output.out.contains("\"name\": \"account\""), "{}", output.out);
+    assert!(!output.out.contains("\"name\": \"restock\""), "{}", output.out);
+    // Only what the entry reaches: the opaque type, without its constructors.
+    assert!(output.out.contains("\"Account@ledger\""), "{}", output.out);
+    assert!(output.out.contains("\"alternatives\": null"), "{}", output.out);
+    assert!(output.out.contains("\"effects\": {}"), "{}", output.out);
+    assert!(!output.out.contains("\"Missing\""), "{}", output.out);
+}
+
+#[test]
+fn inspect_refuses_unknown_entries_and_unverified_programs() {
+    expect(
+        &telos(&["inspect", "--entry", "nope", "effects.telos"]),
+        64,
+        "",
+        "effects.telos: error[host-call]: no function nope in the entry module\n",
+    );
+    // An imported function is not an entry of the contract.
+    assert_eq!(telos(&["inspect", "--entry", "open", "inventory/main.telos"]).code, 64);
+    expect(
+        &telos(&["inspect", "rejected.telos"]),
+        1,
+        "",
+        "rejected.telos:1:20: error[unknown-name]: Unknown name missing\nrejected.telos: rejected\n",
+    );
+    let incomplete = telos(&["inspect", "incomplete.telos"]);
+    assert_eq!((incomplete.code, incomplete.out.as_str()), (2, ""));
+    assert!(incomplete.err.ends_with("incomplete.telos: incomplete\n"), "{}", incomplete.err);
+    let bare = telos(&["inspect"]);
+    assert_eq!(bare.code, 64);
+    assert!(bare.err.starts_with("telos: inspect needs a FILE\n"), "{}", bare.err);
+}
+
+/// `inspect` of `examples/checkers` against the contract `telos-bindgen`'s tests read
+/// (`TELOS_BLESS=1` re-records it).
+#[test]
+fn inspect_records_the_checkers_contract() {
+    let golden = fixtures().join("checkers.contract.json");
+    let output = telos(&["inspect", "../../../../examples/checkers/checkers.telos"]);
+    assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
+    if std::env::var_os("TELOS_BLESS").is_some() {
+        std::fs::write(&golden, &output.out).unwrap();
+        return;
+    }
+    let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
+    assert!(
+        recorded == output.out,
+        "checkers.contract.json is stale; re-record with \
+         TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect"
+    );
+}
+
+// ---- bind: generated host bindings ----
+
+/// A fresh, empty directory for one test's output.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("telos-cli-bind-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn bind(out: &std::path::Path, extra: &[&str]) -> Output {
+    let out = out.to_str().unwrap();
+    let mut args = vec!["bind", "--target", "outline", "--out", out];
+    args.extend_from_slice(extra);
+    telos(&args)
+}
+
+#[test]
+fn bind_writes_skips_and_checks() {
+    let dir = scratch("writes");
+    let out = dir.join("gen");
+    let first = bind(&out, &["inventory/main.telos"]);
+    let shown = |f: &str| out.join(f).display().to_string();
+    expect(
+        &first,
+        0,
+        &format!("created {}\ncreated {}\n", shown("outline.md"), shown("telos-bind.json")),
+        "inventory/main.telos: note: skipping entry twice: parameter f: a function has no host value\n",
+    );
+    let outline = std::fs::read_to_string(out.join("outline.md")).unwrap();
+    assert!(
+        outline.contains("Module main; entries: account, charge, lines, peek, restock."),
+        "{outline}"
+    );
+    let manifest = std::fs::read_to_string(out.join("telos-bind.json")).unwrap();
+    assert!(manifest.contains("\"target\": \"outline\""), "{manifest}");
+    // Again: nothing to do, and --check agrees.
+    let again = bind(&out, &["inventory/main.telos"]);
+    assert_eq!((again.code, again.out.as_str()), (0, "2 file(s) unchanged\n"), "{}", again.err);
+    assert_eq!(bind(&out, &["--check", "inventory/main.telos"]).code, 0);
+    // Fewer entries: the outline is out of date.
+    let check = bind(&out, &["--check", "--entry", "account", "inventory/main.telos"]);
+    assert_eq!(check.code, 1, "{}", check.err);
+    assert!(check.out.is_empty());
+    assert!(
+        check.err.contains(&format!("{}: out of date\n", shown("outline.md"))),
+        "{}",
+        check.err
+    );
+    assert!(
+        check.err.ends_with("stale bindings; run telos bind --target outline again\n"),
+        "{}",
+        check.err
+    );
+    assert_eq!(
+        std::fs::read_to_string(out.join("outline.md")).unwrap(),
+        outline,
+        "--check writes nothing"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bind_refuses_edited_and_foreign_files_without_force() {
+    let dir = scratch("conflicts");
+    let out = dir.join("gen");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("outline.md"), "mine\n").unwrap();
+    let shown = out.join("outline.md").display().to_string();
+    expect(
+        &bind(&out, &["--entry", "restock", "inventory/main.telos"]),
+        73,
+        "",
+        &format!(
+            "{shown}: exists and was not written by telos bind\ntelos: nothing written; --force replaces these files\n"
+        ),
+    );
+    assert!(!out.join("telos-bind.json").exists());
+    let forced = bind(&out, &["--force", "--entry", "restock", "inventory/main.telos"]);
+    assert_eq!(forced.code, 0, "{}", forced.err);
+    assert!(forced.out.starts_with(&format!("replaced {shown}\n")), "{}", forced.out);
+    // An edit to a generated file is caught the same way.
+    std::fs::write(out.join("outline.md"), "edited\n").unwrap();
+    let edited = bind(&out, &["--entry", "restock", "inventory/main.telos"]);
+    assert_eq!(edited.code, 73, "{}", edited.err);
+    assert!(
+        edited.err.starts_with(&format!("{shown}: was edited since telos bind wrote it\n")),
+        "{}",
+        edited.err
+    );
+    assert_eq!(bind(&out, &["--check", "--entry", "restock", "inventory/main.telos"]).code, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bind_reports_targets_entries_and_options() {
+    let out = scratch("usage").join("gen");
+    let listed = telos(&["bind", "--list-targets"]);
+    assert_eq!(listed.code, 0);
+    assert!(listed.out.starts_with("outline "), "{}", listed.out);
+    assert!(listed.out.contains("\nrust         Rust host bindings"), "{}", listed.out);
+    assert!(listed.out.contains("typescript   (planned; not in this build)\n"), "{}", listed.out);
+    let o = out.to_str().unwrap();
+    expect(
+        &telos(&["bind", "--target", "typescript", "--out", o, "effects.telos"]),
+        69,
+        "",
+        "telos: the typescript target is not available in this build yet (available: outline, rust)\n",
+    );
+    expect(
+        &telos(&["bind", "--target", "cobol", "--out", o, "effects.telos"]),
+        64,
+        "",
+        "telos: unknown target `cobol` (available: outline, rust)\n",
+    );
+    expect(
+        &bind(&out, &["--option", "x=1", "inventory/main.telos"]),
+        64,
+        "",
+        "inventory/main.telos: note: skipping entry twice: parameter f: a function has no host value\n\
+         inventory/main.telos: error[bind]: outline: option x: the outline target takes no options\n",
+    );
+    expect(
+        &bind(&out, &["--entry", "twice", "inventory/main.telos"]),
+        69,
+        "",
+        "inventory/main.telos: error[bind]: entry twice has no host binding: parameter f: a function has no host value\n",
+    );
+    expect(
+        &bind(&out, &["--entry", "nope", "effects.telos"]),
+        64,
+        "",
+        "effects.telos: error[host-call]: no function nope in the entry module\n",
+    );
+    assert_eq!(bind(&out, &["rejected.telos"]).code, 1);
+    assert_eq!(bind(&out, &["incomplete.telos"]).code, 2);
+    assert!(!out.exists(), "a refused bind creates nothing");
+}
+
+#[test]
+fn bind_covers_the_checkers_example() {
+    let dir = scratch("checkers");
+    let out = dir.join("gen");
+    let run = bind(&out, &["--entry", "play", "../../../../examples/checkers/checkers.telos"]);
+    assert_eq!((run.code, run.err.as_str()), (0, ""), "{}", run.err);
+    let outline = std::fs::read_to_string(out.join("outline.md")).unwrap();
+    assert!(outline.contains("### `Terminal` (module `checkers`, host `Terminal`)"), "{outline}");
+    assert!(outline.contains("- starts: an execution granting `Terminal`"), "{outline}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bind_rust_writes_the_bindings_its_crate_compiles_and_runs() {
+    // `crates/telos-bindgen-rust/tests/run.rs` compiles and runs these recorded files.
+    let recorded = fixtures().join("../../../telos-bindgen-rust/tests/fixtures");
+    for (name, path) in [
+        ("inventory", "inventory/main.telos"),
+        ("checkers", "../../../../examples/checkers/checkers.telos"),
+    ] {
+        let dir = scratch(&format!("rust-{name}"));
+        let out = dir.join("gen");
+        let o = out.to_str().unwrap();
+        let run = telos(&["bind", "--target", "rust", "--out", o, path]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        let written = std::fs::read_to_string(out.join("bindings.rs")).unwrap();
+        let golden = std::fs::read_to_string(recorded.join(format!("{name}.rs"))).unwrap();
+        assert!(
+            written == golden,
+            "{name}: telos bind --target rust differs from the recorded file"
+        );
+        let o2 = out.to_str().unwrap();
+        let named =
+            telos(&["bind", "--target", "rust", "--option", "module=host", "--out", o2, path]);
+        assert_eq!(named.code, 0, "{}", named.err);
+        assert!(out.join("host.rs").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

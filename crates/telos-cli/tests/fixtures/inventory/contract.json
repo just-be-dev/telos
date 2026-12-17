@@ -1,0 +1,285 @@
+{
+  "contract": "telos.host-contract",
+  "version": 1,
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.1.0" },
+  "module": "main",
+  "modules": [
+    { "id": "main", "role": "entry" },
+    { "id": "ledger", "role": "import" }
+  ],
+  "entries": [
+    {
+      "name": "account",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(String) -> Account@ledger",
+      "type_params": [],
+      "params": [{ "name": "owner", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "named", "ref": "Account@ledger", "args": [] },
+      "written_result": "Account@ledger",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "charge",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(Int) -> Result<Int, Overdrawn@ledger>",
+      "type_params": [],
+      "params": [{ "name": "amount", "type": { "kind": "int" }, "written": "Int" }],
+      "result": {
+        "kind": "result",
+        "ok": { "kind": "int" },
+        "errors": ["Overdrawn@ledger"]
+      },
+      "written_result": "Result<Int, Overdrawn@ledger>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "lines",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(List<Line<String>>) -> Int",
+      "type_params": [],
+      "params": [
+        {
+          "name": "xs",
+          "type": {
+            "kind": "list",
+            "item": { "kind": "named", "ref": "Line", "args": [{ "kind": "string" }] }
+          },
+          "written": "List<Line<String>>"
+        }
+      ],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "peek",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn('a) -> 'b?",
+      "type_params": ["'a", "'b"],
+      "params": [
+        {
+          "name": "sku",
+          "type": { "kind": "var", "name": "'a" },
+          "written": null
+        }
+      ],
+      "result": { "kind": "option", "item": { "kind": "var", "name": "'b" } },
+      "written_result": null,
+      "requires": ["Reader"],
+      "row": "inferred",
+      "instances": [
+        {
+          "effect": "Reader",
+          "args": [{ "kind": "var", "name": "'a" }, { "kind": "var", "name": "'b" }]
+        }
+      ],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "restock",
+      "module": "main",
+      "visibility": "public",
+      "type": "fn(String, Int) -> Result<Int, Missing>",
+      "type_params": [],
+      "params": [
+        { "name": "sku", "type": { "kind": "string" }, "written": "Sku" },
+        { "name": "quantity", "type": { "kind": "int" }, "written": "Int" }
+      ],
+      "result": { "kind": "result", "ok": { "kind": "int" }, "errors": ["Missing"] },
+      "written_result": "Result<Int, Missing>",
+      "requires": ["Store", "Log"],
+      "row": "declared",
+      "instances": [
+        { "effect": "Store", "args": [{ "kind": "string" }, { "kind": "int" }] }
+      ],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "twice",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(fn(Int) -> Int, Int) -> Int",
+      "type_params": [],
+      "params": [
+        {
+          "name": "f",
+          "type": {
+            "kind": "function",
+            "params": [{ "kind": "int" }],
+            "result": { "kind": "int" },
+            "requires": []
+          },
+          "written": "fn(Int) -> Int"
+        },
+        { "name": "x", "type": { "kind": "int" }, "written": "Int" }
+      ],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [0],
+      "start": "call",
+      "unsupported": ["parameter f: a function has no host value"]
+    }
+  ],
+  "effects": {
+    "Log": {
+      "name": "Log",
+      "module": "main",
+      "visibility": "private",
+      "type_params": [],
+      "keys": 0,
+      "includes": [],
+      "operations": [
+        {
+          "name": "Info",
+          "params": [
+            { "name": "message", "type": { "kind": "string" }, "written": "String" }
+          ],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        }
+      ]
+    },
+    "Reader": {
+      "name": "Reader",
+      "module": "main",
+      "visibility": "private",
+      "type_params": ["K", "V"],
+      "keys": 2,
+      "includes": [],
+      "operations": [
+        {
+          "name": "Get",
+          "params": [
+            {
+              "name": "key",
+              "type": { "kind": "var", "name": "K" },
+              "written": "K"
+            }
+          ],
+          "answer": { "kind": "option", "item": { "kind": "var", "name": "V" } },
+          "written_answer": "Option<V>"
+        }
+      ]
+    },
+    "Store": {
+      "name": "Store",
+      "module": "main",
+      "visibility": "private",
+      "type_params": ["K", "V"],
+      "keys": 2,
+      "includes": ["Reader"],
+      "operations": [
+        {
+          "name": "Put",
+          "params": [
+            {
+              "name": "key",
+              "type": { "kind": "var", "name": "K" },
+              "written": "K"
+            },
+            {
+              "name": "value",
+              "type": { "kind": "var", "name": "V" },
+              "written": "V"
+            }
+          ],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        },
+        {
+          "name": "Get",
+          "params": [
+            {
+              "name": "key",
+              "type": { "kind": "var", "name": "K" },
+              "written": "K"
+            }
+          ],
+          "answer": { "kind": "option", "item": { "kind": "var", "name": "V" } },
+          "written_answer": "Option<V>"
+        }
+      ]
+    }
+  },
+  "types": {
+    "Account@ledger": {
+      "name": "Account",
+      "module": "ledger",
+      "visibility": "opaque",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": null
+    },
+    "Line": {
+      "name": "Line",
+      "module": "main",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": ["T"],
+      "alternatives": [
+        {
+          "name": "Line",
+          "owner": "Line",
+          "fields": [
+            { "name": "sku", "type": { "kind": "string" }, "written": "Sku" },
+            { "name": "quantity", "type": { "kind": "int" }, "written": "Int" },
+            {
+              "name": "note",
+              "type": { "kind": "var", "name": "T" },
+              "written": "T"
+            }
+          ]
+        },
+        { "name": "Void", "owner": "Line", "fields": [] }
+      ]
+    },
+    "Sku": {
+      "name": "Sku",
+      "module": "main",
+      "visibility": "private",
+      "kind": "alias",
+      "type_params": [],
+      "target": { "kind": "string" }
+    }
+  },
+  "errors": {
+    "Missing": {
+      "name": "Missing",
+      "module": "main",
+      "visibility": "private",
+      "fields": [{ "name": "sku", "type": { "kind": "string" }, "written": "Sku" }]
+    },
+    "Overdrawn@ledger": {
+      "name": "Overdrawn",
+      "module": "ledger",
+      "visibility": "public",
+      "fields": [{ "name": "by", "type": { "kind": "int" }, "written": "Int" }]
+    }
+  }
+}

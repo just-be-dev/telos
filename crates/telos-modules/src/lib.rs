@@ -27,7 +27,7 @@ pub use graph::{
     AnswerError, Limits, Loaded, MemoryHost, ModuleGraph, ModuleHost, ModuleId, Request, Ticket,
     load_graph, load_graph_with,
 };
-pub use link::{Linked, Rejected};
+pub use link::{Declaration, Linked, Rejected, Role};
 pub use std_lib::{
     MODULES as STD_MODULES, StdModule, VERSION as STD_VERSION, module as std_module,
 };

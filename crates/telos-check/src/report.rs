@@ -238,6 +238,19 @@ pub struct Signature {
     /// The parameters (by index) whose callbacks' requirements become requirements of
     /// a call: the row is polymorphic in them (`fn apply(f) { f() }`).
     pub callback_params: Vec<usize>,
+    /// The parameters as data: names, checked types and written annotations
+    /// (configuration parameters for handlers). Variables are named consistently
+    /// across `fields`, `result_type` and `instances`.
+    pub fields: Vec<crate::interface::Field>,
+    /// The result type of a function as data; `None` for handlers.
+    pub result_type: Option<crate::interface::TypeTerm>,
+    /// The written result annotation, if any.
+    pub written_result: Option<String>,
+    /// The type variables of the signature, in order of appearance.
+    pub type_vars: Vec<String>,
+    /// The instances of generic effects in the requirement row (written, or exported
+    /// by inference), in row order.
+    pub instances: Vec<crate::interface::Instance>,
 }
 
 /// The result of [`check`](crate::check).
@@ -259,6 +272,8 @@ pub struct CheckReport {
     /// `mut` cells promoted to persistent cells (spec §5.2), by the span of the
     /// binding's name: a hook for cleanup and concurrency checks.
     pub promoted: BTreeMap<telos_core::Span, crate::capture::Promotion>,
+    /// The effects, unions, aliases and errors as data, for host contracts.
+    pub interfaces: crate::interface::Interfaces,
 }
 
 impl CheckReport {

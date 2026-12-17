@@ -4,11 +4,15 @@ use std::io::{self, Read, Write};
 
 use crate::exit::Exit;
 use crate::input::STDIN;
-use crate::{check, run};
+use crate::{bind, check, inspect, run};
 
 pub(crate) const USAGE: &str = "\
 usage: telos check [--types] [--allow-incomplete] FILE...
        telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos inspect [--entry NAME]... FILE
+       telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
+                  [--force | --check] FILE
+       telos bind --list-targets
        telos help | --version
 
 FILE is a Telos script, or - for standard input.
@@ -28,18 +32,33 @@ run    Load FILE through the checker (only a verified program runs) and call its
        module is named with its module path: --grant io.Ask, --grant
        counters/local.Tick (or local.Tick when no other module's path ends in
        local); a plain name only names an effect of FILE itself.
+inspect
+       Load FILE through the checker, as run does, and print its host contract as
+       JSON (format telos.host-contract version 1, docs/host-contract.md): the
+       entries (every function of FILE, or each --entry NAME) with their
+       parameter and result types and required effects, and the effects, types
+       and errors they reach, by module. Nothing runs.
+bind   Load FILE as inspect does and write host bindings for its entries (every
+       function of FILE a host can call, or each --entry NAME) into DIR, with
+       the generator of TARGET (docs/telos-bind.md). DIR keeps a manifest,
+       telos-bind.json, of the files bind wrote: bind updates and removes only
+       those, and refuses to replace other files or edited ones unless --force.
+       --check writes nothing and exits 1 when DIR is not what bind would write.
+       --option passes a setting to the target; --list-targets lists targets.
 
 exit status:
    0  verified (check) or a value returned (run)
-   1  a FILE was rejected or could not be read
+   1  a FILE was rejected or could not be read; bind --check: stale bindings
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run: the entry returned Err(...)
    4  run: a defect ended the run
    5  run: standard input ended while a request was pending; the run was cancelled
   64  bad usage, no such entry, arguments that do not fit, or an operation of
-      an effect that was not granted
-  69  not supported by this implementation yet
+      an effect that was not granted; bind: an unknown target or option
+  69  not supported by this implementation yet; bind: a target not in this
+      build, or an entry or type the target cannot bind
   70  internal error: the runtime refused a checked program
+  73  bind: files in the way in DIR (nothing was written)
   74  output could not be written";
 
 /// Where a command reads and writes; the binary passes the process's streams,
@@ -57,6 +76,32 @@ pub(crate) enum Command {
     Version,
     Check(CheckOptions),
     Run(RunOptions),
+    Inspect(InspectOptions),
+    Bind(BindOptions),
+    BindTargets,
+}
+
+/// `telos bind`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BindOptions {
+    pub(crate) target: String,
+    pub(crate) out: String,
+    /// The entries asked for with `--entry`, in order; empty for every function a
+    /// host can call.
+    pub(crate) entries: Vec<String>,
+    /// The `--option KEY=VALUE` settings, in order.
+    pub(crate) options: Vec<(String, String)>,
+    pub(crate) force: bool,
+    pub(crate) check: bool,
+    pub(crate) file: String,
+}
+
+/// `telos inspect`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct InspectOptions {
+    /// The entries asked for with `--entry`, in order; empty for every function.
+    pub(crate) entries: Vec<String>,
+    pub(crate) file: String,
 }
 
 /// `telos check`.
@@ -91,6 +136,9 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
         .map(|()| Exit::Ok),
         Ok(Command::Check(options)) => check::check(&options, io),
         Ok(Command::Run(options)) => run::run(&options, io),
+        Ok(Command::Inspect(options)) => inspect::inspect(&options, io),
+        Ok(Command::Bind(options)) => bind::bind(&bind::registry(), &options, io),
+        Ok(Command::BindTargets) => bind::list_targets(&bind::registry(), io),
         Err(message) => usage(io.err, &message),
     };
     result.unwrap_or_else(|e| {
@@ -103,7 +151,7 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
 /// Report a usage error.
 pub(crate) fn usage(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
     writeln!(err, "telos: {message}")?;
-    writeln!(err, "{}", USAGE.lines().take(3).collect::<Vec<_>>().join("\n"))?;
+    writeln!(err, "{}", USAGE.lines().take(4).collect::<Vec<_>>().join("\n"))?;
     writeln!(err, "Run `telos help` for more.")?;
     Ok(Exit::Usage)
 }
@@ -122,6 +170,8 @@ pub(crate) fn parse(argv: &[String]) -> Result<Command, String> {
         "--version" | "-V" => Ok(Command::Version),
         "check" => parse_check(rest).map(Command::Check),
         "run" => parse_run(rest).map(Command::Run),
+        "inspect" => parse_inspect(rest).map(Command::Inspect),
+        "bind" => parse_bind(rest),
         other => Err(format!("unknown command `{other}`")),
     }
 }
@@ -194,6 +244,93 @@ fn parse_run(rest: &[String]) -> Result<RunOptions, String> {
     Ok(RunOptions { entry, grants, file, args: iter.cloned().collect() })
 }
 
+fn parse_inspect(rest: &[String]) -> Result<InspectOptions, String> {
+    let mut entries = Vec::new();
+    let mut file = None;
+    let mut iter = rest.iter();
+    let mut flags = true;
+    while let Some(arg) = iter.next() {
+        let entry = match arg.as_str() {
+            "--" if flags => {
+                flags = false;
+                continue;
+            }
+            "--entry" if flags => iter.next().cloned().unwrap_or_default(),
+            flag if flags && flag.starts_with("--entry=") => flag["--entry=".len()..].to_owned(),
+            flag if flags && flag.starts_with('-') && flag != STDIN => {
+                return Err(format!("unknown flag `{flag}` for inspect"));
+            }
+            other => {
+                if file.replace(other.to_owned()).is_some() {
+                    return Err("inspect takes one FILE".into());
+                }
+                continue;
+            }
+        };
+        if entry.is_empty() {
+            return Err("--entry needs a NAME".into());
+        }
+        entries.push(entry);
+    }
+    let file = file.ok_or("inspect needs a FILE")?;
+    Ok(InspectOptions { entries, file })
+}
+
+/// Flags may come anywhere; `--` ends them.
+fn parse_bind(rest: &[String]) -> Result<Command, String> {
+    let (mut target, mut out, mut file) = (None, None, None);
+    let (mut entries, mut options) = (Vec::new(), Vec::new());
+    let (mut force, mut check, mut list) = (false, false, false);
+    let mut iter = rest.iter();
+    let mut flags = true;
+    while let Some(arg) = iter.next() {
+        if !flags || arg == STDIN || !arg.starts_with('-') {
+            if file.replace(arg.clone()).is_some() {
+                return Err("bind takes one FILE".into());
+            }
+            continue;
+        }
+        let (flag, inline) = match arg.split_once('=') {
+            Some((f, v)) if f.starts_with("--") => (f, Some(v.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        let mut value = |what: &str| {
+            inline
+                .clone()
+                .or_else(|| iter.next().cloned())
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| format!("{flag} needs {what}"))
+        };
+        match flag {
+            "--" => flags = false,
+            "--target" => target = Some(value("a TARGET")?),
+            "--out" => out = Some(value("a DIR")?),
+            "--entry" => entries.push(value("a NAME")?),
+            "--option" => {
+                let setting = value("KEY=VALUE")?;
+                match setting.split_once('=') {
+                    Some((k, v)) if !k.is_empty() => options.push((k.to_owned(), v.to_owned())),
+                    _ => return Err(format!("--option needs KEY=VALUE, got `{setting}`")),
+                }
+            }
+            "--force" if inline.is_none() => force = true,
+            "--check" if inline.is_none() => check = true,
+            "--list-targets" if inline.is_none() => list = true,
+            _ => return Err(format!("unknown flag `{arg}` for bind")),
+        }
+    }
+    if list {
+        return Ok(Command::BindTargets);
+    }
+    if force && check {
+        return Err("--force and --check do not go together".into());
+    }
+    let target = target.ok_or("bind needs --target TARGET (telos bind --list-targets)")?;
+    let out = out.ok_or("bind needs --out DIR")?;
+    let file = file.ok_or("bind needs a FILE")?;
+    Ok(Command::Bind(BindOptions { target, out, entries, options, force, check, file }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +374,38 @@ mod tests {
     }
 
     #[test]
+    fn bind_takes_flags_anywhere() {
+        assert_eq!(
+            parse(&argv(&[
+                "bind",
+                "--entry",
+                "a",
+                "main.telos",
+                "--target=rust",
+                "--out",
+                "gen",
+                "--option",
+                "crate=telos",
+                "--option=x=1=2",
+                "--entry=b",
+                "--check",
+            ])),
+            Ok(Command::Bind(BindOptions {
+                target: "rust".into(),
+                out: "gen".into(),
+                entries: argv(&["a", "b"]),
+                options: vec![("crate".into(), "telos".into()), ("x".into(), "1=2".into())],
+                force: false,
+                check: true,
+                file: "main.telos".into(),
+            }))
+        );
+        assert_eq!(parse(&argv(&["bind", "--list-targets"])), Ok(Command::BindTargets));
+        let stdin = parse(&argv(&["bind", "--target", "t", "--out", "o", "--", "-"]));
+        assert!(matches!(stdin, Ok(Command::Bind(BindOptions { ref file, .. })) if file == "-"));
+    }
+
+    #[test]
     fn usage_errors() {
         for (args, expected) in [
             (&[][..], "no command"),
@@ -254,6 +423,17 @@ mod tests {
                 "standard input (-) cannot be both the script and the host's answers",
             ),
             (&["run", "-x", "a"][..], "unknown flag `-x` for run"),
+            (&["bind", "a"][..], "bind needs --target TARGET (telos bind --list-targets)"),
+            (&["bind", "--target=x", "a"][..], "bind needs --out DIR"),
+            (&["bind", "--target=x", "--out", "o"][..], "bind needs a FILE"),
+            (&["bind", "--target"][..], "--target needs a TARGET"),
+            (&["bind", "--entry=", "a"][..], "--entry needs a NAME"),
+            (&["bind", "--option", "x"][..], "--option needs KEY=VALUE, got `x`"),
+            (&["bind", "--option==1"][..], "--option needs KEY=VALUE, got `=1`"),
+            (&["bind", "--force", "--check"][..], "--force and --check do not go together"),
+            (&["bind", "--force=1"][..], "unknown flag `--force=1` for bind"),
+            (&["bind", "-q"][..], "unknown flag `-q` for bind"),
+            (&["bind", "a", "b"][..], "bind takes one FILE"),
         ] {
             assert_eq!(parse(&argv(args)), Err(expected.to_owned()), "{args:?}");
         }

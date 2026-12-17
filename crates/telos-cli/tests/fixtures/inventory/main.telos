@@ -1,0 +1,50 @@
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = | Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires Store<Sku, Int> | Log {
+    Log.Info("restock")
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge(amount: Int) -> Result<Int, Overdrawn> {
+    if amount > 100 { Err(Overdrawn(amount)) } else { Ok(amount) }
+}

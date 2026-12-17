@@ -38,6 +38,7 @@ mod capture;
 mod checker;
 pub mod codes;
 mod gate;
+pub mod interface;
 mod lift;
 mod provisions;
 mod report;

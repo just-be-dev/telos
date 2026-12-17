@@ -1,0 +1,1486 @@
+{
+  "contract": "telos.host-contract",
+  "version": 1,
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.1.0" },
+  "module": "checkers",
+  "modules": [{ "id": "checkers", "role": "entry" }],
+  "entries": [
+    {
+      "name": "abs",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Int) -> Int",
+      "type_params": [],
+      "params": [{ "name": "n", "type": { "kind": "int" }, "written": "Int" }],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "apply_move",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }, Path) -> ((TurnState, List<List<Piece?>>), MoveResult)",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "from",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "to",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "path",
+          "type": { "kind": "named", "ref": "Path", "args": [] },
+          "written": "Path"
+        }
+      ],
+      "result": {
+        "kind": "tuple",
+        "items": [
+          {
+            "kind": "tuple",
+            "items": [
+              { "kind": "named", "ref": "TurnState", "args": [] },
+              {
+                "kind": "list",
+                "item": {
+                  "kind": "list",
+                  "item": {
+                    "kind": "option",
+                    "item": { "kind": "named", "ref": "Piece", "args": [] }
+                  }
+                }
+              }
+            ]
+          },
+          { "kind": "named", "ref": "MoveResult", "args": [] }
+        ]
+      },
+      "written_result": "(Position, MoveResult)",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "can_move",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player, Search) -> Bool",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "search",
+          "type": { "kind": "named", "ref": "Search", "args": [] },
+          "written": "Search"
+        }
+      ],
+      "result": { "kind": "bool" },
+      "written_result": "Bool",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "can_move_from",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player, { col: Int, row: Int }, Search) -> Bool",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "from",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "search",
+          "type": { "kind": "named", "ref": "Search", "args": [] },
+          "written": "Search"
+        }
+      ],
+      "result": { "kind": "bool" },
+      "written_result": "Bool",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "cell",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, { col: Int, row: Int }) -> Piece?",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "square",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        }
+      ],
+      "result": {
+        "kind": "option",
+        "item": { "kind": "named", "ref": "Piece", "args": [] }
+      },
+      "written_result": "Option<Piece>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "check_path",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }) -> Result<Path, IllegalMove>",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "from",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "to",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        }
+      ],
+      "result": {
+        "kind": "result",
+        "ok": { "kind": "named", "ref": "Path", "args": [] },
+        "errors": ["IllegalMove"]
+      },
+      "written_result": "Result<Path, IllegalMove>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "check_squares",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn({ col: Int, row: Int }, { col: Int, row: Int }) -> Result<(), IllegalMove>",
+      "type_params": [],
+      "params": [
+        {
+          "name": "from",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "to",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        }
+      ],
+      "result": {
+        "kind": "result",
+        "ok": { "kind": "unit" },
+        "errors": ["IllegalMove"]
+      },
+      "written_result": "Result<Unit, IllegalMove>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "crown_row",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Player) -> Int",
+      "type_params": [],
+      "params": [
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        }
+      ],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "empty_board",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> List<List<Piece?>>",
+      "type_params": [],
+      "params": [],
+      "result": {
+        "kind": "list",
+        "item": {
+          "kind": "list",
+          "item": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          }
+        }
+      },
+      "written_result": "Board",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "file",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(String) -> Int",
+      "type_params": [],
+      "params": [{ "name": "ch", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "finish",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Reading) -> Command",
+      "type_params": [],
+      "params": [
+        {
+          "name": "state",
+          "type": { "kind": "named", "ref": "Reading", "args": [] },
+          "written": "Reading"
+        }
+      ],
+      "result": { "kind": "named", "ref": "Command", "args": [] },
+      "written_result": "Command",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "first_dark",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Int) -> Int",
+      "type_params": [],
+      "params": [{ "name": "row", "type": { "kind": "int" }, "written": "Int" }],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "help",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> ()",
+      "type_params": [],
+      "params": [],
+      "result": { "kind": "unit" },
+      "written_result": "Unit",
+      "requires": ["Terminal"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "may_go",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Piece, Int) -> Bool",
+      "type_params": [],
+      "params": [
+        {
+          "name": "piece",
+          "type": { "kind": "named", "ref": "Piece", "args": [] },
+          "written": "Piece"
+        },
+        { "name": "dr", "type": { "kind": "int" }, "written": "Int" }
+      ],
+      "result": { "kind": "bool" },
+      "written_result": "Bool",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "message",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Outcome) -> String",
+      "type_params": [],
+      "params": [
+        {
+          "name": "outcome",
+          "type": { "kind": "named", "ref": "Outcome", "args": [] },
+          "written": "Outcome"
+        }
+      ],
+      "result": { "kind": "string" },
+      "written_result": "String",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "new_board",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> List<List<Piece?>>",
+      "type_params": [],
+      "params": [],
+      "result": {
+        "kind": "list",
+        "item": {
+          "kind": "list",
+          "item": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          }
+        }
+      },
+      "written_result": "Board",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "on_board",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn({ col: Int, row: Int }) -> Bool",
+      "type_params": [],
+      "params": [
+        {
+          "name": "square",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        }
+      ],
+      "result": { "kind": "bool" },
+      "written_result": "Bool",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "opponent",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Player) -> Player",
+      "type_params": [],
+      "params": [
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        }
+      ],
+      "result": { "kind": "named", "ref": "Player", "args": [] },
+      "written_result": "Player",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "owned_piece",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player, { col: Int, row: Int }) -> Piece?",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "square",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        }
+      ],
+      "result": {
+        "kind": "option",
+        "item": { "kind": "named", "ref": "Piece", "args": [] }
+      },
+      "written_result": "Option<Piece>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "parse",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<String>) -> Command",
+      "type_params": [],
+      "params": [
+        {
+          "name": "line",
+          "type": { "kind": "list", "item": { "kind": "string" } },
+          "written": "List<String>"
+        }
+      ],
+      "result": { "kind": "named", "ref": "Command", "args": [] },
+      "written_result": "Command",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "play",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> Outcome",
+      "type_params": [],
+      "params": [],
+      "result": { "kind": "named", "ref": "Outcome", "args": [] },
+      "written_result": "Outcome",
+      "requires": ["Terminal"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "play_game",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> Outcome",
+      "type_params": [],
+      "params": [],
+      "result": { "kind": "named", "ref": "Outcome", "args": [] },
+      "written_result": "Outcome",
+      "requires": ["Game", "Terminal"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "prompt",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(TurnState) -> String",
+      "type_params": [],
+      "params": [
+        {
+          "name": "turn",
+          "type": { "kind": "named", "ref": "TurnState", "args": [] },
+          "written": "TurnState"
+        }
+      ],
+      "result": { "kind": "string" },
+      "written_result": "String",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "put",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, { col: Int, row: Int }, Piece?) -> List<List<Piece?>>",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "square",
+          "type": {
+            "kind": "record",
+            "fields": [
+              { "name": "col", "type": { "kind": "int" } },
+              { "name": "row", "type": { "kind": "int" } }
+            ],
+            "rest": null
+          },
+          "written": "Square"
+        },
+        {
+          "name": "piece",
+          "type": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          },
+          "written": "Option<Piece>"
+        }
+      ],
+      "result": {
+        "kind": "list",
+        "item": {
+          "kind": "list",
+          "item": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          }
+        }
+      },
+      "written_result": "Board",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "rank",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(String) -> Int",
+      "type_params": [],
+      "params": [{ "name": "ch", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "render",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>) -> String",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        }
+      ],
+      "result": { "kind": "string" },
+      "written_result": "String",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "say",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(String) -> ()",
+      "type_params": [],
+      "params": [{ "name": "text", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "unit" },
+      "written_result": "Unit",
+      "requires": ["Terminal"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "show",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn() -> ()",
+      "type_params": [],
+      "params": [],
+      "result": { "kind": "unit" },
+      "written_result": "Unit",
+      "requires": ["Game", "Terminal"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "start_turn",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(List<List<Piece?>>, Player) -> TurnState",
+      "type_params": [],
+      "params": [
+        {
+          "name": "board",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        },
+        {
+          "name": "player",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        }
+      ],
+      "result": { "kind": "named", "ref": "TurnState", "args": [] },
+      "written_result": "TurnState",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "starting_piece",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Int) -> Piece?",
+      "type_params": [],
+      "params": [{ "name": "row", "type": { "kind": "int" }, "written": "Int" }],
+      "result": {
+        "kind": "option",
+        "item": { "kind": "named", "ref": "Piece", "args": [] }
+      },
+      "written_result": "Option<Piece>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "step",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(TurnState) -> ()",
+      "type_params": [],
+      "params": [
+        {
+          "name": "turn",
+          "type": { "kind": "named", "ref": "TurnState", "args": [] },
+          "written": "TurnState"
+        }
+      ],
+      "result": { "kind": "unit" },
+      "written_result": "Unit",
+      "requires": ["Terminal", "Game"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "symbol",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Piece?) -> String",
+      "type_params": [],
+      "params": [
+        {
+          "name": "cell",
+          "type": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          },
+          "written": "Option<Piece>"
+        }
+      ],
+      "result": { "kind": "string" },
+      "written_result": "String",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "unit_step",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Int) -> Int",
+      "type_params": [],
+      "params": [{ "name": "d", "type": { "kind": "int" }, "written": "Int" }],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    }
+  ],
+  "effects": {
+    "Game": {
+      "name": "Game",
+      "module": "checkers",
+      "visibility": "private",
+      "type_params": [],
+      "keys": 0,
+      "includes": [],
+      "operations": [
+        {
+          "name": "Move",
+          "params": [
+            {
+              "name": "from",
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            },
+            {
+              "name": "to",
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            }
+          ],
+          "answer": {
+            "kind": "result",
+            "ok": { "kind": "named", "ref": "MoveResult", "args": [] },
+            "errors": ["GameOver", "IllegalMove"]
+          },
+          "written_answer": "Result<MoveResult, IllegalMove | GameOver>"
+        },
+        {
+          "name": "Resign",
+          "params": [],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        },
+        {
+          "name": "Turn",
+          "params": [],
+          "answer": { "kind": "named", "ref": "TurnState", "args": [] },
+          "written_answer": "TurnState"
+        },
+        {
+          "name": "Snapshot",
+          "params": [],
+          "answer": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written_answer": "Board"
+        }
+      ]
+    },
+    "Terminal": {
+      "name": "Terminal",
+      "module": "checkers",
+      "visibility": "private",
+      "type_params": [],
+      "keys": 0,
+      "includes": [],
+      "operations": [
+        {
+          "name": "ReadLine",
+          "params": [],
+          "answer": {
+            "kind": "option",
+            "item": { "kind": "list", "item": { "kind": "string" } }
+          },
+          "written_answer": "Option<List<String>>"
+        },
+        {
+          "name": "Write",
+          "params": [{ "name": "text", "type": { "kind": "string" }, "written": "String" }],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        }
+      ]
+    }
+  },
+  "types": {
+    "Board": {
+      "name": "Board",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "alias",
+      "type_params": [],
+      "target": {
+        "kind": "list",
+        "item": {
+          "kind": "list",
+          "item": {
+            "kind": "option",
+            "item": { "kind": "named", "ref": "Piece", "args": [] }
+          }
+        }
+      }
+    },
+    "Command": {
+      "name": "Command",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "Quit", "owner": "Command", "fields": [] },
+        { "name": "Help", "owner": "Command", "fields": [] },
+        { "name": "Unreadable", "owner": "Command", "fields": [] },
+        { "name": "ExpectedJump", "owner": "Command", "fields": [] },
+        {
+          "name": "Move",
+          "owner": "Command",
+          "fields": [
+            {
+              "name": null,
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            },
+            {
+              "name": null,
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            }
+          ]
+        }
+      ]
+    },
+    "EndReason": {
+      "name": "EndReason",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "NoLegalMoves", "owner": "EndReason", "fields": [] },
+        { "name": "Resignation", "owner": "EndReason", "fields": [] }
+      ]
+    },
+    "MoveResult": {
+      "name": "MoveResult",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "Moved", "owner": "MoveResult", "fields": [] },
+        { "name": "Crowned", "owner": "MoveResult", "fields": [] }
+      ]
+    },
+    "Notation": {
+      "name": "Notation",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "EitherMove", "owner": "Notation", "fields": [] },
+        { "name": "CaptureOnly", "owner": "Notation", "fields": [] }
+      ]
+    },
+    "Outcome": {
+      "name": "Outcome",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        {
+          "name": "Won",
+          "owner": "Outcome",
+          "fields": [
+            {
+              "name": "winner",
+              "type": { "kind": "named", "ref": "Player", "args": [] },
+              "written": "Player"
+            },
+            {
+              "name": "reason",
+              "type": { "kind": "named", "ref": "EndReason", "args": [] },
+              "written": "EndReason"
+            }
+          ]
+        }
+      ]
+    },
+    "Path": {
+      "name": "Path",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "Step", "owner": "Path", "fields": [] },
+        {
+          "name": "Jump",
+          "owner": "Path",
+          "fields": [
+            {
+              "name": "captured",
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            }
+          ]
+        }
+      ]
+    },
+    "Piece": {
+      "name": "Piece",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        {
+          "name": "Man",
+          "owner": "Piece",
+          "fields": [
+            {
+              "name": null,
+              "type": { "kind": "named", "ref": "Player", "args": [] },
+              "written": "Player"
+            }
+          ]
+        },
+        {
+          "name": "King",
+          "owner": "Piece",
+          "fields": [
+            {
+              "name": null,
+              "type": { "kind": "named", "ref": "Player", "args": [] },
+              "written": "Player"
+            }
+          ]
+        }
+      ]
+    },
+    "Player": {
+      "name": "Player",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "Black", "owner": "Player", "fields": [] },
+        { "name": "White", "owner": "Player", "fields": [] }
+      ]
+    },
+    "Position": {
+      "name": "Position",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "alias",
+      "type_params": [],
+      "target": {
+        "kind": "tuple",
+        "items": [
+          { "kind": "named", "ref": "TurnState", "args": [] },
+          {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Reading": {
+      "name": "Reading",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "Start", "owner": "Reading", "fields": [] },
+        {
+          "name": "Prefix",
+          "owner": "Reading",
+          "fields": [{ "name": null, "type": { "kind": "string" }, "written": "String" }]
+        },
+        {
+          "name": "FirstFile",
+          "owner": "Reading",
+          "fields": [{ "name": null, "type": { "kind": "int" }, "written": "Int" }]
+        },
+        {
+          "name": "From",
+          "owner": "Reading",
+          "fields": [
+            {
+              "name": null,
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            }
+          ]
+        },
+        {
+          "name": "Separated",
+          "owner": "Reading",
+          "fields": [
+            {
+              "name": null,
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            },
+            {
+              "name": null,
+              "type": { "kind": "named", "ref": "Notation", "args": [] },
+              "written": "Notation"
+            }
+          ]
+        },
+        {
+          "name": "ToFile",
+          "owner": "Reading",
+          "fields": [
+            {
+              "name": null,
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            },
+            {
+              "name": null,
+              "type": { "kind": "named", "ref": "Notation", "args": [] },
+              "written": "Notation"
+            },
+            { "name": null, "type": { "kind": "int" }, "written": "Int" }
+          ]
+        },
+        {
+          "name": "Complete",
+          "owner": "Reading",
+          "fields": [
+            {
+              "name": null,
+              "type": { "kind": "named", "ref": "Command", "args": [] },
+              "written": "Command"
+            }
+          ]
+        }
+      ]
+    },
+    "Search": {
+      "name": "Search",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        { "name": "AnyMove", "owner": "Search", "fields": [] },
+        { "name": "JumpsOnly", "owner": "Search", "fields": [] }
+      ]
+    },
+    "Square": {
+      "name": "Square",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "alias",
+      "type_params": [],
+      "target": {
+        "kind": "record",
+        "fields": [
+          { "name": "col", "type": { "kind": "int" } },
+          { "name": "row", "type": { "kind": "int" } }
+        ],
+        "rest": null
+      }
+    },
+    "TurnState": {
+      "name": "TurnState",
+      "module": "checkers",
+      "visibility": "private",
+      "kind": "union",
+      "type_params": [],
+      "alternatives": [
+        {
+          "name": "Choosing",
+          "owner": "TurnState",
+          "fields": [
+            {
+              "name": "player",
+              "type": { "kind": "named", "ref": "Player", "args": [] },
+              "written": "Player"
+            }
+          ]
+        },
+        {
+          "name": "Jumping",
+          "owner": "TurnState",
+          "fields": [
+            {
+              "name": "player",
+              "type": { "kind": "named", "ref": "Player", "args": [] },
+              "written": "Player"
+            },
+            {
+              "name": "forced",
+              "type": {
+                "kind": "record",
+                "fields": [
+                  { "name": "col", "type": { "kind": "int" } },
+                  { "name": "row", "type": { "kind": "int" } }
+                ],
+                "rest": null
+              },
+              "written": "Square"
+            }
+          ]
+        },
+        {
+          "name": "Over",
+          "owner": "TurnState",
+          "fields": [
+            {
+              "name": "outcome",
+              "type": { "kind": "named", "ref": "Outcome", "args": [] },
+              "written": "Outcome"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "errors": {
+    "GameOver": {
+      "name": "GameOver",
+      "module": "checkers",
+      "visibility": "private",
+      "fields": []
+    },
+    "IllegalMove": {
+      "name": "IllegalMove",
+      "module": "checkers",
+      "visibility": "private",
+      "fields": [
+        { "name": "reason", "type": { "kind": "string" }, "written": "String" }
+      ]
+    }
+  }
+}

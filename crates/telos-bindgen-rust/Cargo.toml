@@ -1,0 +1,19 @@
+[package]
+name = "telos-bindgen-rust"
+description = "The `rust` target of `telos bind`: typed Rust host bindings on the telos-host crate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A generator reads the contract model only (docs/telos-bind.md). The tests build the
+# fixtures' contracts and run the generated bindings, so they need the runtime.
+[dependencies]
+telos-bindgen = { path = "../telos-bindgen" }
+
+[dev-dependencies]
+telos-host = { path = "../telos-host" }
+
+[lints]
+workspace = true

@@ -41,6 +41,11 @@ pub struct Linked {
     pub sources: SourceMap,
     /// The modules' ids, in the order of their declarations in `program`.
     pub modules: Vec<ModuleId>,
+    /// Where each top-level declaration comes from, in the order of `program`: its
+    /// linked name, its module, the name that module gives it and its visibility. A
+    /// machine's inline effect is listed (before the machine) with the machine's
+    /// visibility. Hosts use it to present linked names by module (host contracts).
+    pub declarations: Vec<Declaration>,
     /// Each module's id with the span base of its source, in source order.
     bases: Vec<(u32, ModuleId)>,
 }
@@ -100,6 +105,33 @@ impl Linked {
         out.push_str(rest);
         out
     }
+}
+
+/// One top-level declaration of a linked program: see [`Linked::declarations`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Declaration {
+    /// Its name in the linked program (`name@module-id`, or plain for the entry module
+    /// and built-in modules).
+    pub linked: String,
+    /// The name its module declares.
+    pub name: String,
+    /// The module that declares it.
+    pub module: ModuleId,
+    /// The module's role in the graph.
+    pub role: Role,
+    /// Whether other modules can name it.
+    pub visibility: Visibility,
+}
+
+/// What a module is to the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The module the host loaded: its declarations are the program's entries.
+    Entry,
+    /// A module the entry imports, directly or not.
+    Import,
+    /// A built-in module (`std/module`).
+    Builtin,
 }
 
 /// A graph that did not link: its diagnostics and the sources they point into.
@@ -301,8 +333,33 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
     let ids: Vec<ModuleId> = modules.iter().map(|m| m.id.clone()).collect();
     let bases = sources.iter().map(|(base, _)| base).zip(ids.iter().cloned()).collect();
     let mut decls = Vec::new();
+    let mut declarations = Vec::new();
     for &m in &order {
         let parsed = &mut modules[m];
+        let role = if parsed.entry {
+            Role::Entry
+        } else if parsed.builtin {
+            Role::Builtin
+        } else {
+            Role::Import
+        };
+        for (decl, vis) in parsed.module.program.decls.iter().zip(&parsed.module.visibility) {
+            let mut add = |name: &Ident| {
+                declarations.push(Declaration {
+                    linked: renamed(parsed, &name.name),
+                    name: name.name.clone(),
+                    module: parsed.id.clone(),
+                    role,
+                    visibility: *vis,
+                });
+            };
+            if let Decl::Machine(d) = decl
+                && let Some(inline) = &d.inline_effect
+            {
+                add(&inline.name);
+            }
+            add(decl.name());
+        }
         let mut renamer = Renamer {
             me: m,
             rename_decls: !(parsed.entry || parsed.builtin),
@@ -322,7 +379,7 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
         return Err(Rejected { diagnostics: out, sources });
     }
     let modules = order.iter().map(|m| ids[*m].clone()).collect();
-    Ok(Linked { program: Program { decls }, sources, modules, bases })
+    Ok(Linked { program: Program { decls }, sources, modules, declarations, bases })
 }
 
 /// The modules in dependency order: each after everything it imports.

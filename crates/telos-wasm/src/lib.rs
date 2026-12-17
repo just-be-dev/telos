@@ -118,6 +118,7 @@ operations! {
     telos_outline => "outline",
     telos_std => "std",
     telos_signature => "signature",
+    telos_contract => "contract",
     telos_call => "call",
     telos_start => "start",
     telos_step => "step",

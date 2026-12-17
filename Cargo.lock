@@ -131,6 +131,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "telos-bindgen"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "telos-bindgen-rust"
+version = "0.0.0"
+dependencies = [
+ "telos-bindgen",
+ "telos-host",
+]
+
+[[package]]
 name = "telos-check"
 version = "0.0.0"
 dependencies = [
@@ -143,7 +159,10 @@ name = "telos-cli"
 version = "0.0.0"
 dependencies = [
  "telos",
+ "telos-bindgen",
+ "telos-bindgen-rust",
  "telos-check",
+ "telos-contract",
  "telos-core",
  "telos-modules",
  "telos-syntax",
@@ -164,8 +183,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "telos-contract"
+version = "0.0.0"
+dependencies = [
+ "telos-check",
+ "telos-core",
+ "telos-modules",
+ "telos-syntax",
+]
+
+[[package]]
 name = "telos-core"
 version = "0.0.0"
+
+[[package]]
+name = "telos-host"
+version = "0.0.0"
+dependencies = [
+ "telos",
+ "telos-bindgen",
+ "telos-contract",
+ "telos-core",
+ "telos-modules",
+ "telos-syntax",
+]
 
 [[package]]
 name = "telos-journal"
@@ -208,6 +249,7 @@ version = "0.0.0"
 dependencies = [
  "telos",
  "telos-check",
+ "telos-contract",
  "telos-core",
  "telos-modules",
  "telos-runtime",

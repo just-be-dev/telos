@@ -18,6 +18,10 @@ the directory you run mise from, and standard input is passed through.
 ```text
 telos check [--types] [--allow-incomplete] FILE...
 telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+telos inspect [--entry NAME]... FILE
+telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
+           [--force | --check] FILE
+telos bind --list-targets
 telos help | --version
 ```
 
@@ -38,6 +42,12 @@ checker gate, then the runtime's load), so only a verified program runs, and cal
 `NAME` (default `main`) with the `ARG`s. The result goes to stdout, rendered as the
 runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flags come
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
+
+**`inspect`** prints the program's host contract as JSON
+([docs/host-contract.md](../../docs/host-contract.md)); **`bind`** writes host bindings
+for its entries into `DIR` with a target's generator and keeps a manifest of what it
+wrote, so reruns update only its own unedited files
+([docs/telos-bind.md](../../docs/telos-bind.md)).
 
 **Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host
 capability `EFFECT`, which must be an effect the program declares. An effect of the
@@ -87,14 +97,15 @@ escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 | Status | Meaning                                                                                 |
 | ------ | --------------------------------------------------------------------------------------- |
 | 0      | every file verified (`check`), or the entry returned a value that is not `Err` (`run`)  |
-| 1      | a file was rejected (syntax or type error) or could not be read                         |
+| 1      | a file was rejected (syntax or type error) or could not be read; `bind --check`: stale bindings |
 | 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses) |
 | 3      | `run`: the entry returned `Err(...)` (printed on stdout)                                |
 | 4      | `run`: a defect ended the run (§8), e.g. `error[frame-limit]`                           |
 | 5      | `run`: standard input ended while a host request was pending; the execution was cancelled |
 | 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit, a capability not granted or not declared (`error[host-call]`) |
-| 69     | not supported yet: a construct the runtime does not implement                            |
+| 69     | not supported yet: a construct the runtime does not implement; `bind`: a target not in this build, or an entry it cannot bind |
 | 70     | internal: the runtime refused a program the checker admitted                            |
+| 73     | `bind`: files in the way in `DIR`; nothing was written                                  |
 | 74     | output could not be written                                                             |
 
 0, 1, 2 and 64 are those of `telos-check`.

@@ -195,6 +195,19 @@ describe("the JS adapter", () => {
       workflow: true,
       requirements: ["Approval"],
     });
+    const contract = program.contract(["ticket_review"]);
+    assert.strictEqual(contract.contract, "telos.host-contract");
+    assert.strictEqual(contract.version, 1);
+    assert.deepStrictEqual(
+      contract.entries.map((e) => [e.name, e.start, e.requires]),
+      [["ticket_review", "start", ["Approval"]]],
+    );
+    assert.includeMembers(Object.keys(contract.effects), ["Approval"]);
+    assert.includeMembers(
+      program.contract().entries.map((e) => e.name),
+      ["main", "ticket_review"],
+    );
+    assert.throws(() => program.contract(["nope"]), /no function nope/);
     program.dispose();
     assert.throws(() => program.call("main"), /disposed/);
     assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
