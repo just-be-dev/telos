@@ -1,0 +1,52 @@
+// The `|` before the first operation case is optional (§5): each pair below
+// declares the same shape with and without it.
+effect Default<T> = Value -> T
+
+effect Fallback<T> = | Value -> T
+
+effect Reader =
+    Read(key: String) -> Int
+    | Size -> Int
+
+effect Store = ..Reader | Clear -> Unit
+
+impl zero() for Default<Int> {
+    Value => 0
+}
+
+impl one() for Fallback<Int> {
+    Value => 1
+}
+
+impl memory() for Store {
+    mut stored = 5
+    Read(key) => stored * 2
+    Size => stored
+    Clear => {
+        stored = 0
+    }
+}
+
+machine counter() {
+    effect = Next -> Int
+    state = Int
+    initial 0
+    n, Next => (n + 1, n)
+}
+
+fn defaults() -> (Int, Int) {
+    (Default.Value given zero(), Fallback.Value given one())
+}
+
+fn stored() -> (Int, Int, Int) {
+    {
+        let before = Reader.Read("a")
+        let size = Reader.Size
+        Store.Clear
+        (before, size, Reader.Size)
+    } given memory()
+}
+
+fn counted() -> (Int, Int) {
+    (Counter.Next, Counter.Next) given counter()
+}

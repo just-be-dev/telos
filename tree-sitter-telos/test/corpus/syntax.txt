@@ -213,6 +213,90 @@ effect Reader =
             (type_identifier)))))))
 
 ============================================================
+Effect without a leading pipe
+============================================================
+
+effect Default<T> = Value -> T
+
+effect Reader =
+    Read(key: String) -> String
+    | Ping
+
+effect Full = ..Reader | Close
+
+------------------------------------------------------------
+
+(source_file
+  (effect_declaration
+    (type_identifier)
+    (effect_type_parameters
+      (type_identifier))
+    (operation_declaration
+      (type_identifier)
+      (type_identifier)))
+  (effect_declaration
+    (type_identifier)
+    (operation_declaration
+      (type_identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier))
+    (operation_declaration
+      (type_identifier)))
+  (effect_declaration
+    (type_identifier)
+    (operation_inclusion
+      (type_identifier))
+    (operation_declaration
+      (type_identifier))))
+
+============================================================
+Rejected: effect cases without a separator
+:error
+============================================================
+
+effect E = A B
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: a pipe without an operation
+:error
+============================================================
+
+effect E = A | | B
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: a doubled leading pipe
+:error
+============================================================
+
+effect E = | | A
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: a trailing pipe
+:error
+============================================================
+
+effect E = A |
+
+------------------------------------------------------------
+
+
+
+============================================================
 Error declarations
 ============================================================
 

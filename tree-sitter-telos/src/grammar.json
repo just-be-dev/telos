@@ -595,28 +595,72 @@
       ]
     },
     "_operation_cases": {
-      "type": "REPEAT1",
-      "content": {
-        "type": "CHOICE",
-        "members": [
-          {
-            "type": "FIELD",
-            "name": "operation",
-            "content": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "operation",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_operation_signature"
+                },
+                "named": true,
+                "value": "operation_declaration"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "inclusion",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_inclusion_body"
+                },
+                "named": true,
+                "value": "operation_inclusion"
+              }
+            },
+            {
               "type": "SYMBOL",
-              "name": "operation_declaration"
+              "name": "_operation_case"
             }
-          },
-          {
-            "type": "FIELD",
-            "name": "inclusion",
-            "content": {
-              "type": "SYMBOL",
-              "name": "operation_inclusion"
-            }
+          ]
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_operation_case"
           }
-        ]
-      }
+        }
+      ]
+    },
+    "_operation_case": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "operation",
+          "content": {
+            "type": "SYMBOL",
+            "name": "operation_declaration"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "inclusion",
+          "content": {
+            "type": "SYMBOL",
+            "name": "operation_inclusion"
+          }
+        }
+      ]
     },
     "operation_declaration": {
       "type": "SEQ",
@@ -625,6 +669,15 @@
           "type": "STRING",
           "value": "|"
         },
+        {
+          "type": "SYMBOL",
+          "name": "_operation_signature"
+        }
+      ]
+    },
+    "_operation_signature": {
+      "type": "SEQ",
+      "members": [
         {
           "type": "FIELD",
           "name": "name",
@@ -683,6 +736,15 @@
           "type": "STRING",
           "value": "|"
         },
+        {
+          "type": "SYMBOL",
+          "name": "_inclusion_body"
+        }
+      ]
+    },
+    "_inclusion_body": {
+      "type": "SEQ",
+      "members": [
         {
           "type": "STRING",
           "value": ".."

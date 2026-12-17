@@ -184,20 +184,35 @@ module.exports = grammar({
       $._operation_cases,
     ),
 
-    _operation_cases: ($) => repeat1(choice(
+    // The `|` before the first case is optional (`effect Default<T> = Value -> T`);
+    // every later case needs its own. A first case without one is still an
+    // operation_declaration or operation_inclusion node, just without the `|`.
+    _operation_cases: ($) => seq(
+      choice(
+        field('operation', alias($._operation_signature, $.operation_declaration)),
+        field('inclusion', alias($._inclusion_body, $.operation_inclusion)),
+        $._operation_case,
+      ),
+      repeat($._operation_case),
+    ),
+
+    _operation_case: ($) => choice(
       field('operation', $.operation_declaration),
       field('inclusion', $.operation_inclusion),
-    )),
+    ),
 
-    operation_declaration: ($) => seq(
-      '|',
+    operation_declaration: ($) => seq('|', $._operation_signature),
+
+    _operation_signature: ($) => seq(
       field('name', $.type_identifier),
       optional(field('parameters', $.operation_parameters)),
       optional(seq('->', field('result', $._type))),
     ),
 
     // `| ..Reader` includes another interface (spec 5.6.5).
-    operation_inclusion: ($) => seq('|', '..', field('interface', $._effect_type)),
+    operation_inclusion: ($) => seq('|', $._inclusion_body),
+
+    _inclusion_body: ($) => seq('..', field('interface', $._effect_type)),
 
     operation_parameters: ($) => seq(
       '(',

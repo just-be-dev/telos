@@ -108,6 +108,17 @@ machine toggle() {
     On, Peek => (On, true)
 }
 
+// An inline effect without a leading `|`.
+machine ticker() {
+    effect = Tick -> Int
+
+    state = Int
+
+    initial 0
+
+    n, Tick => (n + 1, n)
+}
+
 // A live reference shared through `as`.
 fn shared() {
     let a = ATM.Logout given atm() as machine_ref

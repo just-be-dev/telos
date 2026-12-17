@@ -542,14 +542,22 @@ impl Parser<'_> {
     }
 
     /// The `| Op ...` cases; `| ..Name` inclusions go to `includes`, where allowed.
+    /// The `|` before the first case is optional (`effect E = Op -> T`); every
+    /// later case needs its own.
     fn op_cases(
         &mut self,
         effect: &str,
         mut includes: Option<&mut Vec<Include>>,
     ) -> PResult<Vec<OpCase>> {
         let mut cases: Vec<OpCase> = Vec::new();
-        while self.is_sym(Symbol::Bar) {
-            self.next();
+        let mut first = true;
+        loop {
+            if self.is_sym(Symbol::Bar) {
+                self.next();
+            } else if !(first && (self.is_upper_at(0) || self.is_sym(Symbol::DotDot))) {
+                break;
+            }
+            first = false;
             if self.is_sym(Symbol::DotDot) {
                 let Some(includes) = includes.as_deref_mut() else {
                     return Err(

@@ -37,8 +37,7 @@ fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
 }
 
 // Callbacks keep their effects: a price lookup the caller decides how to answer.
-effect Prices =
-    | Of(item: String) -> Int?
+effect Prices = Of(item: String) -> Int?
 
 fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
     all(items, fn(item: String) {

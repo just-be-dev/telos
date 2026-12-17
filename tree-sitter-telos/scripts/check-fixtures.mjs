@@ -395,6 +395,9 @@ const EXPECTED_OUTLINE = [
   "On Flip",
   "Off Peek",
   "On Peek",
+  "machine ticker",
+  "Tick", // a first operation without `|` keeps its outline item
+  "n Tick",
   "fn shared",
   "machine grouped",
   "| Locked",

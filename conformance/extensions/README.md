@@ -177,6 +177,7 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `modules` (added) | 6 | 13 | 0 |
 | `ranges` (added) | 4 | 10 | 0 |
 | `iteration-views` (added) | 1 | 6 | 0 |
+| `effect-declarations` (added) | 1 | 4 | 0 |
 
 TOTALCASES cases (TOTALRUNS runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at

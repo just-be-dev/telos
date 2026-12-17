@@ -4,8 +4,9 @@
   "effect" @context
   name: (type_identifier) @name) @item
 
+; The first case of an effect may omit its `|`.
 (operation_declaration
-  "|" @context
+  "|"? @context
   name: (type_identifier) @name) @item
 
 (impl_declaration
@@ -23,7 +24,7 @@
   operation: (type_identifier) @name) @item
 
 (operation_inclusion
-  "|" @context
+  "|"? @context
   interface: (_) @name) @item
 
 (error_declaration

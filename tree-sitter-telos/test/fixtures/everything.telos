@@ -8,6 +8,13 @@ effect Choose =
     | Pick(options: (Int, Int)) -> Bool
     | Maybe(value: Int?) -> Result<Int, String | Bool>
 
+// The `|` before the first operation is optional.
+effect Default<T> = Value -> T
+
+effect Clock =
+    Now -> Int
+    | Sleep(ms: Int)
+
 impl console(prefix: String,) for Logger {
     mut lines = 0
     let tag: String = prefix
