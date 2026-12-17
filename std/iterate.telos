@@ -168,27 +168,15 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // `second`; once `first` has ended, `second` is not asked again.
 pub opaque type Zipped<A, B> = | Zipped(A, B)
 
-pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires Iterate<A> | Alongside<B> {
+pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires Iterate<A> | Iterate<B> {
     Zipped(first, second)
 }
 
-// `Iterate` under another name, so that `Zipped`'s implementation can require the
-// traversals of its two sources as two effects: a declaration tracks one instance
-// of a generic effect, and `Iterate<A> | Iterate<B>` would be two.
-pub effect Alongside<Source -> Item, State> =
-    | Start(source: Source) -> State
-    | Next(source: Source, state: State) -> (Item, State)?
-
-impl<S, T, St> Alongside<S, T, St> requires Iterate<S, T, St> {
-    Start(source) => Iterate.Start(source)
-    Next(source, state) => Iterate.Next(source, state)
-}
-
 impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
-    requires Iterate<A, T, SA> | Alongside<B, U, SB> {
-    Start(Zipped(first, second)) => (Iterate.Start(first), Alongside.Start(second))
+    requires Iterate<A, T, SA> | Iterate<B, U, SB> {
+    Start(Zipped(first, second)) => (Iterate.Start(first), Iterate.Start(second))
     Next(Zipped(first, second), (sa, sb)) => match Iterate.Next(first, sa) {
-        Some((a, na)) => match Alongside.Next(second, sb) {
+        Some((a, na)) => match Iterate.Next(second, sb) {
             Some((b, nb)) => ((a, b), (na, nb))
             None => None
         }

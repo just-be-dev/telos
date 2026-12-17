@@ -795,15 +795,18 @@ pub(crate) fn install_canonical(
     let mut captures: HashMap<Span, Vec<(String, String)>> = HashMap::new();
     for w in wraps {
         for layer in &w.layers {
-            let EvidenceLayer::Rebind { source, effect } = layer else { continue };
+            let EvidenceLayer::Rebind { source, .. } = layer else { continue };
             if names.contains_key(source) {
                 continue;
             }
             let name = format!("#ev{}", names.len());
             let entry = match source {
-                EvidenceSource::With(anchor) | EvidenceSource::Incoming(anchor, _) => *anchor,
+                EvidenceSource::With(anchor, _) | EvidenceSource::Incoming(anchor, _) => *anchor,
             };
-            captures.entry(entry).or_default().push((name.clone(), effect.clone()));
+            let from = match source {
+                EvidenceSource::With(_, slot) | EvidenceSource::Incoming(_, slot) => slot,
+            };
+            captures.entry(entry).or_default().push((name.clone(), from.to_owned()));
             names.insert(source.clone(), name);
         }
     }
@@ -835,6 +838,13 @@ pub(crate) fn install_canonical(
             }
             return;
         }
+        if let ExprKind::Lambda(l) = &mut e.kind
+            && let Some(list) = captures.get(&l.body.span)
+        {
+            let mut stmts = capture_stmts(l.body.span, list);
+            stmts.append(&mut l.body.stmts);
+            l.body.stmts = stmts;
+        }
         // A `given` whose installation is rebound: capture it where its body starts.
         if let ExprKind::With(w) = &mut e.kind
             && let Some(list) = captures.get(&w.with_span)
@@ -844,6 +854,11 @@ pub(crate) fn install_canonical(
             let mut stmts = capture_stmts(at, list);
             stmts.push(Stmt { kind: StmtKind::Expr(body), span: at });
             w.body = Expr { kind: ExprKind::Block(Block { stmts, span: at }), span: at };
+            return;
+        }
+        if let Some([EvidenceLayer::Adapter { arity, mapping }]) = by_span.get(&e.anchor()).copied()
+        {
+            adapt_callback(e, *arity, mapping);
             return;
         }
         if !matches!(e.kind, ExprKind::Call { .. } | ExprKind::Member { .. }) {
@@ -885,7 +900,14 @@ pub(crate) fn install_canonical(
             }
         }
         for layer in *layers {
+            let mut alias = None;
             let (implementation, only) = match layer {
+                EvidenceLayer::Adapter { .. } => unreachable!(),
+                EvidenceLayer::Bind { name, alias: binding } => {
+                    alias = Some(Ident { name: binding.clone(), span: at });
+                    (name.clone(), None)
+                }
+                EvidenceLayer::Forward { alias, slot } => (alias.clone(), Some(slot.clone())),
                 EvidenceLayer::Canonical(name) => (name.clone(), None),
                 EvidenceLayer::Rebind { source, effect } => {
                     let Some(name) = names.get(source) else { continue };
@@ -894,8 +916,7 @@ pub(crate) fn install_canonical(
             };
             let body = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
             let implementation = Expr { kind: ExprKind::Var(implementation), span: at };
-            let with =
-                telos_syntax::ast::With { body, implementation, alias: None, with_span: at, only };
+            let with = telos_syntax::ast::With { body, implementation, alias, with_span: at, only };
             *e = Expr { kind: ExprKind::With(Box::new(with)), span };
         }
         if !lets.is_empty() {
@@ -943,6 +964,53 @@ pub(crate) fn install_canonical(
         }
     }
     program
+}
+
+/// Evaluate a callback once. On invocation, capture the parameter's slots
+/// before rebinding any of them so a permutation cannot overwrite its input.
+fn adapt_callback(e: &mut Expr, arity: usize, mapping: &[(String, String)]) {
+    let span = e.span;
+    let at = Span::empty(span.start);
+    let expr = |kind| Expr { kind, span: at };
+    let var = |name: String| expr(ExprKind::Var(name));
+    let ident = |name| Ident { name, span: at };
+    let bind = |name, init| Stmt {
+        kind: StmtKind::Let { name: ident(name), mutable: false, ty: None, init },
+        span: at,
+    };
+    let tail = |x| Stmt { kind: StmtKind::Expr(x), span: at };
+    let callback = "#callback".to_owned();
+    let params: Vec<_> =
+        (0..arity).map(|i| Param { name: ident(format!("#p{i}")), ty: None, span: at }).collect();
+    let args = params.iter().map(|p| Arg::Expr(var(p.name.name.clone()))).collect();
+    let mut body = expr(ExprKind::Call { callee: Box::new(var(callback.clone())), args, open: at });
+    let mut stmts = Vec::new();
+    for (i, (from, to)) in mapping.iter().enumerate() {
+        if from == to {
+            continue;
+        }
+        let name = format!("#slot{i}");
+        stmts.push(bind(name.clone(), expr(ExprKind::Evidence(from.clone()))));
+        body = expr(ExprKind::With(Box::new(telos_syntax::ast::With {
+            body,
+            implementation: var(name),
+            alias: None,
+            with_span: at,
+            only: Some(to.clone()),
+        })));
+    }
+    stmts.push(tail(body));
+    let lambda = expr(ExprKind::Lambda(Box::new(telos_syntax::ast::Lambda {
+        params,
+        ret: None,
+        requires: None,
+        body: Block { stmts, span: at },
+    })));
+    let value = std::mem::replace(e, expr(ExprKind::Unit));
+    *e = Expr {
+        kind: ExprKind::Block(Block { stmts: vec![bind(callback, value), tail(lambda)], span }),
+        span,
+    };
 }
 
 fn visit_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {

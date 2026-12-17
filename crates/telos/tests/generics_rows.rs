@@ -602,6 +602,10 @@ fn main() {{
 "
     );
     rejected(&operation, "Operation Show, used as a value, requires the generic effect Display");
+}
+
+#[test]
+fn multiple_instances_in_closures_and_declarations() {
     let two_types = format!(
         "{INSTANCES}
 fn main() {{
@@ -610,7 +614,7 @@ fn main() {{
 }}
 "
     );
-    rejected(&two_types, "at more than one type and leaves them to its callers");
+    assert_eq!(run(&two_types), r#"("int", "str")"#);
     let twice = format!(
         "{INSTANCES}
 fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
@@ -620,7 +624,7 @@ fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
 fn main() {{ (f(1, \"s\") given intd) given strd }}
 "
     );
-    rejected(&twice, "Display is required more than once");
+    assert_eq!(run(&twice), r#""int""#);
 }
 
 #[test]
@@ -722,4 +726,135 @@ fn main() {{
 }}"
     );
     rejected(&rebound, "does not say which instance it is");
+}
+
+#[test]
+fn keyed_calls_forward_in_callee_order_and_share_equal_keys() {
+    let text = format!(
+        r#"{INSTANCES}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x),Display.Show(y))
+}}
+fn swap<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    pair(y,x)
+}}
+fn inferred(x,y) {{ (Display.Show(x),Display.Show(y)) }}
+fn main() {{
+    (pair(1,"s"),swap(1,"s"),pair(1,2),inferred("s",1)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("int", "str"), ("str", "int"), ("int", "int"), ("str", "int"))"#);
+}
+
+#[test]
+fn canonical_and_scoped_slots_coexist() {
+    let text = format!(
+        r#"{INSTANCES}
+impl Display<Int> {{ Show(value) => "canonical" }}
+impl Display<String> {{ Show(value) => "text" }}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x),Display.Show(y))
+}}
+fn main() {{
+    (pair(1,"s"),pair(1,"s") given strd,pair("s",1) given {{strd, intd}})
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("canonical", "text"), ("canonical", "str"), ("str", "int"))"#);
+}
+
+#[test]
+fn callable_slot_order_is_local_to_each_signature() {
+    let text = format!(
+        r#"{INSTANCES}
+fn apply(f: fn(Int, String) -> (String, String) requires Display<Int> | Display<String>)
+    requires Display<String> | Display<Int> {{
+    f(1, "s")
+}}
+fn reverse(i: Int, s: String) requires Display<String> | Display<Int> {{
+    (Display.Show(s), Display.Show(i))
+}}
+fn main() {{
+    let f = fn(i: Int, s: String) {{ (Display.Show(s), Display.Show(i)) }}
+    (apply(f), apply(reverse)) given {{intd, strd}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("str", "int"), ("str", "int"))"#);
+}
+
+#[test]
+fn reject_unknown_and_ambiguous_keys() {
+    rejected(
+        &format!(
+            r#"{INSTANCES}
+fn bad() requires Display<Int> | Display<String> {{ Display.Show(true) }}
+"#
+        ),
+        "No declared key matches Display<Bool>",
+    );
+    rejected(
+        r#"
+effect Default<T> = | Value -> T
+fn bad() requires Default<Int> | Default<String> {{ Default.Value }}
+"#,
+        "Several keys of Default",
+    );
+    rejected(
+        r#"
+effect Read<S -> T> = | Get(source: S) -> T
+fn bad() requires Read<Int, Int> | Read<Int, String> {{ 0 }}
+"#,
+        "type-mismatch",
+    );
+}
+
+#[test]
+fn equal_keys_share_the_last_installed_instance() {
+    let text = format!(
+        r#"{INSTANCES}
+impl sequence() for Display<Int> {{
+    mut n = 0
+    Show(value) => {{
+        n += 1
+        "call {{n}}"
+    }}
+}}
+fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+    (Display.Show(x), Display.Show(y))
+}}
+fn main() {{
+    (pair(1,2),pair("s",3)) given {{intd, strd, sequence()}}
+}}
+"#
+    );
+    assert_eq!(run(&text), r#"(("call 1", "call 2"), ("str", "call 3"))"#);
+}
+
+#[test]
+fn repeated_key_before_another_prerequisite_does_not_shift_slots() {
+    let text = format!(
+        r#"{INSTANCES}
+effect Pair = | Both -> (String,String)
+impl Pair requires Display<Int> | Display<Int> | Display<String> {{
+    Both => (Display.Show(1), Display.Show("s"))
+}}
+fn main() {{ Pair.Both given {{intd, strd}} }}
+"#
+    );
+    assert_eq!(run(&text), r#"("int", "str")"#);
+}
+
+#[test]
+fn repeated_abbreviated_keys_share_determined_types() {
+    let text = r#"
+fn size<S>(s:S) requires Iterate<S> | Iterate<S> {
+    mut n=0
+    for _ in s { n+=1 }
+    n
+}
+fn main() { size([1,2]) }
+"#;
+    assert_eq!(run(text), "2");
 }

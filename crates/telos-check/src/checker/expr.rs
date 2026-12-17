@@ -622,13 +622,12 @@ impl Checker<'_> {
         // A closure runs where it is called: the installations around it here are not
         // its evidence (§5.6.1). What it leaves unresolved, its callers supply.
         let closure = self.new_closure();
-        let mut declared = Vec::new();
-        if let Some(bound) = telos_syntax::ast::Requires::bound(l.requires.as_ref()) {
-            for e in bound {
-                let args = written.iter().find(|(n, _)| *n == e.name).map(|(_, a)| a.clone());
-                declared.push((e.name.clone(), args.unwrap_or_default()));
-            }
-        }
+        let declared = super::canonical::requirements(l.requires.as_ref(), &written);
+        self.closures[closure] = declared
+            .iter()
+            .filter(|(e, _)| self.generic_effect(e))
+            .map(|(e, a)| (e.clone(), a.clone(), span))
+            .collect();
         let saved_env = std::mem::replace(
             &mut self.site_env,
             super::canonical::SiteEnv {
@@ -1357,7 +1356,16 @@ impl Checker<'_> {
                     let Some(declared) = declared else { return Some((self.expr(x), x.anchor())) };
                     let (t, value) = self.consumed(x);
                     if let Some(value) = value {
-                        self.match_needs(value, declared);
+                        let arity = match self.store.prune(&t) {
+                            Ty::Fn(ps, ..) => ps.len(),
+                            _ => 0,
+                        };
+                        self.sites.push(super::canonical::Pending::Match {
+                            needs: value.needs,
+                            declared,
+                            span: x.anchor(),
+                            arity,
+                        });
                     }
                     Some((t, x.anchor()))
                 }
@@ -1584,31 +1592,29 @@ impl Checker<'_> {
                     continue;
                 }
             };
-            // The current backend erases effect type arguments. Refuse duplicate
-            // generic keys rather than accidentally replacing different instances.
-            if let Some(old) = survivors.iter().position(|(_, e, _)| e == effect) {
-                let previous = &types[survivors[old].0];
-                let prev_args = match previous {
-                    Ty::Config(c) => Some(&c.args),
-                    Ty::Handler(h) => Some(&h.args),
-                    _ => None,
-                };
-                if args.is_some_and(|a| !a.is_empty()) || prev_args.is_some_and(|a| !a.is_empty()) {
-                    let same_key = match (prev_args, args) {
-                        (Some(a), Some(b)) => {
-                            a.iter()
-                                .chain(b)
-                                .all(|t| !self.store.contains_var(t) && !self.store.has_unknown(t))
-                                && self.store.format_many(a) == self.store.format_many(b)
-                        }
-                        _ => false,
-                    };
-                    if !same_key {
-                        self.error(codes::HANDLER,
-                            "Multiple distinct or unresolved instances of a generic effect in a provision are not supported yet",
-                            entries[i].anchor());
-                    }
+            // Last entry wins per key. Determined arguments never select a handler.
+            let keys = self.key_count(effect).unwrap_or(0);
+            if let Some(old) = survivors.iter().position(|(j, e, _)| {
+                if e != effect {
+                    return false;
                 }
+                if keys == 0 {
+                    return true;
+                }
+                let prev = match &types[*j] {
+                    Ty::Config(c) => &c.args,
+                    Ty::Handler(h) => &h.args,
+                    _ => return false,
+                };
+                args.is_some_and(|a| {
+                    prev.len() >= keys
+                        && a.len() >= keys
+                        && prev[..keys]
+                            .iter()
+                            .zip(a)
+                            .all(|(x, y)| super::canonical::same(&self.store, x, y))
+                })
+            }) {
                 survivors.remove(old);
             }
             survivors.push((i, effect.clone(), deps));
@@ -1646,6 +1652,9 @@ impl Checker<'_> {
         };
         for (i, (_, e, _)) in entries.iter().enumerate() {
             for (_, other, _) in &entries[..i] {
+                if e == other {
+                    continue;
+                }
                 if provides(e, other)
                     || provides(other, e)
                     || self

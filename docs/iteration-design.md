@@ -936,27 +936,12 @@ impl<S, T, St> Iterate<Enumerate<S>, (Int, T), (Int, St)> requires Iterate<S, T,
 belongs in `Iterate`. `reversed` needs its own effect because not every
 source can be traversed backwards.
 
-**As implemented (phase 5): `Alongside`.** `zip` needs the traversals of two
-sources, but a declaration tracks one instance of a generic effect (§5.6.3), so
-`requires Iterate<A> | Iterate<B>` cannot be written. `std/iterate` therefore
-declares `Alongside<Source -> Item, State>`, `Iterate` under a second name, with
-one generic implementation that forwards to `Iterate`, and writes
-`zip<A, B>(first: A, second: B) -> Zipped<A, B> requires Iterate<A> | Alongside<B>`.
-The restrictions:
-
-- It is a library workaround, not a protocol. `for` and every consumer use
-  `Iterate` only; nothing traverses through `Alongside` except `Zipped`'s
-  implementation, for its second source.
-- It is exported because `zip`'s signature names it: a caller that writes its own
-  requirements for a `zip` call writes `Alongside<B>`, and a printed type shows it.
-  Programs should not implement it: the generic implementation already covers
-  every source with `Iterate`, and a second one would overlap (§5.6.3). A given of
-  `Iterate` for the second source reaches `zip` through that forwarding.
-- A third source has no third name: `zip(a, zip(b, c))` works because the inner
-  `Zipped` is one source with one `Iterate`.
-- It goes away when a declaration can track two instances of one generic effect;
-  `zip`'s signature then changes and callers that spelled `Alongside` out must
-  change with it.
+**Two sources.** `zip<A, B>` requires `Iterate<A> | Iterate<B>`. The implementation
+of `Iterate<Zipped<A, B>, (T, U), (SA, SB)>` names both prerequisites directly.
+Each `Start` and `Next` selects its source's slot by key (§5.6.1). When the
+keys coincide the caller supplies the same evidence twice. The pair of states
+keeps the traversals independent. A scoped implementation applies to either
+source whose key matches, including through nested views.
 
 ```telos
 // 15. Nested loops over one collection. Today for lists.

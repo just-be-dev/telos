@@ -152,6 +152,27 @@ pub struct CanonicalWrap {
 pub enum EvidenceLayer {
     /// A fresh installation of the canonical implementation with this declaration name.
     Canonical(String),
+    /// Adapt a function value to a callable parameter's evidence layout.
+    Adapter {
+        /// Number of ordinary arguments.
+        arity: usize,
+        /// Incoming slot and corresponding slot expected by the function value.
+        mapping: Vec<(String, String)>,
+    },
+    /// Capture a canonical installation once for all slots that share its key.
+    Bind {
+        /// Canonical declaration.
+        name: String,
+        /// Local evidence binding.
+        alias: String,
+    },
+    /// Supply a captured canonical installation to one implicit parameter.
+    Forward {
+        /// Local evidence binding.
+        alias: String,
+        /// Destination slot.
+        slot: String,
+    },
     /// Rebind `effect` (and only it) to an evidence the requirement would otherwise not
     /// reach because a nearer installation of the same effect provides another
     /// instance (`Display<Int?>` around a request for `Display<Int>`).
@@ -167,7 +188,7 @@ pub enum EvidenceLayer {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EvidenceSource {
     /// The installation of the `given` whose [`telos_syntax::ast::Expr::anchor`] is this.
-    With(Span),
+    With(Span, String),
     /// The implementation of `effect` supplied when the body starting at this span was
     /// entered: a function body block, or an implementation clause body.
     Incoming(Span, String),

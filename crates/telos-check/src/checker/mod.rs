@@ -939,9 +939,12 @@ impl<'p> Checker<'p> {
         at: Span,
     ) -> Option<(EffectSig, Vec<Ty>)> {
         let (sig, args) = self.effect_sig(effect)?;
-        let written =
-            self.effect_args_here.iter().find(|(e, _)| e == effect).map(|(_, a)| a.clone());
-        if let Some(written) = written
+        let mut candidates = self.effect_args_here.iter().filter(|(e, _)| e == effect);
+        let written = candidates.next().map(|(_, a)| a.clone());
+        // An operation with several possible keys gets fresh arguments. Its
+        // operands and expected answer identify its slot after inference.
+        if candidates.next().is_none()
+            && let Some(written) = written
             && written.len() == args.len()
         {
             for (w, a) in written.iter().zip(&args) {
@@ -1138,6 +1141,7 @@ impl<'p> Checker<'p> {
             }
             if let Some(effects) = &r.effects {
                 let mut set = BTreeSet::new();
+                let mark = self.effect_args_here.len();
                 for (i, e) in effects.iter().enumerate() {
                     if let Some(q) = self.row_param(&e.name) {
                         spreads.push(q);
@@ -1148,19 +1152,13 @@ impl<'p> Checker<'p> {
                     let args = self.effect_args_omitting(&e.name, args, e.span, omit);
                     // §5.6.6: requirements of one declaration with equal keys are one
                     // requirement; their determined arguments are unified.
-                    if set.contains(&e.name) && self.merge_same_key(&e.name, &args, e.span) {
+                    if set.contains(&e.name) && self.merge_same_key(mark, &e.name, &args, e.span) {
                         continue;
                     }
                     if !args.is_empty() {
                         self.effect_args_here.push((e.name.clone(), args));
                     }
-                    if !set.insert(e.name.clone()) && self.generic_effect(&e.name) {
-                        let message = format!(
-                            "{} is required more than once; this prototype tracks one instance of a generic effect per declaration, so it cannot tell the requests of the instances apart (spec §5.6.1)",
-                            e.name
-                        );
-                        self.error(codes::CANONICAL, message, e.span);
-                    }
+                    set.insert(e.name.clone());
                 }
                 names = Some(set);
             }
@@ -1254,23 +1252,31 @@ impl<'p> Checker<'p> {
     /// A second requirement of `effect` in one row: when the effect has determined
     /// parameters and its keys equal an earlier entry's, it is that requirement and
     /// its determined arguments are unified with the earlier ones (spec §5.6.6).
-    fn merge_same_key(&mut self, effect: &str, args: &[Ty], span: Span) -> bool {
+    fn merge_same_key(&mut self, mark: usize, effect: &str, args: &[Ty], span: Span) -> bool {
         let Some(keys) = self.key_count(effect) else { return false };
-        let Some((_, earlier)) = self.effect_args_here.iter().find(|(e, _)| e == effect).cloned()
+        let Some((_, earlier)) = self.effect_args_here[mark..]
+            .iter()
+            .find(|(e, a)| {
+                e == effect
+                    && a.len() == args.len()
+                    && keys <= a.len()
+                    && a[..keys].iter().zip(args).all(|(x, y)| canonical::same(&self.store, x, y))
+            })
+            .cloned()
         else {
             return false;
         };
-        if keys == earlier.len()
-            || earlier.len() != args.len()
-            || !earlier[..keys]
-                .iter()
-                .zip(&args[..keys])
-                .all(|(a, b)| canonical::same(&self.store, a, b))
-        {
-            return false;
-        }
         let at = self.type_at(span);
         for (a, b) in earlier[keys..].iter().zip(&args[keys..]) {
+            // Two abbreviations of the same requirement share one abstract
+            // output. An explicit output refines an omitted one in either order.
+            let omitted =
+                |t: &Ty| matches!(self.store.prune(t),Ty::Var(v) if self.omitted_vars.contains(&v));
+            if omitted(b) {
+                self.store.release(b)
+            } else if omitted(a) {
+                self.store.release(a)
+            }
             self.unify(codes::TYPE_MISMATCH, at, "", a, b);
         }
         true

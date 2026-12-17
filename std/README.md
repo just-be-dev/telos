@@ -183,9 +183,9 @@ or a consumer runs it; it can be stored and traversed again, from the start each
 time. So a view's function must be pure: effectful work goes in a consumer, a loop
 body or `List.map`. Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
 and stop asking their source once they end, so a view of an infinite source ends
-when the view does. `zip` requires `Iterate<A> | Alongside<B>`; `Alongside` is
-`Iterate` under a second name (a declaration tracks one instance of a generic
-effect), implemented for every source with `Iterate`.
+when the view does. `zip` requires `Iterate<A> | Iterate<B>`. Each source uses the
+implementation selected for its type. Two sources of the same type share one
+implementation and keep separate traversal states.
 
 ## How the modules load
 
