@@ -377,7 +377,7 @@ test("render draws dark squares only, row 8 at the top", async () => {
 // --- the real CLI ------------------------------------------------------------------
 
 function cli(input) {
-  const script = fileURLToPath(new URL("../examples/checkers/checkers.js", import.meta.url));
+  const script = fileURLToPath(new URL("../examples/checkers/checkers.ts", import.meta.url));
   const r = spawnSync(process.execPath, [script], {
     input,
     encoding: "utf8",

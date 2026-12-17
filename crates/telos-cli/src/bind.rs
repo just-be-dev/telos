@@ -19,14 +19,15 @@ use crate::cli::{BindOptions, Io};
 use crate::exit::Exit;
 use crate::inspect;
 
-/// Targets later work adds; named so `--target typescript` says "not yet" rather
-/// than "unknown".
-const PLANNED: &[&str] = &["typescript", "effect-ts"];
-
 /// The targets compiled into this binary. A backend crate adds one line here.
 pub(crate) fn registry() -> Registry {
     let mut registry = Registry::new();
-    let builtins: Vec<Box<dyn Generator>> = vec![Box::new(Outline), Box::new(Rust)];
+    let builtins: Vec<Box<dyn Generator>> = vec![
+        Box::new(Outline),
+        Box::new(Rust),
+        Box::new(telos_bindgen_typescript::TypeScript),
+        Box::new(telos_bindgen_typescript::EffectTs),
+    ];
     for generator in builtins {
         // Built-in names are fixed and distinct; a clash is caught by the tests.
         let _ = registry.register(generator);
@@ -41,9 +42,6 @@ pub(crate) fn list_targets(registry: &Registry, io: &mut Io<'_>) -> io::Result<E
         for o in g.options() {
             writeln!(io.out, "{:<12}   --option {}={}  {}", "", o.name, o.value, o.description)?;
         }
-    }
-    for p in PLANNED.iter().filter(|p| registry.get(p).is_none()) {
-        writeln!(io.out, "{p:<12} (planned; not in this build)")?;
     }
     Ok(Exit::Ok)
 }
@@ -60,14 +58,6 @@ pub(crate) fn bind(
 ) -> io::Result<Exit> {
     let Some(generator) = registry.get(&options.target) else {
         let target = &options.target;
-        if PLANNED.contains(&target.as_str()) {
-            writeln!(
-                io.err,
-                "telos: the {target} target is not available in this build yet (available: {})",
-                available(registry)
-            )?;
-            return Ok(Exit::Unsupported);
-        }
         writeln!(io.err, "telos: unknown target `{target}` (available: {})", available(registry))?;
         return Ok(Exit::Usage);
     };
@@ -235,15 +225,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_targets_register_and_planned_ones_are_not_yet_built() {
+    fn builtin_targets_register() {
         let registry = registry();
         let names: Vec<&str> = registry.iter().map(Generator::target).collect();
-        assert_eq!(names, ["outline", "rust"]);
+        assert_eq!(names, ["effect-ts", "outline", "rust", "typescript"]);
         // Every built-in registered (a duplicate or bad name would be dropped).
         let mut fresh = Registry::new();
         assert!(fresh.register(Box::new(Outline)).is_ok());
         assert!(fresh.register(Box::new(Outline)).is_err());
         assert!(fresh.register(Box::new(Rust)).is_ok());
-        assert!(PLANNED.iter().all(|p| registry.get(p).is_none()));
     }
 }

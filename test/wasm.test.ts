@@ -88,6 +88,7 @@ describe("the module", () => {
       "outline",
       "std",
       "signature",
+      "contract",
       "call",
       "start",
       "step",
@@ -694,7 +695,7 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
-  it("a checkers game against the host, as examples/checkers/checkers.js plays it", async () => {
+  it("a checkers game against the host, as examples/checkers/checkers.ts plays it", async () => {
     const telos = await fresh();
     const program = telos.load(example("checkers/checkers.telos"), { name: "checkers.telos" });
     assert.deepStrictEqual(program.signature("play").requirements, ["Terminal"]);

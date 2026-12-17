@@ -1,0 +1,85 @@
+{
+  "contract": "telos.host-contract",
+  "version": 1,
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.1.0" },
+  "module": "main",
+  "modules": [{ "id": "main", "role": "entry" }, { "id": "audit", "role": "import" }],
+  "entries": [
+    {
+      "name": "both",
+      "module": "main",
+      "visibility": "public",
+      "type": "fn(String) -> ()",
+      "type_params": [],
+      "params": [{ "name": "text", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "unit" },
+      "written_result": null,
+      "requires": ["Log", "Log@audit"],
+      "row": "inferred",
+      "instances": [{ "effect": "Log@audit", "args": [{ "kind": "string" }] }],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    },
+    {
+      "name": "local",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(String) -> ()",
+      "type_params": [],
+      "params": [{ "name": "text", "type": { "kind": "string" }, "written": "String" }],
+      "result": { "kind": "unit" },
+      "written_result": null,
+      "requires": ["Log"],
+      "row": "declared",
+      "instances": [],
+      "callback_params": [],
+      "start": "start",
+      "unsupported": []
+    }
+  ],
+  "effects": {
+    "Log": {
+      "name": "Log",
+      "module": "main",
+      "visibility": "private",
+      "type_params": [],
+      "keys": 0,
+      "includes": [],
+      "operations": [
+        {
+          "name": "Info",
+          "params": [
+            { "name": "message", "type": { "kind": "string" }, "written": "String" }
+          ],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        }
+      ]
+    },
+    "Log@audit": {
+      "name": "Log",
+      "module": "audit",
+      "visibility": "public",
+      "type_params": ["T"],
+      "keys": 1,
+      "includes": [],
+      "operations": [
+        {
+          "name": "Write",
+          "params": [
+            {
+              "name": "entry",
+              "type": { "kind": "var", "name": "T" },
+              "written": "T"
+            }
+          ],
+          "answer": { "kind": "unit" },
+          "written_answer": "Unit"
+        }
+      ]
+    }
+  },
+  "types": {},
+  "errors": {}
+}

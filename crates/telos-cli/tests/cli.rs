@@ -609,26 +609,32 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
 
 // ---- inspect: host contracts ----
 
-/// `inspect` of `inventory/main.telos` against the recorded contract
-/// (`TELOS_BLESS=1` re-records it).
+/// `inspect` of each `<fixture>/main.telos` against its recorded `contract.json`
+/// (`TELOS_BLESS=1` re-records them). test/wasm-contract.test.ts checks that the Wasm
+/// module gives the same bytes. `inventory`: generic and included effects, an
+/// imported opaque type, errors and aliases; `same-name`: the entry module and an
+/// import both declare `Log`.
 #[test]
 fn inspect_prints_the_recorded_contract() {
-    let golden = fixtures().join("inventory/contract.json");
-    let output = telos(&["inspect", "inventory/main.telos"]);
-    assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
-    if std::env::var_os("TELOS_BLESS").is_some() {
-        std::fs::write(&golden, &output.out).unwrap();
-        return;
+    for fixture in ["inventory", "same-name"] {
+        let golden = fixtures().join(fixture).join("contract.json");
+        let main = format!("{fixture}/main.telos");
+        let output = telos(&["inspect", &main]);
+        assert_eq!((output.code, output.err.as_str()), (0, ""), "{}", output.err);
+        if std::env::var_os("TELOS_BLESS").is_some() {
+            std::fs::write(&golden, &output.out).unwrap();
+            continue;
+        }
+        let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
+        assert!(
+            recorded == output.out,
+            "{fixture}/contract.json is stale; re-record with \
+             TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
+            output.out
+        );
+        // The same program prints the same bytes.
+        assert_eq!(telos(&["inspect", &main]).out, output.out);
     }
-    let recorded = std::fs::read_to_string(&golden).unwrap_or_default();
-    assert!(
-        recorded == output.out,
-        "inventory/contract.json is stale; re-record with \
-         TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect\n{}",
-        output.out
-    );
-    // The same program prints the same bytes.
-    assert_eq!(telos(&["inspect", "inventory/main.telos"]).out, output.out);
 }
 
 #[test]
@@ -786,21 +792,17 @@ fn bind_reports_targets_entries_and_options() {
     let out = scratch("usage").join("gen");
     let listed = telos(&["bind", "--list-targets"]);
     assert_eq!(listed.code, 0);
-    assert!(listed.out.starts_with("outline "), "{}", listed.out);
+    assert!(listed.out.starts_with("effect-ts "), "{}", listed.out);
+    assert!(listed.out.contains("\noutline "), "{}", listed.out);
     assert!(listed.out.contains("\nrust         Rust host bindings"), "{}", listed.out);
-    assert!(listed.out.contains("typescript   (planned; not in this build)\n"), "{}", listed.out);
+    assert!(listed.out.contains("\ntypescript "), "{}", listed.out);
+    assert!(!listed.out.contains("planned"), "{}", listed.out);
     let o = out.to_str().unwrap();
-    expect(
-        &telos(&["bind", "--target", "typescript", "--out", o, "effects.telos"]),
-        69,
-        "",
-        "telos: the typescript target is not available in this build yet (available: outline, rust)\n",
-    );
     expect(
         &telos(&["bind", "--target", "cobol", "--out", o, "effects.telos"]),
         64,
         "",
-        "telos: unknown target `cobol` (available: outline, rust)\n",
+        "telos: unknown target `cobol` (available: effect-ts, outline, rust, typescript)\n",
     );
     expect(
         &bind(&out, &["--option", "x=1", "inventory/main.telos"]),
@@ -864,4 +866,51 @@ fn bind_rust_writes_the_bindings_its_crate_compiles_and_runs() {
         assert!(out.join("host.rs").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn bind_typescript_targets_write_bindings_and_refuse_what_they_cannot_bind() {
+    let dir = scratch("typescript");
+    for target in ["typescript", "effect-ts"] {
+        let out = dir.join(target);
+        let o = out.to_str().unwrap();
+        let run = telos(&[
+            "bind",
+            "--target",
+            target,
+            "--out",
+            o,
+            "--option",
+            "package=@acme/telos",
+            "same-name/main.telos",
+        ]);
+        assert_eq!(run.code, 0, "{}", run.err);
+        let index = std::fs::read_to_string(out.join("index.ts")).unwrap();
+        let import =
+            if target == "typescript" { "@acme/telos/bind\"" } else { "@acme/telos/bind/effect\"" };
+        assert!(index.contains(import), "{index}");
+        // The imported `Log` is keyed `Log@audit` and named `AuditLog` on the host.
+        assert!(index.contains("\"Log@audit\": AuditLog$d"), "{index}");
+        assert!(index.contains("const $contract: unknown = JSON.parse("), "{index}");
+        let bad = dir.join(format!("{target}-bad"));
+        expect(
+            &telos(&[
+                "bind",
+                "--target",
+                target,
+                "--out",
+                bad.to_str().unwrap(),
+                "--option",
+                "package=a\"b",
+                "same-name/main.telos",
+            ]),
+            64,
+            "",
+            &format!(
+                "same-name/main.telos: error[bind]: {target}: option package: `a\"b` is not a module specifier\n"
+            ),
+        );
+        assert!(!bad.exists());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

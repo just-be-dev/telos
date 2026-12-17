@@ -157,6 +157,8 @@ describe("package exports", () => {
     assert.deepStrictEqual(pkg.exports, {
       ".": "./src/index.ts",
       "./effect": "./src/wasm/effect.ts",
+      "./bind": "./src/bind/index.ts",
+      "./bind/effect": "./src/bind/effect.ts",
       "./check": "./src/wasm/check.ts",
       "./wasm": "./src/wasm/index.ts",
       "./wasm/effect": "./src/wasm/effect.ts",
