@@ -175,8 +175,7 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_TYPE, message, decl.span);
             return None;
         }
-        let args: Vec<Ty> =
-            self.at_site(decl.span, |c| args.iter().map(|a| c.resolve(a)).collect());
+        let args: Vec<Ty> = self.at_site(decl.span, |c| c.resolve_args(&name.name, args));
         self.union_def(target, visiting)?;
         Some(self.store.alternatives(&name.name, &args))
     }
@@ -248,7 +247,7 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_TYPE, message, span);
             return Ty::Unknown;
         }
-        let args: Vec<Ty> = args.iter().map(|a| self.resolve(a)).collect();
+        let args = self.resolve_args(name, args);
         match &decl.body {
             TypeBody::Union(_) => Ty::Union(name.to_owned(), args),
             TypeBody::Alias(body) => {

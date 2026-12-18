@@ -1081,7 +1081,10 @@ impl Checker<'_> {
         {
             return self.wait_combinator(&name.name, args.map_or(&[][..], |a| a.as_slice()), at);
         }
-        let Some(op) = self.effect_here(&effect, at).and_then(|e| e.op(&name.name).cloned()) else {
+        let Some((op, keys)) = self
+            .effect_here_args(&effect, at)
+            .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
+        else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);
             return Ty::Unknown;
@@ -1122,7 +1125,7 @@ impl Checker<'_> {
                 }
             }
         }
-        Ty::Request(effect, Box::new(op.answer))
+        Ty::Request(Box::new(Ty::Interface(effect, keys)), Box::new(op.answer))
     }
 
     fn not_describable(&mut self, at: Span) -> Ty {
@@ -1144,7 +1147,13 @@ impl Checker<'_> {
         let t = self.expr(request);
         match self.store.prune(&t) {
             Ty::Request(effect, answer) => {
-                self.require(&effect);
+                match self.store.prune(&effect) {
+                    Ty::Interface(n, args) => self.require_at(&n, args, at),
+                    Ty::Var(v) => {
+                        self.require_at(telos_syntax::prelude::PERFORM_SLOT, vec![Ty::Var(v)], at)
+                    }
+                    _ => {}
+                }
                 *answer
             }
             Ty::Never | Ty::Unknown => Ty::Unknown,
@@ -1494,7 +1503,12 @@ impl Checker<'_> {
                 }
                 self.require_row(req);
             } else if let Some(here) = self.current_req() {
-                let except = tracked.iter().map(|(e, _)| e.clone()).collect();
+                let except = tracked
+                    .iter()
+                    .map(|(e, _)| {
+                        e.strip_prefix(super::canonical::PARAM_SLOT).unwrap_or(e).to_owned()
+                    })
+                    .collect();
                 self.store.reqs.edge(req, here, except);
                 for (effect, args) in tracked {
                     self.require_at(&effect, args, at);

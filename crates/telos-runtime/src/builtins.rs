@@ -57,6 +57,8 @@ pub enum Builtin {
     Boundary,
     /// `Effect.perform(request)` (spec §5.9).
     EffectPerform,
+    /// Invoke through an abstract interface parameter.
+    Perform,
     /// `bracket(acquire, release, use)` (provisional: audit decision P4).
     Bracket,
     /// The exit function of the `boundary` frame with this id.
@@ -118,7 +120,7 @@ impl Builtin {
             Self::ReverseStart => "reverse_start",
             Self::ReverseStep => "reverse_step",
             Self::Boundary => "boundary",
-            Self::EffectPerform => "Effect.perform",
+            Self::EffectPerform | Self::Perform => "Effect.perform",
             Self::Bracket => "bracket",
             Self::Exit(_) => "exit",
             Self::CausedBy => "caused_by",
@@ -139,7 +141,11 @@ impl Builtin {
             Self::ListLength | Self::StringScalars => 1,
             Self::TraversalStart | Self::ReverseStart => 1,
             Self::TraversalStep | Self::ReverseStep => 2,
-            Self::Boundary | Self::Exit(_) | Self::EffectPerform | Self::Seconds => 1,
+            Self::Boundary
+            | Self::Exit(_)
+            | Self::EffectPerform
+            | Self::Perform
+            | Self::Seconds => 1,
             Self::TaskScope | Self::TaskFork(_) => 1,
             Self::TaskHandle(_) | Self::TaskScopeValue(_) => 0,
             Self::CausedBy | Self::Actor => 2,
@@ -354,6 +360,13 @@ pub(crate) fn apply(
             m.apply(arg(), vec![Value::Builtin(Builtin::Exit(id))], site, false)
         }
         Builtin::EffectPerform => crate::handlers::perform(m, arg(), site, capture),
+        Builtin::Perform => crate::handlers::invoke_at(
+            m,
+            arg(),
+            site,
+            capture,
+            Some(telos_syntax::prelude::PERFORM_SLOT),
+        ),
         Builtin::Bracket => {
             let (acquire, release, body) = (arg(), arg(), arg());
             m.push(Frame::Builtin(Box::new(BuiltinFrame::Acquire { release, body })));

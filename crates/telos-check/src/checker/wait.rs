@@ -55,7 +55,8 @@ impl Checker<'_> {
             return Ty::Unknown;
         }
         let answer = self.store.fresh();
-        let request = Ty::Request(WAIT.to_owned(), Box::new(answer.clone()));
+        let request =
+            Ty::Request(Box::new(Ty::Interface(WAIT.to_owned(), vec![])), Box::new(answer.clone()));
         if name == "Choose" {
             let t = self.expr(exprs[0]);
             let expected = Ty::list(request);
@@ -66,7 +67,10 @@ impl Checker<'_> {
                 &t,
                 &expected,
             );
-            return Ty::Request(WAIT.to_owned(), Box::new(self.store.prune(&answer)));
+            return Ty::Request(
+                Box::new(Ty::Interface(WAIT.to_owned(), vec![])),
+                Box::new(self.store.prune(&answer)),
+            );
         }
         let t = self.expr(exprs[0]);
         self.flow(codes::TYPE_MISMATCH, exprs[0].anchor(), "The request of Wait.Map", &t, &request);
@@ -83,6 +87,9 @@ impl Checker<'_> {
             &f,
             &expected,
         );
-        Ty::Request(WAIT.to_owned(), Box::new(self.store.prune(&mapped)))
+        Ty::Request(
+            Box::new(Ty::Interface(WAIT.to_owned(), vec![])),
+            Box::new(self.store.prune(&mapped)),
+        )
     }
 }

@@ -1,0 +1,42 @@
+type Job<F> = | Request(Effect<F, String>)
+effect Model<F> = | Generate -> Job<F>
+effect Workspace = | Read(path: String) -> String
+effect Coding = | ..Workspace | Count -> Int
+effect Reader<T> = | Read -> T
+
+impl project() for Coding {
+    Read(path) => path
+    Count => 1
+}
+
+impl model() for Model<Coding> {
+    Generate => Request(describe Coding.Read("notes"))
+}
+
+impl number() for Reader<Int> { Read => 42 }
+impl word() for Reader<String> { Read => "hello" }
+
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
+}
+
+// The Model key determines F even when the abstract requirement comes first.
+fn agent<F>() -> String requires F | Model<F> {
+    match Model.Generate {
+        Request(request) => execute(request)
+    }
+}
+
+fn composed() {
+    agent() given { project(), model() }
+}
+
+fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires F | G {
+    (execute(x), execute(y))
+}
+
+fn distinct() {
+    let x: Effect<Reader<Int>, Int> = describe Reader.Read
+    let y: Effect<Reader<String>, String> = describe Reader.Read
+    pair(x, y) given { word(), number() }
+}

@@ -389,5 +389,15 @@ test("unsupported or unspecified syntax is rejected, not guessed", () => {
 test("an ill-typed but well-formed script is rejected when it loads", () => {
   rejectedAtLoad(`fn f() -> Int { 1 + "one" }`, /\+ operand: expected Int, found String/);
   rejectedAtLoad(`effect E = | Get -> Int
-fn f(r: Effect<Int, E>) { r }`, /first argument of Effect<F, A> must name a declared effect/);
+fn f(r: Effect<Int, E>) { r }`, /Expected an effect with all its type arguments/);
+});
+
+test("Effect.perform forwards composed interfaces and distinct Reader keys", () => {
+  const fixture = new URL(
+    "../conformance/extensions/cases/generics/effect-parameters.telos",
+    import.meta.url,
+  );
+  const program = load(readFileSync(fixture, "utf8"));
+  assert.equal(program.call("composed"), "notes");
+  assert.equal(show(program.call("distinct")), '(42, "hello")');
 });

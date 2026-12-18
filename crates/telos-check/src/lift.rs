@@ -865,6 +865,15 @@ pub(crate) fn install_canonical(
             return;
         }
         let Some(layers) = by_span.get(&e.anchor()) else { return };
+        // The concrete interface is hidden here. Read only the evidence
+        // selected for this invocation, never a nearer concrete installation.
+        if layers.iter().any(|l| {
+            matches!(l, EvidenceLayer::Rebind { effect: slot, .. } | EvidenceLayer::Forward { slot, .. }
+                if slot == telos_syntax::prelude::PERFORM_SLOT)
+        }) && let ExprKind::Call { callee, .. } = &mut e.kind
+        {
+            callee.kind = ExprKind::Var(telos_syntax::prelude::PERFORM_SLOT.into());
+        }
         let span = e.span;
         let at = Span { start: span.start, end: span.start };
         // Operands run outside the layers: only the call itself is routed.

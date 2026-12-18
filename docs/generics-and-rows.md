@@ -33,6 +33,26 @@ fn show<T>(value: T) -> String requires Display<T> {
 - Installation matches by effect name; the installer type is `Impl<A, E>`
   (§6.1.8), whatever the implementation's name.
 
+### Effect parameters (§5.6.7)
+
+A function can require the effect named by the request it receives.
+
+```telos
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
+}
+```
+
+In `execute(describe Workspace.Read("notes"))`, the description fixes
+`F` to `Workspace`. Only the invocation needs an implementation. The same
+function accepts a request for `Reader<String>` and another for
+`Reader<Int>` in one scope. Each call selects its own key.
+
+The [executable example](../conformance/extensions/cases/generics/effect-parameters.telos)
+also shows how `Job<F>` and `Model<F>` carry an effect argument. Run
+`telos run --entry composed conformance/extensions/cases/generics/effect-parameters.telos`
+from the repository root to try it.
+
 ### Callable type annotations (§2.3.3, §5.8)
 
 ```telos

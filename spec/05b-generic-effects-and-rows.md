@@ -189,6 +189,55 @@ The dependency holds per evidence value, not globally. A named implementation or
 
 Determined arguments add no run-time representation: evidence is selected and passed exactly as for key-only effects.
 
+#### 5.6.7 Effect parameters
+
+**Core.** A generic parameter can stand for one effect. Infer its kind from
+the declaration signature. In the following example `F` stands for an effect
+and `A` stands for its operation's answer type.
+
+```text
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
+}
+
+type Job<F> = | Request(Effect<F, String>)
+effect Model<F> = | Generate -> Job<F>
+
+fn agent<F>() -> String requires Model<F> | F {
+    match Model.Generate {
+        Request(request) => execute(request)
+    }
+}
+```
+
+1. The first argument of `Effect` (§5.9) is an effect position. Propagate this
+   constraint through the arguments of declared types and effects to a fixed
+   point, independent of declaration order. Here the field of `Request`
+   constrains the parameter of `Job`, which constrains the parameter of
+   `Model` and in turn the parameter of `agent`.
+2. An effect argument is an effect parameter or a declared effect with all
+   of its arguments supplied. A composed effect (§5.6.5) counts as one.
+   Given `Workspace`, `Coding` and `Reader<T>`, the requirements
+   `Model<Workspace>`, `Model<Coding>` and `Model<Reader<String>>` are
+   well formed. Reject `Model<String>` and `Model<Reader>`. An argument
+   selects an interface identity. It carries no live installation.
+3. In `requires F`, an effect parameter introduces exactly one implicit
+   requirement. Without an effect constraint a bare requirement parameter
+   retains its requirement-row meaning (§5.8). Reject using a parameter
+   both as an effect and as a value type or a spread row. Report the
+   incompatible use at its source.
+4. Check the generic body once with its parameters rigid. At a call, share
+   the substitution between the signature and the requirements. A typed
+   argument or a uniquely matching requirement such as `Model<Coding>`
+   can determine `F`. Listing `F` first has the same meaning. Reject
+   an undetermined or ambiguous selection.
+5. Forward the chosen evidence under the formal parameter. On specialization,
+   resolve the concrete requirement by §5.6.1 with the full key (§5.6.6).
+   Two parameters may select distinct keys of the same declaration. A
+   nearer installation for a different key must never intercept a forwarded
+   request. A missing concrete requirement follows the usual rules for
+   inferred and bounded rows.
+
 ### 5.7 Unified computation rows
 
 **Core.** The checker uses one row system for completion modes and capability requirements. A computation contract pairs a successful payload type with a row. Its **completion projection** determines the outer value structure of §8.3. Its **requirement projection** determines the capabilities needed to execute it. Source signatures retain the notation of §5. The following labels are internal compiler notation.
@@ -228,7 +277,7 @@ Apply these rules when combining compatible row contributions at the same bounda
 - Keep one `Absent` if either contribution includes it. If either includes a failure layer, keep one `Fail` with the union of the contributed nominal error sets, even when that union is empty.
 - Merge implicit capability requests by nominal interface and equal key arguments (§5.6.6). Repeat after substitution and row expansion. Unify determined arguments only for equal keys. Keep distinct explicit identities and default slots separate until identity or selection proves them equal (§6.1.1).
 - Resolve capability entries under §5.6. Replace a selected canonical implementation's requirement with its unresolved prerequisites. Preserve unrelated entries. Apply the ordinary scope rules to any control transfers introduced by executing code.
-- Bound row variables by their allowed categories. The solver supports requirement-only, completion-only and full rows. Preserve these bounds on open tails and through substitution. Retain unresolved unions as constraints when a decomposition is undetermined. The row `R` in `A requires R` ranges over requirements only.
+- Bound row variables by their allowed categories. The solver supports requirement-only, completion-only and full rows. Preserve these bounds on open tails and through substitution. Retain unresolved unions as constraints when a decomposition is undetermined. When `R` is a row parameter, `A requires R` ranges over requirements only. See §5.6.7 for a single effect parameter.
 - Fix the distinction between abstract payload data and recognized completion layers when checking a generic definition. Preserve it through specialization and separate compilation. For example, a callback checked as returning opaque `B` in an ordinary map still contributes a single element of type `B` when instantiated at `Int?`.
 
 At a checked boundary, purity requires a closed, empty residual requirement projection (§5.4). Completion labels alone cannot make a function impure. Capture, multiplicity and lifetime checks remain independent. Export the contract and necessary summaries. Backends receive evidence and control destinations without a runtime row solver.
@@ -287,7 +336,7 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 
 ### 5.9 Typed operation descriptions
 
-**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` is the effect interface declared with `effect` and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
+**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` names a fully applied effect interface or an effect parameter (§5.6.7) and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
 
 **Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Effect.perform(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
 
