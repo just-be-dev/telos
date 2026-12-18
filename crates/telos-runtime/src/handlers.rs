@@ -1833,9 +1833,21 @@ fn dispatch(
     site: Option<Span>,
     capture: bool,
 ) -> Result<(), Diagnostic> {
+    dispatch_at(m, req, site, capture, None)
+}
+
+// A private slot with no local installation explicitly selects the host.
+// Falling back to the concrete name could pick up a different key.
+fn dispatch_at(
+    m: &mut Machine,
+    req: Request,
+    site: Option<Span>,
+    capture: bool,
+    slot: Option<&str>,
+) -> Result<(), Diagnostic> {
     let selected = match &req.target {
         Some(inst) => Some(Rc::clone(inst)),
-        None => resolve_default(&m.handlers.ctx, &req.effect.name),
+        None => resolve_default(&m.handlers.ctx, slot.unwrap_or(&req.effect.name)),
     };
     let Some(inst) = selected else {
         let Request { effect, op, args, .. } = req;
@@ -2231,6 +2243,16 @@ pub(crate) fn invoke(
     site: Option<Span>,
     capture: bool,
 ) -> Result<(), Diagnostic> {
+    invoke_at(m, request, site, capture, None)
+}
+
+pub(crate) fn invoke_at(
+    m: &mut Machine,
+    request: Value,
+    site: Option<Span>,
+    capture: bool,
+    slot: Option<&str>,
+) -> Result<(), Diagnostic> {
     let Value::Handler(HandlerValue(Repr::Described(d))) = &request else {
         return Err(defect(
             codes::TYPE_MISMATCH,
@@ -2243,7 +2265,7 @@ pub(crate) fn invoke(
     }
     let req =
         Request { effect: Rc::clone(&d.effect), op: d.op, args: d.args.to_vec(), target: None };
-    dispatch(m, req, site, capture)
+    dispatch_at(m, req, site, capture, slot)
 }
 
 /// The effect, operation and arguments of a request description, for request

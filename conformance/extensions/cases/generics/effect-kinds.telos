@@ -1,0 +1,8 @@
+effect Reader<T> = | Read -> T
+type Envelope<F> = | Request(Op<F, String>)
+effect Model<F> = | Generate -> Envelope<F>
+
+fn bad() requires Model<String> { () }
+fn partial() requires Model<Reader> { () }
+fn mixed<F>(request: Op<F, Int>, value: F) { () }
+fn spread<F>(request: Op<F, Int>) requires ..F { () }

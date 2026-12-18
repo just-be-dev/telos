@@ -42,7 +42,8 @@ impl Checker<'_> {
         ty: &Ty,
         bound: &mut Vec<(String, Ty)>,
     ) -> bool {
-        let Some(sig) = self.effect_here(effect, p.span).map(|e| e.op(op).cloned()) else {
+        let Some((sig, keys)) =
+            self.effect_here_args(effect, p.span).map(|(e, keys)| (e.op(op).cloned(), keys)) else {
             let message = format!("Unknown effect {effect} in a request pattern");
             self.error(codes::PATTERN, message, p.span);
             return false;
@@ -62,7 +63,10 @@ impl Checker<'_> {
             return false;
         }
         match self.store.prune(ty) {
-            Ty::Op(e, answer) if e == effect => {
+            Ty::Op(e, answer) if matches!(self.store.prune(&e), Ty::Interface(n, _) if n == effect) => {
+                if !self.unify(codes::PATTERN, p.span, "Request pattern", &e, &Ty::Interface(effect.to_owned(), keys)) {
+                    return false;
+                }
                 if let Some(v) = self.store.rigid_of(&answer) {
                     // Indexed matching: only an arm's own request refines `A`; an
                     // or-pattern could name operations with different answers.
@@ -78,7 +82,7 @@ impl Checker<'_> {
             }
             _ => {
                 let answer = self.store.fresh();
-                if !self.expect(p, ty, &Ty::Op(effect.to_owned(), Box::new(answer))) {
+                if !self.expect(p, ty, &Ty::Op(Box::new(Ty::Interface(effect.to_owned(), keys)), Box::new(answer))) {
                     return false;
                 }
             }
@@ -296,13 +300,11 @@ impl Checker<'_> {
                 self.instantiate_ctor(owner, name).unwrap_or((Vec::new(), Ty::Unknown))
             }
             CtorKind::Request { effect, op } => {
-                let params = self
-                    .effects
-                    .get(effect)
-                    .and_then(|e| e.op(op))
-                    .map(|o| o.params.clone())
+                let (params, keys) = self
+                    .effect_sig(effect)
+                    .and_then(|(sig, keys)| Some((sig.op(op)?.params.clone(), keys)))
                     .unwrap_or_default();
-                (params, Ty::Op(effect.clone(), Box::new(self.store.fresh())))
+                (params, Ty::Op(Box::new(Ty::Interface(effect.clone(), keys)), Box::new(self.store.fresh())))
             }
         }
     }

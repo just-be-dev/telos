@@ -77,6 +77,10 @@ impl Store {
                 fields.iter().map(|(k, f)| (k.clone(), self.subst(f, map))).collect(),
                 rest.map(|r| Box::new(self.subst(&r, map))),
             ),
+            Ty::Op(e, a) => Ty::Op(Box::new(self.subst(&e, map)), Box::new(self.subst(&a, map))),
+            Ty::Interface(n, args) => {
+                Ty::Interface(n, args.iter().map(|a| self.subst(a, map)).collect())
+            }
             Ty::Union(name, args) => {
                 Ty::Union(name, args.iter().map(|a| self.subst(a, map)).collect())
             }

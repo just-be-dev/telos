@@ -19,6 +19,7 @@ mod coverage;
 mod data;
 mod export;
 mod expr;
+mod kinds;
 mod pattern;
 mod rows;
 mod task;
@@ -506,6 +507,9 @@ pub(crate) struct Checker<'p> {
     tail_sites: Vec<TailSite>,
     /// `type` declarations by name.
     types: BTreeMap<String, &'p TypeDecl>,
+    /// Parameter kinds fixed by declaration signatures.
+    kinds: kinds::Kinds,
+    effect_vars: HashSet<crate::types::VarId>,
     /// The parameters of the type declaration being resolved.
     decl_params: HashMap<String, Ty>,
     /// The aliases being expanded, to reject cycles.
@@ -625,6 +629,8 @@ impl<'p> Checker<'p> {
             type_site: None,
             tail_sites: Vec::new(),
             types: BTreeMap::new(),
+            kinds: Default::default(),
+            effect_vars: HashSet::new(),
             decl_params: HashMap::new(),
             expanding: Vec::new(),
             loops: Vec::new(),
@@ -654,6 +660,7 @@ impl<'p> Checker<'p> {
     }
 
     pub(crate) fn run(mut self) -> (CheckReport, crate::provisions::Plans) {
+        self.infer_kinds();
         self.declare();
         self.check_requires();
         self.collect_canonicals();
@@ -1160,6 +1167,17 @@ impl<'p> Checker<'p> {
         let Some(effects) = &r.effects else { return set };
         let mark = self.effect_args_here.len();
         for (i, e) in effects.iter().enumerate() {
+            if let Some((_, Ty::Var(v))) = self.type_params.iter().find(|(n, _)| n == &e.name)
+                && self.effect_vars.contains(v)
+            {
+                if !r.args.get(i).is_none_or(Vec::is_empty) {
+                    self.error(codes::REQUIREMENTS, "An effect parameter is already applied", e.span);
+                    continue;
+                }
+                self.effect_args_here.push((format!("{}{}", canonical::PARAM_SLOT, e.name), vec![Ty::Var(*v)]));
+                set.insert(e.name.clone());
+                continue;
+            }
             if let Some(q) = self.row_param(&e.name) {
                 spreads.push(q);
                 continue;
@@ -1236,7 +1254,7 @@ impl<'p> Checker<'p> {
         span: Span,
         omit: Omit,
     ) -> Vec<Ty> {
-        let mut resolved: Vec<Ty> = args.iter().map(|a| self.resolve(a)).collect();
+        let mut resolved = self.resolve_args(effect, args);
         let Some(sig) = self.effects.get(effect) else { return resolved };
         let (arity, keys) = (sig.arity, sig.keys);
         let names = sig.param_names.clone();
@@ -1444,22 +1462,7 @@ impl<'p> Checker<'p> {
                 if !arity(self, 2) {
                     return Ty::Unknown;
                 }
-                let effect = match &args[0].kind {
-                    TypeKind::Name { name, args: inner }
-                        if inner.is_empty()
-                            && matches!(self.decls.get(&name.name), Some(Global::Effect(_))) =>
-                    {
-                        name.name.clone()
-                    }
-                    _ => {
-                        self.error(
-                            codes::UNKNOWN_TYPE,
-                            "The first argument of Op<F, A> must name a declared effect",
-                            span,
-                        );
-                        return Ty::Unknown;
-                    }
-                };
+                let effect = Box::new(self.interface_arg(&args[0]));
                 return Ty::Op(effect, Box::new(self.resolve(&args[1])));
             }
             "Option" => {
@@ -1811,7 +1814,11 @@ impl<'p> Checker<'p> {
                 self.error(codes::DUPLICATE_DECLARATION, message, p.span);
                 continue;
             }
-            written.push((p.name.clone(), self.store.rigid(&p.name)));
+            let var = self.store.rigid(&p.name);
+            if self.kinds.parameters.contains(&p.span) && let Ty::Var(v) = var {
+                self.effect_vars.insert(v);
+            }
+            written.push((p.name.clone(), var));
         }
         self.fn_type_params.insert(decl.name().to_owned(), written.clone());
         self.type_params = written;

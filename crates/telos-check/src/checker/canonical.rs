@@ -45,6 +45,10 @@ use crate::types::{Scheme, Ty, VarId};
 /// chain this deep is reported rather than followed.
 const MAX_DEPTH: usize = 64;
 
+/// Prefix for an abstract requirement's private slot. Its one tracked
+/// argument is the interface variable shared with the function signature.
+pub(super) const PARAM_SLOT: &str = "#param:";
+
 /// Requirements with their type arguments: `[("Display", [Int])]`.
 pub(super) type Tracked = Vec<(String, Vec<Ty>)>;
 
@@ -58,6 +62,12 @@ pub(super) fn requirements(
     let mut seen = HashSet::new();
     for e in telos_syntax::ast::Requires::bound(requires).into_iter().flatten() {
         if !seen.insert(&e.name) {
+            continue;
+        }
+        if let Some(param) =
+            written.iter().find(|(n, _)| n.strip_prefix(PARAM_SLOT) == Some(&e.name))
+        {
+            out.push(param.clone());
             continue;
         }
         let before = out.len();
@@ -208,6 +218,8 @@ enum Target {
 struct Request {
     start: usize,
     effect: String,
+    /// A polymorphic callee receives the selected evidence under its formal slot.
+    destination: Option<String>,
     target: Target,
     /// The rebinding layer added for it, if a nearer installation would hide its target.
     rebind: Option<usize>,
@@ -645,7 +657,8 @@ impl Checker<'_> {
 
     /// Whether `effect` has type parameters.
     pub(super) fn generic_effect(&self, effect: &str) -> bool {
-        self.effects.get(effect).is_some_and(|s| s.generic.is_some())
+        effect.starts_with(PARAM_SLOT)
+            || self.effects.get(effect).is_some_and(|s| s.generic.is_some())
     }
 
     /// Reject a requirement of a generic effect that would reach a function value's
@@ -991,7 +1004,9 @@ impl Checker<'_> {
     }
 
     /// Decide the sites of one call or request.
-    fn decide_group(&mut self, group: Vec<Site>) {
+    fn decide_group(&mut self, mut group: Vec<Site>) {
+        // Model<F> may determine F even when the source lists F first.
+        group.sort_by_key(|site| site.effect.starts_with(PARAM_SLOT));
         {
             let span = group[0].span;
             let env = group[0].env.clone();
@@ -999,16 +1014,64 @@ impl Checker<'_> {
             for site in &group {
                 let args: Vec<Ty> = site.args.iter().map(|a| self.store.prune(a)).collect();
                 let mut leftover = Vec::new();
+                if plan.failed {
+                    return;
+                }
+                // Instantiation copies the interface variable with the signature.
+                // Resolve after argument inference, then install it in the callee's
+                // private slot, even when two parameters choose the same family.
+                let mut destination = None;
+                let (effect, actual) = if site.effect.starts_with(PARAM_SLOT)
+                    || site.effect == telos_syntax::prelude::PERFORM_SLOT
+                {
+                    destination = Some(site.effect.clone());
+                    match args.as_slice() {
+                        [Ty::Interface(name, keys)] => (name, keys),
+                        [Ty::Var(v)] => {
+                            let incoming = site.env.declared.iter().find(|(name, keys)| {
+                                name.starts_with(PARAM_SLOT) && matches!(
+                                    keys.as_slice(), [key] if matches!(self.store.prune(key), Ty::Var(w) if w == *v)
+                                )
+                            });
+                            let Some((name, _)) = incoming else {
+                                self.error(
+                                    codes::AMBIGUOUS,
+                                    "Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires",
+                                    span,
+                                );
+                                return;
+                            };
+                            plan.requests.push(Request {
+                                start: 0,
+                                effect: name.clone(),
+                                destination,
+                                target: Target::Incoming(0),
+                                rebind: None,
+                            });
+                            continue;
+                        }
+                        _ => {
+                            self.error(codes::UNKNOWN_TYPE, "Expected an effect argument", span);
+                            return;
+                        }
+                    }
+                } else {
+                    (&site.effect, &args)
+                };
+                let index = plan.requests.len();
                 self.resolve_site(
                     &site.env,
                     span,
-                    &site.effect,
-                    &args,
+                    effect,
+                    actual,
                     0,
                     0,
                     &mut plan,
                     &mut leftover,
                 );
+                if let Some(r) = plan.requests.get_mut(index) {
+                    r.destination = destination;
+                }
                 for (effect, row) in leftover {
                     self.store.reqs.add(row.unwrap_or(site.row), [effect]);
                 }
@@ -1165,7 +1228,7 @@ impl Checker<'_> {
         // not discharge it.
         let passed_on = env.withs.iter().find(|w| self.offers(&w.effect, effect)).map(|w| w.outer);
         let dynamic = |plan: &mut Plan, leftover: &mut Vec<(String, Option<ReqId>)>, target| {
-            plan.requests.push(Request { start, effect: effect.to_owned(), target, rebind: None });
+            plan.requests.push(Request { start, effect: effect.to_owned(), target, destination: None, rebind: None });
             let row = match target {
                 Target::Incoming(_) => passed_on.flatten(),
                 _ => None,
@@ -1310,7 +1373,7 @@ impl Checker<'_> {
                     plan.requests.push(Request {
                         start,
                         effect: effect.to_owned(),
-                        target: Target::Layer(*layer),
+                        destination: None, target: Target::Layer(*layer),
                         rebind: None,
                     });
                     return;
@@ -1330,7 +1393,7 @@ impl Checker<'_> {
                 plan.requests.push(Request {
                     start,
                     effect: effect.to_owned(),
-                    target: Target::Layer(layer),
+                    destination: None, target: Target::Layer(layer),
                     rebind: None,
                 });
                 for (prereq, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
@@ -1487,7 +1550,7 @@ impl Checker<'_> {
         // repeats an interface, materialize an explicit frame for each callee.
         let mut seen = HashSet::new();
         if plan.requests.iter().any(|r| {
-            matches!(r.target,Target::Incoming(i) if i>0) || !seen.insert((r.start, &r.effect))
+            r.destination.is_some() || matches!(r.target,Target::Incoming(i) if i>0) || !seen.insert((r.start, &r.effect))
         }) {
             match keyed_layers(plan, env, span, 0) {
                 Ok(layers) => plan.layers = layers,
@@ -1580,8 +1643,9 @@ fn keyed_layers(
     let mut bound = HashSet::new();
     for request in plan.requests.iter().filter(|r| r.start == start) {
         let effect = &request.effect;
-        let index = slots.entry(effect).or_insert(0);
-        let slot = slot_name(effect, *index);
+        let dest = request.destination.as_ref().unwrap_or(effect);
+        let index = slots.entry(dest).or_insert(0);
+        let slot = slot_name(dest, *index);
         *index += 1;
         let source = match request.target {
             Target::Layer(i) => {
@@ -1612,10 +1676,14 @@ fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>
         *size += 1;
         match store.prune(t) {
             Ty::Var(v) => *occ.entry(v).or_default() += 1,
-            Ty::Tuple(items) | Ty::Union(_, items) => {
+            Ty::Tuple(items) | Ty::Interface(_, items) | Ty::Union(_, items) => {
                 for i in &items {
                     go(store, i, size, occ);
                 }
+            }
+            Ty::Op(f, a) => {
+                go(store, &f, size, occ);
+                go(store, &a, size, occ);
             }
             Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => go(store, &i, size, occ),
             Ty::Fn(params, ret, _) => {
@@ -1661,10 +1729,14 @@ fn collect_vars(store: &crate::types::Store, t: &Ty, out: &mut HashSet<VarId>) {
         Ty::Var(v) => {
             out.insert(v);
         }
-        Ty::Tuple(items) | Ty::Union(_, items) => {
+        Ty::Tuple(items) | Ty::Interface(_, items) | Ty::Union(_, items) => {
             for i in &items {
                 collect_vars(store, i, out);
             }
+        }
+        Ty::Op(f, a) => {
+            collect_vars(store, &f, out);
+            collect_vars(store, &a, out);
         }
         Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => collect_vars(store, &i, out),
         Ty::Fn(params, ret, _) => {
@@ -1704,7 +1776,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
                 && same(store, x, y)
                 && store.reqs.raw(*r) == store.reqs.raw(*s)
         }
-        (Ty::Op(e, x), Ty::Op(f, y)) => e == f && same(store, x, y),
+        (Ty::Op(e, x), Ty::Op(f, y)) => same(store, e, f) && same(store, x, y),
         (Ty::Error(r), Ty::Error(s)) => store.find_row(*r) == store.find_row(*s),
         (Ty::Live(x), Ty::Live(y))
         | (Ty::State(x), Ty::State(y))
@@ -1714,7 +1786,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
         (Ty::Tuple(xs), Ty::Tuple(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same(store, x, y))
         }
-        (Ty::Union(n, xs), Ty::Union(m, ys)) => {
+        (Ty::Interface(n, xs), Ty::Interface(m, ys)) | (Ty::Union(n, xs), Ty::Union(m, ys)) => {
             n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same(store, x, y))
         }
         (Ty::Result(x, r), Ty::Result(y, s)) => {
@@ -1758,7 +1830,7 @@ fn matches(
             xs.len() == ys.len()
                 && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, subst))
         }
-        (Ty::Union(n, xs), Ty::Union(m, ys)) => {
+        (Ty::Interface(n, xs), Ty::Interface(m, ys)) | (Ty::Union(n, xs), Ty::Union(m, ys)) => {
             n == m
                 && xs.len() == ys.len()
                 && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, subst))

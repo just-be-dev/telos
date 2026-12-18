@@ -38,3 +38,7 @@ pub fn wait() -> &'static EffectDecl {
 
 /// The combinators of `Wait` the prelude provides outside its declaration.
 pub const WAIT_COMBINATORS: [&str; 2] = ["Choose", "Map"];
+
+/// Private evidence slot and intrinsic for performing a request through an
+/// abstract effect parameter. The parser cannot produce this identifier.
+pub const PERFORM_SLOT: &str = "#perform";

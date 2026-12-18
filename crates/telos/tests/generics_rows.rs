@@ -1052,3 +1052,61 @@ fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
         "it needs Display<Int>, which the closure neither requires nor installs around the call",
     );
 }
+
+const POLYMORPHIC: &str =
+    include_str!("../../../conformance/extensions/cases/generics/effect-parameters.telos");
+
+#[test]
+fn effect_arguments_preserve_scoped_evidence() {
+    let program = format!(
+        r#"{POLYMORPHIC}
+impl local() for Reader<String> {{ Read => "local" }}
+fn main() {{
+    let r: Op<Reader<String>, String> = describe Reader.Read
+    (execute(r), execute(r) given local(), execute(r)) given word()
+}}"#
+    );
+    assert_eq!(run(&program), r#"("hello", "local", "hello")"#);
+}
+
+#[test]
+fn effect_arguments_check_missing_and_ambiguous_evidence() {
+    rejected(
+        &format!("{POLYMORPHIC}\nfn main() requires {{}} {{ execute(describe Workspace.Read(\"x\")) }}"),
+        "requires Workspace outside its declared requirements",
+    );
+    rejected(
+        &format!(
+            r#"{POLYMORPHIC}
+impl plain() for Model<Workspace> {{
+    Generate => Request(describe Workspace.Read("x"))
+}}
+fn main() {{ agent() given {{ model(), plain(), project() }} }}"#
+        ),
+        "Several keys of Model",
+    );
+}
+
+#[test]
+fn applied_effects_are_nominal_model_keys() {
+    let program = format!(
+        r#"{POLYMORPHIC}
+impl reading() for Model<Reader<String>> {{
+    Generate => Request(describe Reader.Read)
+}}
+fn main() {{ agent() given {{ word(), reading() }} }}"#
+    );
+    assert_eq!(run(&program), r#""hello""#);
+}
+
+#[test]
+fn local_binding_keeps_the_effect_parameter() {
+    let program = format!(
+        r#"{POLYMORPHIC}
+fn main() {{
+    let run = execute
+    run(describe Workspace.Read("local")) given project()
+}}"#
+    );
+    assert_eq!(run(&program), r#""local""#);
+}

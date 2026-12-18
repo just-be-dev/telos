@@ -419,6 +419,9 @@ impl Lowerer {
             ExprKind::Bool(b) => Node::Const(Value::Bool(*b)),
             ExprKind::Unit => Node::Const(Value::Unit),
             ExprKind::Tuple(items) => Node::Tuple(items.iter().map(|i| self.expr(i)).collect()),
+            ExprKind::Var(name) if name == telos_syntax::prelude::PERFORM_SLOT => {
+                Node::Const(Value::Builtin(Builtin::Perform))
+            }
             ExprKind::Var(name) => Node::Var(name.as_str().into()),
             ExprKind::Block(b) => return self.block(b),
             ExprKind::Lambda(l) => Node::Lambda(self.function(&l.params, &l.body)),
