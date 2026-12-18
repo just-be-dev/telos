@@ -378,7 +378,6 @@ fn main() -> (String, String) {
 });
 
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
-  throwsTelos(() => load(`fn f() -> Effect<Int, E> { g() }`), "syntax", /requires/);
   throwsTelos(() => load(`fn f() { run g() }`), "syntax", /new line/);
   throwsTelos(() => load(`fn f() { g() {} {} }`), "syntax", /one trailing closure/);
   throwsTelos(() => load(`fn f() { g() { a: 1 } }`), "syntax", /not a record/);
@@ -389,4 +388,6 @@ test("unsupported or unspecified syntax is rejected, not guessed", () => {
 
 test("an ill-typed but well-formed script is rejected when it loads", () => {
   rejectedAtLoad(`fn f() -> Int { 1 + "one" }`, /\+ operand: expected Int, found String/);
+  rejectedAtLoad(`effect E = | Get -> Int
+fn f(r: Effect<Int, E>) { r }`, /first argument of Effect<F, A> must name a declared effect/);
 });

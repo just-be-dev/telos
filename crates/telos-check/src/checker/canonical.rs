@@ -1704,7 +1704,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
                 && same(store, x, y)
                 && store.reqs.raw(*r) == store.reqs.raw(*s)
         }
-        (Ty::Op(e, x), Ty::Op(f, y)) => e == f && same(store, x, y),
+        (Ty::Request(e, x), Ty::Request(f, y)) => e == f && same(store, x, y),
         (Ty::Error(r), Ty::Error(s)) => store.find_row(*r) == store.find_row(*s),
         (Ty::Live(x), Ty::Live(y))
         | (Ty::State(x), Ty::State(y))

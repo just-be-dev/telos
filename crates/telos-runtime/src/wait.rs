@@ -1,6 +1,6 @@
 //! Selective waiting (spec §9.5; provisional host provider).
 //!
-//! `Op.invoke` of a prelude `Wait.Choose` or `Wait.Map` description interprets the
+//! `Effect.perform` of a prelude `Wait.Choose` or `Wait.Map` description interprets the
 //! request tree as one decision of the invoking task:
 //!
 //! - The tree is flattened depth-first, in list order, into branches: a primitive
@@ -82,7 +82,7 @@ fn flatten(root: Value, site: Option<Span>) -> Result<Vec<Branch>, Diagnostic> {
     Ok(out)
 }
 
-/// `Op.invoke(request)` of a `Wait.Choose` or `Wait.Map` description.
+/// `Effect.perform(request)` of a `Wait.Choose` or `Wait.Map` description.
 pub(crate) fn invoke(
     m: &mut Machine,
     request: Value,

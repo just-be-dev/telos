@@ -21,7 +21,7 @@ impl Checker<'_> {
     }
 
     /// [`Self::pattern`], keeping the local equations a request pattern makes: a
-    /// `match` arm on `Op<F, A>` with a rigid `A` checks its body knowing `A` is the
+    /// `match` arm on `Effect<F, A>` with a rigid `A` checks its body knowing `A` is the
     /// matched operation's answer (spec §5.9.1, "indexed matching"). The caller drops
     /// them with [`crate::types::Store::forget`].
     pub(super) fn pattern_refining(&mut self, p: &Pattern, ty: &Ty) -> bool {
@@ -34,7 +34,7 @@ impl Checker<'_> {
     }
 
     /// A request pattern `Effect.Op(args)` against `ty`, which must be
-    /// `Op<Effect, A>`. Matching inspects the description; it performs nothing.
+    /// `Effect<F, A>`. Matching inspects the description; it performs nothing.
     fn request_pattern(
         &mut self,
         p: &Pattern,
@@ -62,7 +62,7 @@ impl Checker<'_> {
             return false;
         }
         match self.store.prune(ty) {
-            Ty::Op(e, answer) if e == effect => {
+            Ty::Request(e, answer) if e == effect => {
                 if let Some(v) = self.store.rigid_of(&answer) {
                     // Indexed matching: only an arm's own request refines `A`; an
                     // or-pattern could name operations with different answers.
@@ -78,7 +78,7 @@ impl Checker<'_> {
             }
             _ => {
                 let answer = self.store.fresh();
-                if !self.expect(p, ty, &Ty::Op(effect.to_owned(), Box::new(answer))) {
+                if !self.expect(p, ty, &Ty::Request(effect.to_owned(), Box::new(answer))) {
                     return false;
                 }
             }
@@ -302,7 +302,7 @@ impl Checker<'_> {
                     .and_then(|e| e.op(op))
                     .map(|o| o.params.clone())
                     .unwrap_or_default();
-                (params, Ty::Op(effect.clone(), Box::new(self.store.fresh())))
+                (params, Ty::Request(effect.clone(), Box::new(self.store.fresh())))
             }
         }
     }

@@ -50,7 +50,7 @@ fn descriptions_and_request_patterns_name_imported_effects() {
     let main = "import dir
 import dir.{Directory as D, directory}
 
-fn answer<A>(request: Op<dir.Directory, A>) -> A {
+fn answer<A>(request: Effect<dir.Directory, A>) -> A {
     match request {
         dir.Directory.Find(id) => id + 1
         D.Count => 0
@@ -60,7 +60,7 @@ fn answer<A>(request: Op<dir.Directory, A>) -> A {
 fn main() {
     let qualified = describe dir.Directory.Find(4)
     let renamed = describe D.Find(5)
-    (answer(qualified), answer(renamed), Op.invoke(describe D.Find(2)) given directory())
+    (answer(qualified), answer(renamed), Effect.perform(describe D.Find(2)) given directory())
 }
 ";
     let host = MemoryHost::new().with("dir", DIRECTORY).with("main", main);
@@ -71,11 +71,11 @@ fn main() {
 fn descriptions_inside_a_library_module() {
     let lib = "import dir.{Directory}
 
-pub fn described(n: Int) -> Op<Directory, Int> {
+pub fn described(n: Int) -> Effect<Directory, Int> {
     describe Directory.Find(n)
 }
 
-pub fn inspect<A>(request: Op<Directory, A>) -> Int {
+pub fn inspect<A>(request: Effect<Directory, A>) -> Int {
     match request {
         Directory.Find(id) => id
         Directory.Count => -1
@@ -86,7 +86,7 @@ pub fn inspect<A>(request: Op<Directory, A>) -> Int {
 import lib
 
 fn main() {
-    (lib.inspect(lib.described(3)), Op.invoke(lib.described(4)) given directory())
+    (lib.inspect(lib.described(3)), Effect.perform(lib.described(4)) given directory())
 }
 ";
     let host = MemoryHost::new().with("dir", DIRECTORY).with("lib", lib).with("main", main);

@@ -77,6 +77,12 @@ const EXTENSIONS: &[(&str, &str)] = &[
     ("spec/08-errors.md:209", "Expected a new line before the next declaration"),
     ("hand-written:44", "Match guards are not supported by this prototype"),
     ("examples/recovery.telos", "Expected a new line before the next declaration"),
+    // Effect<F, A> is now the request type (§5.9); the checker rejects malformed uses.
+    (
+        "test/interpreter.test.js:375",
+        "Use a direct result type and requires instead of Effect<...>",
+    ),
+    ("hand-written:20", "Use a direct result type and requires instead of Effect<...>"),
     // Trailing closures (§3.1.1): `g() {}` passes `fn() {}` as the last argument.
     ("test/interpreter.test.js:377", "Expected a new line but found '{'"),
 ];

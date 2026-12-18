@@ -1,13 +1,13 @@
 //! Selective waiting (spec §9.5, provisional): the prelude `Wait` effect's built-in
 //! combinators under `describe`.
 //!
-//! - `describe Wait.Choose(requests)`: `requests: List<Op<Wait, A>>` gives
-//!   `Op<Wait, A>`.
-//! - `describe Wait.Map(request, transform)`: `request: Op<Wait, A>` and a pure
-//!   `transform: fn(A) -> B` give `Op<Wait, B>`. The transform runs in the waiting
+//! - `describe Wait.Choose(requests)`: `requests: List<Effect<Wait, A>>` gives
+//!   `Effect<Wait, A>`.
+//! - `describe Wait.Map(request, transform)`: `request: Effect<Wait, A>` and a pure
+//!   `transform: fn(A) -> B` give `Effect<Wait, B>`. The transform runs in the waiting
 //!   task only if its branch wins, so it may not require effects.
 //!
-//! Building a description needs no `Wait` evidence; `Op.invoke` of one requires
+//! Building a description needs no `Wait` evidence; `Effect.perform` of one requires
 //! `Wait`, as for any described operation.
 
 use telos_core::Span;
@@ -55,7 +55,7 @@ impl Checker<'_> {
             return Ty::Unknown;
         }
         let answer = self.store.fresh();
-        let request = Ty::Op(WAIT.to_owned(), Box::new(answer.clone()));
+        let request = Ty::Request(WAIT.to_owned(), Box::new(answer.clone()));
         if name == "Choose" {
             let t = self.expr(exprs[0]);
             let expected = Ty::list(request);
@@ -66,7 +66,7 @@ impl Checker<'_> {
                 &t,
                 &expected,
             );
-            return Ty::Op(WAIT.to_owned(), Box::new(self.store.prune(&answer)));
+            return Ty::Request(WAIT.to_owned(), Box::new(self.store.prune(&answer)));
         }
         let t = self.expr(exprs[0]);
         self.flow(codes::TYPE_MISMATCH, exprs[0].anchor(), "The request of Wait.Map", &t, &request);
@@ -83,6 +83,6 @@ impl Checker<'_> {
             &f,
             &expected,
         );
-        Ty::Op(WAIT.to_owned(), Box::new(self.store.prune(&mapped)))
+        Ty::Request(WAIT.to_owned(), Box::new(self.store.prune(&mapped)))
     }
 }

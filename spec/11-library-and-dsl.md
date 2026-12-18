@@ -89,7 +89,7 @@ Vary only choices permitted by the runtime contract (§9 and §10.4). For exampl
 
 ### 11.4 Typed expectations and commands
 
-**Core library design.** A mock matching an `Op<F, A>` accepts answers of type `A`. A UI command can pair the same description with a mapping from `A` to its message type. A heterogeneous command queue hides each entry's answer type while preserving the relationship between request and mapping. The mapping must satisfy the queue's capture, transfer and lifetime checks. A stored closure can prevent serialization even if the request is portable.
+**Core library design.** A mock matching an `Effect<F, A>` accepts answers of type `A`. A UI command can pair the same description with a mapping from `A` to its message type. A heterogeneous command queue hides each entry's answer type while preserving the relationship between request and mapping. The mapping must satisfy the queue's capture, transfer and lifetime checks. A stored closure can prevent serialization even if the request is portable.
 
 ```text
 command(describe Clock.Sleep(seconds(1)), fn() { Reset })
