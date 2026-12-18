@@ -231,6 +231,8 @@ fn extension_loads_through_the_checker() {
         "contracts/answer-mismatch",
         "contracts/refutable-completion",
         "descriptions/describe",
+        "descriptions/packed",
+        "descriptions/hidden-answer",
         "descriptions/explicit-receiver",
         "descriptions/hole",
         "descriptions/match-coverage",

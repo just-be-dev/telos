@@ -77,6 +77,7 @@ impl Store {
                 fields.iter().map(|(k, f)| (k.clone(), self.subst(f, map))).collect(),
                 rest.map(|r| Box::new(self.subst(&r, map))),
             ),
+            Ty::Packed(f) => Ty::Packed(Box::new(self.subst(&f, map))),
             Ty::Request(e, a) => {
                 Ty::Request(Box::new(self.subst(&e, map)), Box::new(self.subst(&a, map)))
             }

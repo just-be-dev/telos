@@ -68,3 +68,45 @@ fn answer<A>(request: Effect<Directory, A>) -> A {
 - Type parameters `fn f<A>` are rigid in the body: `A` is refined only inside an
   arm whose request pattern fixes the operation's answer.
 - For generic effects (`effect E<T>`), see [Generics and rows](generics-and-rows.md).
+
+## Requests with different answer types (§5.9.3)
+
+Use `Effect<F>` when the caller knows the interface but each request can
+have a different answer. The [executable example](../conformance/extensions/cases/descriptions/packed.telos)
+stores a read returning `String` and a write returning `Unit` together.
+Run it with `telos run conformance/extensions/cases/descriptions/packed.telos`.
+
+```telos
+fn perform_encoded<F, A>(request: Effect<F, A>, encode: fn(A) -> String) -> String requires F {
+    encode(Effect.perform(request))
+}
+
+fn observe(request: Effect<Workspace>) -> String requires Workspace {
+    match request {
+        Workspace.Read(_) as read => perform_encoded(read, fn(text) { text })
+        Workspace.Write(_) as write => perform_encoded(write, fn(unit) { "written" })
+    }
+}
+```
+
+The operation pattern gives the alias its answer type. Passing the wrong
+encoder is a type error. Each arm produces the same output type, so the
+caller can process the entire list without learning any hidden type.
+
+### Protocol design for #9
+
+A protocol for a concrete interface can own the exhaustive match above.
+For each operation, choose the answer codec in the protocol's scope and
+pass its encoder to a generic helper. Derivation can generate these arms
+from the checked interface. A caller generic over `F` delegates to the
+protocol because it cannot enumerate the operations of an abstract `F`.
+
+This approach uses ordinary function arguments and pattern aliases. A
+general unpacking block would also need rules preventing an abstract
+answer type from escaping through results, captured variables and closures.
+The restricted match avoids introducing that type into user code.
+
+Decoding should return a packed request without calling a tool. Only
+execution needs the implementation of `F`, selected at the point of use.
+The example's string functions illustrate the type relationship. Wire
+formats, codec derivation and protocol generation remain separate work.

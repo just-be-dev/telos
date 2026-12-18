@@ -383,6 +383,41 @@ Inspectability implies neither equality nor portability. Matching arguments requ
 **Open.** How should an instance-bound description expose the chosen generative identity and enforce its lifetime? How should a generic interceptor forward a request to an outer implementation while preserving continuation ownership and cleanup? Defer both features and public syntax for generalized algebraic data types and existentials. Keep control over continuation resumption in `impl` clauses and the runtime.
 
 
+#### 5.9.3 Packed requests
+
+`Effect<F>` holds one `Effect<F, A>` with its complete answer type `A`
+hidden. Each value may hide a different type. The interface `F`, including
+its generic arguments and included operation identities, stays fixed.
+
+```text
+let requests: List<Effect<Workspace>> = [
+    describe Workspace.Read("notes"),
+    describe Workspace.Write("hello")
+]
+```
+
+1. A checked `Effect<F, A>` can flow to `Effect<F>`. Packing evaluates no
+   expressions, performs no operation and preserves every lifetime and
+   ownership obligation. The representation can stay unchanged. An
+   explicitly annotated list binding checks each element against the
+   packed item type. Ordinary list inference still expects a common item type.
+2. Packing is one-way. A result annotation cannot choose an answer for a
+   packed value. Reject direct `Effect.perform` on it and reject conversion
+   to another interface or another instance key.
+3. In a match on a packed request, a direct operation pattern with an alias,
+   such as `Workspace.Read(_) as read`, binds the original request at type
+   `Effect<Workspace, String>` if the declared answer is `String`. Use the
+   operation signature after generic substitution. The scrutinee keeps its
+   packed type. Apply the usual coverage and alternative-binding rules.
+4. Consume a packed request by matching on a concrete interface. An arm can
+   pass the alias to a function generic in both `F` and `A`, together with
+   any evidence specific to `A` such as an encoder of type `fn(A) -> String`.
+   A packed value supplies no codec. All arms must agree on the result under
+   the usual match rules. No fresh abstract answer type enters the outer scope.
+5. Performing the alias requires the original interface under the current
+   implementation. Matching an included operation keeps the enclosing
+   interface requirement, even when a narrower implementation is in scope.
+
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [5. Effect declarations and requirements (5.1–5.5)](05a-effect-declarations.md) · Next: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md)
 <!-- spec-nav:end -->

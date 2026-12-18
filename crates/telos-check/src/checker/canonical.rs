@@ -1686,7 +1686,9 @@ fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>
                 go(store, &f, size, occ);
                 go(store, &a, size, occ);
             }
-            Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => go(store, &i, size, occ),
+            Ty::Packed(i) | Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => {
+                go(store, &i, size, occ)
+            }
             Ty::Fn(params, ret, _) => {
                 for p in &params {
                     go(store, p, size, occ);
@@ -1739,7 +1741,9 @@ fn collect_vars(store: &crate::types::Store, t: &Ty, out: &mut HashSet<VarId>) {
             collect_vars(store, &f, out);
             collect_vars(store, &a, out);
         }
-        Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => collect_vars(store, &i, out),
+        Ty::Packed(i) | Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => {
+            collect_vars(store, &i, out)
+        }
         Ty::Fn(params, ret, _) => {
             for p in &params {
                 collect_vars(store, p, out);
@@ -1777,6 +1781,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
                 && same(store, x, y)
                 && store.reqs.raw(*r) == store.reqs.raw(*s)
         }
+        (Ty::Packed(e), Ty::Packed(f)) => same(store, e, f),
         (Ty::Request(e, x), Ty::Request(f, y)) => same(store, e, f) && same(store, x, y),
         (Ty::Error(r), Ty::Error(s)) => store.find_row(*r) == store.find_row(*s),
         (Ty::Live(x), Ty::Live(y))

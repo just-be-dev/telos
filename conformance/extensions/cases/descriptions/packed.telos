@@ -1,0 +1,32 @@
+effect Reader = | Read(path: String) -> String
+effect Workspace = | ..Reader | Write(value: String) -> Unit
+
+impl approved() for Workspace {
+    Read(path) => "read {path}"
+    Write(value) => ()
+}
+
+// The operation selects the encoder. The request itself carries no codec.
+fn perform_encoded<F, A>(request: Effect<F, A>, encode: fn(A) -> String) -> String requires F {
+    encode(Effect.perform(request))
+}
+
+fn observe(request: Effect<Workspace>) -> String requires Workspace {
+    match request {
+        Workspace.Read(_) as read => perform_encoded(read, fn(text) { text })
+        Workspace.Write(_) as write => perform_encoded(write, fn(unit) { "written" })
+    }
+}
+
+fn requests() -> List<Effect<Workspace>> requires {} {
+    let items: List<Effect<Workspace>> = [
+        describe Workspace.Read("notes"),
+        describe Workspace.Write("hello")
+    ]
+    items
+}
+
+fn main() {
+    let items = requests()
+    (observe(items[0]), observe(items[1])) given approved()
+}

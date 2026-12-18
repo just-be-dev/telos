@@ -1112,3 +1112,106 @@ fn main() {{
     );
     assert_eq!(run(&program), r#""local""#);
 }
+
+const PACKED: &str =
+    include_str!("../../../conformance/extensions/cases/descriptions/packed.telos");
+
+#[test]
+fn packed_requests_recover_only_the_matched_answer() {
+    assert_eq!(run(PACKED), r#"("read notes", "written")"#);
+    for (extra, message) in [
+        (
+            "fn forge(r: Effect<Workspace>) -> Effect<Workspace, String> { r }",
+            "expected Effect<Workspace, String>",
+        ),
+        ("fn leak(r: Effect<Workspace>) { Effect.perform(r) }", "answer type is hidden"),
+        (
+            "fn partial(r: Effect<Workspace>) { match r { Workspace.Read(_) => 0 } }",
+            "does not cover Workspace.Write",
+        ),
+        (
+            r#"fn wrong(r: Effect<Workspace>) {
+                match r {
+                    Workspace.Read(_) as x => perform_encoded(x, fn(n: Int) { "bad" })
+                    _ => ""
+                }
+            }"#,
+            "Argument 2 of perform_encoded: expected String, found Int",
+        ),
+        ("fn widen(r: Effect<Workspace>) -> Effect<Reader> { r }", "expected Effect<Reader>"),
+        (
+            "fn different(r: Effect<Workspace>) { match r { Reader.Read(_) => 1 } }",
+            "Request pattern",
+        ),
+    ] {
+        rejected(&format!("{PACKED}\n{extra}"), message);
+    }
+}
+
+#[test]
+fn packing_preserves_the_selected_interface_and_scope() {
+    let src = PACKED.replace("fn main()", "fn example()");
+    let program = format!(
+        r#"{src}
+impl denied() for Workspace {{
+    Read(path) => "denied"
+    Write(value) => ()
+}}
+fn main() {{
+    let r = requests()[0]
+    (observe(r), observe(r) given denied(), observe(r)) given approved()
+}}"#
+    );
+    assert_eq!(run(&program), r#"("read notes", "denied", "read notes")"#);
+    rejected(
+        &format!(
+            r#"{src}
+impl narrow() for Reader {{ Read(path) => path }}
+fn main() requires {{}} {{ observe(requests()[0]) given narrow() }}"#
+        ),
+        "requires Workspace",
+    );
+}
+
+#[test]
+fn packing_keeps_generic_keys_and_works_through_type_parameters() {
+    let src = r#"
+effect Reader<T> = | Read -> T | Clear -> Unit
+impl number() for Reader<Int> { Read => 42
+    Clear => () }
+fn pack<F, A>(r: Effect<F, A>) -> Effect<F> { r }
+fn get(r: Effect<Reader<Int>>) -> Int requires Reader<Int> {
+    match r {
+        Reader.Read as x => Effect.perform(x)
+        Reader.Clear as x => { Effect.perform(x)
+            0 }
+    }
+}
+fn main() { get(pack(describe Reader.Read)) given number() }
+"#;
+    assert_eq!(run(src), "42");
+    rejected(&format!("{src}\nfn bad(r: Effect<Reader<String>>) {{ get(r) }}"), "Reader<Int>");
+}
+
+#[test]
+fn packed_arguments_are_evaluated_once_and_dispatch_is_delayed() {
+    let src = r#"
+effect Counter = | Next -> Int
+effect Logger = | Log(n: Int) -> Int
+impl count() for Counter {
+    mut i = 0
+    Next => { i = i + 1
+        i }
+}
+impl log() for Logger { Log(n) => n }
+fn main() {
+    {
+        let r: Effect<Logger> = describe Logger.Log(Counter.Next)
+        match r {
+            Logger.Log(_) as x => (Effect.perform(x), Effect.perform(x), Counter.Next) given log()
+        }
+    } given count()
+}
+"#;
+    assert_eq!(run(src), "(1, 1, 2)");
+}
