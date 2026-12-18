@@ -336,7 +336,7 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 
 ### 5.9 Typed operation descriptions
 
-**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` is the effect interface declared with `effect` and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
+**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` names a fully applied effect interface or an effect parameter (§5.6.7) and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
 
 **Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Effect.perform(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
 
