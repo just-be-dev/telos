@@ -61,6 +61,8 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 
 ## Examples
 
+- [Agent harness](examples/agent/README.md) runs a generic Telos loop with a scripted model, typed tools, approval and replay. Try it with `node examples/agent/demo.mjs`.
+
 - [ATM](examples/atm.telos) models authentication and withdrawals as a state machine.
 - [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
 - [Plugin loading](examples/modules/README.md) loads modules through a fixture for the `Module<T>` effect. Static imports are specified but not implemented yet.

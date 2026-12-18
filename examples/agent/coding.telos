@@ -1,0 +1,27 @@
+effect Workspace =
+    | Read(path: String) -> String
+    | Write(path: String, content: String) -> Unit
+    | Search(query: String) -> List<String>
+
+effect Shell =
+    | Execute(command: String) -> String
+
+effect Coding =
+    | ..Workspace
+    | ..Shell
+
+effect Approval =
+    | Ask(command: String) -> Bool
+
+effect Process =
+    | Run(command: String) -> String
+
+impl supervised() for Shell {
+    Execute(command) => {
+        if Approval.Ask(command) {
+            Process.Run(command)
+        } else {
+            "Permission denied"
+        }
+    }
+}
