@@ -287,9 +287,9 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 
 ### 5.9 Typed operation descriptions
 
-**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. Preserve `Op<F, A>` for that purpose. It records the nominal operation and evaluated arguments, with no implementation or continuation attached.
+**Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` is the effect interface declared with `effect` and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
 
-**Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Op.invoke(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
+**Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Effect.perform(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
 
 ```text
 effect Directory =
@@ -299,7 +299,7 @@ effect Directory =
 fn lookup(id: Int) { Directory.Find(id) }
 
 let request = describe Directory.Find(next_id())
-let answer = Op.invoke(request)
+let answer = Effect.perform(request)
 let answers = List.map(ids, Directory.Find)
 ```
 
@@ -313,7 +313,7 @@ The first binding evaluates `next_id()` once. Only the second binding dispatches
 4. In pattern position, a payload case `F.Name(patterns)` or a nullary case `F.Name` tests the operation identity and matches stored arguments in declaration order without invoking the operation. A successful match establishes a branch-local equality between the abstract index and the operation's answer. Check the branch under that equality. Reject impossible cases and require coverage of all possible operations. Where inaccessible cases remain possible, require a fallback. Ordinary code cannot forge an index or expose private arguments.
 
 ```text
-fn empty_answer<A>(request: Op<Directory, A>) -> A {
+fn empty_answer<A>(request: Effect<Directory, A>) -> A {
     match request {
         Directory.Find(_) => Ok(None)
         Directory.Count => Ok(0)

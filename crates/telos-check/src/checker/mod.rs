@@ -132,8 +132,8 @@ enum CtorKind {
         fields: Vec<Ty>,
         state: Ty,
     },
-    /// A request pattern `Effect.Op(..)` over `Op<Effect, A>` (spec §5.9.1); its key
-    /// is `Effect.Op`, its family `Op/Effect`.
+    /// A request pattern `Effect.Op(..)` over `Effect<F, A>` (spec §5.9.1); its key
+    /// is `Effect.Op`, its family `Effect/F`.
     Request {
         effect: String,
         op: String,
@@ -142,7 +142,7 @@ enum CtorKind {
 
 /// The coverage family of the request descriptions of `effect`.
 pub(crate) fn request_family(effect: &str) -> String {
-    format!("Op/{effect}")
+    format!("Effect/{effect}")
 }
 
 /// A constructor usable in patterns.
@@ -931,7 +931,7 @@ impl<'p> Checker<'p> {
             self.base.push((name.clone(), CtorSig { info, kind: CtorKind::Error(name) }));
         }
         self.declare_ctors();
-        // Request patterns: one constructor per operation, so a match on `Op<F, A>`
+        // Request patterns: one constructor per operation, so a match on `Effect<F, A>`
         // is exhaustive when it names every operation of F.
         let requests: Vec<(String, CtorSig)> = self
             .effects
@@ -1439,8 +1439,8 @@ impl<'p> Checker<'p> {
         }
         match name {
             "Impl" => return self.resolve_installer(args, span),
-            // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
-            "Op" => {
+            // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
+            "Effect" => {
                 if !arity(self, 2) {
                     return Ty::Unknown;
                 }
@@ -1454,13 +1454,13 @@ impl<'p> Checker<'p> {
                     _ => {
                         self.error(
                             codes::UNKNOWN_TYPE,
-                            "The first argument of Op<F, A> must name a declared effect",
+                            "The first argument of Effect<F, A> must name a declared effect",
                             span,
                         );
                         return Ty::Unknown;
                     }
                 };
-                return Ty::Op(effect, Box::new(self.resolve(&args[1])));
+                return Ty::Request(effect, Box::new(self.resolve(&args[1])));
             }
             "Option" => {
                 if !arity(self, 1) {

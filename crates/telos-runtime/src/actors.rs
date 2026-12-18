@@ -239,7 +239,7 @@ fn accept(
     to: Option<WaitKey>,
 ) -> Result<(), Diagnostic> {
     m.push(Frame::Builtin(Box::new(BuiltinFrame::ActorReply { to, service })));
-    handlers::invoke(m, request, None, true)
+    handlers::perform(m, request, None, true)
 }
 
 /// On the owner: the clause answered. Reply (a caller cancelled after acceptance

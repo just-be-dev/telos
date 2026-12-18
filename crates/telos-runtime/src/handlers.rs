@@ -607,8 +607,8 @@ pub(crate) struct OpRef {
     describe: bool,
 }
 
-/// `describe Effect.Op(args)`: an `Op<Effect, A>` request description (spec §5.9).
-/// It holds the evaluated arguments and no installation; `Op.invoke` performs it
+/// `describe Effect.Op(args)`: an `Effect<F, A>` request description (spec §5.9).
+/// It holds the evaluated arguments and no installation; `Effect.perform` performs it
 /// under the evidence current at the invocation, as often as it is invoked.
 #[derive(Debug)]
 pub(crate) struct Described {
@@ -763,7 +763,7 @@ impl Effects {
     }
 
     /// The request-pattern constructors of the effects declared in `program`, in
-    /// declaration order: `Effect.Op`, of the family `Op/Effect` (spec §5.9.1), so a
+    /// declaration order: `Effect.Op`, of the family `Effect/F` (spec §5.9.1), so a
     /// `match` on a description covers it by naming every operation.
     pub(crate) fn request_constructors(&self, program: &ast::Program) -> Vec<(Name, CtorInfo)> {
         let mut out = Vec::new();
@@ -774,7 +774,7 @@ impl Effects {
                 continue;
             };
             let Some(def) = self.0.get(e.name.as_str()) else { continue };
-            let family = Family::Named(format!("Op/{}", def.name).into());
+            let family = Family::Named(format!("Effect/{}", def.name).into());
             for op in &def.ops {
                 let info = CtorInfo { family: family.clone(), arity: op.arity, union: false };
                 out.push((format!("{}.{}", def.name, op.name).into(), info));
@@ -2222,10 +2222,10 @@ pub(crate) fn apply(
     }
 }
 
-/// `Op.invoke(request)` (spec §5.9): perform the described operation under the
+/// `Effect.perform(request)` (spec §5.9): perform the described operation under the
 /// evidence current here, exactly as `Effect.Op(args)` written at this site would,
 /// with the arguments evaluated when the description was built.
-pub(crate) fn invoke(
+pub(crate) fn perform(
     m: &mut Machine,
     request: Value,
     site: Option<Span>,
@@ -2234,7 +2234,7 @@ pub(crate) fn invoke(
     let Value::Handler(HandlerValue(Repr::Described(d))) = &request else {
         return Err(defect(
             codes::TYPE_MISMATCH,
-            format!("Op.invoke expects a request description, got {}", show(&request)),
+            format!("Effect.perform expects a request description, got {}", show(&request)),
             site,
         ));
     };

@@ -215,7 +215,7 @@ pub enum PatternKind {
         args: Vec<Pattern>,
     },
     /// `Effect.Op(P, ...)` or `Effect.Op` (spec §5.9.1): a request description
-    /// (`Op<Effect, A>`) for that operation, its stored arguments matched in order.
+    /// (`Effect<F, A>`) for that operation, its stored arguments matched in order.
     /// Matching never performs the operation.
     Request {
         /// The effect.
@@ -596,7 +596,7 @@ pub enum ExprKind {
     /// `return` or `return value`: leave the innermost function (§2.2).
     Return(Option<Box<Expr>>),
     /// `describe Effect.Op(args)` (spec §5.9): evaluate the arguments once and build
-    /// an `Op<Effect, A>` request description without dispatching it. `describe` is a
+    /// an `Effect<F, A>` request description without dispatching it. `describe` is a
     /// contextual keyword; the parser accepts any postfix operand and the checker and
     /// runtime accept only a fully supplied interface operation.
     Describe(Box<Expr>),

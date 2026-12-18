@@ -357,3 +357,46 @@ fn a_captured_cell_is_reported_where_the_closure_captures_it() {
         ]
     );
 }
+
+#[test]
+fn described_effects_require_evidence_only_when_performed() {
+    let r = verified(
+        r#"
+effect Database =
+    | Get(key: String) -> String?
+
+fn direct(key: String) -> String? { Database.Get(key) }
+fn request(key: String) -> Effect<Database, String?> requires {} {
+    describe Database.Get(key)
+}
+fn perform(req: Effect<Database, String?>) -> String? {
+    Effect.perform(req)
+}
+fn inferred() { describe Database.Get("test") }
+"#,
+    );
+    rows(
+        &r,
+        &[
+            ("direct", &["Database"]),
+            ("request", &[]),
+            ("perform", &["Database"]),
+            ("inferred", &[]),
+        ],
+    );
+    assert_eq!(r.types["inferred"], "fn() -> Effect<Database, String?>");
+}
+
+#[test]
+fn rejects_retired_effect_request_spellings() {
+    for program in [
+        "effect E = | Get -> Int\nfn old_type(r: Op<E, Int>) { r }",
+        "effect E = | Get -> Int\nfn old_namespace() { Op.invoke(describe E.Get) }",
+        "effect E = | Get -> Int\nfn old_method() { Effect.invoke(describe E.Get) }",
+        "effect E = | Get -> Int\nfn wrong_order(r: Effect<Int, E>) { r }",
+        "fn wrong_arity(r: Effect<Int>) { r }",
+    ] {
+        let (_, r) = report(program);
+        assert_eq!(r.status, Status::Rejected, "{program}");
+    }
+}

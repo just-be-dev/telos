@@ -499,11 +499,6 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (2, 24),
         ),
         (
-            "fn f() -> Effect<Int> { 1 }",
-            "Use a direct result type and requires instead of Effect<...>",
-            (1, 17),
-        ),
-        (
             "impl h() for E {\n  A if true => 1\n}",
             "Guards are allowed on match and catch arms only, not on operation clauses",
             (2, 5),
@@ -691,9 +686,9 @@ fn types_records_and_absence_parse() {
 
 #[test]
 fn answer_contracts_and_request_descriptions() {
-    // Completion clause, type parameters, `Op<F, A>`, request patterns and `describe`
+    // Completion clause, type parameters, `Effect<F, A>`, request patterns and `describe`
     // (§5.9, §13.1; provisional spellings).
-    let text = "effect D =\n    | Find(id: Int) -> Int\nimpl h() for D {\n    Find(id) => id\n    return(v) => (v, 1)\n}\nfn f<A>(r: Op<D, A>) -> A {\n    match r {\n        D.Find(x) => x\n    }\n}\nfn g() { describe D.Find(1) }\n";
+    let text = "effect D =\n    | Find(id: Int) -> Int\nimpl h() for D {\n    Find(id) => id\n    return(v) => (v, 1)\n}\nfn f<A>(r: Effect<D, A>) -> A {\n    match r {\n        D.Find(x) => x\n    }\n}\nfn g() { describe D.Find(1) }\n";
     let out = dumped(text);
     assert!(out.contains("(completion"), "{out}");
     assert!(out.contains("(request D.Find"), "{out}");

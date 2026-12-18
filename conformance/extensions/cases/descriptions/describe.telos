@@ -21,18 +21,18 @@ impl directory() for Directory {
 
 fn invoked_twice() {
     let request = describe Counter.Next
-    (Op.invoke(request), Op.invoke(request)) given counting_from(5)
+    (Effect.perform(request), Effect.perform(request)) given counting_from(5)
 }
 
 // Arguments are evaluated once, when the description is built.
 fn arguments_once() {
     {
         let request = describe Directory.Find(Counter.Next)
-        (Op.invoke(request), Op.invoke(request), Counter.Next)
+        (Effect.perform(request), Effect.perform(request), Counter.Next)
     } given { counting_from(1), directory() }
 }
 
-fn answer<A>(request: Op<Directory, A>) -> A {
+fn answer<A>(request: Effect<Directory, A>) -> A {
     match request {
         Directory.Find(id) => id + 1
         Directory.Count => 0

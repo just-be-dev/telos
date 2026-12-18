@@ -86,9 +86,9 @@ pub(crate) enum Ty {
     Record(BTreeMap<String, Ty>, Option<Box<Ty>>),
     /// A declared tagged union with its type arguments (§2.3.3).
     Union(String, Vec<Ty>),
-    /// `Op<Effect, A>`: a request description of an operation of `Effect` answering
+    /// `Effect<F, A>`: a request description of an operation of `F` answering
     /// `A` (spec §5.9).
-    Op(String, Box<Ty>),
+    Request(String, Box<Ty>),
     /// `B ..R` (spec §5.8.1): the payload `B` around which the full computation row
     /// `R` (a variable, or a [`Ty::Shape`] once bound) adds its completion layers.
     /// Pruning a `Full` whose row is bound gives the concrete type.
@@ -230,7 +230,7 @@ pub(crate) struct Store {
     /// The level new variables are created at (1 while a declaration group is checked).
     pub(crate) level: u32,
     /// Local type equations on rigid variables, innermost last: an arm matching a
-    /// request refines the answer parameter of `Op<F, A>` (spec §5.9.1).
+    /// request refines the answer parameter of `Effect<F, A>` (spec §5.9.1).
     equations: Vec<(VarId, Ty)>,
     /// Interface inclusion (spec §5.6.5): each effect's transitively included effects.
     pub(crate) includes: Rc<BTreeMap<String, Vec<String>>>,
@@ -537,7 +537,7 @@ impl Store {
                     self.occurs_adjust(v, input)?;
                 }
             }
-            Ty::Op(_, answer) => self.occurs_adjust(v, &answer)?,
+            Ty::Request(_, answer) => self.occurs_adjust(v, &answer)?,
             Ty::Full(payload, row) => {
                 self.occurs_adjust(v, &payload)?;
                 self.occurs_adjust(v, &row)?;
@@ -673,7 +673,9 @@ impl Store {
             // A projection (spec §5.6.5): a reference to an installation of an effect
             // that includes `y` may be used as a `y`, never the other way.
             (Ty::Live(x), Ty::Live(y)) if mode == Mode::Flow && self.includes(x, y) => Ok(()),
-            (Ty::Op(x, p), Ty::Op(y, q)) if x == y => self.relate_in(p, q, Mode::Unify, &a, &e),
+            (Ty::Request(x, p), Ty::Request(y, q)) if x == y => {
+                self.relate_in(p, q, Mode::Unify, &a, &e)
+            }
             (Ty::Shape(xf, xa), Ty::Shape(yf, ya)) if xa == ya => match (xf, yf) {
                 (None, None) => Ok(()),
                 (Some(x), Some(y)) if mode == Mode::Flow => self.flow_row(*x, *y),
@@ -901,7 +903,9 @@ impl Store {
                 let deps = self.reqs.copy(c.deps, level, self.level, m.qmap);
                 Ty::Config(Box::new(ConfigTy { args, answer, input, deps, ..*c }))
             }
-            Ty::Op(effect, answer) => Ty::Op(effect, Box::new(self.copy(&answer, level, m))),
+            Ty::Request(effect, answer) => {
+                Ty::Request(effect, Box::new(self.copy(&answer, level, m)))
+            }
             Ty::Full(payload, row) => {
                 let payload = self.copy(&payload, level, m);
                 Ty::Full(Box::new(payload), Box::new(self.copy(&row, level, m)))
@@ -1031,8 +1035,8 @@ impl Store {
                 out.push_str(&effect);
             }
             Ty::Live(effect) => out.push_str(&effect),
-            Ty::Op(effect, answer) => {
-                out.push_str("Op<");
+            Ty::Request(effect, answer) => {
+                out.push_str("Effect<");
                 out.push_str(&effect);
                 out.push_str(", ");
                 self.write(&answer, names, out);
@@ -1140,7 +1144,7 @@ impl Store {
             Ty::Handler(_) => internal("handler", names),
             Ty::Config(_) => internal("configuration", names),
             Ty::State(_) => internal("state", names),
-            Ty::Op(..) => internal("request", names),
+            Ty::Request(..) => internal("request", names),
             Ty::Full(..) | Ty::Shape(..) => internal("row", names),
             Ty::Unknown => T::Unknown,
             Ty::Var(v) => {
@@ -1171,7 +1175,7 @@ impl Store {
                     || h.answer.as_ref().is_some_and(|a| self.has_unknown(a))
             }
             Ty::Config(c) => c.answer.as_ref().is_some_and(|a| self.has_unknown(a)),
-            Ty::Op(_, answer) => self.has_unknown(&answer),
+            Ty::Request(_, answer) => self.has_unknown(&answer),
             Ty::Full(payload, _) => self.has_unknown(&payload),
             _ => false,
         }
@@ -1201,7 +1205,7 @@ impl Store {
                     self.free_vars(i, out);
                 }
             }
-            Ty::Result(item, _) | Ty::Option(item) | Ty::List(item) | Ty::Op(_, item) => {
+            Ty::Result(item, _) | Ty::Option(item) | Ty::List(item) | Ty::Request(_, item) => {
                 self.free_vars(&item, out);
             }
             Ty::Fn(params, ret, _) => {
@@ -1245,7 +1249,7 @@ impl Store {
             | Ty::Config(_)
             | Ty::Effect(_)
             | Ty::Live(_)
-            | Ty::Op(..)
+            | Ty::Request(..)
             | Ty::Full(..)) => Some(p),
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
             Ty::Result(ok, _) => self.incomparable(&ok),

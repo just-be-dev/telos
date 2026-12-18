@@ -137,7 +137,7 @@ type Next =
     | Received(String)
     | TimedOut
 
-fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     let message = describe Wait.Map(incoming, Received)
     let delay = describe Wait.Sleep(seconds(5))
     let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })
@@ -145,7 +145,7 @@ fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
 }
 
 fn main() requires Wait {
-    Op.invoke(next(describe Wait.Receive("inbox")))
+    Effect.perform(next(describe Wait.Receive("inbox")))
 }
 "#;
 

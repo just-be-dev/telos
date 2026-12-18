@@ -1506,7 +1506,7 @@ impl Parser<'_> {
     }
 
     /// `<A, B>` after a function name: its type parameters (spec §5.9.1 writes
-    /// `fn answer<A>(request: Op<Directory, A>) -> A`). Each is an upper-case name.
+    /// `fn answer<A>(request: Effect<Directory, A>) -> A`). Each is an upper-case name.
     fn type_params(&mut self) -> PResult<Vec<Ident>> {
         if !self.is_sym(Symbol::Lt) {
             return Ok(Vec::new());
@@ -1751,11 +1751,6 @@ impl Parser<'_> {
     fn named_type(&mut self) -> PResult<Type> {
         let name = self.expect_upper_path()?;
         let start = name.span.start;
-        if name.name == "Effect" && self.is_sym(Symbol::Lt) {
-            return Err(
-                self.error_here("Use a direct result type and requires instead of Effect<...>")
-            );
-        }
         let args = self.type_args()?;
         Ok(Type { kind: TypeKind::Name { name, args }, span: self.span_from(start) })
     }

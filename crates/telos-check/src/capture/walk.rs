@@ -1214,7 +1214,7 @@ impl<'p> Analyzer<'p> {
     // --- calls --------------------------------------------------------------------------
 
     fn call(&mut self, callee: &Expr, args: &[Arg], open: Span, span: Span) -> Val {
-        // Prelude `List` and `Op`, operations, qualified constructors.
+        // Prelude `List` and `Effect`, operations, qualified constructors.
         if let ExprKind::Member { object, name } = &callee.kind {
             let object_name = match &object.kind {
                 ExprKind::Var(n) if !self.scopes.iter().any(|e| &e.name == n) => Some(n.as_str()),
@@ -1235,7 +1235,7 @@ impl<'p> Analyzer<'p> {
                     self.args(args);
                     return Val::owned();
                 }
-                Some("Op") if name.name == "invoke" => {
+                Some("Effect") if name.name == "perform" => {
                     for a in args {
                         if let Arg::Expr(a) = a {
                             let v = self.expr(a);

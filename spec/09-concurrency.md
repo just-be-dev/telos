@@ -132,7 +132,7 @@ Install the actor **outside** the task scope that shares it. The inner scope joi
 #### 9.4.1 Installation and calls
 
 1. Evaluate the installer expression once in the installing fiber. The wrapper owns a private structured lifetime for the service fiber. Run setup once on that fiber. The local service loop runs under the installed implementation. Once ready, expose a fresh forwarding capability and run the user's body on the installing fiber. On setup failure skip that body, unwind completed acquisitions and return the failure to the caller.
-2. Evaluate arguments once at the call or explicit description site. At dispatch, resolve the receiver as in §5.6.1. If it selects the actor, submit the nominal operation and evaluated arguments to that owner, then suspend the caller for its typed reply. The runtime retains the caller's continuation on the caller's side. No public message, reply handle or instance-bound `Op` is required.
+2. Evaluate arguments once at the call or explicit description site. At dispatch, resolve the receiver as in §5.6.1. If it selects the actor, submit the nominal operation and evaluated arguments to that owner, then suspend the caller for its typed reply. The runtime retains the caller's continuation on the caller's side. No public message, reply handle or instance-bound `Effect` is required.
 3. Accept waiting callers in FIFO order of submission under §9.3. Each caller can have one outstanding synchronous call. Keep pending arguments with the blocked caller until acceptance. Execute one operation to completion before accepting another, including when the active operation suspends. Account for blocked callers and retained values under host limits.
 4. Deliver the exact ordinary answer, including any optional or error layers, once. A declared `Err` is a reply. The caller decides whether to propagate it. Apply §9.1 if it becomes a child's outer failure. A call returning `Unit` also waits for completion.
 
@@ -154,13 +154,13 @@ To choose between task completion and a timeout, observe a forked call through �
 
 ### 9.5 Selective waiting
 
-**Core.** `Op<Wait, A>` describes one synchronization request with answer `A`. Constructing it registers no wait (§5.9). `Op.invoke(request)` waits under the selected provider. An ordinary callback requiring `Wait` can make multiple calls and cannot stand in for a selectable request.
+**Core.** `Effect<Wait, A>` describes one synchronization request with answer `A`. Constructing it registers no wait (§5.9). `Effect.perform(request)` waits under the selected provider. An ordinary callback requiring `Wait` can make multiple calls and cannot stand in for a selectable request.
 
 ```text
 let short = describe Wait.Sleep(seconds(1))
 let long = describe Wait.Sleep(seconds(5))
 let either = describe Wait.Choose([short, long])
-Op.invoke(either)
+Effect.perform(either)
 ```
 
 Construction starts no timers and acquires no scheduler registrations. Each invocation resolves `Wait` once under §5.6.1 and starts a fresh selection. A relative timer starts at that invocation. All alternatives use the same logical start time. Reuse still requires reusable captures.
@@ -173,8 +173,8 @@ Construction starts no timers and acquires no scheduler registrations. Each invo
 effect Wait =
     | Offer<A>(source: Source<A>) -> A
     | Sleep(duration: Duration) -> Unit
-    | Choose<A>(requests: List<Op<Wait, A>>) -> A
-    | Map<A, B>(request: Op<Wait, A>, transform: fn(A) -> B) -> B
+    | Choose<A>(requests: List<Effect<Wait, A>>) -> A
+    | Map<A, B>(request: Effect<Wait, A>, transform: fn(A) -> B) -> B
 ```
 
 A primitive offer describes a possible transition, such as receiving one item or observing a task's completion. A library can expose a ready-to-bind operation or return a request hiding its source. A source preserves the authority, lifetime and usage restrictions of the resource. Only a provider implementing the synchronization contract may supply primitive offers. Keep provider-private payloads opaque under §5.9.1.
@@ -186,7 +186,7 @@ type Next =
     | Received(String)
     | TimedOut
 
-fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     let message = describe Wait.Map(incoming, Received)
     let delay = describe Wait.Sleep(seconds(5))
     let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })

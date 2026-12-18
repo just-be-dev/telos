@@ -738,14 +738,14 @@ describe("REPL engine: tasks", () => {
         "type Next =",
         "    | Received(String)",
         "    | TimedOut",
-        "fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {",
+        "fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {",
         "    let message = describe Wait.Map(incoming, Received)",
         "    let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })",
         "    describe Wait.Choose([message, timeout])",
         "}",
       ].join("\n"),
     );
-    const ask = repl.submit('Op.invoke(next(describe Wait.Receive("inbox")))');
+    const ask = repl.submit('Effect.perform(next(describe Wait.Receive("inbox")))');
     expect(ask).toMatchObject({ op: "Receive", task: "0", waiting: [{ op: "Sleep" }] });
     expect(repl.choose(0)).toMatchObject({ op: "Sleep", waiting: [{ op: "Receive" }] });
     expect(repl.answer("()")).toEqual({
