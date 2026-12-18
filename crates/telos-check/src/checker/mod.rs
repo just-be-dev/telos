@@ -133,8 +133,8 @@ enum CtorKind {
         fields: Vec<Ty>,
         state: Ty,
     },
-    /// A request pattern `Effect.Op(..)` over `Op<Effect, A>` (spec §5.9.1); its key
-    /// is `Effect.Op`, its family `Op/Effect`.
+    /// A request pattern `Effect.Op(..)` over `Effect<F, A>` (spec §5.9.1); its key
+    /// is `Effect.Op`, its family `Effect/F`.
     Request {
         effect: String,
         op: String,
@@ -143,7 +143,7 @@ enum CtorKind {
 
 /// The coverage family of the request descriptions of `effect`.
 pub(crate) fn request_family(effect: &str) -> String {
-    format!("Op/{effect}")
+    format!("Effect/{effect}")
 }
 
 /// A constructor usable in patterns.
@@ -938,7 +938,7 @@ impl<'p> Checker<'p> {
             self.base.push((name.clone(), CtorSig { info, kind: CtorKind::Error(name) }));
         }
         self.declare_ctors();
-        // Request patterns: one constructor per operation, so a match on `Op<F, A>`
+        // Request patterns: one constructor per operation, so a match on `Effect<F, A>`
         // is exhaustive when it names every operation of F.
         let requests: Vec<(String, CtorSig)> = self
             .effects
@@ -1171,10 +1171,15 @@ impl<'p> Checker<'p> {
                 && self.effect_vars.contains(v)
             {
                 if !r.args.get(i).is_none_or(Vec::is_empty) {
-                    self.error(codes::REQUIREMENTS, "An effect parameter is already applied", e.span);
+                    self.error(
+                        codes::REQUIREMENTS,
+                        "An effect parameter is already applied",
+                        e.span,
+                    );
                     continue;
                 }
-                self.effect_args_here.push((format!("{}{}", canonical::PARAM_SLOT, e.name), vec![Ty::Var(*v)]));
+                self.effect_args_here
+                    .push((format!("{}{}", canonical::PARAM_SLOT, e.name), vec![Ty::Var(*v)]));
                 set.insert(e.name.clone());
                 continue;
             }
@@ -1457,13 +1462,13 @@ impl<'p> Checker<'p> {
         }
         match name {
             "Impl" => return self.resolve_installer(args, span),
-            // `Op<F, A>`: a request description of effect F answering A (spec §5.9).
-            "Op" => {
+            // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
+            "Effect" => {
                 if !arity(self, 2) {
                     return Ty::Unknown;
                 }
                 let effect = Box::new(self.interface_arg(&args[0]));
-                return Ty::Op(effect, Box::new(self.resolve(&args[1])));
+                return Ty::Request(effect, Box::new(self.resolve(&args[1])));
             }
             "Option" => {
                 if !arity(self, 1) {
@@ -1815,7 +1820,9 @@ impl<'p> Checker<'p> {
                 continue;
             }
             let var = self.store.rigid(&p.name);
-            if self.kinds.parameters.contains(&p.span) && let Ty::Var(v) = var {
+            if self.kinds.parameters.contains(&p.span)
+                && let Ty::Var(v) = var
+            {
                 self.effect_vars.insert(v);
             }
             written.push((p.name.clone(), var));

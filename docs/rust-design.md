@@ -162,7 +162,7 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
 
   `Wait.Choose(list)` and `Wait.Map(request, f)` are built-in combinators, valid
   only under `describe`; the checker types them as §9.5.1's schematic signatures.
-  `Op.invoke` of a choice (`wait.rs`) flattens the tree depth-first in list order,
+  `Effect.perform` of a choice (`wait.rs`) flattens the tree depth-first in list order,
   parks the task on one fresh decision and issues one host request per leaf, all
   with the task's path. The host owns the clock and the message sources (decisions
   1a and 3b): it answers a `Sleep` when the timer fires and a `Receive` with the next
@@ -181,7 +181,7 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   `timer-wins`):
 
   ```telos
-  fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+  fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
       let message = describe Wait.Map(incoming, Received)
       let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })
       describe Wait.Choose([message, timeout])

@@ -1,4 +1,4 @@
-type Job<F> = | Request(Op<F, String>)
+type Job<F> = | Request(Effect<F, String>)
 effect Model<F> = | Generate -> Job<F>
 effect Workspace = | Read(path: String) -> String
 effect Coding = | ..Workspace | Count -> Int
@@ -16,8 +16,8 @@ impl model() for Model<Coding> {
 impl number() for Reader<Int> { Read => 42 }
 impl word() for Reader<String> { Read => "hello" }
 
-fn execute<F, A>(request: Op<F, A>) -> A requires F {
-    Op.invoke(request)
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
 }
 
 // The Model key determines F even when the abstract requirement comes first.
@@ -31,12 +31,12 @@ fn composed() {
     agent() given { project(), model() }
 }
 
-fn pair<F, G, A, B>(x: Op<F, A>, y: Op<G, B>) -> (A, B) requires F | G {
+fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires F | G {
     (execute(x), execute(y))
 }
 
 fn distinct() {
-    let x: Op<Reader<Int>, Int> = describe Reader.Read
-    let y: Op<Reader<String>, String> = describe Reader.Read
+    let x: Effect<Reader<Int>, Int> = describe Reader.Read
+    let y: Effect<Reader<String>, String> = describe Reader.Read
     pair(x, y) given { word(), number() }
 }

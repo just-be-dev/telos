@@ -170,7 +170,7 @@ impl Checker<'_> {
             }
         }
         let mut interfaces = HashSet::new();
-        let mut work = vec![("Op".to_owned(), 0)];
+        let mut work = vec![("Effect".to_owned(), 0)];
         while let Some(key) = work.pop() {
             if let Some(next) = dependents.remove(&key) {
                 work.extend(next.into_iter().cloned());
@@ -186,7 +186,10 @@ impl Checker<'_> {
             if interfaces.contains(slot) {
                 self.error(
                     codes::UNKNOWN_TYPE,
-                    format!("{} is an effect parameter and cannot be used as a value type", ids[slot].name),
+                    format!(
+                        "{} is an effect parameter and cannot be used as a value type",
+                        ids[slot].name
+                    ),
                     *at,
                 );
             }
@@ -204,7 +207,10 @@ impl Checker<'_> {
             if values.contains(slot) {
                 self.error(
                     codes::REQUIREMENTS,
-                    format!("{} is a value type and cannot be used as a requirement", ids[slot].name),
+                    format!(
+                        "{} is a value type and cannot be used as a requirement",
+                        ids[slot].name
+                    ),
                     *at,
                 );
             }

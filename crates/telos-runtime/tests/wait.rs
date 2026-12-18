@@ -17,7 +17,7 @@ error Boom
 type Next =
     | Received(String)
     | TimedOut
-fn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     let message = describe Wait.Map(incoming, Received)
     let delay = describe Wait.Sleep(seconds(5))
     let timeout = describe Wait.Map(delay, fn(unit) {
@@ -81,7 +81,7 @@ fn done(run: &mut Run) -> String {
     }
 }
 
-const MAIN: &str = "fn main() { Op.invoke(next(describe Wait.Receive(\"inbox\"))) }";
+const MAIN: &str = "fn main() { Effect.perform(next(describe Wait.Receive(\"inbox\"))) }";
 
 #[test]
 fn a_choice_issues_one_request_per_alternative_in_list_order() {
@@ -133,7 +133,7 @@ fn main() {
     let b = describe Wait.Map(describe Wait.Receive(\"b\"), fn(s) { 2 })
     let inner = describe Wait.Map(describe Wait.Choose([a, b]), fn(n) { n * 10 })
     let late = describe Wait.Map(describe Wait.Sleep(seconds(1)), fn(u) { 0 })
-    Op.invoke(describe Wait.Choose([inner, late]))
+    Effect.perform(describe Wait.Choose([inner, late]))
 }
 ";
     let mut run = start(src);
@@ -146,7 +146,7 @@ fn main() {
 
 #[test]
 fn a_primitive_leaf_invoked_alone_is_an_ordinary_request() {
-    let mut run = start("fn main() { Op.invoke(describe Wait.Sleep(seconds(2))) }");
+    let mut run = start("fn main() { Effect.perform(describe Wait.Sleep(seconds(2))) }");
     let reqs = outstanding(&mut run);
     assert_eq!(shown(&reqs), ["0 Wait.Sleep(2)"]);
     run.complete(reqs[0].0, Value::Unit).expect("answers");
@@ -158,8 +158,8 @@ fn choices_in_sibling_tasks_are_independent() {
     let src = "
 fn main() {
     Task.scope(fn() {
-        let a = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"a\"))) })
-        let b = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"b\"))) })
+        let a = Task.Fork(fn() { Effect.perform(next(describe Wait.Receive(\"a\"))) })
+        let b = Task.Fork(fn() { Effect.perform(next(describe Wait.Receive(\"b\"))) })
         (a.Join, b.Join)
     })
 }
@@ -187,7 +187,7 @@ fn a_failing_sibling_cancels_a_waiting_choice_and_withdraws_every_leaf() {
     let src = "
 fn main() {
     Task.scope(fn() {
-        let w = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"a\"))) })
+        let w = Task.Fork(fn() { Effect.perform(next(describe Wait.Receive(\"a\"))) })
         let f = Task.Fork(fn() {
             Log.Ev(\"fail\")
             Boom
@@ -228,7 +228,7 @@ impl local() for Wait {
     Receive(_) => \"local\"
 }
 fn main() {
-    Op.invoke(next(describe Wait.Receive(\"a\"))) given local()
+    Effect.perform(next(describe Wait.Receive(\"a\"))) given local()
 }
 ";
     let source = Source::new("test", format!("{PRELUDE}{src}")).expect("small");
@@ -245,7 +245,7 @@ fn an_empty_choice_waits_until_cancelled() {
     let src = "
 fn main() {
     Task.scope(fn() {
-        let w = Task.Fork(fn() { Op.invoke(describe Wait.Choose([])) })
+        let w = Task.Fork(fn() { Effect.perform(describe Wait.Choose([])) })
         let f = Task.Fork(fn() { Boom })
         (f.Join!, w.Join)
     })!
@@ -275,8 +275,8 @@ fn a_batch_settles_each_decision_once_and_refuses_as_a_whole() {
     let src = "
 fn main() {
     Task.scope(fn() {
-        let a = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"a\"))) })
-        let b = Task.Fork(fn() { Op.invoke(next(describe Wait.Receive(\"b\"))) })
+        let a = Task.Fork(fn() { Effect.perform(next(describe Wait.Receive(\"a\"))) })
+        let b = Task.Fork(fn() { Effect.perform(next(describe Wait.Receive(\"b\"))) })
         (a.Join, b.Join)
     })
 }

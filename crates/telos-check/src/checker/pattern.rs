@@ -21,7 +21,7 @@ impl Checker<'_> {
     }
 
     /// [`Self::pattern`], keeping the local equations a request pattern makes: a
-    /// `match` arm on `Op<F, A>` with a rigid `A` checks its body knowing `A` is the
+    /// `match` arm on `Effect<F, A>` with a rigid `A` checks its body knowing `A` is the
     /// matched operation's answer (spec §5.9.1, "indexed matching"). The caller drops
     /// them with [`crate::types::Store::forget`].
     pub(super) fn pattern_refining(&mut self, p: &Pattern, ty: &Ty) -> bool {
@@ -34,7 +34,7 @@ impl Checker<'_> {
     }
 
     /// A request pattern `Effect.Op(args)` against `ty`, which must be
-    /// `Op<Effect, A>`. Matching inspects the description; it performs nothing.
+    /// `Effect<F, A>`. Matching inspects the description; it performs nothing.
     fn request_pattern(
         &mut self,
         p: &Pattern,
@@ -43,7 +43,8 @@ impl Checker<'_> {
         bound: &mut Vec<(String, Ty)>,
     ) -> bool {
         let Some((sig, keys)) =
-            self.effect_here_args(effect, p.span).map(|(e, keys)| (e.op(op).cloned(), keys)) else {
+            self.effect_here_args(effect, p.span).map(|(e, keys)| (e.op(op).cloned(), keys))
+        else {
             let message = format!("Unknown effect {effect} in a request pattern");
             self.error(codes::PATTERN, message, p.span);
             return false;
@@ -63,8 +64,15 @@ impl Checker<'_> {
             return false;
         }
         match self.store.prune(ty) {
-            Ty::Op(e, answer) if matches!(self.store.prune(&e), Ty::Interface(n, _) if n == effect) => {
-                if !self.unify(codes::PATTERN, p.span, "Request pattern", &e, &Ty::Interface(effect.to_owned(), keys)) {
+            Ty::Request(e, answer) if matches!(self.store.prune(&e), Ty::Interface(n, _) if n == effect) =>
+            {
+                if !self.unify(
+                    codes::PATTERN,
+                    p.span,
+                    "Request pattern",
+                    &e,
+                    &Ty::Interface(effect.to_owned(), keys),
+                ) {
                     return false;
                 }
                 if let Some(v) = self.store.rigid_of(&answer) {
@@ -82,7 +90,14 @@ impl Checker<'_> {
             }
             _ => {
                 let answer = self.store.fresh();
-                if !self.expect(p, ty, &Ty::Op(Box::new(Ty::Interface(effect.to_owned(), keys)), Box::new(answer))) {
+                if !self.expect(
+                    p,
+                    ty,
+                    &Ty::Request(
+                        Box::new(Ty::Interface(effect.to_owned(), keys)),
+                        Box::new(answer),
+                    ),
+                ) {
                     return false;
                 }
             }
@@ -304,7 +319,13 @@ impl Checker<'_> {
                     .effect_sig(effect)
                     .and_then(|(sig, keys)| Some((sig.op(op)?.params.clone(), keys)))
                     .unwrap_or_default();
-                (params, Ty::Op(Box::new(Ty::Interface(effect.clone(), keys)), Box::new(self.store.fresh())))
+                (
+                    params,
+                    Ty::Request(
+                        Box::new(Ty::Interface(effect.clone(), keys)),
+                        Box::new(self.store.fresh()),
+                    ),
+                )
             }
         }
     }

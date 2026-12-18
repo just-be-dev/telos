@@ -819,11 +819,11 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
-        if matches!(&object.kind, ExprKind::Var(n) if n == "Op") && self.is_prelude("Op") {
-            let message = if name == "invoke" {
-                "Op.invoke must be called directly with one request description".to_owned()
+        if matches!(&object.kind, ExprKind::Var(n) if n == "Effect") && self.is_prelude("Effect") {
+            let message = if name == "perform" {
+                "Effect.perform must be called directly with one request description".to_owned()
             } else {
-                format!("Op has no function {name}; it has Op.invoke(request)")
+                format!("Effect has no function {name}; it has Effect.perform(request)")
             };
             self.error(codes::UNKNOWN_NAME, message, at);
             return Ty::Unknown;
@@ -1043,14 +1043,14 @@ impl Checker<'_> {
             && self.is_prelude("List")
     }
 
-    fn is_op_invoke(&self, callee: &Expr) -> bool {
+    fn is_effect_perform(&self, callee: &Expr) -> bool {
         matches!(&callee.kind, ExprKind::Member { object, name }
-            if name.name == "invoke" && matches!(&object.kind, ExprKind::Var(n) if n == "Op"))
-            && self.is_prelude("Op")
+            if name.name == "perform" && matches!(&object.kind, ExprKind::Var(n) if n == "Effect"))
+            && self.is_prelude("Effect")
     }
 
     /// `describe F.Name(args)` (spec §5.9, Proposed spelling): evaluates the
-    /// arguments once and builds an `Op<F, A>` without dispatching. Only a fully
+    /// arguments once and builds an `Effect<F, A>` without dispatching. Only a fully
     /// supplied operation named through its effect qualifies: no explicit instance
     /// receiver, no holes, no other call. Building it requires nothing of F.
     fn describe(&mut self, operand: &Expr, at: Span) -> Ty {
@@ -1083,7 +1083,8 @@ impl Checker<'_> {
         }
         let Some((op, keys)) = self
             .effect_here_args(&effect, at)
-            .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys))) else {
+            .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
+        else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);
             return Ty::Unknown;
@@ -1124,7 +1125,7 @@ impl Checker<'_> {
                 }
             }
         }
-        Ty::Op(Box::new(Ty::Interface(effect, keys)), Box::new(op.answer))
+        Ty::Request(Box::new(Ty::Interface(effect, keys)), Box::new(op.answer))
     }
 
     fn not_describable(&mut self, at: Span) -> Ty {
@@ -1136,19 +1137,21 @@ impl Checker<'_> {
         Ty::Unknown
     }
 
-    /// `Op.invoke(request)`: performs the stored operation under the current evidence
+    /// `Effect.perform(request)`: performs the stored operation under the current evidence
     /// for its effect, which it therefore requires; answers `A`.
-    fn op_invoke(&mut self, args: &[Arg], at: Span) -> Ty {
+    fn effect_perform(&mut self, args: &[Arg], at: Span) -> Ty {
         let [Arg::Expr(request)] = args else {
-            self.error(codes::ARITY, "Op.invoke takes one request description", at);
+            self.error(codes::ARITY, "Effect.perform takes one request description", at);
             return Ty::Unknown;
         };
         let t = self.expr(request);
         match self.store.prune(&t) {
-            Ty::Op(effect, answer) => {
+            Ty::Request(effect, answer) => {
                 match self.store.prune(&effect) {
                     Ty::Interface(n, args) => self.require_at(&n, args, at),
-                    Ty::Var(v) => self.require_at(telos_syntax::prelude::PERFORM_SLOT, vec![Ty::Var(v)], at),
+                    Ty::Var(v) => {
+                        self.require_at(telos_syntax::prelude::PERFORM_SLOT, vec![Ty::Var(v)], at)
+                    }
                     _ => {}
                 }
                 *answer
@@ -1156,14 +1159,14 @@ impl Checker<'_> {
             Ty::Never | Ty::Unknown => Ty::Unknown,
             Ty::Var(_) => {
                 self.incomplete(
-                    "Op.invoke of a request whose effect is not known here; its requirement is not checked",
+                    "Effect.perform of a request whose effect is not known here; its requirement is not checked",
                     at,
                 );
                 Ty::Unknown
             }
             other => {
                 let message = format!(
-                    "Op.invoke expects a request description Op<F, A>, got {}",
+                    "Effect.perform expects a request description Effect<F, A>, got {}",
                     self.fmt(&other)
                 );
                 self.error(codes::TYPE_MISMATCH, message, request.anchor());
@@ -1289,8 +1292,8 @@ impl Checker<'_> {
         if self.is_prelude_err(callee) {
             return self.err(args, at);
         }
-        if self.is_op_invoke(callee) {
-            return self.op_invoke(args, at);
+        if self.is_effect_perform(callee) {
+            return self.effect_perform(args, at);
         }
         match self.task_member(callee) {
             Some("scope") => return self.task_scope(args, at),
@@ -1502,7 +1505,9 @@ impl Checker<'_> {
             } else if let Some(here) = self.current_req() {
                 let except = tracked
                     .iter()
-                    .map(|(e, _)| e.strip_prefix(super::canonical::PARAM_SLOT).unwrap_or(e).to_owned())
+                    .map(|(e, _)| {
+                        e.strip_prefix(super::canonical::PARAM_SLOT).unwrap_or(e).to_owned()
+                    })
                     .collect();
                 self.store.reqs.edge(req, here, except);
                 for (effect, args) in tracked {

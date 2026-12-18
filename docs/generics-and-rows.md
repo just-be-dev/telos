@@ -38,8 +38,8 @@ fn show<T>(value: T) -> String requires Display<T> {
 A function can require the effect named by the request it receives.
 
 ```telos
-fn execute<F, A>(request: Op<F, A>) -> A requires F {
-    Op.invoke(request)
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
 }
 ```
 

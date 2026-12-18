@@ -1062,7 +1062,7 @@ fn effect_arguments_preserve_scoped_evidence() {
         r#"{POLYMORPHIC}
 impl local() for Reader<String> {{ Read => "local" }}
 fn main() {{
-    let r: Op<Reader<String>, String> = describe Reader.Read
+    let r: Effect<Reader<String>, String> = describe Reader.Read
     (execute(r), execute(r) given local(), execute(r)) given word()
 }}"#
     );
@@ -1072,7 +1072,9 @@ fn main() {{
 #[test]
 fn effect_arguments_check_missing_and_ambiguous_evidence() {
     rejected(
-        &format!("{POLYMORPHIC}\nfn main() requires {{}} {{ execute(describe Workspace.Read(\"x\")) }}"),
+        &format!(
+            "{POLYMORPHIC}\nfn main() requires {{}} {{ execute(describe Workspace.Read(\"x\")) }}"
+        ),
         "requires Workspace outside its declared requirements",
     );
     rejected(

@@ -471,10 +471,12 @@ impl Lowerer {
                     {
                         Node::Const(Value::Builtin(Builtin::StringScalars))
                     }
-                    (ExprKind::Var(op), _)
-                        if op == "Op" && name.name == "invoke" && self.effect("Op").is_none() =>
+                    (ExprKind::Var(effect), _)
+                        if effect == "Effect"
+                            && name.name == "perform"
+                            && self.effect("Effect").is_none() =>
                     {
-                        Node::Const(Value::Builtin(Builtin::OpInvoke))
+                        Node::Const(Value::Builtin(Builtin::EffectPerform))
                     }
                     (ExprKind::Var(task), _)
                         if task == "Task"

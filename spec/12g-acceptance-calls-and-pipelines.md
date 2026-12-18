@@ -14,7 +14,7 @@
 | Match `describe Random.Int(1, 6)` against `Random.Int(lo, hi)` | Bind both limits without drawing. |
 | Select an operation where a canonical implementation exists, then invoke under a matching local installation | Use the local installation. |
 | Match an ordinary closure as an operation description | Reject. Only explicit descriptions support operation patterns. |
-| Supply `store.Read("name")` as `Op<Storage, String?>` | Reject loss of the explicit receiver. |
+| Supply `store.Read("name")` as `Effect<Storage, String?>` | Reject loss of the explicit receiver. |
 | Compare `fold(xs, 0) { s, n => s + n }` with `fold(xs, 0, fn(s, n) { s + n })` | Check, evaluate and report both identically. A block without `=>` is a zero-parameter closure. |
 | Write `return`, `break` or an operation inside a trailing closure | Treat each as inside the explicit `fn`: `return` leaves the closure, `break` cannot reach an outer loop and the operation is handled where the closure runs. |
 | Write `f() { a: 1 }`, `f() { 1 } { 2 }` or `x <\| f() { y => y }` | Reject each. A trailing closure is never a record, a call takes one and `<\|` or `<-` cannot add an argument after it. |

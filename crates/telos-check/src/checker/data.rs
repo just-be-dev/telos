@@ -175,8 +175,7 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_TYPE, message, decl.span);
             return None;
         }
-        let args: Vec<Ty> =
-            self.at_site(decl.span, |c| c.resolve_args(&name.name, args));
+        let args: Vec<Ty> = self.at_site(decl.span, |c| c.resolve_args(&name.name, args));
         self.union_def(target, visiting)?;
         Some(self.store.alternatives(&name.name, &args))
     }

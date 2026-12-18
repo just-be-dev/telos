@@ -1059,16 +1059,7 @@ impl Checker<'_> {
                     (&site.effect, &args)
                 };
                 let index = plan.requests.len();
-                self.resolve_site(
-                    &site.env,
-                    span,
-                    effect,
-                    actual,
-                    0,
-                    0,
-                    &mut plan,
-                    &mut leftover,
-                );
+                self.resolve_site(&site.env, span, effect, actual, 0, 0, &mut plan, &mut leftover);
                 if let Some(r) = plan.requests.get_mut(index) {
                     r.destination = destination;
                 }
@@ -1228,7 +1219,13 @@ impl Checker<'_> {
         // not discharge it.
         let passed_on = env.withs.iter().find(|w| self.offers(&w.effect, effect)).map(|w| w.outer);
         let dynamic = |plan: &mut Plan, leftover: &mut Vec<(String, Option<ReqId>)>, target| {
-            plan.requests.push(Request { start, effect: effect.to_owned(), target, destination: None, rebind: None });
+            plan.requests.push(Request {
+                start,
+                effect: effect.to_owned(),
+                target,
+                destination: None,
+                rebind: None,
+            });
             let row = match target {
                 Target::Incoming(_) => passed_on.flatten(),
                 _ => None,
@@ -1373,7 +1370,8 @@ impl Checker<'_> {
                     plan.requests.push(Request {
                         start,
                         effect: effect.to_owned(),
-                        destination: None, target: Target::Layer(*layer),
+                        destination: None,
+                        target: Target::Layer(*layer),
                         rebind: None,
                     });
                     return;
@@ -1393,7 +1391,8 @@ impl Checker<'_> {
                 plan.requests.push(Request {
                     start,
                     effect: effect.to_owned(),
-                    destination: None, target: Target::Layer(layer),
+                    destination: None,
+                    target: Target::Layer(layer),
                     rebind: None,
                 });
                 for (prereq, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
@@ -1550,7 +1549,9 @@ impl Checker<'_> {
         // repeats an interface, materialize an explicit frame for each callee.
         let mut seen = HashSet::new();
         if plan.requests.iter().any(|r| {
-            r.destination.is_some() || matches!(r.target,Target::Incoming(i) if i>0) || !seen.insert((r.start, &r.effect))
+            r.destination.is_some()
+                || matches!(r.target,Target::Incoming(i) if i>0)
+                || !seen.insert((r.start, &r.effect))
         }) {
             match keyed_layers(plan, env, span, 0) {
                 Ok(layers) => plan.layers = layers,
@@ -1681,7 +1682,7 @@ fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>
                     go(store, i, size, occ);
                 }
             }
-            Ty::Op(f, a) => {
+            Ty::Request(f, a) => {
                 go(store, &f, size, occ);
                 go(store, &a, size, occ);
             }
@@ -1734,7 +1735,7 @@ fn collect_vars(store: &crate::types::Store, t: &Ty, out: &mut HashSet<VarId>) {
                 collect_vars(store, i, out);
             }
         }
-        Ty::Op(f, a) => {
+        Ty::Request(f, a) => {
             collect_vars(store, &f, out);
             collect_vars(store, &a, out);
         }
@@ -1776,7 +1777,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
                 && same(store, x, y)
                 && store.reqs.raw(*r) == store.reqs.raw(*s)
         }
-        (Ty::Op(e, x), Ty::Op(f, y)) => same(store, e, f) && same(store, x, y),
+        (Ty::Request(e, x), Ty::Request(f, y)) => same(store, e, f) && same(store, x, y),
         (Ty::Error(r), Ty::Error(s)) => store.find_row(*r) == store.find_row(*s),
         (Ty::Live(x), Ty::Live(y))
         | (Ty::State(x), Ty::State(y))

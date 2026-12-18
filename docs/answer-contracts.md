@@ -33,12 +33,12 @@ impl collect() for Counter {
 ## Request descriptions (§5.9 "Proposed spelling")
 
 ```telos
-let request = describe Directory.Find(Counter.Next)   // Op<Directory, Int>
-Op.invoke(request)                                     // performs Find now
+let request = describe Directory.Find(Counter.Next)   // Effect<Directory, Int>
+Effect.perform(request)                               // performs Find now
 ```
 
 The first line calls `Counter.Next` once and saves the result as the argument
-to `Directory.Find`. Only the second line calls `Find`. Invoke the same
+to `Directory.Find`. Only the second line calls `Find`. Perform the same
 description again and you'll make another `Find` request with the same
 argument, without calling `Next` again.
 
@@ -47,14 +47,14 @@ order. Supply all arguments and name the operation through its effect. The
 loader rejects explicit receivers (`describe c.Next`), holes and other calls.
 
 A description captures no handler installation and adds no requirement for
-the stored operation until you invoke it. `Op.invoke(request)` uses the
+the stored operation until you perform it. `Effect.perform(request)` uses the
 evidence in scope at the call site, just like writing `F.Name(args)` there.
 Each call creates a fresh request, so it never reuses a one-shot continuation.
 
 ## Request patterns and indexed answers (§5.9.1)
 
 ```telos
-fn answer<A>(request: Op<Directory, A>) -> A {
+fn answer<A>(request: Effect<Directory, A>) -> A {
     match request {
         Directory.Find(id) => id + 1    // here A = Int
         Directory.Count => 0
@@ -63,7 +63,7 @@ fn answer<A>(request: Op<Directory, A>) -> A {
 ```
 
 - `F.Op(patterns)` matches a description of that operation and its stored
-  arguments; matching never performs it. A `match` on `Op<F, A>` must cover every
+  arguments; matching never performs it. A `match` on `Effect<F, A>` must cover every
   operation of `F` (or use `_`).
 - Type parameters `fn f<A>` are rigid in the body: `A` is refined only inside an
   arm whose request pattern fixes the operation's answer.
