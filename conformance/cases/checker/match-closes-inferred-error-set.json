@@ -1,0 +1,26 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A match closes the inferred error set it covers",
+  "source": "match-closes-inferred-error-set.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4", "§8.2"],
+  "load": "ok",
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "undeclared-error",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 31
+        },
+        "message": "Argument 1 of open: Unavailable is not in the declared error set NotFound"
+      }
+    ],
+    "types": {
+      "open": "fn(Result<'a, NotFound>) -> String"
+    }
+  },
+  "runs": []
+}

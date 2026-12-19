@@ -85,7 +85,7 @@ fn the_overrides_are_valid_and_narrow() {
     assert_eq!(
         bases,
         BTreeMap::from([
-            (Basis::LoadTimeTyping, 48),
+            (Basis::LoadTimeTyping, 49),
             (Basis::Completion, 1),
             (Basis::DiscardedResult, 1),
             (Basis::Ambiguity, 1),
@@ -342,7 +342,7 @@ fn spec_mode_changes_only_what_it_declares() {
     // Every load or check an override declares is judged against it (changed or not).
     let declared: usize =
         corpus.applied.values().map(|a| usize::from(a.load) + usize::from(a.check)).sum();
-    assert_eq!(declared, 62);
+    assert_eq!(declared, 63);
     let unchanged: Vec<&(String, String)> = before
         .keys()
         .filter(|(id, s)| {
@@ -353,10 +353,10 @@ fn spec_mode_changes_only_what_it_declares() {
         })
         .filter(|k| !changed.contains(*k))
         .collect();
-    // 14 of the 62 belong to split fixtures, which reference mode does not run; each of
-    // the other 48 changes its verdict.
+    // 14 of the 63 belong to split fixtures, which reference mode does not run; each of
+    // the other 49 changes its verdict.
     assert!(unchanged.is_empty(), "{unchanged:#?}");
-    assert_eq!(changed.len(), 48);
+    assert_eq!(changed.len(), 49);
 }
 
 /// The discrepancies spec mode leaves visible, by case and item. Fixing one changes
@@ -382,15 +382,15 @@ fn spec_mode_keeps_the_known_discrepancies_visible() {
     }
     // None is left: every normative item of the checker passes or is pending.
     assert_eq!(failing, BTreeMap::new());
-    assert_eq!(summary.cases, 102);
+    assert_eq!(summary.cases, 103);
     assert_eq!(
         (summary.normative.pass, summary.normative.fail, summary.normative.pending),
-        (181, 0, 93)
+        (183, 0, 93)
     );
     // Legacy aliases/type-alias-declaration, failures/catch-block and patterns/guard
     // expect the prototype's rejection of `type` declarations, `catch` and match guards;
     // telos-check accepts them, as their quirks say a conforming implementation should.
-    assert_eq!((summary.legacy.pass, summary.legacy.fail, summary.legacy.pending), (5, 3, 2));
+    assert_eq!((summary.legacy.pass, summary.legacy.fail, summary.legacy.pending), (5, 3, 1));
     // Nothing runs, so no run passes in either mode.
     assert_eq!(summary.normative_runs.pass + summary.legacy_runs.pass, 0);
 

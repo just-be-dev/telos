@@ -193,6 +193,9 @@ struct RowSlot {
     names: BTreeSet<String>,
     fixed: bool,
     level: u32,
+    /// Values of this error set are compared with `==`: every member's payload must
+    /// be comparable, including members inference adds later.
+    comparable: bool,
 }
 
 /// A generalized type: variables deeper than `level` are copied on each use.
@@ -236,6 +239,11 @@ pub(crate) struct Store {
     /// Local type equations on rigid variables, innermost last: an arm matching a
     /// request refines the answer parameter of `Effect<F, A>` (spec §5.9.1).
     equations: Vec<(VarId, Ty)>,
+    /// While [`Store::refine`] runs: a rigid variable met by another type is assumed
+    /// equal to it instead of failing.
+    refining: bool,
+    /// The declared errors' payload types, for comparability.
+    pub(crate) errors: Rc<BTreeMap<String, Vec<Ty>>>,
     /// Interface inclusion (spec §5.6.5): each effect's transitively included effects.
     pub(crate) includes: Rc<BTreeMap<String, Vec<String>>>,
 }
@@ -336,7 +344,7 @@ impl Store {
 
     pub(crate) fn row<I: IntoIterator<Item = String>>(&mut self, names: I, fixed: bool) -> RowId {
         let names = names.into_iter().collect();
-        self.rows.push(RowSlot { link: None, names, fixed, level: self.level });
+        self.rows.push(RowSlot { link: None, names, fixed, level: self.level, comparable: false });
         self.rows.len() - 1
     }
 
@@ -384,6 +392,13 @@ impl Store {
         self.rows[self.find_row(r)].fixed
     }
 
+    /// Close an inferred error row to the errors it holds now: a match relied on
+    /// no other error reaching it (spec §2.3.4).
+    pub(crate) fn fix_row(&mut self, r: RowId) {
+        let root = self.find_row(r);
+        self.rows[root].fixed = true;
+    }
+
     pub(crate) fn format_row(&self, r: RowId) -> String {
         row_text(self.row_names(r))
     }
@@ -411,7 +426,8 @@ impl Store {
                 )));
             }
             self.rows[y].link = Some(x);
-            return Ok(());
+            self.rows[x].comparable |= self.rows[y].comparable;
+            return self.check_comparable_row(x);
         }
         let (keep, gone) = if self.rows[y].fixed { (y, x) } else { (x, y) };
         if self.rows[keep].fixed {
@@ -425,7 +441,27 @@ impl Store {
             self.rows[keep].names.extend(gone_names);
         }
         self.rows[keep].level = self.rows[keep].level.min(self.rows[gone].level);
+        self.rows[keep].comparable |= self.rows[gone].comparable;
         self.rows[gone].link = Some(keep);
+        self.check_comparable_row(keep)
+    }
+
+    /// A compared error set may hold only errors whose payloads are comparable.
+    fn check_comparable_row(&self, r: RowId) -> Unify {
+        let root = self.find_row(r);
+        if !self.rows[root].comparable {
+            return Ok(());
+        }
+        for name in &self.rows[root].names {
+            for field in self.errors.get(name).into_iter().flatten() {
+                if let Some(bad) = self.incomparable(field) {
+                    return Err(Mismatch::row(format!(
+                        "error {name} carries {} values, which cannot be compared with == or !=, and values of this error set are compared",
+                        self.format(&bad)
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -459,7 +495,7 @@ impl Store {
             self.rows[e].names.extend(names);
             let level = self.rows[a].level;
             self.lower_row_level(e, level);
-            return Ok(());
+            return self.check_comparable_row(e);
         }
         self.unify_rows(a, e)
     }
@@ -475,7 +511,7 @@ impl Store {
             return Err(self.not_declared(extra, root));
         }
         self.rows[root].names.extend(names.iter().cloned());
-        Ok(())
+        self.check_comparable_row(root)
     }
 
     fn occurs_adjust(&mut self, v: VarId, t: &Ty) -> Unify {
@@ -598,6 +634,21 @@ impl Store {
             && let Some(t) = self.equation(y)
         {
             return self.relate(&a, &t, mode);
+        }
+        if self.refining {
+            // Some instantiation of the parameter could make the two types equal.
+            if let Some(x) = ra
+                && !self.mentions(&e, x)
+            {
+                self.assume(x, e.clone());
+                return Ok(());
+            }
+            if let Some(y) = re
+                && !self.mentions(&a, y)
+            {
+                self.assume(y, a.clone());
+                return Ok(());
+            }
         }
         let fail = |s: &Self| Err(s.mismatch(&a, &e));
         match (&a, &e) {
@@ -808,6 +859,39 @@ impl Store {
         self.relate(a, b, Mode::Unify)
     }
 
+    /// Unify, treating the written type parameters in scope as unknowns: where a rigid
+    /// variable meets another type, assume they are equal (until [`Store::forget`])
+    /// instead of failing. Succeeds when some instantiation of the parameters makes
+    /// the types equal; this decides whether an indexed request case is possible and
+    /// gives its branch-local equations (spec §5.9.1).
+    pub(crate) fn refine(&mut self, a: &Ty, b: &Ty) -> Unify {
+        let was = std::mem::replace(&mut self.refining, true);
+        let out = self.relate(a, b, Mode::Unify);
+        self.refining = was;
+        out
+    }
+
+    /// Whether `t` mentions the variable `v`, following the local equations.
+    fn mentions(&self, t: &Ty, v: VarId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![t.clone()];
+        while let Some(t) = todo.pop() {
+            let mut vars = std::collections::HashSet::new();
+            self.free_vars(&t, &mut vars);
+            for w in vars {
+                if w == v {
+                    return true;
+                }
+                if seen.insert(w)
+                    && let Some(eq) = self.equation(w)
+                {
+                    todo.push(eq);
+                }
+            }
+        }
+        false
+    }
+
     pub(crate) fn flow(&mut self, actual: &Ty, expected: &Ty) -> Unify {
         self.relate(actual, expected, Mode::Flow)
     }
@@ -867,6 +951,7 @@ impl Store {
         }
         let names = self.rows[root].names.clone();
         let copy = self.row(names, false);
+        self.rows[copy].comparable = self.rows[root].comparable;
         rmap.insert(root, copy);
         copy
     }
@@ -1277,8 +1362,15 @@ impl Store {
         }
     }
 
-    /// The part of a type that cannot be compared with `==`, if any.
+    /// The part of a type that cannot be compared with `==`, if any: looking through
+    /// the payloads of a union's constructors and of the errors of an error set.
     pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
+        self.incomparable_in(t, &mut std::collections::HashSet::new())
+    }
+
+    /// [`Self::incomparable`]; `seen` holds the unions (with their arguments) and
+    /// errors already looked through, so a recursive type ends.
+    fn incomparable_in(&self, t: &Ty, seen: &mut std::collections::HashSet<String>) -> Option<Ty> {
         match self.prune(t) {
             p @ (Ty::Fn(..)
             | Ty::View(_)
@@ -1289,14 +1381,140 @@ impl Store {
             | Ty::Packed(_)
             | Ty::Request(..)
             | Ty::Full(..)) => Some(p),
-            Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),
-            Ty::Result(ok, _) => self.incomparable(&ok),
-            Ty::Option(item) | Ty::List(item) => self.incomparable(&item),
-            Ty::Record(fields, _) => fields.values().find_map(|f| self.incomparable(f)),
+            Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable_in(i, seen)),
+            Ty::Result(ok, row) => {
+                self.incomparable_in(&ok, seen).or_else(|| self.incomparable_errors(row, seen))
+            }
+            Ty::Error(row) => self.incomparable_errors(row, seen),
+            Ty::Option(item) | Ty::List(item) => self.incomparable_in(&item, seen),
+            Ty::Record(fields, _) => fields.values().find_map(|f| self.incomparable_in(f, seen)),
+            Ty::Union(name, args) if self.unions.contains_key(&name) => {
+                // Polymorphic recursion could instantiate a union without end: past a
+                // bound, give up and call it incomparable.
+                if seen.len() > 256 {
+                    return Some(Ty::Union(name, args));
+                }
+                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
+                if !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                    return None;
+                }
+                self.alternatives(&name, &args)
+                    .iter()
+                    .flat_map(|a| &a.fields)
+                    .find_map(|f| self.incomparable_in(f, seen))
+            }
             Ty::Interface(_, args) | Ty::Union(_, args) => {
-                args.iter().find_map(|a| self.incomparable(a))
+                args.iter().find_map(|a| self.incomparable_in(a, seen))
             }
             _ => None,
+        }
+    }
+
+    /// Whether a compared value of type `t` may hold a value of a type parameter: a
+    /// rigid variable or one of `generic`, which the declarations' signatures mention.
+    /// A caller may instantiate it with a function type, so [`Self::incomparable`]
+    /// cannot decide here that `t` is comparable.
+    pub(crate) fn compares_var(&self, t: &Ty, generic: &std::collections::HashSet<VarId>) -> bool {
+        self.compares_var_in(t, generic, &mut std::collections::HashSet::new())
+    }
+
+    fn compares_var_in(
+        &self,
+        t: &Ty,
+        generic: &std::collections::HashSet<VarId>,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> bool {
+        match self.prune(t) {
+            Ty::Var(v) => generic.contains(&v) || self.vars[v].rigid.is_some(),
+            Ty::Tuple(items) | Ty::Interface(_, items) => {
+                items.iter().any(|i| self.compares_var_in(i, generic, seen))
+            }
+            Ty::Result(ok, _) | Ty::Option(ok) | Ty::List(ok) => {
+                self.compares_var_in(&ok, generic, seen)
+            }
+            Ty::Record(fields, rest) => {
+                rest.as_deref().is_some_and(|r| self.compares_var_in(r, generic, seen))
+                    || fields.values().any(|f| self.compares_var_in(f, generic, seen))
+            }
+            Ty::Union(name, args) if self.unions.contains_key(&name) => {
+                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
+                if seen.len() > 256 || !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                    return false;
+                }
+                self.alternatives(&name, &args)
+                    .iter()
+                    .flat_map(|a| &a.fields)
+                    .any(|f| self.compares_var_in(f, generic, seen))
+            }
+            Ty::Union(_, args) => args.iter().any(|a| self.compares_var_in(a, generic, seen)),
+            _ => false,
+        }
+    }
+
+    /// The incomparable part of a payload of an error in `row`, if any.
+    fn incomparable_errors(
+        &self,
+        row: RowId,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> Option<Ty> {
+        for name in self.row_names(row) {
+            if !seen.insert(format!("error {name}")) {
+                continue;
+            }
+            for field in self.errors.get(name).into_iter().flatten() {
+                if let Some(bad) = self.incomparable_in(field, seen) {
+                    return Some(bad);
+                }
+            }
+        }
+        None
+    }
+
+    /// Record that values of `t` are compared: every inferred error set they may
+    /// carry admits only errors with comparable payloads from now on, so a caller
+    /// cannot add one that holds a function. Call after
+    /// [`Self::incomparable`] found nothing.
+    pub(crate) fn require_comparable(&mut self, t: &Ty) {
+        let mut rows = Vec::new();
+        self.compared_rows(t, &mut std::collections::HashSet::new(), &mut rows);
+        for r in rows {
+            let root = self.find_row(r);
+            if !self.rows[root].fixed {
+                self.rows[root].comparable = true;
+            }
+        }
+    }
+
+    fn compared_rows(
+        &self,
+        t: &Ty,
+        seen: &mut std::collections::HashSet<String>,
+        out: &mut Vec<RowId>,
+    ) {
+        match self.prune(t) {
+            Ty::Tuple(items) | Ty::Interface(_, items) => {
+                items.iter().for_each(|i| self.compared_rows(i, seen, out));
+            }
+            Ty::Result(ok, row) => {
+                self.compared_rows(&ok, seen, out);
+                out.push(row);
+            }
+            Ty::Error(row) => out.push(row),
+            Ty::Option(item) | Ty::List(item) => self.compared_rows(&item, seen, out),
+            Ty::Record(fields, _) => {
+                fields.values().for_each(|f| self.compared_rows(f, seen, out));
+            }
+            Ty::Union(name, args) => {
+                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
+                if seen.len() > 256 || !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                    return;
+                }
+                args.iter().for_each(|a| self.compared_rows(a, seen, out));
+                for alt in self.alternatives(&name, &args) {
+                    alt.fields.iter().for_each(|f| self.compared_rows(f, seen, out));
+                }
+            }
+            _ => {}
         }
     }
 }

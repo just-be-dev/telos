@@ -58,7 +58,7 @@ fn core_check_reports() {
             v => panic!("{}: every source with a check parses: {v:?}", c.id),
         }
     }
-    assert_eq!(pass, 66);
+    assert_eq!(pass, 67);
     assert_eq!(
         fail,
         [
@@ -148,7 +148,7 @@ fn core_loads_through_the_checker() {
         ]
     );
     // checker/incomplete-ambiguous-operation among them (§5: ambiguous at its source).
-    assert_eq!(statically_rejected.len() - legacy.len(), 36);
+    assert_eq!(statically_rejected.len() - legacy.len(), 37);
 }
 
 #[test]

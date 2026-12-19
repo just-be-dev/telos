@@ -8,10 +8,10 @@ use telos_conformance::format::{Case, CaseError, Mode, Tier};
 use telos_conformance::{Component, Implementation, Policy, Strictness, Verdict, run_all};
 
 /// Update these when the corpus grows (`node conformance/run.ts` prints the same totals).
-const CASES: usize = 87;
-const RUNS: usize = 99;
+const CASES: usize = 88;
+const RUNS: usize = 98;
 const NORMATIVE_RUNS: usize = 77;
-const LEGACY_RUNS: usize = 22;
+const LEGACY_RUNS: usize = 21;
 
 #[test]
 fn every_case_decodes_with_the_reference_totals() {

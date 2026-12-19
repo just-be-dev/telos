@@ -131,13 +131,16 @@ impl Checker<'_> {
                 {
                     // A fixed answer index restricts both expansion and coverage.
                     // Probe a snapshot so one feasible case never constrains another.
+                    // An operation is impossible only when no instantiation of the
+                    // type parameters in scope makes its answer the fixed one: inside
+                    // `fn f<T>`, `get -> T` stays possible for an `Int` answer.
                     if let Ty::Request(_, answer) = self.store.prune(ty)
                         && !matches!(self.store.prune(&answer), Ty::Var(_))
                     {
                         let mut store = self.store.clone();
                         if store.unify(&f, &Ty::Interface(n.clone(), keys)).is_ok() {
                             sig.ops.retain(|op| {
-                                if store.clone().unify(&op.answer, &answer).is_ok() {
+                                if store.clone().refine(&op.answer, &answer).is_ok() {
                                     return true;
                                 }
                                 impossible_operations.push(format!("{n}.{}", op.name));

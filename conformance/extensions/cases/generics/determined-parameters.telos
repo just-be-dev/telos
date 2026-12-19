@@ -23,13 +23,7 @@ impl<T> Iterate<List<T>, T, Int> {
 }
 
 impl<T> Backward<List<T>, T, Int> {
-    Last(xs) => {
-        mut i = 0
-        while List.get(xs, i) != None {
-            i += 1
-        }
-        i - 1
-    }
+    Last(xs) => List.length(xs) - 1
     Prev(xs, i) => match List.get(xs, i) {
         Some(x) => Some((x, i - 1))
         None => None

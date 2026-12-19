@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use telos_core::Span;
 use telos_syntax::ast::{Literal, Pattern, PatternKind};
 
-use super::coverage::{Constructors, format_pattern};
+use super::coverage::{self, Constructors, CoverageResult, format_pattern};
 use super::{Checker, CtorInfo, CtorKind, Ctors, find_ctor};
 use crate::codes;
 use crate::types::Ty;
@@ -97,8 +97,17 @@ impl Checker<'_> {
                         self.store.assume(v, sig.answer.clone());
                     }
                 } else if !matches!(self.store.prune(&answer), Ty::Var(_)) {
+                    // A fixed answer: the case is possible when some instantiation of
+                    // the type parameters in scope gives the operation that answer
+                    // (`get -> T` against `Int` in `fn f<T>`), and the arm is checked
+                    // under those equations (`T = Int`).
+                    let mark = self.store.assumptions();
+                    let refined = self.store.refine(&answer, &sig.answer);
+                    if self.in_alternatives > 0 || refined.is_err() {
+                        self.store.forget(mark);
+                    }
                     let context = format!("Pattern {} can never match", format_pattern(p));
-                    if !self.unify(codes::PATTERN, p.span, &context, &answer, &sig.answer) {
+                    if !self.check(codes::PATTERN, p.span, &context, refined) {
                         return false;
                     }
                 }
@@ -417,14 +426,79 @@ impl Checker<'_> {
         span: Span,
         known: &[(usize, bool)],
     ) -> Constructors {
+        let mut out = self.base_ctors(columns);
+        let Some(row) = self.named_error_row(columns, patterns, span) else { return out };
+        let open = !self.store.row_fixed(row)
+            && !known.iter().any(|(r, k)| *k && self.store.find_row(*r) == row);
+        if !open {
+            self.close_errors(&mut out, row);
+        }
+        out
+    }
+
+    /// Reachability and exhaustiveness of the rows of a `match`, a handler clause set
+    /// or an irrefutable pattern over `columns` (spec §2.3.4). Operations in
+    /// `impossible` are left out of coverage (§5.9.1).
+    ///
+    /// An inferred error set is not closed: a generic scrutinee may carry errors no
+    /// pattern names (spec §2.3.4, "a generic match must also account for any unknown
+    /// tail"). When the rows are exhaustive only if the set holds exactly the errors
+    /// they name, the set is closed to those errors, so a caller passing another error
+    /// is rejected; otherwise the rows need a catch-all.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn exhaustiveness(
+        &mut self,
+        rows: &[Vec<&Pattern>],
+        guarded: &[bool],
+        columns: &[Ty],
+        span: Span,
+        known: &[(usize, bool)],
+        literals_complete: bool,
+        impossible: &[String],
+    ) -> Result<CoverageResult, String> {
+        let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
+        let mut ctors = self.base_ctors(columns);
+        if !impossible.is_empty() {
+            ctors.retain(|(name, _)| !impossible.contains(name));
+        }
+        let Some(row) = self.named_error_row(columns, &all, span) else {
+            return coverage::analyze(rows, guarded, &ctors, literals_complete);
+        };
+        let mut closed = ctors.clone();
+        self.close_errors(&mut closed, row);
+        let result = coverage::analyze(rows, guarded, &closed, literals_complete)?;
+        if self.store.row_fixed(row) {
+            return Ok(result);
+        }
+        let open = coverage::analyze_open(rows, guarded, &ctors, literals_complete)?;
+        if result.missing.is_none() && open.missing.is_some() {
+            // Exhaustive only over the errors written or already known: no other
+            // error may reach this match.
+            self.store.fix_row(row);
+        }
+        let known = known.iter().any(|(r, k)| *k && self.store.find_row(*r) == row);
+        // Reachability over a row only the patterns filled assumes nothing about it.
+        let unreachable = if known { result.unreachable } else { open.unreachable };
+        Ok(CoverageResult { unreachable, missing: result.missing })
+    }
+
+    /// Every constructor with its coverage family, unions specialized to `columns`.
+    fn base_ctors(&mut self, columns: &[Ty]) -> Constructors {
         let mut out = self.ctor_infos(&self.ctors.clone());
         self.union_families(columns, &mut out);
-        let mut named = false;
-        for p in patterns {
-            named |= self.names_error(p);
-        }
-        if !named {
-            return out;
+        out
+    }
+
+    /// The one error row the patterns name errors of, or `None` when they name none
+    /// or name errors of several rows (then reported as not checked).
+    fn named_error_row(
+        &mut self,
+        columns: &[Ty],
+        patterns: &[&Pattern],
+        span: Span,
+    ) -> Option<usize> {
+        if !patterns.iter().any(|p| self.names_error(p)) {
+            return None;
         }
         let mut rows = Vec::new();
         for c in columns {
@@ -437,21 +511,20 @@ impl Checker<'_> {
                 "These patterns name errors from several error sets; whether every error is handled is not checked",
                 span,
             );
-            return out;
+            return None;
         };
-        let open = !self.store.row_fixed(*row)
-            && !known.iter().any(|(r, k)| *k && self.store.find_row(*r) == *row);
-        if open {
-            return out;
-        }
-        let names: Vec<String> = self.store.row_names(*row).iter().cloned().collect();
+        Some(*row)
+    }
+
+    /// Make the members of error row `row` one closed coverage family.
+    fn close_errors(&self, out: &mut Constructors, row: usize) {
+        let names: Vec<String> = self.store.row_names(row).iter().cloned().collect();
         let family = format!("errors {}", names.join(" | "));
-        for (name, info) in &mut out {
+        for (name, info) in out {
             if names.contains(name) && info.family == super::ERROR_FAMILY {
                 *info = CtorInfo { family: family.clone(), arity: info.arity };
             }
         }
-        out
     }
 
     fn names_error(&self, p: &Pattern) -> bool {

@@ -301,7 +301,7 @@ test("patterns of different kinds in one position are rejected", () => {
   );
 });
 
-test("error sets are open without types: an unlisted error is a defect at runtime", () => {
+test("a match closes an inferred error set: an unlisted error is rejected at load", () => {
   const source = `${ERRORS}
 fn label(r) {
     match r {
@@ -311,8 +311,7 @@ fn label(r) {
 }
 fn main() { label(Err(Unavailable("x"))) }
 `;
-  const program = load(source);
-  throwsTelos(() => program.call("main"), "runtime", /Defect: no match arm covers Err\(Unavailable/);
+  throwsTelos(() => load(source), "load", /Unavailable is not in the declared error set NotFound/);
 });
 
 test("unknown constructors and machine-private states are rejected in a function's match", () => {

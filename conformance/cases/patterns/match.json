@@ -22,9 +22,7 @@
       "host_result": "fn(Result<Int, Never>) -> Int",
       "cell": "cell() for Cell",
       "unit_state": "unit_state() for Cell",
-      "unit_patterns": "fn() -> (String, Int, Int, ())",
-      "open": "fn(Result<'a, NotFound>) -> String",
-      "unlisted_error": "fn() -> String"
+      "unit_patterns": "fn() -> (String, Int, Int, ())"
     }
   },
   "runs": [
@@ -174,24 +172,6 @@
         },
         "display": "(\"unit\", 1, 2, ())"
       }
-    },
-    {
-      "name": "an unlisted error is a defect at run time",
-      "mode": "call",
-      "entry": "unlisted_error",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 100,
-            "col": 5
-          },
-          "message": "Defect: no match arm covers Err(Unavailable(\"x\"))"
-        }
-      },
-      "tier": "legacy",
-      "quirk": "Without types the reference treats error sets as open and fails with a defect when no arm matches; a typed implementation rejects the non-exhaustive match statically."
     }
   ]
 }

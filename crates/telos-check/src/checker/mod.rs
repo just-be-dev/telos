@@ -799,7 +799,8 @@ impl<'p> Checker<'p> {
     }
 
     /// Turn a failed constraint into a diagnostic at `span`. A mismatch of error sets
-    /// in a `type-mismatch` position is reported as `undeclared-error`.
+    /// in a `type-mismatch` position is reported as `undeclared-error`; an error added
+    /// to a compared error set whose payload is not comparable, as `not-comparable`.
     fn check(&mut self, code: Code, span: Span, context: &str, r: Result<(), Mismatch>) -> bool {
         match r {
             Ok(()) => true,
@@ -809,6 +810,8 @@ impl<'p> Checker<'p> {
                     && m.message.contains("declared error set")
                 {
                     codes::UNDECLARED_ERROR
+                } else if m.row && m.message.contains("values of this error set are compared") {
+                    codes::NOT_COMPARABLE
                 } else {
                     code
                 };
@@ -881,6 +884,7 @@ impl<'p> Checker<'p> {
             }
             self.errors.insert(decl.name.name.clone(), fields);
         }
+        self.store.errors = std::rc::Rc::new(self.errors.clone());
         self.declare_error_sets();
         let effect_decls: Vec<&EffectDecl> = self
             .order
@@ -1725,11 +1729,20 @@ impl<'p> Checker<'p> {
                 Checked::Machine(d) => self.check_machine(d, sig),
             }
         }
+        // The group's type parameters: what its signatures mention, generalized next.
+        let mut generic = std::collections::HashSet::new();
+        for sig in &sigs {
+            self.store.free_vars(sig, &mut generic);
+        }
         for (ty, span) in std::mem::take(&mut self.deferred_compare) {
             if let Some(bad) = self.store.incomparable(&ty) {
                 let message = format!("{} values cannot be compared with == or !=", self.fmt(&bad));
                 self.error(codes::NOT_COMPARABLE, message, span);
-            } else if matches!(self.store.prune(&ty), Ty::Var(_)) {
+                continue;
+            }
+            self.store.require_comparable(&ty);
+            if matches!(self.store.prune(&ty), Ty::Var(_)) || self.store.compares_var(&ty, &generic)
+            {
                 self.incomplete(
                     "Comparison of a value whose type is generic here; that it is comparable is not checked",
                     span,

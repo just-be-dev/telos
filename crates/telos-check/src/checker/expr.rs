@@ -801,8 +801,11 @@ impl Checker<'_> {
                     let message =
                         format!("{} values cannot be compared with {sym}", self.fmt(&bad));
                     self.error(codes::NOT_COMPARABLE, message, at);
-                } else if self.store.contains_var(&l) {
-                    self.deferred_compare.push((l, at));
+                } else {
+                    self.store.require_comparable(&l);
+                    if self.store.contains_var(&l) {
+                        self.deferred_compare.push((l, at));
+                    }
                 }
                 Ty::Bool
             }
@@ -1978,13 +1981,16 @@ impl Checker<'_> {
         if patterns_ok && !m.arms.is_empty() {
             let rows: Vec<Vec<&telos_syntax::ast::Pattern>> =
                 m.arms.iter().map(|a| vec![&a.pattern]).collect();
-            let all: Vec<&telos_syntax::ast::Pattern> = m.arms.iter().map(|a| &a.pattern).collect();
-            let mut ctors = self.typed_ctors(std::slice::from_ref(&scrutinee), &all, span, &known);
-            if !m.impossible_operations.is_empty() {
-                ctors.retain(|(name, _)| !m.impossible_operations.contains(name));
-            }
             let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
-            match coverage::analyze(&rows, &guarded, &ctors, false) {
+            match self.exhaustiveness(
+                &rows,
+                &guarded,
+                std::slice::from_ref(&scrutinee),
+                span,
+                &known,
+                false,
+                &m.impossible_operations,
+            ) {
                 Err(reason) => self.error(codes::PATTERN, reason, span),
                 Ok(r) => {
                     if let Some(&first) = r.unreachable.first() {

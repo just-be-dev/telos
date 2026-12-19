@@ -95,7 +95,7 @@ fn run_verdict<'a>(report: &'a CaseReport, name: &str) -> &'a Verdict {
 }
 
 /// `patterns/match` runs pure entries (literals, tuples, host-built `Ok` and `Err`
-/// arguments, nested error patterns, a located run-time defect) and entries that
+/// arguments, nested error patterns) and entries that
 /// install handlers or use machines: all of them pass.
 #[test]
 fn match_runs_pass_with_handlers_and_machines() {
@@ -106,7 +106,6 @@ fn match_runs_pass_with_handlers_and_machines() {
             "matching a captured Result with nested error patterns",
             "a host-built Ok matches",
             "a host-built Err of a declared error matches",
-            "an unlisted error is a defect at run time",
             "the scrutinee is evaluated once, before any arm",
             "() in arms, impl arguments and machine states",
         ] {

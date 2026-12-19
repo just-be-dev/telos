@@ -514,6 +514,27 @@ pub(crate) fn analyze(
     ctors: &Constructors,
     literals_complete: bool,
 ) -> Result<CoverageResult, String> {
+    analyze_in(rows, guarded, ctors, literals_complete, true)
+}
+
+/// [`analyze`] without assuming the open error family complete over the written
+/// errors: an error set whose members are not all known needs a catch-all.
+pub(crate) fn analyze_open(
+    rows: &[Vec<&Pattern>],
+    guarded: &[bool],
+    ctors: &Constructors,
+    literals_complete: bool,
+) -> Result<CoverageResult, String> {
+    analyze_in(rows, guarded, ctors, literals_complete, false)
+}
+
+fn analyze_in(
+    rows: &[Vec<&Pattern>],
+    guarded: &[bool],
+    ctors: &Constructors,
+    literals_complete: bool,
+    open_complete: bool,
+) -> Result<CoverageResult, String> {
     let cov = Coverage { ctors };
     let width = rows.first().map_or(0, Vec::len);
     let norm: Vec<Vec<Norm>> =
@@ -529,7 +550,8 @@ pub(crate) fn analyze(
             covering.push(row.clone());
         }
     }
-    let exhaust = Mode { assume_open_complete: true, assume_literals_complete: literals_complete };
+    let exhaust =
+        Mode { assume_open_complete: open_complete, assume_literals_complete: literals_complete };
     let witness = cov.useful(&covering, &wilds(width), exhaust)?;
     Ok(CoverageResult {
         unreachable,

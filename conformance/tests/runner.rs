@@ -48,7 +48,7 @@ fn every_case_passes_against_its_oracle_informatively() {
         assert!(r.items.iter().all(|i| i.verdict == Verdict::Pass), "{}: {:?}", r.id, r.items);
     }
     let s = Summary::of(&reports);
-    assert_eq!((s.normative_runs.pass, s.legacy_runs.pass), (77, 22));
+    assert_eq!((s.normative_runs.pass, s.legacy_runs.pass), (77, 21));
     assert!(s.passes(Policy::Strict));
 }
 

@@ -94,12 +94,3 @@ fn unit_patterns() {
     let a = match () { () => "unit" }
     (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
 }
-
-// Untyped error sets are open: an unlisted error reaches no arm.
-fn open(r) {
-    match r {
-        Ok(_) => "ok"
-        Err(NotFound(_)) => "missing"
-    }
-}
-fn unlisted_error() { open(Err(Unavailable("x"))) }
