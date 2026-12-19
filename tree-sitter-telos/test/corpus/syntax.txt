@@ -2981,3 +2981,97 @@ fn inspect(r: Effect<Codec<Int>>) {
               (identifier)
               (identifier))
             (identifier)))))))
+
+============================================================
+Polymorphic field labels in records and conditional implementations
+============================================================
+
+fn rebuild<k, T, R>(r: { [k]: T, ..R }) -> { [k]: T, ..R } {
+    let { [k]: x, ..rest } = r
+    { [k]: x, ..rest }
+}
+
+impl<k, T, R> Display<{ [k]: T, ..R }>
+    requires { field: Display<T>, rest: Display<{ ..R }> } {
+    display(r) => field.display(r[k])
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (identifier)
+      (type_identifier)
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (record_type
+          (record_type_field
+            (field_label
+              (identifier))
+            (type_identifier))
+          (type_identifier))))
+    (record_type
+      (record_type_field
+        (field_label
+          (identifier))
+        (type_identifier))
+      (type_identifier))
+    (block
+      (let_declaration
+        (record_pattern
+          (field_label
+            (identifier))
+          (identifier)
+          (identifier))
+        (identifier))
+      (expression_statement
+        (record_expression
+          (field_label
+            (identifier))
+          (identifier)
+          (identifier)))))
+  (impl_declaration
+    (type_parameters
+      (identifier)
+      (type_identifier)
+      (type_identifier))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (record_type
+          (record_type_field
+            (field_label
+              (identifier))
+            (type_identifier))
+          (type_identifier))))
+    (requires_clause
+      (requirement
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (requirement
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (record_type
+              (type_identifier))))))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (clause_patterns
+          (identifier))
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (index_expression
+              (identifier)
+              (identifier))))))))

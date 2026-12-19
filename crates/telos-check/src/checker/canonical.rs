@@ -309,7 +309,21 @@ impl Checker<'_> {
                 let effect = self.canonicals[i].effect.clone();
                 let k = self.keys_of(&effect, a.len());
                 let overlap = a.len() == b.len()
-                    && a[..k].iter().zip(&b[..k]).all(|(x, y)| trial.unify(x, y).is_ok());
+                    && a[..k].iter().zip(&b[..k]).all(|(x, y)| {
+                        let mut x = x.clone();
+                        let mut y = y.clone();
+                        select_label(
+                            &trial,
+                            std::slice::from_mut(&mut x),
+                            std::slice::from_ref(&y),
+                        );
+                        select_label(
+                            &trial,
+                            std::slice::from_mut(&mut y),
+                            std::slice::from_ref(&x),
+                        );
+                        trial.unify(&x, &y).is_ok()
+                    });
                 if overlap {
                     let message = if k < a.len() {
                         let names = self.effects.get(&effect).map(|s| s.param_names.clone());
@@ -417,7 +431,28 @@ impl Checker<'_> {
     /// statements, explicit continuation binders and a completion clause.
     fn check_canonical_form(&mut self, d: &telos_syntax::ast::ImplDecl) {
         let effect = &d.effect.name;
+        let keys = self.keys_of(effect, d.effect_args.len());
+        for t in &d.effect_args[keys..] {
+            if let telos_syntax::ast::TypeKind::Record { fields, .. } = &t.kind
+                && fields.iter().any(|f| f.name.label().is_some())
+            {
+                self.error(
+                    codes::CANONICAL,
+                    "A field label must be selected by an implementation key",
+                    t.span,
+                );
+            }
+        }
         for stmt in &d.init {
+            // Incoming receivers and a statically selected spelling are bindings,
+            // not user setup code.
+            use telos_syntax::ast::{ExprKind, StmtKind};
+            if let StmtKind::Let { init, .. } = &stmt.kind
+                && (matches!(init.kind, ExprKind::Incoming { .. })
+                    || d.type_params.iter().any(|p| p.span == stmt.span))
+            {
+                continue;
+            }
             let message = match &stmt.kind {
                 telos_syntax::ast::StmtKind::Let { mutable: true, .. } => format!(
                     "A canonical implementation of {effect} cannot keep mutable state; it has no installation state of its own (spec §5.6.2)"
@@ -742,7 +777,8 @@ impl Checker<'_> {
             .collect();
         let [only] = found.as_slice() else { return };
         let parts = parts(self.store.instantiate(&self.canonicals[*only].scheme));
-        let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+        let mut head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+        select_label(&self.store, &mut head, &args[..k]);
         if head.len() != args.len()
             || !self.try_unify_all(&head[..k], &args[..k])
             || !self.try_unify_all(&head[k..], &args[k..])
@@ -1378,11 +1414,16 @@ impl Checker<'_> {
                 }
                 let only = *only;
                 let parts = parts(self.store.instantiate(&self.canonicals[only].scheme));
-                let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+                let mut head = parts.first().cloned().map(tuple_items).unwrap_or_default();
+                let mut name = self.canonicals[only].name.clone();
+                if let Some(field) = select_label(&self.store, &mut head, &args[..k]) {
+                    let binding = crate::report::LabelUse { owner: name, field, call: None };
+                    name = binding.specialized();
+                    self.labels.push(binding);
+                }
                 for (p, t) in head.iter().zip(args).take(k) {
                     let _ = self.store.unify(p, t);
                 }
-                let name = self.canonicals[only].name.clone();
                 let prereqs = self.canonicals[only].prereqs.clone();
                 plan.layers.push(EvidenceLayer::Canonical(name));
                 plan.provides.push(effect.to_owned());
@@ -1798,9 +1839,16 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
         (Ty::Result(x, r), Ty::Result(y, s)) => {
             same(store, x, y) && store.find_row(*r) == store.find_row(*s)
         }
-        (Ty::Record(xs, None), Ty::Record(ys, None)) => {
+        (Ty::Record(..), Ty::Record(..)) => {
+            let (xs, xr) = store.record_view(&a).expect("record variant");
+            let (ys, yr) = store.record_view(&b).expect("record variant");
             xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|((n, x), (m, y))| n == m && same(store, x, y))
+                && xs.iter().zip(&ys).all(|((n, x), (m, y))| n == m && same(store, x, y))
+                && match (xr, yr) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => same(store, &x, &y),
+                    _ => false,
+                }
         }
         _ => false,
     }
@@ -1829,6 +1877,28 @@ fn matches(
         };
     }
     match (&p, &t) {
+        (Ty::Record(..), Ty::Record(..)) => {
+            let (fields, tail) = store.record_view(&p).expect("record variant");
+            let (mut actual, open) = store.record_view(&t).expect("record variant");
+            if open.is_some() {
+                return same(store, &p, &t);
+            }
+            for (key, ty) in fields {
+                let selected = if key.starts_with('[') {
+                    actual.pop_first().map(|(_, v)| v)
+                } else {
+                    actual.remove(&key)
+                };
+                let Some(value) = selected else { return false };
+                if !matches(store, &ty, &value, vars, subst) {
+                    return false;
+                }
+            }
+            match tail {
+                Some(r) => matches(store, &r, &Ty::Record(actual, None), vars, subst),
+                None => actual.is_empty(),
+            }
+        }
         (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => {
             matches(store, x, y, vars, subst)
         }
@@ -1846,4 +1916,50 @@ fn matches(
         }
         _ => same(store, &p, &t),
     }
+}
+
+/// Resolve the label from a closed input before ordinary record unification.
+/// record_view uses a BTreeMap, independent of construction and alias order.
+pub(super) fn select_label(
+    store: &crate::types::Store,
+    patterns: &mut [Ty],
+    actual: &[Ty],
+) -> Option<String> {
+    let field = patterns.iter().zip(actual).find_map(|(p, t)| {
+        let Ty::Record(fields, _) = p else { return None };
+        if !fields.keys().any(|n| n.starts_with('[')) {
+            return None;
+        }
+        let (map, rest) = store.record_view(t)?;
+        if rest.is_some() {
+            return None;
+        }
+        map.into_keys().next()
+    })?;
+    for p in patterns {
+        replace_label(p, &field);
+    }
+    Some(field)
+}
+
+pub(super) fn replace_label(ty: &mut Ty, field: &str) {
+    match ty {
+        Ty::Record(fields, _) => {
+            if let Some(key) = fields.keys().find(|k| k.starts_with('[')).cloned() {
+                let v = fields.remove(&key).expect("selected field");
+                fields.insert(field.to_owned(), v);
+            }
+        }
+        Ty::Tuple(ts) => {
+            for t in ts {
+                replace_label(t, field)
+            }
+        }
+        Ty::List(t) | Ty::Option(t) | Ty::Result(t, _) => replace_label(t, field),
+        _ => {}
+    }
+}
+
+pub(super) fn has_label(t: &Ty) -> bool {
+    matches!(t, Ty::Record(fields, _) if fields.keys().any(|n| n.starts_with('[')))
 }

@@ -82,6 +82,7 @@ module.exports = grammar({
   conflicts: ($) => [
     // `Op(` in an impl body: an operation clause head or a call statement.
     [$._indexable_expression, $.operation_clause],
+    [$.field_label, $._indexable_expression],
     // `grid[r].x` at the start of a statement: a place or an expression, until
     // the parser sees whether `=` follows (spec 5.3.1).
     [$._place_member, $._indexable_expression],
@@ -424,7 +425,7 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
-    type_parameters: ($) => seq('<', commaSep1($.type_identifier), optional(','), '>'),
+    type_parameters: ($) => seq('<', commaSep1(choice($.identifier, $.type_identifier)), optional(','), '>'),
 
     // `effect Iterate<Source -> Item, State>`: key parameters, then optionally
     // `->` and the parameters they determine (spec §5.6.6).
@@ -487,9 +488,22 @@ module.exports = grammar({
     tuple_type: ($) => seq('(', commaSep($._type), optional(','), ')'),
 
     // { name: String, transform: fn(String) -> String requires {} }
-    record_type: ($) => seq('{', commaSep1($.record_type_field), optional(','), '}'),
+    record_type: ($) => seq('{', optional(seq(commaSep1(choice($.record_type_field,
+      seq('..', $.type_identifier))), optional(','))), '}'),
 
-    record_type_field: ($) => seq(field('name', $.identifier), ':', field('type', $._type)),
+    field_label: ($) => seq('[', choice($.identifier, $.type_identifier), ']'),
+    record_type_field: ($) => seq(field('name', choice($.identifier, $.field_label)), ':', field('type', $._type)),
+
+    record_pattern: ($) => seq('{', commaSep1(choice(
+      seq('..', choice($.identifier, $.wildcard_pattern)),
+      seq($.identifier, optional(seq(':', $._pattern))),
+      seq($.field_label, ':', $._pattern),
+    )), optional(','), '}'),
+
+    record_expression: ($) => seq('{', commaSep1(choice(
+      seq('..', $._expression),
+      seq(choice($.identifier, $.field_label), ':', $._expression),
+    )), optional(','), '}'),
 
     optional_type: ($) => seq($._type, '?'),
 
@@ -516,7 +530,7 @@ module.exports = grammar({
 
     let_declaration: ($) => seq(
       choice('let', alias('mut', $.mutable_specifier)),
-      field('name', choice($.identifier, $.wildcard_pattern)),
+      field('name', choice($.identifier, $.wildcard_pattern, $.record_pattern)),
       optional(seq(':', field('type', $._type))),
       '=',
       field('value', $._expression),
@@ -591,6 +605,7 @@ module.exports = grammar({
       $.unit,
       $.parenthesized_expression,
       $.tuple_expression,
+      $.record_expression,
       $.list_expression,
       $.block,
       $.if_expression,

@@ -1318,3 +1318,149 @@ fn incoming_receiver_cannot_escape() {
         "retains the incoming requirement",
     );
 }
+
+#[test]
+fn label_equal_checks_the_remainder() {
+    assert_eq!(
+        run(r#"
+effect Equal<T> = equal(a: T, b: T) -> Bool
+impl Equal<Int> { equal(a,b) => a == b }
+impl Equal<String> { equal(a,b) => a == b }
+impl Equal<{}> { equal(a,b) => true }
+impl<k, T, R> Equal<{ [k]: T, ..R }> requires { field: Equal<T>, rest: Equal<{ ..R }> } {
+    equal(a,b) => {
+        let { [k]: x, ..xs } = a
+        let { [k]: y, ..ys } = b
+        field.equal(x, y) && rest.equal(xs, ys)
+    }
+}
+fn main() {
+    let a = { name: "Justin", age: 32 }
+    (Equal.equal(a, a), Equal.equal(a, { age: 32, name: "Other" }))
+}
+"#),
+        r#"(true, false)"#
+    );
+}
+
+#[test]
+fn label_split_and_rebuild() {
+    assert_eq!(
+        run(r#"
+fn split<k, T, R>(value: { [k]: T, ..R }) -> (String, T, { ..R }) {
+    let { [k]: head, ..tail } = value
+    (k, head, tail)
+}
+fn rebuild<k, T, R>(value: { [k]: T, ..R }) -> { [k]: T, ..R } {
+    let { [k]: head, ..tail } = value
+    { [k]: head, ..tail }
+}
+fn main() {
+    let a = { name: "Justin", age: 32 }
+    (split(a), split({ z: true }), rebuild(a))
+}
+"#),
+        r#"(("age", 32, { name: "Justin" }), ("z", true, {}), { age: 32, name: "Justin" })"#
+    );
+}
+
+#[test]
+fn label_display_reuses_structural_instances() {
+    assert_eq!(
+        run(r#"
+effect Display<T> = display(value:T) -> String
+impl Display<Int> { display(n) => "{n}" }
+impl Display<String> { display(s) => s }
+impl Display<{}> { display(x) => "" }
+impl<k,T,R> Display<{ [k]: T, ..R }> requires { field: Display<T>, rest: Display<{ ..R }> } {
+    display(record) => {
+        let { [k]: x, ..xs } = record
+        let here = field.display(x)
+        let more = rest.display(xs)
+        "{k}={here};{more}"
+    }
+}
+fn main() { Display.display({ name:"Justin", age:32, more:{ x:42, y:7 } }) }
+"#),
+        r#""age=32;more=x=42;y=7;;name=Justin;""#
+    );
+}
+
+#[test]
+fn label_projection() {
+    assert_eq!(
+        run(r#"
+fn get<k,T,R>(x: { [k]: T, ..R }) -> T { x[k] }
+fn main() { (get({z:true, b:1}), get({a:"hi"})) }
+"#),
+        r#"(1, "hi")"#
+    );
+}
+
+#[test]
+fn labels_require_nonempty_closed_records_and_disjoint_heads() {
+    rejected(
+        "fn head<k,T,R>(r: { [k]: T, ..R }) { r[k] }\nfn main(){ head({a: 1}) }\nfn bad<R>(r:{ ..R }) { head(r) }",
+        "closed, nonempty",
+    );
+    rejected("fn bad() { { [k]: 1 } }", "label must be determined");
+    rejected("fn bad<k,T>(r:{ [k]: T }) { { [j]: 1 } }", "Expected label");
+    rejected("fn bad<T>(r:{ [k]: T }) { 1 }", "Undeclared label");
+    rejected(
+        r#"
+effect Size<T> = size(x: T) -> Int
+impl Size<{ x: Int }> { size(x) => 1 }
+impl<k,T,R> Size<{ [k]: T, ..R }> { size(x) => 2 }
+"#,
+        "overlaps",
+    );
+}
+
+#[test]
+fn labels_drive_a_userland_codec_round_trip() {
+    assert_eq!(
+        run(r#"
+type Wire = | Num(Int) | Field(String, Wire, Wire) | End
+error Invalid
+effect Codec<T> =
+    | encode(value: T) -> Wire
+    | decode(wire: Wire) -> Result<T, Invalid>
+impl Codec<Int> {
+    encode(x) => Num(x)
+    decode(wire) => match wire {
+        Num(n) => Ok(n)
+        _ => Err(Invalid)
+    }
+}
+impl Codec<{}> {
+    encode(x) => End
+    decode(wire) => match wire {
+        End => {
+            let { x, ..empty } = { x: 1 }
+            Ok(empty)
+        }
+        _ => Err(Invalid)
+    }
+}
+impl<k,T,R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Codec<{ ..R }> } {
+    encode(record) => {
+        let { [k]: x, ..xs } = record
+        Field(k, field.encode(x), rest.encode(xs))
+    }
+    decode(wire) => match wire {
+        Field(key, x, xs) if key == k => {
+            let first = field.decode(x)!
+            let others = rest.decode(xs)!
+            Ok({ [k]: first, ..others })
+        }
+        _ => Err(Invalid)
+    }
+}
+fn roundtrip<T>(x: T) requires codec: Codec<T> {
+   codec.decode(codec.encode(x))
+}
+fn main() { roundtrip({z:7,b:{n:4}}) }
+"#),
+        "Ok({ b: { n: 4 }, z: 7 })"
+    );
+}

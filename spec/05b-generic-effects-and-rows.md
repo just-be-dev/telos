@@ -101,6 +101,27 @@ An inferred function body with an unresolved `Display<T>` requirement exports it
 - Require structural decrease along recursive prerequisite paths. Reject cyclic resolution and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
 - Preserve selected evidence and exported requirements across separate compilation. Check coherence when combining modules. A new implementation that changes inferred public behavior on recompilation is a potential breaking change.
 
+**Structural record implementations.** A label in a canonical key (§2.3.2) selects a field before the checker resolves prerequisites. Removing that field decreases the record size. Both the field type and the remaining record are smaller than the input. A closed empty record can have a separate base implementation.
+
+```text
+effect Equal<T> = equal(a: T, b: T) -> Bool
+
+impl Equal<Int> { equal(a, b) => a == b }
+impl Equal<String> { equal(a, b) => a == b }
+impl Equal<{}> { equal(a, b) => true }
+
+impl<k, T, R> Equal<{ [k]: T, ..R }>
+    requires { field: Equal<T>, rest: Equal<{ ..R }> } {
+    equal(a, b) => {
+        let { [k]: x, ..xs } = a
+        let { [k]: y, ..ys } = b
+        field.equal(x, y) && rest.equal(xs, ys)
+    }
+}
+```
+
+The ordinary overlap rule still applies. For example, the implementation above overlaps a canonical `Equal<{ id: Int }>`. Use a named installer and `given` for a scoped alternative. No compiler-provided effect or runtime label lookup is needed.
+
 #### 5.6.4 Retaining an implementation
 
 **Core.** A collection whose invariants depend on a strategy must use consistent evidence throughout its lifetime. For example, a hash map can retain a single implementation of `HashKey<K>` providing both equality and hashing. Looking up a key under another installation must still use the original strategy. Equal keys must hash alike and behavior must remain stable while keys are stored.

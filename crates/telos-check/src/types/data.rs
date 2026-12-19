@@ -161,6 +161,12 @@ impl Store {
                 }
                 Ok(())
             }
+            (Some(v), Some(w)) if only_e.is_empty() && self.rigid_of(&Ty::Var(v)).is_some() => {
+                self.bind_var(w, &Ty::Record(only_a, Some(Box::new(Ty::Var(v)))))
+            }
+            (Some(v), Some(w)) if only_a.is_empty() && self.rigid_of(&Ty::Var(w)).is_some() => {
+                self.bind_var(v, &Ty::Record(only_e, Some(Box::new(Ty::Var(w)))))
+            }
             (Some(v), Some(w)) => {
                 let rest = self.fresh();
                 self.bind_var(v, &Ty::Record(only_e, Some(Box::new(rest.clone()))))?;

@@ -126,6 +126,7 @@ pub fn admit(mut program: Program, policy: LoadPolicy) -> Result<Loaded, LoadErr
     let (program, report) = crate::check_lifted(crate::lift::lift(&program));
     if policy.admits(report.status) {
         let program = crate::lift::install_canonical(program, &report.elaboration.canonical);
+        let program = crate::labels::specialize(program, &report.elaboration.labels);
         Ok(Loaded { program, report })
     } else {
         Err(LoadError { status: report.status, diagnostics: report.diagnostics })
