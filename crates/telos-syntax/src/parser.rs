@@ -596,7 +596,9 @@ impl Parser<'_> {
         loop {
             if self.is_sym(Symbol::Bar) {
                 self.next();
-            } else if first && (self.is_upper_at(0) || self.is_sym(Symbol::DotDot)) {
+            } else if first
+                && (self.is_ident() || self.is_upper_at(0) || self.is_sym(Symbol::DotDot))
+            {
                 if self.peek().newline_before {
                     return Err(
                         self.error_here("An operation case on its own line starts with `|`")
@@ -624,7 +626,7 @@ impl Parser<'_> {
                 includes.push(Include { name, args, span: self.span_from(start) });
                 continue;
             }
-            let name = self.expect_upper()?;
+            let name = self.member_name()?;
             let mut params = Vec::new();
             if self.at_same_line_paren() {
                 params = self.comma_list(|p| {
@@ -1024,13 +1026,13 @@ impl Parser<'_> {
     /// carry `as`; the operation pattern as a whole is a request, not a value, and
     /// may not (spec §2.3.6).
     fn operation_head(&mut self, in_impl: bool) -> PResult<(Ident, Vec<Pattern>, Option<Ident>)> {
-        if !self.is_upper_at(0) {
+        if !self.is_upper_at(0) && !self.is_ident() {
             return Err(self.error_here(format!(
                 "Expected an operation but found {}",
                 self.describe(self.peek())
             )));
         }
-        let op = self.expect_upper()?;
+        let op = self.member_name()?;
         let patterns =
             if self.at_same_line_paren() { self.comma_list(Self::pattern)? } else { Vec::new() };
         if self.is_kw(Keyword::As) {
@@ -1205,7 +1207,7 @@ impl Parser<'_> {
                 let span = self.span_from(clause_start);
                 clauses.push(Clause { op, patterns, resume, body, span });
             } else {
-                if self.is_upper_at(0) && self.is_kw_at(Keyword::If, 1) {
+                if (self.is_upper_at(0) || self.is_ident()) && self.is_kw_at(Keyword::If, 1) {
                     return Err(syntax_error(
                         "Guards are allowed on match and catch arms only, not on operation clauses",
                         self.peek_at(1).span,
@@ -1271,7 +1273,7 @@ impl Parser<'_> {
 
     /// A clause starts with `Op =>`, `Op, k`, `Op(...) =>` or `Op(...), k`.
     fn at_clause_start(&self) -> bool {
-        if !self.is_upper_at(0) {
+        if !self.is_upper_at(0) && !self.is_ident() {
             return false;
         }
         let mut k = 1;
@@ -1399,7 +1401,7 @@ impl Parser<'_> {
         let request = self.is_sym(Symbol::Dot) && !self.peek().newline_before;
         let op = if request {
             self.next();
-            Some(self.expect_upper()?)
+            Some(self.member_name()?)
         } else {
             None
         };

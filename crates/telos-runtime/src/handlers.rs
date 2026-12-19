@@ -1724,8 +1724,16 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
     let Node::Handler(HandlerNode::Member { name, describe, .. }) = code.node(node) else {
         return Err(internal("not a member"));
     };
-    let describe = *describe;
-    let span = Some(code.span(node));
+    select_member(m, object, name, *describe, Some(code.span(node)))
+}
+
+pub(crate) fn select_member(
+    m: &mut Machine,
+    object: Value,
+    name: &str,
+    describe: bool,
+    span: Option<Span>,
+) -> Result<(), Diagnostic> {
     if let Value::Builtin(b) = &object
         && let Some(done) = crate::tasks::member(m, b, name, span)
     {

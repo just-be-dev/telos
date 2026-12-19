@@ -1157,8 +1157,22 @@ RootKind::Instance => self.diag(
         v.without(&reported)
     }
 
+    // Lowercase operations share syntax with record fields. Inspect the binding
+    // without recording a capture until we evaluate the receiver.
+    fn operation_receiver(&self, object: &Expr) -> bool {
+        let ExprKind::Var(n) = &object.kind else { return false };
+        match self.scopes.iter().rev().find(|e| e.name == *n).map(|e| &e.binding) {
+            Some(Binding::Val(v)) => v.roots.keys().any(|r| {
+                matches!(self.info(*r).kind, RootKind::Incoming | RootKind::Instance)
+                    && v.roots[r].is_empty()
+            }),
+            Some(_) => false,
+            None => self.effects.contains(n.as_str()),
+        }
+    }
+
     fn member(&mut self, object: &Expr, name: &str, span: Span) -> Val {
-        if is_upper(name) {
+        if is_upper(name) || self.operation_receiver(object) {
             // `c.Next`, `Counter.Next`: invoked when nullary, else a first-class
             // operation retaining its receiver (§6.1.3).
             let receiver = self.receiver(object);
@@ -1257,7 +1271,7 @@ RootKind::Instance => self.diag(
                 }
                 _ => {}
             }
-            if is_upper(&name.name) {
+            if is_upper(&name.name) || self.operation_receiver(object) {
                 return self.operation(object, &name.name, args, span);
             }
         }

@@ -4,9 +4,9 @@
 
 ## 5. Effect declarations and requirements
 
-**Core.** Declare an effect as a family of named requests with typed answers. Each alternative is an uppercase constructor, and `|` separates the alternatives. A `|` before the first alternative is optional when that alternative is on the line of the `=`, so `effect Default<T> = Value -> T` and `effect Default<T> = | Value -> T` declare the same effect. The arrow declares the answer delivered on execution. A nullary case omits parentheses. A payload can use named, typed parameters or positional types such as `Set(Int)`. Parameter names document positions. Argument application and matching are positional. Interface inclusions use `| ..Reader` (§5.6.5).
+**Core.** Declare an effect as a family of named requests with typed answers. Operation names are case-sensitive and may begin with an uppercase or lowercase letter. Separate operations with `|`. Use the same spelling in declarations, implementation clauses, calls and request patterns. A `|` before the first alternative is optional when that alternative is on the line of the `=`, so `effect Default<T> = Value -> T` and `effect Default<T> = | Value -> T` declare the same effect. The arrow declares the answer delivered on execution. A nullary case omits parentheses. A payload can use named, typed parameters or positional types such as `Set(Int)`. Parameter names document positions. Argument application and matching are positional. Interface inclusions use `| ..Reader` (§5.6.5).
 
-Applying a constructor evaluates its arguments and immediately dispatches. Dispatch selects an implementation under §5.6. An effect can describe an ordinary dependency or an operation that transfers control. Both use the same declaration form. A line-leading `|` at declaration depth starts the next case. A `|` inside the error argument of `Result` joins error alternatives.
+Applying an operation evaluates its arguments and immediately dispatches. Dispatch selects an implementation under §5.6. An effect can describe an ordinary dependency or an operation that transfers control. Both use the same declaration form. A line-leading `|` at declaration depth starts the next case. A `|` inside the error argument of `Result` joins error alternatives.
 
 ```text
 effect Random =
@@ -26,7 +26,7 @@ fn roll() -> Int requires { Random, Logger } {
 effect_decl      = "effect" Constructor [ effect_parameters ] "=" operation_cases
 operation_cases  = [ "|" ] operation_item { "|" operation_item }
 operation_item   = operation_case | ".." effect_interface
-operation_case   = Constructor [ "(" operation_param { "," operation_param } ")" ] [ "->" type ]
+operation_case   = ( Constructor | identifier ) [ "(" operation_param { "," operation_param } ")" ] [ "->" type ]
 operation_param  = [ identifier ":" ] type
 ```
 
@@ -54,7 +54,7 @@ errors       = error_term { "|" error_term } | "_"
 error_term   = error_name | error_set | ".." error_set
 error_set    = error_set_name | error_set_variable
 requirements = "_" | requirement | "{" [ requirement { "," requirement } [ "," ] ] "}"
-requirement  = effect_type | row_variable | ".." row_variable | identifier ":" named_type
+requirement  = effect_type | row_variable | ".." row_variable | identifier ":" effect_type
 ```
 
 In `Result<User?, NotFound | Offline>`, failure carries either error and success can be absent. In `requires { Users, Logger }`, both capabilities are required. A result annotation constrains completion independently of requirements. Each `_` requests inference only in its own position. Preserve `Result<A, Never>` as a result layer. A plain `Never` has no normal completion.
@@ -63,26 +63,47 @@ In `Result<User?, NotFound | Offline>`, failure carries either error and success
 
 Write `requires db: Database` for one binding. Group multiple requirements in braces, just as with `given`. Named and unnamed entries can coexist, as in `requires { db: Database, Logger, ..R }`. Each binding is immutable and local to the body. Reject duplicate names, collisions with parameters and a named entry that repeats a requirement key. Distinct instantiations such as `Reader<Int>` and `Reader<String>` have distinct keys.
 
-For an effect interface, the name denotes the live instance supplied on entry. It follows the lifetime rules for live receivers. A nested `given` can replace the default without changing the named receiver.
+A named requirement must select an effect interface. The name denotes the implementation supplied on entry and follows the lifetime rules for live receivers. A nested `given` can replace the default without changing the named receiver. Use an ordinary function parameter to pass a record of functions.
 
-For a value type `T`, the binding requires the ordinary effect `Provide<T>` with one operation `Get -> T`. The function reads the value once on entry. The usual implementation resolution rules apply, including canonical implementations. A codec can therefore be an ordinary record of functions.
+A generic effect can express a capability such as encoding and decoding. Both requirements below follow the same resolution rules (§5.6). A canonical implementation supplies the default codec. A scoped implementation can override it for one call.
 
 ```text
-effect Database = | Get(key: String) -> String
-type Codec<T> = { encode: fn(T) -> String requires {} }
-impl Provide<Codec<Int>> {
-    Get => { encode: fn(n: Int) { "{n}" } }
+effect Database = put(key: String, value: String) -> String
+effect Codec<T> =
+    | encode(value: T) -> String
+    | decode(input: String) -> T?
+
+impl Codec<Bool> {
+    encode(value) => if value { "true" } else { "false" }
+    decode(input) => match input {
+        "true" => Some(true)
+        "false" => Some(false)
+        _ => None
+    }
 }
-impl real() for Database { Get(key) => "real {key}" }
-impl fake() for Database { Get(key) => "fake {key}" }
-fn use_db<T>(x: T) requires { db: Database, codec: Codec<T>, } {
-    let k = codec.encode(x)
-    (db.Get(k), Database.Get(k)) given fake()
+
+impl digits() for Codec<Bool> {
+    encode(value) => if value { "1" } else { "0" }
+    decode(input) => match input {
+        "1" => Some(true)
+        "0" => Some(false)
+        _ => None
+    }
 }
-fn main() { use_db(42) given real() }
+
+impl preview() for Database { put(key, value) => "{key}={value}" }
+
+fn save<T>(key: String, value: T) -> String
+    requires { db: Database, codec: Codec<T> } {
+    db.put(key, codec.encode(value))
+}
+
+fn main() {
+    (save("active", true), save("active", true) given digits()) given preview()
+}
 ```
 
-Here `main()` returns `("real 42", "fake 42")`. Both calls use the same encoded key. Only the second call uses the nested default.
+Here `main()` returns `("active=true", "active=1")`. Both calls use `preview()` for the database. The first resolves `Codec<Bool>` canonically and the second uses `digits()`.
 
 #### Inference and interfaces
 

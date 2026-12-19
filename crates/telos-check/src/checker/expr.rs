@@ -882,8 +882,7 @@ impl Checker<'_> {
                     .map(|s| s.name.clone())
                     .collect();
                 if candidates.is_empty() {
-                    // Operations are capitalized; a lower-case name is a field of a
-                    // record (§2.3).
+                    // With no candidate operation, a lowercase name selects a field.
                     if !name.starts_with(char::is_uppercase) {
                         return self.field(&o, name, at);
                     }

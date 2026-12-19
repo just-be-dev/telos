@@ -539,7 +539,6 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (3, 5),
         ),
         ("effect E =", "Effect E declares no operations", (1, 1)),
-        ("effect E = a", "Effect E declares no operations", (1, 1)),
     ];
     for (text, message, at) in cases {
         let (s, error) = err(text);

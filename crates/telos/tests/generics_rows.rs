@@ -1217,23 +1217,83 @@ fn main() {
 }
 
 #[test]
-fn named_requirements_capture_incoming_effect_and_read_generic_value() {
+fn named_codec_uses_canonical_and_scoped_implementations() {
     assert_eq!(
         run(r#"
-effect Database = | Get(key: String) -> String
-type Codec<T> = { encode: fn(T) -> String requires {} }
-impl Provide<Codec<Int>> {
-    Get => { encode: fn(n: Int) { "{n}" } }
+effect Database = put(key: String, value: String) -> String
+effect Codec<T> =
+    | encode(value: T) -> String
+    | decode(input: String) -> T?
+
+impl Codec<Bool> {
+    encode(value) => if value { "true" } else { "false" }
+    decode(input) => match input {
+        "true" => Some(true)
+        "false" => Some(false)
+        _ => None
+    }
 }
-impl real() for Database { Get(key) => "real {key}" }
-impl fake() for Database { Get(key) => "fake {key}" }
-fn use_db<T>(x: T) requires { db: Database, codec: Codec<T>, } {
-    let k = codec.encode(x)
-    (db.Get(k), Database.Get(k)) given fake()
+
+impl digits() for Codec<Bool> {
+    encode(value) => if value { "1" } else { "0" }
+    decode(input) => match input {
+        "1" => Some(true)
+        "0" => Some(false)
+        _ => None
+    }
 }
-fn main() { use_db(42) given real() }
+
+impl preview() for Database { put(key, value) => "{key}={value}" }
+
+fn save<T>(key: String, value: T) -> String
+    requires { db: Database, codec: Codec<T> } {
+    db.put(key, codec.encode(value))
+}
+
+fn main() {
+    (save("active", true), save("active", true) given digits()) given preview()
+}
 "#),
-        r#"("real 42", "fake 42")"#
+        r#"("active=true", "active=1")"#
+    );
+    rejected(
+        r#"
+type Codec<T> = { encode: fn(T) -> String requires {} }
+fn serialize<T>(v: T) requires codec: Codec<T> { codec.encode(v) }
+"#,
+        "not an effect",
+    );
+}
+
+#[test]
+fn lowercase_operations_and_record_fields_are_distinct() {
+    assert_eq!(
+        run(r#"
+effect Store = | get(key: String) -> String
+impl real() for Store { get(key) => "real {key}" }
+impl fake() for Store { get(key) => "fake {key}" }
+fn read() requires db: Store {
+    let record = { get: fn(key: String) { "field {key}" } }
+    (db.get("x"), Store.get("y"), record.get("z")) given fake()
+}
+fn main() { read() given real() }
+"#),
+        r#"("real x", "fake y", "field z")"#
+    );
+}
+
+#[test]
+fn lowercase_requests_support_description_matching_and_perform() {
+    assert_eq!(
+        run(r#"
+effect Reader = | read -> Int
+impl number() for Reader { read => 42 }
+fn get(r: Effect<Reader>) -> Int requires Reader {
+    match r { Reader.read as x => Effect.perform(x) }
+}
+fn main() { get(describe Reader.read) given number() }
+"#),
+        "42"
     );
 }
 
