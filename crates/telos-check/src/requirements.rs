@@ -1,7 +1,7 @@
 //! Requirement rows (§5, "Inference and interfaces"): the implicit implementations a
 //! function, closure or handler needs when it runs.
 //!
-//! A row is a set of effect names that only grows. Rows are connected by inclusion
+//! A row stores typed evidence and a monotone projection to effect names. Rows are connected by inclusion
 //! edges `from ⊆ to` that may exclude names (a `given` handles its effect, a function
 //! discharges the private cells it owns). Adding a name propagates it along the edges
 //! at once, so a row always holds every name that reaches it. A row from a written
@@ -83,8 +83,31 @@ struct Edge {
     fork: bool,
 }
 
+/// The evidence layout of a callable row. Names alone cannot distinguish
+/// two keys. Each instantiation substitutes these types together with the
+/// function's inputs and result.
+pub(crate) type Instances = Vec<(String, Vec<crate::types::Ty>)>;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Contract {
+    pub instances: Instances,
+    pub parameters: Vec<(usize, Instances)>,
+    pub folds: Vec<Fold>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Fold {
+    pub key: String,
+    pub index: usize,
+    /// Instantiated by the very same substitution as the enclosing signature.
+    pub family: crate::types::Ty,
+    pub packed: bool,
+    pub needs: Instances,
+    pub dispatch: bool,
+}
+
 #[derive(Clone, Debug)]
 struct Slot {
+    contract: Option<Contract>,
     names: BTreeSet<String>,
     /// The written bound, with where it was written.
     bound: Option<(BTreeSet<String>, Origin)>,
@@ -101,9 +124,25 @@ pub(crate) struct Reqs {
 }
 
 impl Reqs {
+    pub(crate) fn contract(&self, r: ReqId) -> Option<&Contract> {
+        self.slots[r].contract.as_ref()
+    }
+    pub(crate) fn contract_mut(&mut self, r: ReqId) -> &mut Contract {
+        self.slots[r].contract.get_or_insert_with(Contract::default)
+    }
+    pub(crate) fn bounded_row(&self, r: ReqId) -> bool {
+        self.slots[r].bound.is_some()
+    }
+
     /// A fresh inferred row.
     pub(crate) fn fresh(&mut self, level: u32) -> ReqId {
-        self.slots.push(Slot { names: BTreeSet::new(), bound: None, out: Vec::new(), level });
+        self.slots.push(Slot {
+            contract: None,
+            names: BTreeSet::new(),
+            bound: None,
+            out: Vec::new(),
+            level,
+        });
         self.slots.len() - 1
     }
 
@@ -111,6 +150,7 @@ impl Reqs {
     /// callers see exactly the written effects.
     pub(crate) fn bounded(&mut self, names: BTreeSet<String>, origin: Origin, level: u32) -> ReqId {
         self.slots.push(Slot {
+            contract: None,
             names: names.clone(),
             bound: Some((names, origin)),
             out: Vec::new(),
@@ -249,6 +289,26 @@ impl Reqs {
         false
     }
 
+    /// A private callback adapter may only forward evidence along ordinary
+    /// inclusion edges. A local handler or fork needs a decision at the
+    /// inner invocation, where the corresponding key must be declared.
+    pub(crate) fn intercepted(&self, from: ReqId, to: ReqId, effect: &str) -> bool {
+        let mut work = vec![from];
+        let mut seen = BTreeSet::new();
+        while let Some(r) = work.pop() {
+            if !seen.insert(r) || r == to {
+                continue;
+            }
+            for e in &self.slots[r].out {
+                if (e.fork || e.except.contains(effect)) && self.reaches(e.to, to) {
+                    return true;
+                }
+                work.push(e.to);
+            }
+        }
+        false
+    }
+
     /// Copy the rows deeper than `level` reachable from `r`, with the edges between
     /// them (instantiation of a generalized declaration). Bounded rows are shared.
     pub(crate) fn copy(
@@ -262,13 +322,15 @@ impl Reqs {
             return *c;
         }
         let slot = &self.slots[r];
-        if slot.bound.is_some() || slot.level <= level {
+        if (slot.bound.is_some() && slot.contract.is_none()) || slot.level <= level {
             return r;
         }
+        let bound = slot.bound.clone();
         let names = slot.names.clone();
         let edges = slot.out.clone();
         let c = self.fresh(at);
         self.slots[c].names = names;
+        self.slots[c].bound = bound;
         map.insert(r, c);
         for e in edges {
             let to = self.copy(e.to, level, at, map);

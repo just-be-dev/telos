@@ -174,6 +174,10 @@ describe("the module", () => {
     const telos = await fresh();
     const program = telos.load(example("conditional-rows.telos"));
     assert.strictEqual(formatValue(program.call("main")), '("Message(hello)", "2")');
+    assert.strictEqual(
+      formatValue(program.call("callbacks")),
+      '(["Count(1)", "Message(ok)"], ("Count(2)", "Ready(yes)"))',
+    );
   });
 
   it("instances are independent and check the protocol version", async () => {

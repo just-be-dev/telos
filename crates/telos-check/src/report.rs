@@ -261,6 +261,8 @@ pub struct Signature {
     pub requires: Vec<String>,
     /// Conditional requirements and the parameter determining them.
     pub member_row: Option<MemberRow>,
+    /// All independent member folds in first-use order.
+    pub member_rows: Vec<MemberRow>,
     /// The written `requires` bound, if any (`Some(vec![])` for `requires {}`).
     pub declared: Option<Vec<String>>,
     /// The parameters (by index) whose callbacks' requirements become requirements of

@@ -1,6 +1,7 @@
-//! Check open label matches with rigid member types. A direct call closes
-//! the family, but keeps its keys polymorphic. Rechecking that specialization
-//! uses the ordinary match, coverage, and evidence machinery.
+//! A fold belongs to the callable's requirement row. Its family variable
+//! is shared with the signature, while payload and answer binders stay
+//! rigid. Lowering still closes one family at a time and uses the ordinary
+//! match, coverage, and evidence machinery for each concrete arm.
 use super::{Checker, members::label};
 use crate::{
     codes,
@@ -10,30 +11,39 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use telos_core::Span;
 use telos_syntax::ast::*;
 
+use crate::requirements::{Fold, ReqId};
+
 #[derive(Clone)]
-struct Template {
+struct Demand {
+    name: String,
+    family: String,
     key: String,
-    index: usize,
-    packed: bool,
-    needs: Vec<(String, Option<String>)>,
+    sites: Vec<Span>,
 }
 
 #[derive(Default, Clone)]
 pub(super) struct Rows {
-    current: Option<(String, Vec<Ty>)>,
-    templates: HashMap<String, Template>,
-    hidden: HashSet<VarId>,
-    calls: BTreeMap<String, (String, String, Vec<Span>)>,
+    pending: Vec<(String, Span, Span, ReqId)>,
+    current: Option<(String, Vec<Ty>, ReqId)>,
+    templates: HashMap<String, ReqId>,
+    hidden: HashMap<VarId, String>,
+    pub(super) callback: Option<Span>,
+    calls: BTreeMap<String, Demand>,
     // Locations in the template at which evidence depends on a member.
     pub(super) deferred: HashSet<(u32, String)>,
     pub(super) inferred: BTreeMap<String, Vec<(String, Vec<Type>)>>,
 }
 
 impl Checker<'_> {
-    pub(super) fn begin_rows(&mut self, name: &str, params: &[Ty]) {
-        self.members.rows.current = Some((name.into(), params.to_vec()));
+    pub(super) fn begin_rows(&mut self, name: &str, params: &[Ty], row: ReqId) {
+        self.members.rows.current = Some((name.into(), params.to_vec(), row));
     }
     pub(super) fn end_rows(&mut self, sig: &Ty, span: Span) {
+        // Lambdas, partial applications and local aliases can learn their
+        // family from a later argument or use of the same monomorphic value.
+        for (name, site, at, q) in std::mem::take(&mut self.members.rows.pending) {
+            self.solve_member_call(&name, site, at, q);
+        }
         self.members.rows.current = None;
         if self.has_member(std::slice::from_ref(sig)) {
             self.error(codes::PATTERN, "A hidden member type cannot escape a label match", span);
@@ -47,7 +57,7 @@ impl Checker<'_> {
         for t in args {
             self.store.free_vars(t, &mut vars);
         }
-        !vars.is_disjoint(&self.members.rows.hidden)
+        vars.iter().any(|v| self.members.rows.hidden.contains_key(v))
     }
     fn family(&self, t: &Ty, packed: bool) -> Ty {
         match self.store.prune(t) {
@@ -56,31 +66,32 @@ impl Checker<'_> {
             _ => Ty::Unknown,
         }
     }
-    fn register_row(&mut self, v: VarId, packed: bool, span: Span) -> bool {
-        let Some((name, params)) = &self.members.rows.current else { return false };
-        let Some((key, _)) = self.type_params.iter().find(|(_, t)| matches!(t,Ty::Var(w) if *w==v))
-        else {
-            return false;
-        };
-        let Some(index) =
-            params.iter().position(|p| matches!(self.family(p,packed),Ty::Var(w) if w==v))
-        else {
-            return false;
-        };
-        let t = self.members.rows.templates.entry(name.clone()).or_insert_with(|| Template {
-            key: key.clone(),
-            index,
-            packed,
-            needs: vec![],
-        });
-        if t.key != *key || t.packed != packed {
-            self.error(
-                codes::PATTERN,
-                "Only one open member family per function is supported",
-                span,
-            );
+    fn register_row(&mut self, v: VarId, packed: bool, span: Span) -> Option<String> {
+        let (name, params, row) = self.members.rows.current.as_ref()?;
+        let (key, _) = self.type_params.iter().find(|(_, t)| matches!(t,Ty::Var(w) if *w==v))?;
+        let index = params.iter().position(|p| {
+            let mut vars = HashSet::new();
+            self.store.free_vars(p, &mut vars);
+            vars.contains(&v)
+        })?;
+        self.members.rows.templates.insert(name.clone(), *row);
+        let folds = &mut self.store.reqs.contract_mut(*row).folds;
+        if let Some(f) = folds.iter().find(|f| f.key == *key) {
+            if f.packed != packed {
+                self.error(codes::PATTERN, "Inconsistent member family", span);
+                return None;
+            }
+        } else {
+            folds.push(Fold {
+                key: key.clone(),
+                index,
+                family: Ty::Var(v),
+                packed,
+                needs: vec![],
+                dispatch: false,
+            });
         }
-        true
+        Some(key.clone())
     }
     pub(super) fn open_row(&mut self, m: &Match, ty: &Ty, span: Span) -> bool {
         if !m.arms.iter().any(|a| label(a).is_some()) {
@@ -88,7 +99,7 @@ impl Checker<'_> {
         }
         let packed = matches!(self.store.prune(ty), Ty::Packed(_));
         let Some(v) = self.store.rigid_of(&self.family(ty, packed)) else { return false };
-        if !self.register_row(v, packed, span) {
+        if self.register_row(v, packed, span).is_none() {
             return false;
         }
         let mut covered = false;
@@ -112,10 +123,10 @@ impl Checker<'_> {
         }
         true
     }
-    fn hidden_member(&mut self, name: &str) -> Ty {
-        let t = self.store.rigid(name);
+    fn hidden_member(&mut self, name: &str, key: &str) -> Ty {
+        let t = self.store.member_binder(name);
         if let Ty::Var(v) = t {
-            self.members.rows.hidden.insert(v);
+            self.members.rows.hidden.insert(v, key.into());
         }
         t
     }
@@ -127,118 +138,169 @@ impl Checker<'_> {
         {
             self.error(codes::PATTERN, "Label, payload and alias need distinct names", id.span);
         }
+        let packed = matches!(self.store.prune(ty), Ty::Packed(_));
+        let Some(v) = self.store.rigid_of(&self.family(ty, packed)) else { return false };
+        let Some(key) = self.register_row(v, packed, a.span) else { return false };
         self.scope.define(k, Ty::Str, false);
         if let Some(p) = p {
-            let payload = self.hidden_member("Payload");
+            let payload = self.hidden_member("Payload", &key);
             self.scope.define(&p.name, payload, false);
         }
         if let PatternKind::Alias { name, .. } = &a.pattern.kind {
             let alias = match self.store.prune(ty) {
-                Ty::Packed(f) => Ty::Request(f, Box::new(self.hidden_member("Answer"))),
+                Ty::Packed(f) => Ty::Request(f, Box::new(self.hidden_member("Answer", &key))),
                 t => t,
             };
             self.scope.define(&name.name, alias, false);
         }
         true
     }
+    pub(super) fn member_need(&mut self, owner: &str, effect: &str, args: &[Ty], span: Span) {
+        let mut vars = HashSet::new();
+        for a in args {
+            self.store.free_vars(a, &mut vars)
+        }
+        let keys: HashSet<_> =
+            vars.iter().filter_map(|v| self.members.rows.hidden.get(v).cloned()).collect();
+        // A nested match may mention binders from both arms in one
+        // instance. Retain that dependency on every participating fold.
+        for key in keys {
+            self.row_need(owner, &key, effect, Some(args), span);
+        }
+    }
     pub(super) fn row_need(
         &mut self,
         owner: &str,
+        key: &str,
         effect: &str,
-        instance: Option<String>,
+        args: Option<&[Ty]>,
         span: Span,
     ) {
-        if let Some(t) = self.members.rows.templates.get_mut(owner) {
-            let entry = (effect.to_owned(), instance);
-            if !t.needs.contains(&entry) {
-                t.needs.push(entry)
+        let Some(&q) = self.members.rows.templates.get(owner) else { return };
+        let Some(c) = self.store.reqs.contract(q) else { return };
+        let Some(index) = c.folds.iter().position(|f| f.key == key) else { return };
+        if let Some(args) = args {
+            let repeated = c.folds[index].needs.iter().any(|(e, prior)| {
+                e == effect
+                    && prior.len() == args.len()
+                    && prior
+                        .iter()
+                        .zip(args)
+                        .all(|(a, b)| super::canonical::same(&self.store, a, b))
+            });
+            if !repeated {
+                self.store.reqs.contract_mut(q).folds[index]
+                    .needs
+                    .push((effect.into(), args.to_vec()));
             }
-            self.members.rows.deferred.insert((span.start, effect.into()));
+        } else {
+            self.store.reqs.contract_mut(q).folds[index].dispatch = true;
         }
+        self.members.rows.deferred.insert((span.start, effect.into()));
     }
-    pub(super) fn row_call(
-        &mut self,
-        name: &str,
-        params: &[Ty],
-        span: Span,
-        at: Span,
-        holes: bool,
-    ) {
-        let Some(t) = self.members.rows.templates.get(name).cloned() else { return };
-        if holes {
-            self.error(codes::PATTERN, "Call a member-polymorphic function directly", span);
+
+    // Solve independent folds after argument unification. Only lowering needs
+    // a concrete body. A still-open fold travels to the caller's row.
+    pub(super) fn row_call(&mut self, name: &str, span: Span, at: Span, q: ReqId) {
+        if !self.members.rows.contains(name) {
             return;
         }
-        let Some(param) = params.get(t.index) else { return };
-        match self.family(param, t.packed) {
-            Ty::Interface(n, _) if t.packed => self.specialize_call(name, n, span),
-            Ty::Union(n, _) if !t.packed => self.specialize_call(name, n, span),
-            Ty::Var(v) if self.register_row(v, t.packed, span) => {
-                if let Some((owner, _)) = self.members.rows.current.clone() {
-                    for (e, instance) in t.needs {
-                        let mut e = e;
-                        if instance.is_none() {
-                            let Some(row) = self.members.rows.templates.get(&owner) else {
-                                continue;
-                            };
-                            e = row.key.clone();
-                            if self.site_env.declared.iter().any(|(n, _)| {
-                                n.strip_prefix(super::canonical::PARAM_SLOT) == Some(&e)
-                            }) {
-                                continue;
-                            }
-                        }
-                        if self.site_env.written {
-                            self.error(
-                                codes::AMBIGUOUS,
-                                "A conditional requirement cannot be discharged by this bound",
-                                at,
-                            );
-                        }
-                        self.row_need(&owner, &e, instance, at);
-                    }
-                }
-            }
-            _ => self.error(
-                codes::PATTERN,
-                if t.packed {
-                    "Expected a known effect interface"
-                } else {
-                    "Expected a tagged union for this label match"
-                },
-                span,
-            ),
+        if self.members.rows.current.is_some() {
+            self.members.rows.pending.push((name.to_owned(), span, at, q));
+        } else {
+            self.solve_member_call(name, span, at, q)
         }
     }
-    fn specialize_call(&mut self, name: &str, family: String, span: Span) {
-        let key = format!("#members:{name}:{family}");
-        self.members
-            .rows
-            .calls
-            .entry(key)
-            .or_insert_with(|| (name.into(), family, vec![]))
-            .2
-            .push(span);
+    fn solve_member_call(&mut self, name: &str, span: Span, at: Span, q: ReqId) {
+        let Some(c) = self.store.reqs.contract(q) else { return };
+        let mut specialized = false;
+        for f in c.folds.clone() {
+            let actual = self.store.prune(&f.family);
+            let family = match actual {
+                Ty::Interface(n, _) if f.packed => n,
+                Ty::Union(n, _) if !f.packed => n,
+                Ty::Var(v) if self.store.rigid_of(&Ty::Var(v)).is_some() => {
+                    let Some(key) = self.register_row(v, f.packed, span) else {
+                        self.error(
+                            codes::PATTERN,
+                            "The member family must be determined by a parameter",
+                            span,
+                        );
+                        continue;
+                    };
+                    let Some((owner, _, _)) = self.members.rows.current.clone() else { continue };
+                    let dispatch = f.dispatch
+                        && !self.site_env.declared.iter().any(|(n, _)| {
+                            n.strip_prefix(super::canonical::PARAM_SLOT) == Some(&key)
+                        });
+                    if self.site_env.written && (dispatch || !f.needs.is_empty()) {
+                        self.error(
+                            codes::AMBIGUOUS,
+                            "A conditional requirement cannot be discharged by this bound",
+                            at,
+                        );
+                    }
+                    if dispatch {
+                        self.row_need(&owner, &key, &key, None, at);
+                    }
+                    for (e, args) in f.needs {
+                        self.row_need(&owner, &key, &e, Some(&args), at)
+                    }
+                    continue;
+                }
+                _ => {
+                    self.error(
+                        codes::PATTERN,
+                        if f.packed {
+                            "Expected a known effect interface"
+                        } else {
+                            "Expected a tagged union for this label match"
+                        },
+                        span,
+                    );
+                    continue;
+                }
+            };
+            // Specialize one axis per pass. The resulting body can still
+            // be polymorphic in its other families and in all family keys.
+            if !specialized {
+                let id = format!("#members:{name}:{}:{family}", f.key);
+                self.members
+                    .rows
+                    .calls
+                    .entry(id)
+                    .or_insert_with(|| Demand {
+                        name: name.into(),
+                        key: f.key,
+                        family,
+                        sites: vec![],
+                    })
+                    .sites
+                    .push(span);
+                specialized = true
+            }
+        }
+    }
+    pub(super) fn member_reports(&self, q: ReqId) -> Vec<crate::MemberRow> {
+        let Some(c) = self.store.reqs.contract(q) else { return vec![] };
+        c.folds
+            .iter()
+            .map(|f| {
+                let mut instances = vec![];
+                for (e, args) in &f.needs {
+                    let shown = self.fmt_instance(e, args);
+                    if !instances.contains(&shown) {
+                        instances.push(shown)
+                    }
+                }
+                crate::MemberRow { parameter: f.index, packed: f.packed, instances }
+            })
+            .collect()
     }
 }
-
 impl Rows {
     pub(super) fn contains(&self, name: &str) -> bool {
         self.templates.contains_key(name)
-    }
-    pub(super) fn needs(&self, name: &str) -> Vec<String> {
-        self.templates
-            .get(name)
-            .map(|t| t.needs.iter().map(|(e, _)| e.clone()).collect())
-            .unwrap_or_default()
-    }
-    pub(super) fn report(&self, name: &str) -> Option<crate::MemberRow> {
-        let t = self.templates.get(name)?;
-        Some(crate::MemberRow {
-            parameter: t.index,
-            packed: t.packed,
-            instances: t.needs.iter().filter_map(|(_, i)| i.clone()).collect(),
-        })
     }
 }
 
@@ -255,14 +317,17 @@ impl super::members::Expansion {
         }
         // Calls inside a concrete label arm have distinct generated spans.
         // Materialize these arms before rewriting their callee expressions.
-        if self.rows.calls.values().any(|(_, _, sites)| {
-            sites.iter().any(|s| self.generated(*s) && !out.members.generated(*s))
-        }) {
+        if self
+            .rows
+            .calls
+            .values()
+            .any(|d| d.sites.iter().any(|s| self.generated(*s) && !out.members.generated(*s)))
+        {
             self.materialize(&mut out.program, &mut out.members);
         }
         let mut renames = HashMap::new();
-        for (key, (name, family, sites)) in &self.rows.calls {
-            let Some(t) = self.rows.templates.get(name) else { continue };
+        for (key, t) in &self.rows.calls {
+            let Demand { name, family, sites, .. } = t;
             let Some(Decl::Fn(d)) = out.program.decls.iter().find(|d| d.name().name == *name)
             else {
                 continue;
@@ -302,7 +367,7 @@ impl super::members::Expansion {
             d.type_params.retain(|p| p.name != t.key);
             let args = (0..arity)
                 .map(|i| {
-                    let p = Ident { name: format!("#key{i}"), span };
+                    let p = Ident { name: format!("#key{}_{i}", t.key), span };
                     d.type_params.push(p.clone());
                     named(p, vec![])
                 })
@@ -435,7 +500,19 @@ impl Checker<'_> {
         };
         Some(named(id(simple), vec![]))
     }
-    pub(super) fn infer_prerequisite(&mut self, name: &str, effect: &str, args: &[Ty]) -> bool {
+    /// Use the same residual slots (including key equality and improvement)
+    /// as an inferred function. Only reify syntax at the lowering boundary.
+    pub(super) fn export_prerequisites(&mut self, name: &str, sig: &Ty) {
+        let Some(exports) = self.inferred_exports.remove(name) else { return };
+        let Ty::Handler(h) = sig else { return };
+        for (effect, args, span) in exports {
+            self.store.reqs.contract_mut(h.deps).instances.push((effect.clone(), args.clone()));
+            if !self.reify_prerequisite(name, &effect, &args) {
+                self.error(codes::CANONICAL,format!("Cannot infer a closed prerequisite for {effect}. Write its requirement explicitly"),span);
+            }
+        }
+    }
+    fn reify_prerequisite(&mut self, name: &str, effect: &str, args: &[Ty]) -> bool {
         let Some(params) = self.fn_type_params.get(name) else { return false };
         let Some(super::Global::Checked(decl)) = self.decls.get(name) else { return false };
         let Some(types) = args

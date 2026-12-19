@@ -34,3 +34,17 @@ fn perform_and_show<F>(request: Effect<F>) -> String {
 fn main() requires {} {
     (perform_and_show(Effect<Feed>.latest), perform_and_show(Effect<Feed>.size)) given feed()
 }
+
+type Status = | Ready(String) | Queued(Int)
+
+fn display_all<T>(values: List<T>) {
+    values |> List.map(display)
+}
+
+fn display_pair<A, B>(left: A, right: B) {
+    (display(left), display(right))
+}
+
+fn callbacks() requires {} {
+    (display_all([Count(1), Message("ok")]), display_pair(Count(2), Ready("yes")))
+}
