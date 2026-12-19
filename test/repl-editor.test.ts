@@ -67,3 +67,53 @@ describe("homepage highlighting", () => {
     expect(toks).toContainEqual({ text: "Counter", style: "typeName" });
   });
 });
+
+describe("REPL input history highlighting", () => {
+  const render = async (source: string): Promise<string> => {
+    const { Html, HtmlServer } = await import("@effect/ui/html");
+    const { Effect, Schema } = await import("effect");
+    const { highlighted } = await import("../site/highlight.ts");
+    const Def = Html.component({ name: "Probe", model: Schema.Struct({}), message: Schema.Never });
+    const Probe = Def.make({
+      init: () => ({}),
+      update: {},
+      view: (h) => h.pre.class("code-in").children(...highlighted(h, source)),
+    });
+    const page = await Effect.runPromise(HtmlServer.renderToHtml(Probe, {}, { static: true }));
+    return page.html;
+  };
+  const textOf = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, "")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#39;", "'")
+      .replaceAll("&amp;", "&");
+
+  it("colors every submitted example and keeps its exact text", async () => {
+    const { EXAMPLES } = await import("../repl/examples.ts");
+    const atm = EXAMPLES.find((e) => e.steps.some((i) => i.includes("machine atm()")));
+    expect(atm).toBeDefined();
+    for (const example of EXAMPLES) {
+      for (const input of example.steps) {
+        const html = await render(input);
+        expect(textOf(html)).toBe(input);
+      }
+    }
+    const html = await render(atm?.steps.find((i) => i.includes("machine atm()")) ?? "");
+    expect(html).toContain('<span class="tok-keyword">effect</span>');
+    expect(html).toContain('<span class="tok-keyword">machine</span>');
+    expect(html).toContain('<span class="tok-type">ATM</span>');
+    expect(html).toContain('<span class="tok-operator">=&gt;</span>');
+  });
+
+  it("renders malformed code and markup-like text as text, never as HTML", async () => {
+    const source = 'let x = "<img src=x onerror=alert(1)> & \\"\n  fn (( <b>bold</b>\n\t// done';
+    const html = await render(source);
+    expect(textOf(html)).toBe(source);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>");
+    expect(html).toContain('<span class="tok-comment">// done</span>');
+  });
+});

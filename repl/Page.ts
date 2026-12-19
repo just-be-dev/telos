@@ -5,6 +5,7 @@ import { Command, Component, Head, Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
 import { AttachEditor, FollowEnd } from "./Editor.ts";
+import { highlighted } from "../site/highlight.ts";
 import { EXAMPLES, type Example } from "./examples.ts";
 import { answerPrompt } from "./hint.ts";
 import {
@@ -321,7 +322,7 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
     .children(
       h.div.class("in").children(
         h.span.class("prompt").attr("aria-hidden", "true").children("›"),
-        h.pre.children(entry.input),
+        h.pre.class("code-in").children(...highlighted(h, entry.input)),
         h.button
           .class("reuse")
           .attr("type", "button")
