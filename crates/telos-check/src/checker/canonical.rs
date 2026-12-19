@@ -2,7 +2,7 @@
 //! order in which a requirement finds its evidence, coherence, and the routing that
 //! makes each request reach the instance chosen for it.
 //!
-//! Requirement rows hold effect names; the type arguments of a requirement on a
+//! Requirement rows carry typed instances; the type arguments of a requirement on a
 //! generic effect, or on one with canonical implementations, are tracked per *site*
 //! (an operation request through the default route, or a call of a function whose
 //! signature requires the effect). Each site is decided at the end of its declaration
@@ -50,7 +50,7 @@ const MAX_DEPTH: usize = 64;
 pub(super) const PARAM_SLOT: &str = "#param:";
 
 /// Requirements with their type arguments: `[("Display", [Int])]`.
-pub(super) type Tracked = Vec<(String, Vec<Ty>)>;
+pub(super) type Tracked = crate::requirements::Instances;
 
 /// Preserve declaration order within each interface. Repeated equal keys
 /// have already been merged by row_parts.
@@ -170,6 +170,14 @@ pub(super) struct ValueNeeds {
 /// What is decided at the end of the group, in the order it was checked: a closure's
 /// requests come before its calls.
 pub(super) enum Pending {
+    Callbacks {
+        values: Vec<(ValueNeeds, usize, ReqId)>,
+        callee: ReqId,
+        direct: Tracked,
+        row: ReqId,
+        span: Span,
+        env: SiteEnv,
+    },
     Site(Site),
     /// A call of a closure: its requirements are resolved here like a named callee's.
     Invoke {
@@ -193,6 +201,7 @@ pub(super) enum Pending {
 
 /// A requirement whose evidence is chosen at the end of the group.
 pub(super) struct Site {
+    destination: Option<String>,
     effect: String,
     args: Vec<Ty>,
     /// The row the requirement joins unless a canonical implementation discharges it.
@@ -629,47 +638,29 @@ impl Checker<'_> {
         if tracked.is_empty() && params.is_empty() {
             return;
         }
-        let mut parts = vec![sig.clone()];
-        let mut names = Vec::new();
-        for (e, args) in tracked {
-            names.push(e);
-            parts.push(Ty::Tuple(args));
+        if let Ty::Fn(_, _, q) = sig {
+            let c = self.store.reqs.contract_mut(*q);
+            c.instances = tracked;
+            c.parameters = params;
         }
-        // The instances its callable parameters declare, generalized with it.
-        let mut layout = Vec::new();
-        for (i, needs) in params {
-            let mut effects = Vec::new();
-            for (e, args) in needs {
-                effects.push(e);
-                parts.push(Ty::Tuple(args));
-            }
-            layout.push((i, effects));
-        }
-        let scheme = Scheme { level: 0, ty: Ty::Tuple(parts) };
-        self.req_arg_schemes.insert(name.to_owned(), (names, scheme));
-        self.param_need_layout.insert(name.to_owned(), layout);
     }
 
-    /// Instantiate the signature of global `name` with its tracked requirements and
-    /// the instances its callable parameters declare.
     pub(super) fn instantiate_tracked(&mut self, name: &str) -> Option<(Ty, Tracked, ParamNeeds)> {
-        let Some((names, scheme)) = self.req_arg_schemes.get(name).cloned() else {
-            // A member of the group being checked: its signature is not generalized
-            // yet, so its written requirements are used as they are.
+        let scheme = self.globals.get(name)?;
+        let Ty::Fn(_, _, q) = &scheme.ty else { return None };
+        if self.store.reqs.contract(*q).is_none() {
             let tracked = self.group_tracked.get(name)?.clone();
-            let sig = self.store.instantiate(self.globals.get(name)?);
-            let params = self.decl_param_needs.get(name).cloned().unwrap_or_default();
-            return Some((sig, tracked, params));
-        };
-        let mut parts = parts(self.store.instantiate(&scheme)).into_iter();
-        let sig = parts.next()?;
-        let tracked = names.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
-        let mut params = Vec::new();
-        for (i, effects) in self.param_need_layout.get(name).cloned().unwrap_or_default() {
-            let needs = effects.into_iter().zip(parts.by_ref().map(tuple_items)).collect();
-            params.push((i, needs));
+            let sig = self.store.instantiate(scheme);
+            return Some((
+                sig,
+                tracked,
+                self.decl_param_needs.get(name).cloned().unwrap_or_default(),
+            ));
         }
-        Some((sig, tracked, params))
+        let sig = self.store.instantiate(scheme);
+        let Ty::Fn(_, _, q) = &sig else { return None };
+        let c = self.store.reqs.contract(*q)?;
+        Some((sig, c.instances.clone(), c.parameters.clone()))
     }
 
     /// The environment of a declaration body: its written requirements, or `None`
@@ -725,7 +716,7 @@ impl Checker<'_> {
         }
         let names = generic.into_iter().collect::<Vec<_>>().join(", ");
         let message = format!(
-            "{what} requires the generic effect {names}; this prototype passes its evidence only to direct calls, calls of an immutable local binding and parameters whose type declares the instance, so it cannot route it through this use (spec §5.6.1)"
+            "{what} requires the generic effect {names}; this prototype passes its evidence only through direct calls, immutable bindings and callbacks with a forwarded or declared row, so it cannot route it through this use (spec §5.6.1)"
         );
         self.error(codes::CANONICAL, message, span);
     }
@@ -750,7 +741,14 @@ impl Checker<'_> {
         }
         let env = self.site_env.clone();
         self.improve_now(&env, effect, &args, 0);
-        self.sites.push(Pending::Site(Site { effect: effect.to_owned(), args, row, span, env }));
+        self.sites.push(Pending::Site(Site {
+            destination: None,
+            effect: effect.to_owned(),
+            args,
+            row,
+            span,
+            env,
+        }));
     }
 
     /// Improve a request's determined arguments where it is recorded, when its
@@ -1029,10 +1027,70 @@ impl Checker<'_> {
                     let group: Vec<Site> = self.closures[closure]
                         .clone()
                         .into_iter()
-                        .map(|(effect, args, _)| Site { effect, args, row, span, env: env.clone() })
+                        .map(|(effect, args, _)| Site {
+                            destination: None,
+                            effect,
+                            args,
+                            row,
+                            span,
+                            env: env.clone(),
+                        })
                         .collect();
                     if !group.is_empty() {
                         self.decide_group(group);
+                    }
+                }
+                Step::Other(Pending::Callbacks { values, direct, row, span, env, callee }) => {
+                    // The callback body has now been checked. Resolve its slots
+                    // and the callee's own slots in one plan at the invocation.
+                    let mut group: Vec<_> = direct
+                        .into_iter()
+                        .map(|(effect, args)| Site {
+                            destination: None,
+                            effect,
+                            args,
+                            row,
+                            span,
+                            env: env.clone(),
+                        })
+                        .collect();
+                    for (i, (value, arity, input)) in values.into_iter().enumerate() {
+                        let needs = match value.needs {
+                            Needs::Fixed(n) => n,
+                            Needs::Closure(c) => self.closures[c]
+                                .iter()
+                                .map(|(e, a, _)| (e.clone(), a.clone()))
+                                .collect(),
+                        };
+                        let mut mapping = vec![];
+                        let mut slots = HashMap::new();
+                        for (j, (effect, args)) in needs.into_iter().enumerate() {
+                            if self.store.reqs.intercepted(input, callee, &effect) {
+                                self.error(codes::CANONICAL,format!("The callback crosses a handler or fork for {effect}. Declare its instance on the callback parameter"),value.span);
+                                continue;
+                            }
+                            let slot = slots.entry(effect.clone()).or_insert(0);
+                            let dest = format!("#callback{}_{i}_{j}", span.start);
+                            mapping.push((dest.clone(), slot_name(&effect, *slot)));
+                            *slot += 1;
+                            group.push(Site {
+                                destination: Some(dest),
+                                effect,
+                                args,
+                                row,
+                                span,
+                                env: env.clone(),
+                            });
+                        }
+                        if !mapping.is_empty() {
+                            self.canonical_wraps.push(CanonicalWrap {
+                                span: value.span,
+                                layers: vec![EvidenceLayer::Adapter { arity, mapping }],
+                            });
+                        }
+                    }
+                    if !group.is_empty() {
+                        self.decide_group(group)
                     }
                 }
                 Step::Other(Pending::Match { needs, declared, span, arity }) => {
@@ -1042,7 +1100,7 @@ impl Checker<'_> {
                     for (effect, args, at) in self.closures[closure].clone() {
                         let shown = self.fmt_instance(&effect, &args);
                         let message = format!(
-                            "This closure requests {shown}, which nothing inside it provides, and the closure is used where this prototype does not follow its calls; its evidence is passed only to calls of an immutable local binding and to parameters whose type declares the instance, so install it inside the closure or bind the closure with let (spec §5.6.1)"
+                            "This closure requests {shown}, which nothing inside it provides, and the closure is used where this prototype does not follow its calls; its evidence is passed only through immutable bindings and callbacks with a forwarded or declared row, so install it inside the closure or bind the closure with let (spec §5.6.1)"
                         );
                         self.error(codes::CANONICAL, message, at);
                     }
@@ -1069,11 +1127,11 @@ impl Checker<'_> {
                 // Instantiation copies the interface variable with the signature.
                 // Resolve after argument inference, then install it in the callee's
                 // private slot, even when two parameters choose the same family.
-                let mut destination = None;
+                let mut destination = site.destination.clone();
                 let (effect, actual) = if site.effect.starts_with(PARAM_SLOT)
                     || site.effect == telos_syntax::prelude::PERFORM_SLOT
                 {
-                    destination = Some(site.effect.clone());
+                    destination.get_or_insert_with(|| site.effect.clone());
                     match args.as_slice() {
                         [Ty::Interface(name, keys)] => (name, keys),
                         [Ty::Var(v)] => {
@@ -1091,7 +1149,7 @@ impl Checker<'_> {
                                         })
                                 {
                                     let key = key.clone();
-                                    self.row_need(owner, &key, None, span);
+                                    self.row_need(owner, &key, &key, None, span);
                                     continue;
                                 }
                                 self.error(
@@ -1156,7 +1214,14 @@ impl Checker<'_> {
                 let group: Vec<Site> = needed
                     .into_iter()
                     .filter(|(e, _, _)| self.tracked_effect(e))
-                    .map(|(effect, args, _)| Site { effect, args, row, span, env: env.clone() })
+                    .map(|(effect, args, _)| Site {
+                        destination: None,
+                        effect,
+                        args,
+                        row,
+                        span,
+                        env: env.clone(),
+                    })
                     .collect();
                 if !group.is_empty() {
                     self.decide_group(group);
@@ -1191,7 +1256,7 @@ impl Checker<'_> {
                     self.error(codes::CANONICAL, message, span);
                     continue;
                 }
-                group.push(Site { effect, args, row, span, env: env.clone() });
+                group.push(Site { destination: None, effect, args, row, span, env: env.clone() });
             }
             if !group.is_empty() {
                 self.decide_group(group);
@@ -1404,7 +1469,7 @@ impl Checker<'_> {
             if let Some(owner) = &env.inferred_owner
                 && self.members.rows.contains(owner)
             {
-                self.row_need(owner, effect, Some(self.fmt_instance(effect, args)), span);
+                self.member_need(owner, effect, args, span);
             } else {
                 self.unroutable(format!("This label arm requires {effect} for each member outside the declared requirements"),span,plan);
             }
@@ -1417,10 +1482,9 @@ impl Checker<'_> {
             dynamic(plan, leftover, Target::Incoming(slot));
             return;
         }
-        if env.kind == BodyKind::Canonical
-            && let Some(owner) = &env.inferred_owner
-            && self.infer_prerequisite(owner, effect, args)
-        {
+        if env.kind == BodyKind::Canonical && env.inferred_owner.is_some() {
+            let slot = self.residual_slot(env, effect, args, span);
+            dynamic(plan, leftover, Target::Incoming(slot));
             return;
         }
         // 4. The unique matching canonical implementation.

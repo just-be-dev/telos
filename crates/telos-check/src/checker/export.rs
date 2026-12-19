@@ -34,27 +34,18 @@ impl Checker<'_> {
     pub(super) fn export_signature(&self, decl: Checked<'_>, ty: &Ty) -> Exported {
         let name = decl.name();
         let mut names: HashMap<VarId, String> = HashMap::new();
-        // A function with tracked requirements was generalized together with their
-        // arguments: read both from that scheme so variables agree.
-        let (sig, instances): (Ty, Vec<(String, Vec<Ty>)>) =
-            match self.req_arg_schemes.get(name).map(|(e, s)| (e, self.store.prune(&s.ty))) {
-                Some((effects, Ty::Tuple(parts))) if !parts.is_empty() => {
-                    let mut parts = parts.into_iter();
-                    let sig = parts.next().unwrap_or(Ty::Unknown);
-                    let args = effects
-                        .iter()
-                        .cloned()
-                        .zip(parts.map(|p| match self.store.prune(&p) {
-                            Ty::Tuple(items) => items,
-                            _ => Vec::new(),
-                        }))
-                        .collect();
-                    (sig, args)
-                }
-                _ => (ty.clone(), self.decl_effect_args.get(name).cloned().unwrap_or_default()),
-            };
+        let sig = ty;
+        let instances = match ty {
+            Ty::Fn(_, _, q) => self
+                .store
+                .reqs
+                .contract(*q)
+                .map(|c| c.instances.clone())
+                .unwrap_or_else(|| self.decl_effect_args.get(name).cloned().unwrap_or_default()),
+            _ => self.decl_effect_args.get(name).cloned().unwrap_or_default(),
+        };
         let params = decl.params();
-        let (fields, result_type) = match self.store.prune(&sig) {
+        let (fields, result_type) = match self.store.prune(sig) {
             Ty::Fn(ps, ret, _) => {
                 let fields = ps
                     .iter()

@@ -64,7 +64,7 @@ impl Checker<'_> {
 
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
         let Ty::Fn(params, ret, req) = sig else { return };
-        self.begin_rows(&decl.name.name, params);
+        self.begin_rows(&decl.name.name, params, *req);
         self.type_params = self.fn_type_params.get(&decl.name.name).cloned().unwrap_or_default();
         self.effect_args_here =
             self.decl_effect_args.get(&decl.name.name).cloned().unwrap_or_default();

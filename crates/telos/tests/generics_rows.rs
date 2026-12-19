@@ -1781,7 +1781,7 @@ fn main() requires {} {
     assert_eq!(row.parameter, 0);
     assert_eq!(row.instances, ["Codec<Answer>"]);
     assert!(program.report().signatures["main"].requires.is_empty());
-    assert!(program.signature("#members:execute:Store").is_err());
+    assert!(program.signature("#members:execute:G:Store").is_err());
 }
 
 #[test]
@@ -1991,4 +1991,164 @@ fn result_paths_capture_and_constrain_errors() {
         rejected(&main.replace("make(A)", "make(B)"), "B");
         rejected(&format!("{prefix}fn main() {{ {make}(B) }}"), "B");
     }
+}
+
+const CALLBACK_ROWS: &str = r#"
+effect Show<T> = | show(value: T) -> String
+impl Show<Int> { show(n) => "{n}" }
+impl Show<String> { show(s) => s }
+impl alt() for Show<Int> { show(n) => "override" }
+
+type Event = | Count(Int) | Message(String)
+type Other = | End(String) | Start(Int)
+
+fn display<T>(value:T) -> String {
+    match value {
+        [k](payload) => {
+            let text = Show.show(payload)
+            "{k}({text})"
+        }
+    }
+}
+fn render<T>(value:T) -> String { Show.show(value) }
+fn apply(f, x) { f(x) }
+fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
+fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
+fn both(f,g,x,y) { (f(x),g(y)) }
+fn all<T>(xs:List<T>) { xs |> List.map(display) }
+"#;
+
+#[test]
+fn inferred_callback_rows_are_instantiated_at_each_call() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+fn ignore(f,x) { x }
+fn via<T>(x:T) { apply(render,x) }
+fn main() requires {} {
+    (apply(render,1), explicit(render,"hi"), via(2) given alt(),
+     both(render,render,3,"s"), ignore(render,4), List.map([5],render))
+}
+"#
+    );
+    assert_eq!(run(&text), r#"("1", "hi", "override", ("3", "s"), 4, ["5"])"#);
+    rejected(&text.replace("apply(render,1)", "apply(render,true)"), "requires Show");
+}
+
+#[test]
+fn independent_folds_keep_their_own_keys_and_argument_positions() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+fn flip<A,B>(a:A,b:B) { pair(b,a) }
+fn main() requires {} {
+    (flip(Count(1),End("a")), pair(Start(2),Message("b")) given alt(),
+     pair(Count(3),Count(4)))
+}
+"#
+    );
+    assert_eq!(
+        run(&text),
+        r#"(("End(a)", "Count(1)"), ("Start(override)", "Message(b)"), ("Count(3)", "Count(4)"))"#
+    );
+    let p = load(&Source::new("fold.telos", text).expect("source")).expect("loaded");
+    let sig = &p.report().signatures["flip"];
+    assert_eq!(sig.member_rows.iter().map(|f| f.parameter).collect::<Vec<_>>(), [1, 0]);
+    assert!(sig.member_rows.iter().all(|f| f.instances == ["Show<Payload>"]));
+}
+
+#[test]
+fn callback_folds_wait_for_later_arguments_and_aliases() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+fn main() requires {} {
+    let d = display
+    (all([Count(1),Message("a")]) given alt(), List.map([Count(2)],d),
+     apply(pair(Count(3),_),End("z")), List.map([Start(4)],fn(x){ display(x) }),
+     explicit(display,Count(5)))
+}
+"#
+    );
+    assert_eq!(
+        run(&text),
+        r#"(["Count(override)", "Message(a)"], ["Count(2)"], ("Count(3)", "End(z)"), ["Start(4)"], "Count(5)")"#
+    );
+    rejected(&text.replace("Count(5)", "5"), "Expected a tagged union");
+}
+
+#[test]
+fn callback_rows_do_not_bypass_an_inner_installation() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+fn installed(f,x) { f(x) given alt() }
+fn main() { installed(render,1) }
+"#
+    );
+    rejected(&text, "crosses a handler");
+}
+
+#[test]
+fn packed_callbacks_keep_dispatch_and_per_answer_keys() {
+    let text = format!(
+        "{OPEN_REQUEST}{}",
+        r#"
+fn apply(f,x) { f(x) }
+fn main() requires {} {
+    (apply(execute, Effect<Store>.count) given custom(),
+     apply(encode, Effect<Store>.reset)) given db()
+}
+"#
+    );
+    assert_eq!(run(&text), r#"("custom", "unit")"#);
+    rejected(&text.replace(" given db()", ""), "requires Store");
+}
+
+#[test]
+fn structural_prerequisites_follow_the_same_inferred_callback_rows() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+impl<k,T,R> Show<{ [k](T), ..R }> {
+    show(value) => apply(display,value)
+}
+fn main() requires {} {
+    (Show.show(Count(1)) given alt(), Show.show(End("ok")))
+}
+"#
+    );
+    assert_eq!(run(&text), r#"("Count(override)", "End(ok)")"#);
+}
+
+#[test]
+fn nested_member_keys_depend_on_both_families() {
+    let text = r#"
+effect Combine<X,Y> = | combine(x:X,y:Y) -> String
+type Left = | L(Int) | More(String)
+type Right = | R(Bool)
+impl Combine<Int,Bool> { combine(x,y) => "i" }
+impl Combine<String,Bool> { combine(x,y) => "s" }
+fn cross<A,B>(a:A,b:B) -> String {
+    match a { [i](x) => match b { [j](y) => Combine.combine(x,y) } }
+}
+fn main() requires {} { (cross(L(3),R(true)),cross(More("x"),R(false))) }
+"#;
+    assert_eq!(run(text), r#"("i", "s")"#);
+    rejected(
+        &text.replace("impl Combine<String,Bool> { combine(x,y) => \"s\" }", ""),
+        "requires Combine",
+    );
+}
+
+#[test]
+fn fixing_different_axes_to_the_same_family_keeps_both_templates() {
+    let text = format!(
+        "{CALLBACK_ROWS}{}",
+        r#"
+fn mixed<T>(x:T) { (pair(x,Count(1)),pair(Count(2),x)) }
+fn main() requires {} { mixed(End("x")) }
+"#
+    );
+    assert_eq!(run(&text), r#"(("End(x)", "Count(1)"), ("Count(2)", "End(x)"))"#);
 }

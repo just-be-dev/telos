@@ -271,6 +271,14 @@ impl Store {
         Ty::Var(self.vars.len() - 1)
     }
 
+    /// Locally quantified payloads and answers stay rigid when their
+    /// enclosing function is instantiated. Only arm expansion opens them.
+    pub(crate) fn member_binder(&mut self, name: &str) -> Ty {
+        let v = self.vars.len();
+        self.vars.push(VarSlot { bound: None, level: 0, rigid: Some(name.to_owned()) });
+        Ty::Var(v)
+    }
+
     /// A rigid variable for the written type parameter `name`.
     pub(crate) fn rigid(&mut self, name: &str) -> Ty {
         self.vars.push(VarSlot { bound: None, level: self.level, rigid: Some(name.to_owned()) });
@@ -951,7 +959,29 @@ impl Store {
         let mut rmap = HashMap::new();
         let mut qmap = HashMap::new();
         let mut maps = Maps { tmap: &mut tmap, rmap: &mut rmap, qmap: &mut qmap };
-        self.copy(&scheme.ty, scheme.level, &mut maps)
+        let ty = self.copy(&scheme.ty, scheme.level, &mut maps);
+        // Rows can refer to callable keys, including a row already copied.
+        // Traverse the graph after allocating its nodes to preserve sharing.
+        let mut done = std::collections::HashSet::new();
+        while let Some((&old, &new)) = maps.qmap.iter().find(|(q, _)| !done.contains(*q)) {
+            done.insert(old);
+            let Some(mut c) = self.reqs.contract(old).cloned() else { continue };
+            for f in &mut c.folds {
+                f.family = self.copy(&f.family, scheme.level, &mut maps);
+            }
+            for (_, args) in c
+                .instances
+                .iter_mut()
+                .chain(c.parameters.iter_mut().flat_map(|(_, p)| p))
+                .chain(c.folds.iter_mut().flat_map(|f| &mut f.needs))
+            {
+                for t in args {
+                    *t = self.copy(t, scheme.level, &mut maps);
+                }
+            }
+            *self.reqs.contract_mut(new) = c;
+        }
+        ty
     }
 
     fn copy_row(&mut self, r: RowId, level: u32, rmap: &mut HashMap<RowId, RowId>) -> RowId {

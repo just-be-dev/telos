@@ -209,7 +209,23 @@ The function constrains its input to a tagged union and requires `Show` for each
 
 For a structural variant or operation implementation with an inferred header, infer prerequisites from the requests remaining after local installations. Resolve them where the implementation is selected. Apply the same key, coverage and structural decrease checks as for written prerequisites. A recursive request for the entire unchanged input fails the decrease check. A written header fixes the contract as usual.
 
-The prototype specializes direct calls with one open family carried by a parameter of type `T` or `Effect<F>`. It keeps the family's own type arguments generic. Use a concrete wrapper for higher-order or host entry points. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
+**Forwarding through callable rows.** Generalize the family variable and the requirements of the label arm with the function type. A requirement row can depend on several families. At a call, substitute the argument types into the whole row. Preserve unresolved dependencies on the enclosing parameters. Equal keys merge after substitution, including when two distinct family parameters receive the same type.
+
+```text
+fn display_pair<A, B>(a: A, b: B) {
+    (display(a), display(b))
+}
+
+fn display_all<T>(values: List<T>) {
+    values |> List.map(display)
+}
+
+fn apply(f, value) { f(value) }
+```
+
+The two inputs of `display_pair` determine separate sets of payload requirements. A nested match can use both payloads in a single instance. In `display_all`, the element type determines the family of `display`. Its requirements flow through the callback row of `List.map` (§5.8). The same rule applies to `apply(display, event)`, even though the argument determining the family follows the callback. A partial application can learn its remaining family from its use. Check the requirements when the resulting function runs.
+
+The prototype follows direct calls, immutable local bindings, and callbacks with a declared or forwarded row. When an intervening handler or fork could change how a forwarded key is resolved, the prototype requires a declared callback instance. An escaping function with unresolved evidence and a host entry point with an open family still need a concrete wrapper. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
 
 #### 5.6.4 Retaining an implementation
 

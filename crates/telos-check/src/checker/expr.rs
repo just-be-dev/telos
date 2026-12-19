@@ -109,6 +109,17 @@ impl Checker<'_> {
                         (self.list(items, (**item).clone()), None)
                     }
                     _ if *mutable => (self.expr(init), None),
+                    (ExprKind::Var(n), _)
+                        if self.scope.lookup(n).is_none() && self.members.rows.contains(n) =>
+                    {
+                        self.members.rows.callback = Some(init.span);
+                        let value = self.consumed(init);
+                        self.members.rows.callback = None;
+                        if let Ty::Fn(_, _, q) = &value.0 {
+                            self.row_call(n, init.span, init.anchor(), *q);
+                        }
+                        value
+                    }
                     _ => self.consumed(init),
                 };
                 if let Some(declared) = declared {
@@ -572,7 +583,10 @@ impl Checker<'_> {
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
-            if !self.want_callee_args && self.members.rows.contains(name) {
+            if !self.want_callee_args
+                && self.members.rows.callback != Some(span)
+                && self.members.rows.contains(name)
+            {
                 self.error(codes::PATTERN, "Call a member-polymorphic function directly", span);
             }
             if !self.want_callee_args
@@ -1472,6 +1486,8 @@ impl Checker<'_> {
                 at,
             );
         }
+        let mut callbacks = Vec::new();
+        let mut member_args = Vec::new();
         let arg_tys: Vec<Option<(Ty, Span)>> = args
             .iter()
             .enumerate()
@@ -1487,8 +1503,72 @@ impl Checker<'_> {
                     // a function value that needs (some of) them.
                     let declared =
                         param_needs.iter().find(|(k, _)| *k == i).map(|(_, n)| n.clone());
+                    // A callback row flowing into the call can be solved
+                    // once all arguments (including later ones) are known.
+                    let inferred = if holes == 0 && ambient.is_none() && closure.is_none() {
+                        forwarded_row(&self.store, &c, i)
+                    } else {
+                        None
+                    };
+                    // An entirely unused argument never executes its row.
+                    // Only a proven unused parameter can discard evidence.
+                    if inferred.is_none()
+                        && declared.is_none()
+                        && matches!(x.kind, ExprKind::Var(_))
+                        && let ExprKind::Var(n) = &callee.kind
+                        && self.scope.lookup(n).is_none()
+                        && let Some(Global::Checked(super::Checked::Fn(d))) = self.decls.get(n)
+                        && let Some(p) = d.params.get(i)
+                        && p.ty.is_none()
+                        && !super::mentions(super::Checked::Fn(d)).contains(&p.name.name)
+                    {
+                        let (ty, _) = self.consumed(x);
+                        return Some((ty, x.anchor()));
+                    }
+                    if inferred.is_some() || declared.is_some() {
+                        self.members.rows.callback = Some(x.span);
+                    }
+                    if let Some(input) = inferred
+                        && declared.is_none()
+                    {
+                        let (mut t, value) = self.consumed(x);
+                        self.members.rows.callback = None;
+                        if let Ty::Fn(ps, ret, q) = self.store.prune(&t) {
+                            if let ExprKind::Var(n) = &x.kind
+                                && self.scope.lookup(n).is_none()
+                                && self.members.rows.contains(n)
+                            {
+                                member_args.push((n.clone(), x.span, q));
+                            }
+                            if let Some(mut v) = value {
+                                // Route keyed instances separately, so discharging
+                                // one key never erases a sibling of that effect.
+                                let fresh = self.store.req();
+                                let except = self
+                                    .effects
+                                    .values()
+                                    .filter(|e| e.generic.is_some())
+                                    .map(|e| e.name.clone())
+                                    .collect();
+                                self.store.reqs.edge(q, fresh, except);
+                                v.span = x.anchor();
+                                callbacks.push((v, ps.len(), input));
+                                t = Ty::Fn(ps, ret, fresh);
+                            }
+                        } else if let Some(v) = value {
+                            self.escape_value(v)
+                        }
+                        return Some((t, x.anchor()));
+                    }
                     let Some(declared) = declared else { return Some((self.expr(x), x.anchor())) };
                     let (t, value) = self.consumed(x);
+                    self.members.rows.callback = None;
+                    if let (ExprKind::Var(n), Ty::Fn(_, _, q)) = (&x.kind, self.store.prune(&t))
+                        && self.scope.lookup(n).is_none()
+                        && self.members.rows.contains(n)
+                    {
+                        member_args.push((n.clone(), x.span, q));
+                    }
                     if let Some(value) = value {
                         let arity = match self.store.prune(&t) {
                             Ty::Fn(ps, ..) => ps.len(),
@@ -1606,10 +1686,14 @@ impl Checker<'_> {
             let origin = crate::requirements::Origin { span: *span, owner: context };
             self.store.reqs.relocate_since(before, &origin);
         }
+        for (name, span, q) in member_args {
+            self.row_call(&name, span, at, q);
+        }
         if let ExprKind::Var(n) = &callee.kind
             && self.scope.lookup(n).is_none()
+            && let Some(q) = req
         {
-            self.row_call(n, &params, callee.span, at, holes > 0);
+            self.row_call(n, callee.span, at, q);
         }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
@@ -1647,7 +1731,25 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|(e, _)| self.tracked_effect(e))
                 .collect();
-            if tracked.is_empty() {
+            if !callbacks.is_empty()
+                && let Some(row) = self.current_req()
+            {
+                let except = tracked
+                    .iter()
+                    .map(|(e, _)| {
+                        e.strip_prefix(super::canonical::PARAM_SLOT).unwrap_or(e).to_owned()
+                    })
+                    .collect();
+                self.store.reqs.edge(req, row, except);
+                self.sites.push(super::canonical::Pending::Callbacks {
+                    values: callbacks,
+                    callee: req,
+                    direct: tracked,
+                    row,
+                    span: at,
+                    env: self.site_env.clone(),
+                });
+            } else if tracked.is_empty() {
                 if let ExprKind::Var(n) = &callee.kind
                     && self.scope.lookup(n).is_none()
                     && self.group_alias.contains_key(n)
@@ -2335,4 +2437,22 @@ fn standard_native(name: &str) -> Option<bool> {
         n if n == ITERATE_STEP || n == REVERSE_STEP => Some(true),
         _ => None,
     }
+}
+
+/// Only consume evidence at a call when the callback runs in its row and
+/// cannot carry that evidence out in a returned function.
+fn forwarded_row(
+    store: &crate::types::Store,
+    c: &Ty,
+    i: usize,
+) -> Option<crate::requirements::ReqId> {
+    let Ty::Fn(ps, ret, row) = c else { return None };
+    let t = ps.get(i)?;
+    let Ty::Fn(_, _, q) = store.prune(t) else { return None };
+    let mut result = vec![];
+    store.req_rows(ret, &mut result);
+    (!store.reqs.bounded_row(q)
+        && store.reqs.reaches(q, *row)
+        && !result.iter().any(|r| store.reqs.reaches(q, *r)))
+    .then_some(q)
 }
