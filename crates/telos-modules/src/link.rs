@@ -808,7 +808,11 @@ impl Renamer<'_> {
                 items.iter_mut().for_each(|p| self.pattern(p));
             }
             PatternKind::Ctor { name, args } => {
-                self.ctor_name(name);
+                if let Some(k) = name.label() {
+                    self.local(k);
+                } else {
+                    self.ctor_name(name);
+                }
                 args.iter_mut().for_each(|p| self.pattern(p));
             }
             PatternKind::Request { effect, args, .. } => {

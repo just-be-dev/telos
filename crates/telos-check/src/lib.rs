@@ -64,8 +64,9 @@ pub fn check(program: &Program) -> CheckReport {
 /// Check a desugared program ([`lift`]); returns it with its report.
 pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
     let lift::Lifted { mut program, diagnostics, includes, library } = lifted;
-    let (report, plans) =
+    let (report, plans, members) =
         checker::Checker::new(&program).with_lift(diagnostics, includes, library).run();
+    members.apply(&mut program);
     provisions::lower(&mut program, &plans);
     (program, report)
 }
@@ -78,11 +79,11 @@ pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
 /// A diagnostic if a list has no statically valid installation plan.
 pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diagnostic> {
     let mut result = program.clone();
-    if !provisions::has_lists(&mut result) {
+    if !provisions::has_lists(&mut result) && !checker::members::present(&mut result) {
         return Ok(result);
     }
     let lift::Lifted { program, diagnostics, includes, library } = lift::lift(&result);
-    let (report, plans) =
+    let (report, plans, members) =
         checker::Checker::new(&program).with_lift(diagnostics, includes, library).run();
     if report.status == Status::Rejected
         && let Some(d) =
@@ -90,6 +91,7 @@ pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diag
     {
         return Err(d);
     }
+    members.apply(&mut result);
     provisions::lower(&mut result, &plans);
     Ok(result)
 }

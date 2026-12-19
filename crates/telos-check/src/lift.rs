@@ -417,9 +417,15 @@ impl Walker {
         match &p.kind {
             PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
             PatternKind::Bind(n) => self.bind(&n.name, false),
-            PatternKind::Tuple(items)
-            | PatternKind::Ctor { args: items, .. }
-            | PatternKind::Request { args: items, .. } => {
+            PatternKind::Ctor { name, args } => {
+                if let Some(k) = name.label() {
+                    self.bind(k, false);
+                }
+                for item in args {
+                    self.pattern(item);
+                }
+            }
+            PatternKind::Tuple(items) | PatternKind::Request { args: items, .. } => {
                 for i in items {
                     self.pattern(i);
                 }
@@ -1061,7 +1067,7 @@ fn visit_arms(arms: &mut [telos_syntax::ast::MatchArm], f: &mut impl FnMut(&mut 
 }
 
 /// Every expression under `e`, children first, then `e`.
-fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
+pub(crate) fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
     match &mut e.kind {
         ExprKind::Int(_)
         | ExprKind::Float(_)

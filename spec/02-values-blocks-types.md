@@ -249,6 +249,23 @@ fn dispatch(event: EditorEvent) -> Unit requires { Canvas, Keyboard, Editor } {
 
 The illustrative capabilities above have infallible operations returning `Unit`. Infer the remainder from the actual input before any widening. For `EditorEvent` it contains precisely `KeyDown`, `KeyUp` and `Save`. On either mouse case, the callback is skipped. On another case, it receives the original value with its narrower type. Apply ordinary ownership and capture checks to both paths.
 
+**Polymorphic constructor labels.** A match on a known tagged union can bind the constructor spelling and payload in one arm. For example, the following function produces `"Moved"` for `Moved(2, 3)`.
+
+```text
+type Change = | Created | Renamed(String) | Moved(Int, Int)
+
+fn change_name(change: Change) -> String {
+    match change {
+        Created => "new"
+        [k](payload) => k
+    }
+}
+```
+
+Expand `[k](payload)` once for each remaining constructor after union expansion. Each copy binds the exact spelling as a local `String` and checks the guard and body with that constructor's own payload type. Zero arguments give `()`, one gives the value itself, and several give a tuple in declaration order. In this example the two copies bind a `String` and an `(Int, Int)` respectively. A call such as `Display.display(payload)` resolves independently in each copy. All bodies must agree on a result type.
+
+Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. A label arm needs a statically known family, and a string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
+
 #### 2.3.4 Coverage and widening
 
 **Core.** Every match must cover all possible values. A final `..rest` pattern binds the remaining alternatives. A wildcard discards them. A generic match must also account for any unknown tail unless the checker proves it empty. Remove a constructor from the remainder only after all its possible payloads have been covered. A guard alone cannot establish coverage. After matching only `Number(0)`, the remainder still admits `Number(Int)`. Preserve the capture summaries of the remaining payloads (§6.4).

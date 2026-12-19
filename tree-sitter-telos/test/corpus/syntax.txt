@@ -3075,3 +3075,41 @@ impl<k, T, R> Display<{ [k]: T, ..R }>
             (index_expression
               (identifier)
               (identifier))))))))
+
+============================================================
+Member label arms
+============================================================
+
+fn inspect(x) {
+    match x {
+        [k](args) as op if ok(k) => args
+        [tag] => tag
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)))
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (member_pattern
+              (identifier)
+              (identifier)
+              (identifier))
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))
+            (identifier))
+          (match_arm
+            (member_pattern
+              (identifier))
+            (identifier)))))))

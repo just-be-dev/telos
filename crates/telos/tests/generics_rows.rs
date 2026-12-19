@@ -1464,3 +1464,112 @@ fn main() { roundtrip({z:7,b:{n:4}}) }
         "Ok({ b: { n: 4 }, z: 7 })"
     );
 }
+
+#[test]
+fn member_labels_specialize_payloads_across_spread_unions() {
+    let text = r#"
+effect Display<T> = | display(value: T) -> String
+impl Display<Int> { display(n) => "int" }
+impl Display<String> { display(s) => "str" }
+impl Display<(Int, String)> { display(pair) => "pair" }
+impl Display<Unit> { display(x) => "unit" }
+type Base<T> = | Stop(T) | Move(Int, String)
+type Event = | ..Base<Int> | Start | Text(String)
+fn inspect(e: Event) {
+    match e {
+        [k](payload) => (k, Display.display(payload))
+    }
+}
+fn main() { (inspect(Start), inspect(Stop(2)), inspect(Move(1,"a")), inspect(Text("t"))) }
+"#;
+    assert_eq!(
+        run(text),
+        r#"(("Start", "unit"), ("Stop", "int"), ("Move", "pair"), ("Text", "str"))"#
+    );
+}
+
+#[test]
+fn member_labels_respect_guards_and_explicit_cases() {
+    let text = r#"
+type Event = | Start | Stop(Int) | Move(Int)
+fn inspect(e: Event) {
+    match e {
+        Start => 0
+        [tag](n) if tag == "Stop" => n + 1
+        [tag](n) => n
+    }
+}
+fn main() { (inspect(Start), inspect(Stop(2)), inspect(Move(4))) }
+"#;
+    assert_eq!(run(text), "(0, 3, 4)");
+    rejected(&text.replace("        [tag](n) => n", ""), "does not cover");
+    rejected(&text.replace("Start => 0", ""), "expected");
+    rejected(&text.replace("[tag](n)", "[tag](tag)"), "distinct names");
+    rejected("fn bad(x: Int) { match x { [k] => k } }", "known tagged union");
+}
+
+#[test]
+fn operation_labels_inspect_without_performing_and_filter_fixed_answers() {
+    let text = r#"
+effect Reader<T> = | read(key: String) -> T | reset -> Unit
+fn name(e: Effect<Reader<Int>>) requires {} {
+    match e { [k] => k }
+}
+fn key(e: Effect<Reader<Int>, Int>) -> String requires {} {
+    match e { [k](arg) => arg }
+}
+fn main() { (name(describe Reader.read("key")), name(describe Reader.reset), key(describe Reader.read("x"))) }
+"#;
+    assert_eq!(run(text), r#"("read", "reset", "x")"#);
+}
+
+#[test]
+fn operation_label_alias_retains_the_answer_and_permission() {
+    let text = r#"
+effect Store = | read(key: String) -> Int | reset -> Unit
+impl db() for Store { read(key) => 42
+    reset => () }
+fn perform(e: Effect<Store>) -> String requires Store {
+    match e {
+        [k] as op => {
+            let _ = Effect.perform(op)
+            k
+        }
+    }
+}
+fn main() { (perform(describe Store.read("key")), perform(describe Store.reset)) given db() }
+"#;
+    assert_eq!(run(text), r#"("read", "reset")"#);
+    rejected(&text.replace("let _ =", "let answer: Int ="), "expected Int");
+    rejected(&text.replace("requires Store", "requires {}"), "Store");
+}
+
+#[test]
+fn operation_labels_include_inherited_operations_and_nest() {
+    let text = r#"
+effect Reader = | read(key: String) -> String
+effect Store = | ..Reader | clear -> Unit
+type Event = | Start | Stop
+fn pair(r: Effect<Store>, e: Event) requires {} {
+    match r {
+        [operation] => match e { [tag] => (operation, tag) }
+    }
+}
+fn main() { (pair(describe Store.read("x"), Start), pair(describe Store.clear, Stop)) }
+"#;
+    assert_eq!(run(text), r#"(("read", "Start"), ("clear", "Stop"))"#);
+}
+
+#[test]
+fn operation_labels_preserve_a_polymorphic_answer_index() {
+    let text = r#"
+effect DB = | read(key: String) -> Int | reset -> Unit
+impl db() for DB { read(key) => 42
+    reset => () }
+fn dispatch<A>(e: Effect<DB, A>) -> A requires DB {
+    match e { [k] as op => Effect.perform(op) }
+}
+fn main() { (dispatch(describe DB.read("key")), dispatch(describe DB.reset)) given db() }
+"#;
+    assert_eq!(run(text), "(42, ())");
+}

@@ -445,3 +445,16 @@ test("record labels select the same field for a pattern, projection and spelling
   `);
   assert.equal(show(p.call("main")), '("age", 32, 32, { name: "Justin" })');
 });
+
+test("member labels inspect tags and operations without a host capability", () => {
+  const p = load(`
+    type Change = | Created | Renamed(String)
+    effect Storage = | read(key: String) -> String | clear -> Unit
+    fn tag(change: Change) { match change { [k] => k } }
+    fn operation(request: Effect<Storage>) requires {} {
+        match request { [k] as op => k }
+    }
+    fn main() { (tag(Renamed("new")), operation(describe Storage.read("x"))) }
+  `);
+  assert.equal(show(p.call("main")), '("Renamed", "read")');
+});

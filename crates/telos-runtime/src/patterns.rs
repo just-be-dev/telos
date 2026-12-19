@@ -226,7 +226,21 @@ fn build_arms(
 fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagnostic> {
     let rows: Vec<Vec<&ast::Pattern>> = m.arms.iter().map(|a| vec![&a.pattern]).collect();
     let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
-    let result = coverage::analyze(&rows, &guarded, lw.constructors(), false)
+    // The runtime has erased answer types. Preserve the checker's
+    // restriction for an indexed request instead of reopening the family.
+    let filtered;
+    let constructors = if m.impossible_operations.is_empty() {
+        lw.constructors()
+    } else {
+        filtered = lw
+            .constructors()
+            .iter()
+            .filter(|(n, _)| !m.impossible_operations.iter().any(|op| op == n.as_ref()))
+            .cloned()
+            .collect::<Vec<_>>();
+        &filtered
+    };
+    let result = coverage::analyze(&rows, &guarded, constructors, false)
         .map_err(|message| load_error(codes::PATTERN, message, span))?;
     if let Some(&first) = result.unreachable.first() {
         let arm = &m.arms[first];
