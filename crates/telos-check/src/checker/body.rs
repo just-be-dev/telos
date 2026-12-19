@@ -199,6 +199,13 @@ impl Checker<'_> {
         let saved = std::mem::replace(&mut self.scope, fresh_scope);
         self.push_req_frame(handler_deps(sig));
         let mut answers = Vec::new();
+        if decl.row.is_some()
+            && let Some((_, args)) = self.effect_args_here.first()
+            && let [arg] = args.as_slice()
+            && let Ty::Interface(n, keys) = self.store.prune(arg)
+        {
+            self.selected_effect = Some((n, keys));
+        }
         // Clause patterns use the head even when the prerequisites have the same interface.
         let all = self.effect_args_here.clone();
         self.effect_args_here.truncate(1);
@@ -225,6 +232,7 @@ impl Checker<'_> {
         if let Some(effect) = effect {
             answers = self.impl_clauses(decl, sig, &effect);
         }
+        self.selected_effect = None;
         self.site_env.entry = None;
         if let Some(completion) = &decl.completion {
             answers.push(self.completion_clause(completion, sig, &name));

@@ -3113,3 +3113,133 @@ fn inspect(x) {
             (member_pattern
               (identifier))
             (identifier)))))))
+
+============================================================
+Structural row heads and whole-row aliases
+============================================================
+
+impl<k,T,R> Names<{ [k]: T, ..R } as U> requires rest: Names<R> {
+    names => k
+}
+impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](x) => [k](x)
+        ..other => rest.copy(other)
+    }
+}
+impl Names<effect {}> { names => "" }
+impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
+    build(x) => describe F.[k](x)
+}
+
+------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_parameters
+      (identifier)
+      (type_identifier)
+      (type_identifier))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (record_type
+          (record_type_field
+            (field_label
+              (identifier))
+            (type_identifier))
+          (type_identifier))
+        (type_identifier)))
+    (requires_clause
+      (requirement
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (identifier))))
+  (impl_declaration
+    (type_parameters
+      (identifier)
+      (type_identifier)
+      (type_identifier))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (row_pattern
+          (field_label
+            (identifier))
+          (type_identifier)
+          (type_identifier)
+          (type_identifier))))
+    (requires_clause
+      (requirement
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (clause_patterns
+          (identifier))
+        (match_expression
+          (identifier)
+          (match_arm
+            (member_pattern
+              (identifier)
+              (identifier))
+            (call_expression
+              (list_expression
+                (identifier))
+              (arguments
+                (identifier))))
+          (match_arm
+            (identifier)
+            (call_expression
+              (member_expression
+                (identifier)
+                (identifier))
+              (arguments
+                (identifier))))))))
+  (impl_declaration
+    (generic_type
+      (type_identifier)
+      (type_arguments))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (string))))
+  (impl_declaration
+    (type_parameters
+      (identifier)
+      (type_identifier)
+      (type_identifier)
+      (type_identifier))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (row_pattern
+          (field_label
+            (identifier))
+          (type_identifier)
+          (type_identifier)
+          (type_identifier)
+          (type_identifier))))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (clause_patterns
+          (identifier))
+        (call_expression
+          (describe_expression
+            (member_expression
+              (type_identifier)
+              (field_label
+                (identifier))))
+          (arguments
+            (identifier)))))))

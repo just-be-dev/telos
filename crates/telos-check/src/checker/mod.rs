@@ -479,6 +479,7 @@ pub(crate) struct Checker<'p> {
     /// declaration is in the same group); re-checked at the end of the group.
     deferred_setup: Vec<DeferredSetup>,
     insertions: Vec<Insertion>,
+    selected_effect: Option<(String, Vec<Ty>)>,
     members: members::Expansion,
     provision_plans: crate::provisions::Plans,
     provision_checks: Vec<crate::provisions::DeferredPlan>,
@@ -621,6 +622,7 @@ impl<'p> Checker<'p> {
             setup_fails: HashMap::new(),
             deferred_setup: Vec::new(),
             insertions: Vec::new(),
+            selected_effect: None,
             members: Default::default(),
             provision_plans: Default::default(),
             provision_checks: Vec::new(),
@@ -651,7 +653,9 @@ impl<'p> Checker<'p> {
         diagnostics: Vec<Diagnostic>,
         includes: BTreeMap<String, Vec<String>>,
         library: Vec<String>,
+        members: members::Expansion,
     ) -> Self {
+        self.members = members;
         self.library = library.into_iter().collect();
         for d in diagnostics {
             if let Some(span) = d.span {
@@ -1015,6 +1019,22 @@ impl<'p> Checker<'p> {
             }
         }
         Some((sig, args))
+    }
+
+    // Descriptions and patterns in a structural step belong to the selected
+    // interface, even if a prerequisite supplies another instance.
+    fn description_args(&mut self, effect: &str, at: Span) -> Option<(EffectSig, Vec<Ty>)> {
+        if let Some((n, args)) = &self.selected_effect
+            && n == effect
+        {
+            let args = args.clone();
+            let (sig, keys) = self.effect_sig(effect)?;
+            for (k, t) in keys.iter().zip(&args) {
+                self.unify(codes::TYPE_MISMATCH, at, "Selected operation", k, t);
+            }
+            return Some((sig, keys));
+        }
+        self.effect_here_args(effect, at)
     }
 
     fn effect_sig(&mut self, effect: &str) -> Option<(EffectSig, Vec<Ty>)> {

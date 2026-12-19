@@ -458,3 +458,41 @@ test("member labels inspect tags and operations without a host capability", () =
   `);
   assert.equal(show(p.call("main")), '("Renamed", "read")');
 });
+
+test("structural rows derive a union codec and reconstruct typed tags", () => {
+  const p = load(`
+type Event = | Created | Renamed(String)
+effect Codec<T> =
+    | encode(value: T) -> (String, String)
+    | decode(tag: String, body: String) -> T?
+impl Codec<Never> {
+    encode(x) => ("", "")
+    decode(tag, body) => None
+}
+impl Codec<Unit> {
+    encode(x) => ("", "")
+    decode(tag, body) => Some(())
+}
+impl Codec<String> {
+    encode(x) => ("", x)
+    decode(tag, body) => Some(body)
+}
+impl<k,T,R> Codec<{ [k](T), ..R }> requires { payload: Codec<T>, rest: Codec<R> } {
+    encode(x) => match x {
+        [k](v) => match payload.encode(v) { (_, body) => (k, body) }
+        ..other => rest.encode(other)
+    }
+    decode(tag, body) => if tag == k {
+        match payload.decode("", body) {
+            Some(v) => Some([k](v))
+            None => None
+        }
+    } else { rest.decode(tag, body) }
+}
+fn roundtrip(x: Event) -> Event? requires codec: Codec<Event> {
+    match codec.encode(x) { (tag, body) => codec.decode(tag, body) }
+}
+fn main() { (roundtrip(Created), roundtrip(Renamed("new"))) }
+  `);
+  assert.equal(show(p.call("main")), '(Some(Created), Some(Renamed("new")))');
+});

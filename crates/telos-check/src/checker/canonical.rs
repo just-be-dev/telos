@@ -84,6 +84,7 @@ pub(super) type ParamNeeds = Vec<(usize, Tracked)>;
 
 /// A canonical implementation: `impl<Ts> Effect<Args> requires Prereqs { ... }`.
 pub(super) struct Canonical {
+    structural: bool,
     /// Its (made-up) declaration name, which the runtime installs.
     name: String,
     effect: String,
@@ -287,6 +288,7 @@ impl Checker<'_> {
             self.type_params.clear();
             self.store.level = 0;
             self.canonicals.push(Canonical {
+                structural: d.row.is_some(),
                 name: d.name.name.clone(),
                 effect: d.effect.name.clone(),
                 scheme: Scheme { level: 0, ty: Ty::Tuple(parts) },
@@ -523,13 +525,24 @@ impl Checker<'_> {
             let Some(head) = parts.first() else { continue };
             // §5.6.6: decrease is measured on keys; determined arguments are outputs.
             let head = self.key_part(&c.effect, head);
-            let (head_size, head_occ) = measure(&trial, &head);
+            let structural = c.structural;
+            let (head_size, head_occ) = measure(&trial, &head, structural);
             for (prereq, args) in c.prereqs.iter().zip(parts.iter().skip(1)) {
                 if !reaches(&graph, prereq, &c.effect) {
                     continue;
                 }
                 let args = self.key_part(prereq, args);
-                let (size, occ) = measure(&trial, &args);
+                let (size, occ) = measure(&trial, &args, structural);
+                // Interface suffixes retain the same type arguments. Their
+                // ordering is given by the number of consumed operations.
+                if structural
+                    && let (Ty::Tuple(h), Ty::Tuple(a)) = (&head, &args)
+                    && let ([Ty::Interface(from, _)], [Ty::Interface(to, _)]) =
+                        (h.as_slice(), a.as_slice())
+                    && (to == "#empty_effect" || crate::lift::proper_suffix(to, from))
+                {
+                    continue;
+                }
                 let bounded = occ.iter().all(|(v, n)| head_occ.get(v).is_some_and(|m| n <= m));
                 let step = match (bounded, size.cmp(&head_size)) {
                     (true, std::cmp::Ordering::Less) => Step::Smaller,
@@ -1713,35 +1726,59 @@ fn keyed_layers(
 }
 
 /// The size of a type (constructors and variables) and how often each variable occurs.
-fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>) {
-    fn go(store: &crate::types::Store, t: &Ty, size: &mut usize, occ: &mut HashMap<VarId, usize>) {
+fn measure(
+    store: &crate::types::Store,
+    t: &Ty,
+    structural: bool,
+) -> (usize, HashMap<VarId, usize>) {
+    fn go(
+        store: &crate::types::Store,
+        t: &Ty,
+        size: &mut usize,
+        occ: &mut HashMap<VarId, usize>,
+        path: &mut Vec<String>,
+        structural: bool,
+    ) {
         *size += 1;
         match store.prune(t) {
             Ty::Var(v) => *occ.entry(v).or_default() += 1,
+            Ty::Union(name, args)
+                if structural && path.len() < 64 && *size < 4096 && !path.contains(&name) =>
+            {
+                let members = store.alternatives(&name, &args);
+                path.push(name);
+                for member in members {
+                    *size += 1;
+                    for field in member.fields {
+                        go(store, &field, size, occ, path, structural);
+                    }
+                }
+                path.pop();
+            }
             Ty::Tuple(items) | Ty::Interface(_, items) | Ty::Union(_, items) => {
                 for i in &items {
-                    go(store, i, size, occ);
+                    go(store, i, size, occ, path, structural);
                 }
             }
             Ty::Request(f, a) => {
-                go(store, &f, size, occ);
-                go(store, &a, size, occ);
+                go(store, &f, size, occ, path, structural);
+                go(store, &a, size, occ, path, structural);
             }
             Ty::Packed(i) | Ty::Option(i) | Ty::List(i) | Ty::Result(i, _) => {
-                go(store, &i, size, occ)
+                go(store, &i, size, occ, path, structural)
             }
             Ty::Fn(params, ret, _) => {
                 for p in &params {
-                    go(store, p, size, occ);
+                    go(store, p, size, occ, path, structural);
                 }
-                go(store, &ret, size, occ);
+                go(store, &ret, size, occ, path, structural);
             }
             Ty::Record(fields, rest) => {
                 for f in fields.values() {
-                    go(store, f, size, occ);
+                    go(store, f, size, occ, path, structural);
                 }
                 if let Some(r) = rest {
-                    go(store, &r, size, occ);
+                    go(store, &r, size, occ, path, structural);
                 }
             }
             _ => {}
@@ -1749,7 +1786,8 @@ fn measure(store: &crate::types::Store, t: &Ty) -> (usize, HashMap<VarId, usize>
     }
     let mut size = 0;
     let mut occ = HashMap::new();
-    go(store, t, &mut size, &mut occ);
+    let mut path = Vec::new();
+    go(store, t, &mut size, &mut occ, &mut path, structural);
     (size, occ)
 }
 

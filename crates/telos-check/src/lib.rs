@@ -63,9 +63,9 @@ pub fn check(program: &Program) -> CheckReport {
 
 /// Check a desugared program ([`lift`]); returns it with its report.
 pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
-    let lift::Lifted { mut program, diagnostics, includes, library } = lifted;
+    let lift::Lifted { mut program, diagnostics, includes, library, members } = lifted;
     let (report, plans, members) =
-        checker::Checker::new(&program).with_lift(diagnostics, includes, library).run();
+        checker::Checker::new(&program).with_lift(diagnostics, includes, library, members).run();
     members.apply(&mut program);
     provisions::lower(&mut program, &plans);
     (program, report)
@@ -82,9 +82,9 @@ pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diag
     if !provisions::has_lists(&mut result) && !checker::members::present(&mut result) {
         return Ok(result);
     }
-    let lift::Lifted { program, diagnostics, includes, library } = lift::lift(&result);
+    let lift::Lifted { program, diagnostics, includes, library, members } = lift::lift(&result);
     let (report, plans, members) =
-        checker::Checker::new(&program).with_lift(diagnostics, includes, library).run();
+        checker::Checker::new(&program).with_lift(diagnostics, includes, library, members).run();
     if report.status == Status::Rejected
         && let Some(d) =
             report.diagnostics.into_iter().find(|d| d.severity == telos_core::Severity::Error)

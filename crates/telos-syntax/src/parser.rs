@@ -1084,6 +1084,62 @@ impl Parser<'_> {
         Ok((op, patterns, resume))
     }
 
+    // Only a canonical head can match a row. Keep ordinary type syntax
+    // unambiguous, including nested record and callable types.
+    fn structural_head(&mut self, params: &[Ident]) -> PResult<(Vec<Type>, RowPattern)> {
+        self.expect_sym(Symbol::Lt)?;
+        let start = self.expect_sym(Symbol::LBrace)?.start;
+        let name = self.field_label()?;
+        self.expect_sym(Symbol::LParen)?;
+        let payload = self.expect_upper()?;
+        self.expect_sym(Symbol::RParen)?;
+        let member = if self.is_sym(Symbol::Arrow) {
+            self.next();
+            RowMember::Operation(self.expect_upper()?)
+        } else {
+            RowMember::Constructor
+        };
+        let rest = if self.is_sym(Symbol::Comma) {
+            self.next();
+            self.expect_sym(Symbol::DotDot)?;
+            Some(self.expect_upper()?)
+        } else {
+            None
+        };
+        self.expect_sym(Symbol::RBrace)?;
+        let alias = if self.is_kw(Keyword::As) {
+            self.next();
+            Some(self.expect_upper()?)
+        } else {
+            None
+        };
+        self.expect_sym(Symbol::Gt)?;
+        let mut used = HashSet::new();
+        let answer = match &member {
+            RowMember::Operation(a) => Some(a),
+            _ => None,
+        };
+        for id in std::iter::once(&payload).chain(answer).chain(&rest) {
+            if !params.iter().any(|p| p.name == id.name) || !used.insert(&id.name) {
+                return Err(syntax_error(
+                    "Row binders must be distinct declared type parameters",
+                    id.span,
+                ));
+            }
+        }
+        if let Some(id) = &alias
+            && params.iter().any(|p| p.name == id.name)
+        {
+            return Err(syntax_error("A whole-row alias must be fresh", id.span));
+        }
+        let ty = Type { span: payload.span, kind: TypeKind::Name { name: payload, args: vec![] } };
+        let kind = TypeKind::Record { fields: vec![FieldType { name, ty }], rest };
+        Ok((
+            vec![Type { kind, span: self.span_from(start) }],
+            RowPattern { hidden: Default::default(), member, alias },
+        ))
+    }
+
     /// A module-level `impl`: `impl name<T>(params) for Effect<Args> { ... }`, or the
     /// canonical `impl<T> Effect<Args> requires R { ... }` (spec §5.6).
     fn impl_decl(&mut self) -> PResult<ImplDecl> {
@@ -1092,10 +1148,42 @@ impl Parser<'_> {
         if !named {
             let type_params = self.type_params()?;
             let effect = self.expect_upper_path()?;
-            let effect_args = self.type_args()?;
+            let (effect_args, row) = if self.is_sym(Symbol::Lt)
+                && self.is_sym_at(Symbol::LBrace, 1)
+                && self.is_sym_at(Symbol::LBracket, 2)
+                && self.is_sym_at(Symbol::LParen, 5)
+            {
+                let (args, row) = self.structural_head(&type_params)?;
+                (args, Some(Box::new(row)))
+            } else {
+                let mut alias = None;
+                let args = self.type_args_inner(Some(&mut alias))?;
+                if let Some(a) = &alias {
+                    if !matches!(args.as_slice(),[Type{kind:TypeKind::Record{fields,..},..}] if fields.iter().any(|f| f.name.label().is_some()))
+                    {
+                        return Err(syntax_error(
+                            "Only a structural row head can bind an alias",
+                            a.span,
+                        ));
+                    }
+                    if type_params.iter().any(|p| p.name == a.name) {
+                        return Err(syntax_error("A whole-row alias must be fresh", a.span));
+                    }
+                }
+                (
+                    args,
+                    alias.map(|a| {
+                        Box::new(RowPattern {
+                            hidden: Default::default(),
+                            member: RowMember::Field,
+                            alias: Some(a),
+                        })
+                    }),
+                )
+            };
             let requires = self.requirements()?;
             let name = made_up_name(&effect, start);
-            return self.impl_rest(ImplHead {
+            let mut d = self.impl_rest(ImplHead {
                 kind: ImplKind::Canonical,
                 start,
                 name,
@@ -1104,7 +1192,9 @@ impl Parser<'_> {
                 effect,
                 effect_args,
                 requires,
-            });
+            })?;
+            d.row = row;
+            return Ok(d);
         }
         let name = self.expect_ident()?;
         let type_params = self.type_params()?;
@@ -1257,6 +1347,7 @@ impl Parser<'_> {
         Self::bind_requirements(&requires, &params, &mut init)?;
         Self::bind_label(&type_params, &params, effect_args.iter(), &mut init)?;
         Ok(ImplDecl {
+            row: None,
             kind,
             name,
             type_params,
@@ -1792,11 +1883,21 @@ impl Parser<'_> {
 
     /// `<A, B>` after a type or effect name, or nothing.
     fn type_args(&mut self) -> PResult<Vec<Type>> {
+        self.type_args_inner(None)
+    }
+
+    fn type_args_inner(&mut self, mut alias: Option<&mut Option<Ident>>) -> PResult<Vec<Type>> {
         let mut args = Vec::new();
         if self.is_sym(Symbol::Lt) {
             self.next();
             while !self.is_sym(Symbol::Gt) {
                 args.push(self.type_union()?);
+                if self.is_kw(Keyword::As)
+                    && let Some(slot) = alias.take()
+                {
+                    self.next();
+                    *slot = Some(self.expect_upper()?);
+                }
                 if !self.is_sym(Symbol::Gt) {
                     self.expect_sym(Symbol::Comma)?;
                 }
@@ -1830,7 +1931,19 @@ impl Parser<'_> {
     fn ty(&mut self) -> PResult<Type> {
         self.enter()?;
         let start = self.start();
-        let ty = if self.is_sym(Symbol::LParen) {
+        let ty = if self.is_kw(Keyword::Effect) && self.is_sym_at(Symbol::LBrace, 1) {
+            self.next();
+            self.expect_sym(Symbol::LBrace)?;
+            self.expect_sym(Symbol::RBrace)?;
+            let span = self.span_from(start);
+            Type {
+                kind: TypeKind::Name {
+                    name: Ident { name: "#empty_effect".into(), span },
+                    args: vec![],
+                },
+                span,
+            }
+        } else if self.is_sym(Symbol::LParen) {
             self.tuple_type()?
         } else if self.is_sym(Symbol::LBrace) {
             self.record_type()?
@@ -2536,7 +2649,11 @@ impl Parser<'_> {
                 Symbol::Dot => {
                     self.enter()?;
                     self.next();
-                    let name = self.member_name()?;
+                    let name = if self.is_sym(Symbol::LBracket) && self.label.is_some() {
+                        self.field_label()?
+                    } else {
+                        self.member_name()?
+                    };
                     ExprKind::Member { object: Box::new(expr), name }
                 }
                 Symbol::LParen => {
@@ -2924,6 +3041,7 @@ impl Parser<'_> {
             let kind = ExprKind::Match(Box::new(Match {
                 scrutinee,
                 arms,
+                selected_row: None,
                 impossible_operations: Vec::new(),
             }));
             Ok(Expr { kind, span: p.span_from(start) })
@@ -2970,7 +3088,13 @@ impl Parser<'_> {
                 return Err(self.error_here(format!("Unterminated {what}")));
             }
             let arm_start = self.start();
-            let pattern = if what == "match" && self.is_sym(Symbol::LBracket) {
+            let pattern = if what == "match" && self.is_sym(Symbol::DotDot) && self.label.is_some()
+            {
+                self.next();
+                let mut id = self.expect_ident()?;
+                id.name.insert_str(0, "..");
+                Pattern { span: id.span, kind: PatternKind::Bind(id) }
+            } else if what == "match" && self.is_sym(Symbol::LBracket) {
                 self.member_pattern()?
             } else {
                 self.pattern()?

@@ -378,6 +378,20 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
     if !out.is_empty() {
         return Err(Rejected { diagnostics: out, sources });
     }
+    // Structural matching must respect the same abstraction boundary as
+    // spelling an imported constructor. Keep this information through linking.
+    for decl in &mut decls {
+        let Decl::Impl(i) = decl else { continue };
+        let Some(row) = &mut i.row else { continue };
+        let Some(owner) = declarations.iter().find(|d| d.linked == i.name.name) else { continue };
+        for d in &declarations {
+            if d.module != owner.module
+                && (!d.visibility.is_public() || matches!(d.visibility, Visibility::Opaque { .. }))
+            {
+                row.hidden.insert(d.linked.clone());
+            }
+        }
+    }
     let modules = order.iter().map(|m| ids[*m].clone()).collect();
     Ok(Linked { program: Program { decls }, sources, modules, declarations, bases })
 }
@@ -646,10 +660,14 @@ impl Renamer<'_> {
     }
 
     fn impl_decl(&mut self, d: &mut ImplDecl) {
-        self.type_params.push(d.type_params.iter().map(|p| p.name.clone()).collect());
+        let alias = d.row.as_ref().and_then(|r| r.alias.as_ref());
+        self.type_params.push(d.type_params.iter().chain(alias).map(|p| p.name.clone()).collect());
         self.value_name(&mut d.effect);
         d.effect_args.iter_mut().for_each(|t| self.ty(t));
         self.push();
+        if let Some(a) = alias {
+            self.local(&a.name);
+        }
         self.params(&mut d.params);
         self.requires(d.requires.as_mut());
         // `..base` spreads a parameter or a local; `..Effect` an effect, possibly
@@ -739,6 +757,9 @@ impl Renamer<'_> {
 
     /// An effect, error or error-set name (also written in type position).
     fn value_name(&mut self, name: &mut Ident) {
+        if name.name == "#empty_effect" {
+            return;
+        }
         if name.name.contains('.') {
             if let Some(b) = self.dotted(name) {
                 match (b.value, b.ty) {
@@ -803,7 +824,7 @@ impl Renamer<'_> {
     fn pattern(&mut self, p: &mut Pattern) {
         match &mut p.kind {
             PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
-            PatternKind::Bind(name) => self.local(&name.name),
+            PatternKind::Bind(name) => self.local(name.name.trim_start_matches("..")),
             PatternKind::Tuple(items) | PatternKind::Or(items) => {
                 items.iter_mut().for_each(|p| self.pattern(p));
             }

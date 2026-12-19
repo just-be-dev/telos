@@ -1573,3 +1573,168 @@ fn main() { (dispatch(describe DB.read("key")), dispatch(describe DB.reset)) giv
 "#;
     assert_eq!(run(text), "(42, ())");
 }
+
+#[test]
+fn operation_rows_compose_with_named_record_rows() {
+    let text = r#"
+effect Names<T> = | names -> String
+effect Protocol<F> = | schema -> String
+effect Store = | write(z: Int, a: String) -> Bool | clear -> Unit
+impl Names<{}> { names => "" }
+impl<k,T,R> Names<{ [k]: T, ..R } as U> requires rest: Names<R> {
+    names => "{k},{rest.names}"
+}
+impl Protocol<effect {}> { schema => "" }
+impl<k,P,A,R> Protocol<{ [k](P) -> A, ..R } as F>
+    requires { params: Names<P>, rest: Protocol<R> } {
+    schema => "{k}({params.names}){rest.schema}"
+}
+fn schema() -> String requires p: Protocol<Store> { p.schema }
+fn main() { schema() }
+"#;
+    assert_eq!(run(text), r#""clear()write(a,z,)""#);
+}
+
+#[test]
+fn variant_row_construction_preserves_arity_and_alias() {
+    let text = r#"
+effect Copy<T> = | copy(x:T) -> T
+type Event = | Zebra(Int) | Alpha | Jump(Int,String)
+impl Copy<Never> { copy(x) => x }
+impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](x) => { let v: U = [k](x)
+            v }
+        ..other => rest.copy(other)
+    }
+}
+fn main() { (Copy.copy(Alpha), Copy.copy(Jump(1,"abc")), Copy.copy(Zebra(3))) }
+"#;
+    assert_eq!(run(text), r#"(Alpha, Jump(1, "abc"), Zebra(3))"#);
+}
+
+#[test]
+fn variant_payload_and_remainder_choose_distinct_implementations() {
+    let text = r#"
+effect Show<T> = | show(x:T) -> String
+type Event = | Foo(Int) | Bar(String)
+impl Show<Never> { show(x) => "" }
+impl Show<Int> { show(i) => "{i}" }
+impl Show<String> { show(x) => x }
+impl<k,T,R> Show<{ [k](T), ..R }> requires { payload: Show<T>, rest: Show<R> } {
+    show(value) => match value {
+        [k](x) => payload.show(x)
+        ..other => rest.show(other)
+    }
+}
+fn main() { (Show.show(Foo(42)), Show.show(Bar("ok"))) }
+"#;
+    assert_eq!(run(text), r#"("42", "ok")"#);
+}
+
+#[test]
+fn inherited_request_reconstruction_keeps_the_original_interface() {
+    let text = r#"
+effect Reader<T> = | read(key: T) -> Int
+effect Store = | ..Reader<String> | clear -> Unit
+effect Copy<F> = | copy(x: Effect<F>) -> Effect<F>
+impl Copy<effect {}> { copy(x) => x }
+impl<k,P,A,R> Copy<{ [k](P) -> A, ..R } as F> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](x) => describe F.[k](x)
+        ..other => rest.copy(other)
+    }
+}
+fn copy(r: Effect<Store>) -> Effect<Store> requires c: Copy<Store> { c.copy(r) }
+fn main() { match copy(describe Store.read("ok")) {
+    Store.read(key) => key
+    Store.clear => "-"
+} }
+"#;
+    assert_eq!(run(text), r#""ok""#);
+}
+
+#[test]
+fn computed_operations_construct_without_dispatch() {
+    let text = r#"
+effect Gen<T> = | gen -> T
+effect Store = | write(path: String, value: Int) -> Unit | clear -> Unit
+impl Gen<{}> { gen => { ..none() } }
+fn none() { let { dummy, ..empty } = { dummy: 1 }
+    empty }
+impl Gen<{ path: String, value: Int }> { gen => { path: "ok", value: 42 } }
+effect Build<F> = | build(name:String) -> Effect<F>?
+impl Build<effect {}> { build(name) => None }
+impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> requires { params: Gen<P>, rest: Build<R> } {
+    build(name) => if name == k { Some(describe F.[k](params.gen)) } else { rest.build(name) }
+}
+fn build(n: String) -> Effect<Store>? requires b: Build<Store> { b.build(n) }
+fn check(n: String) -> String requires {} {
+    match build(n) {
+        Some(request) => match request {
+            Store.write(path, value) => "{path}={value}"
+            Store.clear => "cleared"
+        }
+        None => "unknown"
+    }
+}
+fn main() { (check("clear"), check("write"), check("other")) }
+"#;
+    assert_eq!(run(text), r#"("cleared", "ok=42", "unknown")"#);
+}
+
+#[test]
+fn variant_enumeration_uses_sorted_labels() {
+    let text = r#"
+effect Names<T> = | names -> String
+type Event = | Zebra(Int) | Alpha | Jump(Int,String)
+impl Names<Never> { names => "" }
+impl<k,T,R> Names<{ [k](T), ..R } as U> requires rest: Names<R> {
+    names => "{k},{rest.names}"
+}
+fn names<T>(x: T) -> String requires n: Names<T> { n.names }
+fn main() { names(Alpha) }
+"#;
+    assert_eq!(run(text), r#""Alpha,Jump,Zebra,""#);
+}
+
+#[test]
+fn invalid_row_patterns_and_forged_payloads_are_rejected() {
+    let src = r#"
+type Message = | Text(String) | Other
+effect Copy<T> = | copy(x: T) -> T
+impl<k,T,R> Copy<{ [k](T), ..R } as U> {
+    copy(value) => match value {
+        [k](x) => [k](x)
+        ..tail => value
+    }
+}
+fn main() { Copy.copy(Text("ok")) }
+"#;
+    assert_eq!(run(src), r#"Text("ok")"#);
+    rejected(&src.replace("as U", "as T"), "alias must be fresh");
+    rejected(&src.replace("..R", "..T"), "distinct declared");
+    rejected(&src.replace("=> [k](x)", "=> [k](42)"), "expected");
+    rejected(&src.replace("[k](x) =>", "[k](x) if false =>"), "unguarded selected member");
+    rejected(&src.replace("=> [k](x)", "=> [k](x,x)"), "one payload");
+}
+
+#[test]
+fn operation_rows_preserve_inherited_answer_types() {
+    let text = r#"
+effect Kind<T> = | kind -> String
+impl Kind<Int> { kind => "int" }
+impl Kind<Unit> { kind => "unit" }
+effect Reader<T> = | read(key:String) -> T
+effect Store = | ..Reader<Int> | clear -> Unit
+effect Protocol<F> = | schema -> String
+impl Protocol<effect {}> { schema => "" }
+impl<k,P,A,R> Protocol<{ [k](P) -> A, ..R } as F>
+    requires { answer: Kind<A>, rest: Protocol<R> } {
+    schema => "{k}={answer.kind},{rest.schema}"
+}
+fn schema() -> String requires p: Protocol<Store> { p.schema }
+fn main() { schema() }
+"#;
+    assert_eq!(run(text), r#""clear=unit,read=int,""#);
+}

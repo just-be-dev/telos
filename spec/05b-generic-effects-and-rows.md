@@ -111,7 +111,7 @@ impl Equal<String> { equal(a, b) => a == b }
 impl Equal<{}> { equal(a, b) => true }
 
 impl<k, T, R> Equal<{ [k]: T, ..R }>
-    requires { field: Equal<T>, rest: Equal<{ ..R }> } {
+    requires { field: Equal<T>, rest: Equal<R> } {
     equal(a, b) => {
         let { [k]: x, ..xs } = a
         let { [k]: y, ..ys } = b
@@ -121,6 +121,57 @@ impl<k, T, R> Equal<{ [k]: T, ..R }>
 ```
 
 The ordinary overlap rule still applies. For example, the implementation above overlaps a canonical `Equal<{ id: Int }>`. Use a named installer and `given` for a scoped alternative. No compiler-provided effect or runtime label lookup is needed.
+
+**Structural row patterns.** A canonical implementation can select one member of a closed family in its key. The member syntax determines the kind of row. These patterns introduce no anonymous union or interface type.
+
+| Head pattern | Selected member | Type of the payload | Empty case |
+|---|---|---|---|
+| `{ [k]: T, ..R }` | Record field | `T` is the field type | `{}` |
+| `{ [k](T), ..R }` | Constructor | `T` is the normalized payload (§2.3.3) | `Never` |
+| `{ [k](P) -> A, ..R }` | Operation | `P` is the argument record and `A` is the answer | `effect {}` |
+
+Select the first spelling in ascending byte order after expanding spreads or inclusions and substituting type arguments. Bind `k` to that spelling and preserve the member's nominal identity. A pattern without a tail matches a singleton. An empty family has no such member. An optional `as U` after the closing brace binds the whole matched type for this step. The alias is fresh and is omitted from the generic parameter list. The remaining binders must be declared.
+
+In the prerequisites of a structural implementation, `R` denotes the entire remaining type. For a record, `Codec<R>` and `Codec<{ ..R }>` select the same prerequisite. Each recursive step consumes one member. An implementation can therefore enumerate a family without receiving a value of that type.
+
+```text
+effect Names<T> = | names -> String
+impl Names<Never> { names => "" }
+impl<k, T, R> Names<{ [k](T), ..R }> requires rest: Names<R> {
+    names => "{k},{rest.names}"
+}
+```
+
+Inside the implementation, a match using the already bound `[k]` tests only that member. A final `..other` after its unguarded arm binds the exact remaining alternatives. Omit this arm during specialization when no alternatives remain. An unbound label in an ordinary match retains the expansion behavior of §2.3.3.
+
+```text
+effect Copy<T> = | copy(value: T) -> T
+impl Copy<Never> { copy(value) => value }
+impl<k, T, R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](payload) => [k](payload)
+        ..other => rest.copy(other)
+    }
+}
+```
+
+A computed constructor consumes exactly one normalized payload, evaluated once. Recover the declared arity even for a nullary constructor or a unary constructor whose argument is a tuple. A runtime string never supplies a constructor identity.
+
+For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `describe F.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
+
+```text
+effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
+impl Rebuild<effect {}> { rebuild(value) => value }
+impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
+    requires rest: Rebuild<R> {
+    rebuild(value) => match value {
+        [k](args) => describe F.[k](args)
+        ..other => rest.rebuild(other)
+    }
+}
+```
+
+Specialization respects module visibility and opaque declarations. Constructing a description grants no dispatch authority (§5.9). Structural heads obey the usual overlap and termination checks. The prototype specializes canonical heads with one type argument and limits expansion to 256 members per family and approximately 4,096 generated declarations per program.
 
 #### 5.6.4 Retaining an implementation
 

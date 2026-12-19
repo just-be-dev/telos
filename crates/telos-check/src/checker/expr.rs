@@ -1130,7 +1130,7 @@ impl Checker<'_> {
             return self.wait_combinator(&name.name, args.map_or(&[][..], |a| a.as_slice()), at);
         }
         let Some((op, keys)) = self
-            .effect_here_args(&effect, at)
+            .description_args(&effect, at)
             .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
         else {
             let message = format!("{effect} has no operation {}", name.name);
@@ -1196,7 +1196,9 @@ impl Checker<'_> {
         match self.store.prune(&t) {
             Ty::Request(effect, answer) => {
                 match self.store.prune(&effect) {
-                    Ty::Interface(n, args) => self.require_at(&n, args, at),
+                    Ty::Interface(n, args) => {
+                        self.require_at(telos_syntax::ast::row_family(&n).0, args, at)
+                    }
                     Ty::Var(v) => {
                         self.require_at(telos_syntax::prelude::PERFORM_SLOT, vec![Ty::Var(v)], at)
                     }
@@ -1955,7 +1957,30 @@ impl Checker<'_> {
         for arm in &m.arms {
             self.scope.push();
             let mark = self.store.assumptions();
-            patterns_ok &= self.pattern_refining(&arm.pattern, &scrutinee);
+            let mut subject = scrutinee.clone();
+            if let Some((owner, rest)) = &m.selected_row {
+                let narrow = *rest == Some(arm.pattern.span);
+                let (family, i) = telos_syntax::ast::row_family(owner);
+                let tail = format!("{family}#row{}", i + 1);
+                match self.store.prune(&scrutinee) {
+                    Ty::Union(n, args) if &n == owner => {
+                        if narrow {
+                            subject = Ty::Union(tail, args)
+                        }
+                    }
+                    Ty::Packed(f) if matches!(self.store.prune(&f),Ty::Interface(ref n,_) if n==owner) => {
+                        if narrow && let Ty::Interface(_, args) = self.store.prune(&f) {
+                            subject = Ty::Packed(Box::new(Ty::Interface(tail, args)));
+                        }
+                    }
+                    _ => self.error(
+                        codes::PATTERN,
+                        "A bound label must match its own family",
+                        arm.span,
+                    ),
+                }
+            }
+            patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if let Some(guard) = &arm.guard {
                 self.guard(guard);

@@ -135,6 +135,12 @@ impl Checker<'_> {
                 }
             }
         }
+        if let Some((_, depth)) = name.split_once("#row")
+            && let Ok(depth) = depth.parse::<usize>()
+        {
+            alts.sort_by(|a, b| a.name.cmp(&b.name));
+            alts = alts.into_iter().skip(depth).collect();
+        }
         self.decl_params = saved;
         visiting.pop();
         if failed {

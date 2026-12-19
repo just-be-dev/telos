@@ -712,6 +712,8 @@ pub struct With {
 /// `match scrutinee { pattern => body ... }`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Match {
+    /// The required nominal subject and any narrowed remainder binder.
+    pub selected_row: Option<(String, Option<Span>)>,
     /// Operations ruled out by the checked answer index during label expansion.
     pub impossible_operations: Vec<String>,
     /// The matched value.
@@ -931,6 +933,8 @@ pub enum ImplKind {
 /// `impl name(params) for Effect { setup clauses }`, and the unnamed forms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImplDecl {
+    /// Structural pattern in the canonical key, before specialization.
+    pub row: Option<Box<RowPattern>>,
     /// The form.
     pub kind: ImplKind,
     /// The impl name; for an unnamed form, a made-up name no program can write
@@ -1250,5 +1254,39 @@ impl ImportItem {
     #[must_use]
     pub fn local(&self) -> &Ident {
         self.alias.as_ref().unwrap_or(&self.name)
+    }
+}
+
+/// Kind of member selected by a structural implementation head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowMember {
+    /// A field.
+    Field,
+    /// A nominal constructor.
+    Constructor,
+    /// An operation, binding its answer type.
+    Operation(Ident),
+}
+
+/// A single labeled member in an implementation key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowPattern {
+    /// Families inaccessible at the template's definition site after linking.
+    pub hidden: std::collections::BTreeSet<String>,
+    /// Member form. The label, payload and tail are in the key's record skeleton.
+    pub member: RowMember,
+    /// Optional name for the matched type.
+    pub alias: Option<Ident>,
+}
+
+/// Split a compiler-only suffix name into the declaring family and the
+/// number of members removed. Source identifiers cannot contain a hash.
+pub fn row_family(name: &str) -> (&str, usize) {
+    if let Some((base, n)) = name.rsplit_once("#row")
+        && let Ok(i) = n.parse()
+    {
+        (base, i)
+    } else {
+        (name, 0)
     }
 }

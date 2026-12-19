@@ -86,16 +86,20 @@ impl Expansion {
         self.origins.insert(*span, original);
     }
 
+    pub(crate) fn fresh_sites(&mut self, e: &mut Expr) {
+        self.site(&mut e.span);
+        match &mut e.kind {
+            ExprKind::Call { open, .. } | ExprKind::Index { open, .. } => self.site(open),
+            ExprKind::Member { name, .. } | ExprKind::OptionalMember { name, .. } => {
+                self.site(&mut name.span)
+            }
+            _ => {}
+        }
+    }
+
     fn specialize(&mut self, body: &mut Expr, bindings: &[Stmt]) {
         crate::lift::visit(body, &mut |e| {
-            self.site(&mut e.span);
-            match &mut e.kind {
-                ExprKind::Call { open, .. } | ExprKind::Index { open, .. } => self.site(open),
-                ExprKind::Member { name, .. } | ExprKind::OptionalMember { name, .. } => {
-                    self.site(&mut name.span)
-                }
-                _ => {}
-            }
+            self.fresh_sites(e);
         });
         let mut stmts = bindings.to_vec();
         let mut span = body.span;
@@ -258,7 +262,12 @@ impl Checker<'_> {
                 );
             }
         }
-        let expanded = Match { scrutinee: m.scrutinee.clone(), arms, impossible_operations };
+        let expanded = Match {
+            selected_row: m.selected_row.clone(),
+            scrutinee: m.scrutinee.clone(),
+            arms,
+            impossible_operations,
+        };
         self.members.arms.insert(span, expanded.clone());
         Some(expanded)
     }

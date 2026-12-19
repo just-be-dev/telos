@@ -794,3 +794,19 @@ fn a_host_denies_a_module_at_resolve_or_load() {
         ]
     );
 }
+
+#[test]
+fn structural_heads_respect_opaque_imports() {
+    let main = r#"import users
+effect Name<T> = | name(x: T) -> String
+impl<k,T,R> Name<{ [k](T), ..R } as U> { name(x) => k }
+fn main() -> String requires {} { Name.name(users.make()) }
+"#;
+    let users = "pub type User = | Secret(Int)\npub fn make() -> User { Secret(1) }";
+    assert_eq!(
+        run(MemoryHost::new().with("users", users).with("main", main)).as_deref(),
+        Ok("\"Secret\"")
+    );
+    let opaque = users.replace("pub type", "pub opaque type");
+    rejects(MemoryHost::new().with("users", &opaque).with("main", main), "Name");
+}
