@@ -451,8 +451,8 @@ test("member labels inspect tags and operations without a host capability", () =
     type Change = | Created | Renamed(String)
     effect Storage = | read(key: String) -> String | clear -> Unit
     fn tag(change: Change) { match change { [k] => k } }
-    fn operation(request: Effect<Storage>) requires {} {
-        match request { [k] as op => k }
+    fn operation(description: Effect<Storage>) requires {} {
+        match description { [k] as request => k }
     }
     fn main() { (tag(Renamed("new")), operation(describe Storage.read("x"))) }
   `);

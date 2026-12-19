@@ -401,7 +401,7 @@ fn operation_name(request: Effect<Storage>) -> String requires {} {
 }
 ```
 
-Inspecting `describe Storage.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as op`, the same branch binds `args` to `("x", "y")` and `op` to the typed request with answer `Unit`. Calling `Effect.perform(op)` still requires the interface. Matching grants no permission to perform it.
+Inspecting `describe Storage.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
 
 #### 5.9.2 Scope, representation and persistence
 

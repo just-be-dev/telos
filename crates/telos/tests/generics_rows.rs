@@ -1531,8 +1531,8 @@ impl db() for Store { read(key) => 42
     reset => () }
 fn perform(e: Effect<Store>) -> String requires Store {
     match e {
-        [k] as op => {
-            let _ = Effect.perform(op)
+        [k] as request => {
+            let _ = Effect.perform(request)
             k
         }
     }
@@ -1567,7 +1567,7 @@ effect DB = | read(key: String) -> Int | reset -> Unit
 impl db() for DB { read(key) => 42
     reset => () }
 fn dispatch<A>(e: Effect<DB, A>) -> A requires DB {
-    match e { [k] as op => Effect.perform(op) }
+    match e { [k] as request => Effect.perform(request) }
 }
 fn main() { (dispatch(describe DB.read("key")), dispatch(describe DB.reset)) given db() }
 "#;
