@@ -224,6 +224,10 @@ fn build_arms(
 
 /// `checkMatch`'s coverage part: no unreachable arm, no missing case.
 fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagnostic> {
+    if m.selected_row.as_ref().is_some_and(|(owner, _)| owner.contains("#row")) {
+        // The checker already verified the exact suffix before erasure.
+        return Ok(());
+    }
     let rows: Vec<Vec<&ast::Pattern>> = m.arms.iter().map(|a| vec![&a.pattern]).collect();
     let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
     // The runtime has erased answer types. Preserve the checker's
@@ -362,7 +366,11 @@ pub(crate) fn lower_pattern(lw: &Lowerer, p: &ast::Pattern) -> Result<Pat, Diagn
             }
             drop(def);
             let args = args.iter().map(|a| lower_pattern(lw, a)).collect::<Result<_, _>>()?;
-            Pat::Request { effect: effect.as_str().into(), op: op.as_str().into(), args }
+            Pat::Request {
+                effect: ast::row_family(effect.as_str()).0.into(),
+                op: op.as_str().into(),
+                args,
+            }
         }
     })
 }

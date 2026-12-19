@@ -735,7 +735,20 @@ impl Store {
             (Ty::Request(x, _), Ty::Packed(y)) if mode == Mode::Flow => {
                 self.relate_in(x, y, Mode::Unify, &a, &e)
             }
-            (Ty::Packed(x), Ty::Packed(y)) => self.relate_in(x, y, Mode::Unify, &a, &e),
+            (Ty::Packed(x), Ty::Packed(y)) => {
+                if mode == Mode::Flow
+                    && let (Ty::Interface(src, args), Ty::Interface(dst, _)) =
+                        (self.prune(x), self.prune(y))
+                {
+                    if src == "#empty_effect" {
+                        return Ok(());
+                    }
+                    if crate::lift::proper_suffix(&src, &dst) {
+                        return self.relate_in(&Ty::Interface(dst, args), y, Mode::Unify, &a, &e);
+                    }
+                }
+                self.relate_in(x, y, Mode::Unify, &a, &e)
+            }
             (Ty::Request(x, p), Ty::Request(y, q)) => {
                 self.relate_in(x, y, Mode::Unify, &a, &e)?;
                 self.relate_in(p, q, Mode::Unify, &a, &e)

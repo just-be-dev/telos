@@ -70,7 +70,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -478,9 +478,17 @@ module.exports = grammar({
 
     type_arguments: ($) => seq(
       '<',
-      commaSep1(choice($._type, $.union_type)),
+      commaSep1(choice($._type, $.union_type, $.row_pattern,
+        seq($.record_type, 'as', $.type_identifier), seq('effect', '{', '}'))),
       optional(','),
       '>',
+    ),
+
+    row_pattern: ($) => seq(
+      '{', $.field_label, '(', $.type_identifier, ')',
+      optional(seq('->', $.type_identifier)),
+      optional(seq(',', '..', $.type_identifier)), '}',
+      optional(seq('as', $.type_identifier)),
     ),
 
     union_type: ($) => seq($._type, repeat1(seq('|', $._type))),
@@ -612,6 +620,7 @@ module.exports = grammar({
       $.match_expression,
       $.for_expression,
       $.lambda_expression,
+      $.describe_expression,
       $.member_expression,
       $.call_expression,
       $.index_expression,
@@ -670,7 +679,7 @@ module.exports = grammar({
     ),
 
     match_arm: ($) => seq(
-      field('pattern', choice($._pattern, $.member_pattern)),
+      field('pattern', choice($._pattern, $.member_pattern, seq('..', $.identifier))),
       optional(seq('if', field('guard', $._expression))),
       '=>',
       field('value', $._expression),
@@ -693,10 +702,12 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
+    describe_expression: ($) => prec(PREC.unary, seq('describe', choice($.member_expression, $.call_expression))),
+
     member_expression: ($) => prec(PREC.member, seq(
       field('object', $._tight_expression),
       '.',
-      field('member', choice($.identifier, $.type_identifier)),
+      field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),
 
     // Direct call (spec 3): evaluating it performs the work. A block on the
@@ -785,7 +796,7 @@ module.exports = grammar({
     // tight operands, so ranges do not chain; `..=` is not syntax.
     range_expression: ($) => prec(PREC.range, seq(
       field('start', $._tight_expression),
-      '..',
+      alias($._range_operator, '..'),
       field('end', $._tight_expression),
     )),
 
@@ -834,7 +845,7 @@ module.exports = grammar({
     _operand_member: ($) => prec(PREC.member, seq(
       field('object', $._implementation_operand),
       '.',
-      field('member', choice($.identifier, $.type_identifier)),
+      field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),
 
     _operand_call: ($) => prec(PREC.call, seq(

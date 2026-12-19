@@ -1284,7 +1284,7 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
     };
     let effect = match &object.kind {
         ExprKind::Var(n) if lw.effect(n).is_some() => {
-            lw.effect(n).unwrap_or_else(|| unreachable!())
+            lw.effect(ast::row_family(n).0).unwrap_or_else(|| unreachable!())
         }
         ExprKind::Var(n) => {
             return reject(
@@ -1323,7 +1323,8 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
             }
         }
     }
-    let object = lw.expr(object);
+    let receiver = ast::Expr { span: object.span, kind: ExprKind::Var(effect.name.to_string()) };
+    let object = lw.expr(&receiver);
     let member =
         Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), describe: true });
     let callee = lw.code.add(member, operand.anchor());

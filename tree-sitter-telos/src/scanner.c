@@ -25,6 +25,7 @@ enum TokenType {
   INDEX_OPEN,
   SAME_LINE,
   BRACE_SAME_LINE,
+  RANGE_OPERATOR,
   ERROR_SENTINEL,
 };
 
@@ -49,7 +50,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
   if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
-      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE]) {
+      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[RANGE_OPERATOR]) {
     return false;
   }
 
@@ -64,6 +65,16 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
        (lexer->lookahead >= 'a' && lexer->lookahead <= 'z') || lexer->lookahead == '_' || lexer->lookahead == '.')) {
     lexer->mark_end(lexer);
     lexer->result_symbol = SAME_LINE;
+    return true;
+  }
+
+  // A new line before ..rest starts a match arm, never a range.
+  if (valid_symbols[RANGE_OPERATOR] && lexer->lookahead == '.') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead != '.') return false;
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    lexer->result_symbol = RANGE_OPERATOR;
     return true;
   }
 

@@ -23,9 +23,11 @@ use telos_syntax::ast::{
 };
 
 use crate::codes;
+mod rows;
 
 /// A program after [`lift`].
 pub(crate) struct Lifted {
+    pub(crate) members: crate::checker::members::Expansion,
     pub(crate) program: Program,
     pub(crate) diagnostics: Vec<Diagnostic>,
     /// Each effect's transitively included interfaces (§5.6.5), in expansion order.
@@ -37,6 +39,7 @@ pub(crate) struct Lifted {
 /// Desugar `program` (see the module documentation). Idempotent.
 pub(crate) fn lift(program: &Program) -> Lifted {
     let mut out = Lifted {
+        members: Default::default(),
         program: program.clone(),
         diagnostics: Vec::new(),
         includes: BTreeMap::new(),
@@ -44,6 +47,7 @@ pub(crate) fn lift(program: &Program) -> Lifted {
     };
     out.library = telos_syntax::library::link_iterate(&mut out.program);
     expand_inclusions(&mut out);
+    rows::expand(&mut out);
     lift_expressions(&mut out);
     expand_spreads(&mut out);
     out
@@ -217,7 +221,7 @@ fn expand_effect(
     result
 }
 
-fn substitute(t: &Type, subst: &HashMap<&str, &Type>) -> Type {
+pub(crate) fn substitute(t: &Type, subst: &HashMap<&str, &Type>) -> Type {
     if subst.is_empty() {
         return t.clone();
     }
@@ -691,6 +695,7 @@ impl Walker {
         let mut decl = std::mem::replace(
             d,
             Box::new(ImplDecl {
+                row: None,
                 kind: ImplKind::Expression,
                 name: Ident { name: String::new(), span: at },
                 params: Vec::new(),
@@ -1182,4 +1187,11 @@ fn builtin_traversal(layers: &[crate::EvidenceLayer]) -> bool {
         }
         _ => false,
     }
+}
+
+/// Internal suffix names are never spellable in source.
+pub(crate) fn proper_suffix(src: &str, dst: &str) -> bool {
+    let (base, n) = telos_syntax::ast::row_family(src);
+    let (target, m) = telos_syntax::ast::row_family(dst);
+    base == target && n > m
 }

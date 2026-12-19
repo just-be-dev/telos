@@ -171,6 +171,15 @@ impl Checker<'_> {
         }
         let mut interfaces = HashSet::new();
         let mut work = vec![("Effect".to_owned(), 0)];
+        for d in &self.program.decls {
+            if let Decl::Impl(i) = d
+                && i.row
+                    .as_ref()
+                    .is_some_and(|r| matches!(r.member, telos_syntax::ast::RowMember::Operation(_)))
+            {
+                work.push((i.effect.name.clone(), 0));
+            }
+        }
         while let Some(key) = work.pop() {
             if let Some(next) = dependents.remove(&key) {
                 work.extend(next.into_iter().cloned());

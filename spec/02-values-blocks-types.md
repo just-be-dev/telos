@@ -192,7 +192,7 @@ fn rebuild<k, T, R>(value: { [k]: T, ..R }) -> { [k]: T, ..R } {
 
 For `split({ name: "Justin", age: 32 })`, the result is `("age", 32, { name: "Justin" })`. The field type is `Int`, and the remaining row contains just `name: String`. The compiler uses that same selection for `value[k]`, record patterns and construction. The expression `k` yields the spelling as a `String`. A string value cannot supply a label.
 
-One step binds one label per declaration. Repeated occurrences refer to the same label. Without a remainder, the pattern describes a single-field record. Reject an empty input, unresolved open row, undeclared label or conflicting binding. Select another field by decomposing the remainder in a subsequent step. Functions with label parameters require direct calls so the compiler can specialize them before execution. These rules apply to record fields only.
+One step binds one label per declaration. Repeated occurrences refer to the same label. Without a remainder, the pattern describes a single-field record. Reject an empty input, unresolved open row, undeclared label or conflicting binding. Select another field by decomposing the remainder in a subsequent step. Functions with label parameters require direct calls so the compiler can specialize them before execution. For structural implementation heads over records, tagged unions and effect interfaces see §5.6.3.
 
 #### 2.3.3 Tagged unions and variant rows
 
@@ -249,7 +249,7 @@ fn dispatch(event: EditorEvent) -> Unit requires { Canvas, Keyboard, Editor } {
 
 The illustrative capabilities above have infallible operations returning `Unit`. Infer the remainder from the actual input before any widening. For `EditorEvent` it contains precisely `KeyDown`, `KeyUp` and `Save`. On either mouse case, the callback is skipped. On another case, it receives the original value with its narrower type. Apply ordinary ownership and capture checks to both paths.
 
-**Polymorphic constructor labels.** A match on a known tagged union can bind the constructor spelling and payload in one arm. For example, the following function produces `"Moved"` for `Moved(2, 3)`.
+**Polymorphic constructor labels.** An unbound label in a match on a known tagged union can bind the constructor spelling and payload in one arm. For example, the following function produces `"Moved"` for `Moved(2, 3)`.
 
 ```text
 type Change = | Created | Renamed(String) | Moved(Int, Int)
