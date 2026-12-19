@@ -1,7 +1,9 @@
-// Build-time syntax highlighting for Telos code on static pages. It runs the
-// REPL editor's tokenizer (repl/Editor.ts), so the homepage colors code the way
-// the REPL and the tour do, and ships no JavaScript for it.
+// Syntax highlighting for Telos code outside the editor. It runs the REPL
+// editor's tokenizer (repl/Editor.ts), so code is colored the way the editor
+// colors it: the homepage at build time (no JavaScript shipped for it) and the
+// REPL's input history in the browser.
 import { StringStream } from "@codemirror/language";
+import type { Html } from "@effect/ui/html";
 import { telosTokenizer } from "../repl/Editor.ts";
 
 export interface Token {
@@ -45,3 +47,14 @@ const CLASSES: Record<string, string> = {
 
 export const classFor = (style: string | null): string | undefined =>
   style === null ? undefined : CLASSES[style];
+
+/**
+ * Telos source as text and spans with token classes (`tok-*`; site.css colors them
+ * from `--tok-*` variables the page sets). Every character is a text child, never
+ * HTML, so the element's text is exactly the source.
+ */
+export const highlighted = <M>(h: Html.H<M>, source: string) =>
+  tokenize(source).map(({ text, style }) => {
+    const cls = classFor(style);
+    return cls === undefined ? text : h.span.class(cls).children(text);
+  });

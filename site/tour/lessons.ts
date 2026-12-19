@@ -26,10 +26,12 @@ const first: Lesson = {
   slug: "",
   group: "Start here",
   title: "What is an effect?",
-  intro: "Programs need to talk to the outside world. Usually the way that happens is hidden from you. Telos makes it explicit.",
+  intro:
+    "Programs need to talk to the outside world. Usually the way that happens is hidden from you. Telos makes it explicit.",
   explanation:
     "An effect is a declaration of something that will happen outside a function’s control. It happens either in the host, as here where the JS runs it, or somewhere else in the program. `Host.AskName` is an effect. The host here is this page, so you supply the value, and it becomes `name`.",
-  challenge: "Answer `Host.AskName` with a name in quotes, like `\"Ada\"`, then press Run. Try a different name. What does the program return each time?",
+  challenge:
+    "Answer `Host.AskName` with a name, like `Ada`, then press Run. Plain text is a String, so quotes are optional. Try a different name. What does the program return each time?",
   source: `${greeter}\n\n${greet}`,
 };
 
@@ -52,8 +54,7 @@ let seats = 7
     slug: "choices",
     group: "Basics",
     title: "Making a choice",
-    intro:
-      "A party of four wants tickets. The message depends on how many seats are left.",
+    intro: "A party of four wants tickets. The message depends on how many seats are left.",
     explanation:
       "A comparison gives a `Bool`, either `true` or `false`. `if` is an expression too, like the multiplication in the last lesson, so its value can be named and used later.",
     challenge: "Set `left` to `4`, then replace `>=` with `>`. Does the party still get in?",
@@ -88,8 +89,7 @@ fn main() {
     slug: "patterns",
     group: "Basics",
     title: "Pattern matching",
-    intro:
-      "Two reviewers each vote. Instead of nesting `if`s, list the possible pairs of votes.",
+    intro: "Two reviewers each vote. Instead of nesting `if`s, list the possible pairs of votes.",
     explanation:
       "`match` tries patterns from top to bottom, and the first one that fits decides the result. `|` lets two patterns share one answer.",
     challenge:
@@ -145,8 +145,7 @@ fn main() {
     slug: "handlers",
     group: "Effects",
     title: "Install a handler",
-    intro:
-      "Back to the greeting. How do you test it without someone typing a name?",
+    intro: "Back to the greeting. How do you test it without someone typing a name?",
     explanation:
       "`impl` defines a handler. This one answers every request with the same name. `given` installs it for the expression on its left only. The `Host.AskName` call is unchanged.",
     challenge:
@@ -170,7 +169,8 @@ fn main() {
       "A ticket dispenser has to remember the last number it gave out. A handler can hold that state privately.",
     explanation:
       "`mut` makes `current` changeable. Each `Next` call increments it and returns the old value. Both calls in `pair()` use the same handler.",
-    challenge: "Start the counter at `100`. Work out the second pair before you look at the result.",
+    challenge:
+      "Start the counter at `100`. Work out the second pair before you look at the result.",
     source: LANDING_SOURCE,
   },
   {

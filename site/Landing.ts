@@ -5,7 +5,7 @@
 import { Head } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
 import { Schema } from "effect";
-import { classFor, tokenize } from "./highlight.ts";
+import { highlighted } from "./highlight.ts";
 import { GITHUB_URL, LANDING_RESULT, LANDING_SOURCE, REPL_PATH } from "./source.ts";
 
 const TITLE = "Telos · a small language with direct effects";
@@ -17,13 +17,6 @@ const LandingDef = Html.component({
   model: Schema.Struct({}),
   message: Schema.Never,
 });
-
-/** Telos source as spans with token classes (colored in site.css), highlighted at build time. */
-const highlighted = <M>(h: Html.H<M>, source: string) =>
-  tokenize(source).map(({ text, style }) => {
-    const cls = classFor(style);
-    return cls === undefined ? text : h.span.class(cls).children(text);
-  });
 
 const Nav = <M>(h: Html.H<M>) =>
   h.header.class("top").children(

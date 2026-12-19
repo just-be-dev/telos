@@ -5,7 +5,9 @@ import { Command, Component, Head, Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
 import { AttachEditor, FollowEnd } from "./Editor.ts";
+import { highlighted } from "../site/highlight.ts";
 import { EXAMPLES, type Example } from "./examples.ts";
+import { answerPrompt } from "./hint.ts";
 import {
   Interpreter,
   type Step as InterpreterStep,
@@ -320,7 +322,7 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
     .children(
       h.div.class("in").children(
         h.span.class("prompt").attr("aria-hidden", "true").children("›"),
-        h.pre.children(entry.input),
+        h.pre.class("code-in").children(...highlighted(h, entry.input)),
         h.button
           .class("reuse")
           .attr("type", "button")
@@ -356,12 +358,13 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
                       ),
                     ),
                   ),
+              h.div.class("answer-help").children(answerPrompt(out.request.expects).help),
               h.div.class("answer-row").children(
                 h.input
                   .ref(AnswerInput)
                   .attrs({
                     type: "text",
-                    placeholder: 'e.g. true, 42, "text", (1, 2), Ok(1)',
+                    placeholder: answerPrompt(out.request.expects).placeholder,
                     "aria-label": `Answer for ${callOf(out.request)}`,
                     autocomplete: "off",
                     spellcheck: "false",

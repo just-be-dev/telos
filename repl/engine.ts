@@ -25,30 +25,24 @@
 // This module has no DOM or worker dependencies so it can be unit-tested in Node
 // against the same module the browser loads.
 
+import { Option, Schema } from "effect";
+import { ContractEffect, ContractTypeDecl, type ContractType } from "../src/wasm/contract.ts";
 import {
   Execution,
-  RangeValue,
-  RecordValue,
   TelosError,
   TelosWasm,
   TelosWasmError,
   TelosWasmTrap,
-  Tuple,
-  UNIT,
-  Variant,
-  err,
-  errorValue,
   formatValue,
   moduleFailed,
-  none,
-  ok,
-  some,
   withWithdrawn,
   type Outstanding,
   type Program,
   type Step,
   type Value,
 } from "../src/wasm/index.ts";
+import { constructorsOf, hintFor, parseAnswer, type Expectation } from "./answer.ts";
+import type { AnswerHint } from "./hint.ts";
 
 export const ENTRY = "__it";
 
@@ -122,6 +116,8 @@ export type Outcome =
       /** The other requests waiting at the same time, any of which may be answered instead. */
       readonly waiting?: ReadonlyArray<RequestView>;
       readonly withdrawn?: ReadonlyArray<RequestView>;
+      /** The answer the operation expects, when its type is known. */
+      readonly expects?: AnswerHint;
     }
   | { readonly type: "cancelled"; readonly withdrawn?: ReadonlyArray<RequestView> }
   | { readonly type: "error"; readonly error: ReplError };
@@ -220,198 +216,70 @@ function splitDeclarations(
 
 // --- host answers ---------------------------------------------------------------
 // When an expression performs an effect nobody handles, the REPL asks the user
-// for the answer. Answers are written like Telos literals.
+// for the answer (answer.ts reads it, as the operation's answer type when known).
+
+export {
+  NO_CONSTRUCTORS,
+  constructorsOf,
+  hintFor,
+  parseAnswer,
+  type Constructors,
+  type Expectation,
+} from "./answer.ts";
+
+/** The parts of the host contract the answers need (docs/host-contract.md). */
+const AnswerContract = Schema.Struct({
+  effects: Schema.Record(Schema.String, ContractEffect),
+  types: Schema.Record(Schema.String, ContractTypeDecl),
+});
+const decodeAnswerContract = Schema.decodeUnknownOption(AnswerContract);
 
 /**
- * The constructors an answer may name besides the prelude's: each tagged union's
- * own constructors (by the union that declares them, their nominal identity) and
- * the `error` declarations.
+ * What each operation the entry reaches expects as its answer, by `Effect.Op`. An
+ * operation whose answer is a type parameter (`State<T>.Get -> T`) has none: its
+ * answer is read as a plain literal. Empty when the module cannot describe the
+ * program.
  */
-export interface Constructors {
-  /** Constructor name -> the unions that declare a constructor of that name. */
-  readonly unions: ReadonlyMap<string, ReadonlyArray<string>>;
-  readonly errors: ReadonlySet<string>;
-}
-
-export const NO_CONSTRUCTORS: Constructors = { unions: new Map(), errors: new Set() };
-
-/** The constructors `source` declares, from the module's outline. */
-export function constructorsOf(telos: TelosWasm, source: string): Constructors {
-  const unions = new Map<string, Array<string>>();
-  const errors = new Set<string>();
-  for (const decl of telos.outline(source)) {
-    if (decl.kind === "error") errors.add(decl.name);
-    // A grouped error set declares its errors; a named set (`error S = A | B`) is a
-    // type, not a constructor (spec §8.5).
-    for (const e of decl.errors ?? []) errors.add(e.name);
-    for (const ctor of decl.ctors ?? []) {
-      unions.set(ctor.name, [...(unions.get(ctor.name) ?? []), decl.name]);
+function expectationsOf(program: Program): ReadonlyMap<string, Expectation> {
+  const out = new Map<string, Expectation>();
+  let raw: unknown;
+  try {
+    raw = program.contract([ENTRY]);
+  } catch {
+    return out;
+  }
+  const contract = Option.getOrUndefined(decodeAnswerContract(raw));
+  if (contract === undefined) return out;
+  const generic = (t: ContractType): boolean => {
+    switch (t.kind) {
+      case "var":
+      case "unknown":
+      case "internal":
+      case "function":
+        return true;
+      case "tuple":
+        return t.items.some(generic);
+      case "list":
+      case "option":
+        return generic(t.item);
+      case "result":
+        return generic(t.ok);
+      case "record":
+        return t.fields.some((f) => generic(f.type));
+      case "named":
+        return t.args.some(generic);
+      default:
+        return false;
+    }
+  };
+  for (const [name, effect] of Object.entries(contract.effects)) {
+    for (const op of effect.operations ?? []) {
+      if (generic(op.answer)) continue;
+      const key = `${name}.${op.name}`;
+      out.set(key, { op: key, type: op.answer, written: op.written_answer, types: contract.types });
     }
   }
-  return { unions, errors };
-}
-
-export function parseAnswer(text: string, ctors: Constructors = NO_CONSTRUCTORS): Value {
-  let i = 0;
-  const ws = (): void => {
-    while (i < text.length && /\s/.test(text[i] ?? "")) i++;
-  };
-  const fail = (what: string): never => {
-    throw new Error(`${what} at position ${i + 1} of the answer`);
-  };
-  const value = (): Value => {
-    ws();
-    const c = text[i];
-    if (c === undefined) return fail("Expected a value");
-    if (c === '"') {
-      let out = "";
-      i++;
-      while (i < text.length && text[i] !== '"') {
-        if (text[i] === "\\") {
-          i++;
-          const e = text[i];
-          out += e === "n" ? "\n" : e === "t" ? "\t" : (e ?? "");
-        } else out += text[i];
-        i++;
-      }
-      if (text[i] !== '"') fail("Unterminated string");
-      i++;
-      return out;
-    }
-    if (c === "(") {
-      i++;
-      const items: Array<Value> = [];
-      ws();
-      if (text[i] === ")") {
-        i++;
-        return UNIT;
-      }
-      for (;;) {
-        items.push(value());
-        ws();
-        if (text[i] === ",") {
-          i++;
-          ws();
-          if (text[i] === ")") break; // trailing comma
-          continue;
-        }
-        break;
-      }
-      if (text[i] !== ")") fail("Expected ')'");
-      i++;
-      const [only] = items;
-      return items.length === 1 && only !== undefined ? only : new Tuple(items);
-    }
-    if (c === "[") {
-      i++;
-      const items: Array<Value> = [];
-      ws();
-      while (text[i] !== "]") {
-        items.push(value());
-        ws();
-        if (text[i] !== ",") break;
-        i++;
-        ws();
-      }
-      if (text[i] !== "]") fail("Expected ']'");
-      i++;
-      return Object.freeze(items);
-    }
-    if (c === "{") {
-      i++;
-      const fields: Array<readonly [string, Value]> = [];
-      ws();
-      while (text[i] !== "}") {
-        const name = /^[A-Za-z_]\w*/.exec(text.slice(i))?.[0];
-        if (name === undefined) return fail("Expected a field name");
-        i += name.length;
-        ws();
-        if (text[i] !== ":") return fail(`Expected ':' after field ${name}`);
-        i++;
-        fields.push([name, value()]);
-        ws();
-        if (text[i] !== ",") break;
-        i++;
-        ws();
-      }
-      if (text[i] !== "}") fail("Expected '}'");
-      i++;
-      try {
-        return new RecordValue(fields);
-      } catch (e) {
-        return fail(e instanceof Error ? e.message : String(e));
-      }
-    }
-    // A number with a fraction or an exponent is a Float (as Telos prints it:
-    // `1.5`, `-0.0`, `1e16`); one without is an Int.
-    const word = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|^[A-Za-z_]\w*/.exec(text.slice(i))?.[0];
-    if (word === undefined) return fail(`Unexpected '${c}'`);
-    i += word.length;
-    if (/^-?\d+$/.test(word)) {
-      // `-5..3`: a Range, its bounds integer literals as in a range pattern.
-      if (!text.startsWith("..", i)) return BigInt(word);
-      i += 2;
-      const last = /^-?\d+/.exec(text.slice(i))?.[0];
-      if (last === undefined || /^[.\deE]/.test(text.slice(i + last.length))) {
-        return fail("Expected an Int literal after '..'");
-      }
-      i += last.length;
-      return new RangeValue(BigInt(word), BigInt(last));
-    }
-    if (/^-?\d/.test(word)) return Number(word);
-    if (word === "true") return true;
-    if (word === "false") return false;
-    if (word === "Ok" || word === "Err" || word === "Some") {
-      ws();
-      if (text[i] !== "(") return fail(`Expected '(' after ${word}`);
-      const inner = value();
-      return word === "Ok" ? ok(inner) : word === "Err" ? err(inner) : some(inner);
-    }
-    if (word === "None") return none;
-    // `Union.Ctor`, as Telos writes a constructor whose short name is ambiguous.
-    const qualified = /^\.([A-Za-z_]\w*)/.exec(text.slice(i))?.[1];
-    if (qualified !== undefined) {
-      if (!(ctors.unions.get(qualified) ?? []).includes(word)) {
-        return fail(`No constructor ${qualified} in a union named ${word}`);
-      }
-      i += qualified.length + 1;
-      return new Variant(word, qualified, payload());
-    }
-    const unions = ctors.unions.get(word) ?? [];
-    const [union] = unions;
-    if (ctors.errors.has(word) && unions.length === 0) return errorValue(word, ...payload());
-    if (union !== undefined && unions.length === 1 && !ctors.errors.has(word)) {
-      return new Variant(union, word, payload());
-    }
-    if (unions.length > 0) {
-      return fail(`${word} is ambiguous; write ${unions.map((u) => `${u}.${word}`).join(" or ")}`);
-    }
-    return fail(
-      `Cannot write ${word} as an answer; use Int, Float, String, Bool, (), tuples, lists, records, Ok(..), Err(..), Some(..), None or a declared constructor`,
-    );
-  };
-  /** A constructor's fields: `(a, b)`, or none when no `(` follows. */
-  const payload = (): Array<Value> => {
-    ws();
-    if (text[i] !== "(") return [];
-    i++;
-    const fields: Array<Value> = [];
-    ws();
-    while (text[i] !== ")") {
-      fields.push(value());
-      ws();
-      if (text[i] !== ",") break;
-      i++;
-      ws();
-    }
-    if (text[i] !== ")") fail("Expected ')'");
-    i++;
-    return fields;
-  };
-  const result = value();
-  ws();
-  if (i < text.length) fail("Unexpected trailing text");
-  return result;
+  return out;
 }
 
 // --- the engine -------------------------------------------------------------------
@@ -427,6 +295,8 @@ interface Pending {
   readonly token: string;
   readonly segments: ReadonlyArray<Segment>;
   readonly cleanup: boolean;
+  /** The answer each operation expects (`expectationsOf`). */
+  readonly expectations: ReadonlyMap<string, Expectation>;
 }
 
 export class ReplEngine {
@@ -592,14 +462,16 @@ export class ReplEngine {
     try {
       const program = this.#load(source, this.#defs.some(isImport));
       let execution: Execution;
+      let expectations: ReadonlyMap<string, Expectation>;
       try {
+        expectations = expectationsOf(program);
         const caps = program.signature(ENTRY).requirements;
         execution = program.open(ENTRY, [], { capabilities: caps, limits: REPL_LIMITS });
       } finally {
         // A started execution keeps running without its program.
         program.dispose();
       }
-      return this.#settle(execution, execution.run(), segments);
+      return this.#settle(execution, execution.run(), segments, expectations);
     } catch (e) {
       throw withSegments(e, segments);
     }
@@ -609,13 +481,14 @@ export class ReplEngine {
     execution: Execution,
     step: Exclude<Step, { status: "paused" }>,
     segments: ReadonlyArray<Segment>,
+    expectations: ReadonlyMap<string, Expectation>,
     cleanup = false,
   ): Outcome {
     const withdrawn = viewsOf(step.withdrawn ?? []);
     const also = withdrawn.length > 0 ? { withdrawn } : {};
     if (step.status === "done") return { type: "value", text: formatValue(step.value), ...also };
     if (step.status === "cancelled") return { type: "cancelled", ...also };
-    const pending = { execution, token: step.token, segments, cleanup };
+    const pending = { execution, token: step.token, segments, cleanup, expectations };
     this.#pending = pending;
     return { ...this.#ask(pending), ...also };
   }
@@ -626,6 +499,7 @@ export class ReplEngine {
     const asked = outstanding.find((o) => o.token === pending.token);
     if (asked === undefined) throw new TelosError("host", "The request is no longer waiting");
     const waiting = viewsOf(outstanding.filter((o) => o !== asked));
+    const expected = pending.expectations.get(`${asked.request.effect}.${asked.request.op}`);
     return {
       type: "request",
       effect: asked.request.effect,
@@ -633,6 +507,7 @@ export class ReplEngine {
       args: asked.request.args.map(formatValue),
       ...(asked.task === "0" && waiting.length === 0 ? {} : { task: asked.task }),
       ...(waiting.length > 0 ? { waiting } : {}),
+      ...(expected ? { expects: hintFor(expected) } : {}),
     };
   }
 
@@ -668,7 +543,10 @@ export class ReplEngine {
     let value: Value;
     try {
       const definitions = this.#defs.map((d) => d.source).join("\n");
-      value = parseAnswer(text, constructorsOf(this.#telos, definitions));
+      const asked = pending.execution.outstanding().find((o) => o.token === pending.token);
+      const expected =
+        asked && pending.expectations.get(`${asked.request.effect}.${asked.request.op}`);
+      value = parseAnswer(text, constructorsOf(this.#telos, definitions), expected);
     } catch (e) {
       // Keep waiting: the user can fix the answer.
       return {
@@ -695,6 +573,7 @@ export class ReplEngine {
         pending.execution,
         withWithdrawn(withdrawn, pending.execution.run()),
         pending.segments,
+        pending.expectations,
         pending.cleanup,
       ),
     );
@@ -718,6 +597,7 @@ export class ReplEngine {
         pending.execution,
         pending.execution.cancel(pending.token),
         pending.segments,
+        pending.expectations,
         true,
       ),
     );
