@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 use telos_core::Span;
 use telos_syntax::{ast::*, library::visit_expressions};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Expansion {
+    pub(super) rows: super::conditional::Rows,
     arms: HashMap<Span, Match>,
     origins: HashMap<Span, Span>,
     count: usize,
@@ -17,7 +18,7 @@ fn inner(p: &Pattern) -> &Pattern {
     if let PatternKind::Alias { pattern, .. } = &p.kind { pattern } else { p }
 }
 
-fn label(arm: &MatchArm) -> Option<(&Ident, Option<&Ident>)> {
+pub(super) fn label(arm: &MatchArm) -> Option<(&Ident, Option<&Ident>)> {
     let PatternKind::Ctor { name, args } = &inner(&arm.pattern).kind else { return None };
     name.label()?;
     let payload = args.first().and_then(|p| match &p.kind {
@@ -38,6 +39,15 @@ pub(crate) fn present(program: &mut Program) -> bool {
 }
 
 impl Expansion {
+    pub(super) fn generated(&self, s: Span) -> bool {
+        self.origins.contains_key(&s)
+    }
+    pub(super) fn materialize(&self, program: &mut Program, base: &mut Self) {
+        self.apply(program);
+        base.origins.clone_from(&self.origins);
+        base.count = self.count;
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.arms.is_empty()
     }

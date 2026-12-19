@@ -77,7 +77,7 @@ fn traversal_requests(keyword: Span) -> Traversal {
     }
 }
 
-fn error(code: Code, message: impl Into<String>, span: Span) -> Diagnostic {
+pub(crate) fn error(code: Code, message: impl Into<String>, span: Span) -> Diagnostic {
     Diagnostic::error(Phase::Check, code, message).with_span(span)
 }
 
@@ -1034,7 +1034,7 @@ fn adapt_callback(e: &mut Expr, arity: usize, mapping: &[(String, String)]) {
     };
 }
 
-fn visit_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
+pub(crate) fn visit_stmts(stmts: &mut [Stmt], f: &mut impl FnMut(&mut Expr)) {
     for s in stmts {
         match &mut s.kind {
             StmtKind::Let { init, .. } | StmtKind::LetPattern { init, .. } => visit(init, f),

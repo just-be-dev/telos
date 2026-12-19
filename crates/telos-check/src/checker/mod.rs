@@ -15,6 +15,7 @@
 mod body;
 mod canonical;
 mod complete;
+mod conditional;
 mod coverage;
 mod data;
 mod export;
@@ -681,7 +682,8 @@ impl<'p> Checker<'p> {
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
             // The standard `Iterate` implementations are the library's, not the program's.
-            if name.starts_with(telos_syntax::library::STANDARD_ITERATE)
+            if name.starts_with("#members:")
+                || name.starts_with(telos_syntax::library::STANDARD_ITERATE)
                 || self.library.contains(&name)
             {
                 continue;
@@ -2069,7 +2071,13 @@ impl<'p> Checker<'p> {
             }
             _ => (Vec::new(), None, None, None),
         };
-        let requires = req.map(|q| self.store.reqs.effects(q)).unwrap_or_default();
+        let mut requires = req.map(|q| self.store.reqs.effects(q)).unwrap_or_default();
+        for e in self.members.rows.needs(decl.name()) {
+            if !requires.contains(&e) {
+                requires.push(e)
+            }
+        }
+        requires.sort();
         let callback_params = match (&pruned, req) {
             (Ty::Fn(params, ..), Some(q)) => params
                 .iter()
@@ -2093,6 +2101,7 @@ impl<'p> Checker<'p> {
             requires,
             declared,
             callback_params,
+            member_row: self.members.rows.report(decl.name()),
             fields: exported.fields,
             result_type: exported.result_type,
             written_result: exported.written_result,

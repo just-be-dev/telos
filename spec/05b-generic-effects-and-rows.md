@@ -173,6 +173,44 @@ impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
 
 Specialization respects module visibility and opaque declarations. Constructing a description grants no dispatch authority (§5.9). Structural heads obey the usual overlap and termination checks. The prototype specializes canonical heads with one type argument and limits expansion to 256 members per family and approximately 4,096 generated declarations per program.
 
+**Conditional requirements over members.** A label arm can range over the members of a type parameter. Check its body with a fresh rigid payload type. For a packed request, an alias also introduces a fresh rigid answer type. Neither type may escape the arm. An unguarded label or catch-all must cover the remaining members.
+
+```text
+effect Codec<T> = | encode(value: T) -> String
+
+fn perform_encoded<F>(request: Effect<F>) -> String {
+    match request {
+        [k] as selected => Codec.encode(Effect.perform(selected))
+    }
+}
+
+fn forward<G>(request: Effect<G>) -> String {
+    perform_encoded(request)
+}
+```
+
+Performing the selected request requires `F`. Encoding its answer requires `Codec<A>` for every answer type `A` in the interface, including inherited operations. Forwarding renames the family to `G` and preserves the condition. For an interface with two operations answering `Int` and one answering `String`, a caller supplies the interface, one `Codec<Int>` and one `Codec<String>`. Check all operations even if the argument expression constructs a particular request. Inspecting the arguments alone needs no permission to perform the request.
+
+At the first direct call with a known family, substitute the member types. Merge equal keys and resolve the resulting instances using the usual priority, including scoped installations before canonical implementations. Export any residual requirements. A written bound must suffice for the generic body. Writing only `requires F` on `perform_encoded` would leave the answer codecs uncovered.
+
+```text
+effect Show<T> = | show(value: T) -> String
+
+fn display<T>(value: T) -> String {
+    match value { [k](payload) => Show.show(payload) }
+}
+
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => match value { [tag](payload) => Show.show(payload) }
+}
+```
+
+The function constrains its input to a tagged union and requires `Show` for each payload (§2.3.3). The implementation demonstrates the same traversal inside a structural head. The fresh label `[tag]` ranges over the whole current family. The bound label `[k]` would select just the first constructor. A nullary constructor contributes `Show<Unit>` and a constructor with several fields contributes one instance for their tuple.
+
+For a structural variant or operation implementation with an inferred header, infer prerequisites from the requests remaining after local installations. Resolve them where the implementation is selected. Apply the same key, coverage and structural decrease checks as for written prerequisites. A recursive request for the entire unchanged input fails the decrease check. A written header fixes the contract as usual.
+
+The prototype specializes direct calls with one open family carried by a parameter of type `T` or `Effect<F>`. It keeps the family's own type arguments generic. Use a concrete wrapper for higher-order or host entry points. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
+
 #### 5.6.4 Retaining an implementation
 
 **Core.** A collection whose invariants depend on a strategy must use consistent evidence throughout its lifetime. For example, a hash map can retain a single implementation of `HashKey<K>` providing both equality and hashing. Looking up a key under another installation must still use the original strategy. Equal keys must hash alike and behavior must remain stable while keys are stored.
@@ -444,7 +482,7 @@ fn empty_answer<A>(request: Effect<Directory, A>) -> A {
 
 The second branch must return a `Result<Int, DbError>`. The refinement ends at the branch boundary. Neither a runtime string comparison nor an unchecked cast establishes this equality. This restricted form of indexed matching introduces no general indexed union declaration syntax.
 
-**Polymorphic operation labels.** On `Effect<F>` or `Effect<F, A>` with a known interface, expand a label arm (§2.3.3) over the operations of the expanded interface. Exclude operations incompatible with a fixed answer type. Preserve the ordinary operation pattern's identity and branch-local answer refinement. The label is the operation spelling without its interface qualifier. The payload contains only the evaluated arguments.
+**Polymorphic operation labels.** For a packed request with an open interface, see §5.6.3. On `Effect<F>` or `Effect<F, A>` with a known interface, expand a label arm (§2.3.3) over the operations of the expanded interface. Exclude operations incompatible with a fixed answer type. Preserve the ordinary operation pattern's identity and branch-local answer refinement. The label is the operation spelling without its interface qualifier. The payload contains only the evaluated arguments.
 
 ```text
 fn operation_name(request: Effect<Storage>) -> String requires {} {

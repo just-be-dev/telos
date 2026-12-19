@@ -1738,3 +1738,158 @@ fn main() { schema() }
 "#;
     assert_eq!(run(text), r#""clear=unit,read=int,""#);
 }
+
+const OPEN_REQUEST: &str = r#"
+effect Store = | read(key: String) -> Int | reset -> Unit | count -> Int
+impl db() for Store {
+    read(key) => 42
+    reset => ()
+    count => 3
+}
+effect Codec<T> = | encode(x:T) -> String
+impl Codec<Int> { encode(i) => "{i}" }
+impl Codec<Unit> { encode(u) => "unit" }
+impl custom() for Codec<Int> { encode(i) => "custom" }
+fn encode<F>(e: Effect<F>) -> String {
+    match e { [k] as request => Codec.encode(Effect.perform(request)) }
+}
+fn execute<G>(e: Effect<G>) { encode(e) }
+"#;
+
+#[test]
+fn conditional_answers_forward_and_keep_scoped_evidence() {
+    let text = format!(
+        "{OPEN_REQUEST}{}",
+        r#"
+fn main() requires {} {
+    (execute(describe Store.read("key")), execute(describe Store.reset),
+     execute(describe Store.count) given custom()) given db()
+}
+"#
+    );
+    assert_eq!(run(&text), r#"("42", "unit", "custom")"#);
+    let program = load(&Source::new("open.telos", &text).expect("source")).expect("loads");
+    let sig = &program.report().signatures["execute"];
+    assert_eq!(sig.requires, ["Codec", "G"]);
+    let row = sig.member_row.as_ref().expect("conditional row");
+    assert!(row.packed);
+    assert_eq!(row.parameter, 0);
+    assert_eq!(row.instances, ["Codec<Answer>"]);
+    assert!(program.report().signatures["main"].requires.is_empty());
+    assert!(program.signature("#members:execute:Store").is_err());
+}
+
+#[test]
+fn conditional_answers_cover_even_unperformed_cases() {
+    let text = format!(
+        "{OPEN_REQUEST}{}",
+        r#"
+fn main() requires {} { execute(describe Store.count) given db() }
+"#
+    );
+    rejected(&text.replace("impl Codec<Unit> { encode(u) => \"unit\" }", ""), "requires Codec");
+    rejected(
+        &text.replace("-> String {\n    match", "-> String requires F {\n    match"),
+        "for each member",
+    );
+    rejected(
+        &text.replace("Codec.encode(Effect.perform(request))", "Effect.perform(request) + 1"),
+        "Answer",
+    );
+}
+
+#[test]
+fn inspecting_open_requests_does_not_grant_or_require_dispatch() {
+    let text = r#"
+effect A = | get(x: Int) -> Bool
+effect B = | get(x: String) -> Int
+effect Show<T> = | show(x:T) -> String
+impl Show<Int> { show(i) => "{i}" }
+impl Show<String> { show(x) => x }
+fn inspect<F>(r: Effect<F>) -> String { match r { [k](args) => Show.show(args) } }
+fn main() requires {} { (inspect(describe A.get(7)),inspect(describe B.get("b"))) }
+"#;
+    assert_eq!(run(text), r#"("7", "b")"#);
+}
+
+#[test]
+fn open_variants_preserve_generic_keys_and_scoped_overrides() {
+    let text = r#"
+type Event<A> = | Foo(A) | Bar(String)
+effect Show<T> = | show(x:T) -> String
+impl Show<Int> { show(i) => "{i}" }
+impl Show<String> { show(x) => x }
+impl special() for Show<Int> { show(i) => "override" }
+fn display<T>(value:T) -> String { match value { [k](payload) => Show.show(payload) } }
+fn main() { (display(Foo(2)),display(Foo("hey")),display(Foo(3)) given special()) }
+"#;
+    assert_eq!(run(text), r#"("2", "hey", "override")"#);
+    rejected(&text.replace("display(Foo(2))", "display(2)"), "Expected a tagged union");
+    rejected("fn leak<T>(x:T) { match x { [k](p) => p } }", "cannot escape");
+    rejected("fn name<T>(x:T) { match x { [k] if false => k } }", "unguarded");
+    rejected("fn name<T>(x:T) { match x { [k] => k } }\nfn bad() { name }", "directly");
+}
+
+#[test]
+fn calls_inside_expanded_arms_use_their_own_families() {
+    let text = r#"
+type First = | A(Int)
+type Second = | B(Bool)
+type Both = | Left(First) | Right(Second)
+fn name<T>(x:T) -> String { match x { [k] => k } }
+fn inner(x:Both) -> String { match x { [k](payload) => name(payload) } }
+fn main() { (inner(Left(A(1))),inner(Right(B(true)))) }
+"#;
+    assert_eq!(run(text), r#"("A", "B")"#);
+}
+
+#[test]
+fn structural_interfaces_infer_argument_prerequisites() {
+    let text = r#"
+effect Source = | query(id: Int) -> String | key(name: String) -> Bool
+effect Show<T> = | show(x:T) -> String
+effect Inspect<F> = | inspect(e: Effect<F>) -> String
+impl Show<Int> { show(i) => "{i}" }
+impl Show<String> { show(x) => x }
+impl<k,P,A,R> Inspect<{ [k](P) -> A, ..R }> {
+  inspect(e) => match e { [label](args) => Show.show(args) }
+}
+fn inspect(e: Effect<Source>) -> String requires i: Inspect<Source> { i.inspect(e) }
+fn main() { (inspect(describe Source.query(1)),inspect(describe Source.key("key"))) }
+"#;
+    assert_eq!(run(text), r#"("1", "key")"#);
+}
+
+#[test]
+fn structural_variants_infer_decreasing_prerequisites() {
+    let text = r#"
+type Event = | Foo(Int) | Bar(String)
+effect Show<T> = | show(x:T) -> String
+impl Show<Int> { show(i) => "{i}" }
+impl Show<String> { show(x) => x }
+impl special() for Show<Int> { show(i) => "override" }
+impl<k,T,R> Show<{ [k](T), ..R }> { show(value) => match value { [tag](payload) => Show.show(payload) } }
+fn main() { (Show.show(Foo(2)),Show.show(Bar("hey")),Show.show(Foo(3)) given special()) }
+"#;
+    assert_eq!(run(text), r#"("2", "hey", "override")"#);
+    rejected(&text.replace("Show.show(payload)", "Show.show(value)"), "does not terminate");
+}
+
+#[test]
+fn structural_interfaces_infer_dispatch_and_answer_evidence() {
+    let text = r#"
+effect Source = | query(id: Int) -> String | key(name: String) -> Bool
+effect Show<T> = | show(x:T) -> String
+effect Inspect<F> = | inspect(e: Effect<F>) -> String
+impl Show<Bool> { show(i) => "bool" }
+impl Show<String> { show(x) => x }
+impl<k,P,A,R> Inspect<{ [k](P) -> A, ..R }> {
+  inspect(e) => match e { [label] as request => Show.show(Effect.perform(request)) }
+}
+fn inspect(e: Effect<Source>) -> String requires i: Inspect<Source> { i.inspect(e) }
+impl source() for Source { query(id) => "q"
+    key(name) => true }
+fn main() { (inspect(describe Source.query(1)),inspect(describe Source.key("key"))) given source() }
+"#;
+    assert_eq!(run(text), r#"("q", "bool")"#);
+}
