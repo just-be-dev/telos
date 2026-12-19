@@ -67,7 +67,7 @@ fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger { f(f(1)) }
 
 ```telos
 fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
-    f() with quiet
+    f() given quiet
 }
 ```
 
@@ -115,6 +115,37 @@ A declaration can require several instances of one generic effect. For example,
 the slots at the call and uses scoped bindings to pass the selected handlers.
 If both keys become `Int`, the slots share one handler. The runtime does no type
 lookup. See `std/iterate.telos` for the two prerequisites of `Zipped`.
+
+## Typed callback and member requirements
+
+Try `telos run --entry callbacks examples/conditional-rows.telos`. The example
+passes a polymorphic function to `List.map` and displays two unrelated unions
+in a single call.
+
+A requirement row stores the ordinary effect names used by the inclusion graph
+and a typed contract for evidence. A contract holds instance arguments, the
+instances declared by callable parameters and any deferred member folds.
+`Store::instantiate` uses one substitution for the function type and the
+contract, including any types used inside keys. Member payloads and answers
+remain rigid within their arms.
+
+For `apply(render, 1)`, the argument `1` fixes the input of `render` before
+evidence selection. The checker routes `Show<Int>` at the call. A callback
+adapter maps private slots to the names expected by the callback. Two callbacks
+can use the same effect with different keys, and the enclosing function can
+have its own requirements. A typed request that would cross a matching local
+installation or fork needs an explicit instance on the callback parameter.
+
+For `List.map(events, display)`, the element type fixes the family. An open
+family stays on the caller's row. A closed family allows the checker to lower
+the arms and resolve the concrete keys. Functions and structural implementations
+share residual slot assignment and key improvement. Structural headers are
+materialized for the existing coverage, overlap and decrease checks.
+
+`Signature.member_rows` lists every family in first-use order. The older
+`member_row` accessor reports the first one. See the
+[code sharing investigation](member-code-sharing.md) for the remaining
+specialization costs.
 
 ## Not supported (rejected at load)
 
