@@ -397,6 +397,7 @@ fn the_first_operation_case_may_omit_its_pipe() {
             "effect E = | A(x: Int) -> Int\n    | B\n    | C(String)",
         ),
         ("effect E =   A -> Int | B", "effect E = | A -> Int | B"),
+        ("effect E =   a -> Int | B", "effect E = | a -> Int | B"),
         ("effect E =   ..F\n    | A", "effect E = | ..F\n    | A"),
         (
             "machine m() {\n  effect =   Inc -> Int\n  state = Int\n  initial 0\n  n, Inc => (n + 1, n)\n}",
@@ -521,9 +522,9 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
         // Only the first case's `|` is optional; later cases still need one.
         ("effect E = A B", "Expected a new line before the next declaration", (1, 14)),
         ("effect E = A -> Int B", "Expected a new line before the next declaration", (1, 21)),
-        ("effect E = A | | B", "Expected upper but found '|'", (1, 16)),
-        ("effect E = | | A", "Expected upper but found '|'", (1, 14)),
-        ("effect E = A |", "Expected upper but found end of input", (1, 15)),
+        ("effect E = A | | B", "Expected a member name but found '|'", (1, 16)),
+        ("effect E = | | A", "Expected a member name but found '|'", (1, 14)),
+        ("effect E = A |", "Expected a member name but found end of input", (1, 15)),
         (
             "effect E = A\nB",
             "Expected a declaration (effect, error, impl, machine or fn) but found 'B'",
