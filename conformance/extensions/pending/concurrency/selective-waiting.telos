@@ -10,12 +10,12 @@ type Next =
     | TimedOut
 
 fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = describe Wait.Map(incoming, Received)
-    let delay = describe Wait.Sleep(seconds(5))
-    let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })
-    describe Wait.Choose([message, timeout])
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    Effect<Wait>.Choose([message, timeout])
 }
 
 fn main() requires Wait {
-    Effect.perform(next(describe Wait.Receive("inbox")))
+    Effect.perform(next(Effect<Wait>.Receive("inbox")))
 }

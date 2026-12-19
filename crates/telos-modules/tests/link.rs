@@ -58,9 +58,9 @@ fn answer<A>(request: Effect<dir.Directory, A>) -> A {
 }
 
 fn main() {
-    let qualified = describe dir.Directory.Find(4)
-    let renamed = describe D.Find(5)
-    (answer(qualified), answer(renamed), Effect.perform(describe D.Find(2)) given directory())
+    let qualified = Effect<dir.Directory>.Find(4)
+    let renamed = Effect<D>.Find(5)
+    (answer(qualified), answer(renamed), Effect.perform(Effect<D>.Find(2)) given directory())
 }
 ";
     let host = MemoryHost::new().with("dir", DIRECTORY).with("main", main);
@@ -72,7 +72,7 @@ fn descriptions_inside_a_library_module() {
     let lib = "import dir.{Directory}
 
 pub fn described(n: Int) -> Effect<Directory, Int> {
-    describe Directory.Find(n)
+    Effect<Directory>.Find(n)
 }
 
 pub fn inspect<A>(request: Effect<Directory, A>) -> Int {
@@ -513,4 +513,14 @@ fn linking_is_deterministic_whatever_the_answer_order() {
     );
     assert_eq!(forward, reversed);
     assert_eq!(forward.len(), 2, "{forward:#?}");
+}
+
+#[test]
+fn typed_paths_respect_module_visibility_through_aliases() {
+    let module = "pub opaque type Token<T> = | Make(T)\npub type Pair<T> = | Both(T,T)\n";
+    let main = "import api\nfn main() { api.Pair<Int>.Both(1,2) }";
+    let host = |main: &str| MemoryHost::new().with("api", module).with("main", main);
+    assert_eq!(run(host(main)).as_deref(), Ok("Both(1, 2)"));
+    rejects(host("import api\nfn main() { api.Token<Int>.Make(1) }"), "opaque");
+    rejects(host("import api\ntype Alias = api.Token<Int>\nfn main() { Alias.Make(1) }"), "opaque");
 }

@@ -230,7 +230,7 @@ fn extension_loads_through_the_checker() {
         "contracts/answer-changing-handler",
         "contracts/answer-mismatch",
         "contracts/refutable-completion",
-        "descriptions/describe",
+        "descriptions/construct",
         "descriptions/packed",
         "descriptions/hidden-answer",
         "descriptions/explicit-receiver",

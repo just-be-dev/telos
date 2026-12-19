@@ -1062,7 +1062,7 @@ fn effect_arguments_preserve_scoped_evidence() {
         r#"{POLYMORPHIC}
 impl local() for Reader<String> {{ Read => "local" }}
 fn main() {{
-    let r: Effect<Reader<String>, String> = describe Reader.Read
+    let r: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
     (execute(r), execute(r) given local(), execute(r)) given word()
 }}"#
     );
@@ -1073,7 +1073,7 @@ fn main() {{
 fn effect_arguments_check_missing_and_ambiguous_evidence() {
     rejected(
         &format!(
-            "{POLYMORPHIC}\nfn main() requires {{}} {{ execute(describe Workspace.Read(\"x\")) }}"
+            "{POLYMORPHIC}\nfn main() requires {{}} {{ execute(Effect<Workspace>.Read(\"x\")) }}"
         ),
         "requires Workspace outside its declared requirements",
     );
@@ -1081,7 +1081,7 @@ fn effect_arguments_check_missing_and_ambiguous_evidence() {
         &format!(
             r#"{POLYMORPHIC}
 impl plain() for Model<Workspace> {{
-    Generate => Request(describe Workspace.Read("x"))
+    Generate => Request(Effect<Workspace>.Read("x"))
 }}
 fn main() {{ agent() given {{ model(), plain(), project() }} }}"#
         ),
@@ -1094,7 +1094,7 @@ fn applied_effects_are_nominal_model_keys() {
     let program = format!(
         r#"{POLYMORPHIC}
 impl reading() for Model<Reader<String>> {{
-    Generate => Request(describe Reader.Read)
+    Generate => Request(Effect<Reader<String>>.Read)
 }}
 fn main() {{ agent() given {{ word(), reading() }} }}"#
     );
@@ -1107,7 +1107,7 @@ fn local_binding_keeps_the_effect_parameter() {
         r#"{POLYMORPHIC}
 fn main() {{
     let run = execute
-    run(describe Workspace.Read("local")) given project()
+    run(Effect<Workspace>.Read("local")) given project()
 }}"#
     );
     assert_eq!(run(&program), r#""local""#);
@@ -1187,7 +1187,7 @@ fn get(r: Effect<Reader<Int>>) -> Int requires Reader<Int> {
             0 }
     }
 }
-fn main() { get(pack(describe Reader.Read)) given number() }
+fn main() { get(pack(Effect<Reader<Int>>.Read)) given number() }
 "#;
     assert_eq!(run(src), "42");
     rejected(&format!("{src}\nfn bad(r: Effect<Reader<String>>) {{ get(r) }}"), "Reader<Int>");
@@ -1206,7 +1206,7 @@ impl count() for Counter {
 impl log() for Logger { Log(n) => n }
 fn main() {
     {
-        let r: Effect<Logger> = describe Logger.Log(Counter.Next)
+        let r: Effect<Logger> = Effect<Logger>.Log(Counter.Next)
         match r {
             Logger.Log(_) as x => (Effect.perform(x), Effect.perform(x), Counter.Next) given log()
         }
@@ -1291,7 +1291,7 @@ impl number() for Reader { read => 42 }
 fn get(r: Effect<Reader>) -> Int requires Reader {
     match r { Reader.read as x => Effect.perform(x) }
 }
-fn main() { get(describe Reader.read) given number() }
+fn main() { get(Effect<Reader>.read) given number() }
 "#),
         "42"
     );
@@ -1518,7 +1518,7 @@ fn name(e: Effect<Reader<Int>>) requires {} {
 fn key(e: Effect<Reader<Int>, Int>) -> String requires {} {
     match e { [k](arg) => arg }
 }
-fn main() { (name(describe Reader.read("key")), name(describe Reader.reset), key(describe Reader.read("x"))) }
+fn main() { (name(Effect<Reader<Int>>.read("key")), name(Effect<Reader<Int>>.reset), key(Effect<Reader<Int>>.read("x"))) }
 "#;
     assert_eq!(run(text), r#"("read", "reset", "x")"#);
 }
@@ -1537,7 +1537,7 @@ fn perform(e: Effect<Store>) -> String requires Store {
         }
     }
 }
-fn main() { (perform(describe Store.read("key")), perform(describe Store.reset)) given db() }
+fn main() { (perform(Effect<Store>.read("key")), perform(Effect<Store>.reset)) given db() }
 "#;
     assert_eq!(run(text), r#"("read", "reset")"#);
     rejected(&text.replace("let _ =", "let answer: Int ="), "expected Int");
@@ -1555,7 +1555,7 @@ fn pair(r: Effect<Store>, e: Event) requires {} {
         [operation] => match e { [tag] => (operation, tag) }
     }
 }
-fn main() { (pair(describe Store.read("x"), Start), pair(describe Store.clear, Stop)) }
+fn main() { (pair(Effect<Store>.read("x"), Start), pair(Effect<Store>.clear, Stop)) }
 "#;
     assert_eq!(run(text), r#"(("read", "Start"), ("clear", "Stop"))"#);
 }
@@ -1569,7 +1569,7 @@ impl db() for DB { read(key) => 42
 fn dispatch<A>(e: Effect<DB, A>) -> A requires DB {
     match e { [k] as request => Effect.perform(request) }
 }
-fn main() { (dispatch(describe DB.read("key")), dispatch(describe DB.reset)) given db() }
+fn main() { (dispatch(Effect<DB>.read("key")), dispatch(Effect<DB>.reset)) given db() }
 "#;
     assert_eq!(run(text), "(42, ())");
 }
@@ -1610,7 +1610,10 @@ impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
 }
 fn main() { (Copy.copy(Alpha), Copy.copy(Jump(1,"abc")), Copy.copy(Zebra(3))) }
 "#;
-    assert_eq!(run(text), r#"(Alpha, Jump(1, "abc"), Zebra(3))"#);
+    for construct in ["[k](x)", "U.[k](x)", "{ let make = U.[k]\n make(x) }"] {
+        let program = text.replace("let v: U = [k](x)", &format!("let v: U = {construct}"));
+        assert_eq!(run(&program), r#"(Alpha, Jump(1, "abc"), Zebra(3))"#);
+    }
 }
 
 #[test]
@@ -1641,16 +1644,18 @@ effect Copy<F> = | copy(x: Effect<F>) -> Effect<F>
 impl Copy<effect {}> { copy(x) => x }
 impl<k,P,A,R> Copy<{ [k](P) -> A, ..R } as F> requires rest: Copy<R> {
     copy(value) => match value {
-        [k](x) => describe F.[k](x)
+        [k](x) => Effect<F>.[k](x)
         ..other => rest.copy(other)
     }
 }
 fn copy(r: Effect<Store>) -> Effect<Store> requires c: Copy<Store> { c.copy(r) }
-fn main() { match copy(describe Store.read("ok")) {
+fn main() { match copy(Effect<Store>.read("ok")) {
     Store.read(key) => key
     Store.clear => "-"
 } }
 "#;
+    let indirect = text.replace("Effect<F>.[k](x)", "{ let make = Effect<F>.[k]\n make(x) }");
+    assert_eq!(run(&indirect), r#""ok""#);
     assert_eq!(run(text), r#""ok""#);
 }
 
@@ -1666,7 +1671,7 @@ impl Gen<{ path: String, value: Int }> { gen => { path: "ok", value: 42 } }
 effect Build<F> = | build(name:String) -> Effect<F>?
 impl Build<effect {}> { build(name) => None }
 impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> requires { params: Gen<P>, rest: Build<R> } {
-    build(name) => if name == k { Some(describe F.[k](params.gen)) } else { rest.build(name) }
+    build(name) => if name == k { Some(Effect<F>.[k](params.gen)) } else { rest.build(name) }
 }
 fn build(n: String) -> Effect<Store>? requires b: Build<Store> { b.build(n) }
 fn check(n: String) -> String requires {} {
@@ -1762,8 +1767,8 @@ fn conditional_answers_forward_and_keep_scoped_evidence() {
         "{OPEN_REQUEST}{}",
         r#"
 fn main() requires {} {
-    (execute(describe Store.read("key")), execute(describe Store.reset),
-     execute(describe Store.count) given custom()) given db()
+    (execute(Effect<Store>.read("key")), execute(Effect<Store>.reset),
+     execute(Effect<Store>.count) given custom()) given db()
 }
 "#
     );
@@ -1784,7 +1789,7 @@ fn conditional_answers_cover_even_unperformed_cases() {
     let text = format!(
         "{OPEN_REQUEST}{}",
         r#"
-fn main() requires {} { execute(describe Store.count) given db() }
+fn main() requires {} { execute(Effect<Store>.count) given db() }
 "#
     );
     rejected(&text.replace("impl Codec<Unit> { encode(u) => \"unit\" }", ""), "requires Codec");
@@ -1807,7 +1812,7 @@ effect Show<T> = | show(x:T) -> String
 impl Show<Int> { show(i) => "{i}" }
 impl Show<String> { show(x) => x }
 fn inspect<F>(r: Effect<F>) -> String { match r { [k](args) => Show.show(args) } }
-fn main() requires {} { (inspect(describe A.get(7)),inspect(describe B.get("b"))) }
+fn main() requires {} { (inspect(Effect<A>.get(7)),inspect(Effect<B>.get("b"))) }
 "#;
     assert_eq!(run(text), r#"("7", "b")"#);
 }
@@ -1855,7 +1860,7 @@ impl<k,P,A,R> Inspect<{ [k](P) -> A, ..R }> {
   inspect(e) => match e { [label](args) => Show.show(args) }
 }
 fn inspect(e: Effect<Source>) -> String requires i: Inspect<Source> { i.inspect(e) }
-fn main() { (inspect(describe Source.query(1)),inspect(describe Source.key("key"))) }
+fn main() { (inspect(Effect<Source>.query(1)),inspect(Effect<Source>.key("key"))) }
 "#;
     assert_eq!(run(text), r#"("1", "key")"#);
 }
@@ -1889,7 +1894,101 @@ impl<k,P,A,R> Inspect<{ [k](P) -> A, ..R }> {
 fn inspect(e: Effect<Source>) -> String requires i: Inspect<Source> { i.inspect(e) }
 impl source() for Source { query(id) => "q"
     key(name) => true }
-fn main() { (inspect(describe Source.query(1)),inspect(describe Source.key("key"))) given source() }
+fn main() { (inspect(Effect<Source>.query(1)),inspect(Effect<Source>.key("key"))) given source() }
 "#;
     assert_eq!(run(text), r#"("q", "bool")"#);
+}
+
+#[test]
+fn typed_constructor_paths() {
+    let source = r#"
+type Item<T> = | Entry(T) | Empty
+type Boxed<T> = Item<T>
+type Number = Boxed<Int>
+effect Db = | Get(key: String) -> Int | Count -> Int | Clear -> Unit
+type Query = Effect<Db, Int>
+impl db() for Db { Get(key) => 7
+ Count => 42
+ Clear => () }
+fn build<T>(make: fn(String) -> T) -> T { make("foo") }
+fn main() {
+    let make = Boxed<Int>.Entry
+    let req = build(Query.Get)
+    let count = Effect<Db>.Count
+    (make(3), Number.Empty, Option<Int>.Some(1), Option<Int>.None, Effect.perform(req), Effect.perform(count)) given db()
+}
+"#;
+    assert_eq!(run(source), "(Entry(3), Empty, Some(1), None, 7, 42)");
+}
+#[test]
+fn explicit_interface_chooses_instance() {
+    let source = r#"
+effect Store<T> = | Get(key: String) -> T
+type Query<T> = Effect<Store<T>>
+impl nums() for Store<Int> { Get(key) => 1 }
+impl strings() for Store<String> { Get(key) => "ok" }
+fn main() {
+    let get = Query<Int>.Get
+    let a = get("a")
+    let b = Effect<Store<String>>.Get("b")
+    (Effect.perform(a), Effect.perform(b)) given { nums(), strings() }
+}
+"#;
+    assert_eq!(run(source), r#"(1, "ok")"#);
+}
+
+#[test]
+fn constructor_types_filter_members_and_preserve_payloads() {
+    let declarations = r#"
+effect Db = | Find(key: String) -> Int | Clear -> Unit
+type Reads = Effect<Db, Int>
+type Data<T> = | Value(T)
+type Text = Data<String>
+"#;
+    for (expr, diagnostic) in [
+        ("Reads.Clear", "expected Int"),
+        ("Effect<Db, String>.Find", "expected String"),
+        ("Effect<Db>.Missing", "no operation"),
+        ("Data<Int>.Value(false)", "expected Int"),
+        ("Text.Value(42)", "expected String"),
+        ("Option<Int>.Some(false)", "expected Int"),
+        ("Option<Int>.Find", "no constructor"),
+        ("describe Db.Clear", "Expected"),
+    ] {
+        rejected(&format!("{declarations}\nfn main() {{ {expr} }}"), diagnostic);
+    }
+}
+
+#[test]
+fn map_and_nested_aliases_are_pure() {
+    let text = r#"
+effect Db = | Get(key: String) -> Int
+type Request<F> = Effect<F>
+type Lookup = Request<Db>
+type Box<T> = | Item(T)
+type Message<T> = | ..Box<T> | Done
+error Missing
+type Answer = Result<Int, Missing>
+fn read(request: Effect<Db, Int>) -> String {
+    match request { Db.Get(key) => key }
+}
+fn main() requires {} {
+    let requests = ["a", "b"] |> List.map(Lookup.Get)
+    let make = Message<Int>.Item
+    let describe = 3
+    (requests |> List.map(read), make(describe), Answer.Ok(1), Answer.Err(Missing))
+}
+"#;
+    assert_eq!(run(text), r#"(["a", "b"], Item(3), Ok(1), Err(Missing))"#);
+}
+
+#[test]
+fn result_paths_capture_and_constrain_errors() {
+    let prefix = "error A\nerror B\ntype Response = Result<Int, A>\n";
+    for make in ["Response.Err", "Result<Int, A>.Err"] {
+        let main = format!("{prefix}fn main() {{ let make = {make}\nlet item = make(A)\n42 }}");
+        assert_eq!(run(&main), "42");
+        rejected(&main.replace("make(A)", "make(B)"), "B");
+        rejected(&format!("{prefix}fn main() {{ {make}(B) }}"), "B");
+    }
 }

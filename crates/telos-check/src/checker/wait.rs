@@ -1,9 +1,9 @@
 //! Selective waiting (spec §9.5, provisional): the prelude `Wait` effect's built-in
-//! combinators under `describe`.
+//! combinators under `Effect<F>`.
 //!
-//! - `describe Wait.Choose(requests)`: `requests: List<Effect<Wait, A>>` gives
+//! - `Effect<Wait>.Choose(requests)`: `requests: List<Effect<Wait, A>>` gives
 //!   `Effect<Wait, A>`.
-//! - `describe Wait.Map(request, transform)`: `request: Effect<Wait, A>` and a pure
+//! - `Effect<Wait>.Map(request, transform)`: `request: Effect<Wait, A>` and a pure
 //!   `transform: fn(A) -> B` give `Effect<Wait, B>`. The transform runs in the waiting
 //!   task only if its branch wins, so it may not require effects.
 //!
@@ -28,26 +28,24 @@ impl Checker<'_> {
                 if std::ptr::eq(*d, telos_syntax::prelude::wait()))
     }
 
-    /// `describe Wait.Choose(...)` or `describe Wait.Map(...)`.
+    /// `Effect<Wait>.Choose(...)` or `Effect<Wait>.Map(...)`.
     pub(super) fn wait_combinator(&mut self, name: &str, args: &[Arg], at: Span) -> Ty {
         let exprs: Vec<_> = args
             .iter()
             .filter_map(|a| match a {
                 Arg::Expr(x) => Some(x),
                 Arg::Hole(span) => {
-                    self.error(
-                        codes::HANDLER,
-                        "describe takes no holes; supply every argument",
-                        *span,
-                    );
+                    self.error(codes::HANDLER, "A request constructor needs every argument", *span);
                     None
                 }
             })
             .collect();
         let want = if name == "Choose" { 1 } else { 2 };
         if exprs.len() != want || args.len() != want {
-            let message =
-                format!("Wait.{name} takes {want} argument(s) but describe gives {}", args.len());
+            let message = format!(
+                "Wait.{name} takes {want} argument(s) but the constructor received {}",
+                args.len()
+            );
             self.error(codes::ARITY, message, at);
             for x in exprs {
                 self.expr(x);

@@ -367,12 +367,12 @@ effect Database =
 
 fn direct(key: String) -> String? { Database.Get(key) }
 fn request(key: String) -> Effect<Database, String?> requires {} {
-    describe Database.Get(key)
+    Effect<Database>.Get(key)
 }
 fn perform(req: Effect<Database, String?>) -> String? {
     Effect.perform(req)
 }
-fn inferred() { describe Database.Get("test") }
+fn inferred() { Effect<Database>.Get("test") }
 "#,
     );
     rows(
@@ -391,8 +391,8 @@ fn inferred() { describe Database.Get("test") }
 fn rejects_retired_effect_request_spellings() {
     for program in [
         "effect E = | Get -> Int\nfn old_type(r: Op<E, Int>) { r }",
-        "effect E = | Get -> Int\nfn old_namespace() { Op.invoke(describe E.Get) }",
-        "effect E = | Get -> Int\nfn old_method() { Effect.invoke(describe E.Get) }",
+        "effect E = | Get -> Int\nfn old_namespace() { Op.invoke(Effect<E>.Get) }",
+        "effect E = | Get -> Int\nfn old_method() { Effect.invoke(Effect<E>.Get) }",
         "effect E = | Get -> Int\nfn wrong_order(r: Effect<Int, E>) { r }",
         "fn invalid_interface(r: Effect<Int>) { r }",
         "effect E = | Get -> Int\nfn wrong_arity(r: Effect<E, Int, Int>) { r }",

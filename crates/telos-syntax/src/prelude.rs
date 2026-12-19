@@ -7,7 +7,7 @@
 //! `Wait.Receive(source)` answers the next message of the host source named
 //! `source`. `Wait.Choose(requests)` and `Wait.Map(request, transform)` are generic
 //! combinators, which an effect declaration cannot express; the checker and the
-//! runtime treat them as built in, under `describe` only.
+//! runtime treat them as built in, under `Effect<F>` only.
 
 use std::sync::LazyLock;
 

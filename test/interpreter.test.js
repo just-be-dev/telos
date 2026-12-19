@@ -454,7 +454,7 @@ test("member labels inspect tags and operations without a host capability", () =
     fn operation(description: Effect<Storage>) requires {} {
         match description { [k] as request => k }
     }
-    fn main() { (tag(Renamed("new")), operation(describe Storage.read("x"))) }
+    fn main() { (tag(Renamed("new")), operation(Effect<Storage>.read("x"))) }
   `);
   assert.equal(show(p.call("main")), '("Renamed", "read")');
 });

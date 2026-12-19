@@ -157,9 +157,9 @@ To choose between task completion and a timeout, observe a forked call through ย
 **Core.** `Effect<Wait, A>` describes one synchronization request with answer `A`. Constructing it registers no wait (ยง5.9). `Effect.perform(request)` waits under the selected provider. An ordinary callback requiring `Wait` can make multiple calls and cannot stand in for a selectable request.
 
 ```text
-let short = describe Wait.Sleep(seconds(1))
-let long = describe Wait.Sleep(seconds(5))
-let either = describe Wait.Choose([short, long])
+let short = Effect<Wait>.Sleep(seconds(1))
+let long = Effect<Wait>.Sleep(seconds(5))
+let either = Effect<Wait>.Choose([short, long])
 Effect.perform(either)
 ```
 
@@ -187,10 +187,10 @@ type Next =
     | TimedOut
 
 fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = describe Wait.Map(incoming, Received)
-    let delay = describe Wait.Sleep(seconds(5))
-    let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })
-    describe Wait.Choose([message, timeout])
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    Effect<Wait>.Choose([message, timeout])
 }
 ```
 

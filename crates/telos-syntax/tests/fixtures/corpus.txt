@@ -197,7 +197,7 @@ case spec/05b-generic-effects-and-rows.md:212
 source "fn logged<A, R>(work: fn() -> A ..R, message: String)\n    -> A ..R requires Logger {\n    Logger.Info(message)\n    work()*\n}\n"
 error 1:10 "Generic functions are not supported by this prototype"
 case spec/05b-generic-effects-and-rows.md:234
-source "effect Directory =\n    | Find(id: Int) -> Result<User?, DbError>\n    | Count -> Result<Int, DbError>\n\nfn lookup(id: Int) { Directory.Find(id) }\n\nlet request = describe Directory.Find(next_id())\nlet answer = Op.invoke(request)\nlet answers = List.map(ids, Directory.Find)\n"
+source "effect Directory =\n    | Find(id: Int) -> Result<User?, DbError>\n    | Count -> Result<Int, DbError>\n\nfn lookup(id: Int) { Directory.Find(id) }\n\nlet request = Effect<Directory>.Find(next_id())\nlet answer = Op.invoke(request)\nlet answers = List.map(ids, Directory.Find)\n"
 error 7:1 "Expected a declaration (effect, error, impl, machine or fn) but found 'let'"
 case spec/05b-generic-effects-and-rows.md:255
 source "fn empty_answer<A>(request: Op<Directory, A>) -> A {\n    match request {\n        Directory.Find(_) => Ok(None)\n        Directory.Count => Ok(0)\n    }\n}\n"
@@ -323,7 +323,7 @@ case spec/09-concurrency.md:172
 source "effect Wait =\n    | Offer<A>(source: Source<A>) -> A\n    | Sleep(duration: Duration) -> Unit\n    | Choose<A>(requests: List<Op<Wait, A>>) -> A\n    | Map<A, B>(request: Op<Wait, A>, transform: fn(A) -> B) -> B\n"
 error 2:12 "Expected a new line before the next declaration"
 case spec/09-concurrency.md:184
-source "type Next =\n    | Received(String)\n    | TimedOut\n\nfn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {\n    let message = describe Wait.Map(incoming, Received)\n    let delay = describe Wait.Sleep(seconds(5))\n    let timeout = describe Wait.Map(delay, fn(unit) { TimedOut })\n    describe Wait.Choose([message, timeout])\n}\n"
+source "type Next =\n    | Received(String)\n    | TimedOut\n\nfn next(incoming: Op<Wait, String>) -> Op<Wait, Next> {\n    let message = Effect<Wait>.Map(incoming, Received)\n    let delay = Effect<Wait>.Sleep(seconds(5))\n    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })\n    Effect<Wait>.Choose([message, timeout])\n}\n"
 error 9:26 "Unexpected character '['"
 case spec/10a-embedding-contract.md:36
 source "error ModelError(reason: String)\nerror PublishError(reason: String)\n\neffect Model =\n    | Draft(topic: String) -> Result<String, ModelError>\n\neffect Approval =\n    | Wait(text: String) -> Bool\n\neffect Reports =\n    | Publish(text: String) -> Result<String, PublishError>\n\nfn publish_report(topic: String)\n    -> Result<String?, ModelError | PublishError> requires { Model, Approval, Reports }\n{\n    let text = Model.Draft(topic)!\n    if (Approval.Wait(text)) {\n        let url = Reports.Publish(text)!\n        Some(url)\n    } else {\n        None\n    }\n}\n"

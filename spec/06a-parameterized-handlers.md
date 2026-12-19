@@ -158,7 +158,7 @@ Assume no canonical `Storage` implementation. The two stores have distinct ident
 | `store.Read` | `fn(String) -> String?` | The explicit receiver and its route dependencies |
 | `Storage.Read` | `fn(String) -> String? requires Storage` | A requirement resolved at invocation |
 | `Storage.Read("name")` | `String?` | The answer |
-| `describe Storage.Read("name")` | `Effect<Storage, String?>` | The operation identity and key |
+| `Effect<Storage>.Read("name")` | `Effect<Storage, String?>` | The operation identity and key |
 
 Selecting through `store` fixes the receiver immediately. Neither `store.Read` nor a closure retaining it can escape the receiver's lifetime. An owned answer can escape. A selection through the interface uses §5.6.1 at invocation. An extracted operation cannot expose another operation outside the selected interface.
 

@@ -79,7 +79,7 @@ pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
 pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diagnostic> {
     let mut result = program.clone();
     if !provisions::has_lists(&mut result) && !checker::members::present(&mut result) {
-        return Ok(result);
+        return prepare_constructors(result);
     }
     let (program, report, plans, members) = check_rows(lift::lift(&result));
     if program.decls.iter().any(|d| d.name().name.starts_with("#members:")) {
@@ -94,7 +94,16 @@ pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diag
     }
     members.apply(&mut result);
     provisions::lower(&mut result, &plans);
-    Ok(result)
+    prepare_constructors(result)
+}
+
+fn prepare_constructors(mut program: Program) -> Result<Program, telos_core::Diagnostic> {
+    let mut errors = Vec::new();
+    lift::constructors::expand(&mut program, &mut errors);
+    if let Some(error) = errors.into_iter().next() {
+        return Err(error);
+    }
+    Ok(program)
 }
 
 fn check_rows(

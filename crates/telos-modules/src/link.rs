@@ -373,6 +373,46 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
         for decl in &mut parsed.module.program.decls {
             renamer.decl(decl);
         }
+        // A path can cross several transparent aliases before reaching an
+        // opaque or private declaration. Check each hop after renaming.
+        let aliases = decls
+            .iter()
+            .chain(&parsed.module.program.decls)
+            .filter_map(|d| match d {
+                Decl::Type(t) if matches!(t.body, TypeBody::Alias(_)) => Some(t.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let aliases = aliases.iter().map(|t| (t.name.name.as_str(), t)).collect::<HashMap<_, _>>();
+        let hidden = declarations
+            .iter()
+            .filter(|d| {
+                d.module != parsed.id
+                    && (!d.visibility.is_public()
+                        || matches!(d.visibility, Visibility::Opaque { .. }))
+            })
+            .map(|d| d.linked.as_str())
+            .collect::<HashSet<_>>();
+        telos_syntax::library::visit_expressions(&mut parsed.module.program, &mut |expr| {
+            let ExprKind::Member { object, .. } = &expr.kind else { return };
+            let (head, args) = match &object.kind {
+                ExprKind::TypePath(t, _) => match &t.kind {
+                    TypeKind::Name { name, args } => (name.name.as_str(), args.as_slice()),
+                    _ => return,
+                },
+                ExprKind::Var(n) if aliases.contains_key(n.as_str()) => (n.as_str(), &[][..]),
+                _ => return,
+            };
+            constructor_path(head, args, &aliases, |n| {
+                if hidden.contains(n) {
+                    out.push(error(
+                        OPAQUE_TYPE,
+                        format!("{n} is opaque or private outside its defining module"),
+                        object.span,
+                    ));
+                }
+            });
+        });
         decls.append(&mut parsed.module.program.decls);
     }
     if !out.is_empty() {
@@ -1015,6 +1055,7 @@ impl Renamer<'_> {
             | ExprKind::Unit
             | ExprKind::Evidence(_)
             | ExprKind::Continue => {}
+            ExprKind::TypePath(t, _) => self.ty(t),
             ExprKind::Incoming { effect, .. } => self.value_name(effect),
             ExprKind::Var(name) => {
                 if self.is_local(name) {
@@ -1074,7 +1115,7 @@ impl Renamer<'_> {
             }
             ExprKind::If(i) => self.if_(i),
             ExprKind::Negate(e)
-            | ExprKind::Describe(e)
+            | ExprKind::Request(e, _)
             | ExprKind::Propagate { operand: e, .. }
             | ExprKind::Forward { operand: e, .. }
             | ExprKind::Absent { operand: e, .. }

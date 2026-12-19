@@ -686,13 +686,13 @@ fn types_records_and_absence_parse() {
 
 #[test]
 fn answer_contracts_and_request_descriptions() {
-    // Completion clause, type parameters, `Effect<F, A>`, request patterns and `describe`
+    // Completion clause, type parameters, `Effect<F, A>`, request patterns and `Effect<F>`
     // (§5.9, §13.1; provisional spellings).
-    let text = "effect D =\n    | Find(id: Int) -> Int\nimpl h() for D {\n    Find(id) => id\n    return(v) => (v, 1)\n}\nfn f<A>(r: Effect<D, A>) -> A {\n    match r {\n        D.Find(x) => x\n    }\n}\nfn g() { describe D.Find(1) }\n";
+    let text = "effect D =\n    | Find(id: Int) -> Int\nimpl h() for D {\n    Find(id) => id\n    return(v) => (v, 1)\n}\nfn f<A>(r: Effect<D, A>) -> A {\n    match r {\n        D.Find(x) => x\n    }\n}\nfn g() { Effect<D>.Find(1) }\n";
     let out = dumped(text);
     assert!(out.contains("(completion"), "{out}");
     assert!(out.contains("(request D.Find"), "{out}");
-    assert!(out.contains("(describe"), "{out}");
+    assert!(out.contains("(type-path"), "{out}");
     let (_, program) = ok(text);
     let Decl::Fn(f) = &program.decls[2] else { panic!("fn") };
     assert_eq!(f.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["A"]);

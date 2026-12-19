@@ -586,8 +586,14 @@ impl Printer<'_> {
                 self.w(effect);
                 self.w(")");
             }
-            ExprKind::Describe(operand) => {
-                self.open("describe");
+            ExprKind::TypePath(t, _) => {
+                self.open("type-path");
+                self.sp();
+                self.ty(t);
+                self.w(")");
+            }
+            ExprKind::Request(operand, _) => {
+                self.open("request");
                 self.at(at);
                 self.sp();
                 self.expr(operand);

@@ -168,7 +168,7 @@ Closure pipes create ordinary callbacks. Use `given` to supply an implementation
 
 ### 3.3 Operations and answers
 
-A payload operation such as `Directory.Find(id)` dispatches when fully applied. Selecting `Directory.Find` alone yields a callable. A nullary operation such as `Counter.Next` dispatches on evaluation. Use `fn() { Counter.Next }` to defer it. Patterns and declarations never dispatch. Inspectable requests have a separate explicit construction form (§5.9).
+A payload operation such as `Directory.Find(id)` dispatches when fully applied. Selecting `Directory.Find` alone yields a callable. A nullary operation such as `Counter.Next` dispatches on evaluation. Use `fn() { Counter.Next }` to defer it. Patterns and declarations never dispatch. Select `Effect<Directory>.Find` to obtain a pure request constructor or `Effect<Counter>.Next` to construct a nullary request (§5.9).
 
 ```text
 let answer = Directory.Find(id)

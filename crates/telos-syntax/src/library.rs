@@ -454,6 +454,7 @@ fn stmts(ss: &mut [Stmt], f: &mut Visit<'_>) {
 
 fn expr(e: &mut Expr, f: &mut Visit<'_>) {
     match &mut e.kind {
+        ExprKind::TypePath(..) => {}
         ExprKind::Int(_)
         | ExprKind::Float(_)
         | ExprKind::Str(_)
@@ -483,7 +484,7 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
         | ExprKind::Forward { operand: e, .. }
         | ExprKind::Absent { operand: e, .. }
         | ExprKind::OptionalMember { object: e, .. }
-        | ExprKind::Describe(e) => expr(e, f),
+        | ExprKind::Request(e, _) => expr(e, f),
         ExprKind::Binary { left, right, .. }
         | ExprKind::Index { object: left, index: right, .. } => {
             expr(left, f);

@@ -299,7 +299,38 @@ impl Checker<'_> {
             }
             ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
-            ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
+            ExprKind::TypePath(..) => {
+                self.error(codes::UNKNOWN_TYPE, "A type path must select a constructor", e.span);
+                Ty::Unknown
+            }
+            ExprKind::Request(operand, path) => {
+                let at = e.anchor();
+                let result = self.request(operand, at, path.is_some());
+                if let Some(t) = path {
+                    let target = self.resolve(t);
+                    match (&result, &target) {
+                        (Ty::Request(actual, _), Ty::Packed(expected)) => {
+                            self.unify(
+                                codes::TYPE_MISMATCH,
+                                at,
+                                "Request interface",
+                                actual,
+                                expected,
+                            );
+                        }
+                        _ => {
+                            self.unify(
+                                codes::TYPE_MISMATCH,
+                                at,
+                                "Request constructor",
+                                &result,
+                                &target,
+                            );
+                        }
+                    }
+                }
+                result
+            }
             // Added by the elaboration after checking.
             ExprKind::Evidence(_) => Ty::Unknown,
             ExprKind::Incoming { effect, .. } => Ty::Live(effect.name.clone()),
@@ -842,6 +873,30 @@ impl Checker<'_> {
 
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
         let op_callee = std::mem::take(&mut self.op_callee);
+        if let ExprKind::TypePath(t, _) = &object.kind {
+            let result = self.resolve(t);
+            let fields = match (&result, name) {
+                (Ty::Union(owner, args), _) => self
+                    .store
+                    .alternatives(owner, args)
+                    .into_iter()
+                    .find(|a| a.name == name)
+                    .map(|a| a.fields),
+                (Ty::Option(x), "Some") | (Ty::Result(x, _), "Ok") => Some(vec![*x.clone()]),
+                (Ty::Option(_), "None") => Some(vec![]),
+                (Ty::Result(_, row), "Err") => Some(vec![Ty::Error(*row)]),
+                _ => None,
+            };
+            let Some(fields) = fields else {
+                self.error(
+                    codes::UNKNOWN_NAME,
+                    format!("{} has no constructor {name}", self.fmt(&result)),
+                    at,
+                );
+                return Ty::Unknown;
+            };
+            return if fields.is_empty() { result } else { self.store.pure_fn(fields, result) };
+        }
         if let Some(t) = self.qualified_ctor(object, name, at) {
             return t;
         }
@@ -1100,41 +1155,39 @@ impl Checker<'_> {
             && self.is_prelude("Effect")
     }
 
-    /// `describe F.Name(args)` (spec §5.9, Proposed spelling): evaluates the
+    /// `Effect<F>.Name(args)` (spec §5.9): evaluates the
     /// arguments once and builds an `Effect<F, A>` without dispatching. Only a fully
     /// supplied operation named through its effect qualifies: no explicit instance
     /// receiver, no holes, no other call. Building it requires nothing of F.
-    fn describe(&mut self, operand: &Expr, at: Span) -> Ty {
+    fn request(&mut self, operand: &Expr, at: Span, explicit: bool) -> Ty {
         let (object, name, args) = match &operand.kind {
             ExprKind::Member { object, name } => (object, name, None),
             ExprKind::Call { callee, args, .. } => match &callee.kind {
                 ExprKind::Member { object, name } => (object, name, Some(args)),
-                _ => return self.not_describable(at),
+                _ => return self.invalid_request(at),
             },
-            _ => return self.not_describable(at),
+            _ => return self.invalid_request(at),
         };
         let effect = match &object.kind {
             ExprKind::Var(n) => match self.scope.lookup(n).map(|b| self.store.prune(&b.ty)) {
                 Some(Ty::Live(_)) => {
-                    let message = format!(
-                        "describe takes an operation named through its effect, not the explicit receiver {n}"
-                    );
+                    let message = format!("Expected an interface type, found instance {n}");
                     self.error(codes::HANDLER, message, at);
                     return Ty::Unknown;
                 }
                 None if matches!(self.decls.get(n), Some(Global::Effect(_))) => n.clone(),
-                _ => return self.not_describable(at),
+                _ => return self.invalid_request(at),
             },
-            _ => return self.not_describable(at),
+            _ => return self.invalid_request(at),
         };
         if self.is_prelude_wait(&effect)
             && telos_syntax::prelude::WAIT_COMBINATORS.contains(&name.name.as_str())
         {
             return self.wait_combinator(&name.name, args.map_or(&[][..], |a| a.as_slice()), at);
         }
-        let Some((op, keys)) = self
-            .description_args(&effect, at)
-            .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
+        let Some((op, keys)) =
+            (if explicit { self.effect_sig(&effect) } else { self.description_args(&effect, at) })
+                .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
         else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);
@@ -1143,7 +1196,7 @@ impl Checker<'_> {
         let args = args.map_or(&[][..], |a| a.as_slice());
         if args.is_empty() && !op.params.is_empty() {
             let message = format!(
-                "describe needs every argument of {effect}.{}; it takes {}",
+                "Supply every argument of {effect}.{}; it takes {}",
                 op.name,
                 op.params.len()
             );
@@ -1152,7 +1205,7 @@ impl Checker<'_> {
         }
         if args.len() != op.params.len() {
             let message = format!(
-                "{effect}.{} takes {} argument(s) but describe gives {}",
+                "{effect}.{} takes {} argument(s) but the constructor received {}",
                 op.name,
                 op.params.len(),
                 args.len()
@@ -1168,23 +1221,15 @@ impl Checker<'_> {
                     self.flow(codes::TYPE_MISMATCH, a.anchor(), &context, &t, param);
                 }
                 Arg::Hole(span) => {
-                    self.error(
-                        codes::HANDLER,
-                        "describe takes no holes; supply every argument",
-                        *span,
-                    );
+                    self.error(codes::HANDLER, "A request constructor needs every argument", *span);
                 }
             }
         }
         Ty::Request(Box::new(Ty::Interface(effect, keys)), Box::new(op.answer))
     }
 
-    fn not_describable(&mut self, at: Span) -> Ty {
-        self.error(
-            codes::HANDLER,
-            "describe takes an operation call F.Name(args) or a nullary F.Name",
-            at,
-        );
+    fn invalid_request(&mut self, at: Span) -> Ty {
+        self.error(codes::HANDLER, "Expected a request constructor Effect<F>.Name", at);
         Ty::Unknown
     }
 
@@ -1409,11 +1454,32 @@ impl Checker<'_> {
             Ty::Fn(params, ..) if params.len() == args.len() => Some(params.clone()),
             _ => None,
         };
+        // A qualified or stored Err constructor captures its error just like
+        // bare Err. Checking the operand as a normal expression would raise it,
+        // letting Never bypass the selected Result's error-set constraint.
+        let captures_error = matches!(&c, Ty::Fn(ps, ret, _)
+            if matches!(ps.as_slice(), [Ty::Error(_)]) && matches!(**ret, Ty::Result(..)));
+        if captures_error
+            && (holes != 0
+                || !matches!(
+                    args,
+                    [Arg::Expr(Expr { kind: ExprKind::Var(_) | ExprKind::Call { .. }, .. })]
+                ))
+        {
+            self.error(
+                codes::ERR_OPERAND,
+                "Err expects a direct error construction or bound occurrence",
+                at,
+            );
+        }
         let arg_tys: Vec<Option<(Ty, Span)>> = args
             .iter()
             .enumerate()
             .map(|(i, a)| match a {
                 Arg::Expr(x) => {
+                    if captures_error {
+                        return Some((self.expr_in(x, true), x.anchor()));
+                    }
                     if matches!(x.kind, ExprKind::Lambda(_)) {
                         self.lambda_hint = expected.as_ref().map(|ps| ps[i].clone());
                     }

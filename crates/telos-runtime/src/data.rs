@@ -176,7 +176,17 @@ pub(crate) fn ctor_value(name: &Name, info: &CtorInfo) -> Value {
 
 /// Lower `object.name`: a qualified union constructor, an effect operation, or a field of a record.
 pub(crate) fn lower_member(lw: &mut Lowerer, object: &ast::Expr, name: &ast::Ident) -> Node {
-    if let ExprKind::Var(owner) = &object.kind
+    if let ExprKind::TypePath(_, owner) = &object.kind
+        && matches!(owner.as_str(), "Option" | "Result")
+    {
+        let info = CtorInfo {
+            family: if owner == "Option" { Family::Option } else { Family::Result },
+            arity: usize::from(name.name != "None"),
+            union: false,
+        };
+        return Node::Const(ctor_value(&name.as_str().into(), &info));
+    }
+    if let ExprKind::Var(owner) | ExprKind::TypePath(_, owner) = &object.kind
         && let Some(info) = lw.union_ctor(owner, &name.name)
     {
         return Node::Const(ctor_value(&name.as_str().into(), &info));
