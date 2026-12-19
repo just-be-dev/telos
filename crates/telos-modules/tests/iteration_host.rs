@@ -36,7 +36,7 @@ fn check(message: String) -> Result<Int, Bad> {
 }
 
 // The body logs each item: the body waits at the host between two Next requests.
-fn drain(box: String) -> Int requires Mail | Log {
+fn drain(box: String) -> Int requires { Mail, Log } {
     logged(fn(_) {
         mut n = 0
         for message in Inbox(box) {
@@ -47,7 +47,7 @@ fn drain(box: String) -> Int requires Mail | Log {
     })
 }
 
-fn until_stop(box: String) -> Int requires Mail | Log {
+fn until_stop(box: String) -> Int requires { Mail, Log } {
     logged(fn(_) {
         mut n = 0
         for message in Inbox(box) {
@@ -58,7 +58,7 @@ fn until_stop(box: String) -> Int requires Mail | Log {
     })
 }
 
-fn first_long(box: String) -> String? requires Mail | Log {
+fn first_long(box: String) -> String? requires { Mail, Log } {
     logged(fn(_) {
         for message in Inbox(box) {
             if message != "a" { return Some(message) }
@@ -67,7 +67,7 @@ fn first_long(box: String) -> String? requires Mail | Log {
     })
 }
 
-fn all_good(box: String) -> Result<Int, Bad> requires Mail | Log {
+fn all_good(box: String) -> Result<Int, Bad> requires { Mail, Log } {
     logged(fn(_) {
         mut n = 0
         for message in Inbox(box) {
@@ -78,7 +78,7 @@ fn all_good(box: String) -> Result<Int, Bad> requires Mail | Log {
 }
 
 // A view over the host source: cancelled while the view's source waits.
-fn first_two(box: String) -> List<String> requires Mail | Log {
+fn first_two(box: String) -> List<String> requires { Mail, Log } {
     logged(fn(_) { collect(take(Inbox(box), 2)) })
 }
 "#;

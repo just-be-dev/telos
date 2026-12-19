@@ -573,6 +573,12 @@ impl Printer<'_> {
                 }
                 self.w(")");
             }
+            ExprKind::Incoming { effect, .. } => {
+                self.open("incoming");
+                self.sp();
+                self.w(&effect.name);
+                self.w(")");
+            }
             ExprKind::Evidence(effect) => {
                 self.open("evidence");
                 self.at(at);

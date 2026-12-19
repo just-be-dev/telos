@@ -460,6 +460,7 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
         | ExprKind::Bool(_)
         | ExprKind::Unit
         | ExprKind::Var(_)
+        | ExprKind::Incoming { .. }
         | ExprKind::Evidence(_)
         | ExprKind::Continue => {}
         ExprKind::Impl(d) => impl_(d, f),

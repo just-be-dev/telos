@@ -68,6 +68,6 @@ fn main() {
         given postgres(new_url) as new_db
 }
 
-fn typed_rows() -> Int requires Counter | Logger {
+fn typed_rows() -> Int requires { Counter, Logger } {
     Task.Fork(fn() { fetch() })
 }

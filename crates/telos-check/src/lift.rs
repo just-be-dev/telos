@@ -43,10 +43,75 @@ pub(crate) fn lift(program: &Program) -> Lifted {
         library: Vec::new(),
     };
     out.library = telos_syntax::library::link_iterate(&mut out.program);
+    lower_value_requirements(&mut out.program);
     expand_inclusions(&mut out);
     lift_expressions(&mut out);
     expand_spreads(&mut out);
     out
+}
+
+/// After module linking, lower named values to a single Provide.Get at entry.
+/// Effect interfaces keep their live receiver.
+fn lower_value_requirements(program: &mut Program) {
+    use telos_syntax::ast::Requires;
+    let mut types: HashSet<String> =
+        ["Int", "String", "Bool", "Float", "Unit", "List", "Option", "Result"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+    for d in &program.decls {
+        if let Decl::Type(t) = d {
+            types.insert(t.name.name.clone());
+        }
+    }
+    let mut needed = false;
+    let mut lower = |row: &mut Option<Requires>, body: &mut [Stmt]| {
+        let Some(row) = row else { return };
+        let Some(effects) = &mut row.effects else { return };
+        for ((effect, args), binder) in effects.iter_mut().zip(&mut row.args).zip(&row.bindings) {
+            let Some(id) = binder else { continue };
+            if !types.contains(&effect.name) {
+                continue;
+            }
+            let Some(StmtKind::Let { ty, init, .. }) =
+                body.iter_mut().find(|s| s.span == id.span).map(|s| &mut s.kind)
+            else {
+                continue;
+            };
+            let span = effect.span;
+            let value = Type {
+                kind: TypeKind::Name { name: effect.clone(), args: std::mem::take(args) },
+                span,
+            };
+            *ty = Some(value.clone());
+            args.push(value);
+            effect.name = "Provide".into();
+            let span = id.span;
+            let object = Box::new(Expr { kind: ExprKind::Var("Provide".into()), span });
+            init.kind = ExprKind::Member { object, name: Ident { name: "Get".into(), span } };
+            needed = true;
+        }
+    };
+    telos_syntax::library::visit_expressions(program, &mut |e| match &mut e.kind {
+        ExprKind::Lambda(l) => lower(&mut l.requires, &mut l.body.stmts),
+        ExprKind::Impl(d) => lower(&mut d.requires, &mut d.init),
+        _ => {}
+    });
+    for d in &mut program.decls {
+        match d {
+            Decl::Fn(f) => lower(&mut f.requires, &mut f.body.stmts),
+            Decl::Impl(d) => lower(&mut d.requires, &mut d.init),
+            Decl::Machine(d) => lower(&mut d.requires, &mut d.init),
+            _ => {}
+        }
+    }
+    if needed && !program.decls.iter().any(|d| d.name().name == "Provide") {
+        let source = telos_core::Source::new("provide.telos", "effect Provide<T> = | Get -> T")
+            .expect("prelude");
+        program
+            .decls
+            .extend(telos_syntax::parse(&source).expect("valid Provide declaration").decls);
+    }
 }
 
 /// The requests of a `for` loop over evidence (spec §2.2): `Iterate.Start(#source)`
@@ -547,6 +612,7 @@ impl Walker {
             | ExprKind::Bool(_)
             | ExprKind::Unit
             | ExprKind::Continue
+            | ExprKind::Incoming { .. }
             | ExprKind::Evidence(_) => {}
             ExprKind::Var(name) => {
                 let name = name.clone();
@@ -1070,6 +1136,7 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Continue
         | ExprKind::Var(_)
         | ExprKind::Impl(_)
+        | ExprKind::Incoming { .. }
         | ExprKind::Evidence(_) => {}
         ExprKind::Interp(parts) => {
             for p in parts {

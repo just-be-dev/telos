@@ -263,7 +263,11 @@ fn write_type(t: &Type, out: &mut String) {
             if let Some(effects) = requires.as_ref().and_then(|r| r.effects.as_ref()) {
                 out.push_str(" requires ");
                 let names: Vec<&str> = effects.iter().map(|e| e.name.as_str()).collect();
-                out.push_str(&names.join(" | "));
+                match names.as_slice() {
+                    [] => out.push_str("{}"),
+                    [name] => out.push_str(name),
+                    _ => out.push_str(&format!("{{ {} }}", names.join(", "))),
+                }
             }
         }
         TypeKind::Spread(name) => {

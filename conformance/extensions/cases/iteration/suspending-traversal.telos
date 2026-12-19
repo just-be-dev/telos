@@ -18,7 +18,7 @@ impl Iterate<Inbox, String, Unit> requires Mail {
     }
 }
 
-fn drain(box: String) -> Int requires Mail | Log {
+fn drain(box: String) -> Int requires { Mail, Log } {
     mut n = 0
     for message in Inbox(box) {
         Log.Note(message)

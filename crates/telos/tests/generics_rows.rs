@@ -133,7 +133,7 @@ fn logged<A, R>(work: fn() -> A ..R, message: String) -> A ..R requires Logger {
     work()*
 }
 
-fn with_log<R>(f: fn() -> Int requires Logger | ..R) -> Int requires R {
+fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
     f() given quiet
 }
 
@@ -617,7 +617,7 @@ fn main() {{
     assert_eq!(run(&two_types), r#"("int", "str")"#);
     let twice = format!(
         "{INSTANCES}
-fn f(a: Int, b: String) -> String requires Display<Int> | Display<String> {{
+fn f(a: Int, b: String) -> String requires {{ Display<Int>, Display<String> }} {{
     Display.Show(a)
 }}
 
@@ -732,10 +732,10 @@ fn main() {{
 fn keyed_calls_forward_in_callee_order_and_share_equal_keys() {
     let text = format!(
         r#"{INSTANCES}
-fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
     (Display.Show(x),Display.Show(y))
 }}
-fn swap<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+fn swap<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
     pair(y,x)
 }}
 fn inferred(x,y) {{ (Display.Show(x),Display.Show(y)) }}
@@ -753,7 +753,7 @@ fn canonical_and_scoped_slots_coexist() {
         r#"{INSTANCES}
 impl Display<Int> {{ Show(value) => "canonical" }}
 impl Display<String> {{ Show(value) => "text" }}
-fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
     (Display.Show(x),Display.Show(y))
 }}
 fn main() {{
@@ -768,11 +768,11 @@ fn main() {{
 fn callable_slot_order_is_local_to_each_signature() {
     let text = format!(
         r#"{INSTANCES}
-fn apply(f: fn(Int, String) -> (String, String) requires Display<Int> | Display<String>)
-    requires Display<String> | Display<Int> {{
+fn apply(f: fn(Int, String) -> (String, String) requires {{ Display<Int>, Display<String> }})
+    requires {{ Display<String>, Display<Int> }} {{
     f(1, "s")
 }}
-fn reverse(i: Int, s: String) requires Display<String> | Display<Int> {{
+fn reverse(i: Int, s: String) requires {{ Display<String>, Display<Int> }} {{
     (Display.Show(s), Display.Show(i))
 }}
 fn main() {{
@@ -789,7 +789,7 @@ fn reject_unknown_and_ambiguous_keys() {
     rejected(
         &format!(
             r#"{INSTANCES}
-fn bad() requires Display<Int> | Display<String> {{ Display.Show(true) }}
+fn bad() requires {{ Display<Int>, Display<String> }} {{ Display.Show(true) }}
 "#
         ),
         "No declared key matches Display<Bool>",
@@ -797,14 +797,14 @@ fn bad() requires Display<Int> | Display<String> {{ Display.Show(true) }}
     rejected(
         r#"
 effect Default<T> = | Value -> T
-fn bad() requires Default<Int> | Default<String> {{ Default.Value }}
+fn bad() requires { Default<Int>, Default<String> } { Default.Value }
 "#,
         "Several keys of Default",
     );
     rejected(
         r#"
 effect Read<S -> T> = | Get(source: S) -> T
-fn bad() requires Read<Int, Int> | Read<Int, String> {{ 0 }}
+fn bad() requires { Read<Int, Int>, Read<Int, String> } { 0 }
 "#,
         "type-mismatch",
     );
@@ -821,7 +821,7 @@ impl sequence() for Display<Int> {{
         "call {{n}}"
     }}
 }}
-fn pair<A,B>(x:A,y:B) requires Display<A> | Display<B> {{
+fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
     (Display.Show(x), Display.Show(y))
 }}
 fn main() {{
@@ -837,7 +837,7 @@ fn repeated_key_before_another_prerequisite_does_not_shift_slots() {
     let text = format!(
         r#"{INSTANCES}
 effect Pair = | Both -> (String,String)
-impl Pair requires Display<Int> | Display<Int> | Display<String> {{
+impl Pair requires {{ Display<Int>, Display<Int>, Display<String> }} {{
     Both => (Display.Show(1), Display.Show("s"))
 }}
 fn main() {{ Pair.Both given {{intd, strd}} }}
@@ -849,7 +849,7 @@ fn main() {{ Pair.Both given {{intd, strd}} }}
 #[test]
 fn repeated_abbreviated_keys_share_determined_types() {
     let text = r#"
-fn size<S>(s:S) requires Iterate<S> | Iterate<S> {
+fn size<S>(s:S) requires { Iterate<S>, Iterate<S> } {
     mut n=0
     for _ in s { n+=1 }
     n
@@ -864,10 +864,10 @@ fn calls_within_a_recursion_group_route_by_the_callees_keys() {
     // Written layouts that list the keys in different orders.
     let written = format!(
         r#"{INSTANCES}
-fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
     if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
 }}
-fn g(n: Int) -> String requires Display<String> | Display<Int> {{
+fn g(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
     if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
 }}
 fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
@@ -890,7 +890,7 @@ fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
     // A written caller of an inferred member whose layout differs from its own.
     let mixed = format!(
         r#"{INSTANCES}
-fn f(n: Int) -> String requires Display<String> | Display<Int> {{
+fn f(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
     if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
 }}
 fn g(n: Int) -> String {{
@@ -912,7 +912,7 @@ fn outer() -> Int requires Default<Int> {
     let g = fn() requires Default<Int> { Default.Value }
     g() + 1
 }
-fn mixed() -> String requires Default<String> | Default<Int> {
+fn mixed() -> String requires { Default<String>, Default<Int> } {
     let g = fn() requires Default<Int> { Default.Value }
     let v = g()
     let w: String = Default.Value
@@ -925,7 +925,7 @@ fn main() { (outer(), mixed()) given {five(), word()} }
 effect Default<T> = | Value -> T
 impl five() for Default<Int> { Value => 5 }
 impl maybe() for Default<Int?> { Value => Some(7) }
-fn pick() -> (Int, Bool) requires Default<Int> | Default<Int?> {
+fn pick() -> (Int, Bool) requires { Default<Int>, Default<Int?> } {
     let n: Int = Default.Value
     let present = match Default.Value {
         Some(_) => true
@@ -978,8 +978,8 @@ fn pick<T>(v: T) -> Int {
 fn a_callback_may_need_a_subset_of_its_parameters_instances() {
     let text = format!(
         r#"{INSTANCES}
-fn apply(f: fn(Int, String) -> String requires Display<Int> | Display<String>)
-    requires Display<Int> | Display<String> {{
+fn apply(f: fn(Int, String) -> String requires {{ Display<Int>, Display<String> }})
+    requires {{ Display<Int>, Display<String> }} {{
     f(1, "s")
 }}
 fn only_text(i: Int, s: String) requires Display<String> {{ Display.Show(s) }}
@@ -995,7 +995,7 @@ fn main() {{
 #[test]
 fn two_loops_over_different_sources_use_their_own_iterate() {
     let text = r#"
-fn both<A, B>(a: A, b: B) -> (Int, Int) requires Iterate<A, Int> | Iterate<B, String> {
+fn both<A, B>(a: A, b: B) -> (Int, Int) requires { Iterate<A, Int>, Iterate<B, String> } {
     mut n = 0
     for x in a { n += x }
     mut m = 0
@@ -1014,7 +1014,7 @@ fn a_closure_calls_an_inferred_member_of_its_group_by_key() {
             r#"{INSTANCES}
 impl boold() for Display<Bool> {{ Show(value) => "bool" }}
 impl intd2() for Display<Int> {{ Show(value) => "INT" }}
-fn f(n: Int) -> String requires Display<Int> | Display<String> {{
+fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
     let k = {closure}
     if n == 0 {{ Display.Show("s") }} else {{ k(n) given boold }}
 }}
@@ -1026,15 +1026,15 @@ fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
         )
     };
     // The closure lists the callee's keys in another order.
-    let reordered = program("fn(m: Int) requires Display<String> | Display<Int> { g(m) }");
+    let reordered = program("fn(m: Int) requires { Display<String>, Display<Int> } { g(m) }");
     assert_eq!(run(&reordered), r#"("int", "str", "int", "str")"#);
     // An extra key before the callee's, in either order.
     for keys in [
-        "Display<Bool> | Display<Int> | Display<String>",
-        "Display<Bool> | Display<String> | Display<Int>",
+        "Display<Bool>, Display<Int>, Display<String>",
+        "Display<Bool>, Display<String>, Display<Int>",
     ] {
         let extra = program(&format!(
-            "fn(m: Int) requires {keys} {{\n        let b = Display.Show(true)\n        let r = g(m)\n        \"{{b}}/{{r}}\"\n    }}"
+            "fn(m: Int) requires {{ {keys} }} {{\n        let b = Display.Show(true)\n        let r = g(m)\n        \"{{b}}/{{r}}\"\n    }}"
         ));
         assert_eq!(run(&extra), r#"("bool/int", "bool/str", "int", "str")"#);
     }
@@ -1214,4 +1214,47 @@ fn main() {
 }
 "#;
     assert_eq!(run(src), "(1, 1, 2)");
+}
+
+#[test]
+fn named_requirements_capture_incoming_effect_and_read_generic_value() {
+    assert_eq!(
+        run(r#"
+effect Database = | Get(key: String) -> String
+type Codec<T> = { encode: fn(T) -> String requires {} }
+impl Provide<Codec<Int>> {
+    Get => { encode: fn(n: Int) { "{n}" } }
+}
+impl real() for Database { Get(key) => "real {key}" }
+impl fake() for Database { Get(key) => "fake {key}" }
+fn use_db<T>(x: T) requires { db: Database, codec: Codec<T>, } {
+    let k = codec.encode(x)
+    (db.Get(k), Database.Get(k)) given fake()
+}
+fn main() { use_db(42) given real() }
+"#),
+        r#"("real 42", "fake 42")"#
+    );
+}
+
+#[test]
+fn named_receivers_distinguish_generic_instances() {
+    assert_eq!(
+        run(r#"
+effect Reader<T> = | Read -> T
+impl num() for Reader<Int> { Read => 42 }
+impl word() for Reader<String> { Read => "hi" }
+fn pair() requires { a: Reader<Int>, b: Reader<String> } { (a.Read, b.Read) }
+fn main() { pair() given { num(), word() } }
+"#),
+        r#"(42, "hi")"#
+    );
+}
+
+#[test]
+fn incoming_receiver_cannot_escape() {
+    rejected(
+        "effect Db = | Read -> Int\nfn leak() requires db: Db { db }",
+        "retains the incoming requirement",
+    );
 }

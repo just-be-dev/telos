@@ -14,7 +14,7 @@ effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
 
 effect Log = Info(message: String) -> Unit
 
-pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires Store<Sku, Int> | Log {
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
     Log.Info("restock")
     match Store.Get(sku) {
         Some(n) => {

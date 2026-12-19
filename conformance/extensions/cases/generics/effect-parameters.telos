@@ -21,7 +21,7 @@ fn execute<F, A>(request: Effect<F, A>) -> A requires F {
 }
 
 // The Model key determines F even when the abstract requirement comes first.
-fn agent<F>() -> String requires F | Model<F> {
+fn agent<F>() -> String requires { F, Model<F> } {
     match Model.Generate {
         Request(request) => execute(request)
     }
@@ -31,7 +31,7 @@ fn composed() {
     agent() given { project(), model() }
 }
 
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires F | G {
+fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
     (execute(x), execute(y))
 }
 

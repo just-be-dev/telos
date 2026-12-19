@@ -70,10 +70,10 @@ The bundled module `std/iterate` (§11.5) provides generic consumers, ordinary f
 
 ```text
 fn count<S>(source: S) -> Int requires Iterate<S>
-fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R
-fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R
-fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R
-fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires Iterate<S, T> | R
+fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
+fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R }
+fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires { Iterate<S, T>, R }
 fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
 ```
 
@@ -210,7 +210,7 @@ type WithMouse<R> =
 fn handle_mouse<R, E>(
     event: WithMouse<R>,
     next: fn(R) -> Unit requires E,
-) -> Unit requires Canvas | ..E {
+) -> Unit requires { Canvas, ..E } {
     match event {
         Click(p) => Canvas.Select(p)
         Move(p) => Canvas.MoveCursor(p)
@@ -218,7 +218,7 @@ fn handle_mouse<R, E>(
     }
 }
 
-fn dispatch(event: EditorEvent) -> Unit requires Canvas | Keyboard | Editor {
+fn dispatch(event: EditorEvent) -> Unit requires { Canvas, Keyboard, Editor } {
     handle_mouse(event, fn(remaining) {
         match remaining {
             KeyDown(k) => Keyboard.Press(k)

@@ -47,7 +47,7 @@ fn last_expr(program: &Program) -> &Expr {
 
 #[test]
 fn declarations_and_names_carry_spans() {
-    let text = "effect Ask =\n  | Read(key: String, Int) -> Int?\n  | Ping\n\nfn get(x: Int, y) -> Result<Int, E1 | E2> requires Ask | Log {\n  x\n}\n";
+    let text = "effect Ask =\n  | Read(key: String, Int) -> Int?\n  | Ping\n\nfn get(x: Int, y) -> Result<Int, E1 | E2> requires { Ask, Log } {\n  x\n}\n";
     let (s, program) = ok(text);
     let Decl::Effect(effect) = &program.decls[0] else { panic!("effect") };
     assert_eq!(
@@ -75,7 +75,7 @@ fn declarations_and_names_carry_spans() {
     assert!(matches!(&args[1].kind, TypeKind::Union(items) if items.len() == 2));
     assert_eq!(slice(&s, args[1].span), "E1 | E2");
     let requires = get.requires.as_ref().expect("requires");
-    assert_eq!(slice(&s, requires.span), "requires Ask | Log");
+    assert_eq!(slice(&s, requires.span), "requires { Ask, Log }");
     let names: Vec<_> =
         Requires::bound(Some(requires)).expect("row").iter().map(Ident::as_str).collect();
     assert_eq!(names, ["Ask", "Log"]);
@@ -704,7 +704,7 @@ fn answer_contracts_and_request_descriptions() {
 fn generic_effects_callable_types_and_row_spreads() {
     let (_, program) = ok("effect E<T> = | A(value: T) -> T\n\
          impl shown<T>() for E<T?> { A(value) => value }\n\
-         fn twice<R>(f: fn() -> Int requires Logger | ..R) -> Int requires R { f() + f() }\n\
+         fn twice<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R { f() + f() }\n\
          fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }");
     let Decl::Effect(e) = &program.decls[0] else { panic!("effect") };
     assert_eq!(e.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["T"]);
@@ -795,4 +795,19 @@ fn there_is_no_optional_indexing() {
         "test.telos:2:8: error[syntax]: There is no optional indexing: write `(xs?)[i]` to \
          propagate absence, or use `List.get(xs, i)`"
     );
+}
+
+#[test]
+fn named_and_grouped_requirements() {
+    ok("fn f() requires db: Database { db.Get() }");
+    ok("fn f<R>() requires { db: Database, Logger, ..R, } { () }");
+    for invalid in [
+        "fn f() requires A | B { () }",
+        "fn f() requires { A B } { () }",
+        "fn f() requires { db: A, db: B } { () }",
+        "fn f() requires { db: A, other: A } { () }",
+        "fn f(db: Int) requires db: A { () }",
+    ] {
+        err(invalid);
+    }
 }

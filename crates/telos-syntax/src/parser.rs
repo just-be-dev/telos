@@ -896,6 +896,7 @@ impl Parser<'_> {
         if clauses.is_empty() {
             return Err(syntax_error(format!("machine {} has no clauses", name.name), start));
         }
+        Self::bind_requirements(&requires, &params, &mut init)?;
         Ok(MachineDecl {
             name,
             params,
@@ -1227,6 +1228,7 @@ impl Parser<'_> {
         self.expect_sym(Symbol::RBrace)?;
         let ImplHead { kind, start, name, type_params, params, effect, effect_args, requires } =
             head;
+        Self::bind_requirements(&requires, &params, &mut init)?;
         Ok(ImplDecl {
             kind,
             name,
@@ -1493,7 +1495,8 @@ impl Parser<'_> {
         let params = self.param_list()?;
         let ret = self.return_type()?;
         let requires = self.requirements()?;
-        let body = self.block()?;
+        let mut body = self.block()?;
+        Self::bind_requirements(&requires, &params, &mut body.stmts)?;
         Ok(FnDecl {
             name,
             type_params,
@@ -1593,17 +1596,18 @@ impl Parser<'_> {
         let start = self.next().span.start;
         let mut args: Vec<Vec<Type>> = Vec::new();
         let mut spreads: Vec<Ident> = Vec::new();
+        let mut bindings: Vec<Option<Ident>> = Vec::new();
         let effects = if self.is_sym(Symbol::Underscore) {
             self.next();
             None
-        } else if self.is_sym(Symbol::LBrace) {
-            self.next();
-            self.expect_sym(Symbol::RBrace)?;
-            Some(Vec::new())
         } else {
-            // `Name`, `Name<T>` or `..R`, separated by `|` (spec §5.6, §5.8).
+            let grouped = self.is_sym(Symbol::LBrace);
+            if grouped {
+                self.next();
+            }
             let mut names: Vec<Ident> = Vec::new();
-            loop {
+            let mut keys = std::collections::HashMap::new();
+            while !grouped || !self.is_sym(Symbol::RBrace) {
                 if self.is_sym(Symbol::DotDot) {
                     self.next();
                     let row = self.expect_upper()?;
@@ -1611,23 +1615,83 @@ impl Parser<'_> {
                         spreads.push(row);
                     }
                 } else {
+                    let binding = if self.is_ident() && self.is_sym_at(Symbol::Colon, 1) {
+                        let id = self.expect_ident()?;
+                        self.next();
+                        if bindings.iter().flatten().any(|x| x.name == id.name) {
+                            return Err(syntax_error(
+                                format!("Duplicate requirement binding {}", id.name),
+                                id.span,
+                            ));
+                        }
+                        Some(id)
+                    } else {
+                        None
+                    };
+                    let pos = self.pos;
                     let name = self.expect_upper_path()?;
                     let these = self.type_args()?;
-                    let same =
-                        names.iter().zip(&args).any(|(n, a)| n.name == name.name && *a == these);
-                    if !same {
+                    let key =
+                        self.tokens[pos..self.pos].iter().map(|t| self.text(t)).collect::<String>();
+                    let named = binding.is_some();
+                    if let Some(previously_named) = keys.insert(key, named) {
+                        if named || previously_named {
+                            return Err(syntax_error("Duplicate requirement key", name.span));
+                        }
+                    } else {
+                        bindings.push(binding);
                         names.push(name);
                         args.push(these);
                     }
                 }
-                if !self.is_sym(Symbol::Bar) {
+                if self.is_sym(Symbol::Bar) {
+                    return Err(self.error_here(
+                        "Group requirements with braces and commas: requires { A, B }",
+                    ));
+                }
+                if !grouped || !self.is_sym(Symbol::Comma) {
                     break;
                 }
                 self.next();
             }
+            if grouped {
+                self.expect_sym(Symbol::RBrace)?;
+            }
             Some(names)
         };
-        Ok(Some(Requires { effects, args, spreads, span: self.span_from(start) }))
+        Ok(Some(Requires {
+            effects,
+            bindings: bindings.into(),
+            args: args.into(),
+            spreads: spreads.into(),
+            span: self.span_from(start),
+        }))
+    }
+
+    fn bind_requirements(
+        row: &Option<Requires>,
+        params: &[Param],
+        body: &mut Vec<Stmt>,
+    ) -> PResult<()> {
+        let Some(row) = row else { return Ok(()) };
+        let Some(effects) = &row.effects else { return Ok(()) };
+        let mut prefix = Vec::new();
+        for (i, binding) in row.bindings.iter().enumerate() {
+            let Some(name) = binding else { continue };
+            if params.iter().any(|p| p.name.name == name.name) {
+                return Err(syntax_error("Requirement binding duplicates a parameter", name.span));
+            }
+            let effect = effects[i].clone();
+            let slot = effects[..i].iter().filter(|e| e.name == effect.name).count();
+            let span = name.span;
+            let init = Expr { kind: ExprKind::Incoming { effect, slot }, span };
+            prefix.push(Stmt {
+                kind: StmtKind::Let { name: name.clone(), mutable: false, ty: None, init },
+                span,
+            });
+        }
+        body.splice(..0, prefix);
+        Ok(())
     }
 
     /// `<A, B>` after a type or effect name, or nothing.
@@ -2778,7 +2842,8 @@ impl Parser<'_> {
         let params = self.param_list()?;
         let ret = self.return_type()?;
         let requires = self.requirements()?;
-        let body = self.block()?;
+        let mut body = self.block()?;
+        Self::bind_requirements(&requires, &params, &mut body.stmts)?;
         let lambda = Lambda { params, ret, requires, body };
         Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span: self.span_from(start) })
     }

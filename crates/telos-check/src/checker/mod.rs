@@ -1376,7 +1376,7 @@ impl<'p> Checker<'p> {
             }
             (Some(names), [one]) if names.is_empty() => *one,
             (Some(names), spreads) => {
-                // `requires Logger | ..R`: what a callback needs beyond the listed
+                // `requires { Logger, ..R }`: what a callback needs beyond the listed
                 // effects goes to `R`.
                 let r = self.store.req();
                 self.store.reqs.add(r, names.iter().cloned());
@@ -2127,7 +2127,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         }
         ExprKind::Member { object, .. } | ExprKind::Describe(object) => mention_expr(object, out),
         // Lifted before checking (see `lift`); added after it.
-        ExprKind::Impl(_) | ExprKind::Evidence(_) => {}
+        ExprKind::Impl(_) | ExprKind::Incoming { .. } | ExprKind::Evidence(_) => {}
         ExprKind::Call { callee, args, .. } => {
             mention_expr(callee, out);
             for a in args {

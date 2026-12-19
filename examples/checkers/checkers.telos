@@ -278,7 +278,7 @@ fn render(board: Board) -> String {
     "{text}\n{files}"
 }
 
-fn show() -> Unit requires Game | Terminal {
+fn show() -> Unit requires { Game, Terminal } {
     let text = render(Game.Snapshot)
     say("\n{text}")
 }
@@ -411,7 +411,7 @@ fn help() -> Unit requires Terminal {
     say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
 }
 
-fn step(turn: TurnState) -> Unit requires Terminal | Game {
+fn step(turn: TurnState) -> Unit requires { Terminal, Game } {
     Terminal.Write(prompt(turn))
     let command = match Terminal.ReadLine {
         Some(line) => parse(line)
@@ -436,7 +436,7 @@ fn step(turn: TurnState) -> Unit requires Terminal | Game {
     }
 }
 
-fn play_game() -> Outcome requires Game | Terminal {
+fn play_game() -> Outcome requires { Game, Terminal } {
     show()
     loop {
         match Game.Turn {

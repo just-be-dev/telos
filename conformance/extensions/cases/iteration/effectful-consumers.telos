@@ -40,7 +40,7 @@ fn all_logged() -> Bool requires Log {
     })
 }
 
-fn tally(box: String) -> Int requires Mail | Log {
+fn tally(box: String) -> Int requires { Mail, Log } {
     fold(Inbox(box), 0, fn(n: Int, m: String) {
         Log.Note(m)
         n + 1

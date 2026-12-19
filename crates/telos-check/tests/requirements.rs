@@ -221,7 +221,7 @@ fn a_declared_row_bounds_the_inferred_one() {
 fn a_declared_row_is_what_callers_see() {
     let r = verified(&with_effects(
         "
-fn wide() -> Int requires Counter | Log { Counter.Next }
+fn wide() -> Int requires { Counter, Log } { Counter.Next }
 fn caller() { wide() }
 fn heap() requires Heap { mut n = 0
     fn() { n } }
@@ -300,7 +300,7 @@ fn main() {
 }
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }
-fn c() requires Log | Counter { b(3) }
+fn c() requires { Log, Counter } { b(3) }
 fn main2() requires {} { b(3) given counting(4) }
 ",
     ));

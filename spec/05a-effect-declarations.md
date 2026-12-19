@@ -15,7 +15,7 @@ effect Random =
 effect Logger =
     | Info(message: String) -> Unit
 
-fn roll() -> Int requires Random | Logger {
+fn roll() -> Int requires { Random, Logger } {
     let n = Random.Int(1, 6)
     Logger.Info("Rolled {n}")
     n
@@ -34,7 +34,7 @@ operation_param  = [ identifier ":" ] type
 
 ### Function signatures
 
-**Core.** The result annotation and the `requires` clause are independently optional on every function with a body, including public functions, recursive functions and closures. Omitting `requires` asks the compiler to infer the outstanding requirements even when the result type is explicit. An explicit clause is a checked upper bound and the advertised contract. An explicit `requires {}` rules out outstanding implicit requirements. Other purity constraints still apply (§5.4). Each default requirement denotes an implicit implementation parameter for that interface. An implicit parameter is identified by its instantiated effect type. The forms `requires source: Database` and `given source = postgres(url)` are invalid. Explicit instance use is tracked separately by identity (§6.1.1).
+**Core.** The result annotation and the `requires` clause are independently optional on every function with a body, including public functions, recursive functions and closures. Omitting `requires` asks the compiler to infer the outstanding requirements even when the result type is explicit. An explicit clause is a checked upper bound and the advertised contract. An explicit `requires {}` rules out outstanding implicit requirements. Other purity constraints still apply (§5.4). Each default requirement denotes an implicit implementation parameter for that interface. An implicit parameter is identified by its instantiated effect type. A requirement can bind a local name. Names do not participate in matching or appear as labels at the call site. `given source = postgres(url)` remains invalid. Explicit instance use is tracked separately by identity (§6.1.1).
 
 ```text
 fn draw() { Random.Int(1, 6) }
@@ -53,11 +53,36 @@ result       = "Result" "<" type "," errors ">"
 errors       = error_term { "|" error_term } | "_"
 error_term   = error_name | error_set | ".." error_set
 error_set    = error_set_name | error_set_variable
-requirements = "{}" | requirement { "|" requirement } | "_"
-requirement  = effect_type | row_variable | ".." row_variable
+requirements = "_" | requirement | "{" [ requirement { "," requirement } [ "," ] ] "}"
+requirement  = effect_type | row_variable | ".." row_variable | identifier ":" named_type
 ```
 
-In `Result<User?, NotFound | Offline>`, failure carries either error and success can be absent. In `requires Users | Logger`, both capabilities are required. A result annotation constrains completion independently of requirements. Each `_` requests inference only in its own position. Preserve `Result<A, Never>` as a result layer. A plain `Never` has no normal completion.
+In `Result<User?, NotFound | Offline>`, failure carries either error and success can be absent. In `requires { Users, Logger }`, both capabilities are required. A result annotation constrains completion independently of requirements. Each `_` requests inference only in its own position. Preserve `Result<A, Never>` as a result layer. A plain `Never` has no normal completion.
+
+#### Named requirements
+
+Write `requires db: Database` for one binding. Group multiple requirements in braces, just as with `given`. Named and unnamed entries can coexist, as in `requires { db: Database, Logger, ..R }`. Each binding is immutable and local to the body. Reject duplicate names, collisions with parameters and a named entry that repeats a requirement key. Distinct instantiations such as `Reader<Int>` and `Reader<String>` have distinct keys.
+
+For an effect interface, the name denotes the live instance supplied on entry. It follows the lifetime rules for live receivers. A nested `given` can replace the default without changing the named receiver.
+
+For a value type `T`, the binding requires the ordinary effect `Provide<T>` with one operation `Get -> T`. The function reads the value once on entry. The usual implementation resolution rules apply, including canonical implementations. A codec can therefore be an ordinary record of functions.
+
+```text
+effect Database = | Get(key: String) -> String
+type Codec<T> = { encode: fn(T) -> String requires {} }
+impl Provide<Codec<Int>> {
+    Get => { encode: fn(n: Int) { "{n}" } }
+}
+impl real() for Database { Get(key) => "real {key}" }
+impl fake() for Database { Get(key) => "fake {key}" }
+fn use_db<T>(x: T) requires { db: Database, codec: Codec<T>, } {
+    let k = codec.encode(x)
+    (db.Get(k), Database.Get(k)) given fake()
+}
+fn main() { use_db(42) given real() }
+```
+
+Here `main()` returns `("real 42", "fake 42")`. Both calls use the same encoded key. Only the second call uses the nested default.
 
 #### Inference and interfaces
 

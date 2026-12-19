@@ -318,7 +318,7 @@ test("explicit rows bound inferred dependencies, including recursive calls", () 
   const p=load(`${COUNTER}${LOGGER}
 fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
 fn b(n) { a(n) }
-fn c() requires Logger | Counter { b(3) }
+fn c() requires { Logger, Counter } { b(3) }
 fn main() requires {} { b(3) given counting_from(4) }
 `);
   assert.deepEqual(p.signature("b").requirements, ["Counter"]);
@@ -410,4 +410,14 @@ test("packed requests recover their answer type only through an operation patter
     readFileSync(new URL("hidden-answer.telos", cases), "utf8"),
     /answer type is hidden/,
   );
+});
+
+test("a named requirement retains its caller's instance under a nested given", () => {
+  const p = load(`${COUNTER}
+    fn sample() requires c: Counter {
+        (c.Next, Counter.Next, c.Next) given counting_from(10)
+    }
+    fn main() { sample() given counting_from(1) }
+  `);
+  assert.equal(show(p.call("main")), "(1, 10, 2)");
 });

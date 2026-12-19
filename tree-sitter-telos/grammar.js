@@ -443,16 +443,17 @@ module.exports = grammar({
       optional(seq(':', field('type', $._type))),
     ),
 
-    // requires Random | Logger     requires {}     requires _     requires ..R
+    // requires { Random, Logger }     requires {}     requires _     requires ..R
     requires_clause: ($) => prec.right(seq(
       'requires',
       choice(
         alias(seq('{', '}'), $.empty_requirements),
-        commaSepBar($.requirement),
+        $.requirement,
+        seq('{', commaSep1($.requirement), optional(','), '}'),
       ),
     )),
 
-    requirement: ($) => choice($._effect_type, $.type_hole, seq('..', $._effect_type)),
+    requirement: ($) => choice(seq($.identifier, ':', $._effect_type), $._effect_type, $.type_hole, seq('..', $._effect_type)),
 
     _effect_type: ($) => choice($.type_identifier, $.qualified_type, $.generic_type),
 

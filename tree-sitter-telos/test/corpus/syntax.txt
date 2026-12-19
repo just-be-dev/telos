@@ -404,7 +404,7 @@ impl fixed(value: Int) for Counter {
 Impl with a requires row
 ============================================================
 
-impl logged() for Logger requires Console | Clock {
+impl logged() for Logger requires { Console, Clock } {
     Info(m) => Console.Print(m)
 }
 
@@ -474,7 +474,7 @@ Requires clauses
 ============================================================
 
 fn draw() { Random.Int(1, 6) }
-fn typed() -> Int requires Random | Logger { draw() }
+fn typed() -> Int requires { Random, Logger } { draw() }
 fn pure(n: Int) -> Int requires {} { n * 2 }
 fn open() requires _ { 1 }
 fn twice<A, E, R>(work: fn() -> Result<A, E> requires R) -> Result<(A, A), E> requires R {

@@ -93,7 +93,7 @@ fn test_member_discount() {
 }
 ```
 
-Both entry points return `true`. The compiler infers `fn() -> Int requires Catalog` for `subtotal` and `fn(Bool) -> Bool requires Catalog | Payments` for `checkout`. Removing the wallet leaves `Payments` unresolved in `main`. A host supplying no payments implementation must reject that entry point.
+Both entry points return `true`. The compiler infers `fn() -> Int requires Catalog` for `subtotal` and `fn(Bool) -> Bool requires { Catalog, Payments }` for `checkout`. Removing the wallet leaves `Payments` unresolved in `main`. A host supplying no payments implementation must reject that entry point.
 
 
 <!-- spec-nav:start -->

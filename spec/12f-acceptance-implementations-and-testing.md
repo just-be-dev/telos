@@ -19,7 +19,9 @@
 | Call `migrate(old, new_db)` in §3.4.3 | Read from the old connection and write to the new one. Open and close each exactly once. |
 | Parse a second unparenthesized `given` after an infix installation | Reject it; use a braced provision or explicit nesting. |
 | Rename both explicit parameters and both aliases consistently | Preserve implicit requirements and dispatch. |
-| Check `requires source: Database` or `given source = db` | Reject named implicit dependencies. |
+| Check `requires source: Database` under a nested `given` | Keep `source` bound to the incoming instance. Resolve `Database` against the nested default. |
+| Check `given source = db` | Reject caller-side labels. |
+| Check `requires { db: Database, codec: Codec<T> }` for a record type `Codec<T>` | Bind the incoming database and read the codec once through `Provide<Codec<T>>`. |
 | Evaluate `(Counter.Next, pair() given c, Counter.Next) given counting_from(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
 | Evaluate `((Counter.Next, Counter.Next given outer, Counter.Next) given counting_from(50)) given counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
 | Rebind a projected reader and request its hidden writer | Leave the writer requirement unsatisfied absent another provider. |

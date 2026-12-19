@@ -399,12 +399,16 @@ impl<'p> Analyzer<'p> {
             if !info.outlived_by(dest) {
                 continue;
             }
-            if matches!(info.kind, RootKind::Instance | RootKind::Handle | RootKind::Continuation) {
+            if matches!(
+                info.kind,
+                RootKind::Incoming | RootKind::Instance | RootKind::Handle | RootKind::Continuation
+            ) {
                 reported.insert(r);
             }
             let via = Self::render_path(&path);
             match info.kind {
-                RootKind::Instance => self.diag(
+                RootKind::Incoming=> self.diag("capture",format!("{what} retains the incoming requirement {} beyond this call",info.name),site),
+RootKind::Instance => self.diag(
                     "capture",
                     format!(
                         "{what} retains `{}`{via}, but `{}` is valid only inside its installation `given ... as {}` (§6.3)",
@@ -925,6 +929,10 @@ impl<'p> Analyzer<'p> {
             }
             ExprKind::Describe(x) => self.describe(x),
             ExprKind::Evidence(_) => Val::owned(),
+            ExprKind::Incoming { effect, .. } => {
+                let r = self.new_root(RootKind::Incoming, &effect.name, e.span, self.ctx());
+                Val::root(r, Rc::new(Vec::new()))
+            }
         }
     }
 

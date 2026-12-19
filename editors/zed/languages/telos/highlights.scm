@@ -223,9 +223,6 @@
 (union_type
   "|" @operator)
 
-(requires_clause
-  "|" @operator)
-
 (state_case
   "|" @punctuation.special)
 
