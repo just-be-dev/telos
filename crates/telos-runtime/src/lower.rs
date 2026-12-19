@@ -513,6 +513,9 @@ impl Lowerer {
                 Node::Const(Value::Unit)
             }
             ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
+            ExprKind::Incoming { effect, slot } => {
+                handlers::lower_incoming(self.effects.get(&effect.name), *slot)
+            }
             ExprKind::Evidence(effect) => handlers::lower_evidence(effect),
             // The checker lifts implementation expressions to declarations before load.
             ExprKind::Impl(_) => {

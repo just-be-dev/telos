@@ -404,7 +404,7 @@ impl fixed(value: Int) for Counter {
 Impl with a requires row
 ============================================================
 
-impl logged() for Logger requires Console | Clock {
+impl logged() for Logger requires { Console, Clock } {
     Info(m) => Console.Print(m)
 }
 
@@ -474,7 +474,7 @@ Requires clauses
 ============================================================
 
 fn draw() { Random.Int(1, 6) }
-fn typed() -> Int requires Random | Logger { draw() }
+fn typed() -> Int requires { Random, Logger } { draw() }
 fn pure(n: Int) -> Int requires {} { n * 2 }
 fn open() requires _ { 1 }
 fn twice<A, E, R>(work: fn() -> Result<A, E> requires R) -> Result<(A, A), E> requires R {
@@ -2896,3 +2896,88 @@ fn f() {
                 (closure_parameter))
               (expression_statement
                 (identifier)))))))))
+
+============================================================
+Lowercase operations and named requirements
+============================================================
+
+effect Codec<T> = encode(value: T) -> String
+impl Codec<Int> { encode(value) => "int" }
+fn render<T>(value: T) requires codec: Codec<T> { codec.encode(value) }
+fn inspect(r: Effect<Codec<Int>>) {
+    match r {
+        Codec.encode(x) => x
+    }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (effect_declaration
+    (type_identifier)
+    (effect_type_parameters
+      (type_identifier))
+    (operation_declaration
+      (identifier)
+      (operation_parameters
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier)))
+  (impl_declaration
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (impl_body
+      (operation_clause
+        (identifier)
+        (clause_patterns
+          (identifier))
+        (string
+          (string_content)))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (requires_clause
+      (requirement
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (block
+      (expression_statement
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (generic_type
+              (type_identifier)
+              (type_arguments
+                (type_identifier)))))))
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier)
+              (identifier))
+            (identifier)))))))

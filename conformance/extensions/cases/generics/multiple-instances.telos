@@ -19,7 +19,7 @@ impl five() for Default<Int> {
     Value => 5
 }
 
-fn pair<A, B>(a: A, b: B) -> (String, String) requires Display<A> | Display<B> {
+fn pair<A, B>(a: A, b: B) -> (String, String) requires { Display<A>, Display<B> } {
     (Display.Show(a), Display.Show(b))
 }
 
@@ -27,11 +27,11 @@ fn pairs() -> ((String, String), (String, String), (String, String)) {
     (pair(1, "s"), pair("s", 1), pair(1, 2)) given {intd, strd}
 }
 
-fn f(n: Int) -> String requires Display<Int> | Display<String> {
+fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     if n == 0 { Display.Show("s") } else { g(n) }
 }
 
-fn g(n: Int) -> String requires Display<String> | Display<Int> {
+fn g(n: Int) -> String requires { Display<String>, Display<Int> } {
     if n > 5 { f(0) } else { Display.Show(n) }
 }
 

@@ -371,7 +371,7 @@ mod tests {
         let p = program(
             "effect Counter =\n    | Next -> Int\neffect Log =\n    | Info(m: String) -> Unit\n\
              fn draw() { Counter.Next }\n\
-             fn both() requires Log | Counter { draw() }\n\
+             fn both() requires { Log, Counter } { draw() }\n\
              fn pure(n: Int) { n + 1 }\n",
         );
         let sig = |name| p.signature(name).expect("signature").requirements;

@@ -15,7 +15,7 @@ pub fn count<S>(source: S) -> Int requires Iterate<S> {
     n
 }
 
-pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
         if test(item) {
             return true
@@ -24,7 +24,7 @@ pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
     false
 }
 
-pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires Iterate<S, T> | R {
+pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
         if test(item) == false {
             return false
@@ -33,7 +33,7 @@ pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
     true
 }
 
-pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R {
+pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
         if wanted(item) {
             return Some(item)
@@ -43,7 +43,7 @@ pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires
 }
 
 pub fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
-    requires Iterate<S, T> | R {
+    requires { Iterate<S, T>, R } {
     mut acc = initial
     for item in source {
         acc = step(acc, item)
@@ -168,12 +168,12 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // `second`; once `first` has ended, `second` is not asked again.
 pub opaque type Zipped<A, B> = | Zipped(A, B)
 
-pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires Iterate<A> | Iterate<B> {
+pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires { Iterate<A>, Iterate<B> } {
     Zipped(first, second)
 }
 
 impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
-    requires Iterate<A, T, SA> | Iterate<B, U, SB> {
+    requires { Iterate<A, T, SA>, Iterate<B, U, SB> } {
     Start(Zipped(first, second)) => (Iterate.Start(first), Iterate.Start(second))
     Next(Zipped(first, second), (sa, sb)) => match Iterate.Next(first, sa) {
         Some((a, na)) => match Iterate.Next(second, sb) {

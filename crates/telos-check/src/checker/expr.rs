@@ -121,6 +121,32 @@ impl Checker<'_> {
                 let never = matches!(self.store.prune(&t), Ty::Never);
                 if *mutable {
                     self.define_cell(&name.name, t);
+                } else if let ExprKind::Incoming { effect, slot } = &init.kind {
+                    let instance = self
+                        .site_env
+                        .declared
+                        .iter()
+                        .filter(|(n, _)| n == &effect.name)
+                        .nth(*slot)
+                        .map(|(_, args)| args.clone());
+                    if !self.effects.contains_key(&effect.name) {
+                        self.error(
+                            codes::REQUIREMENTS,
+                            "A named requirement must select a concrete interface",
+                            effect.span,
+                        );
+                    }
+                    self.scope.bind(
+                        &name.name,
+                        super::Binding {
+                            ty: t,
+                            mutable: false,
+                            cell: None,
+                            depth: self.scope.depth,
+                            needs: None,
+                            instance,
+                        },
+                    );
                 } else {
                     self.define_value(&name.name, t, needs.map(|v| v.needs));
                 }
@@ -276,6 +302,7 @@ impl Checker<'_> {
             ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
             // Added by the elaboration after checking.
             ExprKind::Evidence(_) => Ty::Unknown,
+            ExprKind::Incoming { effect, .. } => Ty::Live(effect.name.clone()),
             // `lift` replaced every implementation expression before checking.
             ExprKind::Impl(d) => {
                 self.error(
@@ -855,8 +882,7 @@ impl Checker<'_> {
                     .map(|s| s.name.clone())
                     .collect();
                 if candidates.is_empty() {
-                    // Operations are capitalized; a lower-case name is a field of a
-                    // record (§2.3).
+                    // With no candidate operation, a lowercase name selects a field.
                     if !name.starts_with(char::is_uppercase) {
                         return self.field(&o, name, at);
                     }

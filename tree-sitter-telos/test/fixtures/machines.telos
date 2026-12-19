@@ -77,7 +77,7 @@ machine game() for Game {
 }
 
 // Setup statements between `state` and `initial`, and a requires row.
-machine ledger(limit: Int) for Account requires Clock | Audit {
+machine ledger(limit: Int) for Account requires { Clock, Audit } {
     state = Int
 
     let opening = Clock.Now

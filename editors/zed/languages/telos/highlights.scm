@@ -18,7 +18,7 @@
   name: (type_identifier) @type.definition)
 
 (operation_declaration
-  name: (type_identifier) @function.definition)
+  name: [(type_identifier) (identifier)] @function.definition)
 
 ; impl counting_from(start: Int) for Counter { ... }
 (impl_declaration
@@ -29,7 +29,7 @@
 
 ; Next, resume => ...
 (operation_clause
-  operation: (type_identifier) @function.definition)
+  operation: [(type_identifier) (identifier)] @function.definition)
 
 (operation_clause
   continuation: (identifier) @variable.special)
@@ -51,10 +51,10 @@
 
 ; Locked | Over(_), Resign => ...
 (machine_clause
-  operation: (type_identifier) @function.definition)
+  operation: [(type_identifier) (identifier)] @function.definition)
 
 (group_clause
-  operation: (type_identifier) @function.definition)
+  operation: [(type_identifier) (identifier)] @function.definition)
 
 (constructor_pattern
   name: (type_identifier) @constructor)
@@ -221,9 +221,6 @@
   "|" @punctuation.special)
 
 (union_type
-  "|" @operator)
-
-(requires_clause
   "|" @operator)
 
 (state_case

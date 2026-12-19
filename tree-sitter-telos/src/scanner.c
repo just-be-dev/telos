@@ -8,7 +8,7 @@
 // character is lexed as an ordinary `(`, `-` or `[` and starts a new
 // expression (a tuple, a negation or a list literal).
 //
-// SAME_LINE is zero-width: it is emitted before an uppercase name or `..` on
+// SAME_LINE is zero-width: it is emitted before an operation name or `..` on
 // the line of the preceding token, where an effect's first operation case may
 // leave out its `|` (spec 5). A case on its own line needs the `|`.
 //
@@ -60,7 +60,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   if (valid_symbols[SAME_LINE] &&
-      ((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') || lexer->lookahead == '.')) {
+      ((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') ||
+       (lexer->lookahead >= 'a' && lexer->lookahead <= 'z') || lexer->lookahead == '_' || lexer->lookahead == '.')) {
     lexer->mark_end(lexer);
     lexer->result_symbol = SAME_LINE;
     return true;

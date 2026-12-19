@@ -870,7 +870,7 @@ fn count<S>(source: S) -> Int requires Iterate<S> {
     n
 }
 
-fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Iterate<S, T> | R {
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
         if wanted(item) {
             return Some(item)                 // 16. early return from a generic traversal
@@ -880,7 +880,7 @@ fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires Ite
 }
 
 fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
-    requires Iterate<S, T> | R {
+    requires { Iterate<S, T>, R } {
     mut acc = initial
     for item in source {
         acc = step(acc, item)
@@ -1228,7 +1228,7 @@ rules:
    "a nested function has its own inferred or declared parameters"), which
    is inside the `Mapped` implementation's `Next`, so it must be a
    prerequisite of that implementation. That needs
-   `impl<S, A, B, R> Iterate<Mapped<S, A, B, R>, B, St> requires Iterate<S, A, St> | R`
+   `impl<S, A, B, R> Iterate<Mapped<S, A, B, R>, B, St> requires { Iterate<S, A, St>, R }`
    with `R` taken from the stored function's type: a row variable as a
    canonical prerequisite (N6). §5.6.2 and §5.8 do not say whether that is
    allowed.
@@ -1488,7 +1488,7 @@ keep both and fix the evidence per loop (recommended); a single
 source and one by the cursor type. Recommendation: keep both. The single
 operation makes every implementation match on `None` first; the split gives
 coherent cursors by construction but makes generic signatures
-`requires Traverse<S, C> | Step<C, T>`.
+`requires { Traverse<S, C>, Step<C, T> }`.
 
 ## Appendix: experiments
 
@@ -1531,7 +1531,7 @@ impl Iterate<Countdown, Int, Int> {
 | e-return      | `return None` inside a clause                                                                                                      | `error[control]: return outside a function`                                                                                                              |
 | e-own         | `impl Iterate<Board, ...>` for a record alias and `impl<T> Iterate<List<T>, ...>` in the module declaring the effect               | `verified` (the module owns the effect; no modules exist to test the other case)                                                                         |
 | y-early       | Example 10b                                                                                                                        | `(Some(5), None)`                                                                                                                                        |
-| y-each        | `fn each<T, R>(produce: fn() -> Unit requires Yield<T> \| ..R, body: fn(T) -> Unit requires R)`, body mutating a captured `mut`    | `15`                                                                                                                                                     |
+| y-each        | `fn each<T, R>(produce: fn() -> Unit requires { Yield<T>, ..R }, body: fn(T) -> Unit requires R)`, body mutating a captured `mut`    | `15`                                                                                                                                                     |
 | y-exit        | `boundary(fn(exit) { ... given impl Yield<Int> { Emit(v) => { if v > limit { exit(Some(v)) } } } })` over a `for` producer         | `Some(4)`; the producer's code after the loop does not run                                                                                               |
 | y-bracket     | Producer emitting inside `bracket`; handler stops resuming at the second item                                                      | host sees `Log.Say("open")`, `Log.Say("close")`; answer `Some(2)`                                                                                        |
 | y-canonical   | `impl Traverse<Countdown> requires Yield<Int>`; `Traverse.Each(Countdown(n)) given impl Yield<Int> { ... }`                        | Works; with `Traverse<Source, Item>` the request is unresolvable (host-call error), as in e-start                                                        |

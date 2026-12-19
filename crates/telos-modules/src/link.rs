@@ -990,6 +990,7 @@ impl Renamer<'_> {
             | ExprKind::Unit
             | ExprKind::Evidence(_)
             | ExprKind::Continue => {}
+            ExprKind::Incoming { effect, .. } => self.value_name(effect),
             ExprKind::Var(name) => {
                 if self.is_local(name) {
                     return;

@@ -249,7 +249,7 @@ impl Analysis {
                 let items = vec![self.expr(value), self.expr(fallback)];
                 Fallible::any(items)
             }
-            ExprKind::Evidence(_) => Fallible::No,
+            ExprKind::Incoming { .. } | ExprKind::Evidence(_) => Fallible::No,
             ExprKind::Describe(operand) => {
                 // The described operation is not performed; only its arguments run.
                 match &operand.kind {

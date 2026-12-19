@@ -212,7 +212,7 @@ module.exports = grammar({
     operation_declaration: ($) => seq('|', $._operation_signature),
 
     _operation_signature: ($) => seq(
-      field('name', $.type_identifier),
+      field('name', choice($.type_identifier, $.identifier)),
       optional(field('parameters', $.operation_parameters)),
       optional(seq('->', field('result', $._type))),
     ),
@@ -242,9 +242,8 @@ module.exports = grammar({
 
     impl_declaration: ($) => seq(
       'impl',
-      field('name', $.identifier),
-      field('parameters', $.parameters),
-      'for',
+      optional(field('type_parameters', $.type_parameters)),
+      optional(seq(field('name', $.identifier), field('parameters', $.parameters), 'for')),
       field('effect', $._effect_type),
       optional(field('requires', $.requires_clause)),
       field('body', $.impl_body),
@@ -257,7 +256,7 @@ module.exports = grammar({
     ),
 
     operation_clause: ($) => seq(
-      field('operation', $.type_identifier),
+      field('operation', choice($.type_identifier, $.identifier)),
       optional(field('patterns', $.clause_patterns)),
       optional(seq(',', field('continuation', choice($.identifier, $.hole)))),
       '=>',
@@ -332,7 +331,7 @@ module.exports = grammar({
     machine_clause: ($) => seq(
       field('state', $._pattern),
       ',',
-      field('operation', $.type_identifier),
+      field('operation', choice($.type_identifier, $.identifier)),
       optional(field('patterns', $.clause_patterns)),
       '=>',
       field('body', $._expression),
@@ -351,7 +350,7 @@ module.exports = grammar({
     ),
 
     group_clause: ($) => seq(
-      field('operation', $.type_identifier),
+      field('operation', choice($.type_identifier, $.identifier)),
       optional(field('patterns', $.clause_patterns)),
       '=>',
       field('body', $._expression),
@@ -389,6 +388,7 @@ module.exports = grammar({
 
     constructor_pattern: ($) => seq(
       field('name', choice($.type_identifier, $.qualified_type)),
+      optional(seq('.', field('operation', choice($.type_identifier, $.identifier)))),
       optional(seq('(', commaSep($._pattern), optional(','), ')')),
     ),
 
@@ -443,16 +443,17 @@ module.exports = grammar({
       optional(seq(':', field('type', $._type))),
     ),
 
-    // requires Random | Logger     requires {}     requires _     requires ..R
+    // requires { Random, Logger }     requires {}     requires _     requires ..R
     requires_clause: ($) => prec.right(seq(
       'requires',
       choice(
         alias(seq('{', '}'), $.empty_requirements),
-        commaSepBar($.requirement),
+        $.requirement,
+        seq('{', commaSep1($.requirement), optional(','), '}'),
       ),
     )),
 
-    requirement: ($) => choice($._effect_type, $.type_hole, seq('..', $._effect_type)),
+    requirement: ($) => choice(seq($.identifier, ':', $._effect_type), $._effect_type, $.type_hole, seq('..', $._effect_type)),
 
     _effect_type: ($) => choice($.type_identifier, $.qualified_type, $.generic_type),
 

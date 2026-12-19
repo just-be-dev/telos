@@ -47,7 +47,7 @@ effect Reports =
     | Publish(text: String) -> Result<String, PublishError>
 
 fn publish_report(topic: String)
-    -> Result<String?, ModelError | PublishError> requires Model | Approval | Reports
+    -> Result<String?, ModelError | PublishError> requires { Model, Approval, Reports }
 {
     let text = Model.Draft(topic)!
     if (Approval.Wait(text)) {

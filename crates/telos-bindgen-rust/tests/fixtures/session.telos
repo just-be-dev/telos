@@ -10,7 +10,7 @@ type Pair<A, B> = | Pair(A, B)
 
 error Refused(reason: String)
 
-fn session(prompt: String) -> Result<Int, Refused> requires Journal | Ask {
+fn session(prompt: String) -> Result<Int, Refused> requires { Journal, Ask } {
     bracket(fn() { Journal.Note("open") }, fn(_) { Journal.Note("close") }, fn(_) {
         let n = Ask.Question(prompt)
         if n < 0 { Err(Refused("negative")) } else { Ok(n * 2) }

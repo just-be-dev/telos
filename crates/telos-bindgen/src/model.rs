@@ -695,7 +695,11 @@ impl fmt::Display for Type {
                 list(f, params)?;
                 write!(f, ") -> {result}")?;
                 if !requires.is_empty() {
-                    write!(f, " requires {}", requires.join(" | "))?;
+                    if requires.len() == 1 {
+                        write!(f, " requires {}", requires[0])?;
+                    } else {
+                        write!(f, " requires {{ {} }}", requires.join(", "))?;
+                    }
                 }
                 Ok(())
             }

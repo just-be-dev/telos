@@ -66,7 +66,7 @@ fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger { f(f(1)) }
 ### Requirement rows and spreads (§5.8)
 
 ```telos
-fn with_log<R>(f: fn() -> Int requires Logger | ..R) -> Int requires R {
+fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
     f() with quiet
 }
 ```
@@ -111,7 +111,7 @@ such as `impl Display<Int>` (§5.6). The checker also supports implementation
 expressions, forwarding, projections and interface inclusion (§6.1).
 
 A declaration can require several instances of one generic effect. For example,
-`requires Display<A> | Display<B>` gives the body two slots. The checker resolves
+`requires { Display<A>, Display<B> }` gives the body two slots. The checker resolves
 the slots at the call and uses scoped bindings to pass the selected handlers.
 If both keys become `Int`, the slots share one handler. The runtime does no type
 lookup. See `std/iterate.telos` for the two prerequisites of `Zipped`.

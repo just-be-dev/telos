@@ -86,8 +86,9 @@ use crate::value::{Constructor, Family, Name, Value, Variant, format_value as sh
 // --- declarations ---------------------------------------------------------------------
 
 /// An `effect` declaration.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct EffectDef {
+    host_only: bool,
     name: Name,
     /// Its operations, those of included interfaces among them (spec §5.6.5).
     ops: Box<[OpDef]>,
@@ -99,7 +100,7 @@ pub(crate) struct EffectDef {
 }
 
 /// One operation of an effect.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct OpDef {
     name: Name,
     arity: usize,
@@ -228,7 +229,13 @@ impl OpDef {
 impl EffectDef {
     fn new(decl: &ast::EffectDecl, includes: Box<[Name]>, aliases: &Aliases<'_>) -> Self {
         let ops = decl.cases.iter().map(|c| OpDef::new(c, aliases)).collect();
-        Self { name: decl.name.as_str().into(), ops, includes, prelude_wait: false }
+        Self {
+            name: decl.name.as_str().into(),
+            ops,
+            includes,
+            host_only: false,
+            prelude_wait: false,
+        }
     }
 
     /// Whether an installation of this effect answers requests of `effect`.
@@ -649,13 +656,28 @@ fn handler_value(repr: Repr) -> Value {
 #[derive(Debug)]
 pub(crate) enum HandlerNode {
     /// `object.name`; under `describe` (`describe`) it builds a request description.
-    Member { object: NodeId, name: Name, describe: bool },
+    Member {
+        object: NodeId,
+        name: Name,
+        describe: bool,
+    },
     /// `body with implementation as alias`; `only` restricts an elaborated rebinding
     /// of a live reference to one effect (spec §5.6.1).
-    With { body: NodeId, implementation: NodeId, alias: Option<Name>, only: Option<Name> },
+    With {
+        body: NodeId,
+        implementation: NodeId,
+        alias: Option<Name>,
+        only: Option<Name>,
+    },
     /// The installation currently answering requests of `effect`, or unit: evidence
     /// the checker captures to route a request past a nearer installation (§5.6.1).
-    Evidence { effect: Name },
+    Evidence {
+        effect: Name,
+    },
+    Incoming {
+        effect: Rc<EffectDef>,
+        slot: Name,
+    },
     /// The tail of an impl's setup block: install with the setup scope.
     Installed,
 }
@@ -1320,6 +1342,16 @@ pub(crate) fn lower_with(lw: &mut Lowerer, with: &ast::With) -> Node {
     })
 }
 
+// Capture a host route explicitly so it bypasses inner defaults.
+pub(crate) fn lower_incoming(def: Option<Rc<EffectDef>>, index: usize) -> Node {
+    let Some(def) = def else { return Node::Const(Value::Unit) };
+    let slot =
+        if index == 0 { def.name.clone() } else { format!("{}#slot{index}", def.name).into() };
+    let mut effect = (*def).clone();
+    effect.host_only = true;
+    Node::Handler(HandlerNode::Incoming { effect: Rc::new(effect), slot })
+}
+
 pub(crate) fn lower_evidence(effect: &str) -> Node {
     Node::Handler(HandlerNode::Evidence { effect: effect.into() })
 }
@@ -1345,6 +1377,13 @@ pub(crate) fn eval(
         HandlerNode::With { implementation, .. } => {
             m.push(Frame::Handler(HandlerFrame::Operand { node: id, env }));
             m.eval_next(*implementation, env, false);
+        }
+        HandlerNode::Incoming { effect, slot } => {
+            let receiver = match resolve_default(&m.handlers.ctx, slot) {
+                Some(inst) => Repr::Installation(inst),
+                None => Repr::Effect(Rc::clone(effect)),
+            };
+            m.give(handler_value(receiver));
         }
         HandlerNode::Evidence { effect } => {
             let value = match resolve_default(&m.handlers.ctx, effect) {
@@ -1685,8 +1724,16 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
     let Node::Handler(HandlerNode::Member { name, describe, .. }) = code.node(node) else {
         return Err(internal("not a member"));
     };
-    let describe = *describe;
-    let span = Some(code.span(node));
+    select_member(m, object, name, *describe, Some(code.span(node)))
+}
+
+pub(crate) fn select_member(
+    m: &mut Machine,
+    object: Value,
+    name: &str,
+    describe: bool,
+    span: Option<Span>,
+) -> Result<(), Diagnostic> {
     if let Value::Builtin(b) = &object
         && let Some(done) = crate::tasks::member(m, b, name, span)
     {
@@ -1741,6 +1788,32 @@ fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), 
         Body::With(node) => Some(m.code.span(node)),
         Body::Actor(_) => None,
     };
+    // An explicit rebinding of a host receiver masks inner defaults.
+    if let (Value::Handler(HandlerValue(Repr::Effect(e))), Body::With(node)) = (&operand, &body)
+        && e.host_only
+    {
+        let code = Rc::clone(&m.code);
+        let Node::Handler(HandlerNode::With { body, alias, only, .. }) = code.node(*node) else {
+            return Err(internal("not a with"));
+        };
+        let ctx = m.handlers.ctx.take();
+        m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
+        m.handlers.ctx = Some(Rc::new(CtxLink {
+            inst: None,
+            only: Some(only.clone().unwrap_or_else(|| e.name.clone())),
+            parent: ctx,
+        }));
+        let env =
+            match alias {
+                Some(name) => Some(m.heap.alloc(
+                    env,
+                    vec![Binding { name: name.clone(), value: operand, mutable: false }],
+                )),
+                None => env,
+            };
+        m.eval_next(*body, env, false);
+        return Ok(());
+    }
     let (def, args) = match &operand {
         Value::Handler(HandlerValue(Repr::Installation(inst))) if matches!(body, Body::With(_)) => {
             if !inst.active.get() {
@@ -1847,6 +1920,7 @@ fn dispatch_at(
 ) -> Result<(), Diagnostic> {
     let selected = match &req.target {
         Some(inst) => Some(Rc::clone(inst)),
+        None if req.effect.host_only => None,
         None => resolve_default(&m.handlers.ctx, slot.unwrap_or(&req.effect.name)),
     };
     let Some(inst) = selected else {

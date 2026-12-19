@@ -267,7 +267,7 @@ describe("REPL engine", () => {
         "    | Ev(label: String) -> Unit",
         "effect Ask =",
         "    | Name -> String",
-        "fn go() -> String requires Log | Ask {",
+        "fn go() -> String requires { Log, Ask } {",
         '    bracket(fn() { () }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Name })',
         "}",
       ].join("\n"),

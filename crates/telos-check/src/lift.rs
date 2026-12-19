@@ -547,6 +547,7 @@ impl Walker {
             | ExprKind::Bool(_)
             | ExprKind::Unit
             | ExprKind::Continue
+            | ExprKind::Incoming { .. }
             | ExprKind::Evidence(_) => {}
             ExprKind::Var(name) => {
                 let name = name.clone();
@@ -1070,6 +1071,7 @@ fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Continue
         | ExprKind::Var(_)
         | ExprKind::Impl(_)
+        | ExprKind::Incoming { .. }
         | ExprKind::Evidence(_) => {}
         ExprKind::Interp(parts) => {
             for p in parts {

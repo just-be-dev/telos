@@ -31,7 +31,7 @@ fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires P
 
 fn place(order: String, item: Item)
     -> Result<{ order: String, status: Quote, approver: String?, receipt: String? }, OrderFailed>
-    requires Inventory | Approval | Payments
+    requires { Inventory, Approval, Payments }
 {
     let quote = Inventory.Quote(item)!
     match quote {

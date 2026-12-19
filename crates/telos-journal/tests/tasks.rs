@@ -102,7 +102,7 @@ effect Log =
 effect Secret =
     | Read -> Int
 
-fn main() requires Log | Secret {
+fn main() requires { Log, Secret } {
     Task.scope(fn() {
         let a = Task.Fork(fn() { Log.Ev("a") })
         let b = Task.Fork(fn() { Secret.Read })

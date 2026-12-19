@@ -61,7 +61,7 @@ Constructing `describe Storage.Read("name")` leaves its requirement unresolved e
 
 ```telos
 fn pair<A, B>(a: A, b: B) -> (String, String)
-    requires Display<A> | Display<B> {
+    requires { Display<A>, Display<B> } {
     (Display.Show(a), Display.Show(b))
 }
 ```
@@ -132,7 +132,7 @@ fn inspect(reader: Reader) -> String? {
 }
 ```
 
-A single `Storage` installation supplies views of `Reader` and `Writer`. A function with `A requires Reader | Writer` may receive independent capabilities. The checker cannot assemble a `Storage` identity from those requirements. This remains true even if an interface adds no operations of its own.
+A single `Storage` installation supplies views of `Reader` and `Writer`. A function with `A requires { Reader, Writer }` may receive independent capabilities. The checker cannot assemble a `Storage` identity from those requirements. This remains true even if an interface adds no operations of its own.
 
 A projection restricts the available operations while preserving the selected instance's identity, scope, state and control destinations. Passing a store to `inspect` permits only `Reader` operations through that parameter. It grants no way to recover the larger interface. Keep capture, ownership and sharing checks on the reachable evidence (§6.4). A projection never creates a fresh installation or extends a lifetime.
 
@@ -203,7 +203,7 @@ fn execute<F, A>(request: Effect<F, A>) -> A requires F {
 type Job<F> = | Request(Effect<F, String>)
 effect Model<F> = | Generate -> Job<F>
 
-fn agent<F>() -> String requires Model<F> | F {
+fn agent<F>() -> String requires { Model<F>, F } {
     match Model.Generate {
         Request(request) => execute(request)
     }
@@ -291,7 +291,7 @@ At a checked boundary, purity requires a closed, empty residual requirement proj
 | Record type | `{ name: String, ..R }` | Additional disjoint fields (§2.3.2) |
 | Variant declaration | `\| ..R` | Remaining nominal constructors (§2.3.3) |
 | Error set | `Result<A, Timeout \| ..R>` | Union of nominal error alternatives |
-| Requirement row | `A requires Logger \| ..R` | Union of capability requirements |
+| Requirement row | `A requires { Logger, ..R }` | Union of capability requirements |
 | Return signature | `-> B ..R` | Preserve the full computation contract around payload `B` |
 
 Solve an input remainder by matching the known portion and preserving the remainder. For an exact decomposition the remainder excludes the matched entries. In a constructed error or requirement row, repeated entries merge under §5.7.2. A default slot and an explicit identity remain distinct as in §6.1.1. Never infer an arbitrary partition between unknown spreads. Keep symbolic constraints when possible and request an annotation if the public contract or evidence selection remains ambiguous.

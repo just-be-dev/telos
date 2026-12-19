@@ -52,7 +52,7 @@ const GUARDED = [
   "    | Ev(label: String) -> Unit",
   "effect Ask =",
   "    | Question -> Int",
-  "fn guarded() -> Int requires Log | Ask {",
+  "fn guarded() -> Int requires { Log, Ask } {",
   '    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Question })',
   "}",
 ].join("\n");

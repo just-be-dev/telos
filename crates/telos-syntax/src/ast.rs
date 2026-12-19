@@ -289,9 +289,11 @@ pub struct Requires {
     pub effects: Option<Vec<Ident>>,
     /// The type arguments of each entry of `effects`, in the same order: `Display<T>`
     /// (spec §5.6); empty for a non-generic effect.
-    pub args: Vec<Vec<Type>>,
+    pub args: Box<[Vec<Type>]>,
+    /// Optional local name for each entry.
+    pub bindings: Box<[Option<Ident>]>,
     /// `..R` entries: requirement row variables spread into the row (spec §5.8).
-    pub spreads: Vec<Ident>,
+    pub spreads: Box<[Ident]>,
     /// From `requires` to the end of the row.
     pub span: Span,
 }
@@ -603,6 +605,13 @@ pub enum ExprKind {
     /// Not written: the installation currently answering requests of this effect,
     /// captured by the checker's elaboration to route a request (spec §5.6.1).
     Evidence(String),
+    /// A live requirement captured at entry.
+    Incoming {
+        /// Interface of this receiver.
+        effect: Ident,
+        /// Index among instantiations of the same interface.
+        slot: usize,
+    },
 }
 
 /// One entry of a record expression.

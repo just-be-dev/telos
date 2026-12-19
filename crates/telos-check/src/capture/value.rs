@@ -12,6 +12,7 @@ pub(crate) struct RootId(pub(crate) u32);
 /// What a root stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RootKind {
+    Incoming,
     /// A scoped instance, `given h as c` (§6.3): valid only inside its installation.
     Instance,
     /// A task scope (the parameter of a `Task.scope` callback) or a task handle
@@ -67,7 +68,8 @@ impl RootInfo {
             RootKind::Instance | RootKind::Handle => {
                 self.ctx.withs.last().is_some_and(|w| !dest.withs.contains(w))
             }
-            RootKind::Cell
+            RootKind::Incoming
+            | RootKind::Cell
             | RootKind::Continuation
             | RootKind::Param(_)
             | RootKind::ParamResult(_) => !dest.frames.contains(&self.frame()),

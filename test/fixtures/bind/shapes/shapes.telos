@@ -53,7 +53,7 @@ pub fn ask(prompt: String) -> Result<Int, Invalid> requires Ask {
     }
 }
 
-pub fn guarded() -> Int requires Log | Ask {
+pub fn guarded() -> Int requires { Log, Ask } {
     bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) {
         match Ask.Question("q") {
             Ok(n) => n
