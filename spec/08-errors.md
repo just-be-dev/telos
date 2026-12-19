@@ -35,7 +35,7 @@ Reject `fn f() -> NotFound` and `Err("missing")`. A regular type with the same s
 
 ### 8.2 Results and propagation
 
-**Core.** `Result` is a value type with a success parameter and a dedicated error parameter. `Ok` carries a value. `Err` carries a reified error occurrence. `Err` explicitly captures its error operand instead of raising it. `Err(NotFound(id))` creates a fresh occurrence and `Err(err)` retains a bound one. Both produce ordinary results. This special operand position accepts an error construction or bound occurrence, not an arbitrary computation. Payload arguments still evaluate normally: in `Err(NotFound(read_id()!))`, a failure of `read_id` propagates before `NotFound` is constructed.
+**Core.** `Result` is a value type with a success parameter and a dedicated error parameter. `Ok` carries a value. `Err` carries a reified error occurrence. `Err` explicitly captures its error operand instead of raising it. `Err(NotFound(id))` creates a fresh occurrence and `Err(err)` retains a bound one. Both produce ordinary results. A qualified constructor such as `Result<Int, Missing>.Err` retains this capture behavior when selected through an alias or stored in a binding. Its operand must belong to the selected error set. This special operand position accepts an error construction or bound occurrence, not an arbitrary computation. Payload arguments still evaluate normally: in `Err(NotFound(read_id()!))`, a failure of `read_id` propagates before `NotFound` is constructed.
 
 ```text
 type Lookup = Result<User, NotFound | Unavailable>

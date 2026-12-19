@@ -43,7 +43,7 @@ fn execute<F, A>(request: Effect<F, A>) -> A requires F {
 }
 ```
 
-In `execute(describe Workspace.Read("notes"))`, the description fixes
+In `execute(Effect<Workspace>.Read("notes"))`, the description fixes
 `F` to `Workspace`. Only the invocation needs an implementation. The same
 function accepts a request for `Reader<String>` and another for
 `Reader<Int>` in one scope. Each call selects its own key.

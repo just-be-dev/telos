@@ -42,7 +42,7 @@ fn invalid() {
 }
 ```
 
-`snapshot` returns a pure closure over an owned integer. Reject `invalid` because its closure retains `c`. Returning `c.Next` directly would return an owned integer. Returning `describe Counter.Next` would produce an unbound description requiring a counter only on invocation.
+`snapshot` returns a pure closure over an owned integer. Reject `invalid` because its closure retains `c`. Returning `c.Next` directly would return an owned integer. Returning `Effect<Counter>.Next` would produce an unbound description requiring a counter only on invocation.
 
 | Value | May be copied? | May outlive the installation? |
 | --- | --- | --- |
@@ -73,8 +73,8 @@ For a function, infer these facts independently and retain them in the checked i
 {
     let get_db = fn() { db }
     let load = fn() { db.Query("users") }
-    let current = describe Database.Query("users")
-    let cursor = describe Database.Cursor("users")
+    let current = Effect<Database>.Query("users")
+    let cursor = Effect<Database>.Cursor("users")
 } given postgres(url) as db
 ```
 

@@ -3945,10 +3945,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "describe_expression"
-        },
-        {
-          "type": "SYMBOL",
           "name": "member_expression"
         },
         {
@@ -4529,32 +4525,6 @@
         }
       ]
     },
-    "describe_expression": {
-      "type": "PREC",
-      "value": 11,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "STRING",
-            "value": "describe"
-          },
-          {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "member_expression"
-              },
-              {
-                "type": "SYMBOL",
-                "name": "call_expression"
-              }
-            ]
-          }
-        ]
-      }
-    },
     "member_expression": {
       "type": "PREC",
       "value": 14,
@@ -4565,8 +4535,17 @@
             "type": "FIELD",
             "name": "object",
             "content": {
-              "type": "SYMBOL",
-              "name": "_tight_expression"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_tight_expression"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "generic_type"
+                }
+              ]
             }
           },
           {
@@ -5621,6 +5600,23 @@
     }
   ],
   "conflicts": [
+    [
+      "qualified_type",
+      "_place_member"
+    ],
+    [
+      "qualified_type",
+      "_indexable_expression"
+    ],
+    [
+      "generic_type",
+      "_indexable_expression"
+    ],
+    [
+      "qualified_type",
+      "_place_member",
+      "_indexable_expression"
+    ],
     [
       "_indexable_expression",
       "operation_clause"

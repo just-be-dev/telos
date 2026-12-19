@@ -49,7 +49,7 @@ pub(crate) struct Lowerer {
     error: Option<Diagnostic>,
     /// Every union's alternatives, spreads expanded, for `Union.Ctor`.
     unions: HashMap<Name, Vec<(Name, CtorInfo)>>,
-    /// The program's effects, for `describe`.
+    /// The program's effects, for `Effect<F>`.
     effects: handlers::Effects,
 }
 
@@ -417,7 +417,7 @@ impl Lowerer {
             ExprKind::Int(n) => Node::Const(Value::Int(Int::from_literal(n))),
             ExprKind::Str(s) => Node::Const(Value::str(s)),
             ExprKind::Bool(b) => Node::Const(Value::Bool(*b)),
-            ExprKind::Unit => Node::Const(Value::Unit),
+            ExprKind::TypePath(..) | ExprKind::Unit => Node::Const(Value::Unit),
             ExprKind::Tuple(items) => Node::Tuple(items.iter().map(|i| self.expr(i)).collect()),
             ExprKind::Var(name) if name == telos_syntax::prelude::PERFORM_SLOT => {
                 Node::Const(Value::Builtin(Builtin::Perform))
@@ -512,7 +512,7 @@ impl Lowerer {
                 );
                 Node::Const(Value::Unit)
             }
-            ExprKind::Describe(operand) => handlers::lower_describe(self, operand, span),
+            ExprKind::Request(operand, _) => handlers::lower_request(self, operand, span),
             ExprKind::Incoming { effect, slot } => {
                 handlers::lower_incoming(self.effects.get(&effect.name), *slot)
             }

@@ -3129,7 +3129,7 @@ impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
 }
 impl Names<effect {}> { names => "" }
 impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
-    build(x) => describe F.[k](x)
+    build(x) => Effect<F>.[k](x)
 }
 
 ------------------------------------------------------------
@@ -3236,10 +3236,12 @@ impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
         (clause_patterns
           (identifier))
         (call_expression
-          (describe_expression
-            (member_expression
+          (member_expression
+            (generic_type
               (type_identifier)
-              (field_label
-                (identifier))))
+              (type_arguments
+                (type_identifier)))
+            (field_label
+              (identifier)))
           (arguments
             (identifier)))))))

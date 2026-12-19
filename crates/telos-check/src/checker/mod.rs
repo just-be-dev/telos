@@ -862,7 +862,6 @@ impl<'p> Checker<'p> {
             self.decls.insert(name.to_owned(), global);
             self.order.push(name.to_owned());
         }
-        self.declare_types();
         let error_decls: Vec<&ErrorDecl> = self
             .order
             .iter()
@@ -874,6 +873,9 @@ impl<'p> Checker<'p> {
         for decl in &error_decls {
             self.errors.insert(decl.name.name.clone(), Vec::new());
         }
+        // Aliases and union fields may name Result errors, including named sets.
+        self.declare_error_sets();
+        self.declare_types();
         // Error payloads and operation signatures may name each other's types.
         for decl in &error_decls {
             let mut fields = Vec::new();
@@ -891,7 +893,6 @@ impl<'p> Checker<'p> {
             self.errors.insert(decl.name.name.clone(), fields);
         }
         self.store.errors = std::rc::Rc::new(self.errors.clone());
-        self.declare_error_sets();
         let effect_decls: Vec<&EffectDecl> = self
             .order
             .iter()
@@ -2186,7 +2187,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             mention_expr(left, out);
             mention_expr(right, out);
         }
-        ExprKind::Member { object, .. } | ExprKind::Describe(object) => mention_expr(object, out),
+        ExprKind::Member { object, .. } | ExprKind::Request(object, _) => mention_expr(object, out),
         // Lifted before checking (see `lift`); added after it.
         ExprKind::Impl(_) | ExprKind::Incoming { .. } | ExprKind::Evidence(_) => {}
         ExprKind::Call { callee, args, .. } => {
@@ -2258,6 +2259,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         | ExprKind::Float(_)
         | ExprKind::Str(_)
         | ExprKind::Bool(_)
+        | ExprKind::TypePath(..)
         | ExprKind::Unit
         | ExprKind::Continue => {}
     }

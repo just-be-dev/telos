@@ -30,10 +30,10 @@ impl collect() for Counter {
   skips it. After a `resume(v)`, the completion's value is what `resume` returns.
 - Only `impl` declarations parse a completion clause; machines do not.
 
-## Request descriptions (§5.9 "Proposed spelling")
+## Request constructors (§5.9)
 
 ```telos
-let request = describe Directory.Find(Counter.Next)   // Effect<Directory, Int>
+let request = Effect<Directory>.Find(Counter.Next)   // Effect<Directory, Int>
 Effect.perform(request)                               // performs Find now
 ```
 
@@ -42,9 +42,20 @@ to `Directory.Find`. Only the second line calls `Find`. Perform the same
 description again and you'll make another `Find` request with the same
 argument, without calling `Next` again.
 
-`describe F.Name(args)` (or `describe F.Name`) evaluates arguments once in
-order. Supply all arguments and name the operation through its effect. The
-loader rejects explicit receivers (`describe c.Next`), holes and other calls.
+Selecting a payload constructor such as `Effect<Directory>.Find` yields a
+pure function. Applying it evaluates each argument once in source order.
+A nullary selection such as `Effect<Counter>.Next` builds a request immediately.
+A receiver instance cannot serve as an interface type.
+
+```telos
+type Lookup = Effect<Directory, Int>
+let find = Lookup.Find
+let requests = ids |> List.map(find)
+```
+
+The answer index limits which constructors are available. A constructor
+selected through `Effect<Directory>` also retains its precise answer until
+the request is packed.
 
 A description captures no handler installation and adds no requirement for
 the stored operation until you perform it. `Effect.perform(request)` uses the

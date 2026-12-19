@@ -55,7 +55,7 @@ An explicit identity requirement always follows its reference. Canonical resolut
 
 At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed. Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
 
-Constructing `describe Storage.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
+Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
 
 **Core. Multiple requirements of one interface.** An implicit requirement's key consists of the nominal effect declaration and its key arguments (§5.6.6). A row may contain several keys of the same interface. This applies to written and inferred rows, callable parameters, row spreads and implementation prerequisites. Explicit identities remain separate (§6.1.1).
 
@@ -149,15 +149,15 @@ effect Copy<T> = | copy(value: T) -> T
 impl Copy<Never> { copy(value) => value }
 impl<k, T, R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
     copy(value) => match value {
-        [k](payload) => [k](payload)
+        [k](payload) => U.[k](payload)
         ..other => rest.copy(other)
     }
 }
 ```
 
-A computed constructor consumes exactly one normalized payload, evaluated once. Recover the declared arity even for a nullary constructor or a unary constructor whose argument is a tuple. A runtime string never supplies a constructor identity.
+A qualified computed constructor `U.[k]` or `Effect<F>.[k]` is a unary function. It consumes exactly one normalized payload, evaluated once. The short union form `[k](payload)` remains available. Recover the declared arity even for a nullary constructor or a unary constructor whose argument is a tuple. A runtime string never supplies a constructor identity.
 
-For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `describe F.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
+For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `Effect<F>.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
 
 ```text
 effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
@@ -165,7 +165,7 @@ impl Rebuild<effect {}> { rebuild(value) => value }
 impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
     requires rest: Rebuild<R> {
     rebuild(value) => match value {
-        [k](args) => describe F.[k](args)
+        [k](args) => Effect<F>.[k](args)
         ..other => rest.rebuild(other)
     }
 }
@@ -448,7 +448,20 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 
 **Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` names a fully applied effect interface or an effect parameter (§5.6.7) and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
 
-**Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Effect.perform(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
+**Core.** Select a request constructor through its type (§2.3.3). For an operation `Name` of `F` with argument types `P1, …, Pn` and complete answer `A`, the selection `Effect<F>.Name` has type `fn(P1, …, Pn) -> Effect<F, A> requires {}` when the operation has a payload. A nullary selection directly produces an `Effect<F, A>`. Constructing a request never dispatches. The ordinary operation `F.Name` retains its direct-call semantics (§3). An expected result type cannot switch between the two.
+
+The qualifier `Effect<F>` selects from the whole interface. The result retains its answer index until packed (§5.9.3). A qualifier `Effect<F, B>` selects only operations whose full answer is compatible with `B`. Apply the same rules through transparent aliases. Supply all interface type arguments, even if a handler is in scope. Reject instance receivers, unknown operations and holes in a direct request construction. A constructor can be passed as a value without applying it.
+
+```text
+effect Database = | Get(key: String) -> String | Count -> Int
+type Lookup = Effect<Database, String>
+
+fn prepare(keys: List<String>) -> List<Lookup> requires {} {
+    keys |> List.map(Lookup.Get)
+}
+```
+
+Here `Lookup.Count` is a type error. `Effect<Database>.Count` constructs an indexed request with answer `Int`. `Effect.perform(request)` dispatches using the current evidence for the stored interface. No implicit conversions connect answers, requests and closures.
 
 ```text
 effect Directory =
@@ -457,7 +470,7 @@ effect Directory =
 
 fn lookup(id: Int) { Directory.Find(id) }
 
-let request = describe Directory.Find(next_id())
+let request = Effect<Directory>.Find(next_id())
 let answer = Effect.perform(request)
 let answers = List.map(ids, Directory.Find)
 ```
@@ -468,7 +481,7 @@ The first binding evaluates `next_id()` once. Only the second binding dispatches
 
 1. Expand the interface using §5.6.5. Substitute its type arguments and retain each declaration's nominal identity, argument types, result contract, visibility and control and retention rules. Derive one operation pattern per distinct visible operation after diamond deduplication. Require qualification for ambiguous names.
 2. Evaluate supplied arguments once at each application in source order (§3.1). Their evaluation contributes its ordinary effects. Packing already evaluated arguments is pure. Carry all reachable captures, borrows and ownership obligations into the value (§6.4). Reuse requires reusable contents.
-3. Resolve the requested interface at execution using §5.6.1. For example, `describe Storage.Read("name")` retains the `Storage` requirement and the original `Reader.Read` identity. It cannot be executed with only a `Reader`. Dispatch through the selected route with the same control and cleanup behavior as a direct call.
+3. Resolve the requested interface at execution using §5.6.1. For example, `Effect<Storage>.Read("name")` retains the `Storage` requirement and the original `Reader.Read` identity. It cannot be executed with only a `Reader`. Dispatch through the selected route with the same control and cleanup behavior as a direct call.
 4. In pattern position, a payload case `F.Name(patterns)` or a nullary case `F.Name` tests the operation identity and matches stored arguments in declaration order without invoking the operation. A successful match establishes a branch-local equality between the abstract index and the operation's answer. Check the branch under that equality. Reject impossible cases and require coverage of all possible operations. Where inaccessible cases remain possible, require a fallback. Ordinary code cannot forge an index or expose private arguments.
 
 ```text
@@ -490,7 +503,7 @@ fn operation_name(request: Effect<Storage>) -> String requires {} {
 }
 ```
 
-Inspecting `describe Storage.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
+Inspecting `Effect<Storage>.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
 
 #### 5.9.2 Scope, representation and persistence
 
@@ -511,8 +524,8 @@ its generic arguments and included operation identities, stays fixed.
 
 ```text
 let requests: List<Effect<Workspace>> = [
-    describe Workspace.Read("notes"),
-    describe Workspace.Write("hello")
+    Effect<Workspace>.Read("notes"),
+    Effect<Workspace>.Write("hello")
 ]
 ```
 

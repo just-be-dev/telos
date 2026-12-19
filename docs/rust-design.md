@@ -143,7 +143,7 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   forked from `f` into an outer scope (`tasks.Fork` on an enclosing scope) inherits
   it and may outlive the wrapper; once the actor stopped, its first use is a defect
   (`inactive-installation`, "The actor serving E has stopped ...") raised at the
-  call, before any request reaches the host. A closure or `describe` returned from
+  call, before any request reaches the host. A closure or `Effect<F>` returned from
   `f` is not an escape: a nested function resolves its requirements where it is
   invoked (§5.6.1), so it uses the caller's installation (or the host, if the
   caller's checked row says so), never the stopped actor. Not checked statically
@@ -160,8 +160,8 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
       | Receive(source: String) -> String  // a host-named message source
   ```
 
-  `Wait.Choose(list)` and `Wait.Map(request, f)` are built-in combinators, valid
-  only under `describe`; the checker types them as §9.5.1's schematic signatures.
+  The built-in constructors `Effect<Wait>.Choose(list)` and
+  `Effect<Wait>.Map(request, f)` have the schematic signatures in §9.5.1.
   `Effect.perform` of a choice (`wait.rs`) flattens the tree depth-first in list order,
   parks the task on one fresh decision and issues one host request per leaf, all
   with the task's path. The host owns the clock and the message sources (decisions
@@ -182,9 +182,9 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
 
   ```telos
   fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-      let message = describe Wait.Map(incoming, Received)
-      let timeout = describe Wait.Map(describe Wait.Sleep(seconds(5)), fn(unit) { TimedOut })
-      describe Wait.Choose([message, timeout])
+      let message = Effect<Wait>.Map(incoming, Received)
+      let timeout = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(unit) { TimedOut })
+      Effect<Wait>.Choose([message, timeout])
   }
   ```
 

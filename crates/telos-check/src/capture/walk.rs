@@ -790,6 +790,7 @@ RootKind::Instance => self.diag(
             | ExprKind::Float(_)
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
+            | ExprKind::TypePath(..)
             | ExprKind::Unit => Val::owned(),
             ExprKind::Interp(parts) => {
                 for p in parts {
@@ -927,7 +928,7 @@ RootKind::Instance => self.diag(
                 self.state = State::unreachable();
                 Val::owned()
             }
-            ExprKind::Describe(x) => self.describe(x),
+            ExprKind::Request(x, _) => self.request(x),
             ExprKind::Evidence(_) => Val::owned(),
             ExprKind::Incoming { effect, .. } => {
                 let r = self.new_root(RootKind::Incoming, &effect.name, e.span, self.ctx());
@@ -1213,7 +1214,7 @@ RootKind::Instance => self.diag(
         }
     }
 
-    fn describe(&mut self, x: &Expr) -> Val {
+    fn request(&mut self, x: &Expr) -> Val {
         let (callee, args) = match &x.kind {
             ExprKind::Call { callee, args, .. } => (callee.as_ref(), args.as_slice()),
             _ => (x, &[][..]),

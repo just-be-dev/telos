@@ -2553,34 +2553,10 @@ impl Parser<'_> {
 
     /// Prefix `-`s, counted rather than parsed recursively.
     fn unary(&mut self) -> PResult<Expr> {
-        if self.at_describe() {
-            return self.describe_expr();
-        }
         if !self.is_sym(Symbol::Minus) {
             return self.postfix();
         }
         self.negation()
-    }
-
-    /// `describe` followed on the same line by a name: the contextual keyword of
-    /// spec §5.9. A variable named `describe` is never followed by a name.
-    fn at_describe(&self) -> bool {
-        let token = self.peek();
-        if token.kind != TokenKind::Ident || self.text(token) != "describe" {
-            return false;
-        }
-        let next = self.peek_at(1);
-        !next.newline_before && matches!(next.kind, TokenKind::Upper | TokenKind::Ident)
-    }
-
-    /// `describe operand`, the operand a postfix expression.
-    #[inline(never)]
-    fn describe_expr(&mut self) -> PResult<Expr> {
-        self.nested(|p| {
-            let start = p.next().span.start;
-            let operand = p.postfix()?;
-            Ok(Expr { kind: ExprKind::Describe(Box::new(operand)), span: p.span_from(start) })
-        })
     }
 
     #[inline(never)]
@@ -2946,6 +2922,24 @@ impl Parser<'_> {
     /// A literal or a name.
     #[inline(never)]
     fn atom(&mut self) -> PResult<Expr> {
+        // Only commit to a type qualifier after seeing the closing > and a dot.
+        // In particular, A < B is still a comparison.
+        if (self.peek().kind == TokenKind::Upper
+            && self.peek_at(1).kind == TokenKind::Symbol(Symbol::Lt))
+            || self.at_qualified()
+        {
+            let saved = (self.pos, self.depth);
+            if let Ok(ty) = self.named_type()
+                && matches!(&ty.kind, TypeKind::Name {args,..} if !args.is_empty())
+                && self.is_sym(Symbol::Dot)
+            {
+                return Ok(Expr {
+                    span: ty.span,
+                    kind: ExprKind::TypePath(Box::new(ty), String::new()),
+                });
+            }
+            (self.pos, self.depth) = saved;
+        }
         let token = self.peek();
         let span = token.span;
         let kind = match &token.kind {

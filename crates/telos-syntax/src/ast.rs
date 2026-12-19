@@ -603,11 +603,10 @@ pub enum ExprKind {
     Continue,
     /// `return` or `return value`: leave the innermost function (§2.2).
     Return(Option<Box<Expr>>),
-    /// `describe Effect.Op(args)` (spec §5.9): evaluate the arguments once and build
-    /// an `Effect<F, A>` request description without dispatching it. `describe` is a
-    /// contextual keyword; the parser accepts any postfix operand and the checker and
-    /// runtime accept only a fully supplied interface operation.
-    Describe(Box<Expr>),
+    /// Parameterized qualifier of a constructor selection, erased during elaboration.
+    TypePath(Box<Type>, String),
+    /// Internal fully applied request and its optional source type constraint.
+    Request(Box<Expr>, Option<Box<Type>>),
     /// Not written: the installation currently answering requests of this effect,
     /// captured by the checker's elaboration to route a request (spec §5.6.1).
     Evidence(String),
@@ -1288,5 +1287,49 @@ pub fn row_family(name: &str) -> (&str, usize) {
         (base, i)
     } else {
         (name, 0)
+    }
+}
+
+/// Follow just the head of a constructor path. Each alias contributes a frame
+/// mapping its parameters to the arguments in the caller's scope. Keep payload
+/// types unevaluated: the checker resolves those from the original source type.
+/// The linker sees every traversed identity, including aliases of opaque types.
+pub fn constructor_path<'a>(
+    mut name: &'a str,
+    mut args: &'a [Type],
+    aliases: &std::collections::HashMap<&str, &'a TypeDecl>,
+    mut visit: impl FnMut(&str),
+) -> Option<(&'a str, Option<&'a str>)> {
+    let mut frames: Vec<(&[Ident], &[Type])> = vec![];
+    let mut request = false;
+    loop {
+        if let Some((params, actual)) = frames.last()
+            && let Some(index) = params.iter().position(|p| p.name == name)
+        {
+            let TypeKind::Name { name: n, args: a } = &actual.get(index)?.kind else { return None };
+            (name, args) = (&n.name, a);
+            frames.pop();
+            continue;
+        }
+        visit(name);
+        if request {
+            return Some(("Effect", Some(name)));
+        }
+        if name == "Effect" {
+            let TypeKind::Name { name: n, args: a } = &args.first()?.kind else { return None };
+            request = true;
+            (name, args) = (&n.name, a);
+            continue;
+        }
+        let Some(d) = aliases.get(name) else { return Some((name, None)) };
+        if frames.len() >= aliases.len() || d.params.len() != args.len() {
+            return None;
+        }
+        let TypeBody::Alias(Type { kind: TypeKind::Name { name: n, args: a }, .. }) = &d.body
+        else {
+            return None;
+        };
+        frames.push((&d.params, args));
+        (name, args) = (&n.name, a);
     }
 }

@@ -610,11 +610,11 @@ pub(crate) struct OpRef {
     op: usize,
     /// The installation an explicit receiver selected; `None` resolves at invocation.
     target: Option<Rc<Installation>>,
-    /// Under `describe`: applying it builds a [`Described`] instead of dispatching.
-    describe: bool,
+    /// Under `Effect<F>`: applying it builds a [`Described`] instead of dispatching.
+    construct: bool,
 }
 
-/// `describe Effect.Op(args)`: an `Effect<F, A>` request description (spec §5.9).
+/// `Effect<F>.Op(args)`: an `Effect<F, A>` request description (spec §5.9).
 /// It holds the evaluated arguments and no installation; `Effect.perform` performs it
 /// under the evidence current at the invocation, as often as it is invoked.
 #[derive(Debug)]
@@ -642,7 +642,7 @@ enum Repr {
     Op(Rc<OpRef>),
     /// `resume` in an explicit clause.
     Resume(Rc<Resumption>),
-    /// `describe Random.Int(1, 6)`.
+    /// `Effect<Random>.Int(1, 6)`.
     Described(Rc<Described>),
 }
 
@@ -655,11 +655,11 @@ fn handler_value(repr: Repr) -> Value {
 /// A lowered handler construct.
 #[derive(Debug)]
 pub(crate) enum HandlerNode {
-    /// `object.name`; under `describe` (`describe`) it builds a request description.
+    /// `object.name`; on `Effect<F>` it builds a request description.
     Member {
         object: NodeId,
         name: Name,
-        describe: bool,
+        construct: bool,
     },
     /// `body with implementation as alias`; `only` restricts an elaborated rebinding
     /// of a live reference to one effect (spec §5.6.1).
@@ -1251,15 +1251,15 @@ fn setup_block(lw: &mut Lowerer, init: &[ast::Stmt], span: Span) -> NodeId {
 /// Lower `object.name`.
 pub(crate) fn lower_member(lw: &mut Lowerer, object: &ast::Expr, name: &ast::Ident) -> Node {
     let object = lw.expr(object);
-    Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), describe: false })
+    Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), construct: false })
 }
 
-/// Lower `describe Effect.Op(args)` or `describe Effect.Op` (spec §5.9, Proposed
-/// spelling) to a call of the described operation's constructor: the arguments are
+/// Lower `Effect<F>.Op(args)` or `Effect<F>.Op` (spec §5.9)
+/// to a call of the described operation's constructor: the arguments are
 /// evaluated once, in order, and the request is not dispatched. Only a fully supplied
 /// operation of a declared effect named through the effect qualifies; an explicit
 /// receiver, a hole or any other operand fails the load.
-pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) -> Node {
+pub(crate) fn lower_request(lw: &mut Lowerer, operand: &ast::Expr, span: Span) -> Node {
     let reject = |lw: &mut Lowerer, message: String| {
         lw.reject(load_error(codes::UNSUPPORTED, message, span));
         Node::Const(Value::Unit)
@@ -1269,17 +1269,11 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
         ExprKind::Call { callee, args, .. } => match &callee.kind {
             ExprKind::Member { object, name } => (object, name, Some(args)),
             _ => {
-                return reject(
-                    lw,
-                    "describe takes an operation call F.Name(args) or a nullary F.Name".into(),
-                );
+                return reject(lw, "Expected a request constructor Effect<F>.Name".into());
             }
         },
         _ => {
-            return reject(
-                lw,
-                "describe takes an operation call F.Name(args) or a nullary F.Name".into(),
-            );
+            return reject(lw, "Expected a request constructor Effect<F>.Name".into());
         }
     };
     let effect = match &object.kind {
@@ -1287,15 +1281,10 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
             lw.effect(ast::row_family(n).0).unwrap_or_else(|| unreachable!())
         }
         ExprKind::Var(n) => {
-            return reject(
-                lw,
-                format!(
-                    "describe takes an operation named through its effect, not the explicit receiver {n}"
-                ),
-            );
+            return reject(lw, format!("Expected an interface type, found instance {n}"));
         }
         _ => {
-            return reject(lw, "describe takes an operation named through its effect".into());
+            return reject(lw, "Expected an effect interface".into());
         }
     };
     let Some(op) = effect.op(name.as_str()) else {
@@ -1307,7 +1296,7 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
         return reject(
             lw,
             format!(
-                "describe needs every argument of {}.{}: it takes {arity}, got {}",
+                "Supply every argument of {}.{}: it takes {arity}, got {}",
                 effect.name,
                 name.as_str(),
                 args.len()
@@ -1319,14 +1308,14 @@ pub(crate) fn lower_describe(lw: &mut Lowerer, operand: &ast::Expr, span: Span) 
         match arg {
             ast::Arg::Expr(e) => nodes.push(Some(lw.expr(e))),
             ast::Arg::Hole(_) => {
-                return reject(lw, "describe takes no holes; supply every argument".into());
+                return reject(lw, "A request constructor needs every argument".into());
             }
         }
     }
     let receiver = ast::Expr { span: object.span, kind: ExprKind::Var(effect.name.to_string()) };
     let object = lw.expr(&receiver);
     let member =
-        Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), describe: true });
+        Node::Handler(HandlerNode::Member { object, name: name.as_str().into(), construct: true });
     let callee = lw.code.add(member, operand.anchor());
     Node::Call { callee, args: nodes.into() }
 }
@@ -1722,17 +1711,17 @@ pub(crate) fn unwind(
 /// The object of a member is known.
 fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic> {
     let code = Rc::clone(&m.code);
-    let Node::Handler(HandlerNode::Member { name, describe, .. }) = code.node(node) else {
+    let Node::Handler(HandlerNode::Member { name, construct, .. }) = code.node(node) else {
         return Err(internal("not a member"));
     };
-    select_member(m, object, name, *describe, Some(code.span(node)))
+    select_member(m, object, name, *construct, Some(code.span(node)))
 }
 
 pub(crate) fn select_member(
     m: &mut Machine,
     object: Value,
     name: &str,
-    describe: bool,
+    construct: bool,
     span: Option<Span>,
 ) -> Result<(), Diagnostic> {
     if let Value::Builtin(b) = &object
@@ -1767,19 +1756,19 @@ pub(crate) fn select_member(
             span,
         ));
     };
-    if describe && target.is_some() {
+    if construct && target.is_some() {
         return Err(defect(
             codes::TYPE_MISMATCH,
-            "describe takes an operation named through its effect, not an explicit receiver",
+            "A request constructor requires an interface type",
             span,
         ));
     }
-    if effect.ops[op].arity == 0 && !describe {
+    if effect.ops[op].arity == 0 && !construct {
         // A selected answer is a value even if it is an `error` (the reference
         // checks only call results).
         return dispatch(m, Request { effect, op, args: Vec::new(), target }, span, true);
     }
-    m.give(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target, describe }))));
+    m.give(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target, construct }))));
     Ok(())
 }
 
@@ -2231,7 +2220,7 @@ pub(crate) fn apply(
                     site,
                 ));
             }
-            if o.describe {
+            if o.construct {
                 let described =
                     Described { effect: Rc::clone(&o.effect), op: o.op, args: args.into() };
                 m.give(handler_value(Repr::Described(Rc::new(described))));

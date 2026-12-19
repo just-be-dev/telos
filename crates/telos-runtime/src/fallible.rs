@@ -250,7 +250,7 @@ impl Analysis {
                 Fallible::any(items)
             }
             ExprKind::Incoming { .. } | ExprKind::Evidence(_) => Fallible::No,
-            ExprKind::Describe(operand) => {
+            ExprKind::Request(operand, _) => {
                 // The described operation is not performed; only its arguments run.
                 match &operand.kind {
                     ExprKind::Call { args, .. } => Fallible::any(self.args(args)),
@@ -318,6 +318,7 @@ impl Analysis {
             | ExprKind::Float(_)
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
+            | ExprKind::TypePath(..)
             | ExprKind::Unit
             | ExprKind::Continue
             | ExprKind::Lambda(_) => Fallible::No,

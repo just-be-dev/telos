@@ -23,6 +23,7 @@ use telos_syntax::ast::{
 };
 
 use crate::codes;
+pub(crate) mod constructors;
 mod rows;
 
 /// A program after [`lift`].
@@ -48,6 +49,7 @@ pub(crate) fn lift(program: &Program) -> Lifted {
     out.library = telos_syntax::library::link_iterate(&mut out.program);
     expand_inclusions(&mut out);
     rows::expand(&mut out);
+    constructors::expand(&mut out.program, &mut out.diagnostics);
     lift_expressions(&mut out);
     expand_spreads(&mut out);
     out
@@ -353,6 +355,7 @@ fn forwarding_clause(source: &Ident, op: &Ident, arity: usize) -> Clause {
 fn lift_expressions(out: &mut Lifted) {
     let decls = std::mem::take(&mut out.program.decls);
     let mut result = Vec::with_capacity(decls.len());
+
     for mut decl in decls {
         let mut w = Walker::default();
         match &mut decl {
@@ -555,6 +558,7 @@ impl Walker {
             | ExprKind::Float(_)
             | ExprKind::Str(_)
             | ExprKind::Bool(_)
+            | ExprKind::TypePath(..)
             | ExprKind::Unit
             | ExprKind::Continue
             | ExprKind::Incoming { .. }
@@ -589,7 +593,7 @@ impl Walker {
             | ExprKind::Forward { operand: x, .. }
             | ExprKind::Absent { operand: x, .. }
             | ExprKind::OptionalMember { object: x, .. }
-            | ExprKind::Describe(x) => self.expr(x),
+            | ExprKind::Request(x, _) => self.expr(x),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Index { object: left, index: right, .. } => {
                 self.expr(left);
@@ -1078,6 +1082,7 @@ pub(crate) fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Float(_)
         | ExprKind::Str(_)
         | ExprKind::Bool(_)
+        | ExprKind::TypePath(..)
         | ExprKind::Unit
         | ExprKind::Continue
         | ExprKind::Var(_)
@@ -1105,7 +1110,7 @@ pub(crate) fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         | ExprKind::Forward { operand: x, .. }
         | ExprKind::Absent { operand: x, .. }
         | ExprKind::OptionalMember { object: x, .. }
-        | ExprKind::Describe(x) => visit(x, f),
+        | ExprKind::Request(x, _) => visit(x, f),
         ExprKind::Binary { left, right, .. }
         | ExprKind::Index { object: left, index: right, .. } => {
             visit(left, f);

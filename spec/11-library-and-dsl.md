@@ -45,7 +45,7 @@ A Scene or Play handle exposes neither direct message injection nor model access
 test("increment during a pending reset", fn() {
     story(Counter, fn(s) {
         s.send(ResetLater)
-        let delay = s.pending(describe Clock.Sleep(seconds(1)))
+        let delay = s.pending(Effect<Clock>.Sleep(seconds(1)))
         s.keep_pending(delay)
         s.send(Add(1))
         assert(s.model() == 1)
@@ -92,7 +92,7 @@ Vary only choices permitted by the runtime contract (§9 and §10.4). For exampl
 **Core library design.** A mock matching an `Effect<F, A>` accepts answers of type `A`. A UI command can pair the same description with a mapping from `A` to its message type. A heterogeneous command queue hides each entry's answer type while preserving the relationship between request and mapping. The mapping must satisfy the queue's capture, transfer and lifetime checks. A stored closure can prevent serialization even if the request is portable.
 
 ```text
-command(describe Clock.Sleep(seconds(1)), fn() { Reset })
+command(Effect<Clock>.Sleep(seconds(1)), fn() { Reset })
 ```
 
 Here executing `Sleep` returns `Unit`. The explicit zero-argument closure is the unit-specific library adapter. The Story in §11.2 supplies `()` and the component's own mapping produces `Reset`. For a fallible operation the mapping receives the full result, including any reified error. A strict mock for `Directory.Count` can return `Ok(3)` or a declared `Err`, and must reject `Ok(None)`.
