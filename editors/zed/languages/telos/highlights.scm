@@ -70,7 +70,10 @@
   name: (identifier) @property)
 
 (type_parameters
-  (type_identifier) @type.parameter)
+  [(type_identifier) (identifier)] @type.parameter)
+
+(field_label
+  [(type_identifier) (identifier)] @type.parameter)
 
 ; effect Iterate<Source -> Item, State>
 (effect_type_parameters

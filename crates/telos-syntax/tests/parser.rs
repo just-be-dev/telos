@@ -697,7 +697,11 @@ fn answer_contracts_and_request_descriptions() {
     let Decl::Fn(f) = &program.decls[2] else { panic!("fn") };
     assert_eq!(f.type_params.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["A"]);
     let text = "fn f<a>() { 1 }";
-    assert!(rendered(text).contains("Expected upper"), "{text}: {}", rendered(text));
+    assert!(
+        rendered(text).contains("A lowercase parameter must select a record field"),
+        "{text}: {}",
+        rendered(text)
+    );
 }
 
 #[test]

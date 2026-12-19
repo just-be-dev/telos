@@ -119,6 +119,7 @@ pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Modul
         base,
         tokens,
         pos: 0,
+        label: None,
         prev_end: base,
         depth: 0,
         max_depth: options.max_depth,
@@ -150,6 +151,8 @@ struct Parser<'s> {
     base: u32,
     tokens: Vec<Token>,
     pos: usize,
+    // Bracketed field names are scoped to the enclosing declaration.
+    label: Option<Ident>,
     /// End of the last consumed token: the end of the node being finished.
     prev_end: u32,
     depth: u32,
@@ -455,6 +458,27 @@ impl Parser<'_> {
                     self.describe(self.peek())
                 )));
             };
+            if let Some(label) = self.label.take() {
+                let input = |t: &Type| match &t.kind {
+                    TypeKind::Record { fields, .. } => {
+                        fields.iter().any(|f| f.name.label() == Some(label.name.as_str()))
+                    }
+                    _ => false,
+                };
+                let bound = match &decl {
+                    Decl::Fn(f) => f.params.iter().filter_map(|p| p.ty.as_ref()).any(input),
+                    Decl::Impl(i) if i.kind == ImplKind::Canonical => {
+                        i.effect_args.iter().any(input)
+                    }
+                    _ => false,
+                };
+                if !bound {
+                    return Err(syntax_error(
+                        "A label must be determined by a function input or canonical implementation head",
+                        label.span,
+                    ));
+                }
+            }
             decls.push(decl);
             visibility.resize(decls.len(), vis);
             debug_assert!(decls.len() > before);
@@ -1231,6 +1255,7 @@ impl Parser<'_> {
         let ImplHead { kind, start, name, type_params, params, effect, effect_args, requires } =
             head;
         Self::bind_requirements(&requires, &params, &mut init)?;
+        Self::bind_label(&type_params, &params, effect_args.iter(), &mut init)?;
         Ok(ImplDecl {
             kind,
             name,
@@ -1375,13 +1400,19 @@ impl Parser<'_> {
                 });
                 break;
             }
-            let name = self.expect_ident()?;
+            let name = self.field_label()?;
             let pattern = if self.is_sym(Symbol::Colon) {
                 self.next();
                 Some(self.pattern()?)
             } else {
                 None
             };
+            if name.label().is_some() && pattern.is_none() {
+                return Err(syntax_error(
+                    "A polymorphic label needs a binding after ':'",
+                    name.span,
+                ));
+            }
             fields.push(FieldPattern { name, pattern });
             if !self.is_sym(Symbol::RBrace) {
                 self.expect_sym(Symbol::Comma)?;
@@ -1499,6 +1530,12 @@ impl Parser<'_> {
         let requires = self.requirements()?;
         let mut body = self.block()?;
         Self::bind_requirements(&requires, &params, &mut body.stmts)?;
+        Self::bind_label(
+            &type_params,
+            &params,
+            params.iter().filter_map(|p| p.ty.as_ref()),
+            &mut body.stmts,
+        )?;
         Ok(FnDecl {
             name,
             type_params,
@@ -1511,7 +1548,7 @@ impl Parser<'_> {
     }
 
     /// `<A, B>` after a function name: its type parameters (spec §5.9.1 writes
-    /// `fn answer<A>(request: Effect<Directory, A>) -> A`). Each is an upper-case name.
+    /// `fn answer<A>(request: Effect<Directory, A>) -> A`). Lowercase parameters must bind record labels.
     fn type_params(&mut self) -> PResult<Vec<Ident>> {
         if !self.is_sym(Symbol::Lt) {
             return Ok(Vec::new());
@@ -1519,7 +1556,7 @@ impl Parser<'_> {
         self.next();
         let mut out = Vec::new();
         loop {
-            out.push(self.expect_upper()?);
+            out.push(self.member_name()?);
             if !self.is_sym(Symbol::Comma) {
                 break;
             }
@@ -1670,6 +1707,63 @@ impl Parser<'_> {
         }))
     }
 
+    /// A label is inferred from a record input. Its spelling becomes a literal
+    /// in each specialization, never a runtime argument or a dynamic lookup.
+    fn bind_label<'t>(
+        generics: &[Ident],
+        params: &[Param],
+        inputs: impl Iterator<Item = &'t Type>,
+        body: &mut Vec<Stmt>,
+    ) -> PResult<()> {
+        let mut label = None;
+        for t in inputs {
+            let TypeKind::Record { fields, .. } = &t.kind else { continue };
+            for f in fields {
+                let Some(k) = f.name.label() else { continue };
+                let Some(id) = generics.iter().find(|p| p.name == k) else {
+                    return Err(syntax_error(
+                        format!("Undeclared label parameter {k}"),
+                        f.name.span,
+                    ));
+                };
+                if fields.len() != 1 || label.is_some_and(|prior: &Ident| prior.name != k) {
+                    return Err(syntax_error(
+                        "Select one label per record step, with the remaining fields in ..R",
+                        f.name.span,
+                    ));
+                }
+                label = Some(id);
+            }
+        }
+        for id in generics {
+            if id.name.starts_with(char::is_lowercase) && label != Some(id) {
+                return Err(syntax_error(
+                    "A lowercase parameter must select a record field with [k]",
+                    id.span,
+                ));
+            }
+        }
+        if let Some(id) = label {
+            let duplicate = body.iter().any(|s| match &s.kind {
+                StmtKind::Let { name, .. } => name.name == id.name,
+                _ => false,
+            });
+            if params.iter().any(|p| p.name.name == id.name) || duplicate {
+                return Err(syntax_error("Label parameter duplicates a binding", id.span));
+            }
+            let span = id.span;
+            let init = Expr { kind: ExprKind::Str(String::new()), span };
+            body.insert(
+                0,
+                Stmt {
+                    kind: StmtKind::Let { name: id.clone(), mutable: false, ty: None, init },
+                    span,
+                },
+            );
+        }
+        Ok(())
+    }
+
     fn bind_requirements(
         row: &Option<Requires>,
         params: &[Param],
@@ -1789,6 +1883,25 @@ impl Parser<'_> {
 
     /// `{ name: T, ..R }` (spec §2.3.2).
     #[inline(never)]
+    fn field_label(&mut self) -> PResult<Ident> {
+        if !self.is_sym(Symbol::LBracket) {
+            return self.expect_ident();
+        }
+        let start = self.next().span.start;
+        let id = self.member_name()?;
+        self.expect_sym(Symbol::RBracket)?;
+        if let Some(previous) = self.label.as_ref()
+            && previous.name != id.name
+        {
+            return Err(syntax_error(
+                format!("Expected label [{}], found [{}]", previous.name, id.name),
+                id.span,
+            ));
+        }
+        self.label.get_or_insert_with(|| id.clone());
+        Ok(Ident { name: format!("[{}]", id.name), span: self.span_from(start) })
+    }
+
     fn record_type(&mut self) -> PResult<Type> {
         let start = self.next().span.start;
         let mut fields = Vec::new();
@@ -1802,7 +1915,7 @@ impl Parser<'_> {
                 }
                 break;
             }
-            let name = self.expect_ident()?;
+            let name = self.field_label()?;
             self.expect_sym(Symbol::Colon)?;
             let ty = self.ty()?;
             fields.push(FieldType { name, ty });
@@ -1874,6 +1987,9 @@ impl Parser<'_> {
     fn at_record(&self) -> bool {
         self.is_sym(Symbol::LBrace)
             && (self.is_sym_at(Symbol::DotDot, 1)
+                || (self.is_sym_at(Symbol::LBracket, 1)
+                    && self.is_sym_at(Symbol::RBracket, 3)
+                    && self.is_sym_at(Symbol::Colon, 4))
                 || (self.peek_at(1).kind == TokenKind::Ident && self.is_sym_at(Symbol::Colon, 2)))
     }
 
@@ -1892,7 +2008,7 @@ impl Parser<'_> {
                 p.next();
                 entries.push(RecordEntry::Spread(p.expression()?));
             } else {
-                let name = p.expect_ident()?;
+                let name = p.field_label()?;
                 p.expect_sym(Symbol::Colon)?;
                 entries.push(RecordEntry::Field { name, value: p.expression()? });
             }
@@ -2445,7 +2561,16 @@ impl Parser<'_> {
                 Symbol::LBracket => {
                     self.enter()?;
                     let (index, open) = self.index_brackets()?;
-                    ExprKind::Index { object: Box::new(expr), index: Box::new(index), open }
+                    if let ExprKind::Var(n) = &index.kind
+                        && self.label.as_ref().is_some_and(|id| id.name == *n)
+                    {
+                        ExprKind::Member {
+                            object: Box::new(expr),
+                            name: Ident { name: format!("[{n}]"), span: index.span },
+                        }
+                    } else {
+                        ExprKind::Index { object: Box::new(expr), index: Box::new(index), open }
+                    }
                 }
                 Symbol::Bang => {
                     self.enter()?;

@@ -541,6 +541,15 @@ impl Checker<'_> {
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
+            if !self.want_callee_args
+                && matches!(&scheme.ty, Ty::Fn(params,..) if params.iter().any(super::canonical::has_label))
+            {
+                self.error(
+                    codes::RECORD,
+                    "Call a label-polymorphic function directly to determine its field",
+                    span,
+                );
+            }
             if self.full_rows.contains_key(name) && !self.direct_callee {
                 let message = format!(
                     "{name} spreads a full row in its result; this prototype passes the row's evidence only to direct calls, so it cannot be used as a value"
@@ -1423,6 +1432,33 @@ impl Checker<'_> {
                 Arg::Hole(_) => None,
             })
             .collect();
+        let mut c = c;
+        if let Ty::Fn(ps, ret, _) = &mut c
+            && ps.iter().any(super::canonical::has_label)
+        {
+            let actual: Vec<_> = arg_tys
+                .iter()
+                .map(|arg| arg.as_ref().map_or(Ty::Unknown, |(t, _)| t.clone()))
+                .collect();
+            if let ExprKind::Var(owner) = &callee.kind
+                && let Some(field) = super::canonical::select_label(&self.store, ps, &actual)
+                && !field.starts_with('[')
+            {
+                super::canonical::replace_label(ret, &field);
+                self.labels.push(crate::report::LabelUse {
+                    owner: owner.clone(),
+                    field,
+                    call: Some(callee.span),
+                });
+            } else {
+                self.error(
+                    codes::RECORD,
+                    "A polymorphic label needs a direct call with a closed, nonempty record",
+                    at,
+                );
+                return Ty::Unknown;
+            }
+        }
         // The row a call runs: `None` for configuring a handler, which runs nothing.
         let (params, ret, what, req) = match &c {
             Ty::Never | Ty::Unknown => return c,

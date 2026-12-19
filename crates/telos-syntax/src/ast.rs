@@ -59,6 +59,12 @@ pub struct Ident {
 }
 
 impl Ident {
+    /// The parameter of a computed record label. Brackets cannot occur in an
+    /// ordinary identifier, so symbolic and concrete fields are disjoint.
+    pub fn label(&self) -> Option<&str> {
+        self.name.strip_prefix('[')?.strip_suffix(']')
+    }
+
     /// The name as a string slice.
     #[must_use]
     pub fn as_str(&self) -> &str {

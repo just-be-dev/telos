@@ -404,6 +404,7 @@ pub(crate) struct Checker<'p> {
     /// The resolution environment of the body being checked.
     site_env: canonical::SiteEnv,
     /// The canonical installations decided so far.
+    labels: Vec<crate::report::LabelUse>,
     canonical_wraps: Vec<crate::report::CanonicalWrap>,
     /// Requirements an inferred declaration leaves unresolved, with their arguments
     /// and where the first was requested.
@@ -585,6 +586,7 @@ impl<'p> Checker<'p> {
             callee_param_needs: Vec::new(),
             site_env: canonical::SiteEnv::default(),
             canonical_wraps: Vec::new(),
+            labels: Vec::new(),
             inferred_exports: HashMap::new(),
             traversal_sources: HashMap::new(),
             req_arg_schemes: HashMap::new(),
@@ -721,6 +723,7 @@ impl<'p> Checker<'p> {
                     evidence,
                     row_tails,
                     canonical,
+                    labels: self.labels,
                 },
                 promoted,
                 interfaces,

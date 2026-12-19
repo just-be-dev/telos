@@ -39,6 +39,7 @@ mod checker;
 pub mod codes;
 mod gate;
 pub mod interface;
+mod labels;
 mod lift;
 mod provisions;
 mod report;

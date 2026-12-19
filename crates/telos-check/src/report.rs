@@ -135,6 +135,21 @@ pub struct Elaboration {
     /// Requirements routed to canonical implementations or rebound evidence (spec
     /// §5.6.1), sorted by span.
     pub canonical: Vec<CanonicalWrap>,
+    /// Concrete field selections for canonical implementations and direct calls.
+    pub(crate) labels: Vec<LabelUse>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LabelUse {
+    pub owner: String,
+    pub field: String,
+    pub call: Option<Span>,
+}
+
+impl LabelUse {
+    pub(crate) fn specialized(&self) -> String {
+        format!("{}#field#{}", self.owner, self.field)
+    }
 }
 
 /// A call or operation request whose evidence the checker routes (spec §5.6.1): the

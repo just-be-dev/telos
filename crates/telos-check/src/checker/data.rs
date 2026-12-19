@@ -284,7 +284,14 @@ impl Checker<'_> {
             }
         }
         let rest = rest.map(|r| {
-            let t = self.decl_params.get(&r.name).cloned().unwrap_or_else(|| self.store.fresh());
+            let t = self
+                .decl_params
+                .get(&r.name)
+                .cloned()
+                .or_else(|| {
+                    self.type_params.iter().find(|(n, _)| n == &r.name).map(|(_, v)| v.clone())
+                })
+                .unwrap_or_else(|| self.store.fresh());
             Box::new(t)
         });
         Ty::Record(out, rest)

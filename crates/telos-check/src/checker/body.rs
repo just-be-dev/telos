@@ -198,7 +198,6 @@ impl Checker<'_> {
         let fresh_scope = self.handler_scope(&decl.params, sig);
         let saved = std::mem::replace(&mut self.scope, fresh_scope);
         self.push_req_frame(handler_deps(sig));
-        self.setup(&decl.init, &name);
         let mut answers = Vec::new();
         // Clause patterns use the head even when the prerequisites have the same interface.
         let all = self.effect_args_here.clone();
@@ -222,6 +221,7 @@ impl Checker<'_> {
             BodyKind::Installer
         };
         let saved_env = self.enter_body(&name, decl.requires.as_ref(), &prereqs, kind, None);
+        self.setup(&decl.init, &name);
         if let Some(effect) = effect {
             answers = self.impl_clauses(decl, sig, &effect);
         }

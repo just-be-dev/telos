@@ -176,6 +176,24 @@ The checker infers that `R` excludes the explicit field in each input type. For 
 
 Evaluate record entries once in source order. A later explicit field can replace a spread field, including its type, in the new immutable record. Reject duplicate explicit fields and require distinct spreads to have provably disjoint field sets. A spread cannot overwrite an earlier explicit field. A pattern can bind one remainder. Account for ownership when copying or moving fields, preserve sharing restrictions and track the roots of each retained field under §6.4. Record expansion never duplicates an affine right.
 
+**Polymorphic field labels.** In a direct function parameter or a canonical implementation key, `{ [k]: T, ..R }` selects the lexicographically first field of a closed, nonempty record. Compare identifier spellings in ascending byte order, independently of record construction order. Declare `k` alongside the type and row parameters. Its use in brackets determines that it is a label parameter. A lowercase generic parameter must bind a label.
+
+```text
+fn split<k, T, R>(value: { [k]: T, ..R }) -> (String, T, { ..R }) {
+    let { [k]: head, ..tail } = value
+    (k, head, tail)
+}
+
+fn rebuild<k, T, R>(value: { [k]: T, ..R }) -> { [k]: T, ..R } {
+    let { [k]: head, ..tail } = value
+    { [k]: head, ..tail }
+}
+```
+
+For `split({ name: "Justin", age: 32 })`, the result is `("age", 32, { name: "Justin" })`. The field type is `Int`, and the remaining row contains just `name: String`. The compiler uses that same selection for `value[k]`, record patterns and construction. The expression `k` yields the spelling as a `String`. A string value cannot supply a label.
+
+One step binds one label per declaration. Repeated occurrences refer to the same label. Without a remainder, the pattern describes a single-field record. Reject an empty input, unresolved open row, undeclared label or conflicting binding. Select another field by decomposing the remainder in a subsequent step. Functions with label parameters require direct calls so the compiler can specialize them before execution. These rules apply to record fields only.
+
 #### 2.3.3 Tagged unions and variant rows
 
 **Core.** A constructor declaration introduces a nominal identity and a payload type. A transparent tagged union describes a set of those identities with their instantiated payloads. Expand `| ..U` to include the alternatives of `U` directly. The expansion preserves each identity and payload. It creates no extra case or wrapper. Extending a union defines a new set and leaves previously checked matches against the original set intact.

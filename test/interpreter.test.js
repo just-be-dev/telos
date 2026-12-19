@@ -434,3 +434,14 @@ test("a lowercase operation on a named host receiver bypasses a nested default",
   assert.deepEqual([...step.request.args], ["key"]);
   assert.equal(step.resume("host").value, "host");
 });
+
+test("record labels select the same field for a pattern, projection and spelling", () => {
+  const p = load(`
+    fn first<k, T, R>(r: { [k]: T, ..R }) {
+        let { [k]: value, ..rest } = r
+        (k, value, r[k], rest)
+    }
+    fn main() { first({ name: "Justin", age: 32 }) }
+  `);
+  assert.equal(show(p.call("main")), '("age", 32, 32, { name: "Justin" })');
+});
