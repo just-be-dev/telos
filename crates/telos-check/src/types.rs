@@ -86,9 +86,11 @@ pub(crate) enum Ty {
     Record(BTreeMap<String, Ty>, Option<Box<Ty>>),
     /// A declared tagged union with its type arguments (§2.3.3).
     Union(String, Vec<Ty>),
-    /// `Effect<F, A>`: a request description of an operation of `Effect` answering
+    /// `Effect<F, A>`: a request description of an operation of `F` answering
     /// `A` (spec §5.9).
     Request(Box<Ty>, Box<Ty>),
+    /// `Effect<F>` hides the answer, never the interface or its instance keys.
+    Packed(Box<Ty>),
     /// A nominal, fully applied interface key. Never a live capability.
     Interface(String, Vec<Ty>),
     /// `B ..R` (spec §5.8.1): the payload `B` around which the full computation row
@@ -496,7 +498,7 @@ impl Store {
                 self.occurs_adjust(v, &ok)?;
                 self.lower_row_level(row, level);
             }
-            Ty::Option(item) | Ty::List(item) => self.occurs_adjust(v, &item)?,
+            Ty::Packed(item) | Ty::Option(item) | Ty::List(item) => self.occurs_adjust(v, &item)?,
             Ty::Record(fields, rest) => {
                 for f in fields.values() {
                     self.occurs_adjust(v, f)?;
@@ -678,6 +680,11 @@ impl Store {
             // A projection (spec §5.6.5): a reference to an installation of an effect
             // that includes `y` may be used as a `y`, never the other way.
             (Ty::Live(x), Ty::Live(y)) if mode == Mode::Flow && self.includes(x, y) => Ok(()),
+            // Packing is directional. Unification must never recover a hidden answer.
+            (Ty::Request(x, _), Ty::Packed(y)) if mode == Mode::Flow => {
+                self.relate_in(x, y, Mode::Unify, &a, &e)
+            }
+            (Ty::Packed(x), Ty::Packed(y)) => self.relate_in(x, y, Mode::Unify, &a, &e),
             (Ty::Request(x, p), Ty::Request(y, q)) => {
                 self.relate_in(x, y, Mode::Unify, &a, &e)?;
                 self.relate_in(p, q, Mode::Unify, &a, &e)
@@ -892,6 +899,7 @@ impl Store {
             Ty::Union(name, args) => {
                 Ty::Union(name, args.iter().map(|a| self.copy(a, level, m)).collect())
             }
+            Ty::Packed(f) => Ty::Packed(Box::new(self.copy(&f, level, m))),
             Ty::List(item) => Ty::list(self.copy(&item, level, m)),
             Ty::Error(row) => Ty::Error(self.copy_row(row, level, m.rmap)),
             Ty::Fn(params, ret, req) => {
@@ -967,7 +975,7 @@ impl Store {
             }
             Ty::Tuple(items) => items.iter().for_each(|i| self.req_rows(i, out)),
             Ty::Result(ok, _) => self.req_rows(&ok, out),
-            Ty::Option(item) | Ty::List(item) => self.req_rows(&item, out),
+            Ty::Packed(item) | Ty::Option(item) | Ty::List(item) => self.req_rows(&item, out),
             Ty::Full(payload, _) => self.req_rows(&payload, out),
             Ty::Record(fields, rest) => {
                 fields.values().for_each(|f| self.req_rows(f, out));
@@ -1053,6 +1061,11 @@ impl Store {
                 out.push_str(&effect);
             }
             Ty::Live(effect) => out.push_str(&effect),
+            Ty::Packed(f) => {
+                out.push_str("Effect<");
+                self.write(&f, names, out);
+                out.push('>');
+            }
             Ty::Request(effect, answer) => {
                 out.push_str("Effect<");
                 self.write(&effect, names, out);
@@ -1162,7 +1175,7 @@ impl Store {
             Ty::Handler(_) => internal("handler", names),
             Ty::Config(_) => internal("configuration", names),
             Ty::State(_) => internal("state", names),
-            Ty::Request(..) => internal("request", names),
+            Ty::Packed(_) | Ty::Request(..) => internal("request", names),
             Ty::Full(..) | Ty::Shape(..) => internal("row", names),
             Ty::Unknown => T::Unknown,
             Ty::Var(v) => {
@@ -1179,7 +1192,7 @@ impl Store {
             Ty::Unknown => true,
             Ty::Tuple(items) => items.iter().any(|i| self.has_unknown(i)),
             Ty::Result(ok, _) => self.has_unknown(&ok),
-            Ty::Option(item) | Ty::List(item) => self.has_unknown(&item),
+            Ty::Packed(item) | Ty::Option(item) | Ty::List(item) => self.has_unknown(&item),
             Ty::Record(fields, rest) => {
                 fields.values().any(|f| self.has_unknown(f))
                     || rest.is_some_and(|r| self.has_unknown(&r))
@@ -1205,7 +1218,7 @@ impl Store {
             Ty::Var(_) => true,
             Ty::Tuple(items) => items.iter().any(|i| self.contains_var(i)),
             Ty::Result(ok, _) => self.contains_var(&ok),
-            Ty::Option(item) | Ty::List(item) => self.contains_var(&item),
+            Ty::Packed(item) | Ty::Option(item) | Ty::List(item) => self.contains_var(&item),
             Ty::Record(fields, _) => fields.values().any(|f| self.contains_var(f)),
             Ty::Interface(_, args) | Ty::Union(_, args) => {
                 args.iter().any(|a| self.contains_var(a))
@@ -1229,7 +1242,7 @@ impl Store {
                     self.free_vars(i, out);
                 }
             }
-            Ty::Result(item, _) | Ty::Option(item) | Ty::List(item) => {
+            Ty::Result(item, _) | Ty::Packed(item) | Ty::Option(item) | Ty::List(item) => {
                 self.free_vars(&item, out);
             }
             Ty::Fn(params, ret, _) => {
@@ -1273,6 +1286,7 @@ impl Store {
             | Ty::Config(_)
             | Ty::Effect(_)
             | Ty::Live(_)
+            | Ty::Packed(_)
             | Ty::Request(..)
             | Ty::Full(..)) => Some(p),
             Ty::Tuple(items) => items.iter().find_map(|i| self.incomparable(i)),

@@ -39,6 +39,7 @@ impl Checker<'_> {
         &mut self,
         p: &Pattern,
         (effect, op, args): (&str, &str, &[Pattern]),
+        alias: Option<&str>,
         ty: &Ty,
         bound: &mut Vec<(String, Ty)>,
     ) -> bool {
@@ -64,6 +65,20 @@ impl Checker<'_> {
             return false;
         }
         match self.store.prune(ty) {
+            Ty::Packed(f) => {
+                if !self.unify(
+                    codes::PATTERN,
+                    p.span,
+                    "Request pattern",
+                    &f,
+                    &Ty::Interface(effect.to_owned(), keys),
+                ) {
+                    return false;
+                }
+                if let Some(name) = alias {
+                    bound.push((name.to_owned(), Ty::Request(f, Box::new(sig.answer.clone()))));
+                }
+            }
             Ty::Request(e, answer) if matches!(self.store.prune(&e), Ty::Interface(n, _) if n == effect) =>
             {
                 if !self.unify(
@@ -158,6 +173,17 @@ impl Checker<'_> {
                 ok
             }
             PatternKind::Alias { pattern, name, .. } => {
+                if let PatternKind::Request { effect, op, args } = &pattern.kind
+                    && matches!(self.store.prune(ty), Ty::Packed(_))
+                {
+                    return self.request_pattern(
+                        pattern,
+                        (&effect.name, &op.name, args),
+                        Some(&name.name),
+                        ty,
+                        bound,
+                    );
+                }
                 let ok = self.pattern_into(pattern, ty, bound);
                 // An alias of error constructors binds just those errors (§8.5).
                 let narrowed = match (self.store.prune(ty), self.error_names(pattern)) {
@@ -172,7 +198,7 @@ impl Checker<'_> {
                 ok
             }
             PatternKind::Request { effect, op, args } => {
-                self.request_pattern(p, (&effect.name, &op.name, args), ty, bound)
+                self.request_pattern(p, (&effect.name, &op.name, args), None, ty, bound)
             }
             PatternKind::Or(alts) => {
                 let mut sets = Vec::new();

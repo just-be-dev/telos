@@ -394,7 +394,8 @@ fn rejects_retired_effect_request_spellings() {
         "effect E = | Get -> Int\nfn old_namespace() { Op.invoke(describe E.Get) }",
         "effect E = | Get -> Int\nfn old_method() { Effect.invoke(describe E.Get) }",
         "effect E = | Get -> Int\nfn wrong_order(r: Effect<Int, E>) { r }",
-        "fn wrong_arity(r: Effect<Int>) { r }",
+        "fn invalid_interface(r: Effect<Int>) { r }",
+        "effect E = | Get -> Int\nfn wrong_arity(r: Effect<E, Int, Int>) { r }",
     ] {
         let (_, r) = report(program);
         assert_eq!(r.status, Status::Rejected, "{program}");

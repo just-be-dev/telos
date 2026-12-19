@@ -401,3 +401,13 @@ test("Effect.perform forwards composed interfaces and distinct Reader keys", () 
   assert.equal(program.call("composed"), "notes");
   assert.equal(show(program.call("distinct")), '(42, "hello")');
 });
+
+test("packed requests recover their answer type only through an operation pattern", () => {
+  const cases = new URL("../conformance/extensions/cases/descriptions/", import.meta.url);
+  const program = load(readFileSync(new URL("packed.telos", cases), "utf8"));
+  assert.equal(show(program.call("main")), '("read notes", "written")');
+  rejectedAtLoad(
+    readFileSync(new URL("hidden-answer.telos", cases), "utf8"),
+    /answer type is hidden/,
+  );
+});

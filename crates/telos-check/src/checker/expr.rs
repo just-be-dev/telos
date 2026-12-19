@@ -100,10 +100,18 @@ impl Checker<'_> {
             StmtKind::Let { name, mutable, ty, init } => {
                 // An immutable binding follows a function value's generic requirements to
                 // its calls (spec §5.6.1); a cell could be reassigned.
-                let (mut t, needs) =
-                    if *mutable { (self.expr(init), None) } else { self.consumed(init) };
-                if let Some(ty) = ty {
-                    let declared = self.at_site(stmt.span, |c| c.resolve(ty));
+                let declared = ty.as_ref().map(|ty| self.at_site(stmt.span, |c| c.resolve(ty)));
+                // Use an explicit packed item type before the first element fixes the answer.
+                let (mut t, needs) = match (&init.kind, &declared) {
+                    (ExprKind::List(items), Some(Ty::List(item)))
+                        if matches!(**item, Ty::Packed(_)) =>
+                    {
+                        (self.list(items, (**item).clone()), None)
+                    }
+                    _ if *mutable => (self.expr(init), None),
+                    _ => self.consumed(init),
+                };
+                if let Some(declared) = declared {
                     let context = format!("let {}", name.name);
                     self.flow(codes::TYPE_MISMATCH, init.anchor(), &context, &t, &declared);
                     if !matches!(self.store.prune(&t), Ty::Never) {
@@ -302,7 +310,10 @@ impl Checker<'_> {
             }
             ExprKind::Float(_) => Ty::Float,
             ExprKind::Interp(parts) => self.interp(parts),
-            ExprKind::List(items) => self.list(items),
+            ExprKind::List(items) => {
+                let item = self.store.fresh();
+                self.list(items, item)
+            }
             ExprKind::Loop(l) => self.loop_(l),
             ExprKind::Break(value) => self.break_(value.as_deref(), e.span),
             ExprKind::Continue => {
@@ -344,8 +355,7 @@ impl Checker<'_> {
     }
 
     /// `[a, b, ...]`: every item has the list's item type.
-    fn list(&mut self, items: &[Expr]) -> Ty {
-        let item = self.store.fresh();
+    fn list(&mut self, items: &[Expr], item: Ty) -> Ty {
         let mut never = false;
         for i in items {
             let t = self.expr(i);
@@ -1157,6 +1167,10 @@ impl Checker<'_> {
                 *answer
             }
             Ty::Never | Ty::Unknown => Ty::Unknown,
+            Ty::Packed(_) => {
+                self.error(codes::TYPE_MISMATCH, "The answer type is hidden. Match the operation and perform its typed alias instead", request.anchor());
+                Ty::Unknown
+            }
             Ty::Var(_) => {
                 self.incomplete(
                     "Effect.perform of a request whose effect is not known here; its requirement is not checked",

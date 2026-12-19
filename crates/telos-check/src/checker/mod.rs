@@ -1464,7 +1464,11 @@ impl<'p> Checker<'p> {
             "Impl" => return self.resolve_installer(args, span),
             // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
             "Effect" => {
-                if !arity(self, 2) {
+                if let [f] = args {
+                    return Ty::Packed(Box::new(self.interface_arg(f)));
+                }
+                if args.len() != 2 {
+                    self.error(codes::UNKNOWN_TYPE, "Effect takes one or two type arguments", span);
                     return Ty::Unknown;
                 }
                 let effect = Box::new(self.interface_arg(&args[0]));
