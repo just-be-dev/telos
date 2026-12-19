@@ -1083,6 +1083,17 @@ impl Checker<'_> {
                                 )
                             });
                             let Some((name, _)) = incoming else {
+                                if let Some(owner) = &site.env.inferred_owner
+                                    && self.members.rows.contains(owner)
+                                    && let Some((key, _)) =
+                                        self.fn_type_params.get(owner).and_then(|ps| {
+                                            ps.iter().find(|(_, t)| matches!(t,Ty::Var(w) if w==v))
+                                        })
+                                {
+                                    let key = key.clone();
+                                    self.row_need(owner, &key, None, span);
+                                    continue;
+                                }
                                 self.error(
                                     codes::AMBIGUOUS,
                                     "Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires",
@@ -1387,6 +1398,29 @@ impl Checker<'_> {
                 return;
             }
             dynamic(plan, leftover, Target::Incoming(slot));
+            return;
+        }
+        if self.has_member(args) {
+            if let Some(owner) = &env.inferred_owner
+                && self.members.rows.contains(owner)
+            {
+                self.row_need(owner, effect, Some(self.fmt_instance(effect, args)), span);
+            } else {
+                self.unroutable(format!("This label arm requires {effect} for each member outside the declared requirements"),span,plan);
+            }
+            return;
+        }
+        if env.inferred_owner.as_ref().is_some_and(|n| n.starts_with("#members:"))
+            && self.members.rows.deferred.contains(&(span.start, effect.into()))
+        {
+            let slot = self.residual_slot(env, effect, args, span);
+            dynamic(plan, leftover, Target::Incoming(slot));
+            return;
+        }
+        if env.kind == BodyKind::Canonical
+            && let Some(owner) = &env.inferred_owner
+            && self.infer_prerequisite(owner, effect, args)
+        {
             return;
         }
         // 4. The unique matching canonical implementation.

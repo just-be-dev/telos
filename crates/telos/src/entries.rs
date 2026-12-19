@@ -53,6 +53,7 @@ impl Entries {
                         effects.insert(effect.name.name.clone());
                     }
                 }
+                Decl::Fn(f) if f.name.name.starts_with("#members:") => {}
                 Decl::Fn(f) => {
                     let requirements = requirements(report, f.name.as_str());
                     functions.insert(

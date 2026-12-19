@@ -52,7 +52,7 @@ pub use capture::{Ownership, Promotion, analyze as analyze_ownership};
 pub use gate::{LoadError, LoadPolicy, Loaded, admit, load};
 pub use report::{
     CanonicalWrap, CheckReport, DeclKind, Elaboration, EvidenceLayer, EvidenceSource, Insertion,
-    RowEvidence, RowShape, Signature, Status, Target, Wrap,
+    MemberRow, RowEvidence, RowShape, Signature, Status, Target, Wrap,
 };
 
 /// Check a parsed program without running it.
@@ -63,9 +63,8 @@ pub fn check(program: &Program) -> CheckReport {
 
 /// Check a desugared program ([`lift`]); returns it with its report.
 pub(crate) fn check_lifted(lifted: lift::Lifted) -> (Program, CheckReport) {
-    let lift::Lifted { mut program, diagnostics, includes, library, members } = lifted;
-    let (report, plans, members) =
-        checker::Checker::new(&program).with_lift(diagnostics, includes, library, members).run();
+    let (mut program, report, plans, members) = check_rows(lifted);
+    members.remove_templates(&mut program);
     members.apply(&mut program);
     provisions::lower(&mut program, &plans);
     (program, report)
@@ -82,9 +81,11 @@ pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diag
     if !provisions::has_lists(&mut result) && !checker::members::present(&mut result) {
         return Ok(result);
     }
-    let lift::Lifted { program, diagnostics, includes, library, members } = lift::lift(&result);
-    let (report, plans, members) =
-        checker::Checker::new(&program).with_lift(diagnostics, includes, library, members).run();
+    let (program, report, plans, members) = check_rows(lift::lift(&result));
+    if program.decls.iter().any(|d| d.name().name.starts_with("#members:")) {
+        result = program;
+    }
+    members.remove_templates(&mut result);
     if report.status == Status::Rejected
         && let Some(d) =
             report.diagnostics.into_iter().find(|d| d.severity == telos_core::Severity::Error)
@@ -94,4 +95,37 @@ pub fn prepare_provisions(program: &Program) -> Result<Program, telos_core::Diag
     members.apply(&mut result);
     provisions::lower(&mut result, &plans);
     Ok(result)
+}
+
+fn check_rows(
+    mut out: lift::Lifted,
+) -> (Program, CheckReport, provisions::Plans, checker::members::Expansion) {
+    // The normal case is one pass. Specialization can uncover another
+    // direct call, so check to a fixed point before lowering any evidence.
+    for depth in 0..=64 {
+        let (mut report, plans, members) = checker::Checker::new(&out.program)
+            .with_lift(
+                out.diagnostics.clone(),
+                out.includes.clone(),
+                out.library.clone(),
+                out.members.clone(),
+            )
+            .run();
+        if depth == 64 {
+            report.status = Status::Rejected;
+            report.diagnostics.push(lift::error(
+                codes::PATTERN,
+                "Member expansion exceeded its depth limit",
+                out.program.decls[0].name().span,
+            ));
+        } else if out.diagnostics.is_empty() && members.specialize_rows(&mut out) {
+            if out.diagnostics.is_empty() {
+                continue;
+            }
+            report.diagnostics.append(&mut out.diagnostics);
+            report.status = Status::Rejected;
+        }
+        return (out.program, report, plans, members);
+    }
+    unreachable!()
 }

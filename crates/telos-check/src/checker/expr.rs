@@ -541,6 +541,9 @@ impl Checker<'_> {
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
+            if !self.want_callee_args && self.members.rows.contains(name) {
+                self.error(codes::PATTERN, "Call a member-polymorphic function directly", span);
+            }
             if !self.want_callee_args
                 && matches!(&scheme.ty, Ty::Fn(params,..) if params.iter().any(super::canonical::has_label))
             {
@@ -1537,6 +1540,11 @@ impl Checker<'_> {
             let origin = crate::requirements::Origin { span: *span, owner: context };
             self.store.reqs.relocate_since(before, &origin);
         }
+        if let ExprKind::Var(n) = &callee.kind
+            && self.scope.lookup(n).is_none()
+        {
+            self.row_call(n, &params, callee.span, at, holes > 0);
+        }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
             // stay in its row by name, and its generic ones go with the value (rejected
@@ -1949,7 +1957,8 @@ impl Checker<'_> {
 
     fn match_(&mut self, m: &Match, span: Span, tail: bool) -> Ty {
         let scrutinee = self.expr(&m.scrutinee);
-        let expanded = self.expand_members(m, &scrutinee, span);
+        let open = self.open_row(m, &scrutinee, span);
+        let expanded = if open { None } else { self.expand_members(m, &scrutinee, span) };
         let m = expanded.as_ref().unwrap_or(m);
         let known = self.known_rows(std::slice::from_ref(&scrutinee));
         let mut result = Ty::Never;
@@ -1980,7 +1989,9 @@ impl Checker<'_> {
                     ),
                 }
             }
-            patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
+            if !open || !self.bind_member(arm, &subject) {
+                patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
+            }
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if let Some(guard) = &arm.guard {
                 self.guard(guard);
@@ -2003,7 +2014,10 @@ impl Checker<'_> {
             self.store.forget(mark);
             self.scope.pop();
         }
-        if patterns_ok && !m.arms.is_empty() {
+        if open && self.has_member(std::slice::from_ref(&result)) {
+            self.error(codes::PATTERN, "A hidden member type cannot escape a label match", span);
+        }
+        if !open && patterns_ok && !m.arms.is_empty() {
             let rows: Vec<Vec<&telos_syntax::ast::Pattern>> =
                 m.arms.iter().map(|a| vec![&a.pattern]).collect();
             let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();

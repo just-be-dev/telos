@@ -264,7 +264,7 @@ fn change_name(change: Change) -> String {
 
 Expand `[k](payload)` once for each remaining constructor after union expansion. Each copy binds the exact spelling as a local `String` and checks the guard and body with that constructor's own payload type. Zero arguments give `()`, one gives the value itself, and several give a tuple in declaration order. In this example the two copies bind a `String` and an `(Int, Int)` respectively. A call such as `Display.display(payload)` resolves independently in each copy. All bodies must agree on a result type.
 
-Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. A label arm needs a statically known family, and a string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
+Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. The family must be statically known by the time the call specializes (§5.6.3). A string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
 
 #### 2.3.4 Coverage and widening
 

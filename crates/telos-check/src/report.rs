@@ -229,6 +229,17 @@ pub enum DeclKind {
     Machine,
 }
 
+/// A family whose members must be known at a direct call (§5.6.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberRow {
+    /// Zero-based index of the parameter carrying the family.
+    pub parameter: usize,
+    /// True for packed requests, false for tagged unions.
+    pub packed: bool,
+    /// Per-member instances with rigid Payload and Answer placeholders.
+    pub instances: Vec<String>,
+}
+
 /// The checked interface of a top-level declaration: what a loader needs to call or
 /// install it without re-checking its body (§5 "Inference and interfaces", item 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,6 +259,8 @@ pub struct Signature {
     /// what its setup and clauses need where it is installed. Captured private cells
     /// that may outlive the call show as `Heap`.
     pub requires: Vec<String>,
+    /// Conditional requirements and the parameter determining them.
+    pub member_row: Option<MemberRow>,
     /// The written `requires` bound, if any (`Some(vec![])` for `requires {}`).
     pub declared: Option<Vec<String>>,
     /// The parameters (by index) whose callbacks' requirements become requirements of
