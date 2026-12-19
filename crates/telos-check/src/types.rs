@@ -1362,6 +1362,77 @@ impl Store {
         }
     }
 
+    /// A key that tells types apart by identity: variables by their slot and error
+    /// sets by their root, never by how they print. Equal keys are the same type;
+    /// the same type may have several keys (a variable and what it is bound to
+    /// under a constructor no walk looks into), which only costs a repeated walk.
+    fn identity(&self, t: &Ty) -> String {
+        let mut out = String::new();
+        self.identity_in(t, &mut out, 0);
+        out
+    }
+
+    fn identity_in(&self, t: &Ty, out: &mut String, depth: usize) {
+        use std::fmt::Write;
+        let list = |items: &[Ty], out: &mut String| {
+            out.push('(');
+            for i in items {
+                self.identity_in(i, out, depth + 1);
+                out.push(',');
+            }
+            out.push(')');
+        };
+        if depth > 64 {
+            let _ = write!(out, "{:?}", self.prune(t));
+            return;
+        }
+        match self.prune(t) {
+            Ty::Var(v) => {
+                let _ = write!(out, "v{v:?}");
+            }
+            Ty::Result(ok, row) => {
+                let _ = write!(out, "Result#{:?}", self.find_row(row));
+                list(std::slice::from_ref(&*ok), out);
+            }
+            Ty::Error(row) => {
+                let _ = write!(out, "Error#{:?}", self.find_row(row));
+            }
+            Ty::Tuple(items) => list(&items, out),
+            Ty::Option(item) => {
+                out.push_str("Option");
+                list(std::slice::from_ref(&*item), out);
+            }
+            Ty::List(item) => {
+                out.push_str("List");
+                list(std::slice::from_ref(&*item), out);
+            }
+            Ty::Union(name, args) => {
+                let _ = write!(out, "U{name}");
+                list(&args, out);
+            }
+            Ty::Interface(name, args) => {
+                let _ = write!(out, "I{name}");
+                list(&args, out);
+            }
+            Ty::Record(fields, rest) => {
+                out.push('{');
+                for (k, f) in &fields {
+                    let _ = write!(out, "{k}:");
+                    self.identity_in(f, out, depth + 1);
+                    out.push(',');
+                }
+                if let Some(r) = rest {
+                    out.push_str("..");
+                    self.identity_in(&r, out, depth + 1);
+                }
+                out.push('}');
+            }
+            other => {
+                let _ = write!(out, "{other:?}");
+            }
+        }
+    }
+
     /// The part of a type that cannot be compared with `==`, if any: looking through
     /// the payloads of a union's constructors and of the errors of an error set.
     pub(crate) fn incomparable(&self, t: &Ty) -> Option<Ty> {
@@ -1394,8 +1465,7 @@ impl Store {
                 if seen.len() > 256 {
                     return Some(Ty::Union(name, args));
                 }
-                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
-                if !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
                     return None;
                 }
                 self.alternatives(&name, &args)
@@ -1437,8 +1507,12 @@ impl Store {
                     || fields.values().any(|f| self.compares_var_in(f, generic, seen))
             }
             Ty::Union(name, args) if self.unions.contains_key(&name) => {
-                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
-                if seen.len() > 256 || !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                if seen.len() > 256 {
+                    // Past the bound (polymorphic recursion): every parameter a field
+                    // can hold comes from an argument, so look at the arguments.
+                    return args.iter().any(|a| self.compares_var_in(a, generic, seen));
+                }
+                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
                     return false;
                 }
                 self.alternatives(&name, &args)
@@ -1505,11 +1579,15 @@ impl Store {
                 fields.values().for_each(|f| self.compared_rows(f, seen, out));
             }
             Ty::Union(name, args) => {
-                let shown: Vec<String> = args.iter().map(|a| self.format(a)).collect();
-                if seen.len() > 256 || !seen.insert(format!("{name}<{}>", shown.join(", "))) {
+                // Every inferred error set a field can carry comes from an argument
+                // (a declared field's own sets are fixed), so the arguments are walked
+                // even past the bound or when this instance was seen.
+                args.iter().for_each(|a| self.compared_rows(a, seen, out));
+                if seen.len() > 256
+                    || !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone())))
+                {
                     return;
                 }
-                args.iter().for_each(|a| self.compared_rows(a, seen, out));
                 for alt in self.alternatives(&name, &args) {
                     alt.fields.iter().for_each(|f| self.compared_rows(f, seen, out));
                 }

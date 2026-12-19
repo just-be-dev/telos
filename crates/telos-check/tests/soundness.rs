@@ -546,3 +546,78 @@ fn main() -> Bool {
 "#,
     );
 }
+
+// Instances of one union, and error sets, told apart by identity: two variables or two
+// inferred error sets that print alike are still different types.
+
+#[test]
+fn f3_second_instance_with_a_type_parameter_is_incomplete_in_either_order() {
+    for compared in
+        ["(N, B(y)) == (N, B(y))", "(B(y), N) == (B(y), N)", "{a: N, b: B(y)} == {a: N, b: B(y)}"]
+    {
+        status(
+            &format!(
+                "type Box<T> = | B(T) | N\nfn f(y) {{ {compared} }}\nfn main() -> Bool {{ f(fn(x: Int) {{ x }}) }}\n"
+            ),
+            Status::Incomplete,
+        );
+    }
+}
+
+#[test]
+fn f3_two_compared_error_sets_are_both_marked_in_either_order() {
+    for (compared, args) in [
+        ("(B(r), B(s))", "Ok(1), Err(F(fn(x) { x }))"),
+        ("(B(s), B(r))", "Err(F(fn(x) { x })), Ok(1)"),
+    ] {
+        let (s, r) = report(&format!(
+            "error F(f: fn(Int) -> Int)\ntype Box<T> = | B(T)\nfn f(r, s) {{\n    let _ = [r, Ok(1)]\n    let _ = [s, Ok(1)]\n    {compared} == {compared}\n}}\nfn main() -> Bool {{ f({args}) }}\n"
+        ));
+        assert_eq!(r.status, Status::Rejected, "{compared}");
+        assert_eq!(found(&s, &r), ["error[not-comparable]@8"], "{compared}");
+    }
+}
+
+#[test]
+fn f3_two_compared_error_sets_with_comparable_errors_are_verified() {
+    verified(
+        r"
+error E(code: Int)
+type Box<T> = | B(T)
+fn f(r, s) {
+    let _ = [r, Ok(1)]
+    let _ = [s, Ok(1)]
+    (B(r), B(s)) == (B(r), B(s))
+}
+fn main() -> Bool { f(Ok(1), Err(E(2))) }
+",
+    );
+    verified("type Box<T> = | B(T) | N\nfn main() -> Bool { (N, B(1)) == (N, B(1)) }\n");
+}
+
+#[test]
+fn f3_union_with_growing_arguments_ends() {
+    verified(
+        "type G<T> = | Leaf(T) | Deep(G<List<T>>)\nfn main() -> Bool { Leaf(1) == Leaf(1) }\n",
+    );
+    rejects(
+        "type G<T> = | Leaf(T) | Deep(G<List<T>>) | K(fn(Int) -> Int)\nfn main() -> Bool { Leaf(1) == Leaf(1) }\n",
+        &["error[not-comparable]@2"],
+    );
+    status(
+        "type G<T> = | Leaf(T) | Deep(G<List<T>>)\nfn f(y) { Leaf(y) == Leaf(y) }\nfn main() -> Bool { f(fn(x: Int) { x }) }\n",
+        Status::Incomplete,
+    );
+    rejects(
+        r"
+error F(f: fn(Int) -> Int)
+type G<T> = | Leaf(T) | Deep(G<List<T>>)
+fn f(r) {
+    let _ = [r, Ok(1)]
+    Leaf(r) == Leaf(r)
+}
+fn main() -> Bool { f(Err(F(fn(x) { x }))) }
+",
+        &["error[not-comparable]@8"],
+    );
+}
