@@ -2921,7 +2921,11 @@ impl Parser<'_> {
             let start = p.expect_kw(Keyword::Match)?.start;
             let scrutinee = p.header_expression(Header::Match)?;
             let arms = p.arms("match")?;
-            let kind = ExprKind::Match(Box::new(Match { scrutinee, arms }));
+            let kind = ExprKind::Match(Box::new(Match {
+                scrutinee,
+                arms,
+                impossible_operations: Vec::new(),
+            }));
             Ok(Expr { kind, span: p.span_from(start) })
         })
     }
@@ -2937,6 +2941,24 @@ impl Parser<'_> {
         self.with_header(Header::None, |p| p.arm_list(what))
     }
 
+    // Only an entire match arm may introduce a member label. It is local
+    // to this arm, independent of any record label parameters.
+    fn member_pattern(&mut self) -> PResult<Pattern> {
+        let start = self.next().span.start;
+        let mut name = self.expect_ident()?;
+        self.expect_sym(Symbol::RBracket)?;
+        name.name = format!("[{}]", name.name);
+        let mut args = Vec::new();
+        if self.at_same_line_paren() {
+            self.next();
+            let arg = self.expect_ident()?;
+            args.push(Pattern { span: arg.span, kind: PatternKind::Bind(arg) });
+            self.expect_sym(Symbol::RParen)?;
+        }
+        let p = Pattern { kind: PatternKind::Ctor { name, args }, span: self.span_from(start) };
+        if self.is_kw(Keyword::As) { self.alias_pattern(start, p) } else { Ok(p) }
+    }
+
     fn arm_list(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
         let open = self.expect_sym(Symbol::LBrace)?;
         if self.is_sym(Symbol::RBrace) {
@@ -2948,7 +2970,11 @@ impl Parser<'_> {
                 return Err(self.error_here(format!("Unterminated {what}")));
             }
             let arm_start = self.start();
-            let pattern = self.pattern()?;
+            let pattern = if what == "match" && self.is_sym(Symbol::LBracket) {
+                self.member_pattern()?
+            } else {
+                self.pattern()?
+            };
             let guard = if self.is_kw(Keyword::If) {
                 self.next();
                 Some(self.expression()?)

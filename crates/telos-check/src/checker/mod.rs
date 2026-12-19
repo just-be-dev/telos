@@ -20,6 +20,7 @@ mod data;
 mod export;
 mod expr;
 mod kinds;
+pub(crate) mod members;
 mod pattern;
 mod rows;
 mod task;
@@ -478,6 +479,7 @@ pub(crate) struct Checker<'p> {
     /// declaration is in the same group); re-checked at the end of the group.
     deferred_setup: Vec<DeferredSetup>,
     insertions: Vec<Insertion>,
+    members: members::Expansion,
     provision_plans: crate::provisions::Plans,
     provision_checks: Vec<crate::provisions::DeferredPlan>,
     /// Per provision with several surviving entries of one generic effect: each
@@ -619,6 +621,7 @@ impl<'p> Checker<'p> {
             setup_fails: HashMap::new(),
             deferred_setup: Vec::new(),
             insertions: Vec::new(),
+            members: Default::default(),
             provision_plans: Default::default(),
             provision_checks: Vec::new(),
             provision_keys: Vec::new(),
@@ -661,7 +664,7 @@ impl<'p> Checker<'p> {
         self
     }
 
-    pub(crate) fn run(mut self) -> (CheckReport, crate::provisions::Plans) {
+    pub(crate) fn run(mut self) -> (CheckReport, crate::provisions::Plans, members::Expansion) {
         self.infer_kinds();
         self.declare();
         self.check_requires();
@@ -694,8 +697,20 @@ impl<'p> Checker<'p> {
         let mut diagnostics = self.diags;
         // The ownership pass reads only the syntax tree, so it runs on ill-typed
         // programs too: a load is rejected at the first error of either kind.
-        let ownership = crate::capture::analyze_with_plans(self.program, &self.provision_plans);
+        let expanded;
+        let program = if self.members.is_empty() {
+            self.program
+        } else {
+            expanded = self.members.program(self.program);
+            &expanded
+        };
+        let ownership = crate::capture::analyze_with_plans(program, &self.provision_plans);
         diagnostics.extend(ownership.diagnostics);
+        for d in &mut diagnostics {
+            if let Some(span) = &mut d.span {
+                self.members.restore(span);
+            }
+        }
         let promoted = ownership.promoted;
         diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
         let mut insertions = self.insertions;
@@ -729,6 +744,7 @@ impl<'p> Checker<'p> {
                 interfaces,
             },
             self.provision_plans,
+            self.members,
         )
     }
 

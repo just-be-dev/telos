@@ -1944,6 +1944,8 @@ impl Checker<'_> {
 
     fn match_(&mut self, m: &Match, span: Span, tail: bool) -> Ty {
         let scrutinee = self.expr(&m.scrutinee);
+        let expanded = self.expand_members(m, &scrutinee, span);
+        let m = expanded.as_ref().unwrap_or(m);
         let known = self.known_rows(std::slice::from_ref(&scrutinee));
         let mut result = Ty::Never;
         let mut patterns_ok = true;
@@ -1977,7 +1979,10 @@ impl Checker<'_> {
             let rows: Vec<Vec<&telos_syntax::ast::Pattern>> =
                 m.arms.iter().map(|a| vec![&a.pattern]).collect();
             let all: Vec<&telos_syntax::ast::Pattern> = m.arms.iter().map(|a| &a.pattern).collect();
-            let ctors = self.typed_ctors(std::slice::from_ref(&scrutinee), &all, span, &known);
+            let mut ctors = self.typed_ctors(std::slice::from_ref(&scrutinee), &all, span, &known);
+            if !m.impossible_operations.is_empty() {
+                ctors.retain(|(name, _)| !m.impossible_operations.contains(name));
+            }
             let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
             match coverage::analyze(&rows, &guarded, &ctors, false) {
                 Err(reason) => self.error(codes::PATTERN, reason, span),

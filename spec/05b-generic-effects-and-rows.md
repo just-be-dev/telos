@@ -393,6 +393,16 @@ fn empty_answer<A>(request: Effect<Directory, A>) -> A {
 
 The second branch must return a `Result<Int, DbError>`. The refinement ends at the branch boundary. Neither a runtime string comparison nor an unchecked cast establishes this equality. This restricted form of indexed matching introduces no general indexed union declaration syntax.
 
+**Polymorphic operation labels.** On `Effect<F>` or `Effect<F, A>` with a known interface, expand a label arm (§2.3.3) over the operations of the expanded interface. Exclude operations incompatible with a fixed answer type. Preserve the ordinary operation pattern's identity and branch-local answer refinement. The label is the operation spelling without its interface qualifier. The payload contains only the evaluated arguments.
+
+```text
+fn operation_name(request: Effect<Storage>) -> String requires {} {
+    match request { [k] => k }
+}
+```
+
+Inspecting `describe Storage.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
+
 #### 5.9.2 Scope, representation and persistence
 
 **Core.** Initially derive unbound requests. An argument may itself contain a live capability. It retains its original lifetime even when the request's interface is unbound. Inspection grants no execution authority. The host must check permissions when executing, importing or exporting a description.

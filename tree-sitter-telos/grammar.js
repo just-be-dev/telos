@@ -663,8 +663,15 @@ module.exports = grammar({
       '}',
     ),
 
+    member_pattern: ($) => seq(
+      '[', field('label', $.identifier), ']',
+      optional(seq('(', field('payload', $.identifier), ')')),
+      optional(seq('as', field('alias', $.identifier))),
+    ),
+
     match_arm: ($) => seq(
-      field('pattern', $._pattern),
+      field('pattern', choice($._pattern, $.member_pattern)),
+      optional(seq('if', field('guard', $._expression))),
       '=>',
       field('value', $._expression),
     ),

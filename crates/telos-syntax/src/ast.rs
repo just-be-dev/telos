@@ -712,6 +712,8 @@ pub struct With {
 /// `match scrutinee { pattern => body ... }`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Match {
+    /// Operations ruled out by the checked answer index during label expansion.
+    pub impossible_operations: Vec<String>,
     /// The matched value.
     pub scrutinee: Expr,
     /// The arms, at least one.
