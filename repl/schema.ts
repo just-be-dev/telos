@@ -31,6 +31,12 @@ export const RequestViewSchema = Schema.Struct({
 
 const Withdrawn = Schema.optionalKey(Schema.Array(RequestViewSchema));
 
+export const AnswerHintSchema = Schema.Struct({
+  type: Schema.String,
+  example: Schema.String,
+  help: Schema.String,
+});
+
 export const RequestSchema = Schema.Struct({
   type: Schema.Literal("request"),
   effect: Schema.String,
@@ -39,6 +45,7 @@ export const RequestSchema = Schema.Struct({
   task: Schema.optionalKey(Schema.String),
   waiting: Schema.optionalKey(Schema.Array(RequestViewSchema)),
   withdrawn: Withdrawn,
+  expects: Schema.optionalKey(AnswerHintSchema),
 });
 
 export const OutcomeSchema = Schema.Union([

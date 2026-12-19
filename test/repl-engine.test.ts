@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ReplEngine,
   constructorsOf,
+  hintFor,
   isDefinition,
   parseAnswer,
   type Outcome,
@@ -183,16 +184,22 @@ describe("REPL engine", () => {
       'effect Approval =\n    | Wait(text: String) -> Bool\nfn review(t: String) { if Approval.Wait(t) { (t, "yes") } else { (t, "no") } }',
     );
     const ask = repl.submit('review("v1")');
-    expect(ask).toEqual({ type: "request", effect: "Approval", op: "Wait", args: ['"v1"'] });
-    // A malformed answer keeps the request open.
-    expect(errorOf(repl.answer("maybe")).message).toMatch(/Cannot write maybe/);
-    expect(repl.hasPendingRequest()).toBe(true);
-    // So does an answer of the wrong type: the runtime checks it against Wait's
-    // declared answer type and the same one-shot token stays open.
-    expect(errorOf(repl.answer("1"))).toMatchObject({
-      kind: "host",
-      message: "Expected Bool for answer to Approval.Wait, got 1",
+    expect(ask).toEqual({
+      type: "request",
+      effect: "Approval",
+      op: "Wait",
+      args: ['"v1"'],
+      expects: { type: "Bool", example: "true", help: "Type true or false." },
     });
+    // An answer of the wrong type keeps the request open, and says what to type.
+    expect(errorOf(repl.answer("maybe"))).toMatchObject({
+      kind: "host",
+      message: "Approval.Wait expects a Bool, like true; got `maybe`",
+    });
+    expect(repl.hasPendingRequest()).toBe(true);
+    expect(errorOf(repl.answer("1")).message).toBe(
+      "Approval.Wait expects a Bool, like true; got the Int 1",
+    );
     expect(repl.hasPendingRequest()).toBe(true);
     expect(text(repl.answer("true"))).toBe('("v1", "yes")');
     expect(repl.hasPendingRequest()).toBe(false);
@@ -241,13 +248,17 @@ describe("REPL engine", () => {
       "effect Sensor =\n    | Read -> Float\n    | Batch -> List<Int>\nfn twice() -> Float { Sensor.Read * 2.0 }\nfn sum() -> Int {\n    mut t = 0\n    for n in Sensor.Batch {\n        t = t + n\n    }\n    t\n}",
     );
     expect(repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
-    expect(errorOf(repl.answer("2"))).toMatchObject({
-      kind: "host",
-      message: "Expected Float for answer to Sensor.Read, got 2",
-    });
+    // A whole number answers a Float.
+    expect(text(repl.answer("2"))).toBe("4.0");
+    expect(repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
+    expect(errorOf(repl.answer("fast")).message).toBe(
+      "Sensor.Read expects a Float, like 3.14; got `fast`",
+    );
     expect(text(repl.answer("2.25"))).toBe("4.5");
     expect(repl.submit("sum()")).toMatchObject({ type: "request", op: "Batch" });
-    expect(errorOf(repl.answer("[1, 2.0]")).message).toMatch(/Expected Int/);
+    expect(errorOf(repl.answer("[1, 2.0]")).message).toBe(
+      "Expected an Int, like 42, 2.0 is a Float at position 5 of the answer",
+    );
     expect(text(repl.answer("[1, 2, 100000000000000000000]"))).toBe("100000000000000000003");
   });
 
@@ -388,6 +399,119 @@ describe("answers", () => {
     expect(formatValue(parseAnswer("{}"))).toBe("{}");
     expect(formatValue(parseAnswer("Some(Some(None))"))).toBe("Some(Some(None))");
     expect(parseAnswer("None")).toEqual(new Variant("Option", "None", []));
+  });
+
+  it("reads plain language as the operation's answer type", () => {
+    const repl = newEngine();
+    repl.submit(
+      [
+        "type Shape =\n    | Circle(r: Float)\n    | Blank",
+        "type Name = String",
+        "error Missing",
+        "effect Host =\n    | AskName -> String\n    | Alias -> Name\n    | Age -> Int\n    | Flag -> Bool\n    | Pt -> { x: Float, y: Float }\n    | Names -> List<String>\n    | Pair -> (String, Int)\n    | Pick -> Option<Shape>\n    | Try -> Result<Int, Missing>",
+        "effect Box<T> =\n    | Get -> T",
+      ].join("\n"),
+    );
+    const ask = (input: string, answer: string): Outcome => {
+      const o = repl.submit(input);
+      if (o.type !== "request") throw new Error(`expected a request, got ${o.type}`);
+      return repl.answer(answer);
+    };
+    // The tour's Host.AskName: plain text, numbers and Bool-looking text are Strings.
+    expect(repl.submit("Host.AskName")).toMatchObject({
+      expects: { type: "String", example: "Ada", help: expect.stringMatching(/plain text/) },
+    });
+    expect(text(repl.answer("test"))).toBe('"test"');
+    expect(text(ask("Host.AskName", "  Ada Lovelace "))).toBe('"Ada Lovelace"');
+    expect(text(ask("Host.AskName", "42"))).toBe('"42"');
+    expect(text(ask("Host.AskName", "false"))).toBe('"false"');
+    expect(text(ask("Host.Alias", "007"))).toBe('"007"');
+    // An explicit literal keeps its meaning: quotes and escapes are read.
+    expect(text(ask("Host.AskName", '"Ada"'))).toBe('"Ada"');
+    expect(text(ask("Host.AskName", '"say \\"hi\\"\\n"'))).toBe('"say \\"hi\\"\\n"');
+    expect(repl.submit("Host.AskName").type).toBe("request");
+    expect(errorOf(repl.answer('"open')).message).toMatch(/Unterminated string/);
+    expect(errorOf(repl.answer('"a" b')).message).toMatch(/leave out the quotes/);
+    expect(errorOf(repl.answer("  ")).message).toMatch(/expects a String.*""/);
+    expect(text(repl.answer('""'))).toBe('""');
+    // Numbers keep their type: an Int is exact, a whole number answers a Float.
+    expect(text(ask("Host.Age", "123456789012345678901234567890"))).toBe(
+      "123456789012345678901234567890",
+    );
+    expect(repl.submit("Host.Age").type).toBe("request");
+    expect(errorOf(repl.answer("test")).message).toBe(
+      "Host.Age expects an Int, like 42; got `test`",
+    );
+    expect(errorOf(repl.answer("4.5")).message).toBe(
+      "Host.Age expects an Int, like 42; 4.5 is a Float",
+    );
+    expect(errorOf(repl.answer('"42"')).message).toMatch(
+      /expects an Int, like 42; got the String "42"/,
+    );
+    expect(text(repl.answer("-7"))).toBe("-7");
+    expect(text(ask("Host.Flag", "false"))).toBe("false");
+    // Structures: each part read as its type, a String part bare or quoted.
+    expect(text(ask("Host.Pt", "{ x: 1, y: 2.5 }"))).toBe("{ x: 1.0, y: 2.5 }");
+    expect(text(ask("Host.Names", '[Ada, Grace Hopper, "a, b"]'))).toBe(
+      '["Ada", "Grace Hopper", "a, b"]',
+    );
+    expect(text(ask("Host.Pair", "(Ada, 36)"))).toBe('("Ada", 36)');
+    expect(text(ask("Host.Pick", "Some(Circle(2))"))).toBe("Some(Circle(2.0))");
+    expect(text(ask("Host.Pick", "None"))).toBe("None");
+    expect(text(ask("Host.Try", "Ok(3)"))).toBe("Ok(3)");
+    expect(text(ask("Host.Try", "Err(Missing)"))).toBe("Err(Missing)");
+    expect(repl.submit("Host.Pt").type).toBe("request");
+    expect(errorOf(repl.answer("{ x: 1 }")).message).toMatch(/Missing field y/);
+    expect(errorOf(repl.answer("{ x: 1, y: 2, z: 3 }")).message).toMatch(/No field z/);
+    expect(errorOf(repl.answer("(1, 2)")).message).toMatch(
+      /expects a \{ x: Float, y: Float \}, like \{ x: 3\.14, y: 3\.14 \}; got a tuple/,
+    );
+    expect(text(repl.answer("{ y: 0, x: 1 }"))).toBe("{ x: 1.0, y: 0.0 }");
+    expect(repl.submit("Host.Pair").type).toBe("request");
+    expect(errorOf(repl.answer("(Ada)")).message).toMatch(/got 1 item/);
+    expect(errorOf(repl.answer("(Ada, x)")).message).toMatch(/Expected an Int, like 42, got `x`/);
+    expect(repl.cancel().type).toBe("cancelled");
+    // A generic answer type is unknown: a literal, a lone bare word a String.
+    expect(repl.submit("Box.Get")).not.toHaveProperty("expects");
+    expect(text(repl.answer("test"))).toBe('"test"');
+    expect(text(ask("Box.Get", "42"))).toBe("42");
+    expect(text(ask("Box.Get", "false"))).toBe("false");
+    expect(text(ask("Box.Get", "1.5"))).toBe("1.5");
+    expect(text(ask("Box.Get", "Circle(1.0)"))).toBe("Circle(1.0)");
+    expect(repl.submit("Box.Get").type).toBe("request");
+    expect(errorOf(repl.answer("hello world")).message).toMatch(
+      /to answer the text "hello world", put it in quotes/,
+    );
+  });
+
+  it("parses with an expectation and hints at it", () => {
+    const op = "Host.Ask";
+    expect(parseAnswer("test", undefined, { op, type: { kind: "string" } })).toBe("test");
+    expect(parseAnswer("3", undefined, { op, type: { kind: "float" } })).toBe(3);
+    expect(parseAnswer("3", undefined, { op, type: { kind: "int" } })).toBe(3n);
+    expect(() => parseAnswer("()", undefined, { op, type: { kind: "bool" } })).toThrow(
+      "Host.Ask expects a Bool, like true; got a tuple",
+    );
+    const types = {
+      Id: {
+        name: "Id",
+        module: "main",
+        visibility: "public",
+        kind: "alias",
+        type_params: [],
+        target: { kind: "int" },
+      },
+    } as const;
+    expect(
+      parseAnswer("7", undefined, { op, type: { kind: "named", ref: "Id", args: [] }, types }),
+    ).toBe(7n);
+    expect(
+      hintFor({ op, type: { kind: "list", item: { kind: "string" } }, written: "List<String>" }),
+    ).toEqual({
+      type: "List<String>",
+      example: '["Ada"]',
+      help: 'Write it as a Telos value, like ["Ada"].',
+    });
   });
 
   it("error sets: a group's errors answer as constructors, a named set does not", () => {
@@ -633,9 +757,12 @@ describe("starter examples", () => {
       effect: "Canvas",
       op: "Pick",
       args: ['"a shape?"'],
+      expects: { type: "Shape", example: expect.any(String), help: expect.any(String) },
     });
     // Not a constructor of the session: refused, still waiting.
-    expect(errorOf(repl.answer("Triangle")).message).toMatch(/Cannot write Triangle/);
+    expect(errorOf(repl.answer("Triangle")).message).toMatch(
+      /^Canvas\.Pick expects a Shape, like .*; Triangle is not one of its constructors \(.*Rect.*\)$/,
+    );
     expect(repl.answer("Rect(3, 4)")).toEqual({
       type: "value",
       text: "{ area: 12, shape: Rect(3, 4) }",
@@ -713,6 +840,7 @@ describe("REPL engine: tasks", () => {
       args: ['"a"'],
       task: "0.0",
       waiting: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],
+      expects: { type: "Unit", example: "()", help: "Type () to continue." },
     });
     // Answer b first: choose it, then answer.
     expect(repl.choose(0)).toMatchObject({
@@ -727,6 +855,7 @@ describe("REPL engine: tasks", () => {
       op: "Ev",
       args: ['"a"'],
       task: "0.0",
+      expects: { type: "Unit", example: "()", help: "Type () to continue." },
     });
     expect(text(repl.answer("()"))).toBe("((), ())");
   });

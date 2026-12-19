@@ -57,8 +57,13 @@ describe("language tour", () => {
         out = repl.submit("main()");
       }
       if (slug === "" || slug === "effects") {
-        expect(out).toMatchObject({ type: "request", effect: slug === "" ? "Host" : "Seats" });
-        out = repl.answer(slug === "" ? '"Ada"' : "42");
+        expect(out).toMatchObject({
+          type: "request",
+          effect: slug === "" ? "Host" : "Seats",
+          expects: { type: slug === "" ? "String" : "Int" },
+        });
+        // The opening lesson's name is plain text: no quotes needed.
+        out = repl.answer(slug === "" ? "Ada" : "42");
       }
       expect(out).toEqual({ type: "value", text: results[slug] });
     });

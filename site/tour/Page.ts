@@ -2,6 +2,7 @@ import { Component, Head, Mount } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Layer } from "effect";
 import { AttachEditor } from "../../repl/Editor.ts";
+import { answerPrompt } from "../../repl/hint.ts";
 import { layer } from "../../repl/Interpreter.ts";
 import type { RequestSchema } from "../../repl/schema.ts";
 import { GITHUB_URL, REPL_PATH } from "../source.ts";
@@ -48,9 +49,10 @@ const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
   const approval = request.effect === "Approval" && request.op === "Wait";
   const submit = Message.Answer({ text: model.answer });
   const sending = model.outcome === null;
+  const { placeholder, help } = answerPrompt(request.expects);
   return h.div.class("prompt-body").children(
     h.pre.children(`${request.effect}.${request.op}(${request.args.join(", ")})`),
-    h.p.children(approval ? "Choose a value to resume." : "Enter a Telos value to resume."),
+    h.p.children(approval ? "Choose a value to resume." : `${help} Press Enter to resume.`),
     h.div.class("answers").children(
       approval && model.outcome?.type !== "error"
         ? ["true", "false"].map((text) =>
@@ -61,7 +63,7 @@ const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
               .attrs({
                 type: "text",
                 "aria-label": "Effect answer",
-                placeholder: "e.g. 42",
+                placeholder,
                 autocomplete: "off",
                 spellcheck: "false",
               })
