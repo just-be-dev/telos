@@ -36,6 +36,26 @@ pub enum Json {
     Raw(String),
 }
 
+// Default drop glue would recurse through the tree, including completed
+// subtrees discarded on a parse error. Empty each container before dropping it.
+impl Drop for Json {
+    fn drop(&mut self) {
+        fn take_children(value: &mut Json, pending: &mut Vec<Json>) {
+            match value {
+                Json::Array(items) => pending.append(items),
+                Json::Object(fields) => pending.extend(fields.drain(..).map(|(_, v)| v)),
+                _ => {}
+            }
+        }
+
+        let mut pending = Vec::new();
+        take_children(self, &mut pending);
+        while let Some(mut child) = pending.pop() {
+            take_children(&mut child, &mut pending);
+        }
+    }
+}
+
 impl Json {
     /// The value of `key` in an object.
     #[must_use]
@@ -158,8 +178,7 @@ pub struct ParseError {
 /// around it allowed), nesting past [`MAX_DEPTH`] or a lone surrogate escape.
 pub fn parse(text: &str) -> Result<Json, ParseError> {
     let mut p = Parser { bytes: text.as_bytes(), text, pos: 0 };
-    p.skip_ws();
-    let value = p.value(0)?;
+    let value = p.value()?;
     p.skip_ws();
     if p.pos != p.bytes.len() {
         return Err(p.error("unexpected text after the JSON value"));
@@ -202,72 +221,94 @@ impl Parser<'_> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> Result<Json, ParseError> {
-        match self.bytes.get(self.pos) {
-            None => Err(self.error("unexpected end of input")),
-            Some(b'n') => self.literal("null", Json::Null),
-            Some(b't') => self.literal("true", Json::Bool(true)),
-            Some(b'f') => self.literal("false", Json::Bool(false)),
-            Some(b'"') => self.string().map(Json::String),
-            Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(b'[') => {
-                if depth >= MAX_DEPTH {
+    fn key(&mut self, fields: &[(String, Json)]) -> Result<String, ParseError> {
+        self.skip_ws();
+        if self.bytes.get(self.pos) != Some(&b'"') {
+            return Err(self.error("expected a string key"));
+        }
+        let key = self.string()?;
+        if fields.iter().any(|(k, _)| *k == key) {
+            return Err(self.error("repeated key"));
+        }
+        self.skip_ws();
+        if !self.eat(b':') {
+            return Err(self.error("expected :"));
+        }
+        Ok(key)
+    }
+
+    fn value(&mut self) -> Result<Json, ParseError> {
+        // One frame per open container, each waiting for its next child.
+        // A recursive reader can exhaust the debug Wasm stack before MAX_DEPTH.
+        enum Frame {
+            Array(Vec<Json>),
+            Object(Vec<(String, Json)>, String),
+        }
+
+        let mut stack = Vec::new();
+        'next: loop {
+            self.skip_ws();
+            let mut value = match self.bytes.get(self.pos) {
+                None => return Err(self.error("unexpected end of input")),
+                Some(b'n') => self.literal("null", Json::Null)?,
+                Some(b't') => self.literal("true", Json::Bool(true))?,
+                Some(b'f') => self.literal("false", Json::Bool(false))?,
+                Some(b'"') => Json::String(self.string()?),
+                Some(b'-' | b'0'..=b'9') => self.number()?,
+                Some(b'[' | b'{') if stack.len() >= MAX_DEPTH => {
                     return Err(self.error("nested too deeply"));
                 }
-                self.pos += 1;
-                let mut items = Vec::new();
+                Some(b'[') => {
+                    self.pos += 1;
+                    self.skip_ws();
+                    if !self.eat(b']') {
+                        stack.push(Frame::Array(Vec::new()));
+                        continue;
+                    }
+                    Json::Array(Vec::new())
+                }
+                Some(b'{') => {
+                    self.pos += 1;
+                    self.skip_ws();
+                    if !self.eat(b'}') {
+                        stack.push(Frame::Object(Vec::new(), self.key(&[])?));
+                        continue;
+                    }
+                    Json::Object(Vec::new())
+                }
+                Some(_) => return Err(self.error("unexpected character")),
+            };
+
+            // Finish enclosing containers until a sibling needs parsing.
+            while let Some(parent) = stack.pop() {
                 self.skip_ws();
-                if self.eat(b']') {
-                    return Ok(Json::Array(items));
-                }
-                loop {
-                    self.skip_ws();
-                    items.push(self.value(depth + 1)?);
-                    self.skip_ws();
-                    if self.eat(b']') {
-                        return Ok(Json::Array(items));
+                value = match parent {
+                    Frame::Array(mut items) => {
+                        items.push(value);
+                        if self.eat(b']') {
+                            Json::Array(items)
+                        } else if self.eat(b',') {
+                            stack.push(Frame::Array(items));
+                            continue 'next;
+                        } else {
+                            return Err(self.error("expected , or ]"));
+                        }
                     }
-                    if !self.eat(b',') {
-                        return Err(self.error("expected , or ]"));
+                    Frame::Object(mut fields, key) => {
+                        fields.push((key, value));
+                        if self.eat(b'}') {
+                            Json::Object(fields)
+                        } else if self.eat(b',') {
+                            let key = self.key(&fields)?;
+                            stack.push(Frame::Object(fields, key));
+                            continue 'next;
+                        } else {
+                            return Err(self.error("expected , or }"));
+                        }
                     }
-                }
+                };
             }
-            Some(b'{') => {
-                if depth >= MAX_DEPTH {
-                    return Err(self.error("nested too deeply"));
-                }
-                self.pos += 1;
-                let mut fields: Vec<(String, Json)> = Vec::new();
-                self.skip_ws();
-                if self.eat(b'}') {
-                    return Ok(Json::Object(fields));
-                }
-                loop {
-                    self.skip_ws();
-                    if self.bytes.get(self.pos) != Some(&b'"') {
-                        return Err(self.error("expected a string key"));
-                    }
-                    let key = self.string()?;
-                    if fields.iter().any(|(k, _)| *k == key) {
-                        return Err(self.error("repeated key"));
-                    }
-                    self.skip_ws();
-                    if !self.eat(b':') {
-                        return Err(self.error("expected :"));
-                    }
-                    self.skip_ws();
-                    let value = self.value(depth + 1)?;
-                    fields.push((key, value));
-                    self.skip_ws();
-                    if self.eat(b'}') {
-                        return Ok(Json::Object(fields));
-                    }
-                    if !self.eat(b',') {
-                        return Err(self.error("expected , or }"));
-                    }
-                }
-            }
-            Some(_) => Err(self.error("unexpected character")),
+            return Ok(value);
         }
     }
 
@@ -412,6 +453,33 @@ mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad:?} parsed");
         }
+    }
+
+    #[test]
+    fn deeply_nested_messages_use_bounded_stack() {
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(|| {
+                for (open, close) in [("[", "]"), (r#"{"x":"#, "}"), (r#"[{"x":"#, "}]")] {
+                    let levels = MAX_DEPTH / close.len();
+                    let prefix = open.repeat(levels);
+                    let suffix = close.repeat(levels);
+                    let text = format!("{prefix}0{suffix}");
+                    assert_eq!(parse(&text).expect("at limit").encode(), text);
+
+                    let deep = format!("{prefix}[]{suffix}");
+                    let error = parse(&deep).expect_err("one level too many");
+                    assert_eq!(error.offset, prefix.len());
+                    assert_eq!(error.message, "nested too deeply");
+
+                    // Discard an already complete, deeply nested subtree on error.
+                    let bad = format!("{text}!");
+                    assert_eq!(parse(&bad).expect_err("trailing text").offset, text.len());
+                }
+            })
+            .expect("spawn")
+            .join()
+            .expect("small-stack round trip");
     }
 
     #[test]
