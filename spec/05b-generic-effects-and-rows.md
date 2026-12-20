@@ -98,8 +98,19 @@ An inferred function body with an unresolved `Display<T>` requirement exports it
 - Permit multiple named alternatives. Importing one never installs it.
 - Require the canonical implementation's module to own the effect or the outer nominal type of its target. Expand transparent aliases before checking ownership and overlap.
 - Reject canonical heads that can match the same concrete request, even if their prerequisites differ. Import order and relative specificity give no priority.
-- Require structural decrease along recursive prerequisite paths. Reject cyclic resolution and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
+- Require structural decrease along recursive prerequisite paths, with the constructor payload rule below. Reject unguarded cycles and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
 - Preserve selected evidence and exported requirements across separate compilation. Check coherence when combining modules. A new implementation that changes inferred public behavior on recompilation is a potential breaking change.
+
+**Recursive constructor payloads.** In a structural union implementation matching `{ [k](T), ..R }`, a written prerequisite of the form `child: F<T>` follows a constructor payload. Record this step before substituting the concrete payload for `T`. Consuming the first tag to obtain `R` decreases the number of alternatives. It does not count as following a payload.
+
+Resolve the prerequisites of a selected implementation in the usual order. If a canonical request repeats a request still being resolved on the same path, the checker may reuse the earlier evidence when both conditions hold.
+
+- The path between them follows at least one constructor payload.
+- The interface and all type arguments agree, including determined arguments.
+
+Finish checking every other prerequisite. A missing leaf instance remains a requirement, and a scoped installation still takes precedence. Reject recursive expansion that grows the arguments of the same union family on that path. A requirement written against the whole input alias earns no payload step, even when that alias and the payload specialize to the same type.
+
+For example, for `type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
 
 **Structural record implementations.** A label in a canonical key (§2.3.2) selects a field before the checker resolves prerequisites. Removing that field decreases the record size. Both the field type and the remaining record are smaller than the input. A closed empty record can have a separate base implementation.
 
@@ -207,7 +218,7 @@ impl<k, T, R> Show<{ [k](T), ..R }> {
 
 The function constrains its input to a tagged union and requires `Show` for each payload (§2.3.3). The implementation demonstrates the same traversal inside a structural head. The fresh label `[tag]` ranges over the whole current family. The bound label `[k]` would select just the first constructor. A nullary constructor contributes `Show<Unit>` and a constructor with several fields contributes one instance for their tuple.
 
-For a structural variant or operation implementation with an inferred header, infer prerequisites from the requests remaining after local installations. Resolve them where the implementation is selected. Apply the same key, coverage and structural decrease checks as for written prerequisites. A recursive request for the entire unchanged input fails the decrease check. A written header fixes the contract as usual.
+For a structural variant or operation implementation with an inferred header, infer prerequisites from the requests remaining after local installations. Resolve them where the implementation is selected. Apply the same key, coverage and structural decrease checks. The constructor payload exception requires a written payload prerequisite. A recursive request for the entire unchanged input fails the decrease check. A written header fixes the contract as usual.
 
 **Forwarding through callable rows.** Generalize the family variable and the requirements of the label arm with the function type. A requirement row can depend on several families. At a call, substitute the argument types into the whole row. Preserve unresolved dependencies on the enclosing parameters. Equal keys merge after substitution, including when two distinct family parameters receive the same type.
 

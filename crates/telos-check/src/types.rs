@@ -1405,22 +1405,22 @@ impl Store {
         }
     }
 
-    /// A key that tells types apart by identity: variables by their slot and error
-    /// sets by their root, never by how they print. Equal keys are the same type;
-    /// the same type may have several keys (a variable and what it is bound to
-    /// under a constructor no walk looks into), which only costs a repeated walk.
-    fn identity(&self, t: &Ty) -> String {
+    /// A visited key for the three equality checks below. Retain variable
+    /// identity and error row roots. Lists impose exactly the obligations
+    /// of their elements, so G<T> and G<List<T>> can share a visit even
+    /// when the latter occurs recursively. Never use this for unification.
+    fn comparison_key(&self, t: &Ty) -> String {
         let mut out = String::new();
-        self.identity_in(t, &mut out, 0);
+        self.comparison_key_in(t, &mut out, 0);
         out
     }
 
-    fn identity_in(&self, t: &Ty, out: &mut String, depth: usize) {
+    fn comparison_key_in(&self, t: &Ty, out: &mut String, depth: usize) {
         use std::fmt::Write;
         let list = |items: &[Ty], out: &mut String| {
             out.push('(');
             for i in items {
-                self.identity_in(i, out, depth + 1);
+                self.comparison_key_in(i, out, depth + 1);
                 out.push(',');
             }
             out.push(')');
@@ -1445,10 +1445,7 @@ impl Store {
                 out.push_str("Option");
                 list(std::slice::from_ref(&*item), out);
             }
-            Ty::List(item) => {
-                out.push_str("List");
-                list(std::slice::from_ref(&*item), out);
-            }
+            Ty::List(item) => self.comparison_key_in(&item, out, depth + 1),
             Ty::Union(name, args) => {
                 let _ = write!(out, "U{name}");
                 list(&args, out);
@@ -1461,12 +1458,12 @@ impl Store {
                 out.push('{');
                 for (k, f) in &fields {
                     let _ = write!(out, "{k}:");
-                    self.identity_in(f, out, depth + 1);
+                    self.comparison_key_in(f, out, depth + 1);
                     out.push(',');
                 }
                 if let Some(r) = rest {
                     out.push_str("..");
-                    self.identity_in(&r, out, depth + 1);
+                    self.comparison_key_in(&r, out, depth + 1);
                 }
                 out.push('}');
             }
@@ -1508,7 +1505,7 @@ impl Store {
                 if seen.len() > 256 {
                     return Some(Ty::Union(name, args));
                 }
-                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
+                if !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone()))) {
                     return None;
                 }
                 self.alternatives(&name, &args)
@@ -1555,7 +1552,7 @@ impl Store {
                     // can hold comes from an argument, so look at the arguments.
                     return args.iter().any(|a| self.compares_var_in(a, generic, seen));
                 }
-                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
+                if !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone()))) {
                     return false;
                 }
                 self.alternatives(&name, &args)
@@ -1627,7 +1624,7 @@ impl Store {
                 // even past the bound or when this instance was seen.
                 args.iter().for_each(|a| self.compared_rows(a, seen, out));
                 if seen.len() > 256
-                    || !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone())))
+                    || !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone())))
                 {
                     return;
                 }

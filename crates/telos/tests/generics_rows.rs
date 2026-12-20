@@ -2176,3 +2176,38 @@ fn main() requires {} { Render.render((1, "s")) }
 "#;
     assert_eq!(run(text), r#""number text""#);
 }
+
+#[test]
+fn recursive_evidence_is_guarded_by_a_constructor_payload() {
+    let text = r#"
+type Count = | More(Count) | Stop
+effect Size<T> = | size(value: T) -> Int
+impl Size<Unit> { size(x) => 0 }
+impl Size<Never> { size(x) => 0 }
+impl<k, T, R> Size<{ [k](T), ..R } as U> requires { child: Size<T>, rest: Size<R> } {
+    size(value) => match value {
+        [k](x) => 1 + child.size(x)
+        ..other => rest.size(other)
+    }
+}
+fn main() requires {} { Size.size(More(More(Stop))) }
+"#;
+    assert_eq!(run(text), "3");
+    // A request for the full input must still fail, even where the
+    // constructor payload happens to have exactly the same type.
+    rejected(
+        &text
+            .replace("child: Size<T>", "child: Size<U>")
+            .replace("child.size(x)", "child.size(value)"),
+        "does not terminate",
+    );
+}
+
+#[test]
+fn lists_in_constructor_payloads_instantiate_independently() {
+    let text = r#"
+type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
+fn main() { (Node([Leaf(1)]), Node([Leaf("s")])) }
+"#;
+    assert_eq!(run(text), r#"(Node([Leaf(1)]), Node([Leaf("s")]))"#);
+}

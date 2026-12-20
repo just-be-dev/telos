@@ -260,6 +260,22 @@ pub(super) fn expand(out: &mut Lifted) {
                 if let Some(r) = rest {
                     map.insert(r.name.as_str(), &tail);
                 }
+                // Preserve the distinction between a payload and a request for
+                // the whole input, even when a recursive constructor makes the
+                // two types identical after specialization.
+                if !f.effect
+                    && let (Some(req), Some(pattern)) = (&d.requires, &mut d.row)
+                {
+                    pattern.payload_requirements = req
+                        .args
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, args)| match args.as_slice() {
+                            [t] if ty_name(t) == Some(param) => Some(i),
+                            _ => None,
+                        })
+                        .collect();
+                }
                 apply(&mut d, &map);
                 d.effect_args = vec![head];
                 d.type_params = f.params.clone();
@@ -436,6 +452,11 @@ fn specialize(
         });
         if selected {
             m.selected_row = Some((owner.name.clone(), remainder));
+            if !f.effect {
+                // Recursive fields can reintroduce the full family into
+                // coverage. The subject still excludes the consumed tags.
+                m.impossible_operations.extend(f.members[..i].iter().map(|m| m.name.name.clone()));
+            }
         }
         return;
     }

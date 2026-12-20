@@ -181,6 +181,13 @@ pub enum EvidenceLayer {
         /// Local evidence binding.
         alias: String,
     },
+    /// Tie a prerequisite to an enclosing canonical request once installed.
+    Recursive {
+        /// Enclosing canonical binding.
+        alias: String,
+        /// Prerequisite slot.
+        slot: String,
+    },
     /// Supply a captured canonical installation to one implicit parameter.
     Forward {
         /// Local evidence binding.
