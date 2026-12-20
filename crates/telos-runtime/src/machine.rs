@@ -947,13 +947,9 @@ impl Machine {
                         _ => {}
                     }
                 }
-                (
-                    Transfer::Break(_) | Transfer::Continue,
-                    Frame::Return { .. } | Frame::Fast(_),
-                ) => {
-                    break;
-                }
-                (Transfer::Return(_), Frame::Fast(mut f)) => {
+                (Transfer::Break(_) | Transfer::Continue, Frame::Return { .. }) => break,
+                (Transfer::Break(_) | Transfer::Continue, Frame::Fast(f)) if f.boundary => break,
+                (Transfer::Return(_), Frame::Fast(mut f)) if f.boundary => {
                     let Transfer::Return(value) = t else { unreachable!() };
                     f.then = crate::fast::Then::Return;
                     return crate::fast::resume(self, f, value);
@@ -1451,7 +1447,9 @@ impl Machine {
             if let Frame::Return { .. } = frame {
                 return self.resume(frame, value);
             }
-            if let Frame::Fast(mut f) = frame {
+            if let Frame::Fast(mut f) = frame
+                && f.boundary
+            {
                 f.then = crate::fast::Then::Return;
                 return crate::fast::resume(self, f, value);
             }
@@ -1465,6 +1463,8 @@ impl Machine {
         // the failing code (the callback's own frame), so neither is reached here.
         while let Some(frame) = self.frames.pop() {
             match frame {
+                // A compiled clause body is no boundary: it is left.
+                Frame::Fast(f) if !f.boundary => {}
                 Frame::Return { .. } | Frame::Fast(_) => {
                     self.give(Value::err(error));
                     return Ok(());

@@ -66,8 +66,16 @@ impl Int {
         IntLiteral::from_digits(negative, digits).map(|l| Self::from_literal(&l))
     }
 
+    /// Whether the value is held inline (fits an `i64`).
+    #[must_use]
+    #[inline]
+    pub fn is_small(&self) -> bool {
+        matches!(self.0, Repr::Small(_))
+    }
+
     /// The value as an `i64`, if it fits.
     #[must_use]
+    #[inline]
     pub fn to_i64(&self) -> Option<i64> {
         match &self.0 {
             Repr::Small(n) => Some(*n),

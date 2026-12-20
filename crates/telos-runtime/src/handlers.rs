@@ -1838,6 +1838,43 @@ pub(crate) fn select_member(
     Ok(())
 }
 
+/// The bodies of the clauses of the top-level implementations in `globals`.
+pub(crate) fn clause_bodies(globals: &crate::lower::Globals) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    for g in globals.values() {
+        if let crate::lower::Global::Value(Value::Handler(HandlerValue(Repr::Handler(def)))) = g
+            && let HandlerKind::Impl { clauses, .. } = &def.kind
+        {
+            out.extend(clauses.iter().map(|c| c.body));
+        }
+    }
+    out
+}
+
+/// `object.name` when selecting it runs nothing: the operation of an effect, as
+/// [`select_member`] gives it. `None` when it runs something (a nullary request) or
+/// the object is no effect (an installation, a task, a deferred value).
+pub(crate) fn member_value(
+    object: &Value,
+    name: &str,
+    construct: bool,
+    span: Option<Span>,
+) -> Result<Option<Value>, Diagnostic> {
+    let Value::Handler(HandlerValue(Repr::Effect(effect))) = object else { return Ok(None) };
+    let Some(op) = effect.op(name) else {
+        return Err(defect(
+            codes::UNKNOWN_OPERATION,
+            format!("{} has no operation {name}", effect.name),
+            span,
+        ));
+    };
+    if effect.ops[op].arity == 0 && !construct {
+        return Ok(None);
+    }
+    let effect = Rc::clone(effect);
+    Ok(Some(handler_value(Repr::Op(Rc::new(OpRef { effect, op, target: None, construct })))))
+}
+
 /// The implementation of `given` `node` is known.
 fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), Diagnostic> {
     let operand = resolve_deferred(operand)?;
@@ -2156,7 +2193,7 @@ fn handle(
     if let Some(k) = abandoned {
         let ctx = m.handlers.ctx.clone();
         discard(m, k, Next::Eval { node: body, env, ctx });
-    } else {
+    } else if !crate::fast::enter_clause(m, body, env) {
         m.eval_next(body, env, false);
     }
     Ok(())

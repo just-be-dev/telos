@@ -186,11 +186,24 @@ fn effects_and_handlers_agree_with_the_reference() {
     let cases: &[&str] = &[
         "effect Ask =\n    | Get -> Int\nfn main() -> Int requires Ask { mut t = 0\n for i in 1..5 { t = t + Ask.Get() * i }\n t }",
         "effect Ask =\n    | Get(n: Int) -> Int\nfn f(n: Int) -> Int requires Ask { n == 0 ? { 0 } ?? { Ask.Get(n) + f(n - 1) } }\nfn main() -> Int requires Ask { f(5) }",
+        // Compiled clause bodies: state, explicit resumption in tail position, a
+        // loop, a nested request to an outer handler and the host, defects with
+        // spans, and `error` values unwinding through the clause.
+        "effect Counter =\n    | Next -> Int\nimpl counting(start: Int) for Counter {\n    mut current = start\n    Next => {\n        let v = current\n        current = current + 1\n        v\n    }\n}\nfn drain(n: Int) -> Int requires Counter { mut t = 0\n mut i = 0\n while i < n { t = t + Counter.Next\n i = i + 1 }\n t }\nfn main() -> Int { drain(100) given counting(5) }",
+        "effect Emit =\n    | Yield(value: Int) -> Int\nimpl summing() for Emit {\n    mut total = 0\n    Yield(value), k => {\n        mut j = 0\n        while j < value { total = total + j\n j = j + 1 }\n        k(total)\n    }\n}\nfn produce(n: Int) -> Int requires Emit { mut last = 0\n mut i = 0\n while i < n { last = Emit.Yield(i)\n i = i + 1 }\n last }\nfn main() -> Int { produce(300) given summing() }",
+        "effect Probe =\n    | Look(value: Int) -> Int\nimpl stop_at(limit: Int) for Probe {\n    Look(value), k => value >= limit ? { value * 100 } ?? { k(value) }\n}\nfn search(n: Int) -> Int requires Probe { mut i = 0\n while i < n { Probe.Look(i)\n i = i + 1 }\n -1 }\nfn main() -> (Int, Int) { (search(50) given stop_at(10), search(5) given stop_at(10)) }",
+        "effect Ask =\n    | Get(n: Int) -> Int\neffect Inner =\n    | Twice(n: Int) -> Int\nimpl twice() for Inner {\n    Twice(n) => Ask.Get(n) + Ask.Get(n + 1)\n}\nfn main() -> Int requires Ask { (Inner.Twice(3) + Inner.Twice(10)) given twice() }",
+        "effect Div =\n    | By(n: Int) -> Int\nimpl dividing() for Div {\n    By(n) => {\n        let q = 10 / n\n        q\n    }\n}\nfn main() -> Int { (Div.By(5) + Div.By(0)) given dividing() }",
+        "error Oops\neffect Try =\n    | Go(n: Int) -> Result<Int, Oops>\nimpl trying() for Try {\n    Go(n) => n > 2 ? { Oops } ?? { Ok(n) }\n}\nfn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0\n mut i = 0\n while i < n { t = t + Try.Go(i)!\n i = i + 1 }\n Ok(t) }\nfn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }",
     ];
+    let mut bad = Vec::new();
     for source in cases {
-        let p = program("case", source);
-        agree(&p, "main", &[], source);
+        match try_program(source) {
+            Ok(p) => agree(&p, "main", &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
     }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
 }
 
 #[test]

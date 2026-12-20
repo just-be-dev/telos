@@ -24,6 +24,14 @@
 //! state (registers, pc) lives in the frame, so a step budget can pause it, a
 //! continuation capture moves it and the collector traces it. One bytecode
 //! instruction is one step of the budget.
+//!
+//! The clause bodies of top-level implementations (`impl ... for E`) are compiled
+//! the same way. A compiled body is *not* a completion boundary (`boundary` is
+//! false): it runs where the tree walker would evaluate the body, an expected error
+//! unwinds past it to the clause's function, `return`/`break` transfers pass it, and
+//! a call in tail position hands over to the machine without leaving a frame, so
+//! `k(x)` in a clause's tail is still a proper tail call. Bodies that complete their
+//! function (`return`, `?`, `!`, row forms) are rejected.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -57,7 +65,12 @@ const MAX_REGS: usize = (u16::MAX - 2) as usize;
 /// The compiled functions of a program, by [`FnId`].
 #[derive(Debug, Default)]
 pub(crate) struct Table {
+    /// By [`FnId`], then the clause bodies.
     fns: Vec<Option<FastFn>>,
+    /// The index in `fns` of each compiled clause body.
+    bodies: HashMap<NodeId, FnId>,
+    /// Functions (the rest of `fns` are clause bodies).
+    functions: usize,
     /// Why each function was not compiled, for coverage reports.
     rejected: Vec<(FnId, &'static str)>,
 }
@@ -69,7 +82,8 @@ impl Table {
 
     /// `(compiled, total)` functions, and the reasons for the rest.
     pub(crate) fn coverage(&self) -> (usize, usize, &[(FnId, &'static str)]) {
-        (self.fns.iter().filter(|f| f.is_some()).count(), self.fns.len(), &self.rejected)
+        let fns = &self.fns[..self.functions];
+        (fns.iter().filter(|f| f.is_some()).count(), fns.len(), &self.rejected)
     }
 }
 
@@ -100,6 +114,10 @@ enum Aux {
     Assign { name: Name, span: Span },
     /// A defect found while compiling, raised when reached.
     Defect(Diagnostic),
+    /// The callee of [`Op::CallGlobal`]: constant `k`, and the call.
+    Global { k: u32, node: NodeId },
+    /// The member of [`Op::Member`].
+    Member { name: Name, construct: bool, node: NodeId },
 }
 
 /// Where the pattern of [`Aux::Bind`] is.
@@ -269,6 +287,22 @@ enum Op {
         cap: Cap,
         tail: bool,
     },
+    /// `callee(args)` in a top-level function, where the callee is a global function
+    /// ([`Aux::Global`]): no callee register, no free-name checks.
+    CallGlobal {
+        dst: Reg,
+        aux: u32,
+        start: Reg,
+        n: u16,
+        cap: Cap,
+        tail: bool,
+    },
+    /// `obj.name` of an effect, implementation or task ([`Aux::Member`]).
+    Member {
+        dst: Reg,
+        obj: Reg,
+        aux: u32,
+    },
     /// A call with holes: the present arguments in `start..`.
     Partial {
         dst: Reg,
@@ -373,10 +407,17 @@ pub(crate) enum Then {
     Return,
 }
 
-/// A running compiled function: a completion boundary like [`Frame::Return`].
+/// A running compiled function, a completion boundary like [`Frame::Return`], or a
+/// compiled clause body, which is none: an expected error leaves it as the tree
+/// walker's evaluation of the body would.
 #[derive(Debug)]
 pub(crate) struct FastFrame {
-    pub(crate) closure: Rc<crate::value::Closure>,
+    /// The compiled code: a [`FnId`], or a clause body's index after them.
+    fun: FnId,
+    /// The closure's environment, or the clause body's scope.
+    env: machine::Env,
+    /// A function (not a clause body).
+    pub(crate) boundary: bool,
     regs: Vec<Value>,
     pc: u32,
     pub(crate) then: Then,
@@ -384,16 +425,26 @@ pub(crate) struct FastFrame {
 }
 
 impl FastFrame {
+    fn code(c: Compiler<'_>, params: usize) -> FastFn {
+        FastFn {
+            ops: c.ops.into_boxed_slice(),
+            consts: c.consts.into_boxed_slice(),
+            aux: c.aux.into_boxed_slice(),
+            regs: c.max.max(1),
+            params,
+        }
+    }
+
     /// Whether the function's only remaining work is returning the value it waits
     /// for, so a tail call may replace it.
     pub(crate) fn in_tail(&self) -> bool {
-        matches!(self.then, Then::Return)
+        self.boundary && matches!(self.then, Then::Return)
     }
 }
 
 /// Report the values a fast frame keeps alive.
 pub(crate) fn trace(f: &FastFrame, t: &mut Tracer) {
-    t.env(f.closure.env);
+    t.env(f.env);
     for v in &f.regs {
         t.value(v);
     }
@@ -450,7 +501,15 @@ pub(crate) fn frame(
     for (slot, a) in regs.iter_mut().zip(args) {
         *slot = a;
     }
-    Ok(FastFrame { closure: Rc::clone(closure), regs, pc: 0, then: Then::Ignore, mode })
+    Ok(FastFrame {
+        fun: closure.fun,
+        env: closure.env,
+        boundary: true,
+        regs,
+        pc: 0,
+        then: Then::Ignore,
+        mode,
+    })
 }
 
 fn take_regs(m: &mut Machine, n: usize) -> Vec<Value> {
@@ -503,6 +562,10 @@ fn complete(m: &mut Machine, f: FastFrame, value: Value) -> Option<FastFrame> {
 fn deliver(m: &mut Machine, mut outcome: Result<Value, Value>) -> Option<FastFrame> {
     loop {
         match m.frames.pop() {
+            Some(Frame::Fast(caller)) if !caller.boundary && outcome.is_err() => {
+                // A clause body is no completion boundary: the error goes on.
+                recycle(m, caller.regs);
+            }
             Some(Frame::Fast(mut caller)) => match outcome {
                 // An expected error completes the caller with `Err(e)`.
                 Err(e) => {
@@ -511,7 +574,7 @@ fn deliver(m: &mut Machine, mut outcome: Result<Value, Value>) -> Option<FastFra
                 }
                 Ok(v) => match caller.then {
                     Then::Store(r) => {
-                        caller.regs[r as usize] = v;
+                        set(&mut caller.regs[r as usize], v);
                         return Some(caller);
                     }
                     Then::Ignore => return Some(caller),
@@ -631,6 +694,38 @@ fn arith(code: &Code, op: Arith, a: &Value, b: &Value, node: NodeId) -> Result<V
     machine::binary(arith_op(op), a.clone(), b.clone(), code.span(node))
 }
 
+/// Write `v` into a register: a scalar it replaces needs no drop.
+#[inline(always)]
+fn set(slot: &mut Value, v: Value) {
+    if scalar(slot) {
+        std::mem::forget(std::mem::replace(slot, v));
+    } else {
+        *slot = v;
+    }
+}
+
+/// Whether `v` owns nothing (dropping it does nothing).
+#[inline(always)]
+fn scalar(v: &Value) -> bool {
+    match v {
+        Value::Unit | Value::Bool(_) | Value::Float(_) => true,
+        Value::Int(n) => n.is_small(),
+        _ => false,
+    }
+}
+
+/// A copy of a register's value, without a call for a scalar.
+#[inline(always)]
+fn dup(v: &Value) -> Value {
+    match v {
+        Value::Unit => Value::Unit,
+        Value::Bool(b) => Value::Bool(*b),
+        Value::Float(x) => Value::Float(*x),
+        Value::Int(n) if n.is_small() => Value::Int(n.clone()),
+        other => other.clone(),
+    }
+}
+
 fn take(v: &mut Value) -> Value {
     std::mem::replace(v, Value::Unit)
 }
@@ -641,7 +736,7 @@ fn take(v: &mut Value) -> Value {
 fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnostic> {
     let table = Rc::clone(&m.fast);
     let code = Rc::clone(&m.code);
-    let mut fun = table.get(f.closure.fun).ok_or_else(|| internal("not a compiled function"))?;
+    let mut fun = table.get(f.fun).ok_or_else(|| internal("not a compiled function"))?;
 
     // Complete the running frame with a value or an expected error, continuing with
     // the fast frame below it, if any.
@@ -652,7 +747,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
             match deliver(m, outcome) {
                 Some(next) => {
                     f = next;
-                    fun = table.get(f.closure.fun).ok_or_else(|| internal("not compiled"))?;
+                    fun = table.get(f.fun).ok_or_else(|| internal("not compiled"))?;
                     continue;
                 }
                 None => return Ok(()),
@@ -661,9 +756,76 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
     }
     // An expected error completes the function with `Err(e)`.
     macro_rules! fail {
-        ($e:expr) => {
-            complete_with!(Ok(Value::err($e)))
-        };
+        ($e:expr) => {{
+            let e = $e;
+            if !f.boundary {
+                // A clause body: the error unwinds the machine.
+                recycle(m, std::mem::take(&mut f.regs));
+                m.fail(e);
+                return Ok(());
+            }
+            complete_with!(Ok(Value::err(e)))
+        }};
+    }
+    // Enter compiled function `next` of closure `c` with the arguments in registers
+    // `s..s + n`, directly: no machine transition.
+    macro_rules! enter {
+        ($callee:expr, $next:expr, $s:expr, $n:expr, $dst:expr, $cap:expr, $tail:expr) => {{
+            let ((callee_fun, callee_env), next, s, n): (
+                (FnId, machine::Env),
+                &FastFn,
+                usize,
+                usize,
+            ) = ($callee, $next, $s, $n);
+            if $tail {
+                // The tree walker's `forward_tail_call`: the callee replaces this
+                // frame and forwards an `error` result as `Err`. Its registers are
+                // this frame's: the arguments move down, the rest are cleared.
+                let regs = &mut f.regs;
+                for i in 0..n {
+                    regs.swap(i, s + i);
+                }
+                for r in &mut regs[n..] {
+                    set(r, Value::Unit);
+                }
+                regs.resize(next.regs, Value::Unit);
+                f.fun = callee_fun;
+                f.env = callee_env;
+                f.mode = ReturnMode::Forward;
+            } else {
+                // The machine's check after a transition, counting the running
+                // frame, which is not on the stack.
+                if m.frames.len() + 2 > m.limits.max_frames {
+                    return Err(frame_limit(m));
+                }
+                let mode = if capturing(&f.regs, $cap) {
+                    ReturnMode::Capture
+                } else {
+                    ReturnMode::Propagate
+                };
+                let mut fresh = take_regs(m, next.regs);
+                for (slot, a) in fresh.iter_mut().zip(f.regs[s..s + n].iter_mut()) {
+                    *slot = take(a);
+                }
+                f.then = Then::Store($dst);
+                let caller = std::mem::replace(
+                    &mut f,
+                    FastFrame {
+                        fun: callee_fun,
+                        env: callee_env,
+                        boundary: true,
+                        regs: fresh,
+                        pc: 0,
+                        then: Then::Ignore,
+                        mode,
+                    },
+                );
+                m.push(Frame::Fast(caller));
+            }
+            f.pc = 0;
+            fun = next;
+            continue;
+        }};
     }
 
     loop {
@@ -678,14 +840,17 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
         f.pc += 1;
         let regs = &mut f.regs;
         match op {
-            Op::Const { dst, k } => regs[dst as usize] = fun.consts[k as usize].clone(),
-            Op::Int { dst, n } => regs[dst as usize] = Value::Int(Int::from(i64::from(n))),
-            Op::Move { dst, src } => regs[dst as usize] = regs[src as usize].clone(),
+            Op::Const { dst, k } => set(&mut regs[dst as usize], dup(&fun.consts[k as usize])),
+            Op::Int { dst, n } => set(&mut regs[dst as usize], Value::Int(Int::from(i64::from(n)))),
+            Op::Move { dst, src } => {
+                let v = dup(&regs[src as usize]);
+                set(&mut regs[dst as usize], v);
+            }
             Op::Free { dst, aux, cap } => {
                 let Aux::Free { name, global, node } = &fun.aux[aux as usize] else {
                     return Err(internal("bad free name"));
                 };
-                let found = match (f.closure.env, global) {
+                let found = match (f.env, global) {
                     (None, Some(k)) => Some(fun.consts[*k as usize].clone()),
                     (None, None) => None,
                     (env @ Some(_), _) => m.lookup(env, name)?,
@@ -712,7 +877,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
             }
             Op::Arith { op, dst, a, b, node } => {
                 let v = arith(&code, op, &regs[a as usize], &regs[b as usize], node)?;
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::ArithI { op, dst, a, n, node } => {
                 let fast = small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n)));
@@ -725,11 +890,11 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         code.span(node),
                     )?,
                 };
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::Cmp { op, dst, a, b, node } => {
                 let v = compare(&code, op, &regs[a as usize], &regs[b as usize], node)?;
-                regs[dst as usize] = Value::Bool(v);
+                set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::CmpI { op, dst, a, n, node } => {
                 let v = match (small(&regs[a as usize]), &regs[a as usize]) {
@@ -738,7 +903,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
                     }
                 };
-                regs[dst as usize] = Value::Bool(v);
+                set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::BrCmp { op, a, b, to, node } => {
                 if !compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
@@ -763,7 +928,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     regs[b as usize].clone(),
                     code.span(node),
                 )?;
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::Negate { dst, a, node } => {
                 let v = match &regs[a as usize] {
@@ -777,7 +942,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         ));
                     }
                 };
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::Jump { to } => f.pc = to,
             Op::JumpIfNot { cond, to, node, kind } => match &regs[cond as usize] {
@@ -821,60 +986,23 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
             Op::Index { dst, obj, idx, node } => {
                 let v =
                     crate::lists::read(&regs[obj as usize], &regs[idx as usize], code.span(node))?;
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::Call { dst, callee, start, n, node, cap, tail } => {
                 let s = start as usize;
                 let n = n as usize;
                 let direct = match &regs[callee as usize] {
-                    Value::Closure(c) => direct(m, &table, c, n)?,
+                    // A clause body's tail call leaves no frame of the body: the
+                    // machine makes the call, as the tree walker does.
+                    Value::Closure(c) if !tail || f.boundary => direct(m, &table, c, n)?,
                     _ => None,
                 };
                 if let Some(next) = direct {
                     let Value::Closure(c) = &regs[callee as usize] else {
                         return Err(internal("not a closure"));
                     };
-                    {
-                        let c = Rc::clone(c);
-                        let mut fresh = take_regs(m, next.regs);
-                        for (slot, a) in fresh.iter_mut().zip(f.regs[s..s + n].iter_mut()) {
-                            *slot = take(a);
-                        }
-                        if tail {
-                            // The tree walker's `forward_tail_call`: the callee replaces
-                            // this frame and forwards an `error` result as `Err`.
-                            let old = std::mem::replace(&mut f.regs, fresh);
-                            recycle(m, old);
-                            f.closure = c;
-                            f.mode = ReturnMode::Forward;
-                        } else {
-                            // The machine's check after a transition, counting the
-                            // running frame, which is not on the stack.
-                            if m.frames.len() + 2 > m.limits.max_frames {
-                                return Err(frame_limit(m));
-                            }
-                            let mode = if capturing(&f.regs, cap) {
-                                ReturnMode::Capture
-                            } else {
-                                ReturnMode::Propagate
-                            };
-                            f.then = Then::Store(dst);
-                            let caller = std::mem::replace(
-                                &mut f,
-                                FastFrame {
-                                    closure: c,
-                                    regs: fresh,
-                                    pc: 0,
-                                    then: Then::Ignore,
-                                    mode,
-                                },
-                            );
-                            m.push(Frame::Fast(caller));
-                        }
-                        f.pc = 0;
-                        fun = next;
-                    }
-                    continue;
+                    let callee = (c.fun, c.env);
+                    enter!(callee, next, s, n, dst, cap, tail);
                 }
                 match &regs[callee as usize] {
                     Value::Constructor(ctor) => {
@@ -907,7 +1035,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         if tail {
                             complete_with!(returned(&f.mode, v));
                         }
-                        regs[dst as usize] = v;
+                        set(&mut regs[dst as usize], v);
                     }
                     _ => {
                         // The callee may be a local's own register.
@@ -916,6 +1044,10 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         let capture = capturing(regs, cap) || cap_of(&callee_value, cap);
                         let site = Some(code.span(node));
                         m.fuel = *fuel;
+                        if tail && !f.boundary {
+                            recycle(m, std::mem::take(&mut f.regs));
+                            return m.apply(callee_value, args, site, capture);
+                        }
                         if tail && let Value::Closure(c) = &callee_value {
                             let c = Rc::clone(c);
                             recycle(m, std::mem::take(&mut f.regs));
@@ -925,6 +1057,50 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         m.push(Frame::Fast(f));
                         return m.apply(callee_value, args, site, capture);
                     }
+                }
+            }
+            Op::CallGlobal { dst, aux, start, n, cap, tail } => {
+                let Aux::Global { k, node } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad global call"));
+                };
+                let Value::Closure(c) = &fun.consts[*k as usize] else {
+                    return Err(internal("not a global function"));
+                };
+                let (s, n) = (start as usize, n as usize);
+                if let Some(next) = direct(m, &table, c, n)? {
+                    let callee = (c.fun, c.env);
+                    enter!(callee, next, s, n, dst, cap, tail);
+                }
+                let callee_value = Value::Closure(Rc::clone(c));
+                let site = Some(code.span(*node));
+                let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
+                m.fuel = *fuel;
+                if tail {
+                    let Value::Closure(c) = callee_value else { unreachable!() };
+                    recycle(m, std::mem::take(&mut f.regs));
+                    return m.call_closure_tail(c, args, site);
+                }
+                f.then = Then::Store(dst);
+                m.push(Frame::Fast(f));
+                return m.apply(callee_value, args, site, false);
+            }
+            Op::Member { dst, obj, aux } => {
+                let Aux::Member { name, construct, node } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad member"));
+                };
+                let span = Some(code.span(*node));
+                if let Some(v) =
+                    crate::handlers::member_value(&regs[obj as usize], name, *construct, span)?
+                {
+                    set(&mut regs[dst as usize], v);
+                } else {
+                    // Selecting runs something (a nullary request): as the tree
+                    // walker's member frame does once the object is known.
+                    let object = regs[obj as usize].clone();
+                    f.then = Then::Store(dst);
+                    m.fuel = *fuel;
+                    m.push(Frame::Fast(f));
+                    return crate::handlers::select_member(m, object, name, *construct, span);
                 }
             }
             Op::Partial { dst, callee, start, node } => {
@@ -967,7 +1143,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 };
                 let capture = capturing(regs, cap);
                 let env = if names.is_empty() {
-                    f.closure.env
+                    f.env
                 } else {
                     let bindings = names
                         .iter()
@@ -977,11 +1153,16 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                             mutable: false,
                         })
                         .collect();
-                    Some(m.heap.alloc(f.closure.env, bindings))
+                    Some(m.heap.alloc(f.env, bindings))
                 };
-                f.then = if tail { Then::Return } else { Then::Store(dst) };
                 m.fuel = *fuel;
-                m.push(Frame::Fast(f));
+                if tail && !f.boundary {
+                    // A clause body's tail: its value goes to the clause directly.
+                    recycle(m, std::mem::take(&mut f.regs));
+                } else {
+                    f.then = if tail { Then::Return } else { Then::Store(dst) };
+                    m.push(Frame::Fast(f));
+                }
                 m.eval_next(node, env, capture);
                 return Ok(());
             }
@@ -1038,7 +1219,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         Some(code.span(node)),
                     )
                 })?;
-                regs[dst as usize] = v;
+                set(&mut regs[dst as usize], v);
             }
             Op::Interp { dst, start, node } => {
                 let Node::Interp(parts) = code.node(node) else {
@@ -1234,13 +1415,13 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                outer_binding(m, f.closure.env, name, *span)?;
+                outer_binding(m, f.env, name, *span)?;
             }
             Op::Assign { src, aux } => {
                 let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                let at = outer_binding(m, f.closure.env, name, *span)?;
+                let at = outer_binding(m, f.env, name, *span)?;
                 let v = take(&mut f.regs[src as usize]);
                 if !m.heap.set(at, v) {
                     return Err(internal("stale environment"));
@@ -1327,9 +1508,30 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
     for name in globals.keys() {
         global_ids.insert(name, ());
     }
+    // Functions without environment: their free names are the globals.
+    let top: std::collections::HashSet<FnId> = globals
+        .values()
+        .filter_map(|g| match g {
+            Global::Value(Value::Closure(c)) if c.env.is_none() => Some(c.fun),
+            _ => None,
+        })
+        .collect();
     for (id, fun) in code.fns.iter().enumerate() {
         let id = FnId::try_from(id).unwrap_or(FnId::MAX);
-        let result = Compiler::new(code, globals).function(fun);
+        let mut compiler = Compiler::new(code, globals);
+        compiler.top_level = top.contains(&id);
+        let result = compiler.function(fun);
+        if std::env::var_os("TELOS_FAST_DUMP").is_some() {
+            match &result {
+                Ok(f) => {
+                    eprintln!("fn {id} ({} regs):", f.regs);
+                    for (i, op) in f.ops.iter().enumerate() {
+                        eprintln!("  {i:3} {op:?}");
+                    }
+                }
+                Err(why) => eprintln!("fn {id}: rejected: {why}"),
+            }
+        }
         match result {
             Ok(f) => table.fns.push(Some(f)),
             Err(why) => {
@@ -1338,7 +1540,38 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
             }
         }
     }
+    table.functions = table.fns.len();
+    for body in crate::handlers::clause_bodies(globals) {
+        if table.bodies.contains_key(&body) {
+            continue;
+        }
+        if let Ok(f) = Compiler::new(code, globals).clause_body(body) {
+            let id = FnId::try_from(table.fns.len()).unwrap_or(FnId::MAX);
+            table.fns.push(Some(f));
+            table.bodies.insert(body, id);
+        }
+    }
     table
+}
+
+/// Run clause body `node` in `env` on the fast path, if it is compiled: the frame
+/// starts once the machine delivers the `()` given here.
+pub(crate) fn enter_clause(m: &mut Machine, node: NodeId, env: machine::Env) -> bool {
+    let Some(&fun) = m.fast.bodies.get(&node) else { return false };
+    let Some(code) = m.fast.get(fun) else { return false };
+    let regs = take_regs(m, code.regs);
+    m.push(Frame::Fast(FastFrame {
+        fun,
+        env,
+        boundary: false,
+        regs,
+        pc: 0,
+        then: Then::Ignore,
+        // Its value goes to the clause as an evaluation's would, without capture.
+        mode: ReturnMode::Propagate,
+    }));
+    m.give(Value::Unit);
+    true
 }
 
 type Reject = &'static str;
@@ -1375,6 +1608,10 @@ struct Compiler<'a> {
     loops: Vec<LoopCtx>,
     /// How many times each name is bound in this function (outside lambdas).
     bound: HashMap<Name, usize>,
+    /// The function has no environment: a free name is the global.
+    top_level: bool,
+    /// Compiling a clause body, not a function.
+    clause: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -1391,7 +1628,17 @@ impl<'a> Compiler<'a> {
             max: 0,
             loops: Vec::new(),
             bound: HashMap::new(),
+            top_level: false,
+            clause: false,
         }
+    }
+
+    /// Compile clause body `node`: no parameters, no completion boundary.
+    fn clause_body(mut self, node: NodeId) -> Result<FastFn, Reject> {
+        self.clause = true;
+        self.count_bindings(node);
+        self.tail(node)?;
+        Ok(FastFrame::code(self, 0))
     }
 
     fn function(mut self, fun: &crate::ir::FnCode) -> Result<FastFn, Reject> {
@@ -1404,13 +1651,7 @@ impl<'a> Compiler<'a> {
             self.locals.push(Local { name: Rc::clone(p), reg, mutable: false, may_err: false });
         }
         self.tail(fun.body)?;
-        Ok(FastFn {
-            ops: self.ops.into_boxed_slice(),
-            consts: self.consts.into_boxed_slice(),
-            aux: self.aux.into_boxed_slice(),
-            regs: self.max.max(1),
-            params: fun.params.len(),
-        })
+        Ok(FastFrame::code(self, fun.params.len()))
     }
 
     /// Count the names bound by statements and loops of the function (not lambdas).
@@ -1593,6 +1834,7 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
+            // In a clause body a tail call hands over to the machine (see `exec`).
             Node::Call { .. } => {
                 let mark = self.next;
                 let r = self.alloc()?;
@@ -1878,6 +2120,12 @@ impl<'a> Compiler<'a> {
                 let idx = self.operand(*index, &[])?;
                 self.emit(Op::Index { dst, obj, idx, node });
             }
+            // These complete the enclosing function, which a clause body is not.
+            Node::Propagate(_) | Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)
+                if self.clause =>
+            {
+                return Err("a clause body leaves through its function");
+            }
             Node::Propagate(operand) => {
                 let src = self.operand(*operand, &[])?;
                 self.emit(Op::Propagate { dst, src, node });
@@ -1963,6 +2211,28 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Ret { src: r });
                 }
             },
+            Node::Handler(crate::handlers::HandlerNode::Member { object, name, construct }) => {
+                // `Effect.op` of a global effect in a function without environment
+                // is a constant.
+                if self.top_level
+                    && let Node::Var(var) = code.node(*object)
+                    && self.local(var).is_none()
+                    && let Some(Global::Value(effect)) = self.globals.get(var)
+                    && let Ok(Some(v)) =
+                        crate::handlers::member_value(effect, name, *construct, None)
+                {
+                    let k = self.konst(v);
+                    self.emit(Op::Const { dst, k });
+                } else {
+                    let obj = self.operand(*object, &[])?;
+                    let aux = self.aux(Aux::Member {
+                        name: Rc::clone(name),
+                        construct: *construct,
+                        node,
+                    });
+                    self.emit(Op::Member { dst, obj, aux });
+                }
+            }
             Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
                 self.delegate(node, dst, cap, false)?;
             }
@@ -1990,6 +2260,23 @@ impl<'a> Compiler<'a> {
     fn call(&mut self, node: NodeId, dst: Reg, cap: Cap, tail: bool) -> Result<(), Reject> {
         let Node::Call { callee, args } = self.code.node(node) else { return Err("not a call") };
         let present: Vec<NodeId> = args.iter().flatten().copied().collect();
+        if self.top_level
+            && present.len() == args.len()
+            && let Node::Var(name) = self.code.node(*callee)
+            && self.local(name).is_none()
+            && let Some(k) = self.global(name)
+            && matches!(&self.consts[k as usize], Value::Closure(c) if c.env.is_none())
+        {
+            // A closure takes no capture positions.
+            let start = self.alloc_n(present.len().max(1))?;
+            for (i, a) in present.iter().enumerate() {
+                self.expr(*a, start + Reg::try_from(i).unwrap_or(0), CAP_NO)?;
+            }
+            let n = u16::try_from(present.len()).map_err(|_| "too many arguments")?;
+            let aux = self.aux(Aux::Global { k, node });
+            self.emit(Op::CallGlobal { dst, aux, start, n, cap, tail });
+            return Ok(());
+        }
         let callee_reg = self.operand(*callee, &present)?;
         // Whether the arguments are capture positions: statically when the callee
         // is a global of a function without environment, otherwise at run time.
@@ -2224,7 +2511,8 @@ fn arith_of(op: BinaryOp) -> Option<Arith> {
 
 /// Whether the compiler handles `node` itself (rather than delegating it).
 fn natively(node: &Node) -> bool {
-    !matches!(node, Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_))
+    matches!(node, Node::Handler(crate::handlers::HandlerNode::Member { .. }))
+        || !matches!(node, Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_))
 }
 
 /// The nodes `id` evaluates directly; with `lambdas`, also lambda bodies.
