@@ -80,7 +80,7 @@ fn main() -> Int {
 test("a returned closure's declared empty row is its signature's requirements", () => {
   const program = load(`${COUNTER}
 fn draw() -> Int requires Counter { Counter.Next }
-fn later() requires {} { fn() { draw() } }
+fn later() requires {} { fn { draw() } }
 `);
   assert.deepEqual(program.signature("later").requirements, []);
 });
@@ -181,7 +181,7 @@ fn main() { Counter.Next() given counting_from(0) }
 test("an installation reference cannot escape its scope (§6.3)", () => {
   rejectedAtLoad(`${COUNTER}
 fn main() -> Int {
-    let escaped = fn() { c.Next } given counting_from(0) as c
+    let escaped = fn { c.Next } given counting_from(0) as c
     escaped() given counting_from(5)
 }
 `, /valid only inside its installation/);

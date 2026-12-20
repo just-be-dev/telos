@@ -4,7 +4,7 @@ effect Log =
 error Boom
 
 fn open(acquired: String, released: String, body) {
-    bracket(fn() { Log.Ev(acquired) }, fn(_) { Log.Ev(released) }, body)
+    bracket(fn { Log.Ev(acquired) }, fn(_) { Log.Ev(released) }, body)
 }
 
 fn normal() requires Log {
@@ -27,7 +27,7 @@ fn validated() requires Log {
 }
 
 fn failed_acquire() requires Log {
-    bracket(fn() { Boom }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })!
+    bracket(fn { Boom }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })!
 }
 
 fn exited() requires Log {

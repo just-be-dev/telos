@@ -2892,7 +2892,9 @@ impl Parser<'_> {
             TokenKind::Symbol(
                 Symbol::Dot | Symbol::LParen | Symbol::LBracket | Symbol::Bang | Symbol::Question,
             ) => self.postfix_tail(start, expr),
-            TokenKind::Symbol(Symbol::LBrace) if self.at_trailing_closure() => {
+            TokenKind::Symbol(Symbol::LBrace) | TokenKind::Keyword(Keyword::Fn)
+                if self.at_trailing_closure() =>
+            {
                 self.postfix_tail(start, expr)
             }
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
@@ -2929,6 +2931,17 @@ impl Parser<'_> {
                 expr = Expr { kind, span: self.span_from(start) };
                 continue;
             }
+            if self.at_trailing_closure() && self.named_callee(&expr) {
+                let open = token.span;
+                self.enter()?;
+                let args = vec![Arg::Expr(self.trailing_closure()?)];
+                let span = self.span_from(start);
+                self.trailing.insert(span);
+                let kind = ExprKind::Call { callee: Box::new(expr), args, open };
+                wraps += 1;
+                expr = Expr { kind, span };
+                continue;
+            }
             let TokenKind::Symbol(symbol) = token.kind else { break };
             let span = token.span;
             let kind = match symbol {
@@ -2942,27 +2955,11 @@ impl Parser<'_> {
                     };
                     ExprKind::Member { object: Box::new(expr), name }
                 }
-                Symbol::LBrace if self.at_trailing_closure() && self.named_callee(&expr) => {
-                    self.enter()?;
-                    let args = vec![Arg::Expr(self.trailing_closure()?)];
-                    self.trailing.insert(self.span_from(start));
-                    ExprKind::Call { callee: Box::new(expr), args, open: span }
-                }
                 Symbol::LParen => {
                     self.enter()?;
                     let open = self.pos;
                     let named = self.named_callee(&expr);
                     let mut args = self.call_args()?;
-                    if self.header == Header::Block
-                        && self.is_sym(Symbol::LBrace)
-                        && !self.peek().newline_before
-                        && self.has_top_level_arrow()
-                    {
-                        return Err(self.error_here(
-                            "A `{` after a call in the header of a `while` or `for` \
-                             starts its body, not a trailing closure: parenthesize the call",
-                        ));
-                    }
                     if self.at_trailing_closure() {
                         // Preserve comments between the delimiters and keep the
                         // second call explicit in expressions like factory()() {}.
@@ -3066,7 +3063,9 @@ impl Parser<'_> {
     /// A `{` on the line of a name, member or call's `)`, outside the header of a `while`,
     /// `for` or `match`: a trailing closure (spec §3.1.1).
     fn at_trailing_closure(&self) -> bool {
-        self.header == Header::None && self.is_sym(Symbol::LBrace) && !self.peek().newline_before
+        self.header == Header::None
+            && (self.is_sym(Symbol::LBrace) || self.is_kw(Keyword::Fn))
+            && !self.peek().newline_before
     }
 
     // Only a top-level arrow starts the body. Arrows inside a match, a
@@ -3089,48 +3088,32 @@ impl Parser<'_> {
         false
     }
 
-    /// `{ a, b => body }` or `{ body }` after a call's arguments: the call's last
-    /// argument, the closure `fn(a, b) { body }`. The closure and its body have
-    /// the span of the braces, distinct from the call's `(` and from every other site.
+    /// A bare block is shorthand for a zero-argument lambda.
     #[inline(never)]
     fn trailing_closure(&mut self) -> PResult<Expr> {
-        let bound = self.has_top_level_arrow();
-        if self.at_record() && (!self.is_sym_at(Symbol::Comma, 2) || !bound) {
-            return Err(self.error_here(
-                "A `{` after a callee or argument list starts a trailing closure, not a record: pass \
-                 the record inside the parentheses or on a new line inside the closure. Trailing closure bindings take no \
-                 annotations: write `fn(name: Type) { ... }` for those",
-            ));
-        }
-        self.with_header(Header::None, |p| {
-            p.enter()?;
-            let open = p.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
-            let mut params = Parameters::default();
-            if bound {
-                loop {
-                    let pattern = p.pattern()?;
-                    let span = pattern.span;
-                    params.push(pattern, None, span);
-                    if p.is_sym(Symbol::FatArrow) {
-                        break;
-                    }
-                    p.expect_sym(Symbol::Comma)?;
-                }
-                p.expect_sym(Symbol::FatArrow)?;
-            }
-            let mut stmts = p.block_body()?;
-            let params = params.install(&None, &mut stmts)?;
-            p.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
-            p.depth -= 1;
-            let span = p.span_from(open.start);
-            if p.is_sym(Symbol::LBrace) && !p.peek().newline_before {
-                return Err(p.error_here(
-                    "A call takes one trailing closure: pass the others inside the parentheses",
+        let closure = if self.is_kw(Keyword::Fn) {
+            self.lambda()?
+        } else {
+            if self.at_record() {
+                return Err(self.error_here(
+                    "A block after a call starts a trailing closure, not a record: pass the record inside the parentheses",
                 ));
             }
-            let lambda = Lambda { params, ret: None, requires: None, body: Block { stmts, span } };
-            Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span })
-        })
+            self.zero_arg_lambda()?
+        };
+        if self.at_trailing_closure() {
+            return Err(self.error_here(
+                "A call takes one trailing closure: pass the others inside the parentheses",
+            ));
+        }
+        Ok(closure)
+    }
+
+    fn zero_arg_lambda(&mut self) -> PResult<Expr> {
+        let body = self.block()?;
+        let span = body.span;
+        let lambda = Lambda { params: Vec::new(), ret: None, requires: None, body };
+        Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span })
     }
 
     fn member_name(&mut self) -> PResult<Ident> {
@@ -3473,7 +3456,14 @@ impl Parser<'_> {
 
     fn lambda(&mut self) -> PResult<Expr> {
         let start = self.expect_kw(Keyword::Fn)?.start;
-        let params = self.binding_params()?;
+        let params = if self.is_sym(Symbol::LParen) {
+            if self.is_sym_at(Symbol::RParen, 1) {
+                return Err(self.error_here("Expected a parameter pattern"));
+            }
+            self.binding_params()?
+        } else {
+            Parameters::default()
+        };
         let ret = self.return_type()?;
         let requires = self.requirements()?;
         let mut body = self.block()?;

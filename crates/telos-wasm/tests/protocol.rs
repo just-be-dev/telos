@@ -843,11 +843,11 @@ effect Log =
     | Ev(label: String) -> Unit
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
         })
-        bracket(fn() { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
+        bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
         a.Join
     })
 }

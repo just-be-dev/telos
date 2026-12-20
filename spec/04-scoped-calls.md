@@ -20,7 +20,7 @@ The first expression calls a function with a callback and returns `[2, 4]`. The 
 Passing a callback adds no propagation. A fallible call returns its full outcome. Apply `!` to the answer to propagate one failure layer, or inspect it directly.
 
 ```telos
-let attempt = fn() {
+let attempt = fn {
     Http.Get(url) <- timeout(5.seconds)
 }
 let outcome = retry(3, attempt)

@@ -268,8 +268,8 @@ import std/iterate
 import std/list
 
 fn main() {
-    let squares = 1..100 |> iterate.map {
-        n => n * n
+    let squares = 1..100 |> iterate.map fn(n) {
+        n * n
     }
     let first_three = squares |> iterate.take(3)
     (list.collect(first_three), iterate.sum(first_three)) // ([1, 4, 9], 14)
@@ -382,8 +382,8 @@ impl offset(n: Int) for Offset {
 }
 
 fn build() requires {} {
-    1..100 |> iterate.map {
-        n => n + Offset.get
+    1..100 |> iterate.map fn(n) {
+        n + Offset.get
     } |> iterate.take(2)
 }
 

@@ -80,7 +80,7 @@ impl number(n: Int) for Read<Int> {
 }
 
 fn main() requires {} {
-    let action = Local(fn() -> Int requires Read<Int> {
+    let action = Local(fn -> Int requires Read<Int> {
         Read.Get
     })
     match action {
@@ -117,7 +117,7 @@ impl<T> Display<List<T>> requires Display<T> {
 }
 ```
 
-**Core.** The header declares what the implementation needs. Its methods receive those prerequisites. For `render([10, 11])`, the compiler first resolves `Display<List<Int>>`. The list implementation needs `Display<Int>`. Inside `hexadecimal(fn() { ... })` this yields `"[0xA, 0xB]"`. An installation for the entire list takes precedence before any element prerequisite is sought.
+**Core.** The header declares what the implementation needs. Its methods receive those prerequisites. For `render([10, 11])`, the compiler first resolves `Display<List<Int>>`. The list implementation needs `Display<Int>`. Inside `hexadecimal(fn { ... })` this yields `"[0xA, 0xB]"`. An installation for the entire list takes precedence before any element prerequisite is sought.
 
 A canonical implementation has no constructor arguments, installation state, fresh identity, prompt or resumption of its own. Its methods are ordinary functions checked against the operation signatures and declared prerequisites. They may invoke dependencies that suspend or transfer control. Constructing evidence runs no user initialization code. Its dependencies retain their own lifetimes, effects and sharing restrictions.
 
@@ -520,7 +520,7 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R)
 
 For a concrete callback matched against `fn(A) -> B ..R`, use the maximal outer decomposition of §8.3.1. Bind the successful payload to `B` and both projections to `R`. Preserve opaque parameters and symbolic rows. In `fn(A) -> B requires R`, `B` denotes the entire answer and `R` covers only requirements.
 
-`List.map` calls the callback once per item in order and collects whole answers. For a callback returning `Result<User?, Offline>` and requiring `Http`, the result is `List<Result<User?, Offline>>`. The map call requires `Http`. With a pure callback the inferred row is empty. `traverse` propagates the designated completion layers and stops at the first failure or absence, returning `Result<List<User>?, Offline>`. Both combinators perform their loops at the call site. To build a list of delayed calls, write `List.map(ids, fn(id) { fn() { lookup(id) } })`.
+`List.map` calls the callback once per item in order and collects whole answers. For a callback returning `Result<User?, Offline>` and requiring `Http`, the result is `List<Result<User?, Offline>>`. The map call requires `Http`. With a pure callback the inferred row is empty. `traverse` propagates the designated completion layers and stops at the first failure or absence, returning `Result<List<User>?, Offline>`. Both combinators perform their loops at the call site. To build a list of delayed calls, write `List.map(ids, fn(id) { fn { lookup(id) } })`.
 
 A full spread preserves the payload to its left as data. Thus `B? ..R` retains the optional payload even if `R` supplies another absence layer. Check forwarding and insertion against this symbolic contract before specialization. An explicit `requires` clause extends the inherited requirements by union. Repeated full spreads such as `-> C ..R1 ..R2` combine already constrained rows. Row order does not determine execution order.
 

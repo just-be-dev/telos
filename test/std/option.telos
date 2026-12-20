@@ -38,9 +38,9 @@ fn test_unwrap_or() {
 // The fallback runs only for None: one Counter request, not two.
 // expect: (5, 10, 11)
 fn test_unwrap_or_else_runs_only_for_none() {
-    let present = option.unwrap_or_else(Some(5), fn() { Counter.Next }) given counting(10)
-    let absent = option.unwrap_or_else(None, fn() { Counter.Next }) given counting(10)
-    let after = { option.unwrap_or_else(None, fn() { Counter.Next }) } given counting(11)
+    let present = option.unwrap_or_else(Some(5), fn { Counter.Next }) given counting(10)
+    let absent = option.unwrap_or_else(None, fn { Counter.Next }) given counting(10)
+    let after = { option.unwrap_or_else(None, fn { Counter.Next }) } given counting(11)
     (present, absent, after)
 }
 
@@ -97,8 +97,8 @@ fn test_or() {
 // expect: (Some(1), Some(0), 1)
 fn test_or_else_lazy() {
     {
-        let kept = option.or_else(Some(1), fn() { Some(Counter.Next) })
-        let filled = option.or_else(None, fn() { Some(Counter.Next) })
+        let kept = option.or_else(Some(1), fn { Some(Counter.Next) })
+        let filled = option.or_else(None, fn { Some(Counter.Next) })
         (kept, filled, Counter.Next)
     } given counting(0)
 }

@@ -28,7 +28,7 @@ fn mark(label: String, n: Int) -> Int requires Log {
 fn failed_write() -> Unit requires Log {
     mut grid = List.filled(2, List.filled(2, 0))
     grid[0][0] = 1
-    bracket(fn() { () }, fn(_) { Log.Seen(grid[0][0], grid[1][1]) }, fn(_) {
+    bracket(fn { () }, fn(_) { Log.Seen(grid[0][0], grid[1][1]) }, fn(_) {
         grid[mark("r", 1)][mark("c", 2)] = mark("v", 9)
     })
 }
@@ -36,7 +36,7 @@ fn failed_write() -> Unit requires Log {
 // A read evaluates the list, then the index, each once.
 fn read_order() -> Int requires Log {
     let xs = [10, 20, 30]
-    let pick = fn() -> List<Int> {
+    let pick = fn -> List<Int> {
         Log.Ev("list")
         xs
     }
@@ -45,7 +45,7 @@ fn read_order() -> Int requires Log {
 
 fn late_root() -> List<List<Int>> {
     mut grid = List.filled(2, List.filled(2, 0))
-    let bump = fn() -> Int {
+    let bump = fn -> Int {
         grid[1][1] = 9
         1
     }
@@ -55,7 +55,7 @@ fn late_root() -> List<List<Int>> {
 
 fn shrink() -> List<Int> {
     mut xs = [1, 2, 3]
-    let cut = fn() -> Int {
+    let cut = fn -> Int {
         xs = [1]
         0
     }
@@ -65,7 +65,7 @@ fn shrink() -> List<Int> {
 
 fn grow() -> List<Int> {
     mut xs: List<Int> = []
-    let fill = fn() -> Int {
+    let fill = fn -> Int {
         xs = [0, 0, 0]
         7
     }

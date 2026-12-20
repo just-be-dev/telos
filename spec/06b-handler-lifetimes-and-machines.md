@@ -31,7 +31,7 @@ An instance is valid inside its installation. Aliases may circulate within that 
 fn snapshot() {
     {
         let n = c.Next
-        fn() {
+        fn {
             n
         }
     } given counting_from(1) as c
@@ -39,7 +39,7 @@ fn snapshot() {
 
 fn invalid() {
     {
-        fn() {
+        fn {
             c.Next
         }
     } given counting_from(1) as c
@@ -75,10 +75,10 @@ For a function, infer these facts independently and retain them in the checked i
 
 ```telos
 {
-    let get_db = fn() {
+    let get_db = fn {
         db
     }
-    let load = fn() {
+    let load = fn {
         db.Query("users")
     }
     let current = Effect<Database>.Query("users")
@@ -106,7 +106,7 @@ For these examples assume rows and errors are owned and a cursor borrows its con
 
 ```telos
 fn make_reader(db: Database) {
-    fn() {
+    fn {
         db.Query("users")
     }
 }

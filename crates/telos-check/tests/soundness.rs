@@ -336,7 +336,7 @@ fn f3_function_in_union_payload() {
         r#"
 type T = | F(fn() -> Int) | N
 fn main() -> Bool {
-    let f = fn() { 1 }
+    let f = fn { 1 }
     F(f) == F(f)
 }
 "#,
@@ -350,7 +350,7 @@ fn f3_function_in_error_payload() {
         r#"
 error E(f: fn() -> Int)
 fn main() -> Bool {
-    let f = fn() { 1 }
+    let f = fn { 1 }
     let a: Result<Int, E> = Err(E(f))
     a == a
 }
@@ -365,7 +365,7 @@ fn f3_function_in_recursive_union() {
         r#"
 type L = | Cons(fn() -> Int, L) | Nil
 fn main() -> Bool {
-    let f = fn() { 1 }
+    let f = fn { 1 }
     Cons(f, Nil) == Cons(f, Nil)
 }
 "#,
@@ -399,7 +399,7 @@ fn f3_generic_union_instantiated_with_a_function() {
         r#"
 type Tree<T> = | Leaf(T) | Node(Tree<T>, Tree<T>)
 fn main() -> Bool {
-    let f = fn() { 1 }
+    let f = fn { 1 }
     Leaf(f) == Leaf(f)
 }
 "#,
@@ -440,7 +440,7 @@ fn f3_function_in_union_in_error_payload() {
 type W = | W(fn() -> Int)
 error E(w: W)
 fn main() -> Bool {
-    let a: Result<Int, E> = Err(E(W(fn() { 1 })))
+    let a: Result<Int, E> = Err(E(W(fn { 1 })))
     a == a
 }
 "#,
@@ -462,7 +462,7 @@ fn same(r) -> Bool {
     r == r
 }
 fn main() -> Bool {
-    let a: Result<Int, E> = Err(E(fn() { 1 }))
+    let a: Result<Int, E> = Err(E(fn { 1 }))
     same(a)
 }
 "#,
@@ -509,7 +509,7 @@ fn f3_generic_union_compared_is_incomplete() {
         r#"
 type Box<T> = | Box(T)
 fn same<T>(x: Box<T>) -> Bool { x == x }
-fn main() -> Bool { same(Box(fn() { 1 })) }
+fn main() -> Bool { same(Box(fn { 1 })) }
 "#,
         Status::Incomplete,
     );
@@ -520,7 +520,7 @@ fn f3_list_of_generic_compared_is_incomplete() {
     status(
         r#"
 fn same(x) -> Bool { [x] == [x] }
-fn main() -> Bool { same(fn() { 1 }) }
+fn main() -> Bool { same(fn { 1 }) }
 "#,
         Status::Incomplete,
     );

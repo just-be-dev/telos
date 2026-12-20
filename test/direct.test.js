@@ -90,7 +90,7 @@ fn unhandled() { read()(1) }
 });
 
 test("given takes a configured implementation, not a closure", () => {
-  assert.throws(() => load(`fn f() { 1 given fn() { 2 } }`).call("f"), /configured implementation/);
+  assert.throws(() => load(`fn f() { 1 given fn { 2 } }`).call("f"), /configured implementation/);
 });
 
 test("value pipes: order across suspension, grouping, holes and nested partials", () => {

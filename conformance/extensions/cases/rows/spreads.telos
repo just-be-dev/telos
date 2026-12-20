@@ -15,11 +15,11 @@ fn twice<R>(f: fn() -> Int requires R) -> Int requires R {
 }
 
 fn pure_twice() {
-    twice(fn() { 1 })
+    twice(fn { 1 })
 }
 
 fn counted_twice() {
-    twice(fn() { Counter.Next }) given counting_from(3)
+    twice(fn { Counter.Next }) given counting_from(3)
 }
 
 error Zero
@@ -33,5 +33,5 @@ fn call_through<A, R>(work: fn() -> A ..R) -> A ..R {
 }
 
 fn full_rows() {
-    (call_through(fn() { 5 }), call_through(fn() { check(1) }), call_through(fn() { check(0) }))
+    (call_through(fn { 5 }), call_through(fn { check(1) }), call_through(fn { check(0) }))
 }

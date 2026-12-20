@@ -86,10 +86,6 @@
 (parameter
   name: (identifier) @variable.parameter)
 
-; fold(xs, 0) { sum, n => sum + n }
-(closure_parameters
-  (closure_parameter) @variable.parameter)
-
 ; Fields of an error or a state constructor are not parameters.
 (fields
   (parameter

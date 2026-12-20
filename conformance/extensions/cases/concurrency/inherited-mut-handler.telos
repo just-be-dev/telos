@@ -15,8 +15,8 @@ impl counting_from(start: Int) for Counter {
 
 fn shared() -> Int {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { Counter.Next })
-        let b = tasks.Fork(fn() { Counter.Next })
+        let a = tasks.Fork(fn { Counter.Next })
+        let b = tasks.Fork(fn { Counter.Next })
         a.Join + b.Join
     })! given counting_from(0)
 }

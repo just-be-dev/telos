@@ -23,8 +23,8 @@ fn call(i: Int) -> Call {
 }
 
 fn wire(calls: List<Call>) -> List<Json> {
-    list.map(calls) {
-        c => encode(c)
+    list.map(calls) fn(c) {
+        encode(c)
     }
 }
 
@@ -36,14 +36,14 @@ fn main() -> (Int, Int, Int) {
     let calls = list.map(0..299, call)
     let encoded = wire(calls)
     let decoded = list.map(encoded, back)
-    let ok = iterate.count(iterate.filter(decoded) {
-        r => match r {
+    let ok = iterate.count(iterate.filter(decoded) fn(r) {
+        match r {
             Ok(_) => true
             Err(_) => false
         }
     })
-    let mismatched = iterate.count(iterate.filter(iterate.zip(calls, decoded)) {
-        (c, r) => r != Ok(c)
+    let mismatched = iterate.count(iterate.filter(iterate.zip(calls, decoded)) fn((c, r)) {
+        r != Ok(c)
     })
     (list.length(encoded), ok, mismatched)
 }

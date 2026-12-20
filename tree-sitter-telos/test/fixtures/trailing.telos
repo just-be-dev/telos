@@ -1,5 +1,5 @@
 // Trailing closures (spec 3.1.1): a block on the line of a call's `)` is its
-// last argument, with optional parameter names before `=>`.
+// last argument, with optional `fn(parameters)` before the block.
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
     mut acc = init
     for x in xs { acc = f(acc, x) }
@@ -15,21 +15,21 @@ fn ready() -> Bool { true }
 fn items() -> List<Int> { [1, 2] }
 
 fn main() -> Int {
-    let total = fold([1, 2, 3], 0) { sum, n => sum + n }
-    let piped = [1, 2, 3] |> fold(0) { sum, n => sum - n }
-    let nested = apply(apply(1) { a => a + 1 }) { b => b * 3 }
-    let ignored = apply(1) { _ => 0 }
+    let total = fold([1, 2, 3], 0) fn(sum, n) { sum + n }
+    let piped = [1, 2, 3] |> fold(0) fn(sum, n) { sum - n }
+    let nested = apply(apply(1) fn(a) { a + 1 }) fn(b) { b * 3 }
+    let ignored = apply(1) fn(_) { 0 }
     let pair = twice() {
         let n = total + 1
         n
     }
     ready() ? { 1 } ?? { 0 }
-    for x in items() { apply(x) { y => y } }
-    let found = match apply(2) { n => n } {
+    for x in items() { apply(x) fn(y) { y } }
+    let found = match (apply(2) fn(n) { n }) {
         2 => true
         _ => false
     }
     let block = items()
     { 0 }
-    apply(1) { n => n } > 0 ? { total } ?? { piped + nested + ignored }
+    apply(1) fn(n) { n } > 0 ? { total } ?? { piped + nested + ignored }
 }

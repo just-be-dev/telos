@@ -26,8 +26,8 @@ fn ranked(entries: List<(String, Int)>) -> List<(String, Int)> {
 
 fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
     let order = ranked(entries)
-    let (passed, missed) = list.partition(order) {
-        (_, score) => score >= cutoff
+    let (passed, missed) = list.partition(order) fn((_, score)) {
+        score >= cutoff
     }
     let qualified = string.join(list.map(passed, line), ", ")
     let others = string.join(list.map(missed, line), ", ")

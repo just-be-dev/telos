@@ -15,7 +15,7 @@ error Boom
 error Closing
 
 fn open(acq: String, rel: String, body) {
-    bracket(fn() { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
+    bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
 }
 
 impl abort() for Ask {
@@ -31,15 +31,15 @@ fn releasing() {
 }
 
 fn release_fails_after_failure() {
-    bracket(fn() { 0 }, fn(_) { Closing }, fn(_) { Boom })
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { Boom })
 }
 
 fn release_fails_after_success() {
-    bracket(fn() { 0 }, fn(_) { Closing }, fn(_) { 7 })
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { 7 })
 }
 
 fn nest(n: Int) {
-    n == 0 ? { Ask.Question } ?? { bracket(fn() { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
+    n == 0 ? { Ask.Question } ?? { bracket(fn { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
 }
 
 fn deep_discard(n: Int) {
@@ -48,7 +48,7 @@ fn deep_discard(n: Int) {
 
 fn go(k: Int, on_release) {
     k == 0 ? { Ask.Question } ?? {
-        bracket(fn() { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
+        bracket(fn { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
     }
 }
 
@@ -65,7 +65,7 @@ fn divides() {
 }
 
 fn release_defects_too() {
-    bracket(fn() { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
+    bracket(fn { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
 }
 
 impl fails() for Ask {
@@ -78,7 +78,7 @@ fn clause_defect() {
 
 fn count_releases(n: Int) {
     mut released = 0
-    let r = go(n, fn() { released = released + 1 }) given abort()
+    let r = go(n, fn { released = released + 1 }) given abort()
     (r, released)
 }
 "#;
@@ -300,7 +300,7 @@ impl stop() for Ask {
     }
 }
 fn main() {
-    bracket(fn() { Log.Ev("acquire") }, fn(_) { Log.Ev("release") }, fn(_) {
+    bracket(fn { Log.Ev("acquire") }, fn(_) { Log.Ev("release") }, fn(_) {
         let value = Ask.Question
         Log.Ev("unreachable")
         value * 2

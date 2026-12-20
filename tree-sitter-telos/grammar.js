@@ -3,7 +3,7 @@
  *
  * It follows the canonical Telos specification (spec.md in the Telos vault
  * notes): direct calls (no `run`), trailing closures, `requires` rows,
- * scoped `given ... as ...` and braced provisions, delayed work through `fn() { ... }` and the four
+ * scoped `given ... as ...` and braced provisions, delayed work through `fn { ... }` and the four
  * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
  * `!?`, inclusive ranges `a..b`, `for` loops, `match`, `error` declarations and `machine` declarations (spec 6.5:
  * external or inline effect, `state`, `initial`, paired `state, Op` clause
@@ -70,7 +70,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -80,14 +80,6 @@ module.exports = grammar({
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],
 
   conflicts: ($) => [
-    [$.record_pattern, $.block],
-    [$.record_pattern, $.record_expression],
-    [$.negative_integer, $._indexable_expression],
-    [$._non_name_pattern, $._indexable_expression],
-    [$.wildcard_pattern, $.hole],
-    [$._pattern, $._indexable_expression],
-    [$.record_pattern, $._indexable_expression],
-    [$.constructor_pattern, $._indexable_expression],
     [$.qualified_type, $._place_member],
     [$.qualified_type, $._indexable_expression],
     [$.generic_type, $._indexable_expression],
@@ -755,12 +747,19 @@ module.exports = grammar({
 
     lambda_expression: ($) => seq(
       'fn',
-      field('parameters', $.parameters),
+      $._lambda_body,
+    ),
+
+    _lambda_parameters: ($) => seq(
+      '(', commaSep1(alias($._binding_parameter, $.parameter)), optional(','), ')',
+    ),
+
+    _lambda_body: ($) => seq(
+      optional(field('parameters', alias($._lambda_parameters, $.parameters))),
       optional(seq('->', field('return_type', $._type))),
       optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
-
 
     member_expression: ($) => prec(PREC.member, seq(
       field('object', choice($._tight_expression, $.generic_type)),
@@ -769,8 +768,8 @@ module.exports = grammar({
     )),
 
     // Direct call (spec 3): evaluating it performs the work. A block on the
-    // line of a name, member or `)` is a trailing closure, the last argument (spec 3.1.1):
-    // `fold(xs, 0) { sum, n => sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
+    // line of the `)` is a trailing closure, the last argument (spec 3.1.1):
+    // `fold(xs, 0) fn(sum, n) { sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
     call_expression: ($) => choice(
       prec(PREC.call, seq(
         field('function', $._tight_expression),
@@ -778,27 +777,22 @@ module.exports = grammar({
       )),
       prec.dynamic(-1, seq(
         field('function', choice($.identifier, $.type_identifier, $.member_expression)),
-        field('closure', $.trailing_closure),
+        field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
       )),
       prec.dynamic(-1, prec(PREC.call, seq(
         field('function', $._tight_expression),
         field('arguments', $.arguments),
-        field('closure', $.trailing_closure),
+        field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
       ))),
     ),
 
-    // `{ body }` (no parameters) or `{ a, _ => body }`.
+    _trailing_lambda: ($) => seq(alias($._fn_same_line, 'fn'), $._lambda_body),
+
     trailing_closure: ($) => seq(
       alias($._brace_same_line, '{'),
-      optional(seq(field('parameters', $.closure_parameters), '=>')),
       repeat($._statement),
       '}',
     ),
-
-    closure_parameters: ($) => commaSep1(choice(
-      alias($.identifier, $.closure_parameter),
-      $._non_name_pattern,
-    )),
 
     // The body of a `while` or `for` and the arms of a `match`: the scanner lexes
     // a same-line `{` after a call as _brace_same_line, which may open either.
@@ -862,7 +856,7 @@ module.exports = grammar({
     )),
 
     // x |> f(a)   f(x, a)         x <| f(a)   f(a, x)
-    // x -> f(a)   f(fn() { x }, a)   x <- f(a)   f(a, fn() { x })
+    // x -> f(a)   f(fn { x }, a)   x <- f(a)   f(a, fn { x })
     pipe_expression: ($) => prec.left(PREC.pipe, seq(
       field('left', $._unhandled_expression),
       field('operator', choice('|>', '<|', '->', '<-')),

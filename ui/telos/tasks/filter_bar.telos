@@ -18,11 +18,11 @@ fn count_of(counts: Counts, filter: Filter) -> Int {
 fn filter_button<M>(filter: Filter, current: Filter, counts: Counts, picked: fn(Filter) -> M) -> Unit requires ui.View<M> {
     let name = domain.filter_name(filter)
     let count = count_of(counts, filter)
-    ui.button(fn() {
+    ui.button(fn {
         ui.aria("pressed", filter == current ? "true" ?? "false")
         ui.on_click(picked(filter))
         ui.text(name)
-        ui.span(fn() {
+        ui.span(fn {
             ui.class("count")
             ui.text(" {count}")
         })
@@ -36,13 +36,13 @@ pub fn view<M>(
     updated_query: fn(String) -> M,
     picked: fn(Filter) -> M,
 ) -> Unit requires ui.View<M> {
-    ui.div(fn() {
+    ui.div(fn {
         ui.class("filters")
-        ui.label(fn() {
+        ui.label(fn {
             ui.attr("for", "task-search")
             ui.text("Search")
         })
-        ui.input(fn() {
+        ui.input(fn {
             ui.id("task-search")
             ui.attr("type", "search")
             ui.attr("autocomplete", "off")
@@ -50,7 +50,7 @@ pub fn view<M>(
             ui.value(query)
             ui.on_input(updated_query)
         })
-        ui.div(fn() {
+        ui.div(fn {
             ui.class("segments")
             ui.attr("role", "group")
             ui.aria("label", "Show")

@@ -14,11 +14,9 @@ fn nested_patterns() {
     let (a, { b }) = (1, { b: 2 })
     mut (c, d): (Int, Int) = (a, b)
     c += d
-    let pairs = List.map([(a, b)]) {
-        (x, y) => x + y
+    let pairs = List.map([(a, b)]) fn((x, y)) { x + y
     }
-    let records = List.map([{ a, b }]) {
-        { a, b } => a + b
+    let records = List.map([{ a, b }]) fn({ a, b }) { a + b
     }
     let f = fn((x, y)) {
         x + y
@@ -58,7 +56,7 @@ fn mutable_patterns() {
         calls += 1
         (2, { y: 3, z: 4 })
     }
-    let add = fn() {
+    let add = fn {
         x += y
     }
     y += 1
@@ -76,10 +74,21 @@ fn alternatives_and_wildcards() {
     pick(0, 1, (2, 3))
 }
 
-// expect: Ok("4 passed, 0 failed, 0 skipped, 4 total")
+fn apply_number(n: Int, f: fn(Int) -> Int) { f(n) }
+fn call_thunk(body: fn() -> Int) { body() }
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
 fn main() -> Result<String, TestsFailed> {
     run([
         suite("bindings", [
+            test("zero-argument and parameterized callbacks") {
+                let n = 3
+                let thunk = fn { n + 1 }
+                expect_equal(call_thunk(thunk), 4)
+                expect_equal(call_thunk(fn { 5 }), 5)
+                expect_equal(call_thunk { 6 }, 6)
+                expect_equal(apply_number(7) fn(x: Int) { x + n }, 10)
+            },
             test("nested patterns and record expressions") {
                 let (abcd, trailing, shorthand, pairs, records, plussed, applied) = nested_patterns()
                 expect_equal(abcd, { a: 1, b: 2, c: 3, d: 2 })

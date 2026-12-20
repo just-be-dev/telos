@@ -5,5 +5,5 @@ effect Log =
     | Ev(label: String) -> Unit
 
 fn main() requires Log {
-    bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+    bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
 }

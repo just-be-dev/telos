@@ -1,7 +1,7 @@
 // §9: a task handle stays within the Task.scope that owns its child.
 fn leak() -> Int {
     let handle = Task.scope(fn(tasks) {
-        tasks.Fork(fn() { 5 })
+        tasks.Fork(fn { 5 })
     })!
     handle.Join
 }

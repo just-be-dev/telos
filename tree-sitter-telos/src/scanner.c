@@ -25,6 +25,7 @@ enum TokenType {
   INDEX_OPEN,
   SAME_LINE,
   BRACE_SAME_LINE,
+  FN_SAME_LINE,
   RANGE_OPERATOR,
   COMPOUND_ASSIGNMENT_OPERATOR,
   CONDITIONAL,
@@ -54,7 +55,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
   if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
-      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[RANGE_OPERATOR] &&
+      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[FN_SAME_LINE] &&
+      !valid_symbols[RANGE_OPERATOR] &&
       !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
       !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK]) {
     return false;
@@ -99,6 +101,19 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
     lexer->result_symbol = RANGE_OPERATOR;
+    return true;
+  }
+
+  // A trailing lambda starts on the call's line. Leave longer names intact.
+  if (valid_symbols[FN_SAME_LINE] && lexer->lookahead == 'f') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead != 'n') return false;
+    lexer->advance(lexer, false);
+    const int32_t c = lexer->lookahead;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_') return false;
+    lexer->mark_end(lexer);
+    lexer->result_symbol = FN_SAME_LINE;
     return true;
   }
 

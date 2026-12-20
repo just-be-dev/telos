@@ -95,8 +95,8 @@ fn a_scope_joins_its_children_and_wraps_its_value() {
     let src = "
 fn main() {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { 1 })
-        let b = Task.Fork(fn() { 2 })
+        let a = tasks.Fork(fn { 1 })
+        let b = Task.Fork(fn { 2 })
         a.Join + b.Join
     })
 }
@@ -108,9 +108,9 @@ fn main() {
 fn children_run_in_fork_order_and_requests_carry_task_paths() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { Ask.Get(\"a\") })
-        let b = Task.Fork(fn() { Ask.Get(\"b\") })
+    Task.scope(fn {
+        let a = Task.Fork(fn { Ask.Get(\"a\") })
+        let b = Task.Fork(fn { Ask.Get(\"b\") })
         a.Join * 10 + b.Join
     })
 }
@@ -131,11 +131,11 @@ fn main() {
 fn a_failing_child_cancels_its_siblings_and_their_cleanup_runs() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let b = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Log.Ev(\"b\") })
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Log.Ev(\"b\") })
         })
-        let a = Task.Fork(fn() { Log.Ev(\"a\")
+        let a = Task.Fork(fn { Log.Ev(\"a\")
             Boom })
         (a.Join!, b.Join)
     })
@@ -160,9 +160,9 @@ fn a_child_uses_the_handlers_installed_around_its_scope() {
     let src = "
 fn main() {
     {
-        Task.scope(fn() {
-            let a = Task.Fork(fn() { Counter.Next })
-            let b = Task.Fork(fn() { Counter.Next })
+        Task.scope(fn {
+            let a = Task.Fork(fn { Counter.Next })
+            let b = Task.Fork(fn { Counter.Next })
             (a.Join, b.Join)
         })
     } given counting_from(10)
@@ -175,7 +175,7 @@ fn main() {
 fn a_child_that_resumes_an_inherited_handler_explicitly_is_a_defect() {
     let src = "
 fn kid() {
-    Task.scope(fn() { Task.Fork(fn() { Ask.Get(\"y\") }).Join })
+    Task.scope(fn { Task.Fork(fn { Ask.Get(\"y\") }).Join })
 }
 fn run_kid() {
     kid() given resuming()
@@ -193,11 +193,11 @@ fn run_kid() {
 fn host_cancellation_unwinds_every_task() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })
         })
-        bracket(fn() { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })
+        bracket(fn { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })
         a.Join
     })
 }
@@ -238,15 +238,15 @@ fn outstanding_now(run: &Run) -> Vec<(Token, String)> {
 
 #[test]
 fn fork_outside_a_scope_is_a_defect() {
-    assert!(call("fn main() { Task.Fork(fn() { 1 }) }").contains("outside a Task.scope"));
+    assert!(call("fn main() { Task.Fork(fn { 1 }) }").contains("outside a Task.scope"));
 }
 
 #[test]
 fn a_scope_waits_for_children_it_did_not_join() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        Task.Fork(fn() { Ask.Get(\"a\") })
+    Task.scope(fn {
+        Task.Fork(fn { Ask.Get(\"a\") })
         7
     })
 }
@@ -262,9 +262,9 @@ fn main() {
 fn a_request_issued_and_withdrawn_in_one_step_is_still_reported() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let b = Task.Fork(fn() { Log.Ev(\"b\") })
-        let a = Task.Fork(fn() { Boom })
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev(\"b\") })
+        let a = Task.Fork(fn { Boom })
         (a.Join!, b.Join)
     })!
 }
@@ -295,10 +295,10 @@ impl store() for Store {
 fn an_actor_serves_the_tasks_of_its_callback() {
     let src = "
 fn main() {
-    actor(counting_from(5), fn() {
-        Task.scope(fn() {
-            let a = Task.Fork(fn() { Counter.Next })
-            let b = Task.Fork(fn() { Counter.Next })
+    actor(counting_from(5), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Counter.Next })
+            let b = Task.Fork(fn { Counter.Next })
             a.Join + b.Join + Counter.Next
         })!
     })
@@ -312,10 +312,10 @@ fn an_actor_runs_one_operation_at_a_time_on_its_owner() {
     let src = format!(
         "{STORE}
 fn main() {{
-    actor(store(), fn() {{
-        Task.scope(fn() {{
-            let a = Task.Fork(fn() {{ Store.Put(1) }})
-            let b = Task.Fork(fn() {{ Store.Put(2) }})
+    actor(store(), fn {{
+        Task.scope(fn {{
+            let a = Task.Fork(fn {{ Store.Put(1) }})
+            let b = Task.Fork(fn {{ Store.Put(2) }})
             a.Join
             b.Join
             Store.All
@@ -341,10 +341,10 @@ fn an_accepted_call_finishes_when_its_caller_is_cancelled() {
     let src = format!(
         "{STORE}
 fn main() {{
-    actor(store(), fn() {{
-        let r = Task.scope(fn() {{
-            let a = Task.Fork(fn() {{ Store.Put(1) }})
-            let b = Task.Fork(fn() {{ Boom }})
+    actor(store(), fn {{
+        let r = Task.scope(fn {{
+            let a = Task.Fork(fn {{ Store.Put(1) }})
+            let b = Task.Fork(fn {{ Boom }})
             b.Join!
         }})
         (r, Store.All)
@@ -376,7 +376,7 @@ impl strict(n: Int) for Ignored {
     Nothing => ()
 }
 fn main() {
-    actor(strict(-1), fn() { Log.Ev(\"body\") })
+    actor(strict(-1), fn { Log.Ev(\"body\") })
 }
 ";
     assert_eq!(call(src), "Err(Boom)");
@@ -392,8 +392,8 @@ impl guarded() for Ignored {
 }
 fn main() {
     boundary(fn(out) {
-        bracket(fn() { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) {
-            actor(guarded(), fn() { out(7) })
+        bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) {
+            actor(guarded(), fn { out(7) })
         })
     })
 }
@@ -427,8 +427,8 @@ fn a_task_forked_past_its_actor_is_a_defect_before_any_host_request() {
     let src = "
 fn main() {
     Task.scope(fn(tasks) {
-        let late = actor(counting_from(0), fn() {
-            tasks.Fork(fn() { Counter.Next })
+        let late = actor(counting_from(0), fn {
+            tasks.Fork(fn { Counter.Next })
         })
         late.Join
     })
@@ -450,9 +450,9 @@ fn a_closure_returned_from_an_actor_resolves_where_it_is_called() {
     // stopped actor nor a defect, but the caller's installation.
     let src = "
 fn main() {
-    let next = actor(counting_from(100), fn() {
+    let next = actor(counting_from(100), fn {
         Counter.Next
-        fn() { Counter.Next }
+        fn { Counter.Next }
     })
     next() given counting_from(5)
 }
@@ -489,12 +489,12 @@ fn a_defect_in_a_child_cancels_the_run_and_runs_every_cleanup_first() {
     let src = "
 fn deep(n: Int) -> Int { deep(n + 1) + 1 }
 fn main() {
-    bracket(fn() { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) {
-        Task.scope(fn() {
-            let b = Task.Fork(fn() {
-                bracket(fn() { 0 }, fn(_) { Log.Ev(\"b released\") }, fn(_) { Log.Ev(\"b\") })
+    bracket(fn { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) {
+        Task.scope(fn {
+            let b = Task.Fork(fn {
+                bracket(fn { 0 }, fn(_) { Log.Ev(\"b released\") }, fn(_) { Log.Ev(\"b\") })
             })
-            let a = Task.Fork(fn() { deep(0) })
+            let a = Task.Fork(fn { deep(0) })
             (a.Join, b.Join)
         })
     })
@@ -519,11 +519,11 @@ fn main() {
 fn the_host_failing_a_task_request_runs_every_cleanup_then_fails() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })
         })
-        let b = Task.Fork(fn() { Ask.Get(\"b\") })
+        let b = Task.Fork(fn { Ask.Get(\"b\") })
         (a.Join, b.Join)
     })
 }

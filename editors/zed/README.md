@@ -4,7 +4,7 @@ Syntax highlighting, bracket matching, auto-indentation, comment toggling
 (`cmd-/`), outline and text objects for `.telos` files, backed by the
 Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
 The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
-direct calls, `requires` rows, delayed work with `fn() { ... }`, partial
+direct calls, `requires` rows, delayed work with `fn { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `with ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
 field assignment `grid[r][c] = v` (spec 5.3.1), inclusive Int ranges `1..3`
@@ -128,9 +128,9 @@ fixture checks on a module built from that checkout.
   and `requires ..R`.
 - Legacy forms are no longer syntax: `run x` reads as an identifier `run`
   followed by an expression.
-- Trailing closures (spec §3.1.1): a `{` on the line of a call's `)` is a
-  `trailing_closure` (the call's `closure` field), with optional
-  `closure_parameters` before `=>`; a `{` on a later line is a block statement.
+- Trailing closures (spec §3.1.1) occupy the call's `closure` field. A bare block
+  is a zero-argument `trailing_closure`. An explicit `fn(x) { ... }` is a
+  `lambda_expression`. Either must start on the line of the closing `)`.
   In a `while`, `for` or `match` header the `{` after a call starts the body or
   the arms.
 - Newlines: `(`, `-` and `[` at the start of a line begin a new statement

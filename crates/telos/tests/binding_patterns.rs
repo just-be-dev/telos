@@ -19,7 +19,7 @@ fn refutable_patterns_report_the_missing_case() {
         "fn f() { mut Some(x) = Some(1) }",
         "fn f(Some(x): Int?) { x }",
         "fn f() { fn(Some(x): Int?) { x } }",
-        "fn f() { List.map([Some(1)]) { Some(x) => x } }",
+        "fn f() { List.map([Some(1)]) fn(Some(x)) { x } }",
         "fn f() { for Some(x) in [Some(1)] { x } }",
         "effect E = | read -> Int\nimpl e(Some(x): Int?) for E { read => x }",
     ] {

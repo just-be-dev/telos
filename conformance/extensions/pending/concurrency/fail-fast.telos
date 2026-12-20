@@ -8,9 +8,9 @@ effect Log =
 error Boom
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let b = Task.Fork(fn() { Log.Ev("b") })
-        let a = Task.Fork(fn() { Boom })
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev("b") })
+        let a = Task.Fork(fn { Boom })
         (a.Join!, b.Join)
     })!
 }

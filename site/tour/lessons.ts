@@ -70,8 +70,8 @@ message`,
     intro:
       "Define a function with `fn`. Each parameter has a type, and the return type follows `->`. Call it with arguments in parentheses.",
     explanation:
-      "`add(2, 3)` returns `5`. `twice` applies the function `f` two times. When the last argument is a function, you can write it in braces after the call: `twice(5) { x => x * 3 }`. That is a trailing closure, and it means the same as `twice(5, fn(x) { x * 3 })`. A program that only defines functions runs `main()`.",
-    challenge: "Change the trailing closure to `x => x + 10`. What is the second value now?",
+      "`add(2, 3)` returns `5`. `twice` applies the function `f` two times. When the last argument is a function, you can write it after the call: `twice(5) fn(x) { x * 3 }`. That is a trailing closure, and it means the same as `twice(5, fn(x) { x * 3 })`. A program that only defines functions runs `main()`.",
+    challenge: "Change the trailing closure to `fn(x) { x + 10 }`. What is the second value now?",
     source: `fn add(a: Int, b: Int) -> Int {
     a + b
 }
@@ -81,8 +81,8 @@ fn twice(n: Int, f: fn(Int) -> Int) -> Int {
 }
 
 fn main() {
-    (add(2, 3), twice(5) {
-        x => x * 3
+    (add(2, 3), twice(5) fn(x) {
+        x * 3
     })
 }`,
   },
