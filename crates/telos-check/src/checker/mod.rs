@@ -196,6 +196,7 @@ enum SiteKind {
 /// function, closure or returning operation clause (§8.1).
 #[derive(Debug)]
 struct Boundary {
+    expected: Option<Ty>,
     row: RowId,
     fallible: bool,
     /// Set when failing here is an error: the destination has no error layer.
@@ -520,6 +521,7 @@ pub(crate) struct Checker<'p> {
     loops: Vec<LoopCtx>,
     /// The expected type of the lambda about to be checked, from the parameter of the
     /// function it is passed to: its unannotated parameters take theirs.
+    context: Option<Ty>,
     lambda_hint: Option<Ty>,
     /// The `Task.scope` callbacks around the expression being checked, innermost
     /// last: the error rows of the children forked into each (§9.1).
@@ -636,6 +638,7 @@ impl<'p> Checker<'p> {
             decl_params: HashMap::new(),
             expanding: Vec::new(),
             loops: Vec::new(),
+            context: None,
             lambda_hint: None,
             task_scopes: Vec::new(),
             library: HashSet::new(),

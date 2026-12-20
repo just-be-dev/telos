@@ -172,6 +172,14 @@ mod tests {
     }
 
     #[test]
+    fn contextual_constructors() {
+        assert_eq!(
+            format_one(&formatter(), "fn f(x:State){x==.Ready ? .Done ?? .Waiting(.Ready)}"),
+            "fn f(x: State) {\n    x == .Ready ? .Done ?? .Waiting(.Ready)\n}\n"
+        );
+    }
+
+    #[test]
     fn closure_only_calls() {
         let program = formatter();
         assert_eq!(

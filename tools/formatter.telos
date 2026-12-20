@@ -12,6 +12,7 @@ pub type Role =
     | ImportClose
     | PathSeparator
     | PrefixMinus
+    | ConstructorDot
     | RangeOp
     | PostfixForward
     | Infix
@@ -64,6 +65,9 @@ fn tight(left: Token, right: Token) -> Bool {
     }
     right.role == CallOpen || right.role == IndexOpen || right.role == PostfixForward ? {
         return true
+    }
+    right.role == ConstructorDot ? {
+        return left.text == "(" || left.text == "["
     }
     right.text == "." || right.text == "," || right.text == ":" || right.text == "!" || right.text == "?" ? {
         return true

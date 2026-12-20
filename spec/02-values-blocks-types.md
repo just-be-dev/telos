@@ -335,6 +335,26 @@ let items = [1, 2] |> List.map(Maybe<Int>.Some)
 
 The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§5.9). A structural implementation may also select a statically bound label with `U.[k]` or `Effect<F>.[k]` (§5.6.3). Record construction continues to supply fields and an optional remainder (§2.3.2).
 
+**Contextual selection.** In an expression or pattern, `.Case` selects the visible constructor of the expected family. Resolve aliases, type arguments and included alternatives just as for qualified selection. Never search lexical bindings or ambient requirements for a leading dot. Without a known family, write the qualifier. Existing bare names retain their meaning.
+
+```text
+type Size = | Small | Medium
+type Weight = | Medium | Bold
+type Action = | Resize(Size) | Reset
+
+fn start() -> Action { .Resize(.Medium) }
+fn small(action: Action) -> Bool {
+    match action {
+        .Resize(size) => size == .Small
+        .Reset => false
+    }
+}
+```
+
+The subject supplies a pattern's family. Expressions can use a declared return, annotated binding, assignment target, parameter, constructor payload, record field, list element or either side of equality or inequality. Paired branches inherit the expected result. A callable context selects a payload constructor by its result, including `xs |> List.map(.Received)` when the expected list element is `Event<Int>`. Two context-free operands such as `.Small == .Medium` are insufficient.
+
+With an expected `Effect<F>`, a fully supplied operation such as `.Print("ready")` builds a description (§5.9). A `requires` clause alone never enables this spelling.
+
 An open declaration can require known variants and preserve an unknown remainder. In `WithMouse<R>` below, `R` ranges over variant rows. In value type position, `R` denotes the union of the remaining alternatives. Instantiate it with a union such as `KeyboardEvent`. The exact remainder excludes the known constructors. The empty variant row denotes `Never`.
 
 ```text

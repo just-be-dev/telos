@@ -563,7 +563,7 @@ impl Checker<'_> {
 
     /// `{ name: e, ..r }`: entries in source order; a later explicit field replaces a
     /// spread field, spreads must be disjoint and cannot overwrite an explicit field.
-    pub(super) fn record(&mut self, entries: &[RecordEntry], at: Span) -> Ty {
+    pub(super) fn record(&mut self, entries: &[RecordEntry], at: Span, hint: Option<Ty>) -> Ty {
         let mut fields: BTreeMap<String, Ty> = BTreeMap::new();
         let mut explicit: BTreeSet<String> = BTreeSet::new();
         let mut spread_fields: BTreeSet<String> = BTreeSet::new();
@@ -573,6 +573,9 @@ impl Checker<'_> {
         for entry in entries {
             match entry {
                 RecordEntry::Field { name, value } => {
+                    if let Some(Ty::Record(fields, _)) = &hint {
+                        self.context = fields.get(&name.name).cloned();
+                    }
                     let t = self.expr(value);
                     never |= matches!(self.store.prune(&t), Ty::Never);
                     if !explicit.insert(name.name.clone()) {

@@ -28,6 +28,8 @@ pub enum LayoutRole {
     ImportClose,
     /// A module path separator.
     Tight,
+    /// Leading dot selecting a contextual constructor.
+    ConstructorDot,
     /// Prefix minus.
     Prefix,
     /// Range operator.
@@ -63,6 +65,7 @@ impl LayoutRole {
             Self::ImportOpen => "ImportOpen",
             Self::ImportClose => "ImportClose",
             Self::Tight => "PathSeparator",
+            Self::ConstructorDot => "ConstructorDot",
             Self::Prefix => "PrefixMinus",
             Self::Range => "RangeOp",
             Self::Postfix => "PostfixForward",

@@ -15,12 +15,21 @@ use crate::report::{Insertion, Target, Wrap};
 use crate::requirements::Origin;
 use crate::types::{ConfigTy, RowId, Ty, ViewTy};
 
+fn dotted(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Var(n) => n.starts_with('.'),
+        ExprKind::Call { callee, .. } => dotted(callee),
+        _ => false,
+    }
+}
+
 impl Checker<'_> {
     // --- statements and blocks ------------------------------------------------------------------
 
     /// A block. In tail position its final expression is a tail of the current
     /// destination, and the returned type is not meaningful.
     pub(super) fn block(&mut self, block: &Block, tail: bool) -> Ty {
+        let mut hint = self.context.take();
         self.scope.push();
         let mut result = Ty::Unit;
         let mut diverged = false;
@@ -41,6 +50,9 @@ impl Checker<'_> {
                     }
                 }
                 continue;
+            }
+            if is_last && matches!(stmt.kind, StmtKind::Expr(_)) {
+                self.context = hint.take();
             }
             result = self.stmt(stmt, !is_last);
             if matches!(self.store.prune(&result), Ty::Never) {
@@ -81,12 +93,13 @@ impl Checker<'_> {
                 self.tail(&w.body);
             }
             ExprKind::If(i) if i.otherwise.is_some() => {
-                self.if_(i, true);
+                self.if_(i, true, None);
             }
             ExprKind::Match(m) => {
-                self.match_(m, e.span, true);
+                self.match_(m, e.span, true, None);
             }
             _ => {
+                self.context = self.boundaries.last().and_then(|b| b.expected.clone());
                 let t = self.expr(e);
                 self.push_tail(e.span, t);
             }
@@ -111,11 +124,13 @@ impl Checker<'_> {
                 // its calls (spec §5.6.1); a cell could be reassigned.
                 let declared = ty.as_ref().map(|ty| self.at_site(stmt.span, |c| c.resolve(ty)));
                 // Use an explicit packed item type before the first element fixes the answer.
+                self.context = declared.clone();
                 let (mut t, needs) = match (&init.kind, &declared) {
                     (ExprKind::List(items), Some(Ty::List(item)))
                         if matches!(**item, Ty::Packed(_)) =>
                     {
-                        (self.list(items, (**item).clone()), None)
+                        self.context = None;
+                        (self.list(items, (**item).clone(), Some((**item).clone())), None)
                     }
                     _ if *mutable || matches!(declared, Some(Ty::Fn(..))) => {
                         (self.expr(init), None)
@@ -179,6 +194,7 @@ impl Checker<'_> {
                 if never { Ty::Never } else { Ty::Unit }
             }
             StmtKind::Assign { name, value } => {
+                self.context = self.scope.lookup(&name.name).map(|cell| cell.ty.clone());
                 let t = self.expr(value);
                 match self.scope.lookup(&name.name).cloned() {
                     None => {
@@ -305,6 +321,17 @@ impl Checker<'_> {
     }
 
     fn expr_kind(&mut self, e: &Expr, capture: bool) -> Ty {
+        // Consume the hint once. Only explicit child positions inherit it.
+        let hint = self.context.take().map(|t| self.store.prune(&t));
+        // Only an expected description can select an operation. Never
+        // search the ambient requirements for an implicit invocation.
+        if let Some(Ty::Packed(f) | Ty::Request(f, _)) = &hint
+            && let Ty::Interface(owner, _) = self.store.prune(f)
+            && let Some(operand) = super::members::request_operand(e, &owner)
+        {
+            self.members.requests.insert(e.span, owner);
+            return self.request(&operand, e.anchor(), true);
+        }
         match &e.kind {
             ExprKind::Int(_) => Ty::Int,
             ExprKind::Str(_) => Ty::Str,
@@ -319,12 +346,18 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Var(name) => {
+                if let Some(label) = name.strip_prefix('.') {
+                    return self.contextual(label, hint, e.span);
+                }
                 let t = self.var(name, e.span);
                 self.raise_if_error(t, e.span, capture)
             }
-            ExprKind::Block(b) => self.block(b, false),
+            ExprKind::Block(b) => {
+                self.context = hint;
+                self.block(b, false)
+            }
             ExprKind::Lambda(l) => self.lambda(l, e.span),
-            ExprKind::If(i) => self.if_(i, false),
+            ExprKind::If(i) => self.if_(i, false, hint),
             ExprKind::Negate(x) => {
                 let t = self.expr(x);
                 let num =
@@ -382,18 +415,18 @@ impl Checker<'_> {
             ExprKind::Forward { operand, .. } => self.forward(operand, e.anchor()),
             ExprKind::Call { callee, args, .. } => {
                 self.extend_site(e.anchor(), e.span);
-                self.call(callee, args, e.anchor(), capture)
+                self.call(callee, args, e.anchor(), capture, hint)
             }
             ExprKind::Index { object, index, open } => self.index(object, index, *open),
             ExprKind::With(w) => self.with(w, e.span),
             ExprKind::Provision(_) => Ty::Unknown, // checked by with()
-            ExprKind::Match(m) => self.match_(m, e.span, false),
+            ExprKind::Match(m) => self.match_(m, e.span, false, hint),
             ExprKind::Catch { operand, arms, .. } => self.catch(operand, arms, e.span),
             ExprKind::CausedBy { error, cause, .. } => {
                 let t = self.caused_by(error, cause);
                 self.raise_if_error(t, e.anchor(), capture)
             }
-            ExprKind::Record(entries) => self.record(entries, e.anchor()),
+            ExprKind::Record(entries) => self.record(entries, e.anchor(), hint),
             ExprKind::Absent { operand, .. } => self.absent(operand, e.span, e.anchor()),
             ExprKind::OptionalMember { object, name, .. } => {
                 self.optional_member(object, &name.name, e.anchor())
@@ -405,7 +438,8 @@ impl Checker<'_> {
             ExprKind::Interp(parts) => self.interp(parts),
             ExprKind::List(items) => {
                 let item = self.store.fresh();
-                self.list(items, item)
+                let expected = if let Some(Ty::List(t)) = hint { Some(*t) } else { None };
+                self.list(items, item, expected)
             }
             ExprKind::Loop(l) => self.loop_(l),
             ExprKind::Break(value) => self.break_(value.as_deref(), e.span),
@@ -448,9 +482,10 @@ impl Checker<'_> {
     }
 
     /// `[a, b, ...]`: every item has the list's item type.
-    fn list(&mut self, items: &[Expr], item: Ty) -> Ty {
+    fn list(&mut self, items: &[Expr], item: Ty, expected: Option<Ty>) -> Ty {
         let mut never = false;
         for i in items {
+            self.context = expected.clone().or_else(|| Some(item.clone()));
             let t = self.expr(i);
             never |= matches!(self.store.prune(&t), Ty::Never);
             self.flow(codes::TYPE_MISMATCH, i.anchor(), "List item", &t, &item);
@@ -581,7 +616,10 @@ impl Checker<'_> {
     /// `return` or `return value`: completes the innermost function or closure like a
     /// tail of its body (§2.2, §8.3.2).
     fn return_(&mut self, value: Option<&Expr>, span: Span) -> Ty {
-        let t = value.map_or(Ty::Unit, |v| self.expr(v));
+        let t = value.map_or(Ty::Unit, |v| {
+            self.context = self.boundaries.last().and_then(|b| b.expected.clone());
+            self.expr(v)
+        });
         let at = value.map_or(span, |v| v.span);
         match self.boundaries.last_mut() {
             Some(b) if b.returns => {
@@ -718,6 +756,10 @@ impl Checker<'_> {
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Ty {
         let hint = self.lambda_hint.take().map(|h| self.store.prune(&h));
+        let output = match &hint {
+            Some(Ty::Fn(_, ty, _)) => Some(*ty.clone()),
+            _ => None,
+        };
         let mut unit_context = false;
         let params = self.at_site(span, |c| c.param_types(&l.params));
         if let Some(Ty::Fn(expected, result, _)) = hint
@@ -773,6 +815,8 @@ impl Checker<'_> {
             .or_else(|| unit_context.then_some(Ty::Unit));
         let opts = self.fn_boundary_opts("This closure", declared.as_ref());
         self.push_boundary(BoundaryOpts { returns: true, ..opts });
+        self.boundaries.last_mut().expect("just pushed a return boundary").expected =
+            declared.clone().or(output);
         // A transfer does not cross a function (§2.2).
         let loops = std::mem::take(&mut self.loops);
         self.block(&l.body, true);
@@ -795,10 +839,13 @@ impl Checker<'_> {
         Ty::func(params, ret, req)
     }
 
-    fn if_(&mut self, i: &If, tail: bool) -> Ty {
+    fn if_(&mut self, i: &If, tail: bool, hint: Option<Ty>) -> Ty {
         let cond = self.expr(&i.cond);
         self.flow(codes::TYPE_MISMATCH, i.cond.anchor(), "conditional predicate", &cond, &Ty::Bool);
         let Some(otherwise) = &i.otherwise else {
+            if let Some(Ty::Option(t)) = hint {
+                self.context = Some(*t);
+            }
             let value = self.block(&i.then, false);
             return Ty::option(value);
         };
@@ -810,20 +857,24 @@ impl Checker<'_> {
                     self.block(b, true);
                 }
                 Else::If(inner) if inner.otherwise.is_some() => {
-                    self.if_(inner, true);
+                    self.if_(inner, true, None);
                 }
                 Else::If(inner) => {
-                    let t = self.if_(inner, false);
+                    let t = self.if_(inner, false, None);
                     self.push_tail(inner.span, t);
                 }
             }
             self.tail_sites.pop();
             return Ty::Never;
         }
+        self.context = hint.clone();
         let then = self.block(&i.then, false);
         let other = match otherwise {
-            Else::Block(b) => self.block(b, false),
-            Else::If(inner) => self.if_(inner, false),
+            Else::Block(b) => {
+                self.context = hint;
+                self.block(b, false)
+            }
+            Else::If(inner) => self.if_(inner, false, hint),
         };
         match self.store.join(&then, &other) {
             Ok(t) => t,
@@ -840,8 +891,18 @@ impl Checker<'_> {
     }
 
     fn binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, at: Span) -> Ty {
-        let l = self.expr(left);
-        let r = self.expr(right);
+        let comparison = matches!(op, BinaryOp::Eq | BinaryOp::NotEq);
+        let (l, r) = if comparison && dotted(left) {
+            let r = self.expr(right);
+            self.context = Some(r.clone());
+            (self.expr(left), r)
+        } else {
+            let l = self.expr(left);
+            if comparison {
+                self.context = Some(l.clone());
+            }
+            (l, self.expr(right))
+        };
         let sym = op.as_str();
         match op {
             BinaryOp::And | BinaryOp::Or => {
@@ -907,6 +968,33 @@ impl Checker<'_> {
 
     fn constructor_member(&mut self, t: &telos_syntax::ast::Type, name: &str, at: Span) -> Ty {
         let result = self.resolve(t);
+        self.selected_constructor(result, name, at)
+    }
+
+    fn contextual(&mut self, name: &str, hint: Option<Ty>, at: Span) -> Ty {
+        let result = match hint {
+            Some(Ty::Fn(_, ret, _)) => self.store.prune(&ret),
+            Some(t) => t,
+            None => Ty::Unknown,
+        };
+        let owner = match &result {
+            Ty::Union(n, _) => n.clone(),
+            Ty::Option(_) => "Option".to_owned(),
+            Ty::Result(..) => "Result".to_owned(),
+            _ => {
+                self.error(
+                    codes::UNKNOWN_NAME,
+                    format!(".{name} needs a known constructor family. Qualify it with its type"),
+                    at,
+                );
+                return Ty::Unknown;
+            }
+        };
+        self.members.select(at, owner, name);
+        self.selected_constructor(result, name, at)
+    }
+
+    fn selected_constructor(&mut self, result: Ty, name: &str, at: Span) -> Ty {
         let fields = match (&result, name) {
             (Ty::Union(owner, args), _) => self
                 .store
@@ -1269,6 +1357,7 @@ impl Checker<'_> {
         for (arg, param) in args.iter().zip(&op.params) {
             match arg {
                 Arg::Expr(a) => {
+                    self.context = Some(param.clone());
                     let t = self.expr(a);
                     let context = format!("An argument of {effect}.{}", op.name);
                     self.flow(codes::TYPE_MISMATCH, a.anchor(), &context, &t, param);
@@ -1443,7 +1532,14 @@ impl Checker<'_> {
             && !self.decls.contains_key("Err")
     }
 
-    fn call(&mut self, callee: &Expr, args: &[Arg], at: Span, capture: bool) -> Ty {
+    fn call(
+        &mut self,
+        callee: &Expr,
+        args: &[Arg],
+        at: Span,
+        capture: bool,
+        hint: Option<Ty>,
+    ) -> Ty {
         if self.is_prelude_err(callee) {
             return self.err(args, at);
         }
@@ -1481,6 +1577,9 @@ impl Checker<'_> {
             matches!(&callee.kind, ExprKind::Var(n) if self.scope.lookup(n).is_none());
         self.callee_param_needs.clear();
         // A called function value's generic requirements are resolved at this call.
+        if dotted(callee) {
+            self.context = hint.clone();
+        }
         let (c, callee_needs) = self.consumed(callee);
         self.direct_callee = false;
         self.op_callee = false;
@@ -1504,7 +1603,24 @@ impl Checker<'_> {
         }
         let holes = args.iter().filter(|a| matches!(a, Arg::Hole(_))).count();
         let expected = match &c {
-            Ty::Fn(params, ..) if params.len() == args.len() => Some(params.clone()),
+            Ty::Fn(params, ret, _) if params.len() == args.len() => {
+                let mut hints = params.clone();
+                // In map-like signatures a callback's output variable also
+                // occurs in List<B>. Project the hint without constraining B.
+                if let (Ty::List(b), Some(Ty::List(wanted))) = (&**ret, &hint)
+                    && let Ty::Var(id) = **b
+                {
+                    for (param, arg) in hints.iter_mut().zip(args) {
+                        if let Ty::Fn(_, out, _) = param
+                            && matches!(**out,Ty::Var(v) if v==id)
+                            && matches!(arg,Arg::Expr(x) if dotted(x))
+                        {
+                            out.clone_from(wanted);
+                        }
+                    }
+                }
+                Some(hints)
+            }
             _ => None,
         };
         // A qualified or stored Err constructor captures its error just like
@@ -1532,6 +1648,7 @@ impl Checker<'_> {
             .enumerate()
             .map(|(i, a)| match a {
                 Arg::Expr(x) => {
+                    self.context = expected.as_ref().map(|ps| ps[i].clone());
                     if captures_error {
                         return Some((self.expr_in(x, true), x.anchor()));
                     }
@@ -2160,7 +2277,7 @@ impl Checker<'_> {
         }
     }
 
-    fn match_(&mut self, m: &Match, span: Span, tail: bool) -> Ty {
+    fn match_(&mut self, m: &Match, span: Span, tail: bool, hint: Option<Ty>) -> Ty {
         let scrutinee = self.expr(&m.scrutinee);
         let open = self.open_row(m, &scrutinee, span);
         let expanded = if open { None } else { self.expand_members(m, &scrutinee, span) };
@@ -2207,6 +2324,7 @@ impl Checker<'_> {
                 self.tail(&arm.body);
                 self.tail_sites.pop();
             } else {
+                self.context = hint.clone();
                 let body = self.expr(&arm.body);
                 match self.store.join(&result, &body) {
                     Ok(t) => result = t,
