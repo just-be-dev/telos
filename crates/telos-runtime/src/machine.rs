@@ -45,7 +45,9 @@ pub(crate) type Env = Option<EnvPtr>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The most frames the run's stack may hold. A non-tail call of a simple
-    /// recursive function takes about two frames per level.
+    /// recursive function takes about two frames per level in the tree walker and
+    /// one between compiled functions, so the depth a limit admits depends on the
+    /// engine; the limit bounds the stack's size either way.
     pub max_frames: usize,
     /// The most scopes the run's heap may hold after a collection.
     pub max_scopes: usize,

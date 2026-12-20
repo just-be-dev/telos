@@ -11,6 +11,7 @@ mise run bench:lua                          # every workload with a port: table 
 mise run bench:lua -- --only fib --only lists
 mise run bench:lua -- --time 5 --max-runs 400
 mise run bench:lua:check                    # each port's result, once, untimed
+mise run bench:lua -- --reference           # time Telos's reference tree walker instead
 node scripts/bench-lua.ts --help            # every option
 ```
 

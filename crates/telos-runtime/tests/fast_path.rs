@@ -213,3 +213,43 @@ fn frame_limit_is_still_a_defect() {
     let got = trace(&p, "main", &[], limits, u64::MAX, None);
     assert!(got[0].starts_with("failed frame-limit"), "{got:?}");
 }
+
+#[test]
+fn forked_tasks_interleave_as_in_the_reference() {
+    // Tasks switch at host requests (not at budget pauses), so the order of the
+    // requests below is the scheduling order; small budgets pause mid-loop.
+    let source = "effect Log =\n    | Ev(n: Int) -> Int\nfn work(k: Int) -> Int requires Log {\n    mut t = 0\n    mut i = 0\n    while i < 4 {\n        t = t + Log.Ev(k * 10 + i) * k\n        i = i + 1\n    }\n    t\n}\nfn main() -> Int requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { work(1) })\n        let b = Task.Fork(fn { work(2) })\n        work(3) + a.Join + b.Join\n    })\n}";
+    let p = program("tasks", source);
+    assert!(p.fast_coverage().0 > 0, "work is compiled");
+    agree(&p, "main", &[], source);
+}
+
+/// The deepest `n` for which `main(n)` completes under `max_frames`.
+fn deepest(p: &Program, max_frames: usize) -> i64 {
+    let (mut lo, mut hi) = (0i64, 4 * max_frames as i64);
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2;
+        let limits = Limits { max_frames, ..Limits::default() };
+        let got = trace(p, "main", &[Value::Int(mid.into())], limits, u64::MAX, None);
+        if got[0].starts_with("failed frame-limit") {
+            hi = mid - 1;
+        } else {
+            assert!(got[0].starts_with("done"), "{got:?}");
+            lo = mid;
+        }
+    }
+    lo
+}
+
+#[test]
+fn the_frame_limit_bounds_both_engines() {
+    // A compiled non-tail call takes one frame where the tree walker takes two, so
+    // the same limit admits deeper recursion on the fast path, still bounded by it.
+    let p = program(
+        "deep",
+        "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+    );
+    let (reference, fast) = (deepest(&p.reference(), 1000), deepest(&p, 1000));
+    assert!((490..=500).contains(&reference), "reference {reference}");
+    assert!(reference <= fast && fast < 1000, "fast {fast}");
+}

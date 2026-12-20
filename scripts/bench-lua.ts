@@ -59,6 +59,7 @@ interface Options {
   readonly json: string;
   readonly lua: string;
   readonly check: boolean;
+  readonly reference: boolean;
   readonly wait: number;
   readonly rounds: number;
 }
@@ -73,6 +74,8 @@ const USAGE = `usage: node scripts/bench-lua.ts [OPTIONS]
   --lua PATH        the Lua interpreter (lua on PATH; mise puts the pinned one there)
   --rounds N        repeat the Telos-then-Lua pass over the workloads N times (3)
   --wait SECS       how long to wait for another benchmark to finish (600)
+  --reference       time Telos's reference tree walker instead of its fast path
+                    (telos-bench --reference)
   --check           run each port once and check its result, and check that a
                     wrong result fails; no timing`;
 
@@ -86,12 +89,17 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     let json = join(ROOT, "target/bench/lua/latest.json");
     let lua = "lua";
     let check = false;
+    let reference = false;
     let wait = 600;
     let rounds = 3;
     for (let i = 0; i < args.length; i++) {
       const flag = args[i];
       if (flag === "--check") {
         check = true;
+        continue;
+      }
+      if (flag === "--reference") {
+        reference = true;
         continue;
       }
       if (flag === "-h" || flag === "--help") return yield* fail(USAGE);
@@ -137,7 +145,7 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     }
     if (maxRuns < minRuns || maxRuns < 1)
       return yield* fail("--max-runs must be at least --min-runs and 1");
-    return { only, time, warmup, minRuns, maxRuns, json, lua, check, wait, rounds };
+    return { only, time, warmup, minRuns, maxRuns, json, lua, check, reference, wait, rounds };
   });
 
 // --- workloads --------------------------------------------------------------------
@@ -367,6 +375,7 @@ const telosSide = (o: Options, w: Workload, scratch: string) =>
     for (let attempt = 0; ; attempt++) {
       yield* waitForQuiet(o.wait);
       const r = yield* run(TELOS_BENCH, [
+        ...(o.reference ? ["--reference"] : []),
         "--only",
         w.name,
         "--no-steps",
@@ -633,7 +642,8 @@ const program = Effect.gen(function* () {
     );
   }
   console.log(
-    `CPU time (user + system) per execution, median of warm samples; compile and load excluded on both sides.\n` +
+    `Telos engine: ${o.reference ? "reference tree walker" : "fast path"}.\n` +
+      `CPU time (user + system) per execution, median of warm samples; compile and load excluded on both sides.\n` +
       `${o.rounds} round(s); ms and ±mad: median over rounds of each round's median and MAD; runs: samples over all rounds.\n` +
       `telos÷lua = Telos median ÷ Lua median: above 1 means Telos is slower. ` +
       (o.rounds > 1
@@ -651,6 +661,7 @@ const program = Effect.gen(function* () {
     format: "telos-bench-lua/1",
     lua: version,
     telos_commit: telosDoc.commit,
+    telos_engine: o.reference ? "reference" : "fast",
     dirty: telosDoc.dirty,
     machine: { cpu: m.cpu, cores: m.cores, os: m.os },
     load_average_before: loadBefore,
