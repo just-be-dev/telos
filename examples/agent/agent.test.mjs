@@ -316,10 +316,15 @@ fn run_agent(prompt: String, turns: Int) {
     let text = (agent(prompt, turns, Protocol<Words>.request) given words())!
     agent(text, turns, Protocol<Numbers>.request) given numbers()
 }`);
-  const call = (name) => ({ tools }) => {
-    assert.deepEqual(tools.map((tool) => tool.name), [name]);
-    return { id: "1", name, args: {} };
-  };
+  const call =
+    (name) =>
+    ({ tools }) => {
+      assert.deepEqual(
+        tools.map((tool) => tool.name),
+        [name],
+      );
+      return { id: "1", name, args: {} };
+    };
   const provider = scripted(call("Greet"), observation, call("Count"), observation);
   assert.deepEqual(await run(both, { prompt, provider }), { answer: "42" });
 });

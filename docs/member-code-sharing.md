@@ -29,11 +29,11 @@ Pass `display` in both callback positions. Each argument independently determine
 Run `cargo run -p telos --example member_sharing` from the repository root. The [experiment](../crates/telos/examples/member_sharing.rs) generates two-member tagged unions and uses every ordered pair. Each call displays an integer and a string. Every other diagonal switches the integer implementation through a scoped installation. The experiment checks both programs, compares their complete runtime output, and counts function declarations in each elaborated program.
 
 | Families | Ordered pairs | Original pair bodies | Shared pair bodies | Display bodies in either version |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 1 | 1 | 1 | 1 |
-| 2 | 4 | 4 | 1 | 2 |
-| 4 | 16 | 16 | 1 | 4 |
-| 8 | 64 | 64 | 1 | 8 |
+| -------: | ------------: | -------------------: | -----------------: | -------------------------------: |
+|        1 |             1 |                    1 |                  1 |                                1 |
+|        2 |             4 |                    4 |                  1 |                                2 |
+|        4 |            16 |                   16 |                  1 |                                4 |
+|        8 |            64 |                   64 |                  1 |                                8 |
 
 All outputs agreed. These counts measure the named bodies after elaboration. They exclude adapter closures and call-site expressions. Measuring total IR size, load time, allocations, and execution time is necessary before deciding when this transformation pays off. A program using a single family pair saves no bodies here.
 
