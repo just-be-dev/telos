@@ -1,4 +1,4 @@
-// std/iterate: generic consumers and pure views over any source with `Iterate`
+// std/iterate: generic consumers and lazy views over any source with `Iterate`
 // evidence (spec §2.2, §2.3.8, §5.6.6).
 //
 // `for` traverses a source through the prelude effect `Iterate<S, T>` (one `Start`,
@@ -106,14 +106,13 @@ pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
     }
 }
 
-// Pure views. Each function below builds a view value that holds its source (and
+// Lazy views. Each function below builds a view value that holds its source (and
 // its count or function); nothing is traversed until a `for` or a consumer runs it.
 // The view is an ordinary value: it can be stored, returned and traversed more than
 // once, each traversal starting afresh. Its `Iterate` implementation requests
 // `Iterate` of the source it wraps, so a view of a view is traversed in one pass.
-// The functions given to `map` and `filter` are pure (`requires {}`): effectful work
-// belongs in a consumer (`fold`, `any`, a `for` loop) or `list.map`, which run it
-// immediately.
+// Each traversal supplies the requirements of the stored callback.
+// A new traversal repeats the callback effects for the items it requests.
 
 // Each item of `source` paired with its position from 0: `(0, a), (1, b), ...`.
 pub opaque type Enumerated<S> = | Enumerated(S)
@@ -210,13 +209,15 @@ impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
 }
 
 // `transform` applied to each item of `source`, when the traversal reaches it.
-pub opaque type Mapped<S, A, B> = | Mapped(S, fn(A) -> B requires {})
+pub opaque type Mapped<S, F> = | Mapped(S, F)
 
-pub fn map<S, A, B>(source: S, transform: fn(A) -> B requires {}) -> Mapped<S, A, B> requires {} {
+pub fn map<S, A, B, R>(source: S, transform: fn(A) -> B requires R) -> Mapped<S, fn(A) -> B requires R>
+    requires {} {
     Mapped(source, transform)
 }
 
-impl<S, A, B, St> Iterate<Mapped<S, A, B>, B, St> requires Iterate<S, A, St> {
+impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
+    requires { Iterate<S, A, St>, ..R } {
     Start(Mapped(inner, _)) => Iterate.Start(inner)
     Next(Mapped(inner, transform), state) => match Iterate.Next(inner, state) {
         Some((item, next)) => (transform(item), next)
@@ -226,13 +227,15 @@ impl<S, A, B, St> Iterate<Mapped<S, A, B>, B, St> requires Iterate<S, A, St> {
 
 // The items of `source` for which `keep` answers true, in order. `keep` is called
 // once per item the traversal visits.
-pub opaque type Filtered<S, T> = | Filtered(S, fn(T) -> Bool requires {})
+pub opaque type Filtered<S, F> = | Filtered(S, F)
 
-pub fn filter<S, T>(source: S, keep: fn(T) -> Bool requires {}) -> Filtered<S, T> requires {} {
+pub fn filter<S, T, R>(source: S, keep: fn(T) -> Bool requires R) -> Filtered<S, fn(T) -> Bool requires R>
+    requires {} {
     Filtered(source, keep)
 }
 
-impl<S, T, St> Iterate<Filtered<S, T>, T, St> requires Iterate<S, T, St> {
+impl<S, T, St, R> Iterate<Filtered<S, fn(T) -> Bool requires R>, T, St>
+    requires { Iterate<S, T, St>, ..R } {
     Start(Filtered(inner, _)) => Iterate.Start(inner)
     Next(Filtered(inner, keep), state) => {
         mut current = state

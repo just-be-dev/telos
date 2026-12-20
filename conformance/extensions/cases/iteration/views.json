@@ -1,11 +1,11 @@
 {
   "format": "telos-conformance/1",
-  "title": "pure views build values that are traversed lazily, composed and reused",
+  "title": "views build values that are traversed lazily, composed and reused",
   "source": "views.telos",
   "modules": {},
   "tier": "normative",
   "spec": ["§2.2", "§2.3.8", "§5.6.6"],
-  "note": "Proposed, iteration design phase 5: the bundled module std/iterate provides the pure views enumerate, take, drop, zip, map and filter (§2.3.8, §11.5). Each builds an opaque view value holding its source; its Iterate implementation requests Iterate of that source, so nothing runs until the view is traversed.",
+  "note": "Proposed, iteration design phase 5: the bundled module std/iterate provides the lazy views enumerate, take, drop, zip, map and filter (§2.3.8, §11.5). Each builds an opaque view value holding its source; its Iterate implementation requests Iterate of that source, so nothing runs until the view is traversed.",
   "load": "ok",
   "runs": [
     {
@@ -330,7 +330,7 @@
       }
     },
     {
-      "name": "the loop body's effects run per item the filtered view yields",
+      "name": "the mapped callback performs one request per item the filtered view yields",
       "mode": "start",
       "entry": "logged",
       "args": [

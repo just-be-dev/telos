@@ -1,11 +1,11 @@
-// The functions a view stores run when the view is traversed, so map and filter
-// take pure functions (requires {}): an effectful one is rejected.
+// Construction stores the callback. Traversal needs Log in the consuming scope.
+// A pure caller cannot iterate the view without a handler.
 import std/iterate.{map}
 
 effect Log =
     | Note(text: String) -> Unit
 
-fn noisy(xs: List<Int>) -> Int requires Log {
+fn noisy(xs: List<Int>) -> Int requires {} {
     mut total = 0
     for y in map(xs, fn(x: Int) {
         Log.Note("saw {x}")
