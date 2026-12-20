@@ -346,7 +346,13 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
         for (decl, vis) in parsed.module.program.decls.iter().zip(&parsed.module.visibility) {
             let mut add = |name: &Ident| {
                 declarations.push(Declaration {
-                    linked: renamed(parsed, &name.name),
+                    // Canonical names already contain a graph-wide source offset.
+                    // Match Renamer::decl so structural templates retain their owner.
+                    linked: if matches!(decl, Decl::Impl(i) if i.kind == ImplKind::Canonical) {
+                        name.name.clone()
+                    } else {
+                        renamed(parsed, &name.name)
+                    },
                     name: name.name.clone(),
                     module: parsed.id.clone(),
                     role,
@@ -372,6 +378,28 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
         };
         for decl in &mut parsed.module.program.decls {
             renamer.decl(decl);
+        }
+        // An exported effect exposes every included operation. Do not
+        // let a private interface become public through a structural catalog.
+        for (decl, vis) in parsed.module.program.decls.iter().zip(&parsed.module.visibility) {
+            if vis.is_public()
+                && let Decl::Effect(effect) = decl
+            {
+                for inc in &effect.includes {
+                    if let Some(parent) = declarations.iter().find(|d| d.linked == inc.name.name)
+                        && !parent.visibility.is_public()
+                    {
+                        out.push(error(
+                            PRIVATE_MEMBER,
+                            format!(
+                                "Public effect {} includes private effect {}",
+                                effect.name.name, parent.name
+                            ),
+                            inc.span,
+                        ));
+                    }
+                }
+            }
         }
         // A path can cross several transparent aliases before reaching an
         // opaque or private declaration. Check each hop after renaming.
@@ -426,7 +454,10 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
         let Some(owner) = declarations.iter().find(|d| d.linked == i.name.name) else { continue };
         for d in &declarations {
             if d.module != owner.module
-                && (!d.visibility.is_public() || matches!(d.visibility, Visibility::Opaque { .. }))
+                // The entry can instantiate imported defaults on its own
+                // local families. Imported representations stay hidden.
+                && ((!d.visibility.is_public() && d.role != Role::Entry)
+                    || matches!(d.visibility, Visibility::Opaque { .. }))
             {
                 row.hidden.insert(d.linked.clone());
             }

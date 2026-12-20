@@ -1,0 +1,77 @@
+import std/json.{Json, Object, Text, Integer, Null}
+import std/protocol.{Protocol, perform_encoded}
+import std/codec.{Codec, DecodeError, SStringEnum}
+
+effect Reader<T> = | read(key: String) -> T
+effect Left = | ..Reader<Int>
+effect Right = | ..Reader<Int>
+effect Store = | ..Left | ..Right | reset -> Unit | has(key: String) -> Bool
+
+impl store() for Store {
+    read(key) => 42
+    reset => ()
+    has(key) => key == "x"
+}
+
+fn catalog() requires p: Protocol<Store> { p.catalog(4) }
+
+fn parse(name: String, args: Json) -> Result<Effect<Store>, DecodeError> requires p: Protocol<Store> {
+    p.request(name, args)
+}
+
+// expect: [{ answer: SBool, arguments: SObject([("key", SString)]), name: "has" }, { answer: SInt, arguments: SObject([("key", SString)]), name: "read" }, { answer: SNull, arguments: SObject([]), name: "reset" }]
+fn test_catalog() requires {} { catalog() }
+
+// Decode and inspect the inherited operation without installing Store.
+// expect: Ok("abc")
+fn test_inspect() requires {} {
+    let request = parse("read", Object([("key", Text("abc"))]))!
+    match request {
+        Store.read(key) => Ok(key)
+        _ => Ok("wrong operation")
+    }
+}
+
+// expect: (Err(DecodeError("unknown operation write")), Err(DecodeError("missing field key")), Err(DecodeError("unexpected field")), Err(DecodeError("expected string")), Err(DecodeError("duplicate field key")))
+fn test_reject_before_dispatch() requires {} {
+    (parse("write", Object([])), parse("has", Object([])), parse("reset", Object([("x", Null)])),
+     parse("read", Object([("key", Integer(3))])), parse("read", Object([("key", Text("a")), ("key", Text("b"))])))
+}
+
+fn answer(name: String, args: Json) -> Result<Json, DecodeError> requires Store {
+    let pending = parse(name, args)!
+    Ok(perform_encoded(pending))
+}
+
+// expect: (Ok(Integer(42)), Ok(Boolean(true)), Ok(Null))
+fn test_dispatch() requires {} {
+    let args = Object([("key", Text("x"))])
+    (answer("read", args), answer("has", args), answer("reset", Object([]))) given store()
+}
+
+effect Toggle = | flip(enabled: Bool) -> Bool
+impl toggle() for Toggle { flip(enabled) => enabled == false }
+
+impl flags() for Codec<Bool> {
+    encode(value) => if value { Text("on") } else { Text("off") }
+    decode(value) => match value {
+        Text("on") => Ok(true)
+        Text("off") => Ok(false)
+        _ => Err(DecodeError("invalid flag"))
+    }
+    schema(depth) => SStringEnum(["on", "off"])
+}
+
+fn toggle_catalog() requires p: Protocol<Toggle> { p.catalog(3) }
+
+fn flip() requires p: Protocol<Toggle> {
+    p.request("flip", Object([("enabled", Text("on"))]))
+}
+
+// expect: Ok(([{ answer: SStringEnum(["on", "off"]), arguments: SObject([("enabled", SStringEnum(["on", "off"]))]), name: "flip" }], Text("off")))
+fn test_custom_wire() requires {} {
+    {
+        let pending = flip()!
+        Ok((toggle_catalog(), perform_encoded(pending) given toggle()))
+    } given flags()
+}
