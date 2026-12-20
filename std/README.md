@@ -340,6 +340,107 @@ when the view does. `zip` requires `Iterate<A> | Iterate<B>`. Each source uses t
 implementation selected for its type. Two sources of the same type share one
 implementation and keep separate traversal states.
 
+### `std/test`
+
+Tests written in Telos: named cases grouped into suites, run later by `run`. A
+test file is an ordinary program whose entry returns `run([...])`.
+
+```text
+import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, test}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("lists", [
+            test("first item", fn() {
+                let x = require_some(List.get([3, 4], 0))  // ends the case on None
+                expect_equal(x, 3)
+            }),
+            test("length", fn() { expect(List.length([1, 2]) == 2, "two items") }),
+        ]),
+    ])
+}
+```
+
+`mise run telos:run FILE` prints `Ok("2 passed, 0 failed, 0 skipped, 2 total")` and
+exits 0. When a case fails (here, had the first case expected 4) it prints the count line and one line per failure, and
+exits 3 (the CLI's status for an `Err` result), so scripts and CI need only the exit
+status:
+
+```text
+Err(TestsFailed("1 passed, 1 failed, 0 skipped, 2 total", ["lists > first item: check 2: expected 4, got 3"]))
+```
+
+A failure names its suite, its case and the assertion's position in the case
+(`check 2` is the second assertion made, passed ones included). A defect in a body
+(division by zero, `List.filled` with a negative count) is not a failed case: it ends
+the whole run with status 4. See [the example](../examples/std/testing.telos)
+(`mise run telos:run examples/std/testing.telos`) and [the self-tests](../test/std/test.telos)
+(`mise run std:test test`).
+
+**Cases and running.** Nothing runs while cases are built.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `test(name, body)` | `fn(String, fn() -> () requires Assert) -> Test` | |
+| `skip(name, body)` | same | listed and counted as skipped; `body` never runs |
+| `suite(name, tests)` | `fn(String, List<Test>) -> Suite` | |
+| `run(suites)` | `fn(List<Suite>) -> Result<String, TestsFailed>` | every case once, in order |
+| `outcomes(suites)` | `fn(List<Suite>) -> List<Outcome>` | the same run, as data |
+| `run_test(suite, case)` | `fn(String, Test) -> Outcome` | one case |
+| `summarize(results)` | `fn(List<Outcome>) -> Summary` | counts and `report` |
+| `report(results)` | `fn(List<Outcome>) -> List<String>` | one line per suite, case and failure, then the counts |
+| `failure_lines(results)` | `fn(List<Outcome>) -> List<String>` | the lines `TestsFailed` carries |
+
+`Outcome` is `{ suite, name, status, checks, failures }` with `status` one of
+`Passed`, `Failed`, `Skipped`, and each `Failure` a `{ check: Int, message: String }`.
+`Summary` is `{ passed, failed, skipped, total, report }`, and
+`error TestsFailed(counts: String, failures: List<String>)`. A host calling an entry
+through the Wasm module can return `summarize(outcomes(...))` and print `report`.
+
+**Assertions.** Each needs `Assert`, which only the runner supplies. `expect_*`
+records a failure and lets the case go on; `require_*` and `stop` also end it.
+
+| Function | Fails when |
+| --- | --- |
+| `expect(ok, message)`, `require(ok, message)` | `ok` is false; the message is `message` |
+| `expect_equal(actual, expected)`, `require_equal(...)` | they differ under `Equal<T>`; shows both with `Display<T>` |
+| `expect_not_equal(actual, unexpected)` | they are equal |
+| `expect_none(o)` | `o` is `Some` |
+| `require_some(o)` | `o` is `None`; otherwise returns the value |
+| `require_ok(r)` | `r` is `Err`; otherwise returns the value |
+| `expect_err(r)` | `r` is `Ok` |
+| `fail(message)`, `stop(message)` | always |
+| `within(label, body)` | prefixes `label: ` to the failures `body` records |
+
+Equality and display come from `std/equal` and `std/display`, so a scoped
+implementation changes them for one assertion (`expect_equal(a, b) given parity()`).
+A type with no implementation (functions, tuples of four or more) is rejected by
+the checker; compare a record or its fields instead.
+
+**Effects.** Code under test keeps its requirements, and the case discharges them
+with ordinary handlers: install a fake (`reorder(items, 10) given shelf(3)`) or an
+inline mock. A mock's clauses can assert, because a clause runs outside its own
+installation, where the runner's `Assert` is:
+
+```text
+let n = bump("hits") given impl Store {
+    Get(key) => {
+        expect_equal(key, "hits")
+        Some(41)
+    }
+    Put(key, value) => expect_equal((key, value), ("hits", 42))
+}
+```
+
+The runner is itself a handler: `Pass` and `Fail` resume the body and `Stop`
+discards the rest of it, so each case ends with its own trace.
+
+**Limits.** A body cannot use `!` or return errors (match the result, or use
+`require_ok` and `expect_err`); errors carry no `Display`, so their failures do not
+show the error. Display text is for people: strings are not quoted, so
+`expected , got a` means the empty string. There is no I/O: the report reaches a
+person as the printed result. Cases cannot be selected by name.
+
 ## How the modules load
 
 - `std/NAME` is `std/NAME.telos` in this directory, compiled into `telos-modules`
