@@ -4,8 +4,8 @@
 //! The reference recurses through JS generators. Here a run is data: a [`Control`]
 //! register saying what happens next and a stack of [`Frame`]s saying what to do with
 //! the value it produces. [`Machine::run`] takes one transition at a time in a flat
-//! loop, so recursion depth in Telos never becomes recursion depth in Rust; it is
-//! bounded by [`Limits::max_frames`] instead, and a step budget lets the host regain
+//! loop. Tail calls replace the caller, and [`Limits::max_frames`] bounds pending
+//! work independently of Rust stack depth. A step budget lets the host regain
 //! control from a long computation with nothing left on the native or Wasm stack.
 //!
 //! An expected error (a bare `error` value, `!` on `Err`) is [`Control::Fail`]: it
@@ -181,6 +181,15 @@ impl LoopPhase {
     }
 }
 
+/// Where a raw error value goes after normal function completion.
+#[derive(Debug)]
+pub(crate) enum ReturnMode {
+    Capture,
+    Propagate,
+    /// The eliminated caller would have caught the failure as an Err.
+    Forward,
+}
+
 /// A continuation frame: what to do with the value of the expression in [`Control`].
 #[derive(Debug)]
 pub(crate) enum Frame {
@@ -216,7 +225,7 @@ pub(crate) enum Frame {
     /// The arguments of call `node`; `args` are those evaluated, `None` for holes.
     Args { node: NodeId, env: Env, capture: bool, callee: Value, args: Vec<Option<Value>> },
     /// The body of `closure`: the completion boundary of a call.
-    Return { closure: Rc<Closure>, capture: bool },
+    Return { closure: Rc<Closure>, mode: ReturnMode },
     /// Owned by [`handlers`].
     Handler(HandlerFrame),
     /// Owned by [`patterns`].
@@ -1265,13 +1274,17 @@ impl Machine {
                 args.push(Some(value));
                 self.call_args(node, env, capture, callee, args)?;
             }
-            Frame::Return { closure, capture } => {
+            Frame::Return { closure, mode } => {
                 let value = if !value.is_result() && self.fallible(&closure)? {
                     Value::ok(value)
                 } else {
                     value
                 };
-                self.give_checked(value, capture);
+                match mode {
+                    ReturnMode::Forward if value.is_error() => self.give(Value::err(value)),
+                    ReturnMode::Propagate => self.give_checked(value, false),
+                    _ => self.give(value),
+                }
             }
             Frame::Handler(frame) => handlers::resume(self, frame, value)?,
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
@@ -1593,6 +1606,44 @@ impl Machine {
         }
     }
 
+    /// Remove a caller whose only remaining work is forwarding the result.
+    /// Inspect the continuation after argument evaluation. Tail blocks, selected
+    /// branches and match arms already leave no frame of their own.
+    fn forward_tail_call(&mut self, callee: &Rc<Closure>) -> Result<bool, Diagnostic> {
+        let mut at = self.frames.len();
+        let mut returning = false;
+        while let Some(index) = at.checked_sub(1) {
+            match self.frames.get(index) {
+                Some(Frame::RowComplete { wrap: None }) => {}
+                Some(Frame::Leave { is_break: false }) => returning = true,
+                // An explicit return skips the remaining statements and loops.
+                Some(Frame::Block { .. } | Frame::Loop { .. }) if returning => {}
+                Some(Frame::Return { closure, .. }) => {
+                    // Checked programs express wrapping with separate frames. In
+                    // unchecked programs a caller may still owe an implicit Ok.
+                    // Never resolve a captured mutable binding before completion.
+                    if !Rc::ptr_eq(closure, callee)
+                        && !matches!(
+                            self.code.fun(closure.fun).fallible,
+                            crate::fallible::Fallible::No
+                        )
+                        && (closure.env.is_some() || self.fallible(closure)?)
+                    {
+                        return Ok(false);
+                    }
+                    while self.frames.len() > index {
+                        self.frames.pop();
+                    }
+                    return Ok(true);
+                }
+                // Includes prompts, cleanup, wrapping and ordinary non-tail work.
+                _ => break,
+            }
+            at = index;
+        }
+        Ok(false)
+    }
+
     fn call_closure(
         &mut self,
         closure: Rc<Closure>,
@@ -1625,7 +1676,14 @@ impl Machine {
                 .collect();
             (Some(self.heap.alloc(closure.env, bindings)), true)
         };
-        self.push(Frame::Return { closure, capture });
+        let mode = if capture {
+            ReturnMode::Capture
+        } else if self.forward_tail_call(&closure)? {
+            ReturnMode::Forward
+        } else {
+            ReturnMode::Propagate
+        };
+        self.push(Frame::Return { closure, mode });
         if matches!(code.node(fun.body), Node::Block(_)) {
             self.start_block(fun.body, env, owned)
         } else {

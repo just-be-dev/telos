@@ -16,6 +16,16 @@ let a = again()                // Draw again.
 let b = later()                // Draw again.
 ```
 
+**Core. Proper tail calls.** A function call that forwards its result unchanged to the caller’s return destination uses bounded additional control stack space across any number of calls. This includes self-recursion, mutual recursion and calls through function values. Tail position extends through a block’s final expression, the selected arm of a tail `if` or `match`, and the operand of `return` when no further work remains.
+
+```text
+fn sum(n: Int, acc: Int) -> Int {
+    if n == 0 { acc } else { sum(n - 1, acc + n) }
+}
+```
+
+In `sum`, the addition finishes before the call. In `n + sum(n - 1, 0)`, the pending addition keeps the caller live. A required result conversion, a newly installed handler or a pending release can also keep work live across a call. Recursion inside one enclosing handler can share that installation. The guarantee bounds call frames only. Captured data can still grow, and calls still consume execution steps.
+
 A reference to a function retains its invocation contract. Creating a closure checks its captures now and records its body requirements for invocation. A closure referencing an explicitly bound instance retains evidence from that scope and must obey §6.4. A `given` expression supplies implementations for calls made within its scope (§3.4). A stored answer never repeats the call that produced it.
 
 To return delayed work, return a function. For example, `fn later() { fn() { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.

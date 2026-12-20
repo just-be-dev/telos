@@ -373,3 +373,17 @@ fn many_short_installations_leave_no_garbage() {
     assert_eq!(value, "5000050000");
     assert!(peak < 50_000, "peak {peak} live scopes");
 }
+
+#[test]
+fn tail_calls_inside_one_handler_keep_its_state() {
+    let p = program(
+        "fn count(n) { if n == 0 { Counter.Next } else {
+            let _ = Counter.Next
+            count(n - 1)
+        } }
+        fn main() { count(10000) given counting_from(1) }",
+    );
+    let limits = Limits { max_frames: 16, ..Limits::default() };
+    let mut run = p.start_with("main", vec![], limits).expect("starts");
+    assert_eq!(done(&mut run), "10001");
+}
