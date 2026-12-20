@@ -94,6 +94,8 @@ pub(super) struct Canonical {
     scheme: Scheme,
     /// The effects of its prerequisites, in order.
     prereqs: Vec<String>,
+    /// Whole callable rows in the key, instantiated afresh with the head.
+    row_prereqs: Vec<ReqId>,
     /// The number of arguments of its head.
     arity: usize,
     span: Span,
@@ -235,6 +237,8 @@ struct Request {
 /// The layers decided for a site and the requests they serve.
 #[derive(Default)]
 struct Plan {
+    /// Rows still open at this site, including captured-cell tokens.
+    forwarded: Vec<ReqId>,
     layers: Vec<EvidenceLayer>,
     /// The effect each layer provides.
     provides: Vec<String>,
@@ -265,14 +269,41 @@ impl Checker<'_> {
             self.store.level = 1;
             self.type_params =
                 d.type_params.iter().map(|p| (p.name.clone(), self.store.fresh())).collect();
+            self.row_params.clear();
             let head = self.at_site(d.span, |this| {
                 this.effect_args(&d.effect.name, &d.effect_args, d.effect.span)
             });
+            // A prerequisite can forward a row only if the key determines
+            // it. A determined output or a mixed row cannot supply that row.
+            let mut key_rows = Vec::new();
+            for key in head.iter().take(self.keys_of(&d.effect.name, head.len())) {
+                self.store.req_rows(key, &mut key_rows);
+            }
+            let mut row_prereqs = Vec::new();
+            if let Some(r) = &d.requires {
+                for id in r.spreads.iter().chain(r.effects.iter().flatten()) {
+                    if let Some((_, row)) = self.row_params.iter().find(|(n, _)| *n == id.name)
+                        && key_rows.contains(row)
+                    {
+                        if !row_prereqs.contains(row) {
+                            row_prereqs.push(*row);
+                            self.store.reqs.release(*row);
+                        }
+                    } else if r.spreads.contains(id)
+                        || self.row_params.iter().any(|(n, _)| *n == id.name)
+                    {
+                        self.error(codes::CANONICAL, "A forwarded requirement row must be the whole row of a callable in the implementation key", id.span);
+                    }
+                }
+            }
             let mut parts = vec![Ty::Tuple(head.clone())];
             let mut prereqs = Vec::new();
             let mut payloads = Vec::new();
             if let Some(r) = &d.requires {
                 for (i, e) in r.effects.iter().flatten().enumerate() {
+                    if self.row_params.iter().any(|(n, _)| *n == e.name) {
+                        continue;
+                    }
                     let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
                     let args = self.at_site(d.span, |this| {
                         this.effect_args_omitting(&e.name, args, e.span, super::Omit::Fresh)
@@ -299,6 +330,7 @@ impl Checker<'_> {
                 }
             }
             self.check_coverage(d, &head, &prereqs, &parts[1..]);
+            self.row_params.clear();
             self.type_params.clear();
             self.store.level = 0;
             self.canonicals.push(Canonical {
@@ -308,6 +340,7 @@ impl Checker<'_> {
                 effect: d.effect.name.clone(),
                 scheme: Scheme { level: 0, ty: Ty::Tuple(parts) },
                 prereqs,
+                row_prereqs,
                 arity: head.len(),
                 span: d.span,
             });
@@ -827,7 +860,9 @@ impl Checker<'_> {
             return false;
         }
         let mut trial = self.store.clone();
-        let parts = parts(trial.instantiate(&c.scheme));
+        let (instance, rows) = trial.instantiate_rows(&c.scheme);
+        let open: Vec<_> = c.row_prereqs.iter().filter_map(|q| rows.get(q).copied()).collect();
+        let parts = parts(instance);
         let mut pattern_vars = HashSet::new();
         for p in &parts {
             collect_vars(&trial, p, &mut pattern_vars);
@@ -835,7 +870,10 @@ impl Checker<'_> {
         let head = parts.first().cloned().map(tuple_items).unwrap_or_default();
         let mut subst = HashMap::new();
         head.len() >= keys.len()
-            && head.iter().zip(keys).all(|(p, t)| matches(&trial, p, t, &pattern_vars, &mut subst))
+            && head
+                .iter()
+                .zip(keys)
+                .all(|(p, t)| matches(&trial, p, t, &pattern_vars, &open, &mut subst))
     }
 
     /// Improvement (§5.6.6): unify the determined arguments of a request of
@@ -1176,6 +1214,20 @@ impl Checker<'_> {
                 self.resolve_site(&site.env, span, effect, actual, 0, 0, &mut plan, &mut leftover);
                 if let Some(r) = plan.requests.get_mut(index) {
                     r.destination = destination;
+                }
+                // Keep an inclusion edge for effects learned later, e.g. at
+                // instantiation of a generic consumer. Keyed requests have
+                // already been resolved individually in the consumer scope.
+                for q in plan.forwarded.drain(..) {
+                    let typed = self
+                        .store
+                        .reqs
+                        .layout(q)
+                        .into_iter()
+                        .flatten()
+                        .map(|(e, _)| e.clone())
+                        .collect();
+                    self.store.reqs.edge(q, site.row, typed);
                 }
                 for (effect, row) in leftover {
                     self.store.reqs.add(row.unwrap_or(site.row), [effect]);
@@ -1548,7 +1600,8 @@ impl Checker<'_> {
                     return;
                 }
                 let only = *only;
-                let parts = parts(self.store.instantiate(&self.canonicals[only].scheme));
+                let (scheme, rows) = self.store.instantiate_rows(&self.canonicals[only].scheme);
+                let parts = parts(scheme);
                 let mut head = parts.first().cloned().map(tuple_items).unwrap_or_default();
                 let mut name = self.canonicals[only].name.clone();
                 if let Some(field) = select_label(&self.store, &mut head, &args[..k]) {
@@ -1592,6 +1645,14 @@ impl Checker<'_> {
                     plan.guards -= guard;
                     if plan.failed {
                         break;
+                    }
+                }
+                for row in self.canonicals[only].row_prereqs.clone() {
+                    let q = rows[&row];
+                    plan.forwarded.push(q);
+                    let needs = self.store.reqs.layout(q).cloned().unwrap_or_default();
+                    for (e, a) in needs {
+                        self.resolve_site(env, span, &e, &a, depth + 1, layer + 1, plan, leftover);
                     }
                 }
                 plan.active.pop();
@@ -2038,6 +2099,7 @@ fn matches(
     pattern: &Ty,
     target: &Ty,
     vars: &HashSet<VarId>,
+    open: &[ReqId],
     subst: &mut HashMap<VarId, Ty>,
 ) -> bool {
     let p = store.prune(pattern);
@@ -2056,8 +2118,8 @@ fn matches(
     match (&p, &t) {
         (Ty::Record(..), Ty::Record(..)) => {
             let (fields, tail) = store.record_view(&p).expect("record variant");
-            let (mut actual, open) = store.record_view(&t).expect("record variant");
-            if open.is_some() {
+            let (mut actual, tail_ty) = store.record_view(&t).expect("record variant");
+            if tail_ty.is_some() {
                 return same(store, &p, &t);
             }
             for (key, ty) in fields {
@@ -2067,29 +2129,35 @@ fn matches(
                     actual.remove(&key)
                 };
                 let Some(value) = selected else { return false };
-                if !matches(store, &ty, &value, vars, subst) {
+                if !matches(store, &ty, &value, vars, open, subst) {
                     return false;
                 }
             }
             match tail {
-                Some(r) => matches(store, &r, &Ty::Record(actual, None), vars, subst),
+                Some(r) => matches(store, &r, &Ty::Record(actual, None), vars, open, subst),
                 None => actual.is_empty(),
             }
         }
         (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => {
-            matches(store, x, y, vars, subst)
+            matches(store, x, y, vars, open, subst)
+        }
+        (Ty::Fn(xs, x, r), Ty::Fn(ys, y, _)) => {
+            (open.contains(r) || same(store, &p, &t))
+                && xs.len() == ys.len()
+                && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, open, subst))
+                && matches(store, x, y, vars, open, subst)
         }
         (Ty::Tuple(xs), Ty::Tuple(ys)) => {
             xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, subst))
+                && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, open, subst))
         }
         (Ty::Interface(n, xs), Ty::Interface(m, ys)) | (Ty::Union(n, xs), Ty::Union(m, ys)) => {
             n == m
                 && xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, subst))
+                && xs.iter().zip(ys).all(|(x, y)| matches(store, x, y, vars, open, subst))
         }
         (Ty::Result(x, r), Ty::Result(y, s)) => {
-            matches(store, x, y, vars, subst) && store.find_row(*r) == store.find_row(*s)
+            matches(store, x, y, vars, open, subst) && store.find_row(*r) == store.find_row(*s)
         }
         _ => same(store, &p, &t),
     }

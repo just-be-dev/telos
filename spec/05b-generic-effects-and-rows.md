@@ -100,7 +100,7 @@ Check the body once. Each operation selects its slot by key, independently of re
 
 Substitute the caller's types before merging equal keys. A call to `pair(1, "a")` needs both `Display<Int>` and `Display<String>`. A call to `pair(1, 2)` needs one `Display<Int>`. Supply that same evidence to both body slots, preserving the installation's identity and state. Unify the determined arguments of equal keys and reject a conflict. Repeating a requirement cannot request two independent installations of the same key.
 
-The same rule gives `std/iterate.zip` its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
+The same rule gives traversal of a `std/iterate.zip` view its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
 
 #### 5.6.2 Conditional implementations
 
@@ -141,6 +141,15 @@ Resolve the prerequisites of a selected implementation in the usual order. If a 
 Finish checking every other prerequisite. A missing leaf instance remains a requirement, and a scoped installation still takes precedence. Reject recursive expansion that grows the arguments of the same union family on that path. A requirement written against the whole input alias earns no payload step, even when that alias and the payload specialize to the same type.
 
 For example, for `type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
+
+**Forwarding a stored callable’s requirements.** A canonical prerequisite may forward a row determined by a callable in the implementation key. The variable must represent the callable’s whole requirement row. A variable appearing only in a determined output or as the tail of a mixed row is insufficient. For example, `std/iterate` stores the entire function type in `Mapped<S, F>`.
+
+```text
+impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
+    requires { Iterate<S, A, St>, ..R } { ... }
+```
+
+Match the callable’s argument and result types one way, binding only variables of the implementation. Instantiate the row separately at each selection. Resolve each typed requirement in the same scope as the other prerequisites, preserving its key. Forward any outstanding requirements through the caller’s row, including requirements learned when a generic caller is instantiated. The usual coherence, capture and termination rules still apply.
 
 **Structural record implementations.** A label in a canonical key (§2.3.2) selects a field before the checker resolves prerequisites. Removing that field decreases the record size. Both the field type and the remaining record are smaller than the input. A closed empty record can have a separate base implementation.
 

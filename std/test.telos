@@ -194,7 +194,7 @@ fn trace(body: fn() -> () requires Assert) -> Trace {
         Fail(message), k => {
             let rest = k(())
             let failure = { check: 0 - rest.checks - 1, message: message }
-            { checks: rest.checks + 1, failures: prepend(failure, rest.failures), stopped: rest.stopped }
+            { checks: rest.checks + 1, failures: prepend(rest.failures, failure), stopped: rest.stopped }
         }
         Stop(message), _ => {
             { checks: 1, failures: [{ check: -1, message: message }], stopped: true }
@@ -293,7 +293,7 @@ pub fn run(suites: List<Suite>) -> Result<String, TestsFailed> {
     let results = outcomes(suites)
     let summary = summarize(results)
     let counts = count_line(summary.passed, summary.failed, summary.skipped, summary.total)
-    if summary.failed == 0 { Ok(counts) } else { Err(TestsFailed(counts, failure_lines(results))) }
+    if summary.failed == 0 { counts } else { TestsFailed(counts, failure_lines(results)) }
 }
 
 // One line per failure of `results`, in order: `SUITE > CASE: check N: MESSAGE`.

@@ -1,4 +1,4 @@
-// A view stores its function and runs it when traversed: map takes a pure one.
+// A consumer that declares no effects must supply the stored callback requirements.
 // expect-rejected: requirements
 
 import std/iterate
@@ -6,6 +6,6 @@ import std/iterate
 effect Counter =
     | Next -> Int
 
-fn shifted(xs: List<Int>) -> Int requires Counter {
+fn shifted(xs: List<Int>) -> Int requires {} {
     iterate.count(iterate.map(xs, fn(n: Int) { n + Counter.Next }))
 }

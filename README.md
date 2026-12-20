@@ -65,7 +65,7 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 - [ATM](examples/atm.telos) models authentication and withdrawals as a state machine.
 - [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
 - [Plugin loading](examples/modules/README.md) loads modules through a fixture for the `Module<T>` effect. Static imports are specified but not implemented yet.
-- [Standard library](std/README.md): `std/option`, `std/result`, `std/list`, `std/pair`, `std/int`, `std/string` and the test library `std/test`, written in Telos, with [a leaderboard](examples/std/leaderboard.telos) and [a checkout](examples/std/checkout.telos) built from them (`telos run examples/std/checkout.telos`, from any directory).
+- [Standard library](std/README.md): `std/option`, `std/result`, `std/list`, `std/iterate`, `std/pair`, `std/int`, `std/string` and the test library `std/test`, written in Telos, with [a leaderboard](examples/std/leaderboard.telos) and [a checkout](examples/std/checkout.telos) built from them (`telos run examples/std/checkout.telos`, from any directory).
 - [Generic agent harness](examples/agent/README.md) runs four offline demos with one Telos loop, derived tool catalogs, scoped approval and replay.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 

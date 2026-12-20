@@ -821,7 +821,7 @@ sum!(ast::Decl {
 sum!(ast::RowMember { Field, Constructor, Operation(op) });
 
 sum!(Wrap { Ok, Some, OkSome });
-sum!(Target { Value, Reply, Recovery });
+sum!(Target { Value, Reply, Recovery, Absence });
 sum!(RowArg { Known(w), Inherited });
 
 impl Codec for Insertion {

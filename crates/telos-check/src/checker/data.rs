@@ -24,6 +24,8 @@ use crate::types::{Alt, Ty, UnionDef};
 /// Where `expr?` sends absence: the lexical return target's shape (§2.3.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Absence {
+    /// Infer the return type from all exits of this function or closure.
+    Infer,
     /// The target cannot be absent: `?` is rejected.
     #[default]
     Unavailable,
@@ -478,7 +480,9 @@ impl Checker<'_> {
             );
         }
         if target == Absence::ResultOption {
-            self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: ReportTarget::Value });
+            self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: ReportTarget::Absence });
+        } else if target == Absence::Infer {
+            self.boundaries.last_mut().expect("inferred return boundary").absence_sites.push(span);
         }
         match payload {
             Some(p) => p,

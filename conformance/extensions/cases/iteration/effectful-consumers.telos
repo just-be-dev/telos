@@ -1,7 +1,8 @@
 // A consumer keeps the effects of its callback and of its source's evidence. The
 // callback's requests and the traversal's Next requests interleave in program
 // order, and a consumer that knows its answer requests no further item.
-import std/iterate.{count, any, all, find, fold, collect}
+import std/list
+import std/iterate.{count, any, all, find, fold}
 
 effect Mail =
     | Receive(box: String) -> String?
@@ -48,7 +49,7 @@ fn tally(box: String) -> Int requires { Mail, Log } {
 }
 
 fn drain(box: String) -> List<String> requires Mail {
-    collect(Inbox(box))
+    list.collect(Inbox(box))
 }
 
 fn size(box: String) -> Int requires Mail {
@@ -57,7 +58,7 @@ fn size(box: String) -> Int requires Mail {
 
 // A scoped alternative around the call is the evidence the consumer uses.
 impl backwards<T>() for Iterate<List<T>, T, Int> {
-    Start(xs) => List.length(xs) - 1
+    Start(xs) => list.length(xs) - 1
     Next(xs, i) => {
         if i < 0 { None } else { (xs[i], i - 1) }
     }
@@ -65,7 +66,7 @@ impl backwards<T>() for Iterate<List<T>, T, Int> {
 
 fn scoped() -> (List<Int>, Int?, List<Int>) {
     let xs = [1, 2, 3]
-    let reversed = { collect(xs) } given backwards()
+    let reversed = { list.collect(xs) } given backwards()
     let last_odd = { find(xs, fn(x) { x % 2 == 1 }) } given backwards()
-    (reversed, last_odd, collect(xs))
+    (reversed, last_odd, list.collect(xs))
 }

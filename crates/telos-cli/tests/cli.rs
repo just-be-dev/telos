@@ -324,7 +324,7 @@ fn usage_and_help() {
     expect(
         &telos(&["--version"]),
         0,
-        &format!("telos {} (std 0.3.0)\n", env!("CARGO_PKG_VERSION")),
+        &format!("telos {} (std 0.4.0)\n", env!("CARGO_PKG_VERSION")),
         "",
     );
 }
@@ -602,7 +602,8 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
         out.out
     );
     // Standard input too.
-    let stdin = telos_with(&["run", "-"], "import std/list\nfn main() { list.sum([1, 2, 3]) }\n");
+    let stdin =
+        telos_with(&["run", "-"], "import std/iterate\nfn main() { iterate.sum([1, 2, 3]) }\n");
     expect(&stdin, 0, "6\n", "");
     std::fs::remove_dir_all(&dir).unwrap();
 }

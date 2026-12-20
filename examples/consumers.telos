@@ -1,9 +1,10 @@
 // Generic consumers (iteration design phase 4): count, any, all, find, fold and
 // collect take any source with Iterate evidence: lists, ranges, string scalars
-// and your own types. They live in std/iterate, so they are imported.
+// and your own types. Import consumers from std/iterate and collect from std/list.
 //   telos run examples/consumers.telos
 
-import std/iterate.{all, any, collect, count, find, fold}
+import std/list
+import std/iterate.{all, any, count, find, fold}
 
 // A user-defined source: the dark squares of a small board, row by row.
 type Square = { row: Int, col: Int }
@@ -52,8 +53,8 @@ fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
 
 fn priced(item: String) -> Int? {
     match item {
-        "tea" => Some(3)
-        "cake" => Some(5)
+        "tea" => 3
+        "cake" => 5
         _ => None
     }
 }
@@ -61,17 +62,9 @@ fn priced(item: String) -> Int? {
 fn main() -> String {
     let board = DarkSquares(4)
     let dark = count(board)
-    // In a `match` or `if` header, a `{` after a call starts the arms or the
-    // body, so the callback goes inside the parentheses there.
-    let third_col = match find(board, fn(sq) { sq.row == 2 }) {
-        Some(sq) => sq.col
-        None => -1
-    }
-    let root = match find(Naturals, fn(n) { n * n >= 50 }) {
-        Some(n) => n
-        None => -1
-    }
-    let letters = List.length(collect(String.scalars("añb")))
+    let third_col = find(board, fn(sq) { sq.row == 2 })?.col ?? -1
+    let root = find(Naturals, fn(n) { n * n >= 50 }) ?? -1
+    let letters = list.length(list.collect(String.scalars("añb")))
     let average = mean([2, 4, 9])
     let digits = fold(reversed(1..5), 0) { acc, d => acc * 10 + d }
     let gap = any([Some(1), None, Some(3)]) { x => x == None }

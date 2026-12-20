@@ -13,6 +13,8 @@
 // written in this revision (`error-type-position`); the inferred types are the
 // ones in the comments.
 
+import std/list
+
 // Whether `r` is `Ok`.
 // is_ok: fn(Result<A, E>) -> Bool
 pub fn is_ok(r) {
@@ -35,7 +37,7 @@ pub fn is_err(r) {
 // ok: fn(Result<A, E>) -> A?
 pub fn ok(r) {
     match r {
-        Ok(value) => Some(value)
+        Ok(value) => value
         Err(_) => None
     }
 }
@@ -52,19 +54,13 @@ pub fn unwrap_or(r, fallback) {
 // `Ok(f(value))`, or the same error without calling `f`.
 // map: fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R
 pub fn map(r, f) {
-    match r {
-        Ok(value) => Ok(f(value))
-        Err(err) => Err(err)
-    }
+    f(r!)
 }
 
 // `f(value)` for a fallible step, or the same error without calling `f`.
 // and_then: fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E | F> requires R
 pub fn and_then(r, f) {
-    match r {
-        Ok(value) => f(value)
-        Err(err) => Err(err)
-    }
+    f(r!)!
 }
 
 // The success values of `results`, in order; errors are skipped.
@@ -86,7 +82,7 @@ pub fn values(results) {
     match seed {
         None => []
         Some(value) => {
-            mut out = List.filled(count, value)
+            mut out = list.filled(count, value)
             mut i = 0
             for r in results {
                 match r {
@@ -111,20 +107,11 @@ pub fn traverse(items, f) {
     for item in items {
         let value = f(item)!
         if i == 0 {
-            out = List.filled(item_count(items), value)
+            out = list.filled(list.length(items), value)
         } else {
             out[i] = value
         }
         i += 1
     }
-    Ok(out)
-}
-
-// The number of items (until `List.length` lands with the iteration work).
-fn item_count<A>(items: List<A>) -> Int {
-    mut n = 0
-    for _ in items {
-        n += 1
-    }
-    n
+    out
 }

@@ -82,7 +82,7 @@ bindings that fell behind their script.
   "entries": ["account", "charge", "lines", "peek", "restock"],
   "options": {},
   "contract": { "version": 1, "fingerprint": "fnv1a64:84f551ed7dedfec7" },
-  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.3.0" },
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.4.0" },
   "files": [{ "path": "outline.md", "digest": "fnv1a64:227deb99abb65a18" }]
 }
 ```

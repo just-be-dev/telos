@@ -1,3 +1,5 @@
+import std/list
+
 // Compare values of the same type using the equality in scope.
 pub effect Equal<T> = | equal(a: T, b: T) -> Bool
 
@@ -21,9 +23,9 @@ impl<T> Equal<T?> requires item: Equal<T> {
 
 impl<T> Equal<List<T>> requires item: Equal<T> {
     equal(a, b) => {
-        mut same = List.length(a) == List.length(b)
+        mut same = list.length(a) == list.length(b)
         mut i = 0
-        while same && i < List.length(a) {
+        while same && i < list.length(a) {
             same = item.equal(a[i], b[i])
             i += 1
         }

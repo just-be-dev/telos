@@ -1,8 +1,9 @@
-// std/iterate pure views: enumerate, take, drop, zip, map and filter build view
+// std/iterate lazy views: enumerate, take, drop, zip, map and filter build view
 // values that hold their source; nothing is traversed until a loop or a consumer
 // runs the view, and each traversal starts afresh. A view of a view is traversed
 // in one pass, and a view of an infinite source ends when the view does.
-import std/iterate.{enumerate, take, drop, zip, map, filter, collect, count, fold}
+import std/iterate.{enumerate, take, drop, zip, map, filter, count, fold}
+import std/list.{collect}
 
 type Naturals = | Naturals
 
@@ -57,15 +58,19 @@ fn composed() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>) {
     (backwards, marked, collect(enumerate(drop(Range.by(0..10, 5), 1))))
 }
 
-// Effects stay in consumers: the views' functions are pure, the loop body is not.
+// Log is supplied at traversal. Only positive items reach the mapped callback.
 effect Log =
     | Note(text: String) -> Unit
 
 fn logged(xs: List<Int>) -> Int requires Log {
     mut total = 0
-    for (i, x) in enumerate(filter(xs, fn(x: Int) { x > 0 })) {
+    let positive = enumerate(filter(xs, fn(x: Int) { x > 0 }))
+    let logged_items = map(positive, fn((i, x): (Int, Int)) {
         Log.Note("{i}:{x}")
-        total = total + x
+        x
+    })
+    for x in logged_items {
+        total += x
     }
     total
 }

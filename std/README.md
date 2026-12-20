@@ -4,18 +4,18 @@ Small modules written in Telos itself, for the everyday gaps between the languag
 the prelude. Each file is one module (spec §11.5) whose logical path is `std/NAME`:
 
 ```text
-import std/option
-import std/list.{first, sort_by}
+import std/list
+import std/iterate.{first}
 
 fn main() {
-    let ordered = sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
-    option.unwrap_or(first(ordered), 0)    // 3
+    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
+    first(ordered) ?? 0    // 3
 }
 ```
 
 Nothing here is ambient: a program sees a module only by importing it. There is no
 prelude extension, no host code and no I/O. Every function is ordinary Telos built on
-the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `for`,
+the language and the existing prelude (`List.get`, `List.filled`, `List.length`, `for`,
 `match`, interpolation).
 
 **Loading.** These files are compiled into the runtime (`telos-modules`, with
@@ -23,7 +23,7 @@ the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `f
 `telos check` from any directory, the Wasm module through `loadModules` and
 `loadModulesSync`, and the REPL. A host is never asked for a `std/` path and cannot
 replace one; a `std/` path that is not here is `unresolved-module`. `telos --version`
-names the library version (`std 0.3.0`), and the Wasm module lists the bundled sources
+names the library version (`std 0.4.0`), and the Wasm module lists the bundled sources
 (`standardLibrary()` in JS, the `std` operation in the ABI). `mise run std:test`
 checks every module and runs the tests in `test/std` and the examples in
 `examples/std` through both the native CLI and the Wasm module.
@@ -208,6 +208,11 @@ around dispatch.
 
 ### `std/option`
 
+Return a plain value for presence and `None` for absence. Use `x?` to return early
+on absence, `x?.field` for an optional field lookup and `x ?? fallback` to evaluate
+a fallback only when needed. A function or closure can infer an optional return
+from either `None` or `?`.
+
 | Function | Type | Notes |
 | --- | --- | --- |
 | `is_some(o)` | `fn(A?) -> Bool` | |
@@ -215,8 +220,8 @@ around dispatch.
 | `unwrap_or(o, fallback)` | `fn(A?, A) -> A` | |
 | `unwrap_or_else(o, fallback)` | `fn(A?, fn() -> A requires R) -> A requires R` | `fallback` runs only for `None` |
 | `map(o, f)` | `fn(A?, fn(A) -> B requires R) -> B? requires R` | `f` runs only for `Some` |
-| `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` | |
-| `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` | |
+| `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` |
+| `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` |
 | `or(o, other)` | `fn(A?, A?) -> A?` | |
 | `or_else(o, other)` | `fn(A?, fn() -> A? requires R) -> A? requires R` | `other` runs only for `None` |
 | `flatten(o)` | `fn(A??) -> A?` | `Some(None)` becomes `None` |
@@ -227,7 +232,9 @@ around dispatch.
 
 ### `std/result`
 
-For results held as values. To propagate write `r!`; to recover write
+Return a plain value on success and raise an error directly on failure.
+For example, `price ?? UnknownItem(name)` turns a missing price into an error.
+Use these helpers for results held as values. To propagate write `r!`. To recover write
 `r catch { ... }`. An error occurrence is never handed to a callback (a bound
 occurrence used alone re-raises, §8.4), so there is no `map_err`: translate errors
 with `catch` arms.
@@ -249,21 +256,41 @@ the table says.
 
 ### `std/list`
 
-Everything that consumes or views a sequence (`count`, `any`, `all`, `find`, `fold`,
-`map`, `filter`, `zip`, `take`, `drop`, `enumerate`, `reversed`) and `List.length`
-come from the iteration work ([docs/iteration-design.md](../docs/iteration-design.md)),
-not this module.
+Use `list` for indexed access and building lists. Use `iterate` for traversal.
+Both `list.collect` and `list.map` traverse their source immediately, once, in
+the order chosen by the current `Iterate` implementation. Bound an infinite
+source with `iterate.take` before materializing it.
+
+```telos
+import std/iterate
+import std/list
+
+fn main() {
+    let squares = 1..100 |> iterate.map() { n => n * n }
+    let first_three = squares |> iterate.take(3)
+    (list.collect(first_three), iterate.sum(first_three))  // ([1, 4, 9], 14)
+}
+```
+
+**Migrating to 0.4.** Move `iterate.collect` to `list.collect` and the
+summaries below to `iterate`. Swap the arguments to `list.prepend`.
+Use `list.map` and `iterate.each` for immediate callbacks. The prelude
+`List.map` and `List.each` keep their original index order even under a
+custom traversal. For physical first or last elements use `list.get` with
+index `0` or `list.length(items) - 1`. Traversal-based `iterate.last`
+visits every item.
 
 | Function | Type | Notes |
 | --- | --- | --- |
-| `is_empty(items)` | `fn(List<T>) -> Bool` | |
-| `first(items)` / `last(items)` | `fn(List<T>) -> T?` | |
+| `length(items)` | `fn(List<T>) -> Int` | physical length |
+| `get(items, index)` | `fn(List<T>, Int) -> T?` | zero-based, out of range yields `None` |
+| `filled(count, item)` | `fn(Int, T) -> List<T>` | a negative count is a defect |
+| `collect(source)` | `fn(S) -> List<T> requires Iterate<S, T>` | in traversal order |
+| `map(source, transform)` | `fn(S, fn(T) -> U requires R) -> List<U> requires { Iterate<S, T>, R }` | calls the transform once per item |
 | `append(items, item)` | `fn(List<T>, T) -> List<T>` | |
-| `prepend(item, items)` | `fn(T, List<T>) -> List<T>` | |
+| `prepend(items, item)` | `fn(List<T>, T) -> List<T>` | |
 | `concat(front, back)` | `fn(List<T>, List<T>) -> List<T>` | |
 | `flatten(lists)` | `fn(List<List<T>>) -> List<T>` | |
-| `sum(numbers)` / `product(numbers)` | `fn(List<Int>) -> Int` | `0` / `1` when empty |
-| `maximum(numbers)` / `minimum(numbers)` | `fn(List<Int>) -> Int?` | |
 | `sort(numbers)` | `fn(List<Int>) -> List<Int>` | ascending |
 | `sort_by(items, less)` | `fn(List<T>, fn(T, T) -> Bool requires R) -> List<T> requires R` | stable merge sort, O(n log n) calls |
 | `partition(items, keep)` | `fn(List<T>, fn(T) -> Bool requires R) -> (List<T>, List<T>) requires R` | `keep` once per item, in order |
@@ -311,7 +338,7 @@ Unicode through untouched.
 
 ### `std/iterate`
 
-Generic consumers and pure views over any source `S` with `Iterate` evidence (spec
+Generic consumers and lazy views over any source `S` with `Iterate` evidence (spec
 §2.2, §2.3.8): lists, ranges, `Range.by` and `String.scalars` views, `reversed(...)`,
 user types with an `impl Iterate`, and the views below. `T` is the item type the
 source's evidence determines.
@@ -322,22 +349,50 @@ source's evidence determines.
 | `any(source, test)`, `all(source, test)` | `fn(S, fn(T) -> Bool requires R) -> Bool` | stop at the first item that decides |
 | `find(source, wanted)` | `fn(S, fn(T) -> Bool requires R) -> T?` | stops at the first match |
 | `fold(source, initial, step)` | `fn(S, A, fn(A, T) -> A requires R) -> A` | |
-| `collect(source)` | `fn(S) -> List<T>` | in traversal order |
+| `each(source, visit)` | `fn(S, fn(T) -> Unit requires R) -> Unit` | immediate, in traversal order |
+| `is_empty(source)` | `fn(S) -> Bool` | requests at most one item |
+| `first(source)` / `last(source)` | `fn(S) -> T?` | `None` when empty |
+| `sum(source)` / `product(source)` | `fn(S) -> Int` | `Int` items, `0` / `1` when empty |
+| `maximum(source)` / `minimum(source)` | `fn(S) -> Int?` | `Int` items, `None` when empty |
 | `enumerate(source)` | `fn(S) -> Enumerated<S>` | items `(Int, T)`, from 0 |
 | `take(source, count)` | `fn(S, Int) -> Taken<S>` | count ≤ 0 takes nothing |
 | `drop(source, count)` | `fn(S, Int) -> Dropped<S>` | count ≤ 0 skips nothing |
 | `zip(first, second)` | `fn(A, B) -> Zipped<A, B>` | items `(T, U)`; ends with the shorter |
-| `map(source, transform)` | `fn(S, fn(T) -> B requires {}) -> Mapped<S, T, B>` | |
-| `filter(source, keep)` | `fn(S, fn(T) -> Bool requires {}) -> Filtered<S, T>` | |
+| `map(source, transform)` | `fn(S, F) -> Mapped<S, F>` | `F = fn(T) -> B requires R` |
+| `filter(source, keep)` | `fn(S, F) -> Filtered<S, F>` | `F = fn(T) -> Bool requires R` |
 
 A consumer traverses its source once, now; its callback's effects are the call's.
 A view is an opaque value that holds its source and traverses nothing until a `for`
 or a consumer runs it; it can be stored and traversed again, from the start each
-time. So a view's function must be pure: effectful work goes in a consumer, a loop
-body or `List.map`. Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
+time. The consumer supplies the callback's requirements. Constructing the view
+calls neither callback. Each traversal repeats the effects for the items it
+requests. Use `list.map` to run the callback immediately and reuse its results.
+
+```telos
+import std/iterate
+import std/list
+
+effect Offset = | get -> Int
+impl offset(n: Int) for Offset { get => n }
+
+fn build() requires {} {
+    1..100 |> iterate.map() { n => n + Offset.get } |> iterate.take(2)
+}
+
+fn main() requires {} {
+    let view = build()
+    (list.collect(view) given offset(0), list.collect(view) given offset(10))
+    // ([1, 2], [11, 12])
+}
+```
+
+Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
 and stop asking their source once they end, so a view of an infinite source ends
-when the view does. `zip` requires `Iterate<A> | Iterate<B>`. Each source uses the
-implementation selected for its type. Two sources of the same type share one
+when the view does. Creating any of these six views requires no
+traversal evidence. The consumer supplies it, including both sources of a
+`zip`. A missing implementation or incompatible item type is reported at
+traversal. Annotate a callback parameter if its type is ambiguous when the
+view is built. Two sources of the same type share one
 implementation and keep separate traversal states.
 
 ### `std/test`
@@ -426,7 +481,7 @@ installation, where the runner's `Assert` is:
 let n = bump("hits") given impl Store {
     Get(key) => {
         expect_equal(key, "hits")
-        Some(41)
+        41
     }
     Put(key, value) => expect_equal((key, value), ("hits", 42))
 }
@@ -448,13 +503,13 @@ person as the printed result. Cases cannot be selected by name.
   changes the CLI and the Wasm module at their next build. Adding a module means
   adding it to the list in `std_lib.rs` too.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
-  selective (`import std/list.{sort_by}`) imports; functions passed as values across
-  modules (`List.map(pairs, pair.swap)`).
+  selective (`import std/list`) imports; functions passed as values across
+  modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
-- Private helpers (`list.size`, `option.item_count`) are unreachable from importers
+- Private helpers such as `list.smaller` are unreachable from importers
   (`private-member`).
 - Inferred rows and error sets survive the module boundary: `std/result` is
   unannotated and relies on inference generalizing its error set.
@@ -468,6 +523,3 @@ person as the printed result. Cases cannot be selected by name.
 - Generic ordering and list helpers such as `contains`, `index_of` and `dedup`.
   The latter can now use `Equal<T>`.
 - `Float` helpers, string inspection and parsing (need primitives first).
-- `size`/`item_count` helpers predate `List.length` and stand in privately.
-- Effectful views (a `map` whose function has effects, run at the consuming loop):
-  they need a row variable as an implementation prerequisite (iteration design N6).

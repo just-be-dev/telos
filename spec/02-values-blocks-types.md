@@ -92,10 +92,24 @@ fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { It
 fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
 fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R }
 fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires { Iterate<S, T>, R }
-fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
+fn each<S, T, R>(source: S, visit: fn(T) -> Unit requires R) -> Unit requires { Iterate<S, T>, R }
+fn is_empty<S>(source: S) -> Bool requires Iterate<S>
+fn first<S, T>(source: S) -> T? requires Iterate<S, T>
+fn last<S, T>(source: S) -> T? requires Iterate<S, T>
+fn sum<S>(source: S) -> Int requires Iterate<S, Int>
+fn product<S>(source: S) -> Int requires Iterate<S, Int>
+fn minimum<S>(source: S) -> Int? requires Iterate<S, Int>
+fn maximum<S>(source: S) -> Int? requires Iterate<S, Int>
 ```
 
-Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. The callback's requirements are the call's. A consumer is visible only where its module is imported, as `iterate.count` or by a selective import.
+`std/list` supplies two immediate consumers that produce lists. Both accept any source with the required evidence.
+
+```text
+fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
+fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U> requires { Iterate<S, T>, R }
+```
+
+Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all`, `first`, `is_empty` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. The callback's requirements are the call's. A consumer is visible only where its module is imported, as `iterate.count` or by a selective import.
 
 ```text
 type Countdown = | Countdown(Int)
@@ -152,13 +166,13 @@ The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `
 | `Result<User?, E>` | `Result<Option<User>, E>` | A successful lookup may find no user. |
 | `Result<User, E>?` | `Option<Result<User, E>>` | The result itself may be absent. |
 
-**Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. Reject propagation when the target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
+**Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. In a function or closure with an inferred return type, `?` requires an optional success position (§8.3.3). Reject propagation when the declared target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
 
 ```text
 fn city(user: User?) -> String? {
     let found = user?
     let address = found.address?
-    Some(address.city)
+    address.city
 }
 ```
 
@@ -417,6 +431,8 @@ The prelude implements `Reverse` for `List<T>`, `Range` and `Stepped`, and for n
 `Range.by` and `String.scalars` are available while no binding or declaration named `Range` or `String` hides the prelude name, and `reversed` while no binding or declaration named `reversed` does. Each is an ordinary function value; `reversed` is generic like any other.
 
 **Steps.** `Range.by(a..b, step)` yields `a`, `a + step`, `a + 2 * step` and so on while the item is at most `b`, so the last item is `b` only when `step` divides `b - a`. It is empty when `a > b`. Arguments are evaluated in order (§2.3). A step of zero or less is a defect at the call, before any loop runs, like a negative `List.filled` count (§5.3.1). There is no descending step: write `reversed(Range.by(r, n))`.
+
+**Library views.** The `std/iterate` constructors `enumerate`, `take`, `drop`, `zip`, `map` and `filter` store their arguments without requesting `Iterate`. The last two retain the whole callback type, including its requirement row (§5.6.3). Constructing a view evaluates the argument expressions as usual. Each traversal resolves the source and callback requirements in the consuming scope and starts fresh. A `map` callback runs once per item requested from the source. A `filter` predicate runs once per candidate examined, including discarded candidates. Traversing again repeats these effects. Even a traversal that requests zero items must provide the requirements, though it invokes neither callback. Capturing an explicit scoped instance still restricts the view’s lifetime (§6.3). Check that the source item type agrees with the stored callback when resolving the view’s implementation. A missing implementation is an error at the traversal site.
 
 **Reversal.** `reversed(xs)` with `xs: List<T>` yields the items of `xs` from the last index down to 0, and reads the list as it was when `reversed` was called. `reversed(a..b)` yields `b` down to `a`, and is empty when `a > b`. `reversed(Range.by(a..b, step))` yields the items of `Range.by(a..b, step)` in the opposite order, starting from the last item, not from `b`: `reversed(Range.by(1..8, 3))` yields `7, 4, 1`. A `Reversed` view cannot be reversed again (there is no `Reverse<Reversed<S>>`), and `reversed` of a value with no `Reverse` evidence is rejected like any unresolved requirement (§5.6). Range items are exact `Int`s (§2.4), so every range view works past any machine width.
 
