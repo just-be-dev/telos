@@ -898,7 +898,7 @@ type Reader<'a> = &'a dyn Fn(&str) -> Result<(String, String), (&'static str, St
 fn drive_graph(r: &mut Recorder, begun: &Json, resolve: Resolver<'_>, load: Reader<'_>) -> Json {
     let g = number(begun, "graph");
     let mut pending = begun.get("pending").cloned();
-    while let Some(Json::Array(requests)) = pending.take()
+    while let Some(Json::Array(requests)) = pending.as_ref()
         && !requests.is_empty()
     {
         let answers: Vec<String> = requests
