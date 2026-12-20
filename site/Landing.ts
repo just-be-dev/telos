@@ -35,9 +35,6 @@ const Nav = <M>(h: Html.H<M>) =>
       ),
   );
 
-const Point = <M>(h: Html.H<M>, name: string, body: string) =>
-  h.li.children(h.strong.children(name), h.span.children(` ${body}`));
-
 export const Landing = LandingDef.make({
   init: () => ({}),
   update: {},
@@ -77,33 +74,14 @@ export const Landing = LandingDef.make({
           .children(
             h.h2.attr("id", "language-h").children("The language"),
             h.p.children(
-              "Suppose a script needs approval before it can continue. In a test, a handler can always say yes. In your app, the same script can pause while the host asks a user.",
+              "Telos is for small scripts that run inside your app. Take a refund rule: the script decides when a refund needs approval, say for anything over $100. Then it asks for approval with what looks like an ordinary function call. It has no idea who answers, or how.",
             ),
-            h.ul
-              .class("points")
-              .children(
-                Point(h, "Direct effects.", "Call Counter.Next without making the caller async."),
-                Point(
-                  h,
-                  "Scoped implementations.",
-                  "Define a handler with impl … for Effect. Use given to install it for one expression.",
-                ),
-                Point(
-                  h,
-                  "Host requirements.",
-                  "If no handler answers a request, the program pauses for the host.",
-                ),
-                Point(
-                  h,
-                  "One-shot resumption.",
-                  "The host can resume each suspended request only once.",
-                ),
-                Point(
-                  h,
-                  "No eval.",
-                  "The interpreter walks the syntax tree without generating code.",
-                ),
-              ),
+            h.p.children(
+              "Your app decides that. In production it might send the request to a manager and pause the script until they reply. In a test it can just say yes. The script stays the same.",
+            ),
+            h.p.children(
+              "Telos calls a request like this an effect, and the code that answers it a handler. Telos also works out which effects a script might ask for before it runs. If the refund rule needs approval and your app has nothing set up to answer, you find out before any refund starts.",
+            ),
           ),
         h.section
           .attr("id", "example")
