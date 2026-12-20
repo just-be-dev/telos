@@ -1,0 +1,17 @@
+import agent.{agent}
+import std/protocol.{Protocol}
+import std/json.{Json}
+import std/codec.{DecodeError}
+
+effect Delegation =
+    | ResearchTopic(question: String) -> String
+    | Review(question: String) -> String
+
+fn catalog() requires p: Protocol<Delegation> { p.catalog(8) }
+fn parse(name: String, args: Json) -> Result<Effect<Delegation>, DecodeError> requires p: Protocol<Delegation> {
+    p.request(name, args)
+}
+
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, catalog(), parse)
+}

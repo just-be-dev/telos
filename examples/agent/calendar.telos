@@ -1,0 +1,21 @@
+import agent.{agent}
+import std/protocol.{Protocol}
+import std/json.{Json}
+import std/codec.{DecodeError}
+
+type Event =
+    | Meeting(String, String)
+
+effect Calendar =
+    | Schedule(event: Event) -> Event
+    | Events(date: String) -> List<Event>
+    | Count -> Int
+
+fn catalog() requires p: Protocol<Calendar> { p.catalog(8) }
+fn parse(name: String, args: Json) -> Result<Effect<Calendar>, DecodeError> requires p: Protocol<Calendar> {
+    p.request(name, args)
+}
+
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, catalog(), parse)
+}

@@ -1,0 +1,41 @@
+import std/list
+import std/json.{Json}
+import std/protocol.{Operation, perform_encoded}
+import std/codec.{DecodeError}
+
+pub type Response = | Answer(String) | Call(String, String, Json)
+pub type Message =
+    | User(String)
+    | Assistant(String, String, Json)
+    | Observation(String, Json)
+
+pub effect Model =
+    | Generate(messages: List<Message>, tools: List<Operation>) -> Response
+
+pub error TurnLimit
+pub error DuplicateCall
+
+pub fn agent<F, R>(prompt: String, turns: Int, catalog: List<Operation>,
+    parse: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R) {
+    mut messages: List<Message> = [User(prompt)]
+    mut remaining = turns
+    loop {
+        if remaining <= 0 { return Err(TurnLimit) }
+        remaining -= 1
+        match Model.Generate(messages, catalog) {
+            Answer(text) => return Ok(text)
+            Call(id, name, args) => {
+                for message in messages {
+                    match message {
+                        Observation(previous, _) if previous == id => return Err(DuplicateCall)
+                        _ => ()
+                    }
+                }
+                let request = parse(name, args)!
+                let result = perform_encoded(request)
+                messages = list.append(messages, Assistant(id, name, args))
+                messages = list.append(messages, Observation(id, result))
+            }
+        }
+    }
+}
