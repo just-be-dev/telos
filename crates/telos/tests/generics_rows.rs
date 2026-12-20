@@ -1584,7 +1584,7 @@ impl Names<{}> { names => "" }
 impl<k,T,R> Names<{ [k]: T, ..R } as U> requires rest: Names<R> {
     names => "{k},{rest.names}"
 }
-impl Protocol<effect {}> { schema => "" }
+impl Protocol<{}> { schema => "" }
 impl<k,P,A,R> Protocol<{ [k](P) -> A, ..R } as F>
     requires { params: Names<P>, rest: Protocol<R> } {
     schema => "{k}({params.names}){rest.schema}"
@@ -1641,7 +1641,7 @@ fn inherited_request_reconstruction_keeps_the_original_interface() {
 effect Reader<T> = | read(key: T) -> Int
 effect Store = | ..Reader<String> | clear -> Unit
 effect Copy<F> = | copy(x: Effect<F>) -> Effect<F>
-impl Copy<effect {}> { copy(x) => x }
+impl Copy<{}> { copy(x) => x }
 impl<k,P,A,R> Copy<{ [k](P) -> A, ..R } as F> requires rest: Copy<R> {
     copy(value) => match value {
         [k](x) => Effect<F>.[k](x)
@@ -1669,7 +1669,7 @@ fn none() { let { dummy, ..empty } = { dummy: 1 }
     empty }
 impl Gen<{ path: String, value: Int }> { gen => { path: "ok", value: 42 } }
 effect Build<F> = | build(name:String) -> Effect<F>?
-impl Build<effect {}> { build(name) => None }
+impl Build<{}> { build(name) => None }
 impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> requires { params: Gen<P>, rest: Build<R> } {
     build(name) => if name == k { Some(Effect<F>.[k](params.gen)) } else { rest.build(name) }
 }
@@ -1733,7 +1733,7 @@ impl Kind<Unit> { kind => "unit" }
 effect Reader<T> = | read(key:String) -> T
 effect Store = | ..Reader<Int> | clear -> Unit
 effect Protocol<F> = | schema -> String
-impl Protocol<effect {}> { schema => "" }
+impl Protocol<{}> { schema => "" }
 impl<k,P,A,R> Protocol<{ [k](P) -> A, ..R } as F>
     requires { answer: Kind<A>, rest: Protocol<R> } {
     schema => "{k}={answer.kind},{rest.schema}"
@@ -2234,4 +2234,16 @@ fn main() requires {} { Store.read([1]) given store() }
         ),
         "two operations named read",
     );
+}
+
+#[test]
+fn empty_interface_follows_the_declared_kind_without_row_patterns() {
+    let source = r#"
+effect Catalog<F> = | inspect(x: Effect<F>) -> String
+impl Catalog<{}> { inspect(x) => "empty" }
+fn main() requires {} { 1 }
+"#;
+    assert_eq!(run(source), "1");
+    rejected(&source.replace("Catalog<{}>", "Catalog<effect {}>"), "syntax");
+    rejected(&source.replace("Catalog<{}>", "Catalog<{ x: Int }>"), "Expected an effect");
 }

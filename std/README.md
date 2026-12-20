@@ -181,6 +181,8 @@ opaque type without exposing its constructors.
 
 ### `std/protocol`
 
+The base case `impl Protocol<{}>` describes an interface with no operations. In `Codec<{}>`, the same braces describe a record with no fields.
+
 A requirement `p: Protocol<Workspace>` exposes two operations.
 
 - `p.catalog(depth)` returns an ordered list of operation names, argument

@@ -828,9 +828,6 @@ impl Renamer<'_> {
 
     /// An effect, error or error-set name (also written in type position).
     fn value_name(&mut self, name: &mut Ident) {
-        if name.name == "#empty_effect" {
-            return;
-        }
         if name.name.contains('.') {
             if let Some(b) = self.dotted(name) {
                 match (b.value, b.ty) {

@@ -246,6 +246,10 @@ impl Checker<'_> {
     }
 
     pub(super) fn interface_arg(&mut self, t: &Type) -> Ty {
+        // The expected interface kind disambiguates {} from an empty record.
+        if matches!(&t.kind, TypeKind::Record { fields, rest: None } if fields.is_empty()) {
+            return Ty::Interface("#empty_effect".into(), vec![]);
+        }
         if let TypeKind::Name { name, args } = &t.kind {
             let n = &name.name;
             if args.is_empty() {

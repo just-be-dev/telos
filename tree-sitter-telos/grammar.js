@@ -483,7 +483,7 @@ module.exports = grammar({
     type_arguments: ($) => seq(
       '<',
       commaSep1(choice($._type, $.union_type, $.row_pattern,
-        seq($.record_type, 'as', $.type_identifier), seq('effect', '{', '}'))),
+        seq($.record_type, 'as', $.type_identifier))),
       optional(','),
       '>',
     ),
