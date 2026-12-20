@@ -23,17 +23,21 @@ for crate in "${native_only[@]+"${native_only[@]}"}"; do wasm_excludes+=(--exclu
 step() { printf '\n==> %s\n' "$*"; "$@"; }
 # The runtime and the runtime-only host API run checked programs (telos-ir) and
 # artifacts, and must not link the compile side: their normal dependencies may not
-# reach the parser or the checker.
+# reach the parser or the checker. Nor may the runtime-only Wasm module
+# (telos-wasm without its `compiler` feature, scripts/build-wasm.sh runtime), which
+# also must not link the `telos` facade or `telos-contract`.
 runtime_closure() {
-  local crate deps
-  for crate in telos-runtime telos-embed; do
-    deps="$(cargo tree -p "$crate" -e normal --prefix none --format '{p}' --locked)"
-    if grep -Eq '^telos-(syntax|check|modules) ' <<<"$deps"; then
+  local crate deps flags
+  for crate in telos-runtime telos-embed telos-wasm; do
+    flags=()
+    [[ "$crate" == telos-wasm ]] && flags=(--no-default-features --target wasm32-unknown-unknown)
+    deps="$(cargo tree -p "$crate" "${flags[@]+"${flags[@]}"}" -e normal --prefix none --format '{p}' --locked)"
+    if grep -Eq '^telos(-syntax|-check|-modules|-contract)? ' <<<"$deps"; then
       echo "$crate depends on the compile side:" >&2
-      grep -E '^telos-(syntax|check|modules) ' <<<"$deps" >&2
+      grep -E '^telos(-syntax|-check|-modules|-contract)? ' <<<"$deps" >&2
       return 1
     fi
-    echo "$crate closure: $(grep -Eo '^telos-[a-z-]+' <<<"$deps" | sort -u | tr '\n' ' ')"
+    echo "$crate${flags[0]:+ ${flags[0]}} closure: $(grep -Eo '^telos-[a-z-]+' <<<"$deps" | sort -u | tr '\n' ' ')"
   done
 }
 

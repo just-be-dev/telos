@@ -4,6 +4,11 @@
 # Cargo.lock. Writes target/wasm/telos.wasm (outside dist/, which is the public
 # site) and prints its size and SHA-256.
 #   mise run build:wasm          (or: scripts/build-wasm.sh)
+#   mise run build:wasm:runtime  (or: scripts/build-wasm.sh runtime)
+# `runtime` builds the runtime-only module instead (telos-wasm without its default
+# `compiler` feature: loads trusted artifacts, links no parser or checker) and
+# writes target/wasm/telos-runtime.wasm. It builds in target/wasm-runtime-build, so
+# switching between the two does not rebuild either.
 # No wasm-bindgen, wasm-opt or WASI: the module imports nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,9 +32,26 @@ rustc_commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$rust_src=/rustc/$rustc_commit --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$PWD=/telos --remap-path-prefix=$(pwd -P)=/telos"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 
-cargo build -p telos-wasm --profile wasm-release --locked --target wasm32-unknown-unknown
+flavor="${1:-full}"
+case "$flavor" in
+  full)
+    features=()
+    out=target/wasm/telos.wasm
+    ;;
+  runtime)
+    features=(--no-default-features)
+    out=target/wasm/telos-runtime.wasm
+    # Cargo names the cdylib the same for both feature sets: build apart.
+    export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/wasm-runtime-build"
+    ;;
+  *)
+    echo "usage: scripts/build-wasm.sh [full|runtime]" >&2
+    exit 2
+    ;;
+esac
 
-out=target/wasm/telos.wasm
+cargo build -p telos-wasm ${features[@]+"${features[@]}"} --profile wasm-release --locked --target wasm32-unknown-unknown
+
 mkdir -p "$(dirname "$out")"
 cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/wasm-release/telos_wasm.wasm" "$out"
 bytes="$(wc -c <"$out" | tr -d ' ')"

@@ -34,6 +34,13 @@ fresh clone whose toolchain mise installed into an empty `$HOME` produced
 byte-identical modules for source digest `a87d18fc97ce…` (2,261,007 bytes, SHA-256
 `5fccce95f10162b81d0bd3ca2fd5d301f0481898340d5bab161a7b7c33ef4115`).
 
+**Runtime-only build.** `mise run build:wasm:runtime` (`scripts/build-wasm.sh
+runtime`) builds the crate without its default `compiler` feature as
+`target/wasm/telos-runtime.wasm`. It has `load_artifact` and the runtime operations
+below but no `load`, `check`, `outline`, `std`, `contract` or `graph_*` exports, and
+links no parser or checker (`scripts/check-rust.sh` checks its dependency closure).
+See [docs/artifacts.md](../../docs/artifacts.md) for sizes, cost and stack use.
+
 The release manifest `telos.wasm.json` gives the size, hash and source
 digest for the released module. Reproducibility across macOS and Linux hosts
 has not been verified.
@@ -76,6 +83,7 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 
 | Op | Request | `ok` |
 | --- | --- | --- |
+| `load_artifact` | the artifact's bytes (not JSON) | `{program, effects: [..], functions: [..], diagnostics: []}`, as `load`. A refused artifact is an error with `code: "artifact"`, `phase: "runtime"`, no span. Every build. |
 | `load` | `{source, name?}` | `{program, effects: [..], functions: [..], diagnostics: [..]}`: every load gate passed (syntax, checker, build). Warnings are in `diagnostics`. |
 | `check` | `{source, name?}` | `{status: "verified" \| "incomplete" \| "rejected", diagnostics, types: {name: type}}`: the checker without loading. |
 | `outline` | `{source, name?}` | `{decls: [{kind, name, span, line, col, endLine, range}]}`: the declarations as written, in source order (`kind` is `effect`, `error`, `errorset`, `impl`, `fn`, `machine` or `type`), parsed but not checked or loaded. A generic declaration adds `typeParams: [name]`; an `impl` adds `form` (`named`, `canonical` or `expression`) and `effect`, and a canonical one, which has no name, is named by its effect and arguments as written (`impl Show<List<T>>`). A `type` union adds `ctors: [{name, arity}]` (its own constructors). An `errorset` (§8.5) adds `members: [{name, spread}]` (`spread` for `..Set`); the grouped form `error G { A B }` is one declaration that also lists the errors it declares as `errors: [{name, arity}]`; a syntax error is an `error` as from `load`. For hosts that split a source into definitions, such as the browser REPL. |

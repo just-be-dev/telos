@@ -21,8 +21,9 @@
 
 use std::rc::Rc;
 
-use telos::{Family, HostValue, Int};
 use telos_core::{Diagnostic, Source, SourceMap, Span};
+use telos_embed::{Family, HostValue, Int};
+#[cfg(feature = "compiler")]
 use telos_modules::Linked;
 
 use crate::json::{Json, write_string};
@@ -276,6 +277,7 @@ pub enum Located {
     One(Source),
     /// A linked module graph: spans fall in one module's source, and linked names
     /// (`f@util`) are written as that module spells them.
+    #[cfg(feature = "compiler")]
     Linked(Rc<Linked>),
     /// The sources of a graph that did not link.
     Sources(Rc<SourceMap>),
@@ -287,6 +289,7 @@ impl Located {
     pub fn locate(&self, span: Span) -> Option<(&Source, Span)> {
         match self {
             Self::One(source) => Some((source, span)),
+            #[cfg(feature = "compiler")]
             Self::Linked(linked) => linked.sources.local(span),
             Self::Sources(sources) => sources.local(span),
         }
@@ -296,6 +299,7 @@ impl Located {
     #[must_use]
     pub fn message(&self, d: &Diagnostic) -> String {
         match self {
+            #[cfg(feature = "compiler")]
             Self::Linked(linked) => linked.source_names(&d.message, d.span.map(|s| s.start)),
             Self::One(_) | Self::Sources(_) => d.message.clone(),
         }
@@ -306,6 +310,7 @@ impl Located {
     pub fn render(&self, d: &Diagnostic) -> String {
         match self {
             Self::One(source) => d.render(source),
+            #[cfg(feature = "compiler")]
             Self::Linked(linked) => linked.render(d),
             Self::Sources(sources) => sources.render(d),
         }
@@ -365,7 +370,7 @@ pub fn located_json(d: &Diagnostic, located: Option<&Located>) -> Json {
 mod tests {
     use super::{read_value, write_value};
     use crate::json::parse;
-    use telos::{HostValue, Int};
+    use telos_embed::{HostValue, Int};
 
     #[test]
     fn ranges_cross_as_their_bounds() {

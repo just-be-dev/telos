@@ -377,7 +377,8 @@ export class TelosWasmError extends TelosError {
   readonly code: string;
   /**
    * Why the façade refused: "syntax", "rejected", "incomplete", "failed", "host",
-   * or "module" when a module graph did not load or link.
+   * "module" when a module graph did not load or link, or "artifact" when
+   * `loadArtifact` refused the bytes.
    */
   readonly failure: string;
   /** In a module graph: the origin of the module `loc` is in. */
@@ -415,6 +416,7 @@ export const ABI_VERSION = 5;
 
 const OPERATIONS = [
   "load",
+  "load_artifact",
   "check",
   "outline",
   "std",
@@ -443,7 +445,28 @@ type Operation = (typeof OPERATIONS)[number];
  * Operations added within ABI 5: a module built before them still loads, and only
  * these operations fail (`TelosWasm#supports` tells).
  */
-const OPTIONAL_OPERATIONS: ReadonlySet<Operation> = new Set(["contract"]);
+const ADDED_OPERATIONS: ReadonlySet<Operation> = new Set(["contract", "load_artifact"]);
+
+/**
+ * The compile side: the runtime-only module (`scripts/build-wasm.sh runtime`,
+ * target/wasm/telos-runtime.wasm) exports none of these. It loads trusted artifacts
+ * with `loadArtifact` and runs them with the same operations as the full module.
+ */
+const COMPILER_OPERATIONS: ReadonlySet<Operation> = new Set([
+  "load",
+  "check",
+  "outline",
+  "std",
+  "contract",
+  "graph_begin",
+  "graph_answer",
+  "graph_link",
+  "graph_drop",
+]);
+
+/** May a module lack `op` and still load (`TelosWasm#supports` tells)? */
+const isOptional = (op: Operation): boolean =>
+  ADDED_OPERATIONS.has(op) || COMPILER_OPERATIONS.has(op);
 
 interface Exports {
   readonly memory: WebAssembly.Memory;
@@ -453,7 +476,8 @@ interface Exports {
   readonly output: () => number;
   /**
    * `telos_<op>(len)`: handle the request in the input buffer; the response length.
-   * An `OPTIONAL_OPERATIONS` member the module does not export is absent.
+   * An optional operation (added within the protocol, or the compile side's in the
+   * runtime-only module) the module does not export is absent.
    */
   readonly ops: Readonly<Partial<Record<Operation, (len: number) => number>>>;
 }
@@ -477,7 +501,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
   }
   const ops: Partial<Record<Operation, (len: number) => number>> = {};
   for (const name of OPERATIONS) {
-    if (OPTIONAL_OPERATIONS.has(name) && typeof instance.exports[`telos_${name}`] !== "function") {
+    if (isOptional(name) && typeof instance.exports[`telos_${name}`] !== "function") {
       continue;
     }
     ops[name] = fn(`telos_${name}`);
@@ -600,7 +624,9 @@ export class TelosWasm {
     if (handle === undefined) {
       throw new TelosError(
         "host",
-        `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
+        COMPILER_OPERATIONS.has(op) && this.runtimeOnly
+          ? `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`
+          : `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
       );
     }
     const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
@@ -641,11 +667,21 @@ export class TelosWasm {
 
   /**
    * Whether the module has operation `op`. Every operation of protocol
-   * `ABI_VERSION` is required except those added within it (`contract`): a module
-   * built before one still loads, and only that operation throws.
+   * `ABI_VERSION` is required except those added within it (`contract`,
+   * `load_artifact`): a module built before one still loads, and only that operation
+   * throws. The runtime-only module has none of the compile side's (`runtimeOnly`).
    */
   supports(op: string): boolean {
     return isOperation(op) && this.#exports.ops[op] !== undefined;
+  }
+
+  /**
+   * True for the runtime-only module (target/wasm/telos-runtime.wasm): it runs
+   * trusted artifacts (`loadArtifact`) and has no parser or checker, so `load`,
+   * `check`, `outline`, `standardLibrary`, module graphs and `contract` throw.
+   */
+  get runtimeOnly(): boolean {
+    return this.#exports.ops.load === undefined;
   }
 
   /** True once the instance trapped; every later call throws `TelosWasmTrap`. */
@@ -665,6 +701,26 @@ export class TelosWasm {
       diagnostics: ReadonlyArray<Diagnostic>;
     }>("load", { source, ...(options.name === undefined ? {} : { name: options.name }) });
     return new Program(this, loaded.program, loaded);
+  }
+
+  /**
+   * Load a trusted checked artifact (`telos compile`, docs/artifacts.md): the bytes
+   * are decoded and run as compiled, with no parser or checker. Works in the full
+   * and the runtime-only module; the program then runs exactly as one loaded from
+   * its source. Throws `TelosWasmError` with code `artifact` (failure "artifact")
+   * for bytes that are not an artifact, another format version, damaged or over a
+   * decoding limit. An artifact is trusted: its checker verdict is not re-checked,
+   * so load only artifacts from your own build.
+   */
+  loadArtifact(artifact: Uint8Array): Program {
+    const response: Response<{
+      program: number;
+      effects: ReadonlyArray<string>;
+      functions: ReadonlyArray<string>;
+      diagnostics: ReadonlyArray<Diagnostic>;
+    }> = JSON.parse(this.raw("load_artifact", artifact));
+    if (response.error !== undefined) throw new TelosWasmError(response.error);
+    return new Program(this, response.ok.program, response.ok);
   }
 
   /** Check `source` without loading it. Throws only for a malformed request. */

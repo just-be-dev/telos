@@ -140,6 +140,25 @@ export const load = (
   });
 
 /**
+ * Load a trusted checked artifact (`telos compile`, docs/artifacts.md) with no
+ * parser or checker; it works in the full and the runtime-only module
+ * (`layer(runtimeOnlyBytes)`). The program is freed when the scope closes. Fails
+ * with `TelosRuntimeError` (code `artifact`) for bytes that are not an artifact,
+ * another format version, damaged or over a decoding limit, and with
+ * `TelosHostError` for a module built before `load_artifact`.
+ */
+export const loadArtifact = (
+  artifact: Uint8Array,
+): Effect.Effect<Program, TelosRuntimeError | TelosHostError, TelosWasm | Scope.Scope> =>
+  Effect.gen(function* () {
+    const telos = yield* TelosWasm;
+    return yield* Effect.acquireRelease(
+      attemptExec(() => telos.loadArtifact(artifact)),
+      (program) => Effect.sync(() => program.dispose()),
+    );
+  });
+
+/**
  * A module loader whose answers are Effects (spec §11.5): `resolve` maps a
  * specifier written in an importer (`null` for the entry) to a canonical module id,
  * `load` gives an id's source and origin. Either may refuse with `moduleFailed` or

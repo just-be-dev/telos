@@ -10,6 +10,11 @@ import { fileURLToPath } from "node:url";
 
 /** Where `scripts/build-wasm.sh` writes the module. */
 export const DEFAULT_WASM_PATH = new URL("../../target/wasm/telos.wasm", import.meta.url);
+/**
+ * Where `scripts/build-wasm.sh runtime` writes the runtime-only module: it loads
+ * trusted artifacts (`TelosWasm#loadArtifact`) and has no parser or checker.
+ */
+export const RUNTIME_WASM_PATH = new URL("../../target/wasm/telos-runtime.wasm", import.meta.url);
 /** The release module (scripts/wasm-artifact.ts keeps it current). */
 export const ARTIFACT_WASM_PATH = new URL("../../artifacts/telos.wasm", import.meta.url);
 
@@ -26,7 +31,11 @@ export function readWasm(path: string | URL = defaultWasmPath()): Uint8Array {
   try {
     return readFileSync(path);
   } catch (error) {
-    throw new Error(`No Telos Wasm module at ${String(path)}: run mise run build:wasm`, {
+    const build =
+      String(path) === String(RUNTIME_WASM_PATH)
+        ? "mise run build:wasm:runtime"
+        : "mise run build:wasm";
+    throw new Error(`No Telos Wasm module at ${String(path)}: run ${build}`, {
       cause: error,
     });
   }

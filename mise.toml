@@ -171,6 +171,7 @@ run = [
   "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
   "cargo run -q --locked -p telos-cli -- run examples/consumers.telos",
   { task = "example:artifact" },
+  { task = "example:artifact:wasm" },
   "node examples/run.js",
   "node examples/run-effect.ts",
   "node examples/run-recovery.js",
@@ -185,6 +186,15 @@ run = [
   "cargo run -q --locked -p telos-cli -- compile examples/ranges.telos --out target/artifacts/ranges.telosc",
   "cargo run -q --locked -p telos-cli -- run target/artifacts/ranges.telosc",
   "cargo run -q --locked -p telos-embed --example run-artifact -- target/artifacts/ranges.telosc first_square_over 50",
+]
+
+[tasks."example:artifact:wasm"]
+description = "Compile examples/approval.telos to an artifact and run it in the runtime-only Wasm module from JS, answering its host effect (docs/artifacts.md)"
+depends = ["deps", "build:wasm:runtime"]
+run = [
+  "mkdir -p target/artifacts",
+  "cargo run -q --locked -p telos-cli -- compile examples/approval.telos --out target/artifacts/approval.telosc",
+  "node examples/run-artifact.ts target/artifacts/approval.telosc",
 ]
 
 [tasks.example]
@@ -311,6 +321,20 @@ run = "node conformance/extensions/check.ts"
 [tasks."build:wasm"]
 description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
 run = "scripts/build-wasm.sh"
+
+[tasks."build:wasm:runtime"]
+description = "Build the runtime-only Wasm module (loads trusted artifacts; no parser or checker) as target/wasm/telos-runtime.wasm (prints size and SHA-256)"
+run = "scripts/build-wasm.sh runtime"
+
+[tasks."wasm:size"]
+description = "Build both Wasm modules and print their raw, gzip and brotli sizes; fails if the runtime-only module is over 500 KiB compressed"
+depends = ["deps"]
+run = "node scripts/wasm-size.ts"
+
+[tasks."wasm:bench"]
+description = "Sample load and repeated-call cost of the same programs in the full Wasm module (source and artifact) and the runtime-only one (artifact)"
+depends = ["deps"]
+run = "node scripts/wasm-bench.ts"
 
 [tasks."wasm:artifact"]
 description = "Build the local Wasm module and release manifest in artifacts/"

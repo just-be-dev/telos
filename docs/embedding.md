@@ -56,6 +56,11 @@ nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear mem
 | `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin |
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                |
 
+To run artifacts from `telos compile` without the compiler, use the runtime-only
+module (`mise run build:wasm:runtime`, `loadTelosRuntimeWasm()`, then
+`loadArtifact(bytes)`): about 290 KiB brotli against 700 KiB for the full module.
+See [Checked artifacts](artifacts.md#running-in-javascript-the-runtime-only-wasm-module).
+
 Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):
 
 ```js

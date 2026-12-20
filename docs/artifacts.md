@@ -59,6 +59,78 @@ An artifact has no source text, so runtime diagnostics carry spans but cannot be
 located. `telos run` prints them as `FILE: error[code]: message`. Keep the source
 if you want located messages.
 
+## Running in JavaScript: the runtime-only Wasm module
+
+`mise run build:wasm:runtime` builds `target/wasm/telos-runtime.wasm`: `telos-wasm`
+without its default `compiler` feature, so the parser, checker, module loader and
+standard library sources are not linked. It loads artifacts and runs them, nothing
+else: `load_artifact`, `signature`, `call`, `start`, `step`, `complete`, `cancel`
+and the `values` and `stats` helpers. Execution, host effects, grants, limits and
+value checks are the same code as the full module (`crates/telos-wasm/src/session.rs`);
+only source loading (`session/compile.rs`) is left out. The full module loads
+artifacts too.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Telos from "telos-js/wasm/effect";
+import { loadTelosRuntimeWasm } from "telos-js/wasm/node";
+
+const answer = Effect.gen(function* () {
+  const program = yield* Telos.loadArtifact(bytes); // scoped, like load(source)
+  return yield* Telos.run(program, "ticket_review", ["ship it"], {
+    Approval: { Wait: (text) => Effect.succeed(true) },
+  });
+}).pipe(Effect.scoped, Effect.provide(Telos.layer(loadTelosRuntimeWasm())));
+```
+
+`mise run example:artifact:wasm` compiles `examples/approval.telos` and runs
+`examples/run-artifact.ts`, which does this and shows a damaged artifact refused.
+With the synchronous adapter it is `telos.loadArtifact(bytes)`; `telos.runtimeOnly`
+says which module you have, and `load`, `check` and the other source operations
+throw a `TelosWasmError` naming `loadArtifact`.
+
+A refused artifact (not an artifact, truncated, another format version, a bad
+checksum, over a limit) is a `TelosWasmError` with `code: "artifact"`, kind
+`runtime`, no location; in the Effect API it is a `TelosRuntimeError`. A missing
+grant is a `TelosHostError`, as for source.
+
+**Size** (`mise run wasm:size`, same revision, rustc 1.90.0, `wasm-release` profile;
+the task fails if the runtime-only module is over 500 KiB compressed):
+
+| Module                           | Raw        | gzip -9   | brotli -11 |
+| -------------------------------- | ---------- | --------- | ---------- |
+| `telos.wasm` (full)              | 3381.2 KiB | 980.4 KiB | 695.7 KiB  |
+| `telos-runtime.wasm` (artifacts) | 1180.6 KiB | 373.7 KiB | 287.8 KiB  |
+
+**Cost** (`mise run wasm:bench`: medians on one machine, Node 24, Apple
+silicon; a sample, not a benchmark). Loading an artifact skips parsing and checking,
+so it is about 7 to 9 times cheaper than loading the source; calls run the same
+runtime and cost the same. `WebAssembly.Module` compile and instantiation of the
+runtime-only module are about a third of the full one's.
+
+| Program                          | Full, source | Full, artifact | Runtime-only, artifact |
+| -------------------------------- | ------------ | -------------- | ---------------------- |
+| `approval` load                  | 1404 µs      | 152 µs         | 185 µs                 |
+| `approval` `main()` call         | 17.5 µs      | 16.2 µs        | 16.9 µs                |
+| `ranges` load                    | 1534 µs      | 195 µs         | 205 µs                 |
+| `ranges` `first_square_over(50)` | 11.9 µs      | 11.4 µs        | 12.5 µs                |
+
+**Stack.** The decoder refuses nesting deeper than 1024 (`Limits::max_depth`), so
+the stack an artifact needs is bounded. The module keeps Rust's default 1 MiB Wasm
+stack. The deepest artifacts the decoder accepts (about 1020 nested negations,
+tuples, lists or binary operators; 340 nested blocks) load, run and drop in the
+runtime-only module with 768 KiB; at 512 KiB they trap. A trap discards the
+instance (`TelosWasmTrap`). Native hosts need the same order of stack in release
+builds; unoptimized debug builds need much more (the Rust parity test runs on a
+64 MiB thread).
+
+**Parity.** `crates/telos-wasm/tests/artifact.rs` records the artifact transcript
+(`tests/fixtures/artifact.jsonl`: approval, ATM, values and limits, grants,
+refused and deepest artifacts) from the native runtime-only build, checks the
+default build answers the same and that each artifact answers as its source does.
+`test/wasm-runtime.test.ts` replays it against both Wasm modules byte for byte and
+tests the JS and Effect APIs.
+
 ## Format and versioning
 
 ```text
@@ -128,7 +200,8 @@ An unchecked program, one built with `telos_check::prepare` and
 
 - An artifact holds no source text, so its diagnostics have no line or column.
 - There is no cross-version loading and no migration. Recompile instead.
-- The JS/Wasm adapter cannot load artifacts yet; it still loads source.
+- The runtime-only Wasm module has no `contract` (`telos bind`) or graph
+  operations; use the full module or the CLI on the source for those.
 - Artifacts are not signed. Authentication is the host's job.
 - `telos inspect` and `telos bind` read source only. The host contract of an
   artifact is available through `Program::signature` and `Program::effects`.

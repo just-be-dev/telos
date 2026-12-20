@@ -1,5 +1,5 @@
-//! The Telos host API ([`telos`]) as a `wasm32-unknown-unknown` module: plain
-//! exports over linear memory, JSON messages, no imports. No wasm-bindgen, WASI or
+//! The Telos host API as a `wasm32-unknown-unknown` module: plain exports over
+//! linear memory, JSON messages, no imports. No wasm-bindgen, WASI or
 //! generated JS glue (`docs/rust-design.md`, seam 5); the JS adapter in `src/wasm/`
 //! owns the memory views. The protocol is documented for hosts in
 //! `crates/telos-wasm/README.md`.
@@ -13,6 +13,18 @@
 //! 3. `telos_output() -> ptr` is the output buffer's address; the host reads `out_len`
 //!    bytes there before its next call. Memory may grow during any call, so the host
 //!    takes a fresh view of `memory.buffer` after each.
+//!
+//! `telos_load_artifact` is the one operation whose request is raw bytes (a trusted
+//! artifact from `telos compile`) rather than JSON.
+//!
+//! # Builds
+//!
+//! The default feature `compiler` builds the full module: source loading, `check`,
+//! `outline`, module graphs, the standard library and host contracts, through the
+//! `telos` façade. Without it (`scripts/build-wasm.sh runtime`) the module is
+//! runtime-only: it loads artifacts with [`telos_embed::Program::load`] and links
+//! neither the parser nor the checker. Both run loaded programs with the same
+//! [`Session`] code, so calls, executions, suspensions and their JSON are the same.
 //!
 //! Every response is `{"ok": ...}` or `{"error": ...}`; malformed requests are
 //! errors, never traps. A trap (a bug, or running out of memory) leaves the instance
@@ -30,7 +42,9 @@ pub mod encode;
 pub mod json;
 pub mod session;
 
-pub use session::{BAD_MODULE_ANSWER, MALFORMED_REQUEST, Session, UNKNOWN_HANDLE};
+pub use session::{
+    BAD_MODULE_ANSWER, INVALID_ARTIFACT, MALFORMED_REQUEST, Session, UNKNOWN_HANDLE,
+};
 
 /// The protocol version `telos_abi_version` returns. Bumped on any incompatible change
 /// to the exports or the JSON messages.
@@ -102,7 +116,8 @@ pub extern "C" fn telos_output() -> usize {
 }
 
 macro_rules! operations {
-    ($($export:ident => $op:literal),* $(,)?) => {$(
+    ($($(#[$attr:meta])* $export:ident => $op:literal),* $(,)?) => {$(
+        $(#[$attr])*
         #[doc = concat!("The `", $op, "` operation on the first `len` input bytes; the response length.")]
         #[allow(unsafe_code)] // export name only; no unsafe block
         #[unsafe(no_mangle)]
@@ -112,13 +127,10 @@ macro_rules! operations {
     )*};
 }
 
+// The runtime: every build, the runtime-only one included.
 operations! {
-    telos_load => "load",
-    telos_check => "check",
-    telos_outline => "outline",
-    telos_std => "std",
+    telos_load_artifact => "load_artifact",
     telos_signature => "signature",
-    telos_contract => "contract",
     telos_call => "call",
     telos_start => "start",
     telos_step => "step",
@@ -130,9 +142,28 @@ operations! {
     telos_abandon => "abandon",
     telos_drop_program => "drop_program",
     telos_drop_execution => "drop_execution",
-    telos_graph_begin => "graph_begin",
-    telos_graph_answer => "graph_answer",
-    telos_graph_link => "graph_link",
-    telos_graph_drop => "graph_drop",
     telos_stats => "stats",
+}
+
+// The compile side (feature `compiler`, the default): not exported by the
+// runtime-only build.
+operations! {
+    #[cfg(feature = "compiler")]
+    telos_load => "load",
+    #[cfg(feature = "compiler")]
+    telos_check => "check",
+    #[cfg(feature = "compiler")]
+    telos_outline => "outline",
+    #[cfg(feature = "compiler")]
+    telos_std => "std",
+    #[cfg(feature = "compiler")]
+    telos_contract => "contract",
+    #[cfg(feature = "compiler")]
+    telos_graph_begin => "graph_begin",
+    #[cfg(feature = "compiler")]
+    telos_graph_answer => "graph_answer",
+    #[cfg(feature = "compiler")]
+    telos_graph_link => "graph_link",
+    #[cfg(feature = "compiler")]
+    telos_graph_drop => "graph_drop",
 }
