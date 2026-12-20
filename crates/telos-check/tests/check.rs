@@ -164,6 +164,64 @@ fn g() { (f() given counter(), h() given toggle()) }
     );
 }
 
+/// A local named like a top-level function is not a use of it: `c` below does not depend
+/// on the function `b`, so `b` is checked after `c` has been generalized rather than in one
+/// group with it, where `c` would still be monomorphic and its `A` would clash with `b`'s.
+#[test]
+fn locals_named_like_functions_do_not_join_their_groups() {
+    let callee = |shadowing: &str| format!("{shadowing}\nfn b<A>(x: A) -> A {{ c(x) }}");
+    for shadowing in [
+        // a parameter
+        "fn c<A>(b: A) -> A { b }",
+        // a `let`, and a `mut` that is read
+        "fn c<A>(y: A) -> A { let b = y\n b }",
+        "fn c<A>(y: A) -> A { mut b = 0\n b = b + 1\n y }",
+        // a lambda parameter
+        "fn c<A>(y: A) -> A { let f = fn(b: A) -> A { b }\n f(y) }",
+        // a match arm, a `for` binder and a record pattern
+        "fn c<A>(y: A) -> A { match Some(y) { Some(b) => b\n None => y } }",
+        "fn c<A>(y: A) -> A { mut n = 0\n for b in [1, 2] { n = n + b }\n y }",
+        "fn c<A>(y: A) -> A { let { b, v } = { b: 0, v: y }\n b == 0 ? { v } ?? { v } }",
+    ] {
+        verified(&callee(shadowing));
+    }
+    verified(
+        "
+pub effect Ask =
+    | Get -> Int
+
+pub impl const() for Ask {
+    Get => 1
+}
+
+fn c<A>(y: A) -> A { let n = b.Get given const() as b
+ y }
+fn b<A>(x: A) -> A { c(x) }
+",
+    );
+}
+
+/// Where no local shadows it, a function's name is still a dependency: after a block or
+/// lambda that bound it, and in the initializer of the `let` that binds it. Each pair is
+/// mutually recursive and checks only as one group.
+#[test]
+fn functions_named_outside_a_shadowing_scope_stay_dependencies() {
+    let odd = "fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }\nfn main() -> Bool { even(4) }";
+    for even in [
+        "fn even(n) { let k = { let odd = 0\n odd }\n n == k ? { true } ?? { odd(n - 1) } }",
+        "fn even(n) { let f = fn(odd: Int) -> Int { odd }\n n == f(0) ? { true } ?? { odd(n - 1) } }",
+        "fn even(n) { let odd = n == 0 ? { true } ?? { odd(n - 1) }\n odd }",
+        "fn even(n) { match n { 0 => true\n m => odd(m - 1) } }",
+    ] {
+        verified(&format!("{even}\n{odd}"));
+    }
+    // Shadowing does not hide a real mismatch at the call.
+    rejects(
+        "fn c<A>(b: A) -> A { b }\nfn b(x: Int) -> String { c(x) }",
+        &["error[type-mismatch]@2"],
+    );
+}
+
 #[test]
 fn never_runs_script_code() {
     verified("fn forever(n: Int) -> Int { forever(n + 1) }\nfn main() -> Int { forever(0) }");

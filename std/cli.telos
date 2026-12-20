@@ -41,11 +41,11 @@ pub type Param = {
 
 // A flag, `--name`: present or not. Never required; `repeated` lets it be supplied
 // more than once (`-vvv`, see `count`).
-pub fn flag(name: String, about: String) -> Param {
+pub fn flag(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Named,
         kind: Switch,
         required: false,
@@ -57,11 +57,11 @@ pub fn flag(name: String, about: String) -> Param {
 
 // An option with a value, `--name VALUE` or `--name=VALUE`. Text and optional
 // unless changed with `integer`, `choice`, `required` or `default`.
-pub fn option(name: String, about: String) -> Param {
+pub fn option(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Named,
         kind: Text,
         required: false,
@@ -73,11 +73,11 @@ pub fn option(name: String, about: String) -> Param {
 
 // The next positional argument. Required unless changed with `optional` or
 // `default`.
-pub fn argument(name: String, about: String) -> Param {
+pub fn argument(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Positional,
         kind: Text,
         required: true,
@@ -89,11 +89,11 @@ pub fn argument(name: String, about: String) -> Param {
 
 // Every positional argument after the declared ones, and everything after
 // `--`. May be empty unless `required`.
-pub fn rest(name: String, about: String) -> Param {
+pub fn rest(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Rest,
         kind: Text,
         required: false,
@@ -157,9 +157,9 @@ pub fn repeated(p: Param) -> Param {
 }
 
 // The placeholder shown for the value in help: `--out <file>`.
-pub fn value_name(p: Param, shown: String) -> Param {
+pub fn value_name(p: Param, placeholder: String) -> Param {
     mut updated = p
-    updated.value_name = shown
+    updated.value_name = placeholder
     updated
 }
 
