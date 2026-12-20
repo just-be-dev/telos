@@ -281,11 +281,11 @@ impl telos_modules::ModuleHost for Recording {
 #[test]
 fn the_standard_library_is_bundled_and_never_asked_of_the_host() {
     // Same-named functions from several modules (`option.map`, `result.map`,
-    // `list.first`, `pair.first`), a selective import of an associated error type,
+    // `iterate.first`, `pair.first`), a selective import of an associated error type,
     // and a program declaration that shares a std name.
     let main = "import std/option
 import std/result
-import std/list
+import std/iterate
 import std/pair
 import std/int.{pow, NegativeExponent}
 
@@ -298,7 +298,7 @@ fn main() {
         NegativeExponent(e) => e
     }
     (
-        option.map(list.first([3, 4]), fn(x: Int) { x + 1 }),
+        option.map(iterate.first([3, 4]), fn(x: Int) { x + 1 }),
         result.map(root(3), fn(x: Int) { x * 2 }),
         pair.first((first(), 1)),
         caught,
@@ -310,14 +310,14 @@ fn main() {
     let linked = load_graph(&mut host, "main").expect("links");
     assert_eq!(host.asked, ["resolve main", "load main"]);
     let ids: Vec<&str> = linked.modules.iter().map(ModuleId::as_str).collect();
-    assert!(ids.contains(&"std/int") && ids.contains(&"std/list"), "{ids:?}");
+    assert!(ids.contains(&"std/int") && ids.contains(&"std/iterate"), "{ids:?}");
     let origins: Vec<&str> = linked.sources.iter().map(|(_, s)| s.name()).collect();
     assert!(origins.contains(&"std/int.telos"), "{origins:?}");
     assert_eq!(
         run(MemoryHost::new().with("main", main)).as_deref(),
         Ok("(Some(4), Ok(18), 0, -1, Err(NegativeExponent(-3)))")
     );
-    assert_eq!(telos_modules::STD_VERSION, "0.3.0");
+    assert_eq!(telos_modules::STD_VERSION, "0.4.0");
     assert!(telos_modules::std_module("std/option").is_some_and(|m| !m.language));
 }
 
@@ -332,7 +332,7 @@ fn std_paths_are_reserved() {
         MemoryHost::new()
             .with("std/extra", "pub fn x() { 1 }")
             .with("main", "import std/extra\nfn main() { extra.x() }"),
-        "std/extra is not a standard module (std/ is reserved for the standard library 0.3.0",
+        "std/extra is not a standard module (std/ is reserved for the standard library 0.4.0",
     );
     // A host that resolves a specifier of its own to a std/ id gets the bundled
     // module, or a refusal for an id the library does not have.

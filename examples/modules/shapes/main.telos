@@ -2,12 +2,13 @@
 //   telos run examples/modules/shapes/main.telos
 // Qualified (`geometry.area`), renamed (`as`) and selective (`.{...}`) imports, a
 // re-exporting facade, an opaque type, and imported functions passed as values.
+import std/list
 import geometry
 import geometry/shapes as s
 import geometry/ids.{first, next as following, number}
 
 fn total(shapes: List<s.Shape>) -> Result<Int, s.Negative> {
-    let areas = List.map(shapes, geometry.area)
+    let areas = list.map(shapes, geometry.area)
     mut sum = 0
     for a in areas {
         sum += a!

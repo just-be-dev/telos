@@ -1,9 +1,10 @@
 // Generic consumers (iteration design phase 4): count, any, all, find, fold and
 // collect take any source with Iterate evidence: lists, ranges, string scalars
-// and your own types. They live in std/iterate, so they are imported.
+// and your own types. Import consumers from std/iterate and collect from std/list.
 //   telos run examples/consumers.telos
 
-import std/iterate.{all, any, collect, count, find, fold}
+import std/list
+import std/iterate.{all, any, count, find, fold}
 
 // A user-defined source: the dark squares of a small board, row by row.
 type Square = { row: Int, col: Int }
@@ -71,7 +72,7 @@ fn main() -> String {
         Some(n) => n
         None => -1
     }
-    let letters = List.length(collect(String.scalars("añb")))
+    let letters = list.length(list.collect(String.scalars("añb")))
     let average = mean([2, 4, 9])
     let digits = fold(reversed(1..5), 0) { acc, d => acc * 10 + d }
     let gap = any([Some(1), None, Some(3)]) { x => x == None }

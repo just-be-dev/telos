@@ -12,7 +12,7 @@
 //     split into declarations (the module's `outline`) and imports; each replaces an
 //     earlier one of the same name and the whole session is loaded to validate it (an
 //     invalid input is rejected and the session is unchanged);
-//   - imports name the standard library (`import std/list.{first}`): a session with
+//   - imports name the standard library (`import std/iterate.{first}`): a session with
 //     imports loads as a module graph whose only module of its own is the session,
 //     and the Wasm module answers `std/...` from the library compiled into it. Any
 //     other path is refused: the REPL has no files to import.
@@ -158,7 +158,7 @@ const lineCount = (s: string): number => s.split("\n").length;
 
 /**
  * The imports of `input`, each a definition named by what it imports
- * (`std/list.{first}`), and the input with their lines blanked (so positions stay).
+ * (`std/iterate.{first}`), and the input with their lines blanked (so positions stay).
  * An import starts a line and runs to the line where its braces close.
  */
 function splitImports(input: string): {

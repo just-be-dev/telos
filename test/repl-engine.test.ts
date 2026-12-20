@@ -56,9 +56,11 @@ describe("REPL engine", () => {
 
   it("imports the standard library", () => {
     const repl = newEngine();
-    expect(repl.submit("import std/list.{sort, first}\nimport std/option")).toEqual({
+    expect(
+      repl.submit("import std/list.{sort}\nimport std/iterate.{first}\nimport std/option"),
+    ).toEqual({
       type: "defined",
-      names: ["std/list.{sort, first}", "std/option"],
+      names: ["std/list.{sort}", "std/iterate.{first}", "std/option"],
     });
     expect(text(repl.submit("option.unwrap_or(first(sort([3, 1, 2])), 0)"))).toBe("1");
     // Imports and declarations in one input; a program's own `map` beside option.map.
@@ -73,7 +75,7 @@ describe("REPL engine", () => {
     expect(text(repl.submit("pow(2, -1)"))).toBe("Err(NegativeExponent(-1))");
     // The same import again replaces itself.
     expect(repl.submit("import std/option").type).toBe("defined");
-    expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(3);
+    expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(4);
     // An expression's error is located in the input, not in the composed session.
     const e = errorOf(repl.submit("option.unwrap_or(1, 2)"));
     expect(e.kind).toBe("check");

@@ -3,6 +3,7 @@
 //
 // Run it with `telos run examples/std/checkout.telos`.
 
+import std/iterate
 import std/int
 import std/list
 import std/option
@@ -55,14 +56,14 @@ fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
         UnknownItem(name) => return "no such item: {name}"
         BadQuantity(name, quantity) => return "cannot buy {quantity} of {name}"
     }
-    let largest = option.map(list.maximum(costs), money)
+    let largest = option.map(iterate.maximum(costs), money)
     let summary = option.unwrap_or(largest, "nothing")
-    let total = money(list.sum(costs))
+    let total = money(iterate.sum(costs))
     string.join(["total {total}", "largest line {summary}"], "; ")
 }
 
 // expect: ["total 13.20; largest line 9.50", "total 0.00; largest line nothing", "no such item: cake", "cannot buy -1 of tea"]
 fn main() {
     let carts = [[("apple", 3), ("tea", 2), ("bread", 1)], [], [("apple", 1), ("cake", 1), ("tea", -1)], [("tea", -1), ("cake", 1)]]
-    List.map(carts, checkout) given shop()
+    list.map(carts, checkout) given shop()
 }
