@@ -5,16 +5,24 @@ import std/result
 error Negative(n: Int)
 
 fn checked(n: Int) {
-    n < 0 ? { Negative(n) }
+    n < 0 ? {
+        Negative(n)
+    }
     n
 }
 
 fn choose<T>(x: T, keep: Bool) {
-    keep ? { x } ?? { None }
+    keep ? {
+        x
+    } ?? {
+        None
+    }
 }
 
 fn early(x, keep) {
-    keep == false ? { return None }
+    keep == false ? {
+        return None
+    }
     x
 }
 
@@ -28,11 +36,15 @@ fn inferred(x: Int?) {
 }
 
 fn tail(x: Int?, fail: Bool) {
-    fail ? { Negative(-1) }
+    fail ? {
+        Negative(-1)
+    }
     x?
 }
 
-fn declared(x: Int?) -> Result<Int?, Negative> { x? }
+fn declared(x: Int?) -> Result<Int?, Negative> {
+    x?
+}
 
 // expect: (Ok(None), Ok(Some(2)), Err(Negative(-1)), Ok(None), Ok(Some(3)), Err(Negative(-1)), Ok(None), Ok(Some(4)))
 fn test_mixed() {
@@ -42,35 +54,63 @@ fn test_mixed() {
 
 // expect: (None, Some(4), Some(9), None, Some(3))
 fn test_boundaries() {
-    let inner = fn(x: Int?) { x? + 1 }
-    let recover = fn(x: Int?) { { checked(x?)! } catch { Negative(_) => 9 } }
+    let inner = fn(x: Int?) {
+        x? + 1
+    }
+    let recover = fn(x: Int?) {
+        {
+            checked(x?)!
+        } catch {
+            Negative(_) => 9
+        }
+    }
     (inner(None), inner(Some(3)), recover(Some(-1)), recover(None), recover(Some(3)))
 }
 
 // expect: (Some(None), None, Ok(Err(Negative(-1))), Err(Negative(-1)), Some(None))
 fn test_data() {
-    let missing = fn(n: Int) -> Int? { None }
+    let missing = fn(n: Int) -> Int? {
+        None
+    }
     (option.map(Some(1), missing), option.and_then(Some(1), missing),
-        result.map(checked(1), fn(n) { checked(-n) }),
-        result.and_then(checked(1), fn(n) { checked(-n) }),
+        result.map(checked(1), fn(n) {
+            checked(-n)
+        }),
+        result.and_then(checked(1), fn(n) {
+            checked(-n)
+        }),
         result.ok(declared(None)))
 }
 
 fn mixed(choose_missing: Bool) {
-    choose_missing ? { declared(None) } ?? { 42 }
+    choose_missing ? {
+        declared(None)
+    } ?? {
+        42
+    }
 }
 
 // expect: (Ok(None), Ok(Some(42)))
-fn test_forwarded_optional_result() { (mixed(true), mixed(false)) }
+fn test_forwarded_optional_result() {
+    (mixed(true), mixed(false))
+}
 
 fn positive(n: Int) {
-    n < 0 ? { Negative(n) }
-    n == 0 ? { return None }
+    n < 0 ? {
+        Negative(n)
+    }
+    n == 0 ? {
+        return None
+    }
     n
 }
 
-fn increase(n: Int) { positive(n)!? + 1 }
-fn required(n: Int?) { n ?? Negative(-1) }
+fn increase(n: Int) {
+    positive(n)!? + 1
+}
+fn required(n: Int?) {
+    n ?? Negative(-1)
+}
 
 // expect: (Err(Negative(-1)), Ok(None), Ok(Some(3)), Ok(2), Err(Negative(-1)))
 fn test_propagation() {

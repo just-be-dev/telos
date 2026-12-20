@@ -56,7 +56,9 @@ fn test_unwrap_or() {
 
 // The error set passes through: a typed caller still sees Negative.
 fn describe_twice(n: Int) -> Result<String, Negative> {
-    result.map(non_negative(n), fn(v: Int) { "{v}×2 = {v}{v}" })
+    result.map(non_negative(n), fn(v: Int) {
+        "{v}×2 = {v}{v}"
+    })
 }
 
 // expect: (Ok("4×2 = 44"), Err(Negative(-4)))
@@ -68,8 +70,12 @@ fn test_map() {
 // expect: (Ok(10), Err(Negative(-1)), 11)
 fn test_map_callback_effect() {
     {
-        let a = result.map(non_negative(1), fn(v: Int) { Counter.Next })
-        let b = result.map(non_negative(-1), fn(v: Int) { Counter.Next })
+        let a = result.map(non_negative(1), fn(v: Int) {
+            Counter.Next
+        })
+        let b = result.map(non_negative(-1), fn(v: Int) {
+            Counter.Next
+        })
         (a, b, Counter.Next)
     } given counting(10)
 }

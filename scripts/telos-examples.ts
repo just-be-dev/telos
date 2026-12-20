@@ -12,7 +12,8 @@
 //     examples (repl/examples.ts).
 //
 // Test fixtures are not examples: their layout can be what a test is about. Files under
-// FIXTURE_ROOTS are skipped (see the list for which suites own them).
+// FIXTURE_ROOTS are skipped (see the list for which suites own them), except the Telos
+// test suites under TELOS_SUITES, which are ordinary Telos programs and are formatted.
 //
 // A fence or embedded string is a snippet: a whole program, a run of statements (what
 // the REPL and the tour accept at the top level), or declarations and statements in
@@ -38,15 +39,23 @@ import { lessons } from "../site/tour/lessons.ts";
  */
 export const FIXTURE_ROOTS: ReadonlyArray<string> = [
   "conformance/", // the conformance corpus (spec and extension cases)
-  "test/", // JS and std test suites
+  "test/", // JS test fixtures (test/fixtures/); test/lang and test/std are TELOS_SUITES
   "formal/", // minimized bug-finder findings, kept byte for byte
   "tree-sitter-telos/test/", // grammar corpus and highlight fixtures
   ".scratch/",
 ];
 
+/**
+ * Test suites written in Telos (`mise run std:test`), formatted like any other example.
+ * They pin values and checker codes, never layout: test/std/reject only names the codes
+ * a file must be rejected with.
+ */
+export const TELOS_SUITES: ReadonlyArray<string> = ["test/lang/", "test/std/"];
+
 /** `crates/<name>/tests/` directories hold Rust test fixtures. */
 export const isFixture = (path: string): boolean =>
-  FIXTURE_ROOTS.some((root) => path.startsWith(root)) || /^crates\/[^/]+\/tests\//.test(path);
+  !TELOS_SUITES.some((root) => path.startsWith(root)) &&
+  (FIXTURE_ROOTS.some((root) => path.startsWith(root)) || /^crates\/[^/]+\/tests\//.test(path));
 
 // --- errors and the formatter service -------------------------------------------------
 

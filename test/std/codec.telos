@@ -18,7 +18,9 @@ fn test_nested_options() requires {} {
 
 type Row = { a: Int, b: String }
 
-fn row(v: Json) -> Result<Row, DecodeError> { decode(v) }
+fn row(v: Json) -> Result<Row, DecodeError> {
+    decode(v)
+}
 
 // expect: (Ok({ a: 1, b: "ok" }), Object([("a", Integer(1)), ("b", Text("ok"))]))
 fn test_object_order() requires {} {
@@ -28,14 +30,16 @@ fn test_object_order() requires {} {
 // expect: (Err(DecodeError("missing field b")), Err(DecodeError("duplicate field a")), Err(DecodeError("unexpected field")), Err(DecodeError("expected integer")))
 fn test_invalid_records() requires {} {
     (row(Object([("a", Integer(1))])),
-     row(Object([("a", Integer(2)), ("a", Integer(1)), ("b", Text("ok"))])),
-     row(Object([("a", Integer(1)), ("b", Text("ok")), ("extra", Null)])),
-     row(Object([("a", Text("1")), ("b", Text("ok"))])))
+        row(Object([("a", Integer(2)), ("a", Integer(1)), ("b", Text("ok"))])),
+        row(Object([("a", Integer(1)), ("b", Text("ok")), ("extra", Null)])),
+        row(Object([("a", Text("1")), ("b", Text("ok"))])))
 }
 
 type Event = | Count(Int) | Stop | Move(Int, String)
 
-fn event(v: Json) -> Result<Event, DecodeError> { decode(v) }
+fn event(v: Json) -> Result<Event, DecodeError> {
+    decode(v)
+}
 
 // expect: (Array([Object([("Count", Integer(1))]), Object([("Stop", Null)]), Object([("Move", Array([Integer(2), Text("b")]))])]), Ok([Count(1), Stop, Move(2, "b")]), SList(SUnion([("Count", SInt), ("Move", STuple([SInt, SString])), ("Stop", SNull)])))
 fn test_tags() requires {} {
@@ -45,11 +49,15 @@ fn test_tags() requires {} {
 // expect: (Err(DecodeError("unknown tag")), Err(DecodeError("expected null")), Err(DecodeError("expected an array of length 2")), Err(DecodeError("expected a single tagged property")))
 fn test_invalid_tags() requires {} {
     (event(Object([("Missing", Null)])), event(Object([("Stop", Text("bad"))])),
-     event(Object([("Move", Array([]))])), event(Object([("Count", Integer(1)), ("Stop", Null)])))
+        event(Object([("Move", Array([]))])), event(Object([("Count", Integer(1)), ("Stop", Null)])))
 }
 
 impl yes_no() for Codec<Bool> {
-    encode(b) => b ? { Text("yes") } ?? { Text("no") }
+    encode(b) => b ? {
+        Text("yes")
+    } ?? {
+        Text("no")
+    }
     decode(v) => match v {
         Text("yes") => Ok(true)
         Text("no") => Ok(false)
@@ -74,8 +82,12 @@ fn tree(value: Tree<Int>) requires c: Codec<Tree<Int>> {
     (c.decode(c.encode(value)), c.schema(2))
 }
 
-fn ints(input: Json) -> Result<List<Int>, DecodeError> { decode(input) }
-fn optional(input: Json) -> Result<Int?, DecodeError> { decode(input) }
+fn ints(input: Json) -> Result<List<Int>, DecodeError> {
+    decode(input)
+}
+fn optional(input: Json) -> Result<Int?, DecodeError> {
+    decode(input)
+}
 
 // expect: (Ok([]), Err(DecodeError("expected integer")), Err(DecodeError("expected a zero- or one-element array")))
 fn test_invalid_elements() requires {} {

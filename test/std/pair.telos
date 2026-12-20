@@ -26,8 +26,14 @@ fn test_first_second_swap() {
 // expect: (("n=1", "a"), (1, ("a", "a")), ("n=1", true))
 fn test_maps() {
     let p = (1, "a")
-    let shown = fn(n: Int) { "n={n}" }
-    (pair.map_first(p, shown), pair.map_second(p, fn(s: String) { (s, s) }), pair.map_both(p, shown, fn(s: String) { s == "a" }))
+    let shown = fn(n: Int) {
+        "n={n}"
+    }
+    (pair.map_first(p, shown), pair.map_second(p, fn(s: String) {
+        (s, s)
+    }), pair.map_both(p, shown, fn(s: String) {
+        s == "a"
+    }))
 }
 
 // map_both runs f before g, and both callbacks' effects are the call's.

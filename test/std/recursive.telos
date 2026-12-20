@@ -4,8 +4,12 @@ import std/equal.{Equal, equal}
 
 type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
 
-impl hidden() for Display<Int> { display(n) => "x" }
-impl parity() for Equal<Int> { equal(a, b) => a % 2 == b % 2 }
+impl hidden() for Display<Int> {
+    display(n) => "x"
+}
+impl parity() for Equal<Int> {
+    equal(a, b) => a % 2 == b % 2
+}
 
 // expect: ("Node([Leaf(1), Node([Leaf(2)])])", "Node([Leaf(x), Node([Leaf(x)])])", true, false, true)
 fn test_recursive_lists() requires {} {
