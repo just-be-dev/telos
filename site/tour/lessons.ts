@@ -42,9 +42,9 @@ export const lessons: ReadonlyArray<Lesson> = [
     group: "Basics",
     title: "Values and names",
     intro:
-      "A theatre has six rows of seven seats. How many seats is that? Name each number with `let` and multiply them.",
+      "`let` gives a value a name. Write `let name = value`, then use the name on any later line in place of the value.",
     explanation:
-      "The last expression is the result. Here it’s a tuple, a pair of values in parentheses: the seat count, and whether the layout is square.",
+      "The last expression is the result. Here it’s a tuple, two values in parentheses: the product `rows * seats`, and the `Bool` from comparing `rows` with `seats`.",
     challenge: "Change `rows` to `7`. Both parts of the result update.",
     source: `let rows = 6
 let seats = 7
@@ -53,11 +53,12 @@ let seats = 7
   {
     slug: "choices",
     group: "Basics",
-    title: "Making a choice",
-    intro: "A party of four wants tickets. The message depends on how many seats are left.",
+    title: "Conditionals",
+    intro:
+      "`if` picks one of two blocks to run, depending on a condition. The condition must be a `Bool`, either `true` or `false`.",
     explanation:
-      "A comparison gives a `Bool`, either `true` or `false`. `if` is an expression too, like the multiplication in the last lesson, so its value can be named and used later.",
-    challenge: "Set `left` to `4`, then replace `>=` with `>`. Does the party still get in?",
+      "A comparison such as `left >= party` produces a `Bool`. `if` is an expression, so the block it picks supplies its value. Both blocks must give the same type, and here the value is named `message`.",
+    challenge: "Set `left` to `4`, then replace `>=` with `>`. Which message do you get?",
     source: `let left = 6
 let party = 4
 let message = if left >= party {
@@ -72,17 +73,20 @@ message`,
     group: "Basics",
     title: "Functions",
     intro:
-      "There are two theatres. Instead of working out each capacity by hand, write the calculation once as a function with `fn`.",
+      "A function names a calculation so you can reuse it. Define one with `fn`, list its parameters with their types, and give the return type after `->`.",
     explanation:
-      "Each call gets its own `rows` and `seats`. `Int` is an integer, and `-> Int` is the return type. If a program only defines functions, the tour calls `main()` for you.",
-    challenge:
-      "Add a third call in `main` for a theatre with ten rows of eight seats. The total should be `142`.",
-    source: `fn capacity(rows: Int, seats: Int) -> Int {
-    rows * seats
+      "`add` takes two `Int` parameters and returns an `Int`. Call it with `add(2, 3)`. A function can also take another function as an argument. When the last argument is a function, write it in braces after the parentheses, as in `twice(5) { x => x * 3 }`. That is the same as `twice(5, fn(x) { x * 3 })`. This is called a trailing closure. If a program only defines functions, the tour calls `main()` for you.",
+    challenge: "Change the trailing closure to `x => x + 10`. What does `twice(5)` give now?",
+    source: `fn add(a: Int, b: Int) -> Int {
+    a + b
+}
+
+fn twice(n: Int, f: fn(Int) -> Int) -> Int {
+    f(f(n))
 }
 
 fn main() {
-    capacity(6, 7) + capacity(4, 5)
+    (add(2, 3), twice(5) { x => x * 3 })
 }`,
   },
   {

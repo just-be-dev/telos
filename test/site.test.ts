@@ -35,7 +35,7 @@ describe("language tour", () => {
     "": '"Hello, Ada!"',
     values: "(42, false)",
     choices: '"come in"',
-    functions: "62",
+    functions: "(5, 45)",
     patterns: '"discuss"',
     unions: "3",
     effects: "(42, true)",
