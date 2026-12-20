@@ -1,6 +1,6 @@
 import std/list
 import std/json.{Json}
-import std/protocol.{Operation, perform_encoded}
+import std/protocol.{Protocol, Operation, perform_encoded}
 import std/codec.{DecodeError}
 
 pub type Response = | Answer(String) | Call(String, String, Json)
@@ -15,8 +15,14 @@ pub effect Model =
 pub error TurnLimit
 pub error DuplicateCall
 
-pub fn agent<F, R>(prompt: String, turns: Int, catalog: List<Operation>,
+// The same F selects both operations. Forward the parser's row R at the call.
+pub type Parser<F> = fn(String, Json) -> Result<Effect<F>, DecodeError> requires Protocol<F>
+type Catalog<F> = fn(Int) -> List<Operation> requires Protocol<F>
+
+pub fn agent<F, R>(prompt: String, turns: Int,
     parse: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R) {
+    let read_catalog: Catalog<F> = Protocol.catalog
+    let catalog = read_catalog(8)
     mut messages: List<Message> = [User(prompt)]
     mut remaining = turns
     loop {

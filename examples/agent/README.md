@@ -32,10 +32,19 @@ The Node host links an entry, the shared agent module and the standard library
 once. The checked host contract identifies external capabilities and their
 answer types. All tool discovery and dispatch happen in Telos.
 
-1. The entry reads `Protocol<F>.catalog` at depth 8 and passes a typed
-   `parse` function to the loop. The callback's result fixes the interface
-   `F` for `perform_encoded`. The checker infers the requirements for the
-   interface and each answer codec.
+For example, the research entry selects its protocol once.
+
+```telos
+fn run_agent(prompt: String, turns: Int) {
+    let parse: Parser<Research> = Protocol.request
+    agent(prompt, turns, parse)
+}
+```
+
+1. The `Parser<Research>` alias fixes the request type to `Effect<Research>`.
+   Inside the loop, `let read_catalog: Catalog<F> = Protocol.catalog` selects
+   the same interface. The agent reads the catalog once at depth 8. The
+   checker infers the requirements for dispatch and each answer codec.
 2. Each turn spends one unit of budget before calling `Model.Generate`.
    The host sends the provider JSON containing `messages` and `tools`.
    Tools carry the [standard library schemas](../../std/README.md#stdprotocol).

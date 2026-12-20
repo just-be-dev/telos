@@ -1,7 +1,5 @@
-import agent.{agent}
+import agent.{agent, Parser}
 import std/protocol.{Protocol}
-import std/json.{Json}
-import std/codec.{DecodeError}
 
 effect Workspace =
     | Read(path: String) -> String
@@ -35,11 +33,7 @@ impl supervised() for Coding {
     }
 }
 
-fn catalog() requires p: Protocol<Coding> { p.catalog(8) }
-fn parse(name: String, args: Json) -> Result<Effect<Coding>, DecodeError> requires p: Protocol<Coding> {
-    p.request(name, args)
-}
-
 fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, catalog(), parse) given supervised()
+    let parse: Parser<Coding> = Protocol.request
+    agent(prompt, turns, parse) given supervised()
 }

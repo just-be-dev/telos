@@ -46,22 +46,17 @@ test("the derived catalog flattens includes and hides internal capabilities", as
   });
 });
 
-const mathSource = `import agent.{agent}
+const mathSource = `import agent.{agent, Parser}
 import std/protocol.{Protocol}
-import std/json.{Json}
-import std/codec.{DecodeError}
 
 effect Math = | Double(Int) -> Int | Positive(value: Int) -> Bool
 impl local() for Math {
     Double(x) => x + x
     Positive(value) => value > 0
 }
-fn catalog() requires p: Protocol<Math> { p.catalog(8) }
-fn parse(name: String, args: Json) -> Result<Effect<Math>, DecodeError> requires p: Protocol<Math> {
-    p.request(name, args)
-}
 fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, catalog(), parse) given local()
+    let parse: Parser<Math> = Protocol.request
+    agent(prompt, turns, parse) given local()
 }`;
 
 test("a Telos-only tool with positional input needs no JS dispatcher", async () => {
@@ -307,4 +302,27 @@ test("unsafe integer arguments fail before dispatch", async () => {
     args: { arg0: Number.MAX_SAFE_INTEGER + 1 },
   });
   await assert.rejects(run(build(mathSource), { prompt, provider }), /safe integer/);
+});
+
+test("two protocols in one scope select their own catalogs and requests", async () => {
+  const both = build(`import agent.{agent, Parser}
+import std/protocol.{Protocol}
+
+effect Numbers = | Count -> Int
+effect Words = | Greet -> String
+impl numbers() for Numbers { Count => 42 }
+impl words() for Words { Greet => "hello" }
+
+fn run_agent(prompt: String, turns: Int) {
+    let count: Parser<Numbers> = Protocol.request
+    let greet: Parser<Words> = Protocol.request
+    let text = (agent(prompt, turns, greet) given words())!
+    agent(text, turns, count) given numbers()
+}`);
+  const call = (name) => ({ tools }) => {
+    assert.deepEqual(tools.map((tool) => tool.name), [name]);
+    return { id: "1", name, args: {} };
+  };
+  const provider = scripted(call("Greet"), observation, call("Count"), observation);
+  assert.deepEqual(await run(both, { prompt, provider }), { answer: "42" });
 });
