@@ -9,6 +9,8 @@ use telos_syntax::{ast::*, library::visit_expressions};
 #[derive(Default, Clone)]
 pub(crate) struct Expansion {
     pub(super) rows: super::conditional::Rows,
+    dots: HashMap<Span, ExprKind>,
+    pub(super) requests: HashMap<Span, String>,
     arms: HashMap<Span, Match>,
     origins: HashMap<Span, Span>,
     count: usize,
@@ -31,6 +33,7 @@ pub(super) fn label(arm: &MatchArm) -> Option<(&Ident, Option<&Ident>)> {
 pub(crate) fn present(program: &mut Program) -> bool {
     let mut found = false;
     visit_expressions(program, &mut |e| {
+        found |= matches!(&e.kind, ExprKind::Var(n) if n.starts_with('.'));
         if let ExprKind::Match(m) = &e.kind {
             found |= m.arms.iter().any(|a| label(a).is_some());
         }
@@ -38,7 +41,37 @@ pub(crate) fn present(program: &mut Program) -> bool {
     found
 }
 
+pub(super) fn request_operand(e: &Expr, owner: &str) -> Option<Expr> {
+    let member = match &e.kind {
+        ExprKind::Call { callee, .. } => callee.as_ref(),
+        _ => e,
+    };
+    let ExprKind::Var(n) = &member.kind else { return None };
+    let name = n.strip_prefix('.')?;
+    let span = member.span;
+    let mut result = e.clone();
+    let target = match &mut result.kind {
+        ExprKind::Call { callee, .. } => callee.as_mut(),
+        _ => &mut result,
+    };
+    target.kind = ExprKind::Member {
+        object: Box::new(Expr { kind: ExprKind::Var(owner.to_owned()), span }),
+        name: Ident { name: name.to_owned(), span },
+    };
+    Some(result)
+}
+
 impl Expansion {
+    pub(super) fn select(&mut self, span: Span, family: String, name: &str) {
+        let path = Type { kind: TypeKind::Hole, span };
+        self.dots.insert(
+            span,
+            ExprKind::Member {
+                object: Box::new(Expr { kind: ExprKind::TypePath(Box::new(path), family), span }),
+                name: Ident { name: name.to_owned(), span },
+            },
+        );
+    }
     pub(super) fn generated(&self, s: Span) -> bool {
         self.origins.contains_key(&s)
     }
@@ -49,7 +82,7 @@ impl Expansion {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.arms.is_empty()
+        self.arms.is_empty() && self.dots.is_empty() && self.requests.is_empty()
     }
 
     pub(super) fn program(&self, program: &Program) -> Program {
@@ -61,12 +94,22 @@ impl Expansion {
     pub(crate) fn apply(&self, program: &mut Program) {
         // The visitor is postorder. Installing an outer arm can introduce
         // another label match, with its own specialized site.
-        if self.arms.is_empty() {
+        if self.is_empty() {
             return;
         }
         loop {
             let mut changed = false;
             visit_expressions(program, &mut |e| {
+                if let Some(owner) = self.requests.get(&e.span)
+                    && let Some(operand) = request_operand(e, owner)
+                {
+                    e.kind = ExprKind::Request(Box::new(operand), None);
+                }
+                if let Some(replacement) = self.dots.get(&e.span)
+                    && matches!(&e.kind,ExprKind::Var(n) if n.starts_with('.'))
+                {
+                    e.kind = replacement.clone();
+                }
                 if let ExprKind::Match(m) = &mut e.kind
                     && m.arms.iter().any(|a| label(a).is_some())
                     && let Some(expanded) = self.arms.get(&e.span)

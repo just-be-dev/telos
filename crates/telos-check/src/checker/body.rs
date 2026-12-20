@@ -27,6 +27,7 @@ impl Checker<'_> {
     pub(super) fn push_boundary(&mut self, opts: BoundaryOpts) {
         let row = opts.row.unwrap_or_else(|| self.store.open_row());
         self.boundaries.push(Boundary {
+            expected: None,
             row,
             fallible: false,
             no_layer: opts.no_layer,
@@ -96,6 +97,8 @@ impl Checker<'_> {
         };
         let opts = self.fn_boundary_opts(&decl.name.name, declared.as_ref());
         self.push_boundary(BoundaryOpts { returns: true, ..opts });
+        self.boundaries.last_mut().expect("just pushed a return boundary").expected =
+            declared.clone();
         self.current_full = full.as_ref().map(|(_, row)| row.clone());
         self.block(&decl.body, true);
         self.current_full = None;
