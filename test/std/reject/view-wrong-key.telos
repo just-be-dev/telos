@@ -1,0 +1,11 @@
+// expect-rejected: requirements
+import std/iterate
+import std/list
+
+effect Read<T> = | get -> T
+impl string() for Read<String> { get => "hello" }
+
+fn main() requires {} {
+    let view = iterate.map(1..3) { _ => Read<Int>.get }
+    list.collect(view) given string()
+}

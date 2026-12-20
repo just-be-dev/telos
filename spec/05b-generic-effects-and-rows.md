@@ -142,6 +142,15 @@ Finish checking every other prerequisite. A missing leaf instance remains a requ
 
 For example, for `type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
 
+**Forwarding a stored callable’s requirements.** A canonical prerequisite may forward a row determined by a callable in the implementation key. The variable must represent the callable’s whole requirement row. A variable appearing only in a determined output or as the tail of a mixed row is insufficient. For example, `std/iterate` stores the entire function type in `Mapped<S, F>`.
+
+```text
+impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
+    requires { Iterate<S, A, St>, ..R } { ... }
+```
+
+Match the callable’s argument and result types one way, binding only variables of the implementation. Instantiate the row separately at each selection. Resolve each typed requirement in the same scope as the other prerequisites, preserving its key. Forward any outstanding requirements through the caller’s row, including requirements learned when a generic caller is instantiated. The usual coherence, capture and termination rules still apply.
+
 **Structural record implementations.** A label in a canonical key (§2.3.2) selects a field before the checker resolves prerequisites. Removing that field decreases the record size. Both the field type and the remaining record are smaller than the input. A closed empty record can have a separate base implementation.
 
 ```text

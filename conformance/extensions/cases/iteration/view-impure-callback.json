@@ -1,11 +1,11 @@
 {
   "format": "telos-conformance/1",
-  "title": "a view's function must be pure",
+  "title": "traversing a mapped view requires the stored callback effects",
   "source": "view-impure-callback.telos",
   "modules": {},
   "tier": "normative",
   "spec": ["§2.3.8", "§5.6"],
-  "note": "Proposed, iteration design phase 5: the bundled module std/iterate provides the pure views enumerate, take, drop, zip, map and filter (§2.3.8, §11.5). Each builds an opaque view value holding its source; its Iterate implementation requests Iterate of that source, so nothing runs until the view is traversed. map and filter take requires {} functions: an effectful one is rejected where it is passed.",
+  "note": "The map constructor stores the function. The for loop invokes it and needs Log, outside the declared empty row.",
   "load": {
     "failure": {
       "kind": "runtime",
@@ -20,8 +20,8 @@
         "code": "requirements",
         "severity": "error",
         "loc": {
-          "line": 10,
-          "col": 22
+          "line": 8,
+          "col": 1
         }
       }
     ]

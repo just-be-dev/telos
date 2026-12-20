@@ -975,6 +975,12 @@ impl Store {
     }
 
     pub(crate) fn instantiate(&mut self, scheme: &Scheme) -> Ty {
+        self.instantiate_rows(scheme).0
+    }
+
+    /// Canonical prerequisites refer to rows of the original key. Return
+    /// their substitution alongside the instantiated type.
+    pub(crate) fn instantiate_rows(&mut self, scheme: &Scheme) -> (Ty, HashMap<ReqId, ReqId>) {
         let mut tmap = HashMap::new();
         let mut rmap = HashMap::new();
         let mut qmap = HashMap::new();
@@ -1009,7 +1015,7 @@ impl Store {
             }
             *self.reqs.contract_mut(new) = c;
         }
-        ty
+        (ty, qmap)
     }
 
     fn copy_row(&mut self, r: RowId, level: u32, rmap: &mut HashMap<RowId, RowId>) -> RowId {

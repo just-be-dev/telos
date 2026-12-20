@@ -2409,3 +2409,58 @@ fn main() requires {} { Fetch<String>.get(1) }
     let pure = source.replace("Fetch<String>.get", "Effect<Fetch<String>>.get");
     load(&Source::new("request.telos", &pure).expect("source")).expect("pure constructor");
 }
+
+const CALLABLE_KEY: &str = r#"
+effect Read<T> = | get -> T
+impl numbers() for Read<Int> { get => 17 }
+impl words() for Read<String> { get => "word" }
+type Wrapped<F> = | Wrap(F)
+effect Apply<S -> A, B> = | apply(source: S, arg: A) -> B
+impl<A, B, R> Apply<Wrapped<fn(A) -> B requires R>, A, B> requires R {
+    apply(Wrap(f), arg) => f(arg)
+}
+"#;
+
+#[test]
+fn callable_key_determines_the_input_output_and_requirement_row() {
+    let program = format!(
+        "{CALLABLE_KEY}{}",
+        r#"
+fn main() requires {} {
+    let saved = Wrap(fn(n: Int) { n + Read<Int>.get })
+    let label = Wrap(fn(n: Int) { (Read<String>.get, n) })
+    (Apply.apply(saved, 3), Apply.apply(label, 4), Apply.apply(Wrap(fn(x: Bool) { x }), true)) given {
+        words(), numbers()
+    }
+}
+"#
+    );
+    assert_eq!(run(&program), r#"(20, ("word", 4), true)"#);
+}
+
+#[test]
+fn mismatched_callback_evidence_cannot_discharge_a_callable_key() {
+    let program = format!(
+        "{CALLABLE_KEY}{}",
+        r#"
+fn main() requires {} {
+    let saved = Wrap(fn(n: Int) { n + Read<Int>.get })
+    Apply.apply(saved, 3) given words()
+}
+"#
+    );
+    rejected(&program, "requires Read");
+}
+
+#[test]
+fn a_forwarded_row_must_be_determined_by_the_canonical_key() {
+    rejected(
+        r#"
+effect Run<T> = | run(item: T) -> Int
+impl<R> Run<Int> requires { ..R } {
+    run(item) => item
+}
+"#,
+        "whole row of a callable",
+    );
+}

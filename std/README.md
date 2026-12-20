@@ -216,8 +216,8 @@ around dispatch.
 | `unwrap_or(o, fallback)` | `fn(A?, A) -> A` | |
 | `unwrap_or_else(o, fallback)` | `fn(A?, fn() -> A requires R) -> A requires R` | `fallback` runs only for `None` |
 | `map(o, f)` | `fn(A?, fn(A) -> B requires R) -> B? requires R` | `f` runs only for `Some` |
-| `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` | |
-| `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` | |
+| `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` |
+| `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` |
 | `or(o, other)` | `fn(A?, A?) -> A?` | |
 | `or_else(o, other)` | `fn(A?, fn() -> A? requires R) -> A? requires R` | `other` runs only for `None` |
 | `flatten(o)` | `fn(A??) -> A?` | `Some(None)` becomes `None` |
@@ -332,7 +332,7 @@ Unicode through untouched.
 
 ### `std/iterate`
 
-Generic consumers and pure views over any source `S` with `Iterate` evidence (spec
+Generic consumers and lazy views over any source `S` with `Iterate` evidence (spec
 §2.2, §2.3.8): lists, ranges, `Range.by` and `String.scalars` views, `reversed(...)`,
 user types with an `impl Iterate`, and the views below. `T` is the item type the
 source's evidence determines.
@@ -352,14 +352,35 @@ source's evidence determines.
 | `take(source, count)` | `fn(S, Int) -> Taken<S>` | count ≤ 0 takes nothing |
 | `drop(source, count)` | `fn(S, Int) -> Dropped<S>` | count ≤ 0 skips nothing |
 | `zip(first, second)` | `fn(A, B) -> Zipped<A, B>` | items `(T, U)`; ends with the shorter |
-| `map(source, transform)` | `fn(S, fn(T) -> B requires {}) -> Mapped<S, T, B>` | |
-| `filter(source, keep)` | `fn(S, fn(T) -> Bool requires {}) -> Filtered<S, T>` | |
+| `map(source, transform)` | `fn(S, F) -> Mapped<S, F>` | `F = fn(T) -> B requires R` |
+| `filter(source, keep)` | `fn(S, F) -> Filtered<S, F>` | `F = fn(T) -> Bool requires R` |
 
 A consumer traverses its source once, now; its callback's effects are the call's.
 A view is an opaque value that holds its source and traverses nothing until a `for`
 or a consumer runs it; it can be stored and traversed again, from the start each
-time. So a view's function must be pure: effectful work goes in a consumer, a loop
-body or `list.map`. Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
+time. The consumer supplies the callback's requirements. Constructing the view
+calls neither callback. Each traversal repeats the effects for the items it
+requests. Use `list.map` to run the callback immediately and reuse its results.
+
+```telos
+import std/iterate
+import std/list
+
+effect Offset = | get -> Int
+impl offset(n: Int) for Offset { get => n }
+
+fn build() requires {} {
+    1..100 |> iterate.map() { n => n + Offset.get } |> iterate.take(2)
+}
+
+fn main() requires {} {
+    let view = build()
+    (list.collect(view) given offset(0), list.collect(view) given offset(10))
+    // ([1, 2], [11, 12])
+}
+```
+
+Views compose (`Naturals |> filter(odd) |> map(square) |> take(3)`)
 and stop asking their source once they end, so a view of an infinite source ends
 when the view does. Creating any of these six views requires no
 traversal evidence. The consumer supplies it, including both sources of a
@@ -496,5 +517,3 @@ person as the printed result. Cases cannot be selected by name.
 - Generic ordering and list helpers such as `contains`, `index_of` and `dedup`.
   The latter can now use `Equal<T>`.
 - `Float` helpers, string inspection and parsing (need primitives first).
-- Effectful views (a `map` whose function has effects, run at the consuming loop):
-  they need a row variable as an implementation prerequisite (iteration design N6).

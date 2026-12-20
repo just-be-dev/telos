@@ -1556,7 +1556,7 @@ function that builds it. The same view can run under different handlers in
 separate traversals. See `test_deferred` in [the iteration tests](../test/std/iterate.telos).
 For immediate effectful work, use `list.map`, `iterate.each`, or `iterate.fold`.
 
-### What the checker still needs for N6
+### N6 investigation before the implementation
 
 The following smaller experiment isolates storage from implementation selection.
 The type parameter `F` carries the entire function type. The requirement row
@@ -1613,3 +1613,13 @@ Try the full-function representation first. It may suffice without introducing
 row arguments on nominal types. Keep the checks for escaping scoped instances.
 For lazy effects, test that constructing the view and taking zero items invoke
 no callbacks, and that traversal invokes each callback only for items demanded.
+
+### N6 implementation
+
+The checker now matches a whole callable row in a canonical key. Both adapters
+store the full function type as `F`. Their `Iterate` implementations forward
+`..R` alongside the underlying traversal requirement (§5.6.3). First-class
+callable layouts preserve generic keys across storage. The runtime and
+language syntax are unchanged. See [the callback tests](../test/std/iterate.telos)
+for independent handlers, demand, and generic forwarding. This leaves direct
+row arguments on nominal data types outside the design.
