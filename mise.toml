@@ -56,6 +56,7 @@ run = [
   { task = "wasm:check" },
   { task = "conformance" },
   { task = "std:test" },
+  { task = "format:telos:check" },
 ]
 
 [tasks.test]
@@ -63,14 +64,24 @@ description = "All tests: the Rust workspace, then the JavaScript/Wasm suites"
 run = [{ task = "test:rust" }, { task = "test:js" }]
 
 [tasks.format]
-description = "Format the TypeScript/JavaScript (oxfmt) and Rust (rustfmt) sources"
+description = "Format the TypeScript/JavaScript (oxfmt), Rust (rustfmt) and Telos (telos fmt) sources"
 depends = ["deps"]
-run = ["oxfmt .", "cargo fmt --all"]
+run = ["oxfmt .", "cargo fmt --all", { task = "format:telos" }]
 
 [tasks."format:check"]
 description = "Check formatting without changing files"
 depends = ["deps"]
-run = ["oxfmt --check .", "cargo fmt --all --check"]
+run = ["oxfmt --check .", "cargo fmt --all --check", { task = "format:telos:check" }]
+
+[tasks."format:telos"]
+description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped; see scripts/telos-examples.ts)"
+depends = ["deps", "build:cli"]
+run = "node scripts/format-examples.ts --write"
+
+[tasks."format:telos:check"]
+description = "Fail if a Telos example is not formatted or does not parse (`-- --list` lists every example and skipped fence)"
+depends = ["deps", "build:cli"]
+run = "node scripts/format-examples.ts"
 
 [tasks.lint]
 description = "Lint TypeScript/JavaScript (oxlint) and Rust (clippy, warnings denied)"
