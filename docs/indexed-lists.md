@@ -13,7 +13,7 @@ List.get(board[0], 9) // read without failing: None
 The normative text is spec §5.3.1
 ([`spec/05a-effect-declarations.md`](../spec/05a-effect-declarations.md#531-indexed-lists)),
 with the place grammar in §5.3, evaluation order in §2.3 and §2.4, acceptance
-rows in §12.1 ([`spec/12a-acceptance-basic.md`](../spec/12a-acceptance-basic.md))
+rows in §12 ([`spec/12a-acceptance-basic.md`](../spec/12a-acceptance-basic.md))
 and decision 20 in §13. This page explains why the spec says what it says.
 
 ## Why

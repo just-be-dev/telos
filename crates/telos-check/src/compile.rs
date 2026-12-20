@@ -53,7 +53,7 @@ fn compile(program: Program, report: &CheckReport) -> CheckedProgram {
 }
 
 /// The host-facing requirement row of every function: a written row in its written
-/// order (§5.4, "Declared contract"), otherwise the inferred row, sorted; `Heap` left
+/// order (§5.7.1, "Declared contract"), otherwise the inferred row, sorted; `Heap` left
 /// out.
 fn requirements(report: &CheckReport) -> BTreeMap<String, Vec<String>> {
     report

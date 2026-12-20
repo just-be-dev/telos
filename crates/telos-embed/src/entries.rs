@@ -4,7 +4,7 @@
 //! The requirements are the rows the checked program records
 //! ([`telos_ir::CheckedProgram::requirements`]): `telos-check` infers every function's
 //! requirement row and checks written bounds (`telos_check::Signature`); an entry
-//! with a written row advertises that row in its written order (§5.4, "Declared
+//! with a written row advertises that row in its written order (§5.7.1, "Declared
 //! contract"); an entry without one advertises its inferred row, sorted. `Heap` is
 //! left out: it is a trusted runtime operation the host does not grant (§5.1), and
 //! persistent cells are the runtime's to provide.

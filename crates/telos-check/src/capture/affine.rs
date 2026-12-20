@@ -3,7 +3,7 @@
 //! A one-shot continuation, and a parameter being summarized, may be consumed once:
 //! called, passed on, returned or stored. A let alias, a record holding it or a
 //! closure capturing it does not consume it; using the alias, the record or calling
-//! the closure does. Mutually exclusive branches may each consume it (§12.4 "Resume
+//! the closure does. Mutually exclusive branches may each consume it (§12 "Resume
 //! once on each of two mutually exclusive branches"); after a join where only some
 //! paths consumed it, a further use is a use after a possible move (§12.4 "Merge a
 //! consumed path and a live path, then resume unconditionally").
