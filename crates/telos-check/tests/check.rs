@@ -178,6 +178,9 @@ fn locals_named_like_functions_do_not_join_their_groups() {
         "fn c<A>(y: A) -> A { mut b = 0\n b = b + 1\n y }",
         // a lambda parameter
         "fn c<A>(y: A) -> A { let f = fn(b: A) -> A { b }\n f(y) }",
+        // a trailing closure's parameter, and a `let` in a zero-argument trailing block
+        "fn on<T>(x: T, f: fn(T) -> T) -> T { f(x) }\nfn c<A>(y: A) -> A { on(y) fn(b) { b } }",
+        "fn run<T>(f: fn() -> T) -> T { f() }\nfn c<A>(y: A) -> A { run { let b = y\n b } }",
         // a match arm, a `for` binder and a record pattern
         "fn c<A>(y: A) -> A { match Some(y) { Some(b) => b\n None => y } }",
         "fn c<A>(y: A) -> A { mut n = 0\n for b in [1, 2] { n = n + b }\n y }",
@@ -212,6 +215,8 @@ fn functions_named_outside_a_shadowing_scope_stay_dependencies() {
         "fn even(n) { let f = fn(odd: Int) -> Int { odd }\n n == f(0) ? { true } ?? { odd(n - 1) } }",
         "fn even(n) { let odd = n == 0 ? { true } ?? { odd(n - 1) }\n odd }",
         "fn even(n) { match n { 0 => true\n m => odd(m - 1) } }",
+        // after a trailing closure that bound it
+        "fn on(x: Int, f: fn(Int) -> Int) -> Int { f(x) }\nfn even(n) { let k = on(0) fn(odd) { odd }\n n == k ? { true } ?? { odd(n - 1) } }",
     ] {
         verified(&format!("{even}\n{odd}"));
     }
