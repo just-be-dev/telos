@@ -75,7 +75,7 @@ depends = ["deps"]
 run = ["oxfmt --check .", "cargo fmt --all --check", { task = "format:telos:check" }]
 
 [tasks."format:telos"]
-description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped; see scripts/telos-examples.ts)"
+description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped, the test/lang and test/std suites are not; see scripts/telos-examples.ts)"
 depends = ["deps", "build:cli"]
 run = "node scripts/format-examples.ts --write"
 
@@ -386,9 +386,13 @@ depends = ["deps"]
 run = "node scripts/wasm-artifact.ts check"
 
 [tasks."wasm:bless"]
-description = "Re-record the Wasm protocol transcripts (crates/telos-wasm/tests/protocol.rs) after an intended change"
+description = "Re-record the Wasm protocol and artifact transcripts (crates/telos-wasm/tests/protocol.rs, artifact.rs) after an intended change"
 env = { TELOS_BLESS = "1" }
-run = "cargo test --locked -p telos-wasm --test protocol"
+run = [
+  "cargo test --locked -p telos-wasm --test protocol",
+  # artifact.jsonl is recorded by the runtime-only build; the default build only compares.
+  "cargo test --locked -p telos-wasm --no-default-features --test artifact",
+]
 
 # --- REPL and site ----------------------------------------------------------------
 

@@ -111,7 +111,10 @@ describe("the module", () => {
     assert.isTrue(names.has("memory"));
   });
 
-  it("replays the native protocol transcript byte for byte", async () => {
+  // Replays every exchange of protocol.jsonl (loads and checks of the examples, the
+  // checkers game, the eval corpus): ~2.5 s of CPU-bound work, which passes 5 s when
+  // the machine is busy. A wrong answer is still reported by the mismatch list.
+  it("replays the native protocol transcript byte for byte", { timeout: 30_000 }, async () => {
     const telos = await fresh();
     const names = exported(new WebAssembly.Module(bytes));
     let replayed = 0;

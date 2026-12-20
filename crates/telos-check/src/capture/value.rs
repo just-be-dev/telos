@@ -110,7 +110,7 @@ pub(crate) struct Callable {
     /// Parameters retained beyond the call, and where.
     pub(crate) keeps: Vec<(usize, Ctx, Span)>,
     /// Parameters the callable may use more than once: an affine argument there is
-    /// rejected (§12.4 "Pass an effect owning a one-shot continuation to a retry
+    /// rejected (§12 "Pass an effect owning a one-shot continuation to a retry
     /// combinator").
     pub(crate) multi: BTreeSet<usize>,
 }

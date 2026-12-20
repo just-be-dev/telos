@@ -22,7 +22,11 @@ const app = (file: string, ...args: Array<string>) => {
 
 const calc = (...args: Array<string>) => app(CALC, ...args);
 
-describe("telos:app with examples/cli/calc.telos", () => {
+// Each case starts up to three Node processes that load the Wasm module and check
+// std/cli (about 1 s each on an idle machine, over 4 s each while the other suites
+// load Wasm in parallel), so Vitest's 5 s default is too short. A hung process is
+// still cut off by spawnSync's own timeout above.
+describe("telos:app with examples/cli/calc.telos", { timeout: 60_000 }, () => {
   it("runs a command and exits 0", () => {
     expect(calc("sum", "1", "2", "3")).toEqual({ status: 0, stdout: "6\n", stderr: "" });
     expect(calc("-v", "pow", "2", "64")).toEqual({

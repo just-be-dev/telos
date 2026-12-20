@@ -17,6 +17,7 @@ expectations. Nothing regenerates them.
 | [`telos-ir`](telos-ir) | The executable checked IR: the spanned AST, the checker's completion and row decisions, and `CheckedProgram`, the runtime's input | native, wasm32 |
 | [`telos-syntax`](telos-syntax) | Lexer and parser (the AST is `telos-ir`'s, re-exported), checked against the frozen syntax corpus | native, wasm32 |
 | [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions, the load gate and compiling to a `CheckedProgram`; see its `COVERAGE.md` | native, wasm32 |
+| [`telos-modules`](telos-modules) | Static module graphs (§11.5): resolving and loading imports through a host, the bundled `std/` library, and linking the modules into one program for the checker | native, wasm32 |
 | [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler over a `CheckedProgram`; depends on neither parser nor checker | native, wasm32 |
 | [`telos-embed`](telos-embed) | Runtime-only host API: load a checked artifact (`docs/artifacts.md`) or `CheckedProgram` and run its entries (signatures, `call`, `start`, executions, host values, capabilities); depends on neither parser nor checker | native, wasm32 |
 | [`telos`](telos) | Host API for loading programs from source (parser and checker gate) and compiling them to artifacts; runs them through `telos-embed` | native, wasm32 |

@@ -5,6 +5,10 @@ import std/pair
 fn test_binding_patterns() requires {} {
     let (left, right) = pair.swap((1, 2))
     let fields = { left, right }
-    let sums = list.map([fields]) fn({ left, right }) { left + right }
-    (fields, { left, }, { left }, sums)
+    let sums = list.map([fields]) fn({ left, right }) {
+        left + right
+    }
+    (fields, { left, }, {
+        left
+    }, sums)
 }

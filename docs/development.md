@@ -49,7 +49,8 @@ interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` comm
 `format:telos:check` fails when one is not formatted or does not parse (`-- --list`
 lists them all). Examples are the `.telos` files, the ` ```telos ` fences in Markdown
 and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
-`repl/examples.ts`). Test fixtures are left alone: `conformance/`, `test/`, `formal/`,
+`repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
+fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
 `tree-sitter-telos/test/` and `crates/*/tests/`
 ([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
 
@@ -100,7 +101,7 @@ Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design;
 | `build:wasm`         | `target/wasm/telos.wasm`, with its size and SHA-256                                                  |
 | `wasm:check`         | `artifacts/telos.wasm` matches its manifest and the Rust sources; `--rebuild` compares a fresh build |
 | `wasm:artifact`      | Build the ignored `artifacts/telos.wasm` and its manifest locally                                    |
-| `wasm:bless`         | Re-record the Wasm protocol transcript after an intended change                                      |
+| `wasm:bless`         | Re-record the Wasm protocol and artifact transcripts after an intended change                        |
 | `build:wasm:runtime` | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))  |
 | `wasm:bench`         | Load and call cost of the same programs in both modules (source and artifact)                        |
 | `wasm:size`          | Raw, gzip and brotli sizes of both modules; fails over 500 KiB compressed for the runtime-only one   |

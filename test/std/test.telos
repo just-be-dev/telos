@@ -10,7 +10,11 @@ import std/test.{Assert, Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
 error Missing(key: String)
 
 fn lookup(key: String) -> Result<Int, Missing> {
-    key == "one" ? { Ok(1) } ?? { Err(Missing(key)) }
+    key == "one" ? {
+        Ok(1)
+    } ?? {
+        Err(Missing(key))
+    }
 }
 
 fn green() -> Suite {
@@ -57,10 +61,18 @@ fn red() -> Suite {
 
 fn mixed() -> Suite {
     suite("mixed", [
-        test("passes") { expect_equal(3 * 3, 9) },
-        test("fails") { expect_not_equal(3 * 3, 9) },
-        skip("skipped") { stop("a skipped body never runs") },
-        test("no assertions") { let unused = 1 },
+        test("passes") {
+            expect_equal(3 * 3, 9)
+        },
+        test("fails") {
+            expect_not_equal(3 * 3, 9)
+        },
+        skip("skipped") {
+            stop("a skipped body never runs")
+        },
+        test("no assertions") {
+            let unused = 1
+        },
     ])
 }
 
@@ -90,8 +102,12 @@ fn run_nothing() -> Result<String, TestsFailed> {
 // expect: 2
 fn deferred() -> Int {
     let s = suite("deferred", [
-        test("divides") { expect_equal(1 / 0, 0) },
-        test("again") { expect_equal(2 / 0, 0) },
+        test("divides") {
+            expect_equal(1 / 0, 0)
+        },
+        test("again") {
+            expect_equal(2 / 0, 0)
+        },
     ])
     List.length(s.tests)
 }
@@ -99,7 +115,9 @@ fn deferred() -> Int {
 // A defect in a body is not a failed case: it ends the whole run.
 // expect-defect: division-by-zero
 fn defect_in_body() -> Result<String, TestsFailed> {
-    run([suite("defect", [test("divides") { expect_equal(1 / 0, 0) }])])
+    run([suite("defect", [test("divides") {
+        expect_equal(1 / 0, 0)
+    }])])
 }
 
 // --- std/test checking its own outcomes --------------------------------------------
@@ -129,7 +147,9 @@ fn about_outcomes() -> Suite {
         },
         test("checks count passed and failed assertions") {
             let results = outcomes([red()])
-            expect_equal(List.map(results, fn(o: Outcome) { o.checks }), [4, 1, 3])
+            expect_equal(List.map(results, fn(o: Outcome) {
+                o.checks
+            }), [4, 1, 3])
             let first = require_some(List.get(results, 0))
             expect_equal(first.failures, [
                 { check: 1, message: "expected 5, got 4" },
@@ -183,11 +203,15 @@ impl memory() for Store {
     Get(key) => {
         mut found = None
         for (k, v) in saved {
-            k == key ? { found = Some(v) }
+            k == key ? {
+                found = Some(v)
+            }
         }
         found
     }
-    Put(key, value) => { saved = [(key, value)] }
+    Put(key, value) => {
+        saved = [(key, value)]
+    }
 }
 
 fn effects() -> Suite {

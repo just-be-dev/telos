@@ -122,5 +122,12 @@ describe("isFixture", () => {
     expect(isFixture("crates/telos-syntax/tests/x.telos")).toBe(true);
     expect(isFixture("examples/atm.telos")).toBe(false);
     expect(isFixture("std/list.telos")).toBe(false);
+    expect(isFixture("test/fixtures/bind/shapes/shapes.telos")).toBe(true);
+  });
+
+  it("formats the Telos test suites", () => {
+    expect(isFixture("test/lang/core.telos")).toBe(false);
+    expect(isFixture("test/std/list.telos")).toBe(false);
+    expect(isFixture("test/std/reject/view-item.telos")).toBe(false);
   });
 });

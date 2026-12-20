@@ -13,14 +13,18 @@ impl store() for Store {
     has(key) => key == "x"
 }
 
-fn catalog() requires p: Protocol<Store> { p.catalog(4) }
+fn catalog() requires p: Protocol<Store> {
+    p.catalog(4)
+}
 
 fn parse(name: String, args: Json) -> Result<Effect<Store>, DecodeError> requires p: Protocol<Store> {
     p.request(name, args)
 }
 
 // expect: [{ answer: SBool, arguments: SObject([("key", SString)]), name: "has" }, { answer: SInt, arguments: SObject([("key", SString)]), name: "read" }, { answer: SNull, arguments: SObject([]), name: "reset" }]
-fn test_catalog() requires {} { catalog() }
+fn test_catalog() requires {} {
+    catalog()
+}
 
 // Decode and inspect the inherited operation without installing Store.
 // expect: Ok("abc")
@@ -35,7 +39,7 @@ fn test_inspect() requires {} {
 // expect: (Err(DecodeError("unknown operation write")), Err(DecodeError("missing field key")), Err(DecodeError("unexpected field")), Err(DecodeError("expected string")), Err(DecodeError("duplicate field key")))
 fn test_reject_before_dispatch() requires {} {
     (parse("write", Object([])), parse("has", Object([])), parse("reset", Object([("x", Null)])),
-     parse("read", Object([("key", Integer(3))])), parse("read", Object([("key", Text("a")), ("key", Text("b"))])))
+        parse("read", Object([("key", Integer(3))])), parse("read", Object([("key", Text("a")), ("key", Text("b"))])))
 }
 
 fn answer(name: String, args: Json) -> Result<Json, DecodeError> requires Store {
@@ -50,10 +54,16 @@ fn test_dispatch() requires {} {
 }
 
 effect Toggle = | flip(enabled: Bool) -> Bool
-impl toggle() for Toggle { flip(enabled) => enabled == false }
+impl toggle() for Toggle {
+    flip(enabled) => enabled == false
+}
 
 impl flags() for Codec<Bool> {
-    encode(value) => value ? { Text("on") } ?? { Text("off") }
+    encode(value) => value ? {
+        Text("on")
+    } ?? {
+        Text("off")
+    }
     decode(value) => match value {
         Text("on") => Ok(true)
         Text("off") => Ok(false)
@@ -62,7 +72,9 @@ impl flags() for Codec<Bool> {
     schema(depth) => SStringEnum(["on", "off"])
 }
 
-fn toggle_catalog() requires p: Protocol<Toggle> { p.catalog(3) }
+fn toggle_catalog() requires p: Protocol<Toggle> {
+    p.catalog(3)
+}
 
 fn flip() requires p: Protocol<Toggle> {
     p.request("flip", Object([("enabled", Text("on"))]))
