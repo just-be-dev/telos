@@ -76,9 +76,9 @@ fn with_tasks(model: TaskListModel, tasks: List<Task>, status: String) -> TaskLi
 }
 
 fn change_task(tasks: List<Task>, key: String, change: fn(Task) -> Task) -> List<Task> {
-    List.map(tasks, fn(t: Task) -> Task {
+    List.map(tasks) fn(t) {
         domain.key_of(t) == key ? change(t) ?? t
-    })
+    }
 }
 
 fn without_task(tasks: List<Task>, key: String) -> List<Task> {
@@ -237,7 +237,7 @@ pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
             }
             ui.button {
                 ui.disabled(done == 0)
-                ui.on_click(ClickedClearDone)
+                ui.on_click(.ClickedClearDone)
                 ui.text("Clear done ({done})")
             }
         }

@@ -137,3 +137,64 @@ fn main() {
         "42"
     );
 }
+
+#[test]
+fn list_callback_sees_the_whole_record_before_checking_spreads() {
+    assert_eq!(
+        run(r#"
+type Issue = { id: Int, open: Bool, title: String }
+fn close(xs: List<Issue>) -> List<Issue> {
+    List.map(xs) fn(i) { i.id == 1 ? { ..i, open: false } ?? i }
+}
+fn main() {
+    let xs = close([{ id: 1, open: true, title: "A" }, { id: 2, open: true, title: "B" }])
+    (xs[0].open, xs[0].title, xs[1].open)
+}
+"#),
+        r#"(false, "A", true)"#
+    );
+}
+
+const VIEW: &str = r#"
+type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
+type Other = | Refresh
+effect View<M> = | Send(message: M) -> Unit
+fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
+fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
+fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
+    match f("Escape") {
+        Some(m) => click(m)
+        None => ()
+    }
+}
+"#;
+
+#[test]
+fn direct_requirements_supply_message_hints() {
+    let text = format!(
+        "{VIEW}{}",
+        r#"
+fn draw() -> Unit requires View<Msg> {
+    click(.Select(1))
+    toggle(.ShowOpen)
+    key fn(k) { .Dismiss ?> k == "Escape" }
+}
+fn main() { () }
+"#
+    );
+    load(&Source::new("view", &text).expect("source")).expect("typed handlers");
+}
+
+#[test]
+fn requirements_do_not_guess_or_override_an_argument_type() {
+    for body in [
+        "fn draw() -> Unit requires { View<Msg>, View<Other> } { click(.Select(1)) }",
+        "fn draw() -> Unit requires View<Msg> { click(.Refresh) }",
+        "fn draw() -> Unit requires View<Msg> { click(.Select(true)) }",
+        "fn draw() -> Unit requires View<Msg> { let x = .Dismiss\n click(x) }",
+    ] {
+        let source = Source::new("bad", format!("{VIEW}{body}")).expect("source");
+        let Err(err) = load(&source) else { panic!("accepted {body}") };
+        assert!(!format!("{err:?}").contains("syntax"), "{err:?}");
+    }
+}

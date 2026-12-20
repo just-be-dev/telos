@@ -1532,6 +1532,45 @@ impl Checker<'_> {
             && !self.decls.contains_key("Err")
     }
 
+    /// Project a constructor hint through a callee's explicit E<M> requirement.
+    /// Never bind M here: the ordinary argument and evidence checks still decide
+    /// whether the call is valid. In particular, do not pick a family by case name.
+    fn requirement_hint(&self, param: &mut Ty, needs: &super::canonical::Tracked) {
+        let mut slot = match param {
+            Ty::Fn(_, result, _) => result.as_mut(),
+            other => other,
+        };
+        if let Ty::Option(inner) = slot {
+            slot = inner;
+        }
+        let Ty::Var(id) = self.store.prune(slot) else { return };
+        let mut family = None;
+        for (effect, args) in needs {
+            for (index, arg) in args.iter().enumerate() {
+                if !matches!(self.store.prune(arg), Ty::Var(v) if v == id) {
+                    continue;
+                }
+                if self.site_env.withs.iter().any(|w| w.effect == *effect) {
+                    return;
+                }
+                for (_, written) in self.effect_args_here.iter().filter(|(e, _)| e == effect) {
+                    let Some(candidate) = written.get(index) else { return };
+                    if family
+                        .is_some_and(|prev| !super::canonical::same(&self.store, prev, candidate))
+                    {
+                        return;
+                    }
+                    family = Some(candidate);
+                }
+            }
+        }
+        if let Some(t) = family.map(|t| self.store.prune(t))
+            && matches!(t, Ty::Union(..) | Ty::Option(_) | Ty::Result(..))
+        {
+            *slot = t;
+        }
+    }
+
     fn call(
         &mut self,
         callee: &Expr,
@@ -1602,9 +1641,19 @@ impl Checker<'_> {
             self.deferred_evidence.push((at, (**row).clone(), enclosing));
         }
         let holes = args.iter().filter(|a| matches!(a, Arg::Hole(_))).count();
-        let expected = match &c {
+        let mut expected = match &c {
             Ty::Fn(params, ret, _) if params.len() == args.len() => {
                 let mut hints = params.clone();
+                if holes == 0
+                    && let Some(needs) = &tracked
+                {
+                    for (param, arg) in hints.iter_mut().zip(args) {
+                        if matches!(arg, Arg::Expr(x) if dotted(x) || matches!(x.kind, ExprKind::Lambda(_)))
+                        {
+                            self.requirement_hint(param, needs);
+                        }
+                    }
+                }
                 // In map-like signatures a callback's output variable also
                 // occurs in List<B>. Project the hint without constraining B.
                 if let (Ty::List(b), Some(Ty::List(wanted))) = (&**ret, &hint)
@@ -1716,7 +1765,23 @@ impl Checker<'_> {
                         }
                         return Some((t, x.anchor()));
                     }
-                    let Some(declared) = declared else { return Some((self.expr(x), x.anchor())) };
+                    let Some(declared) = declared else {
+                        let ty = self.expr(x);
+                        // List.map / List.each share their element variable with
+                        // the callback. Give the lambda the whole item before its
+                        // first field access infers a narrower open record.
+                        if i == 0
+                            && self.is_list_function(callee)
+                            && let Some([Ty::List(element), Ty::Fn(inputs, _, _)]) =
+                                expected.as_deref_mut()
+                            && let [input] = inputs.as_mut_slice()
+                            && let Ty::List(item) = self.store.prune(&ty)
+                            && super::canonical::same(&self.store, element, input)
+                        {
+                            *input = *item;
+                        }
+                        return Some((ty, x.anchor()));
+                    };
                     let (t, value) = self.consumed(x);
                     self.members.rows.callback = None;
                     if let (ExprKind::Var(n), Ty::Fn(_, _, q)) = (&x.kind, self.store.prune(&t))
