@@ -1,0 +1,13 @@
+diff --git a/crates/telos-check/src/checker/pattern.rs b/crates/telos-check/src/checker/pattern.rs
+index b0e6841..e626124 100644
+--- a/crates/telos-check/src/checker/pattern.rs
++++ b/crates/telos-check/src/checker/pattern.rs
+@@ -474,7 +474,7 @@ impl Checker<'_> {
+         if result.missing.is_none() && open.missing.is_some() {
+             // Exhaustive only over the errors written or already known: no other
+             // error may reach this match.
+-            self.store.fix_row(row);
++            let _ = row;
+         }
+         let known = known.iter().any(|(r, k)| *k && self.store.find_row(*r) == row);
+         // Reachability over a row only the patterns filled assumes nothing about it.

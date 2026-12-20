@@ -1,0 +1,13 @@
+diff --git a/crates/telos-runtime/src/patterns.rs b/crates/telos-runtime/src/patterns.rs
+index f071abd..f716c71 100644
+--- a/crates/telos-runtime/src/patterns.rs
++++ b/crates/telos-runtime/src/patterns.rs
+@@ -515,7 +515,7 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
+                     }
+                 }
+                 Pat::Range(first, last) => match v {
+-                    Value::Int(n) if first <= n && n <= last => {}
++                    Value::Int(n) if first <= n && n < last => {}
+                     _ => continue 'choice,
+                 },
+                 Pat::Tuple(items) if items.is_empty() => {

@@ -1,0 +1,15 @@
+diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
+index a73a196..ed4e5aa 100644
+--- a/crates/telos-check/src/checker/coverage.rs
++++ b/crates/telos-check/src/checker/coverage.rs
+@@ -546,9 +546,7 @@ fn analyze_in(
+         if cov.useful(&covering, row, reach)?.is_none() {
+             unreachable.push(i);
+         }
+-        if !guarded.get(i).copied().unwrap_or(false) {
+-            covering.push(row.clone());
+-        }
++        covering.push(row.clone());
+     }
+     let exhaust =
+         Mode { assume_open_complete: open_complete, assume_literals_complete: literals_complete };

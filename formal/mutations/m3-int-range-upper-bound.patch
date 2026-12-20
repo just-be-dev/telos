@@ -1,0 +1,16 @@
+diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
+index a73a196..9ea7474 100644
+--- a/crates/telos-check/src/checker/coverage.rs
++++ b/crates/telos-check/src/checker/coverage.rs
+@@ -40,7 +40,10 @@ impl Head {
+ /// compare as intervals, so a range covers the literals and smaller ranges inside it.
+ fn covers(row: &Head, c: &Head) -> bool {
+     match (&row.ints, &c.ints) {
+-        (Some((a, b)), Some((x, y))) => a <= x && y <= b,
++        (Some((a, b)), Some((x, y))) => {
++            let _ = (y, b);
++            a <= x
++        }
+         _ => row.key == c.key,
+     }
+ }

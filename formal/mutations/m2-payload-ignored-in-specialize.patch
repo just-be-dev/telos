@@ -1,0 +1,14 @@
+diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
+index a73a196..36dc7e0 100644
+--- a/crates/telos-check/src/checker/coverage.rs
++++ b/crates/telos-check/src/checker/coverage.rs
+@@ -371,7 +371,8 @@ impl Coverage<'_> {
+                     out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect())
+                 }
+                 Norm::Ctor(head, args) if covers(head, c) => {
+-                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
++                    let _ = args;
++                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect());
+                 }
+                 _ => {}
+             }
