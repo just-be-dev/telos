@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use telos_core::{Diagnostic, Phase, Source, Span};
 
 use crate::ast::*;
+use crate::layout::LayoutRole;
 use crate::lexer::{InterpPiece, Keyword, Symbol, Token, TokenKind, tokenize};
 use crate::{NESTING_TOO_DEEP, SYNTAX};
 
@@ -91,6 +92,19 @@ pub fn parse_with(source: &Source, options: ParseOptions) -> Result<Program, Dia
 ///
 /// As [`parse`].
 pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Module, Diagnostic> {
+    parse_module_inner(source, options, false).map(|(module, _, _)| module)
+}
+
+/// Parse once with token roles enabled for source-preserving tooling.
+pub(crate) fn parse_layout(source: &Source) -> PResult<(Module, Vec<Token>, Vec<LayoutRole>)> {
+    parse_module_inner(source, ParseOptions::default(), true)
+}
+
+fn parse_module_inner(
+    source: &Source,
+    options: ParseOptions,
+    layout: bool,
+) -> PResult<(Module, Vec<Token>, Vec<LayoutRole>)> {
     let base = options.base;
     let shift = |span: Span| Span::new(span.start + base, span.end + base);
     if base.checked_add(source.len()).is_none() {
@@ -114,10 +128,28 @@ pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Modul
             }
         }
     }
+    parse_tokens(source, options, tokens, layout)
+}
+
+/// Reparse the same lexemes and spans with different newline flags (used to
+/// compare full ASTs without confusing source-location changes with syntax).
+pub(crate) fn reparse(source: &Source, tokens: Vec<Token>) -> PResult<Module> {
+    parse_tokens(source, ParseOptions::default(), tokens, false).map(|(module, _, _)| module)
+}
+
+fn parse_tokens(
+    source: &Source,
+    options: ParseOptions,
+    tokens: Vec<Token>,
+    layout: bool,
+) -> PResult<(Module, Vec<Token>, Vec<LayoutRole>)> {
+    let base = options.base;
+    let roles = if layout { vec![LayoutRole::Plain; tokens.len()] } else { Vec::new() };
     let mut parser = Parser {
         source,
         base,
         tokens,
+        roles,
         pos: 0,
         label: None,
         prev_end: base,
@@ -127,7 +159,8 @@ pub fn parse_module_with(source: &Source, options: ParseOptions) -> Result<Modul
         header: Header::None,
         trailing: HashSet::new(),
     };
-    parser.module()
+    let module = parser.module()?;
+    Ok((module, parser.tokens, parser.roles))
 }
 
 type PResult<T> = Result<T, Diagnostic>;
@@ -150,6 +183,8 @@ struct Parser<'s> {
     /// [`ParseOptions::base`]: token spans are shifted by it.
     base: u32,
     tokens: Vec<Token>,
+    /// Empty during ordinary parsing. Rewritten on each consumption, including after lookahead.
+    roles: Vec<LayoutRole>,
     pos: usize,
     // Bracketed field names are scoped to the enclosing declaration.
     label: Option<Ident>,
@@ -316,6 +351,13 @@ impl Parser<'_> {
     }
 
     fn next(&mut self) -> Token {
+        self.next_as(LayoutRole::Plain)
+    }
+
+    fn next_as(&mut self, role: LayoutRole) -> Token {
+        if let Some(slot) = self.roles.get_mut(self.pos) {
+            *slot = role;
+        }
         let token = self.peek().clone();
         if token.kind != TokenKind::Eof {
             self.pos += 1;
@@ -386,6 +428,13 @@ impl Parser<'_> {
             return Err(self.expected(symbol.as_str()));
         }
         Ok(self.next().span)
+    }
+
+    fn expect_as(&mut self, symbol: Symbol, role: LayoutRole) -> PResult<Span> {
+        if !self.is_sym(symbol) {
+            return Err(self.expected(symbol.as_str()));
+        }
+        Ok(self.next_as(role).span)
     }
 
     fn expect_kw(&mut self, keyword: Keyword) -> PResult<Span> {
@@ -482,7 +531,7 @@ impl Parser<'_> {
     }
 
     fn comma_items<T>(&mut self, mut item: impl FnMut(&mut Self) -> PResult<T>) -> PResult<Vec<T>> {
-        self.expect_sym(Symbol::LParen)?;
+        self.expect_as(Symbol::LParen, LayoutRole::CallOpen)?;
         let mut items = Vec::new();
         while !self.is_sym(Symbol::RParen) {
             items.push(item(self)?);
@@ -605,7 +654,7 @@ impl Parser<'_> {
         let start = public.unwrap_or(keyword).start;
         let mut path = vec![self.import_segment()?];
         while self.is_sym(Symbol::Slash) && !self.peek().newline_before {
-            self.next();
+            self.next_as(LayoutRole::Tight);
             path.push(self.import_segment()?);
         }
         let mut alias = None;
@@ -620,7 +669,7 @@ impl Parser<'_> {
                     "Wildcard imports are not supported: list the names, import a.{x, y} (spec \u{a7}11.5)",
                 ));
             }
-            self.expect_sym(Symbol::LBrace)?;
+            self.expect_as(Symbol::LBrace, LayoutRole::ImportOpen)?;
             let mut list = Vec::new();
             while !self.is_sym(Symbol::RBrace) {
                 let upper = self.is_upper_at(0);
@@ -636,7 +685,7 @@ impl Parser<'_> {
                     self.expect_sym(Symbol::Comma)?;
                 }
             }
-            self.expect_sym(Symbol::RBrace)?;
+            self.expect_as(Symbol::RBrace, LayoutRole::ImportClose)?;
             if list.is_empty() {
                 return Err(syntax_error(
                     "An import list names at least one member",
@@ -725,7 +774,7 @@ impl Parser<'_> {
         let mut first = true;
         loop {
             if self.is_sym(Symbol::Bar) {
-                self.next();
+                self.next_as(LayoutRole::Variant);
             } else if first
                 && (self.is_ident() || self.is_upper_at(0) || self.is_sym(Symbol::DotDot))
             {
@@ -818,7 +867,7 @@ impl Parser<'_> {
             return Ok(ErrorDecls::Set(set, Vec::new()));
         }
         if self.is_sym(Symbol::LBrace) && !self.peek().newline_before {
-            let open = self.next().span;
+            let open = self.next_as(LayoutRole::BlockOpen).span;
             let mut errors = Vec::new();
             while !self.is_sym(Symbol::RBrace) {
                 if self.is_eof() {
@@ -831,7 +880,7 @@ impl Parser<'_> {
                 errors.push(ErrorDecl { name: member, fields, span: self.span_from(member_start) });
                 self.expect_new_line()?;
             }
-            self.expect_sym(Symbol::RBrace)?;
+            self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
             if errors.is_empty() {
                 return Err(syntax_error(format!("Error group {} is empty", name.name), open));
             }
@@ -857,14 +906,14 @@ impl Parser<'_> {
         let name = self.expect_upper()?;
         let mut params = Vec::new();
         if self.is_sym(Symbol::Lt) {
-            self.next();
+            self.next_as(LayoutRole::GenericOpen);
             while !self.is_sym(Symbol::Gt) {
                 params.push(self.expect_upper()?);
                 if !self.is_sym(Symbol::Gt) {
                     self.expect_sym(Symbol::Comma)?;
                 }
             }
-            self.expect_sym(Symbol::Gt)?;
+            self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         }
         self.expect_sym(Symbol::Eq)?;
         let body = if self.is_sym(Symbol::Bar) {
@@ -878,7 +927,7 @@ impl Parser<'_> {
     fn alternatives(&mut self) -> PResult<Vec<Alternative>> {
         let mut alternatives = Vec::new();
         while self.is_sym(Symbol::Bar) {
-            self.next();
+            self.next_as(LayoutRole::Variant);
             if self.is_sym(Symbol::DotDot) {
                 self.next();
                 alternatives.push(Alternative::Spread(self.ty()?));
@@ -932,7 +981,7 @@ impl Parser<'_> {
             effect = Some(self.expect_upper_path()?);
             requires = self.requirements()?;
         }
-        self.expect_sym(Symbol::LBrace)?;
+        self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         let mut inline_effect = None;
         if self.is_kw(Keyword::Effect) {
             let keyword = self.next().span;
@@ -1024,7 +1073,7 @@ impl Parser<'_> {
             self.machine_item(&mut clauses)?;
             self.expect_new_line()?;
         }
-        self.expect_sym(Symbol::RBrace)?;
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
         if clauses.is_empty() {
             return Err(syntax_error(format!("machine {} has no clauses", name.name), start));
         }
@@ -1065,7 +1114,7 @@ impl Parser<'_> {
                 self.describe(self.peek())
             )));
         }
-        let open = self.expect_sym(Symbol::LBrace)?;
+        let open = self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         if self.is_sym(Symbol::RBrace) {
             return Err(syntax_error("A clause group needs at least one clause", open));
         }
@@ -1101,7 +1150,7 @@ impl Parser<'_> {
             });
             self.expect_new_line()?;
         }
-        self.expect_sym(Symbol::RBrace)?;
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
         let group = self.span_from(start);
         for clause in &mut clauses[first..] {
             clause.group = Some(group);
@@ -1194,10 +1243,10 @@ impl Parser<'_> {
     // Only a canonical head can match a row. Keep ordinary type syntax
     // unambiguous, including nested record and callable types.
     fn structural_head(&mut self, params: &[Ident]) -> PResult<(Vec<Type>, RowPattern)> {
-        self.expect_sym(Symbol::Lt)?;
+        self.expect_as(Symbol::Lt, LayoutRole::GenericOpen)?;
         let start = self.expect_sym(Symbol::LBrace)?.start;
         let name = self.field_label()?;
-        self.expect_sym(Symbol::LParen)?;
+        self.expect_as(Symbol::LParen, LayoutRole::CallOpen)?;
         let payload = self.expect_upper()?;
         self.expect_sym(Symbol::RParen)?;
         let member = if self.is_sym(Symbol::Arrow) {
@@ -1220,7 +1269,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        self.expect_sym(Symbol::Gt)?;
+        self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         let mut used = HashSet::new();
         let answer = match &member {
             RowMember::Operation(a) => Some(a),
@@ -1380,7 +1429,7 @@ impl Parser<'_> {
             ImplKind::Named => head.name.name.clone(),
             _ => format!("impl {}", head.effect.name),
         };
-        self.expect_sym(Symbol::LBrace)?;
+        self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         let mut spreads: Vec<Ident> = Vec::new();
         let mut init = Vec::new();
         let mut clauses = Vec::new();
@@ -1415,7 +1464,7 @@ impl Parser<'_> {
                     )));
                 }
                 self.next();
-                self.expect_sym(Symbol::LParen)?;
+                self.expect_as(Symbol::LParen, LayoutRole::CallOpen)?;
                 let pattern = self.pattern()?;
                 self.expect_sym(Symbol::RParen)?;
                 self.expect_sym(Symbol::FatArrow)?;
@@ -1449,7 +1498,7 @@ impl Parser<'_> {
                 )));
             }
         }
-        self.expect_sym(Symbol::RBrace)?;
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
         let ImplHead { kind, start, name, type_params, params, effect, effect_args, requires } =
             head;
         let params = params.install(&requires, &mut init)?;
@@ -1664,7 +1713,8 @@ impl Parser<'_> {
 
     #[inline(never)]
     fn atom_pattern(&mut self) -> PResult<Pattern> {
-        let token = self.next();
+        let token =
+            if self.is_sym(Symbol::Minus) { self.next_as(LayoutRole::Prefix) } else { self.next() };
         let kind = match &token.kind {
             TokenKind::Symbol(Symbol::Underscore) => PatternKind::Wild,
             TokenKind::Ident => PatternKind::Bind(self.ident_of(&token)),
@@ -1700,10 +1750,10 @@ impl Parser<'_> {
                 "A range pattern's bounds must be integer literals, as in 1..3 or -5..-1",
             ));
         };
-        self.next();
+        self.next_as(LayoutRole::Range);
         let negative = self.is_sym(Symbol::Minus);
         if negative {
-            self.next();
+            self.next_as(LayoutRole::Prefix);
         }
         let TokenKind::Int(end) = &self.peek().kind else {
             return Err(self.error_here(format!(
@@ -1754,7 +1804,7 @@ impl Parser<'_> {
         if !self.is_sym(Symbol::Lt) {
             return Ok(Vec::new());
         }
-        self.next();
+        self.next_as(LayoutRole::GenericOpen);
         let mut out = Vec::new();
         loop {
             out.push(self.member_name()?);
@@ -1763,7 +1813,7 @@ impl Parser<'_> {
             }
             self.next();
         }
-        self.expect_sym(Symbol::Gt)?;
+        self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         Ok(out)
     }
 
@@ -1774,7 +1824,7 @@ impl Parser<'_> {
         if !self.is_sym(Symbol::Lt) {
             return Ok((Vec::new(), 0));
         }
-        self.next();
+        self.next_as(LayoutRole::GenericOpen);
         let mut out = Vec::new();
         let mut keys = None;
         loop {
@@ -1804,7 +1854,7 @@ impl Parser<'_> {
             }
             break;
         }
-        self.expect_sym(Symbol::Gt)?;
+        self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         let keys = keys.unwrap_or(out.len());
         Ok((out, keys))
     }
@@ -2004,7 +2054,7 @@ impl Parser<'_> {
     fn type_args_inner(&mut self, mut alias: Option<&mut Option<Ident>>) -> PResult<Vec<Type>> {
         let mut args = Vec::new();
         if self.is_sym(Symbol::Lt) {
-            self.next();
+            self.next_as(LayoutRole::GenericOpen);
             while !self.is_sym(Symbol::Gt) {
                 args.push(self.type_union()?);
                 if self.is_kw(Keyword::As)
@@ -2017,7 +2067,7 @@ impl Parser<'_> {
                     self.expect_sym(Symbol::Comma)?;
                 }
             }
-            self.expect_sym(Symbol::Gt)?;
+            self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         }
         Ok(args)
     }
@@ -2096,7 +2146,7 @@ impl Parser<'_> {
     #[inline(never)]
     fn fn_type(&mut self) -> PResult<Type> {
         let start = self.next().span.start;
-        self.expect_sym(Symbol::LParen)?;
+        self.expect_as(Symbol::LParen, LayoutRole::CallOpen)?;
         let mut params = Vec::new();
         while !self.is_sym(Symbol::RParen) {
             params.push(self.ty()?);
@@ -2332,7 +2382,7 @@ impl Parser<'_> {
     /// `[ expression ]` of an index (§5.3.1): exactly one expression; line breaks are
     /// allowed inside. Returns the index and the `[`.
     fn index_brackets(&mut self) -> PResult<(Expr, Span)> {
-        let open = self.expect_sym(Symbol::LBracket)?;
+        let open = self.expect_as(Symbol::LBracket, LayoutRole::IndexOpen)?;
         let index = self.with_header(Header::None, Self::expression)?;
         if self.is_sym(Symbol::Comma) {
             return Err(self.error_here(
@@ -2356,8 +2406,8 @@ impl Parser<'_> {
     #[inline(never)]
     fn coalesce_tail(&mut self, start: u32, left: Expr) -> PResult<Expr> {
         self.enter()?;
-        let first = self.next().span;
-        let second = self.next().span;
+        let first = self.next_as(LayoutRole::Infix).span;
+        let second = self.next_as(LayoutRole::Joined).span;
         let op_span = Span::new(first.start, second.end);
         let right_start = self.start();
         let mut right = self.binary(0)?;
@@ -2373,9 +2423,9 @@ impl Parser<'_> {
 
     fn block(&mut self) -> PResult<Block> {
         self.enter()?;
-        let open = self.expect_sym(Symbol::LBrace)?;
+        let open = self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         let stmts = self.with_header(Header::None, Self::block_body)?;
-        self.expect_sym(Symbol::RBrace)?;
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
         self.depth -= 1;
         Ok(Block { stmts, span: self.span_from(open.start) })
     }
@@ -2503,7 +2553,7 @@ impl Parser<'_> {
         let op = self.compound_operator().ok_or_else(|| self.unexpected())?;
         let name = self.expect_ident()?;
         let op_start = self.next().span.start;
-        let op_span = Span::new(op_start, self.next().span.end);
+        let op_span = Span::new(op_start, self.next_as(LayoutRole::Joined).span.end);
         let right = self.expression()?;
         let left = Expr { kind: ExprKind::Var(name.name.clone()), span: op_span };
         let value = Expr {
@@ -2703,7 +2753,9 @@ impl Parser<'_> {
             }
             self.enter()?;
             wraps += 1;
-            let op_span = self.next().span;
+            let op_span = self
+                .next_as(if op == BinaryOp::Range { LayoutRole::Range } else { LayoutRole::Plain })
+                .span;
             let right = self.binary(op.precedence())?;
             let kind =
                 ExprKind::Binary { op, op_span, left: Box::new(left), right: Box::new(right) };
@@ -2730,7 +2782,7 @@ impl Parser<'_> {
         let mut starts = Vec::new();
         while self.is_sym(Symbol::Minus) {
             self.enter()?;
-            starts.push(self.next().span.start);
+            starts.push(self.next_as(LayoutRole::Prefix).span.start);
         }
         let mut operand = self.postfix()?;
         while let Some(start) = starts.pop() {
@@ -2838,7 +2890,7 @@ impl Parser<'_> {
                 }
                 Symbol::Star if self.at_forward() => {
                     self.enter()?;
-                    self.next();
+                    self.next_as(LayoutRole::Postfix);
                     ExprKind::Forward { operand: Box::new(expr), star: span }
                 }
                 Symbol::Question => {
@@ -2934,7 +2986,7 @@ impl Parser<'_> {
         }
         self.with_header(Header::None, |p| {
             p.enter()?;
-            let open = p.expect_sym(Symbol::LBrace)?;
+            let open = p.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
             let mut params = Parameters::default();
             if bound {
                 loop {
@@ -2950,7 +3002,7 @@ impl Parser<'_> {
             }
             let mut stmts = p.block_body()?;
             let params = params.install(&None, &mut stmts)?;
-            p.expect_sym(Symbol::RBrace)?;
+            p.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
             p.depth -= 1;
             let span = p.span_from(open.start);
             if p.is_sym(Symbol::LBrace) && !p.peek().newline_before {
@@ -3226,7 +3278,7 @@ impl Parser<'_> {
         name.name = format!("[{}]", name.name);
         let mut args = Vec::new();
         if self.at_same_line_paren() {
-            self.next();
+            self.next_as(LayoutRole::CallOpen);
             let arg = self.expect_ident()?;
             args.push(Pattern { span: arg.span, kind: PatternKind::Bind(arg) });
             self.expect_sym(Symbol::RParen)?;
@@ -3236,7 +3288,7 @@ impl Parser<'_> {
     }
 
     fn arm_list(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
-        let open = self.expect_sym(Symbol::LBrace)?;
+        let open = self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         if self.is_sym(Symbol::RBrace) {
             return Err(syntax_error(format!("A {what} needs at least one arm"), open));
         }
@@ -3268,7 +3320,7 @@ impl Parser<'_> {
             arms.push(MatchArm { pattern, guard, body, span: self.span_from(arm_start) });
             self.expect_new_line()?;
         }
-        self.expect_sym(Symbol::RBrace)?;
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
         Ok(arms)
     }
 

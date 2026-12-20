@@ -32,6 +32,7 @@ as written.
 ```sh
 mise run telos:run examples/approval.telos
 mise run telos:check --types examples/atm.telos
+mise run telos:fmt --check tools/formatter.telos
 echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
 mise run telos help        # any subcommand
 mise run build:cli         # target/debug/telos; --release for target/release/telos

@@ -76,6 +76,7 @@ root. The [development guide](docs/development.md) lists the full set of tasks.
 ```sh
 mise run setup                              # toolchains and dependencies
 mise run telos:run examples/approval.telos  # the native CLI
+mise run telos:fmt --check tools/formatter.telos # formatter written in Telos
 mise run dev                                # local REPL on http://127.0.0.1:4173/repl/
 mise run test                               # Rust and JavaScript tests
 mise run check                              # everything CI runs

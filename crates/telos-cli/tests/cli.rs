@@ -942,3 +942,43 @@ fn bind_escapes_a_module_id_that_could_end_a_comment() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- fmt: the formatter runs as ordinary Telos code ----
+
+#[test]
+fn fmt_stdin_and_check() {
+    let input = "fn main(){1+2}";
+    let expected = "fn main() {\n    1 + 2\n}\n";
+    expect(&telos_with(&["fmt", "-"], input), 0, expected, "");
+    expect(&telos_with(&["fmt", "--check", "-"], input), 1, "", "<stdin>: needs formatting\n");
+    expect(&telos_with(&["fmt", "--check", "-"], expected), 0, "", "");
+    let bad = telos_with(&["fmt", "-"], "fn main(){");
+    assert_eq!(bad.code, 1);
+    assert!(bad.err.contains("error[syntax]"));
+    assert!(bad.out.is_empty());
+    assert_eq!(telos_with(&["fmt", "--write", "-"], input).code, 64);
+    assert_eq!(telos(&["fmt", "--check", "--write", "pure.telos"]).code, 64);
+    assert_eq!(telos(&["fmt", "pure.telos", "effects.telos"]).code, 64);
+}
+
+#[test]
+fn fmt_write_validates_every_file_before_touching_any() {
+    let dir = scratch("fmt");
+    std::fs::write(dir.join("a.telos"), "fn a(){ 1}").unwrap();
+    std::fs::write(dir.join("b.telos"), "fn b(){").unwrap();
+    let rejected = telos_in(&dir, &["fmt", "--write", "a.telos", "b.telos"], "");
+    assert_eq!(rejected.code, 1);
+    assert_eq!(std::fs::read_to_string(dir.join("a.telos")).unwrap(), "fn a(){ 1}");
+    assert_eq!(std::fs::read_to_string(dir.join("b.telos")).unwrap(), "fn b(){");
+
+    std::fs::write(dir.join("b.telos"), "import unknown/module\nfn b(){a()}").unwrap();
+    expect(&telos_in(&dir, &["fmt", "--write", "a.telos", "b.telos"], ""), 0, "", "");
+    assert_eq!(std::fs::read_to_string(dir.join("a.telos")).unwrap(), "fn a() {\n    1\n}\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("b.telos")).unwrap(),
+        "import unknown/module\nfn b() {\n    a()\n}\n"
+    );
+    expect(&telos_in(&dir, &["fmt", "--check", "a.telos", "b.telos"], ""), 0, "", "");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

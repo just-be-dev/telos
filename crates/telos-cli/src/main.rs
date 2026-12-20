@@ -3,6 +3,7 @@
 //! ```text
 //! telos check [--types] [--allow-incomplete] FILE...
 //! telos run [--entry NAME] FILE [ARG...]
+//! telos fmt [--check | --write] FILE...
 //! telos inspect [--entry NAME]... FILE
 //! telos bind --target TARGET --out DIR [--entry NAME]... FILE
 //! ```
@@ -17,6 +18,7 @@ mod bind;
 mod check;
 mod cli;
 mod exit;
+mod format;
 mod grants;
 mod input;
 mod inspect;

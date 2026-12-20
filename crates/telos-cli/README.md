@@ -1,6 +1,6 @@
 # telos-cli
 
-`telos` checks and runs Telos programs from files or standard input. It needs
+`telos` checks, runs and formats Telos programs from files or standard input. It needs
 native I/O, so it is left out of the wasm32 build in `mise run check:rust`.
 
 ```sh
@@ -19,6 +19,7 @@ the directory you run mise from, and standard input is passed through.
 telos check [--types] [--allow-incomplete] FILE...
 telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
 telos inspect [--entry NAME]... FILE
+telos fmt [--check | --write] FILE...
 telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
            [--force | --check] FILE
 telos bind --list-targets
@@ -42,6 +43,22 @@ checker gate, then the runtime's load), so only a verified program runs, and cal
 `NAME` (default `main`) with the `ARG`s. The result goes to stdout, rendered as the
 runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flags come
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
+
+**`fmt`** formats the source without evaluating or type-checking the input
+program. With one file (or `-` for stdin), it prints the formatted source to
+stdout. `--write` replaces changed files in place; `--check` writes nothing and
+exits 1 if any file needs formatting. Both flags accept multiple files. Syntax
+errors and formatter safety refusals are reported on stderr; no files are
+written if any input cannot be parsed or safely formatted. Imports need not
+resolve. The formatting logic is [written in Telos](../../tools/formatter.telos);
+see [the formatter guide](../../tools/README.md) for style and architecture.
+
+```sh
+telos fmt main.telos
+telos fmt --write main.telos helpers.telos
+telos fmt --check main.telos helpers.telos
+echo 'fn main(){1+2}' | telos fmt -
+```
 
 **`inspect`** prints the program's host contract as JSON
 ([docs/host-contract.md](../../docs/host-contract.md)); **`bind`** writes host bindings
@@ -96,8 +113,8 @@ escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 
 | Status | Meaning                                                                                 |
 | ------ | --------------------------------------------------------------------------------------- |
-| 0      | every file verified (`check`), or the entry returned a value that is not `Err` (`run`)  |
-| 1      | a file was rejected (syntax or type error) or could not be read; `bind --check`: stale bindings |
+| 0      | every file verified (`check`), a value returned (`run`), or formatting succeeded (`fmt`)  |
+| 1      | a file was rejected (syntax or type error) or could not be read; `bind --check`: stale bindings; `fmt --check`: needs formatting |
 | 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses) |
 | 3      | `run`: the entry returned `Err(...)` (printed on stdout)                                |
 | 4      | `run`: a defect ended the run (§8), e.g. `error[frame-limit]`                           |
