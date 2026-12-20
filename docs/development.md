@@ -101,7 +101,7 @@ Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design;
 | `build:wasm`         | `target/wasm/telos.wasm`, with its size and SHA-256                                                  |
 | `wasm:check`         | `artifacts/telos.wasm` matches its manifest and the Rust sources; `--rebuild` compares a fresh build |
 | `wasm:artifact`      | Build the ignored `artifacts/telos.wasm` and its manifest locally                                    |
-| `wasm:bless`         | Re-record the Wasm protocol transcript after an intended change                                      |
+| `wasm:bless`         | Re-record the Wasm protocol and artifact transcripts after an intended change                        |
 | `build:wasm:runtime` | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))  |
 | `wasm:bench`         | Load and call cost of the same programs in both modules (source and artifact)                        |
 | `wasm:size`          | Raw, gzip and brotli sizes of both modules; fails over 500 KiB compressed for the runtime-only one   |
