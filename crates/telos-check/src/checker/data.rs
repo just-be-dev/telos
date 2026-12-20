@@ -183,7 +183,7 @@ impl Checker<'_> {
         }
         let args: Vec<Ty> = self.at_site(decl.span, |c| c.resolve_args(&name.name, args));
         self.union_def(target, visiting)?;
-        Some(self.store.alternatives(&name.name, &args))
+        Some(self.store.instantiate_alternatives(&name.name, &args))
     }
 
     /// Add `alt` to a union under construction: the same identity twice is one case.
@@ -335,7 +335,11 @@ impl Checker<'_> {
     pub(super) fn instantiate_ctor(&mut self, owner: &str, name: &str) -> Option<(Vec<Ty>, Ty)> {
         let def = self.store.unions.get(owner)?.clone();
         let args: Vec<Ty> = def.params.iter().map(|_| self.store.fresh()).collect();
-        let alt = self.store.alternatives(owner, &args).into_iter().find(|a| a.name == name)?;
+        let alt = self
+            .store
+            .instantiate_alternatives(owner, &args)
+            .into_iter()
+            .find(|a| a.name == name)?;
         Some((alt.fields, Ty::Union(owner.to_owned(), args)))
     }
 
@@ -369,7 +373,7 @@ impl Checker<'_> {
         ty: &Ty,
     ) -> Option<Vec<Ty>> {
         if let Ty::Union(union, args) = self.store.prune(ty) {
-            let alts = self.store.alternatives(&union, &args);
+            let alts = self.store.instantiate_alternatives(&union, &args);
             let Some(alt) = alts.into_iter().find(|a| a.name == name) else {
                 let message = format!("{name} is not a case of {}", self.fmt(ty));
                 self.error(codes::PATTERN, message, p.span);

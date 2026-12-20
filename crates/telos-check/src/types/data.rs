@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::{Mismatch, Mode, Store, Ty, Unify, VarId};
+use super::{Mismatch, Mode, ReqId, Store, Ty, Unify, VarId};
 
 /// One alternative of a tagged union: a constructor identity (the union that declares
 /// it and its name) and its payload, instantiated.
@@ -46,8 +46,39 @@ impl Store {
         Some((fields, rest))
     }
 
+    /// A constructor and its pattern each instantiate the typed requirements
+    /// in their payload. For example, Action<A> may contain a closure that
+    /// requires Read<A> even when A occurs nowhere in the closure's result.
+    pub(crate) fn instantiate_alternatives(&mut self, name: &str, args: &[Ty]) -> Vec<Alt> {
+        let Some(def) = self.unions.get(name) else { return Vec::new() };
+        if def.params.is_empty() {
+            return self.alternatives(name, args);
+        }
+        let map: HashMap<VarId, Ty> =
+            def.params.iter().copied().zip(args.iter().cloned()).collect();
+        let mut rows = Vec::new();
+        for field in def.alts.iter().flat_map(|a| &a.fields) {
+            self.req_rows(field, &mut rows);
+        }
+        let mut replacements = HashMap::new();
+        for q in rows {
+            let Some(mut keys) = self.reqs.layout(q).cloned() else { continue };
+            for (_, types) in &mut keys {
+                for ty in types {
+                    *ty = self.subst(ty, &map, &replacements);
+                }
+            }
+            replacements.insert(q, self.reqs.specialize(q, self.level, keys));
+        }
+        self.alternatives_with(name, args, &replacements)
+    }
+
     /// The alternatives of union `name` instantiated with `args`.
     pub(crate) fn alternatives(&self, name: &str, args: &[Ty]) -> Vec<Alt> {
+        self.alternatives_with(name, args, &HashMap::new())
+    }
+
+    fn alternatives_with(&self, name: &str, args: &[Ty], rows: &HashMap<ReqId, ReqId>) -> Vec<Alt> {
         let Some(def) = self.unions.get(name) else { return Vec::new() };
         let map: HashMap<VarId, Ty> =
             def.params.iter().copied().zip(args.iter().cloned()).collect();
@@ -56,37 +87,38 @@ impl Store {
             .map(|a| Alt {
                 owner: a.owner.clone(),
                 name: a.name.clone(),
-                fields: a.fields.iter().map(|f| self.subst(f, &map)).collect(),
+                fields: a.fields.iter().map(|f| self.subst(f, &map, rows)).collect(),
             })
             .collect()
     }
 
     /// `t` with the variables of `map` replaced.
-    pub(crate) fn subst(&self, t: &Ty, map: &HashMap<VarId, Ty>) -> Ty {
+    fn subst(&self, t: &Ty, map: &HashMap<VarId, Ty>, rows: &HashMap<ReqId, ReqId>) -> Ty {
         match self.prune(t) {
             Ty::Var(v) => map.get(&v).cloned().unwrap_or(Ty::Var(v)),
-            Ty::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.subst(i, map)).collect()),
-            Ty::Option(item) => Ty::option(self.subst(&item, map)),
-            Ty::List(item) => Ty::list(self.subst(&item, map)),
-            Ty::Result(ok, row) => Ty::result(self.subst(&ok, map), row),
+            Ty::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.subst(i, map, rows)).collect()),
+            Ty::Option(item) => Ty::option(self.subst(&item, map, rows)),
+            Ty::List(item) => Ty::list(self.subst(&item, map, rows)),
+            Ty::Result(ok, row) => Ty::result(self.subst(&ok, map, rows), row),
             Ty::Fn(params, ret, req) => Ty::func(
-                params.iter().map(|p| self.subst(p, map)).collect(),
-                self.subst(&ret, map),
-                req,
+                params.iter().map(|p| self.subst(p, map, rows)).collect(),
+                self.subst(&ret, map, rows),
+                rows.get(&req).copied().unwrap_or(req),
             ),
             Ty::Record(fields, rest) => Ty::Record(
-                fields.iter().map(|(k, f)| (k.clone(), self.subst(f, map))).collect(),
-                rest.map(|r| Box::new(self.subst(&r, map))),
+                fields.iter().map(|(k, f)| (k.clone(), self.subst(f, map, rows))).collect(),
+                rest.map(|r| Box::new(self.subst(&r, map, rows))),
             ),
-            Ty::Packed(f) => Ty::Packed(Box::new(self.subst(&f, map))),
-            Ty::Request(e, a) => {
-                Ty::Request(Box::new(self.subst(&e, map)), Box::new(self.subst(&a, map)))
-            }
+            Ty::Packed(f) => Ty::Packed(Box::new(self.subst(&f, map, rows))),
+            Ty::Request(e, a) => Ty::Request(
+                Box::new(self.subst(&e, map, rows)),
+                Box::new(self.subst(&a, map, rows)),
+            ),
             Ty::Interface(n, args) => {
-                Ty::Interface(n, args.iter().map(|a| self.subst(a, map)).collect())
+                Ty::Interface(n, args.iter().map(|a| self.subst(a, map, rows)).collect())
             }
             Ty::Union(name, args) => {
-                Ty::Union(name, args.iter().map(|a| self.subst(a, map)).collect())
+                Ty::Union(name, args.iter().map(|a| self.subst(a, map, rows)).collect())
             }
             other => other,
         }
@@ -192,8 +224,8 @@ impl Store {
         if mode == Mode::Unify {
             return Err(self.mismatch(a, e));
         }
-        let target = self.alternatives(&y, &ys);
-        for alt in self.alternatives(&x, &xs) {
+        let target = self.instantiate_alternatives(&y, &ys);
+        for alt in self.instantiate_alternatives(&x, &xs) {
             let Some(t) = target.iter().find(|t| t.owner == alt.owner && t.name == alt.name) else {
                 return Err(Mismatch::shape(format!(
                     "{} is not a case of {} (expected {}, found {})",

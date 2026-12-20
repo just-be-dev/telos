@@ -70,6 +70,23 @@ At a call, resolve each required implicit implementation parameter in the callin
 
 Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
 
+**Stored callables.** A function value keeps the typed keys of its invocation requirements when returned, assigned to a cell, or stored in a record, collection or variant. When the destination declares a callable contract, match the producer's requirements by key, independent of slot order. A producer may use a subset of the declared requirements. Substitute type arguments in the keys along with the parameters and result. Storing the callable does not select an implementation for an incoming requirement.
+
+```text
+type Action<A> = | Local(fn() -> A requires Read<A>)
+effect Read<T> = Get -> T
+impl number(n: Int) for Read<Int> { Get => n }
+
+fn main() requires {} {
+    let action = Local(fn() -> Int requires Read<Int> { Read.Get })
+    match action {
+        Local(f) => (f() given number(1), f() given number(2))
+    }
+}
+```
+
+The two calls return `(1, 2)`. An explicit receiver captured by the closure would still be subject to §6.3. A `Read<String>` implementation cannot answer either call.
+
 **Core. Multiple requirements of one interface.** An implicit requirement's key consists of the nominal effect declaration and its key arguments (§5.6.6). A row may contain several keys of the same interface. This applies to written and inferred rows, callable parameters, row spreads and implementation prerequisites. Explicit identities remain separate (§6.1.1).
 
 ```telos
@@ -251,7 +268,7 @@ fn apply(f, value) { f(value) }
 
 The two inputs of `display_pair` determine separate sets of payload requirements. A nested match can use both payloads in a single instance. In `display_all`, the element type determines the family of `display`. Its requirements flow through the callback row of `List.map` (§5.8). The same rule applies to `apply(display, event)`, even though the argument determining the family follows the callback. A partial application can learn its remaining family from its use. Check the requirements when the resulting function runs.
 
-The prototype follows direct calls, immutable local bindings, and callbacks with a declared or forwarded row. When an intervening handler or fork could change how a forwarded key is resolved, the prototype requires a declared callback instance. An escaping function with unresolved evidence and a host entry point with an open family still need a concrete wrapper. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
+For conditional requirements over an open family, the prototype follows direct calls, immutable local bindings, and callbacks with a declared or forwarded row. When an intervening handler or fork could change how a forwarded key is resolved, the prototype requires a declared callback instance. An escaping function with unresolved evidence and a host entry point with an open family still need a concrete wrapper. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
 
 #### 5.6.4 Retaining an implementation
 

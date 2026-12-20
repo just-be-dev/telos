@@ -108,7 +108,9 @@ impl Checker<'_> {
                     {
                         (self.list(items, (**item).clone()), None)
                     }
-                    _ if *mutable => (self.expr(init), None),
+                    _ if *mutable || matches!(declared, Some(Ty::Fn(..))) => {
+                        (self.expr(init), None)
+                    }
                     (ExprKind::Var(n), _)
                         if self.scope.lookup(n).is_none() && self.members.rows.contains(n) =>
                     {
@@ -264,19 +266,28 @@ impl Checker<'_> {
         self.expr_in(e, false)
     }
 
-    /// An expression. A function value with generic requirements that the parent does
-    /// not consume ([`Checker::consuming`]) escapes ([`Checker::escape_value`]).
+    /// A projected callable gets its slots from its type. A value entering
+    /// storage gets a distinct occurrence at which to adapt its slot order.
     fn expr_in(&mut self, e: &Expr, capture: bool) -> Ty {
         let consuming = std::mem::take(&mut self.consuming);
         let t = self.expr_kind(e, capture);
+        if self.value_needs.is_none()
+            && let Ty::Fn(_, _, q) = self.store.prune(&t)
+            && self.store.reqs.layout(q).is_some()
+        {
+            self.value_needs = Some(super::canonical::ValueNeeds {
+                needs: super::canonical::Needs::Stored(q),
+                span: e.anchor(),
+            });
+        }
         if !consuming && let Some(value) = self.value_needs.take() {
-            self.escape_value(value);
+            return self.store_value(t, value);
         }
         t
     }
 
     /// Check `e` where its function value's generic requirements are followed: they
-    /// are returned rather than rejected.
+    /// are returned directly to the caller.
     pub(super) fn consumed(&mut self, e: &Expr) -> (Ty, Option<super::canonical::ValueNeeds>) {
         self.consuming = true;
         let t = self.expr(e);
@@ -581,8 +592,7 @@ impl Checker<'_> {
         if let Some(local) = self.scope.lookup(name).cloned() {
             self.touch(&local, span);
             if let Some(needs) = local.needs {
-                let what = format!("{name}, used as a value,");
-                self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
+                self.value_needs = Some(super::canonical::ValueNeeds { needs, span });
             }
             return local.ty;
         }
@@ -615,12 +625,11 @@ impl Checker<'_> {
                     return sig;
                 }
             } else if let Some((sig, tracked, _)) = self.instantiate_tracked(name) {
-                // Its generic requirements go with the value; rejected unless consumed.
+                // Its generic requirements go with the value.
                 let needs = self.generic_needs(tracked);
                 if !needs.is_empty() {
-                    let what = format!("{name}, used as a value,");
                     let needs = super::canonical::Needs::Fixed(needs);
-                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
+                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span });
                 }
                 return sig;
             }
@@ -767,8 +776,7 @@ impl Checker<'_> {
         self.scope.depth -= 1;
         self.scope.pop();
         let needs = super::canonical::Needs::Closure(closure);
-        let what = "This closure".to_owned();
-        self.value_needs = Some(super::canonical::ValueNeeds { needs, span, what });
+        self.value_needs = Some(super::canonical::ValueNeeds { needs, span });
         Ty::func(params, ret, req)
     }
 
@@ -894,7 +902,7 @@ impl Checker<'_> {
         let fields = match (&result, name) {
             (Ty::Union(owner, args), _) => self
                 .store
-                .alternatives(owner, args)
+                .instantiate_alternatives(owner, args)
                 .into_iter()
                 .find(|a| a.name == name)
                 .map(|a| a.fields),
@@ -1070,11 +1078,10 @@ impl Checker<'_> {
             if tracked && op_callee {
                 self.pending_ambient = Some((effect, args));
             } else {
-                // The request's instance goes with the value; rejected unless consumed.
+                // The request's instance goes with the value.
                 if self.generic_effect(&effect) {
                     let needs = super::canonical::Needs::Fixed(vec![(effect.clone(), args)]);
-                    let what = format!("Operation {name}, used as a value,");
-                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at, what });
+                    self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at });
                 }
                 self.store.reqs.add(req, [effect]);
             }
@@ -1476,7 +1483,7 @@ impl Checker<'_> {
         let mut closure = None;
         match callee_needs.as_ref().map(|v| &v.needs) {
             Some(super::canonical::Needs::Fixed(needs)) => tracked = Some(needs.clone()),
-            Some(super::canonical::Needs::Closure(k)) => closure = Some(*k),
+            Some(n) => closure = Some(n.clone()),
             None => {}
         }
         let c = self.store.prune(&c);
@@ -1580,7 +1587,7 @@ impl Checker<'_> {
                                 t = Ty::Fn(ps, ret, fresh);
                             }
                         } else if let Some(v) = value {
-                            self.escape_value(v)
+                            t = self.store_value(t, v)
                         }
                         return Some((t, x.anchor()));
                     }
@@ -1593,18 +1600,18 @@ impl Checker<'_> {
                     {
                         member_args.push((n.clone(), x.span, q));
                     }
-                    if let Some(value) = value {
-                        let arity = match self.store.prune(&t) {
-                            Ty::Fn(ps, ..) => ps.len(),
-                            _ => 0,
-                        };
-                        self.sites.push(super::canonical::Pending::Match {
-                            needs: value.needs,
-                            declared,
-                            span: x.anchor(),
-                            arity,
-                        });
-                    }
+                    // A callback argument is also a storage boundary. Adapt
+                    // this occurrence without changing the producer's layout.
+                    let t = if let Some(mut value) = value {
+                        value.span = x.anchor();
+                        let t = self.store_value(t, value);
+                        if let Ty::Fn(_, _, q) = &t {
+                            self.store.reqs.set_layout(*q, declared);
+                        }
+                        t
+                    } else {
+                        t
+                    };
                     Some((t, x.anchor()))
                 }
                 Arg::Hole(_) => None,
@@ -1721,8 +1728,7 @@ impl Checker<'_> {
         }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
-            // stay in its row by name, and its generic ones go with the value (rejected
-            // unless consumed).
+            // stay in its row and its generic keys go with the value.
             let req = req.unwrap_or_else(|| self.store.req());
             let mut needs = self.generic_needs(tracked.unwrap_or_default());
             if let Some((effect, args)) = ambient {
@@ -1731,14 +1737,13 @@ impl Checker<'_> {
                 }
                 self.store.reqs.add(req, [effect]);
             }
-            let what = "This partial application".to_owned();
             let needs = match closure {
-                Some(k) => Some(super::canonical::Needs::Closure(k)),
+                Some(k) => Some(k),
                 None if !needs.is_empty() => Some(super::canonical::Needs::Fixed(needs)),
                 None => None,
             };
             if let Some(needs) = needs {
-                self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at, what });
+                self.value_needs = Some(super::canonical::ValueNeeds { needs, span: at });
             }
             return Ty::func(rest, ret, req);
         }

@@ -108,6 +108,10 @@ pub(crate) struct Fold {
 #[derive(Clone, Debug)]
 struct Slot {
     contract: Option<Contract>,
+    // Only rows related as function *values* share a calling convention.
+    // Ordinary requirement propagation (e.g. performing a call) never joins them.
+    layout_parent: ReqId,
+    layout: Option<Instances>,
     names: BTreeSet<String>,
     /// The written bound, with where it was written.
     bound: Option<(BTreeSet<String>, Origin)>,
@@ -124,6 +128,45 @@ pub(crate) struct Reqs {
 }
 
 impl Reqs {
+    fn root(&self, mut q: ReqId) -> ReqId {
+        while self.slots[q].layout_parent != q {
+            q = self.slots[q].layout_parent;
+        }
+        q
+    }
+
+    pub(crate) fn layout(&self, q: ReqId) -> Option<&Instances> {
+        self.slots[self.root(q)].layout.as_ref()
+    }
+
+    pub(crate) fn set_layout(&mut self, q: ReqId, layout: Instances) {
+        let root = self.root(q);
+        self.slots[root].layout = Some(layout);
+    }
+
+    /// Specialize a bounded callable in a union declaration without changing
+    /// the declaration's keys or sharing its row across type applications.
+    pub(crate) fn specialize(&mut self, q: ReqId, level: u32, layout: Instances) -> ReqId {
+        let slot = &self.slots[q];
+        let Some((names, origin)) = slot.bound.clone() else { return q };
+        let fresh = self.bounded(names, origin, level);
+        self.set_layout(fresh, layout);
+        fresh
+    }
+
+    pub(crate) fn join_layouts(&mut self, a: ReqId, b: ReqId) {
+        let (a, b) = (self.root(a), self.root(b));
+        if a == b {
+            return;
+        }
+        let (root, child) = (a.min(b), a.max(b));
+        self.slots[child].layout_parent = root;
+        let other = self.slots[child].layout.take();
+        if self.slots[root].layout.as_ref().is_none_or(Vec::is_empty) && other.is_some() {
+            self.slots[root].layout = other;
+        }
+    }
+
     pub(crate) fn contract(&self, r: ReqId) -> Option<&Contract> {
         self.slots[r].contract.as_ref()
     }
@@ -138,6 +181,8 @@ impl Reqs {
     pub(crate) fn fresh(&mut self, level: u32) -> ReqId {
         self.slots.push(Slot {
             contract: None,
+            layout_parent: self.slots.len(),
+            layout: None,
             names: BTreeSet::new(),
             bound: None,
             out: Vec::new(),
@@ -151,6 +196,8 @@ impl Reqs {
     pub(crate) fn bounded(&mut self, names: BTreeSet<String>, origin: Origin, level: u32) -> ReqId {
         self.slots.push(Slot {
             contract: None,
+            layout_parent: self.slots.len(),
+            layout: None,
             names: names.clone(),
             bound: Some((names, origin)),
             out: Vec::new(),
@@ -322,7 +369,9 @@ impl Reqs {
             return *c;
         }
         let slot = &self.slots[r];
-        if (slot.bound.is_some() && slot.contract.is_none()) || slot.level <= level {
+        if (slot.bound.is_some() && slot.contract.is_none() && self.layout(r).is_none())
+            || slot.level <= level
+        {
             return r;
         }
         let bound = slot.bound.clone();
