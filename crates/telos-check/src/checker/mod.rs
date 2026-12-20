@@ -1139,7 +1139,12 @@ impl<'p> Checker<'p> {
                 let params = params.iter().map(|p| self.resolve(p)).collect();
                 let ret_ty = ret.as_ref().map_or(Ty::Unit, |r| self.resolve(r));
                 let full = ret.as_deref().map(full_rows_of).unwrap_or_default();
+                let mark = self.effect_args_here.len();
                 let req = self.callable_row(requires.as_ref(), full, node.span);
+                let written = self.effect_args_here.split_off(mark);
+                if !written.is_empty() {
+                    self.store.reqs.set_layout(req, written);
+                }
                 Ty::func(params, ret_ty, req)
             }
             TypeKind::Full { payload, rows } => {
@@ -1853,9 +1858,12 @@ impl<'p> Checker<'p> {
             .map(|p| {
                 let mark = self.effect_args_here.len();
                 let t = self.resolve_or_fresh(p.ty.as_ref());
-                let written = self.effect_args_here.split_off(mark);
-                let callable = p.ty.as_ref().is_some_and(|t| matches!(t.kind, TypeKind::Fn { .. }));
-                needs.push((callable && !written.is_empty()).then_some(written));
+                self.effect_args_here.truncate(mark);
+                let written = match &t {
+                    Ty::Fn(_, _, q) => self.store.reqs.layout(*q).cloned(),
+                    _ => None,
+                };
+                needs.push(written);
                 t
             })
             .collect();

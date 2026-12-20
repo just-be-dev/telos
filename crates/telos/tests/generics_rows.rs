@@ -538,12 +538,11 @@ fn main() {{
 }}
 "
     );
-    rejected(&mismatch, "but the parameter it is passed for declares Display<Int>");
+    rejected(&mismatch, "but its destination declares Display<Int>");
 }
 
 #[test]
-fn unroutable_generic_requests_are_rejected() {
-    let escape = "the closure is used where this prototype does not follow its calls";
+fn stored_generic_requests_are_resolved_on_invocation() {
     let returned = format!(
         "{INSTANCES}
 fn mk() -> fn(Int) -> String requires Display<Int> {{
@@ -553,7 +552,7 @@ fn mk() -> fn(Int) -> String requires Display<Int> {{
 fn main() {{ mk()(1) given intd }}
 "
     );
-    rejected(&returned, escape);
+    assert_eq!(run(&returned), r#""int""#);
     let cell = format!(
         "{INSTANCES}
 fn main() {{
@@ -562,7 +561,7 @@ fn main() {{
 }}
 "
     );
-    rejected(&cell, escape);
+    assert_eq!(run(&cell), r#""int""#);
     let projected = format!(
         "{INSTANCES}
 type Box = {{ f: fn(Int) -> String }}
@@ -573,7 +572,7 @@ fn main() {{
 }}
 "
     );
-    rejected(&projected, escape);
+    assert_eq!(run(&projected), r#""int""#);
     let parameter = format!(
         "{INSTANCES}
 fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> {{ f }}
@@ -581,27 +580,158 @@ fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String require
 fn main() {{ keep(fn(x: Int) {{ Display.Show(x) }})(1) given intd }}
 "
     );
-    rejected(&parameter, "f, used as a value, requires the generic effect Display");
+    assert_eq!(run(&parameter), r#""int""#);
     let stored = format!(
         "{INSTANCES}
 fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
 
 fn main() {{
-    let p = (two(_, 1), 0)
-    \"x\"
+    let p = [two(_, 1)]
+    p[0](2) given intd
 }}
 "
     );
-    rejected(&stored, "This partial application requires the generic effect Display");
+    assert_eq!(run(&stored), r#""int""#);
     let operation = format!(
         "{INSTANCES}
 fn main() {{
-    let p = (Display.Show, 0)
-    \"x\"
+    let p = [Display<Int>.Show]
+    p[0](2) given intd
 }}
 "
     );
-    rejected(&operation, "Operation Show, used as a value, requires the generic effect Display");
+    assert_eq!(run(&operation), r#""int""#);
+}
+
+const READERS: &str = r#"
+effect Read<T> = Get -> T
+impl number(n: Int) for Read<Int> { Get => n }
+impl text() for Read<String> { Get => "hello" }
+"#;
+
+#[test]
+fn a_stored_closure_uses_the_callers_key_and_keeps_its_ordinary_captures() {
+    let program = r#"
+type Action = | Local(fn() -> Int requires Read<Int>)
+fn make(delta: Int) -> Action requires {} {
+    Local(fn() -> Int requires Read<Int> { Read.Get + delta })
+}
+fn main() requires {} {
+    let action = make(10)
+    match action {
+        Local(f) => ((f() given text()) given number(1), f() given number(2))
+    }
+}
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), "(11, 12)");
+}
+
+#[test]
+fn stored_layouts_are_instantiated_with_their_result_types() {
+    let program = r#"
+fn make<T>(sample: T) -> (fn() -> T requires Read<T>) requires {} {
+    fn() -> T requires Read<T> { Read.Get }
+}
+fn main() requires {} {
+    let a = make(1)
+    let b = make("x")
+    (a(), b()) given { number(3), text() }
+}
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), r#"(3, "hello")"#);
+}
+
+#[test]
+fn generic_variant_payloads_instantiate_their_own_evidence() {
+    let program = r#"
+type Action<A> = | Local(fn() -> A requires Read<A>)
+fn make<T>(sample: T) -> Action<T> requires {} {
+    Local(fn() -> T requires Read<T> { Read.Get })
+}
+fn invoke<T>(action: Action<T>) -> T requires Read<T> {
+    match action { Local(f) => f() }
+}
+fn main() requires {} {
+    (invoke(make("x")), invoke(make(5))) given { number(7), text() }
+}
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), r#"("hello", 7)"#);
+}
+
+#[test]
+fn a_returned_callback_adapts_the_order_of_multiple_instances() {
+    let program = r#"
+fn make() -> (fn() -> (Int, String) requires { Read<String>, Read<Int> }) requires {} {
+    fn() -> (Int, String) requires { Read<String>, Read<Int> } {
+        (Read<Int>.Get, Read<String>.Get)
+    }
+}
+fn apply(f: fn() -> (Int, String) requires { Read<Int>, Read<String> })
+    requires { Read<Int>, Read<String> } { f() }
+fn main() requires {} { apply(make()) given { number(5), text() } }
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), r#"(5, "hello")"#);
+}
+
+#[test]
+fn stored_requirements_survive_inference_and_cell_updates() {
+    let program = r#"
+fn make() { [fn() -> Int { Read<Int>.Get }] }
+fn main() requires {} {
+    let actions = make()
+    mut f = actions[0]
+    let a = (f() given text()) given number(7)
+    f = fn() -> Int { Read<Int>.Get + 1 }
+    (a, (f() given text()) given number(8))
+}
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), "(7, 9)");
+}
+
+#[test]
+fn canonical_resolution_of_a_stored_requirement_happens_at_each_call() {
+    let program = r#"
+impl Read<Int> { Get => 9 }
+fn make() -> (fn() -> Int requires Read<Int>) requires {} {
+    fn() -> Int requires Read<Int> { Read.Get }
+}
+fn main() requires {} {
+    let f = make()
+    (f(), f() given number(8), f())
+}
+"#;
+    assert_eq!(run(&format!("{READERS}{program}")), "(9, 8, 9)");
+}
+
+#[test]
+fn stored_functions_preserve_key_checks_and_scoped_lifetimes() {
+    for (program, diagnostic) in [
+        (
+            r#"
+fn make() { fn() -> Int { Read<Int>.Get } }
+fn main() requires {} { make()() given text() }
+"#,
+            "main requires Read",
+        ),
+        (
+            r#"
+fn main() {
+    let f: fn() -> Int requires Read<String> = fn() -> Int requires Read<Int> { Read.Get }
+    f() given text()
+}
+"#,
+            "needs Read<Int>",
+        ),
+        (
+            r#"
+fn make() { { fn() { reader.Get } } given number(1) as reader }
+fn main() { make()() }
+"#,
+            "retains `reader`",
+        ),
+    ] {
+        rejected(&format!("{READERS}{program}"), diagnostic);
+    }
 }
 
 #[test]

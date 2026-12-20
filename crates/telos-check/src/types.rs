@@ -725,6 +725,26 @@ impl Store {
                     self.relate_in(x, y, Mode::Unify, &a, &e)?;
                 }
                 self.relate_in(xr, yr, mode, &a, &e)?;
+                if let (Some(left), Some(right)) =
+                    (self.reqs.layout(*xq).cloned(), self.reqs.layout(*yq).cloned())
+                    && !left.is_empty()
+                    && !right.is_empty()
+                {
+                    if left.len() != right.len() {
+                        return Err(Mismatch::shape("incompatible callable requirements".into()));
+                    }
+                    for ((l, x), (r, y)) in left.iter().zip(&right) {
+                        if l != r || x.len() != y.len() {
+                            return Err(Mismatch::shape(
+                                "incompatible callable requirements".into(),
+                            ));
+                        }
+                        for (u, v) in x.iter().zip(y) {
+                            self.relate_in(u, v, Mode::Unify, &a, &e)?;
+                        }
+                    }
+                }
+                self.reqs.join_layouts(*xq, *yq);
                 if mode == Mode::Flow {
                     self.reqs.flow(*xq, *yq);
                 } else {
@@ -965,6 +985,14 @@ impl Store {
         let mut done = std::collections::HashSet::new();
         while let Some((&old, &new)) = maps.qmap.iter().find(|(q, _)| !done.contains(*q)) {
             done.insert(old);
+            if let Some(mut layout) = self.reqs.layout(old).cloned() {
+                for (_, args) in &mut layout {
+                    for t in args {
+                        *t = self.copy(t, scheme.level, &mut maps);
+                    }
+                }
+                self.reqs.set_layout(new, layout);
+            }
             let Some(mut c) = self.reqs.contract(old).cloned() else { continue };
             for f in &mut c.folds {
                 f.family = self.copy(&f.family, scheme.level, &mut maps);

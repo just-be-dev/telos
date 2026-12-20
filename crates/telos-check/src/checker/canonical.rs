@@ -25,9 +25,9 @@
 //! installation of the same effect (another instance: `Display<Int?>` around a request
 //! for `Display<Int>`) would answer instead of the chosen evidence, the site is
 //! wrapped in a rebinding of that evidence: the chosen `given`'s installation, or the
-//! evidence captured when the body was entered. A requirement whose instance cannot
-//! be followed (through a closure, a function value, a live reference or an
-//! installer's dependencies) is rejected rather than routed by name.
+//! evidence captured when the body was entered. Stored function values carry a
+//! typed slot layout through their callable rows. Producers adapt to that layout
+//! and indirect calls resolve its keys in the invocation environment.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -157,6 +157,8 @@ pub(super) enum Needs {
     Fixed(Tracked),
     /// What this closure leaves unresolved, known at the end of the group.
     Closure(usize),
+    /// Layout of a stored value, once its producers have been checked.
+    Stored(ReqId),
 }
 
 /// A function value with generic requirements, as an expression produced it.
@@ -164,8 +166,6 @@ pub(super) enum Needs {
 pub(super) struct ValueNeeds {
     pub(super) needs: Needs,
     pub(super) span: Span,
-    /// The value in a diagnostic: `shown, used as a value,`.
-    pub(super) what: String,
 }
 
 /// What is decided at the end of the group, in the order it was checked: a closure's
@@ -182,21 +182,17 @@ pub(super) enum Pending {
     Site(Site),
     /// A call of a closure: its requirements are resolved here like a named callee's.
     Invoke {
-        closure: usize,
+        needs: Needs,
         row: ReqId,
         span: Span,
         env: SiteEnv,
     },
-    /// A closure passed for a parameter that declares these instances.
-    Match {
+    /// Adapt the producer to a declared layout, or infer the storage layout.
+    Store {
         needs: Needs,
+        slot: ReqId,
         arity: usize,
-        declared: Tracked,
         span: Span,
-    },
-    /// A closure used where its calls are not followed.
-    Escape {
-        closure: usize,
     },
 }
 
@@ -722,27 +718,6 @@ impl Checker<'_> {
             || self.effects.get(effect).is_some_and(|s| s.generic.is_some())
     }
 
-    /// Reject a requirement of a generic effect that would reach a function value's
-    /// row by name only: which instance it needs would be lost (§5.6.1). `what`
-    /// describes the value.
-    pub(super) fn untracked_generic<'a>(
-        &mut self,
-        effects: impl IntoIterator<Item = &'a str>,
-        what: &str,
-        span: Span,
-    ) {
-        let generic: BTreeSet<String> =
-            effects.into_iter().filter(|e| self.generic_effect(e)).map(str::to_owned).collect();
-        if generic.is_empty() {
-            return;
-        }
-        let names = generic.into_iter().collect::<Vec<_>>().join(", ");
-        let message = format!(
-            "{what} requires the generic effect {names}; this prototype passes its evidence only through direct calls, immutable bindings and callbacks with a forwarded or declared row, so it cannot route it through this use (spec §5.6.1)"
-        );
-        self.error(codes::CANONICAL, message, span);
-    }
-
     /// Record a requirement of `effect<args>` at `span`, joining the current row
     /// unless a canonical implementation is selected at the end of the group.
     pub(super) fn require_at(&mut self, effect: &str, args: Vec<Ty>, span: Span) {
@@ -916,16 +891,29 @@ impl Checker<'_> {
         self.closures.len() - 1
     }
 
-    /// A function value with generic requirements used where its calls cannot be
-    /// followed: rejected (a closure's, once the group shows what it leaves
-    /// unresolved), so that no request reaches another instance by name.
-    pub(super) fn escape_value(&mut self, value: ValueNeeds) {
-        match value.needs {
-            Needs::Fixed(needs) => {
-                let effects: Vec<String> = needs.into_iter().map(|(e, _)| e).collect();
-                self.untracked_generic(effects.iter().map(String::as_str), &value.what, value.span);
+    /// Store a callable behind a fresh row. Its consumer may specify a different
+    /// slot order from the producer, so adapt only this occurrence.
+    pub(super) fn store_value(&mut self, ty: Ty, value: ValueNeeds) -> Ty {
+        let Ty::Fn(params, ret, req) = self.store.prune(&ty) else { return ty };
+        let slot = self.store.req();
+        self.store.reqs.flow(req, slot);
+        self.store.reqs.set_layout(slot, Vec::new());
+        self.sites.push(Pending::Store {
+            needs: value.needs,
+            slot,
+            arity: params.len(),
+            span: value.span,
+        });
+        Ty::Fn(params, ret, slot)
+    }
+
+    fn value_instances(&self, needs: Needs) -> Tracked {
+        match needs {
+            Needs::Fixed(n) => n,
+            Needs::Closure(c) => {
+                self.closures[c].iter().map(|(e, a, _)| (e.clone(), a.clone())).collect()
             }
-            Needs::Closure(closure) => self.sites.push(Pending::Escape { closure }),
+            Needs::Stored(q) => self.store.reqs.layout(q).cloned().unwrap_or_default(),
         }
     }
 
@@ -938,24 +926,19 @@ impl Checker<'_> {
     /// A call of a closure value at `span`, whose row is `req`: what the closure leaves
     /// unresolved is resolved here, at the end of the group; the rest of its row joins
     /// the caller's.
-    pub(super) fn invoke_closure(&mut self, closure: usize, req: ReqId, span: Span) {
+    pub(super) fn invoke_closure(&mut self, needs: Needs, req: ReqId, span: Span) {
         let Some(here) = self.current_req() else { return };
         let generic: BTreeSet<String> =
             self.effects.values().filter(|s| s.generic.is_some()).map(|s| s.name.clone()).collect();
         self.store.reqs.edge(req, here, generic);
         let env = self.site_env.clone();
-        self.sites.push(Pending::Invoke { closure, row: here, span, env });
+        self.sites.push(Pending::Invoke { needs, row: here, span, env });
     }
 
     /// Match after ordinary argument inference. The parameter and its argument
     /// may enumerate the same keys in different orders, or use only a subset.
     fn match_needs(&mut self, needs: Needs, declared: Tracked, span: Span, arity: usize) {
-        let needs = match needs {
-            Needs::Fixed(n) => n,
-            Needs::Closure(c) => {
-                self.closures[c].iter().map(|(e, a, _)| (e.clone(), a.clone())).collect()
-            }
-        };
+        let needs = self.value_instances(needs);
         let mut mapping = Vec::new();
         let mut next = HashMap::new();
         for (effect, args) in needs {
@@ -979,7 +962,7 @@ impl Checker<'_> {
                     &effect,
                     &args,
                     candidates[i],
-                    "The parameter's declared instance",
+                    "The callable type's declared instance",
                     span,
                 );
                 let j = next.entry(effect.clone()).or_insert(0);
@@ -989,7 +972,7 @@ impl Checker<'_> {
                 let shown = self.fmt_instance(&effect, &args);
                 let message = if candidates.is_empty() {
                     format!(
-                        "This function value needs {shown}, which the type of the parameter it is passed for does not declare; this prototype passes the evidence of a generic effect to a function value only for the instances its parameter type writes (spec §5.6.1)"
+                        "This function value needs {shown}, which its destination does not declare (spec §5.6.1)"
                     )
                 } else {
                     let options = candidates
@@ -998,7 +981,7 @@ impl Checker<'_> {
                         .collect::<Vec<_>>()
                         .join(" | ");
                     format!(
-                        "This function value needs {shown}, but the parameter it is passed for declares {options} (spec §5.6.1)"
+                        "This function value needs {shown}, but its destination declares {options} (spec §5.6.1)"
                     )
                 };
                 self.error(codes::CANONICAL, message, span);
@@ -1045,11 +1028,11 @@ impl Checker<'_> {
                         self.decide_group(group);
                     }
                 }
-                Step::Other(Pending::Invoke { closure, row, span, env }) => {
-                    let group: Vec<Site> = self.closures[closure]
-                        .clone()
+                Step::Other(Pending::Invoke { needs, row, span, env }) => {
+                    let group: Vec<Site> = self
+                        .value_instances(needs)
                         .into_iter()
-                        .map(|(effect, args, _)| Site {
+                        .map(|(effect, args)| Site {
                             destination: None,
                             effect,
                             args,
@@ -1077,13 +1060,7 @@ impl Checker<'_> {
                         })
                         .collect();
                     for (i, (value, arity, input)) in values.into_iter().enumerate() {
-                        let needs = match value.needs {
-                            Needs::Fixed(n) => n,
-                            Needs::Closure(c) => self.closures[c]
-                                .iter()
-                                .map(|(e, a, _)| (e.clone(), a.clone()))
-                                .collect(),
-                        };
+                        let needs = self.value_instances(value.needs);
                         let mut mapping = vec![];
                         let mut slots = HashMap::new();
                         for (j, (effect, args)) in needs.into_iter().enumerate() {
@@ -1115,16 +1092,13 @@ impl Checker<'_> {
                         self.decide_group(group)
                     }
                 }
-                Step::Other(Pending::Match { needs, declared, span, arity }) => {
-                    self.match_needs(needs, declared, span, arity);
-                }
-                Step::Other(Pending::Escape { closure }) => {
-                    for (effect, args, at) in self.closures[closure].clone() {
-                        let shown = self.fmt_instance(&effect, &args);
-                        let message = format!(
-                            "This closure requests {shown}, which nothing inside it provides, and the closure is used where this prototype does not follow its calls; its evidence is passed only through immutable bindings and callbacks with a forwarded or declared row, so install it inside the closure or bind the closure with let (spec §5.6.1)"
-                        );
-                        self.error(codes::CANONICAL, message, at);
+                Step::Other(Pending::Store { needs, slot, arity, span }) => {
+                    let declared = self.store.reqs.layout(slot).cloned().unwrap_or_default();
+                    if declared.is_empty() {
+                        let layout = self.value_instances(needs);
+                        self.store.reqs.set_layout(slot, layout);
+                    } else {
+                        self.match_needs(needs, declared, span, arity);
                     }
                 }
                 Step::Other(Pending::Site(_)) => {}
