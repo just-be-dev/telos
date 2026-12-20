@@ -164,7 +164,7 @@ fn small_programs_agree_with_the_reference() {
             "main",
         ),
         // Mutation through an outer binding, records and match delegate.
-        ("fn main() { mut n = 0\n let bump = fn() { n = n + 1 }\n bump()\n bump()\n n }", "main"),
+        ("fn main() { mut n = 0\n let bump = fn { n = n + 1 }\n bump()\n bump()\n n }", "main"),
         ("fn main() { let p = { x: 1, y: 2 }\n mut q = p\n q.x = 5\n (p.x + q.x, q.y) }", "main"),
         (
             "fn f(o) { match o {\n Some(x) => x\n None => 0\n } }\nfn main() { f(Some(4)) + f(None) }",
