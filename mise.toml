@@ -331,6 +331,15 @@ description = "Build both Wasm modules and print their raw, gzip and brotli size
 depends = ["deps"]
 run = "node scripts/wasm-size.ts"
 
+[tasks."bench:vm"]
+description = "Time native VM execution of the bench/vm workloads apart from compile and load (release build, warm repeated runs, CPU and wall medians); extra arguments go to telos-bench, e.g. `--only fib --baseline bench/vm/baseline.json`"
+run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm"
+
+[tasks."bench:vm:profile"]
+description = "Profile one bench/vm workload (macOS Time Profiler) and attribute its time by cost bucket, function and source line: `mise run bench:vm:profile fib [SECONDS]`"
+depends = ["deps"]
+run = "scripts/bench-profile.sh"
+
 [tasks."wasm:bench"]
 description = "Sample load and repeated-call cost of the same programs in the full Wasm module (source and artifact) and the runtime-only one (artifact)"
 depends = ["deps"]

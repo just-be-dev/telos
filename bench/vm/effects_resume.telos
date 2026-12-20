@@ -1,0 +1,50 @@
+// Handlers that take the continuation: explicit one-shot resumes and early exits.
+// kind: stress
+// expect: (1249975000, 1000)
+effect Emit =
+    | Yield(value: Int) -> Int
+
+effect Probe =
+    | Look(value: Int) -> Int
+
+impl summing() for Emit {
+    mut total = 0
+
+    Yield(value), k => {
+        total = total + value
+        k(total)
+    }
+}
+
+impl stop_at(limit: Int) for Probe {
+    Look(value), k => value >= limit ? { value } ?? { k(value) }
+}
+
+fn produce(count: Int) -> Int requires Emit {
+    mut last = 0
+    mut i = 0
+    while i < count {
+        last = Emit.Yield(i)
+        i = i + 1
+    }
+    last
+}
+
+fn search(count: Int) -> Int requires Probe {
+    mut i = 0
+    while i < count {
+        Probe.Look(i)
+        i = i + 1
+    }
+    -1
+}
+
+fn main() -> (Int, Int) {
+    mut hits = 0
+    mut round = 0
+    while round < 100 {
+        hits = hits + (search(100000) given stop_at(10))
+        round = round + 1
+    }
+    (produce(50000) given summing(), hits)
+}

@@ -1,0 +1,16 @@
+// Small host calls: every operation reaches the host, which answers `n + 1`.
+// kind: stress
+// grant: Host
+// expect: 50005000
+effect Host =
+    | Inc(n: Int) -> Int
+
+fn main() -> Int requires Host {
+    mut total = 0
+    mut i = 0
+    while i < 10000 {
+        total = total + Host.Inc(i)
+        i = i + 1
+    }
+    total
+}

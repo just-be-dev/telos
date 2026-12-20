@@ -1,0 +1,39 @@
+// Realistic script: encode tool-call style records and variants to Json and decode
+// them back through the standard Codec implementations.
+// kind: realistic
+// expect: (300, 300, 0)
+import std/codec.{Codec, DecodeError, decode, encode}
+import std/json.{Json}
+import std/iterate
+import std/list
+
+type Action = | Search(String) | Fetch(Int, String) | Done
+
+type Call = { id: Int, name: String, tags: List<String>, action: Action, retry: Int? }
+
+fn call(i: Int) -> Call {
+    let slot = i % 9
+    let shard = i % 4
+    let action = match i % 3 {
+        0 => Search("query {i}")
+        1 => Fetch(i, "https://example.com/{i}")
+        _ => Done
+    }
+    { id: i, name: "tool-{slot}", tags: ["a", "b{shard}"], action: action, retry: i % 2 == 0 ? Some(i) ?? None }
+}
+
+fn wire(calls: List<Call>) -> List<Json> { list.map(calls) { c => encode(c) } }
+
+fn back(v: Json) -> Result<Call, DecodeError> { decode(v) }
+
+fn main() -> (Int, Int, Int) {
+    let calls = list.map(0..299, call)
+    let encoded = wire(calls)
+    let decoded = list.map(encoded, back)
+    let ok = iterate.count(iterate.filter(decoded) { r => match r {
+        Ok(_) => true
+        Err(_) => false
+    } })
+    let mismatched = iterate.count(iterate.filter(iterate.zip(calls, decoded)) { (c, r) => r != Ok(c) })
+    (list.length(encoded), ok, mismatched)
+}

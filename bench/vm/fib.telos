@@ -1,0 +1,10 @@
+// Non-tail recursion: naive Fibonacci (about 150k calls).
+// kind: stress
+// expect: 75025
+fn fib(n: Int) -> Int {
+    n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) }
+}
+
+fn main() -> Int {
+    fib(25)
+}

@@ -1,0 +1,75 @@
+// Realistic script: price 400 carts through a Catalog handler with the standard
+// library (Result traversal and `catch`, iterators, string formatting).
+// kind: realistic
+// expect: (400, 15, 0, "cannot buy 0 of tea")
+import std/iterate
+import std/int
+import std/list
+import std/option
+import std/result
+import std/string
+
+error UnknownItem(name: String)
+
+error BadQuantity(name: String, quantity: Int)
+
+effect Catalog =
+    | Price(name: String) -> Int?
+
+impl shop() for Catalog {
+    Price(name) => match name {
+        "apple" => 40
+        "bread" => 250
+        "tea" => 475
+        "milk" => 120
+        "rice" => 310
+        _ => None
+    }
+}
+
+fn line_cost((name, quantity): (String, Int)) -> Result<Int, UnknownItem | BadQuantity> requires Catalog {
+    quantity <= 0 ? { BadQuantity(name, quantity) }
+    let price = Catalog.Price(name) ?? UnknownItem(name)
+    price * quantity
+}
+
+fn money(cents: Int) -> String {
+    let whole = int.div_floor(cents, 100)
+    let rest = int.mod_floor(cents, 100)
+    let pad = rest < 10 ? "0" ?? ""
+    "{whole}.{pad}{rest}"
+}
+
+fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
+    let costs = (result.traverse(cart, line_cost)) catch {
+        UnknownItem(name) => return "no such item: {name}"
+        BadQuantity(name, quantity) => return "cannot buy {quantity} of {name}"
+    }
+    let largest = option.map(iterate.maximum(costs), money)
+    let summary = largest ?? "nothing"
+    let total = money(iterate.sum(costs))
+    string.join(["total {total}", "largest line {summary}"], "; ")
+}
+
+fn item(k: Int) -> String {
+    match k % 7 {
+        0 => "apple"
+        1 => "bread"
+        2 => "tea"
+        3 => "milk"
+        4 => "rice"
+        5 => "apple"
+        _ => k % 5 == 0 ? "cake" ?? "tea"
+    }
+}
+
+fn cart(seed: Int) -> List<(String, Int)> {
+    list.map(0..(seed % 8)) { i => (item(seed + i), (seed * 3 + i) % 4 - (seed % 23 == 0 ? 1 ?? 0)) }
+}
+
+fn main() -> (Int, Int, Int, String) {
+    let receipts = list.map(0..399) { seed => checkout(cart(seed)) } given shop()
+    let missing = iterate.count(iterate.filter(receipts) { r => r == "no such item: cake" })
+    let (empty, _) = list.partition(receipts) { r => r == "total 0.00; largest line nothing" }
+    (list.length(receipts), missing, list.length(empty), list.get(receipts, 3) ?? "")
+}

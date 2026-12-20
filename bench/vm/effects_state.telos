@@ -1,0 +1,29 @@
+// A stateful, tail-resumptive handler: one operation per loop iteration.
+// kind: stress
+// expect: 5000050000
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn drain(count: Int) -> Int requires Counter {
+    mut total = 0
+    mut i = 0
+    while i < count {
+        total = total + Counter.Next
+        i = i + 1
+    }
+    total
+}
+
+fn main() -> Int {
+    drain(100000) given counting_from(1)
+}
