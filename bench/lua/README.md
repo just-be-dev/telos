@@ -37,10 +37,16 @@ and the median absolute deviation (MAD) as a share of the median. Lua's garbage
 collector stays in its default (incremental) mode and is never forced; Telos frees an
 execution's heap when the run ends, inside the sample.
 
+The pass over the workloads (Telos then Lua for each) repeats `--rounds` times
+(default 3). Each side reports the median of its round medians and of its round MADs,
+so a burst of other work during one round does not decide a ratio; `range` is then the
+lowest and highest ratio of a single round, whose two sides ran back to back. The JSON
+keeps every round.
+
 The comparison column is **telos÷lua = Telos CPU median ÷ Lua CPU median. Above 1
 means Telos is slower** (2.00× = Telos takes twice Lua's time); the verdict column
-spells it out. `range` is the ratio with each median moved by its MAD toward, then
-away from, the other (a rough spread, not a confidence interval). The summary gives a geometric mean per
+spells it out. With `--rounds 1`, `range` is the ratio with each median moved by its
+MAD toward, then away from, the other (a rough spread, not a confidence interval). The summary gives a geometric mean per
 match class; the classes are never pooled. No threshold is applied: the numbers
 belong to the machine they ran on, which the header records (CPU, cores, OS, load
 average before and after, commit).

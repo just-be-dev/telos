@@ -11,7 +11,9 @@
 //   node scripts/bench-lua.ts --help           every option
 //
 // Workloads run one at a time, Telos then Lua, so a drift in machine load touches
-// both sides of a ratio alike. Neither side overlaps another benchmark: telos-bench
+// both sides of a ratio alike; the whole pass repeats --rounds times (3), and each
+// side reports the median of its round medians, so a burst of other work in one
+// round does not decide the ratio. Neither side overlaps another benchmark: telos-bench
 // takes the machine-wide lock file itself, and this script holds the same lock while
 // Lua runs. Results go to target/bench/lua/latest.json (or --json FILE).
 
@@ -58,6 +60,7 @@ interface Options {
   readonly lua: string;
   readonly check: boolean;
   readonly wait: number;
+  readonly rounds: number;
 }
 
 const USAGE = `usage: node scripts/bench-lua.ts [OPTIONS]
@@ -68,6 +71,7 @@ const USAGE = `usage: node scripts/bench-lua.ts [OPTIONS]
   --max-runs N      at most N samples per side (200)
   --json FILE       where to write the results (target/bench/lua/latest.json)
   --lua PATH        the Lua interpreter (lua on PATH; mise puts the pinned one there)
+  --rounds N        repeat the Telos-then-Lua pass over the workloads N times (3)
   --wait SECS       how long to wait for another benchmark to finish (600)
   --check           run each port once and check its result, and check that a
                     wrong result fails; no timing`;
@@ -83,6 +87,7 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     let lua = "lua";
     let check = false;
     let wait = 600;
+    let rounds = 3;
     for (let i = 0; i < args.length; i++) {
       const flag = args[i];
       if (flag === "--check") {
@@ -114,6 +119,9 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
         case "--max-runs":
           maxRuns = Math.floor(yield* number());
           break;
+        case "--rounds":
+          rounds = Math.max(1, Math.floor(yield* number()));
+          break;
         case "--wait":
           wait = yield* number();
           break;
@@ -129,7 +137,7 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     }
     if (maxRuns < minRuns || maxRuns < 1)
       return yield* fail("--max-runs must be at least --min-runs and 1");
-    return { only, time, warmup, minRuns, maxRuns, json, lua, check, wait };
+    return { only, time, warmup, minRuns, maxRuns, json, lua, check, wait, rounds };
   });
 
 // --- workloads --------------------------------------------------------------------
@@ -471,23 +479,55 @@ const checkPorts = (o: Options, workloads: ReadonlyArray<Workload>) =>
 
 // --- report -----------------------------------------------------------------------
 
+/** One pass: the Telos and the Lua side of a workload, run back to back. */
+interface Round {
+  readonly telos: Stats;
+  readonly lua: Stats;
+  readonly telosWarmupRuns: number;
+  readonly luaWarmupRuns: number;
+}
+
 interface Row {
   readonly workload: Workload;
   readonly match: Match;
-  readonly telos: Stats;
-  readonly lua: Stats;
-  readonly telosWarmup: number;
-  readonly luaWarmup: number;
+  readonly rounds: ReadonlyArray<Round>;
 }
+
+/** A side over all rounds: the median of its round medians and of its round MADs. */
+interface Side {
+  readonly medianNs: number;
+  readonly mad: number;
+  readonly runs: number;
+}
+
+const side = (rounds: ReadonlyArray<Stats>): Side => ({
+  medianNs: middle([...rounds.map((s) => s.medianNs)].sort((a, b) => a - b)),
+  mad: middle([...rounds.map((s) => s.mad)].sort((a, b) => a - b)),
+  runs: rounds.reduce((n, s) => n + s.runs, 0),
+});
+const telosOf = (r: Row) => side(r.rounds.map((x) => x.telos));
+const luaOf = (r: Row) => side(r.rounds.map((x) => x.lua));
 
 const ms = (ns: number) => (ns / 1e6).toFixed(3);
 const pct = (f: number) => `${(f * 100).toFixed(1)}%`;
-const ratioOf = (r: Row) => r.telos.medianNs / r.lua.medianNs;
-/** The ratio with each median moved by its MAD against the other: a rough spread. */
-const ratioRange = (r: Row): [number, number] => [
-  (r.telos.medianNs * (1 - r.telos.mad)) / (r.lua.medianNs * (1 + r.lua.mad)),
-  (r.telos.medianNs * (1 + r.telos.mad)) / (r.lua.medianNs * Math.max(1e-9, 1 - r.lua.mad)),
-];
+const ratioOf = (r: Row) => telosOf(r).medianNs / luaOf(r).medianNs;
+/**
+ * The spread of the ratio: the lowest and highest ratio of a single round (each pairs
+ * sides measured back to back); with one round, the ratio with each median moved by
+ * its MAD toward, then away from, the other.
+ */
+const ratioRange = (r: Row): [number, number] => {
+  if (r.rounds.length > 1) {
+    const ratios = r.rounds.map((x) => x.telos.medianNs / x.lua.medianNs);
+    return [Math.min(...ratios), Math.max(...ratios)];
+  }
+  const t = telosOf(r);
+  const l = luaOf(r);
+  return [
+    (t.medianNs * (1 - t.mad)) / (l.medianNs * (1 + l.mad)),
+    (t.medianNs * (1 + t.mad)) / (l.medianNs * Math.max(1e-9, 1 - l.mad)),
+  ];
+};
 const verdict = (ratio: number) =>
   ratio >= 1 ? `Lua ${ratio.toFixed(2)}× faster` : `Telos ${(1 / ratio).toFixed(2)}× faster`;
 
@@ -506,14 +546,16 @@ const table = (rows: ReadonlyArray<Row>) => {
   ].join("");
   const lines = rows.map((r) => {
     const [lo, hi] = ratioRange(r);
+    const t = telosOf(r);
+    const l = luaOf(r);
     return [
       r.workload.name.padEnd(15),
       r.match.padEnd(7),
-      ms(r.telos.medianNs).padStart(10),
-      pct(r.telos.mad).padStart(7),
-      ms(r.lua.medianNs).padStart(10),
-      pct(r.lua.mad).padStart(7),
-      `${r.telos.runs}/${r.lua.runs}`.padStart(9),
+      ms(t.medianNs).padStart(10),
+      pct(t.mad).padStart(7),
+      ms(l.medianNs).padStart(10),
+      pct(l.mad).padStart(7),
+      `${t.runs}/${l.runs}`.padStart(9),
       `${ratioOf(r).toFixed(2)}×`.padStart(10),
       `${lo.toFixed(2)}–${hi.toFixed(2)}`.padStart(14),
       `  ${verdict(ratioOf(r))}`,
@@ -546,28 +588,36 @@ const program = Effect.gen(function* () {
   mkdirSync(dirname(o.json), { recursive: true });
   const scratch = join(dirname(o.json), `telos-${process.pid}.json`);
   const loadBefore = loadavg();
-  const rows: Array<Row> = [];
-  let telosDoc: TelosRun | undefined;
+  const ported = workloads.flatMap((w) => ("path" in w.port ? [{ w, port: w.port }] : []));
   for (const w of workloads) {
-    if (!("path" in w.port)) {
-      console.log(`${w.name}: skipped, ${w.port.missing}`);
-      continue;
-    }
-    process.stderr.write(`${w.name}: Telos… `);
-    const telos = yield* telosSide(o, w, scratch);
-    telosDoc ??= telos.doc;
-    process.stderr.write(`Lua… `);
-    const lua = yield* luaSide(o, w, w.port.path);
-    process.stderr.write(`done\n`);
-    rows.push({
-      workload: w,
-      match: w.port.match,
-      telos: telos.stats,
-      lua: lua.stats,
-      telosWarmup: telos.warmupRuns,
-      luaWarmup: lua.warmupRuns,
-    });
+    if ("missing" in w.port) console.log(`${w.name}: skipped, ${w.port.missing}`);
   }
+  const rounds = new Map<string, Array<Round>>();
+  let telosDoc: TelosRun | undefined;
+  for (let round = 1; round <= o.rounds; round++) {
+    for (const { w, port } of ported) {
+      process.stderr.write(`round ${round}/${o.rounds} ${w.name}: Telos… `);
+      const telos = yield* telosSide(o, w, scratch);
+      telosDoc ??= telos.doc;
+      process.stderr.write(`Lua… `);
+      const lua = yield* luaSide(o, w, port.path);
+      process.stderr.write(`done\n`);
+      rounds.set(w.name, [
+        ...(rounds.get(w.name) ?? []),
+        {
+          telos: telos.stats,
+          lua: lua.stats,
+          telosWarmupRuns: telos.warmupRuns,
+          luaWarmupRuns: lua.warmupRuns,
+        },
+      ]);
+    }
+  }
+  const rows: Array<Row> = ported.map(({ w, port }) => ({
+    workload: w,
+    match: port.match,
+    rounds: rounds.get(w.name) ?? [],
+  }));
   const loadAfter = loadavg();
   if (telosDoc === undefined) return yield* fail("no workload with a Lua port was selected");
 
@@ -584,7 +634,11 @@ const program = Effect.gen(function* () {
   }
   console.log(
     `CPU time (user + system) per execution, median of warm samples; compile and load excluded on both sides.\n` +
-      `telos÷lua = Telos median ÷ Lua median: above 1 means Telos is slower. range: each median moved by its MAD.\n`,
+      `${o.rounds} round(s); ms and ±mad: median over rounds of each round's median and MAD; runs: samples over all rounds.\n` +
+      `telos÷lua = Telos median ÷ Lua median: above 1 means Telos is slower. ` +
+      (o.rounds > 1
+        ? `range: lowest and highest ratio of a single round.\n`
+        : `range: each median moved by its MAD.\n`),
   );
   console.log(table(rows));
   console.log("");
@@ -601,7 +655,13 @@ const program = Effect.gen(function* () {
     machine: { cpu: m.cpu, cores: m.cores, os: m.os },
     load_average_before: loadBefore,
     load_average_after: loadAfter,
-    settings: { time_s: o.time, warmup_s: o.warmup, min_runs: o.minRuns, max_runs: o.maxRuns },
+    settings: {
+      rounds: o.rounds,
+      time_s: o.time,
+      warmup_s: o.warmup,
+      min_runs: o.minRuns,
+      max_runs: o.maxRuns,
+    },
     metric: "process CPU time (user + system) per execution, ns",
     ratio: "telos_median / lua_median (above 1: Telos slower)",
     workloads: rows.map((r) => ({
@@ -609,8 +669,9 @@ const program = Effect.gen(function* () {
       kind: r.workload.kind,
       match: r.match,
       result: r.workload.expect,
-      telos: { ...r.telos, warmup_runs: r.telosWarmup },
-      lua: { ...r.lua, warmup_runs: r.luaWarmup },
+      telos: telosOf(r),
+      lua: luaOf(r),
+      rounds: r.rounds,
       ratio: ratioOf(r),
       ratio_range: ratioRange(r),
     })),
