@@ -132,7 +132,7 @@ Use these checks to compare the Rust implementation with [working draft 0.1](../
 | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `mise run check`                               | Everything below except the feature filter, plus JS tests, lint and formatting       |
 | `mise run check:rust`                          | Rust formatting, lint, tests, docs and the Wasm build                                |
-| `mise run wasm:check --rebuild`                | Whether a fresh build matches the [committed module](../crates/telos-wasm/README.md) |
+| `mise run wasm:check --rebuild`                | Whether a fresh build matches the [release module](../crates/telos-wasm/README.md) |
 | `mise run conformance`                         | Spec cases with reviewed overrides, then extension cases, both strict                |
 | `mise run conformance:extensions --feature ID` | One ledger row (see `--list-features`); add `--negative` or `--positive`             |
 | `mise run conformance:index --readme`          | Whether the index quotes the original feature list at `41710c4`                      |

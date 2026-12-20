@@ -118,22 +118,18 @@ and sets the worker's. `repl/headers.ts` applies the file the same way for
 
 ### The Wasm module
 
-The Projects runner has Bun but no Cargo, so the module is committed:
-`artifacts/telos.wasm` plus `artifacts/telos.wasm.json` (size, SHA-256,
-toolchain, and a digest of every Rust input: the crates telos-wasm is built
-from, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `scripts/build-wasm.sh`).
-`repl/build.ts` refuses to build when the artifact does not match the manifest
-or the sources (the check behind `mise run wasm:check`), then copies it to
-`dist/repl/telos.<sha16>.wasm` (cached as immutable). Nothing else from
-`artifacts/` or `target/wasm/` is published.
+GitHub Actions attaches `telos.wasm` and `telos.wasm.json` to published
+releases and refreshes the [wasm-main prerelease](https://github.com/just-be-dev/telos/releases/tag/wasm-main)
+on pushes to main. Pull requests only build and verify the files.
 
-```sh
-mise run wasm:artifact          # after a change under crates/; commit artifacts/
-mise run wasm:check             # works without Rust; add --rebuild to compare a fresh build
-```
+Projects has Bun but no Cargo. `bun run build` reuses a verified local pair
+or downloads both assets from wasm-main, waiting up to five minutes for CI.
+If the source digest, size or SHA-256 doesn't match, the build fails.
+The REPL ships only `dist/repl/telos.<sha16>.wasm`.
 
-The build is reproducible (pinned toolchain, `--locked`, paths remapped), and
-`test/wasm-artifact.test.ts` checks the artifact against a fresh build.
+For local edits use `mise run build:site` or `mise run repl`. Both build
+from source. `mise run wasm:artifact` generates the ignored files separately
+and `mise run wasm:check --rebuild` compares them with a fresh build.
 
 ## Layout
 

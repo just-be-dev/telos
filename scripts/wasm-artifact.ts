@@ -1,23 +1,7 @@
-// The committed Telos Wasm module (artifacts/telos.wasm) and its freshness guard.
-//
-// The Projects runner that builds the site has Bun but no Cargo, so the browser
-// REPL ships a module built here and committed with a manifest
-// (artifacts/telos.wasm.json): its size and SHA-256, the toolchain, and a digest
-// of every input of the build (the Rust sources of telos-wasm's local crates,
-// the standard library's Telos sources std/*.telos that telos-modules compiles in,
-// Cargo.toml, Cargo.lock, rust-toolchain.toml and scripts/build-wasm.sh).
-//
-//   mise run wasm:artifact             rebuild with scripts/build-wasm.sh, copy, record
-//   mise run wasm:check                the artifact matches its manifest and the sources
-//   mise run wasm:check --rebuild      ...and a fresh build has the same bytes
-//
-// `check` needs no Cargo: the site build (site/build.ts) runs it and refuses to
-// publish a module older than the Rust sources. After a change under crates/ or std/
-// (or a merge of one), run `update` and commit both files.
-
+// Build a release asset locally or verify it without Cargo on the Projects runner.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,7 +71,7 @@ export function sourceDigest(crates: ReadonlyArray<string>): { digest: string; f
 
 export const readManifest = (): Manifest => JSON.parse(readFileSync(MANIFEST, "utf8"));
 
-const REBUILD = "mise run wasm:artifact, then commit artifacts/";
+const REBUILD = "mise run wasm:artifact";
 
 /**
  * The artifact's bytes after checking them against the manifest and the manifest
@@ -97,8 +81,13 @@ export function verifiedArtifact(): { bytes: Uint8Array; manifest: Manifest } {
   if (!existsSync(ARTIFACT) || !existsSync(MANIFEST)) {
     throw new Error(`artifacts/telos.wasm or its manifest is missing: run ${REBUILD}`);
   }
-  const manifest = readManifest();
-  const bytes = readFileSync(ARTIFACT);
+  return verify(readManifest(), readFileSync(ARTIFACT));
+}
+
+export function verify(
+  manifest: Manifest,
+  bytes: Uint8Array,
+): { bytes: Uint8Array; manifest: Manifest } {
   const actual = sha256(bytes);
   if (actual !== manifest.sha256 || bytes.length !== manifest.bytes) {
     throw new Error(
@@ -177,7 +166,7 @@ function build(): Uint8Array {
   return readFileSync(BUILT);
 }
 
-function update(): Manifest {
+export function update(): Manifest {
   const bytes = build();
   const crates = localClosure();
   const toolchain = readFileSync(join(ROOT, "rust-toolchain.toml"), "utf8");
@@ -191,6 +180,7 @@ function update(): Manifest {
     host,
     sources: { ...sourceDigest(crates), crates },
   };
+  mkdirSync(join(ROOT, "artifacts"), { recursive: true });
   writeFileSync(ARTIFACT, bytes);
   writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;

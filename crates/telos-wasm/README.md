@@ -34,8 +34,8 @@ fresh clone whose toolchain mise installed into an empty `$HOME` produced
 byte-identical modules for source digest `a87d18fc97ce…` (2,261,007 bytes, SHA-256
 `5fccce95f10162b81d0bd3ca2fd5d301f0481898340d5bab161a7b7c33ef4115`).
 
-The [manifest](../../artifacts/telos.wasm.json) gives the size, hash and source
-digest for the committed module. Reproducibility across macOS and Linux hosts
+The release manifest `telos.wasm.json` gives the size, hash and source
+digest for the released module. Reproducibility across macOS and Linux hosts
 has not been verified.
 
 `vitest` builds the module before the suites run (`test/support/build-wasm.ts`; a

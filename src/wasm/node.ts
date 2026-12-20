@@ -4,8 +4,7 @@
 // `initTelos` (from "telos-js") or `TelosWasm.instantiate` (from "telos-js/wasm").
 //
 // Which module: `path` if given, else $TELOS_WASM, else the local build
-// (target/wasm/telos.wasm, from scripts/build-wasm.sh), else the committed
-// artifacts/telos.wasm, so the examples run in a checkout without Cargo.
+// (target/wasm/telos.wasm, from scripts/build-wasm.sh), else artifacts/telos.wasm from a release.
 //
 //   import { load } from "telos-js/wasm/node";
 //   const program = load(source);   // one shared instance per process, as "telos-js"

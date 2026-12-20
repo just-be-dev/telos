@@ -28,7 +28,7 @@ For journals, replay and recovery, use the native `telos-journal` crate. See
 ## JavaScript and WebAssembly
 
 The package `telos-js` runs the Rust runtime as a WebAssembly module
-(`crates/telos-wasm`, committed as `artifacts/telos.wasm`). The module imports
+(`crates/telos-wasm`, run `mise run build:wasm` before using Node directly). The module imports
 nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear memory
 (ABI in [`crates/telos-wasm/README.md`](../crates/telos-wasm/README.md)).
 
@@ -99,7 +99,7 @@ provisional (see "Tasks" in `crates/telos-wasm/README.md`).
 
 **Loading the module.** On Node and Bun the default entries read
 `$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
-committed `artifacts/telos.wasm`. A browser has no default module; give it once:
+release asset `artifacts/telos.wasm`. A browser has no default module; give it once:
 
 ```js
 import { initTelos, load } from "telos-js";
@@ -110,7 +110,7 @@ const program = load(source); // before initTelos: throws TelosWasmNotInitialize
 
 `mise run wasm:check` verifies that `artifacts/telos.wasm` matches its manifest and
 the Rust sources; after changing anything in the module’s Rust dependencies, run `mise run wasm:artifact`
-and commit both files.
+to refresh the ignored local files.
 
 `telos-js/check` also installs a `telos-check` command: `telos-check
 [--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1
