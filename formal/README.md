@@ -69,9 +69,11 @@ a Telos expression and run. The checker itself uses a Maranget pattern matrix
 ## Bounds
 
 Scenario `closed`, annotated scrutinee. Exhaustive groups enumerate every list of up
-to K arms over every pattern of depth at most D from a fixed pool (wildcard, literals
-`0`, `5`, `-1`, ranges `0..5`, strings `""`, `"é"`, constructors, tuples, or-patterns
-at the top, some `as`), with and without the guards `if t` (true), `if f` (false):
+to K arms over the complete pool of patterns of depth at most D for the type:
+wildcard, constructors, tuples, `true`/`false`, the `Int` patterns `0`, `1`, `0..1`,
+`1..3`, `-2..0` and `9223372036854775808` (a reduced set inside compound types), the
+strings `"a"`, `""`, `"é"`. The exhaustive groups have no or-patterns, aliases or
+guards; those come from the sampler.
 
 | type | D | K | | type | D | K |
 |---|---|---|---|---|---|---|
@@ -86,11 +88,12 @@ at the top, some `as`), with and without the guards `if t` (true), `if f` (false
 
 That is 18,985 cases (see `gen.EXHAUSTIVE_TYPES`; the pools are subsets, listed in
 `gen.py`). The sampler (`--samples`, `--seed`) adds cases the enumeration cannot
-reach: up to 8 arms, depth 4, nested results, payload guards `if n > 0`, built by
-partitioning the type and then editing arms (drop, duplicate, swap, guard, narrow).
+reach: up to 8 arms, depth 4, nested results, or-patterns, `as`, the guards `if t`
+(true), `if f` (false) and `if n > 0` on a bound `Int`, built by partitioning the type
+and then editing arms (drop, duplicate, swap, guard, narrow).
 
 Scenario `open`: errors `A`, `B(code: Int)`, `C(flag: Bool, why: String)`; arms from a
-pool of 20 `Result` patterns; six shapes of how the value reaches the match (`direct`,
+pool of 9 `Result` patterns; six shapes of how the value reaches the match (`direct`,
 through a `wrapper` function, in a `tuple`, through a `lambda`, after a `join` with
 `Err(A)`, `nested` in a second match); every non-empty subset of the errors as the one
 caller's set. Exhaustive: 3 arms for `direct` (5,733 cases), 2 arms for the others
