@@ -1,0 +1,67 @@
+// Testing a small piece of effectful code with std/test: a reorder rule that reads
+// stock through an effect, tested with a fake stock and a mock that checks what it
+// is asked.
+//
+// Run it with `mise run telos:run examples/std/testing.telos`. It prints
+// `Ok("4 passed, 0 failed, 0 skipped, 4 total")` and exits 0; a failing case makes it
+// print `Err(TestsFailed(...))`, one line per failure, and exit 3.
+
+import std/list.{append}
+import std/test.{TestsFailed, expect, expect_equal, expect_none, require_some, run, suite, test}
+
+// --- the code under test -----------------------------------------------------------
+
+effect Stock = | Level(item: String) -> Int
+
+type Order = { item: String, quantity: Int }
+
+// Tops every item up to `target`; items at or above it are left alone.
+fn reorder(items: List<String>, target: Int) -> List<Order> requires Stock {
+    mut orders: List<Order> = []
+    for item in items {
+        let level = Stock.Level(item)
+        if level < target {
+            orders = append(orders, { item: item, quantity: target - level })
+        }
+    }
+    orders
+}
+
+// --- the tests ---------------------------------------------------------------------
+
+impl shelf(level: Int) for Stock {
+    Level(_) => level
+}
+
+// expect: Ok("4 passed, 0 failed, 0 skipped, 4 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("reorder", [
+            test("tops up a low item") {
+                let orders = reorder(["tea"], 10) given shelf(3)
+                expect_equal(orders, [{ item: "tea", quantity: 7 }])
+            },
+            test("leaves full items alone") {
+                let orders = reorder(["tea", "milk"], 10) given shelf(12)
+                expect_none(List.get(orders, 0))
+            },
+            test("orders only what is low") {
+                let orders = reorder(["tea", "milk"], 5) given impl Stock {
+                    Level(item) => {
+                        expect(item == "tea" || item == "milk", "unexpected item {item}")
+                        if item == "tea" { 1 } else { 9 }
+                    }
+                }
+                let only = require_some(List.get(orders, 0))
+                expect_equal(only.item, "tea")
+                expect_equal(List.length(orders), 1)
+            },
+        ]),
+        suite("edge cases", [
+            test("no items, no orders") {
+                let orders = reorder([], 10) given shelf(0)
+                expect_equal(List.length(orders), 0)
+            },
+        ]),
+    ])
+}

@@ -65,6 +65,7 @@ pub const MODULES: &[StdModule] = &[
     library("std/protocol", include_str!("../../../std/protocol.telos")),
     library("std/result", include_str!("../../../std/result.telos")),
     library("std/string", include_str!("../../../std/string.telos")),
+    library("std/test", include_str!("../../../std/test.telos")),
 ];
 
 /// Whether `path` is in the reserved `std/` namespace.

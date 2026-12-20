@@ -1,0 +1,227 @@
+// std/test, tested with itself. The suites below the helpers are data: each entry
+// either runs them through `run` (whose `Err` the std test runner expects, so an
+// intentionally failing run keeps CI green) or inspects their outcomes with the
+// same assertions a user writes.
+import std/test.{Assert, Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
+    expect, expect_equal, expect_err, expect_none, expect_not_equal, fail, outcomes,
+    report, require, require_equal, require_ok, require_some, run, skip, stop, suite,
+    summarize, test, within}
+
+error Missing(key: String)
+
+fn lookup(key: String) -> Result<Int, Missing> {
+    if key == "one" { Ok(1) } else { Err(Missing(key)) }
+}
+
+fn green() -> Suite {
+    suite("green", [
+        test("equal values") {
+            expect_equal(1 + 1, 2)
+            expect_equal([1, 2], [1, 2])
+            expect_equal({ a: 1, b: "x" }, { b: "x", a: 1 })
+        },
+        test("booleans and options") {
+            expect(true, "true holds")
+            expect_not_equal(Some(1), None)
+            expect_none(List.get([1], 5))
+            expect_equal(require_some(List.get([7], 0)), 7)
+        },
+        test("results") {
+            expect_equal(require_ok(lookup("one")), 1)
+            expect_err(lookup("two"))
+        },
+    ])
+}
+
+fn red() -> Suite {
+    suite("red", [
+        test("keeps going") {
+            expect_equal(2 + 2, 5)
+            expect(1 > 2, "one is not greater than two")
+            expect_equal("a", "a")
+            expect_equal([1, 2, 3], [1, 2])
+        },
+        test("stops") {
+            require(false, "first requirement")
+            fail("not reached")
+        },
+        test("labels") {
+            within("parsing") {
+                expect_equal(require_ok(lookup("one")), 2)
+                let n = require_ok(lookup("zero"))
+                fail("not reached {n}")
+            }
+        },
+    ])
+}
+
+fn mixed() -> Suite {
+    suite("mixed", [
+        test("passes") { expect_equal(3 * 3, 9) },
+        test("fails") { expect_not_equal(3 * 3, 9) },
+        skip("skipped") { stop("a skipped body never runs") },
+        test("no assertions") { let unused = 1 },
+    ])
+}
+
+// --- runs whose value the std test runner compares ---------------------------------
+
+// expect: Ok("3 passed, 0 failed, 0 skipped, 3 total")
+fn run_green() -> Result<String, TestsFailed> {
+    run([green()])
+}
+
+// expect: Err(TestsFailed("0 passed, 3 failed, 0 skipped, 3 total", ["red > keeps going: check 1: expected 5, got 4", "red > keeps going: check 2: one is not greater than two", "red > keeps going: check 4: expected [1, 2], got [1, 2, 3]", "red > stops: check 1: first requirement", "red > labels: check 2: parsing: expected 2, got 1", "red > labels: check 3: parsing: expected Ok(..), got Err(..)"]))
+fn run_red() -> Result<String, TestsFailed> {
+    run([red()])
+}
+
+// expect: Err(TestsFailed("5 passed, 1 failed, 1 skipped, 7 total", ["mixed > fails: check 1: expected a value other than 9"]))
+fn run_mixed() -> Result<String, TestsFailed> {
+    run([green(), mixed()])
+}
+
+// expect: Ok("0 passed, 0 failed, 0 skipped, 0 total")
+fn run_nothing() -> Result<String, TestsFailed> {
+    run([suite("empty", [])])
+}
+
+// Building cases runs nothing: the body that would divide by zero is never called.
+// expect: 2
+fn deferred() -> Int {
+    let s = suite("deferred", [
+        test("divides") { expect_equal(1 / 0, 0) },
+        test("again") { expect_equal(2 / 0, 0) },
+    ])
+    List.length(s.tests)
+}
+
+// A defect in a body is not a failed case: it ends the whole run.
+// expect-defect: division-by-zero
+fn defect_in_body() -> Result<String, TestsFailed> {
+    run([suite("defect", [test("divides") { expect_equal(1 / 0, 0) }])])
+}
+
+// --- std/test checking its own outcomes --------------------------------------------
+
+fn statuses(results: List<Outcome>) -> List<String> {
+    List.map(results, fn(o: Outcome) {
+        match o.status {
+            Passed => "{o.suite} > {o.name}: passed"
+            Failed => "{o.suite} > {o.name}: failed"
+            Skipped => "{o.suite} > {o.name}: skipped"
+        }
+    })
+}
+
+fn about_outcomes() -> Suite {
+    suite("outcomes", [
+        test("each case in order") {
+            expect_equal(statuses(outcomes([red(), mixed()])), [
+                "red > keeps going: failed",
+                "red > stops: failed",
+                "red > labels: failed",
+                "mixed > passes: passed",
+                "mixed > fails: failed",
+                "mixed > skipped: skipped",
+                "mixed > no assertions: passed",
+            ])
+        },
+        test("checks count passed and failed assertions") {
+            let results = outcomes([red()])
+            expect_equal(List.map(results, fn(o: Outcome) { o.checks }), [4, 1, 3])
+            let first = require_some(List.get(results, 0))
+            expect_equal(first.failures, [
+                { check: 1, message: "expected 5, got 4" },
+                { check: 2, message: "one is not greater than two" },
+                { check: 4, message: "expected [1, 2], got [1, 2, 3]" },
+            ])
+        },
+        test("a skipped case makes no checks") {
+            let results = outcomes([mixed()])
+            let skipped = require_some(List.get(results, 2))
+            expect_equal(skipped.checks, 0)
+            expect_equal(List.length(skipped.failures), 0)
+        },
+        test("summary and report") {
+            let summary = summarize(outcomes([mixed()]))
+            expect_equal({ passed: summary.passed, failed: summary.failed, skipped: summary.skipped, total: summary.total },
+                { passed: 2, failed: 1, skipped: 1, total: 4 })
+            expect_equal(summary.report, [
+                "suite mixed",
+                "  ok   passes",
+                "  FAIL fails",
+                "       check 1: expected a value other than 9",
+                "  skip skipped",
+                "  ok   no assertions",
+                "2 passed, 1 failed, 1 skipped, 4 total",
+            ])
+        },
+        test("the same suites give the same report") {
+            require_equal(report(outcomes([red(), green()])), report(outcomes([red(), green()])))
+        },
+    ])
+}
+
+// --- testing effectful code with ordinary handlers ---------------------------------
+
+effect Store =
+    | Get(key: String) -> Int?
+    | Put(key: String, value: Int) -> ()
+
+fn bump(key: String) -> Int requires Store {
+    let next = match Store.Get(key) {
+        Some(n) => n + 1
+        None => 1
+    }
+    Store.Put(key, next)
+    next
+}
+
+impl memory() for Store {
+    mut saved: List<(String, Int)> = []
+    Get(key) => {
+        mut found = None
+        for (k, v) in saved {
+            if k == key { found = Some(v) }
+        }
+        found
+    }
+    Put(key, value) => { saved = [(key, value)] }
+}
+
+fn effects() -> Suite {
+    suite("effects", [
+        test("a stateful fake") {
+            let counts = (bump("a"), bump("a"), bump("a")) given memory()
+            expect_equal(counts, (1, 2, 3))
+        },
+        test("a mock that asserts inside its clauses") {
+            let n = bump("hits") given impl Store {
+                Get(key) => {
+                    expect_equal(key, "hits")
+                    Some(41)
+                }
+                Put(key, value) => expect_equal((key, value), ("hits", 42))
+            }
+            expect_equal(n, 42)
+        },
+        test("clauses report wrong requests") {
+            let inner = outcomes([suite("store", [
+                test("wrong put") {
+                    let unused = bump("a") given impl Store {
+                        Get(key) => None
+                        Put(key, value) => expect_equal(value, 7)
+                    }
+                },
+            ])])
+            let only = require_some(List.get(inner, 0))
+            expect_equal(only.failures, [{ check: 1, message: "expected 7, got 1" }])
+        },
+    ])
+}
+
+// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
+fn self_test() -> Result<String, TestsFailed> {
+    run([about_outcomes(), effects()])
+}

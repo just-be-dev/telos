@@ -555,6 +555,7 @@ fn std_lists_the_bundled_library() {
         "std/protocol",
         "std/result",
         "std/string",
+        "std/test",
     ] {
         assert!(std.contains(&format!(r#""path":"{path}""#)), "{path} in {std}");
     }
