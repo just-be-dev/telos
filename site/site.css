@@ -135,6 +135,23 @@ h2::before {
 p {
   max-width: 70ch;
 }
+.points {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.points li {
+  padding-left: 2ch;
+  text-indent: -2ch;
+  max-width: 72ch;
+}
+.points li + li {
+  margin-top: 0.75rem;
+}
+.points li::before {
+  content: "› ";
+  color: var(--green);
+}
 .code {
   margin: 1rem 0;
   padding: 1rem 2ch;
@@ -189,6 +206,160 @@ p {
 }
 .prompt {
   color: var(--green);
+}
+/* The runnable example (site/example.ts mounts the tour's workbench into #playground).
+   The tour's stylesheet styles the whole page, so the homepage restyles only the
+   workbench, in the site's square, monospace look, and maps the editor's colors. */
+.home .workbench {
+  --dim: var(--fg2);
+  --line: var(--fg2);
+  --paper: var(--bg1);
+  --tint: var(--bg1);
+  --selection: #d3dafe;
+  --danger: #ab2915;
+  --cm-keyword: #3036b1;
+  --cm-type: #784096;
+  --cm-number: #a53a19;
+  --cm-comment: var(--fg2);
+  --cm-string: #007555;
+  --cm-operator: #525567;
+  --editor-size: 0.95rem;
+  --editor-height: 30rem;
+  margin: 1rem 0;
+  border: 1px solid var(--fg2);
+}
+@media (prefers-color-scheme: dark) {
+  .home .workbench {
+    --selection: #343e73;
+    --danger: #ffa48e;
+    --cm-keyword: #adb8ff;
+    --cm-type: #e2aaff;
+    --cm-number: #ffb38c;
+    --cm-string: #7ae3bc;
+    --cm-operator: #c7cfe7;
+  }
+}
+.home .panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr);
+}
+.home .workbench .tools,
+.home .work-foot {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  padding: 0.35rem 1ch;
+  font-size: 0.875rem;
+}
+.home .workbench .tools {
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--fg2);
+}
+.home .workbench .tools strong {
+  margin-right: auto;
+}
+.home .workbench button {
+  font: inherit;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--fg);
+  padding: 0.1rem 1.5ch;
+  cursor: pointer;
+}
+.home .workbench button:hover,
+.home .workbench button:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  outline: none;
+}
+.home .workbench .restore {
+  border-color: transparent;
+  color: var(--fg2);
+}
+.home .workbench .run {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 700;
+}
+.home .workbench .run::before {
+  content: "▶ ";
+  font-size: 0.75em;
+}
+.home .editor {
+  padding: 0.5rem 1ch;
+}
+.home .output {
+  border-left: 1px solid var(--fg2);
+  background: var(--bg1);
+}
+.home .status {
+  color: var(--fg2);
+}
+.home .status::before {
+  content: "● ";
+}
+.home .status.waiting {
+  color: var(--accent);
+}
+.home .status.error,
+.home .problem {
+  color: var(--danger);
+}
+.home .response {
+  padding: 1rem 1ch;
+  overflow-wrap: anywhere;
+}
+.home .response pre {
+  font: inherit;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.home .response .value {
+  font-weight: 700;
+}
+.home .response .value::before {
+  content: "› ";
+  color: var(--green);
+}
+.home .response p {
+  margin: 0.5rem 0;
+  color: var(--fg2);
+}
+.home .answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1ch;
+}
+.home .answers input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font: inherit;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--fg);
+  padding: 0.1rem 1ch;
+}
+.home .work-foot {
+  justify-content: space-between;
+  border-top: 1px solid var(--fg2);
+  color: var(--fg2);
+}
+@media (max-width: 720px) {
+  .home .panes {
+    display: block;
+  }
+  .home .output {
+    border-left: 0;
+    border-top: 1px solid var(--fg2);
+  }
+  .home .keys {
+    display: none;
+  }
+  .home .workbench {
+    --editor-size: 0.85rem;
+    --editor-height: 34rem;
+  }
 }
 .foot {
   display: flex;
