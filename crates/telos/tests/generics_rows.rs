@@ -2152,3 +2152,27 @@ fn main() requires {} { mixed(End("x")) }
     );
     assert_eq!(run(&text), r#"(("End(x)", "Count(1)"), ("Count(2)", "End(x)"))"#);
 }
+
+#[test]
+fn sibling_canonical_prerequisites_keep_their_own_instances() {
+    let text = r#"
+effect Render<T> = | render(value: T) -> String
+effect Part<T> = | part(value: T) -> String
+
+impl Part<Int> { part(n) => "number" }
+impl Part<String> { part(s) => "text" }
+impl Render<Int> requires p: Part<Int> { render(n) => p.part(n) }
+impl Render<(Int, String)> requires { left: Render<Int>, right: Part<String> } {
+    render(pair) => match pair {
+        (x, y) => {
+            let a = left.render(x)
+            let b = right.part(y)
+            "{a} {b}"
+        }
+    }
+}
+
+fn main() requires {} { Render.render((1, "s")) }
+"#;
+    assert_eq!(run(text), r#""number text""#);
+}

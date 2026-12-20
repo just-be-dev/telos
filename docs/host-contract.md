@@ -66,7 +66,7 @@ operations list an effect's own, then its included ones).
 {
   "contract": "telos.host-contract",
   "version": 1,
-  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.1.0" },
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.2.0" },
   "module": "main", // the entry module
   "modules": [
     { "id": "main", "role": "entry" },

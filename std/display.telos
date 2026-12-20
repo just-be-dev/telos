@@ -1,0 +1,97 @@
+// Human-readable text. Strings pass through without quoting.
+pub effect Display<T> = | display(value: T) -> String
+
+pub fn display<T>(value: T) -> String requires show: Display<T> {
+    show.display(value)
+}
+
+impl Display<Int> { display(n) => "{n}" }
+impl Display<Float> { display(n) => "{n}" }
+impl Display<String> { display(s) => s }
+impl Display<Bool> { display(b) => "{b}" }
+impl Display<Unit> { display(value) => "()" }
+
+impl<T> Display<T?> requires item: Display<T> {
+    display(value) => match value {
+        None => "None"
+        Some(x) => {
+            let text = item.display(x)
+            "Some({text})"
+        }
+    }
+}
+
+impl<T> Display<List<T>> requires item: Display<T> {
+    display(values) => {
+        mut text = "["
+        mut sep = ""
+        for x in values {
+            let part = item.display(x)
+            text = "{text}{sep}{part}"
+            sep = ", "
+        }
+        "{text}]"
+    }
+}
+
+impl<A, B> Display<(A, B)> requires { first: Display<A>, second: Display<B> } {
+    display(pair) => match pair {
+        (x, y) => {
+            let a = first.display(x)
+            let b = second.display(y)
+            "({a}, {b})"
+        }
+    }
+}
+
+impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B>, third: Display<C> } {
+    display(triple) => match triple {
+        (x, y, z) => {
+            let a = first.display(x)
+            let b = second.display(y)
+            let c = third.display(z)
+            "({a}, {b}, {c})"
+        }
+    }
+}
+
+// Only the outer record adds braces. Even an empty field value has a label,
+// so an empty suffix always means there are no more fields.
+fn join_field(label: String, value: String, more: String) -> String {
+    if more == "" { "{label}: {value}" } else { "{label}: {value}, {more}" }
+}
+
+effect Fields<T> = | fields(value: T) -> String
+
+impl Fields<{}> { fields(value) => "" }
+impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Display<T>, rest: Fields<{ ..R }> } {
+    fields(record) => {
+        let { [k]: x, ..xs } = record
+        let text = field.display(x)
+        let more = rest.fields(xs)
+        join_field(k, text, more)
+    }
+}
+
+impl Display<{}> { display(value) => "\{}" }
+impl<k, T, R> Display<{ [k]: T, ..R }> requires { field: Display<T>, rest: Fields<{ ..R }> } {
+    display(record) => {
+        let { [k]: x, ..xs } = record
+        let text = field.display(x)
+        let more = rest.fields(xs)
+        let body = join_field(k, text, more)
+        "\{{body}}"
+    }
+}
+
+impl Display<Never> { display(value) => value }
+
+impl<k, T, R> Display<{ [k](T), ..R }> requires { payload: Display<T>, rest: Display<R> } {
+    display(value) => match value {
+        [k](x) => {
+            let text = payload.display(x)
+            "{k}({text})"
+        }
+        ..other => rest.display(other)
+    }
+}

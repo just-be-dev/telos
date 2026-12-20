@@ -23,7 +23,7 @@ the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `f
 `telos check` from any directory, the Wasm module through `loadModules` and
 `loadModulesSync`, and the REPL. A host is never asked for a `std/` path and cannot
 replace one; a `std/` path that is not here is `unresolved-module`. `telos --version`
-names the library version (`std 0.1.0`), and the Wasm module lists the bundled sources
+names the library version (`std 0.2.0`), and the Wasm module lists the bundled sources
 (`standardLibrary()` in JS, the `std` operation in the ABI). `mise run std:test`
 checks every module and runs the tests in `test/std` and the examples in
 `examples/std` through both the native CLI and the Wasm module.
@@ -52,6 +52,54 @@ checks every module and runs the tests in `test/std` and the examples in
 
 `A?` is `Option<A>`. Rows (`requires R`) are omitted where a function takes no
 callback.
+
+### `std/equal` and `std/display`
+
+`equal(a, b)` asks `Equal<T>` to compare two values of the same type.
+`display(value)` asks `Display<T>` for human-readable text. Both functions
+can be passed as values. Their ordinary Telos implementations compose through
+the requirements of each field, element or payload.
+
+```text
+import std/equal.{equal}
+import std/display.{Display, display}
+
+impl redacted() for Display<Int> {
+    display(n) => "hidden"
+}
+
+fn main() requires {} {
+    let a = { name: "Ada", id: 1 }
+    let b = { id: 1, name: "Ada" }
+    (equal(a, b), display(a) given redacted(), display(a))
+}
+```
+
+This returns `true`, the text `{id: hidden, name: Ada}` and the text
+`{id: 1, name: Ada}`. A scoped implementation can also replace the display
+or equality of a whole union. A second canonical implementation for a type
+already covered by a structural default would overlap.
+
+| Type | Equality | Display |
+| --- | --- | --- |
+| `Int`, `Float`, `Bool`, `String` | Primitive `==` | Interpolation, with strings left unquoted |
+| `Unit` | Always equal | `()` |
+| Options | Same case and equal contents | `Some(1)`, `None` |
+| Lists | Same length and equal elements in order | `[1, 2]` |
+| Pairs and triples | Compare by position | `(1, two)` |
+| Records | Compare corresponding fields | Fields in label order, e.g. `{a: 1, b: two}` |
+| Tagged unions | Same tag and equal payload | Tag around the normalized payload, e.g. `Data(1)`, `End(())`, `Move((2, hi))` |
+
+The row pattern presents zero arguments as unit and multiple arguments
+as a tuple. Display text can be ambiguous and is intended for people.
+Every alternative needs an implementation for its payload, even when the
+current value has a different tag. See [the example](../examples/std/equal-display.telos).
+
+**Limits.** Tuple arities need individual implementations. Functions have
+no default equality or display. Recursive union derivation is also limited.
+The checker specializes structural implementations eagerly, so a declaration
+such as `type Tree = | Leaf(Int) | Fork(Tree, Tree)` can fail the structural
+decrease check on import even if no tree is compared or displayed.
 
 ### `std/option`
 
@@ -193,7 +241,7 @@ implementation and keep separate traversal states.
   ([std_lib.rs](../crates/telos-modules/src/std_lib.rs)); changing a file here
   changes the CLI and the Wasm module at their next build. Adding a module means
   adding it to the list in `std_lib.rs` too.
-- `pub fn`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
+- `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
   selective (`import std/list.{sort_by}`) imports; functions passed as values across
   modules (`List.map(pairs, pair.swap)`).
 - One std module imports none of the others today; the layout allows it (no cycles).
@@ -210,9 +258,8 @@ implementation and keep separate traversal states.
 
 ## Not here yet
 
-- Generic equality and ordering: a comparison of a generic value is not checked yet
-  (`unchecked`), so there is no `list.contains`, `index_of`, `dedup` or generic
-  `sort`/`maximum`. They need an `Eq`/`Ord`-style interface.
+- Generic ordering and list helpers such as `contains`, `index_of` and `dedup`.
+  The latter can now use `Equal<T>`.
 - `Float` helpers, string inspection and parsing (need primitives first).
 - `size`/`item_count` helpers predate `List.length` and stand in privately.
 - Effectful views (a `map` whose function has effects, run at the consuming loop):
