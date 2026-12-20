@@ -119,6 +119,13 @@ raw = true
 quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- run"
 
+[tasks."telos:app"]
+description = "Run a command-line app written with std/cli: `mise run telos:app FILE [ARG...]` (ARGs are passed as plain strings; exits with the app's status)"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "'{{config_root}}/scripts/build-wasm.sh' > /dev/null 2>&1 || '{{config_root}}/scripts/build-wasm.sh' >&2 && node '{{config_root}}/scripts/cli-app.ts'"
+
 [tasks."telos:check"]
 description = "Check Telos programs: `mise run telos:check [--types] [--allow-incomplete] FILE...`"
 dir = "{{cwd}}"
@@ -178,7 +185,8 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps", "build:wasm"]
 run = [
-  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos",
+  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos",
+  "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
   "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
   "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
   "cargo run -q --locked -p telos-cli -- run examples/consumers.telos",

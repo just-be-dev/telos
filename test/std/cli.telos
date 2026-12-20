@@ -1,0 +1,265 @@
+// std/cli: parsing, dispatch, help and usage errors, through std/test.
+
+import std/cli
+import std/list
+import std/string
+import std/test.{TestsFailed, expect, expect_equal, fail, require_some, run, suite, test}
+
+// --- an app to parse against -------------------------------------------------
+
+// `todo [-v] [--version] (add|list|done) ...`, with a handler that describes
+// what it was given so dispatch can be checked as text.
+fn app() -> cli.Command<String> {
+    let verbose = cli.flag("verbose", "Say more") |> cli.short("v") |> cli.repeated()
+    let add = cli.command("add", "Add an item", [
+        cli.argument("text", "What to do"),
+        cli.option("priority", "How urgent") |> cli.short("p") |> cli.choice(["low", "high"]) |> cli.default("low"),
+        cli.option("due", "Days from now") |> cli.integer() |> cli.value_name("days"),
+        cli.option("tag", "A label") |> cli.short("t") |> cli.repeated(),
+    ], describe_add)
+    let list_items = cli.command("list", "Show the items", [
+        cli.flag("all", "Include finished items") |> cli.short("a"),
+        cli.option("limit", "At most this many") |> cli.short("n") |> cli.integer() |> cli.default("10"),
+    ], describe_list)
+    let finish = cli.command("done", "Finish items", [cli.rest("ids", "The items") |> cli.integer() |> cli.required()], describe_done)
+    let remote = cli.group("remote", "Sync settings", [], [
+        cli.command("add", "Add a remote", [cli.argument("url", "Where"), cli.argument("name", "Called") |> cli.optional()], describe_remote),
+    ])
+    cli.group("todo", "Keep a list of things to do", [verbose], [add, list_items, finish, remote]) |> cli.version("0.3.0")
+}
+
+fn describe_add(m: cli.Matches) -> String {
+    let text = cli.text(m, "text") ?? "?"
+    let priority = cli.text(m, "priority") ?? "?"
+    let due = match cli.int(m, "due") {
+        Some(days) => " due {days}"
+        None => ""
+    }
+    let tags = list.length(cli.texts(m, "tag"))
+    let verbosity = cli.count(m, "verbose")
+    "add {text} {priority}{due} tags={tags} v={verbosity}"
+}
+
+fn describe_list(m: cli.Matches) -> String {
+    let limit = cli.int(m, "limit") ?? 0
+    let all = cli.is_set(m, "all")
+    "list limit={limit} all={all}"
+}
+
+fn describe_done(m: cli.Matches) -> String {
+    let ids = string.join(list.map(cli.ints(m, "ids"), show), ",")
+    "done {ids}"
+}
+
+fn show(n: Int) -> String {
+    "{n}"
+}
+
+fn describe_remote(m: cli.Matches) -> String {
+    let url = cli.text(m, "url") ?? "?"
+    let name = cli.text(m, "name") ?? "-"
+    let path = cli.subcommand(m)
+    "{path} {url} {name}"
+}
+
+fn greet(m: cli.Matches) -> cli.Output {
+    let who = cli.text(m, "who") ?? ""
+    cli.print("hi {who}")
+}
+
+fn silent(m: cli.Matches) -> cli.Output {
+    cli.print("")
+}
+
+// --- helpers -----------------------------------------------------------------
+
+// The handler's text for a command line that must dispatch.
+fn handled(args: List<String>) -> String {
+    match cli.dispatch(app(), args) {
+        Ok(cli.Done(text)) => text
+        Ok(cli.Help(_)) => "help"
+        Ok(cli.Version(text)) => "version {text}"
+        Err(cli.UsageError(message, _, _)) => "error {message}"
+    }
+}
+
+// The usage error's message for a command line that must fail.
+fn usage_message(args: List<String>) -> String {
+    match cli.parse(app(), args) {
+        Err(cli.UsageError(message, _, _)) => message
+        Ok(_) => "parsed"
+    }
+}
+
+// Whether `line` is one of the lines of `text`.
+fn has_line(text: String, line: String) -> Bool {
+    mut found = false
+    mut current: List<String> = []
+    for c in String.scalars(text) {
+        c == "\n" ? {
+            found = found || string.concat(current) == line
+            current = []
+        } ?? {
+            current = list.append(current, c)
+        }
+    }
+    found || string.concat(current) == line
+}
+
+// --- the tests ---------------------------------------------------------------
+
+// expect: Ok("33 passed, 0 failed, 0 skipped, 33 total")
+fn test_cli() -> Result<String, TestsFailed> {
+    run([
+        suite("parse", [
+            test("a positional argument and a defaulted choice") {
+                expect_equal(handled(["add", "milk"]), "add milk low tags=0 v=0")
+            },
+            test("long options with = and with a separate value") {
+                expect_equal(handled(["add", "milk", "--priority=high", "--due", "3"]), "add milk high due 3 tags=0 v=0")
+            },
+            test("short options, attached or separate") {
+                expect_equal(handled(["add", "-phigh", "milk", "-t", "a", "-tb"]), "add milk high tags=2 v=0")
+            },
+            test("options of a group are accepted after its subcommand") {
+                expect_equal(handled(["-v", "add", "milk", "-vv"]), "add milk low tags=0 v=3")
+            },
+            test("combined short flags and a trailing value") {
+                expect_equal(handled(["list", "-an3"]), "list limit=3 all=true")
+            },
+            test("a default is converted like a supplied value") {
+                expect_equal(handled(["list"]), "list limit=10 all=false")
+            },
+            test("rest collects every remaining argument") {
+                expect_equal(handled(["done", "1", "2", "3"]), "done 1,2,3")
+            },
+            test("negative numbers are values, not options") {
+                expect_equal(handled(["done", "-4", "5"]), "done -4,5")
+            },
+            test("after -- every argument is positional") {
+                expect_equal(handled(["add", "--", "--verbose"]), "add --verbose low tags=0 v=0")
+            },
+            test("nested groups and optional arguments") {
+                expect_equal(handled(["remote", "add", "example.org"]), "remote add example.org -")
+                expect_equal(handled(["remote", "add", "example.org", "origin"]), "remote add example.org origin")
+            },
+            test("parse returns the chosen command and its values") {
+                match cli.parse(app(), ["list", "--all"]) {
+                    Ok(cli.Run(m)) => {
+                        expect_equal(m.command, ["todo", "list"])
+                        expect_equal(cli.subcommand(m), "list")
+                        expect_equal(cli.int(m, "limit"), Some(10))
+                        expect(cli.is_set(m, "all"), "--all should be set")
+                    }
+                    _ => fail("expected Run")
+                }
+            },
+            test("values_of keeps command-line order") {
+                match cli.parse(app(), ["add", "x", "-t", "b", "--tag", "a"]) {
+                    Ok(cli.Run(m)) => expect_equal(cli.texts(m, "tag"), ["b", "a"])
+                    _ => fail("expected Run")
+                }
+            },
+        ]),
+        suite("usage errors", [
+            test("a missing required argument") {
+                expect_equal(usage_message(["add"]), "the argument '<text>' is required")
+            },
+            test("a required rest that is empty") {
+                expect_equal(usage_message(["done"]), "the argument '<ids>...' is required")
+            },
+            test("a group without a command") {
+                expect_equal(usage_message([]), "a command is required")
+                expect_equal(usage_message(["remote"]), "a command is required")
+            },
+            test("an unknown command with a suggestion") {
+                expect_equal(usage_message(["lst"]), "unrecognized command 'lst'; did you mean 'list'?")
+            },
+            test("an unknown option with a suggestion") {
+                expect_equal(usage_message(["list", "--al"]), "unexpected option '--al'; did you mean '--all'?")
+            },
+            test("an unknown option without a suggestion") {
+                expect_equal(usage_message(["list", "--zzzzzz"]), "unexpected option '--zzzzzz'")
+                expect_equal(usage_message(["list", "-z"]), "unexpected option '-z'")
+            },
+            test("a value that is not a number") {
+                expect_equal(usage_message(["list", "-n", "ten"]), "invalid value 'ten' for '--limit <limit>': expected a whole number")
+                expect_equal(usage_message(["done", "1", "x"]), "invalid value 'x' for '<ids>...': expected a whole number")
+            },
+            test("a value outside the choices") {
+                expect_equal(usage_message(["add", "x", "-p", "mid"]), "invalid value 'mid' for '--priority <priority>': expected one of low, high")
+            },
+            test("an option without its value") {
+                expect_equal(usage_message(["add", "x", "--due"]), "the option '--due <days>' needs a value")
+                expect_equal(usage_message(["list", "-n"]), "the option '-n <limit>' needs a value")
+            },
+            test("a flag given a value") {
+                expect_equal(usage_message(["list", "--all=yes"]), "the flag '--all' does not take a value")
+            },
+            test("an option supplied twice") {
+                expect_equal(usage_message(["list", "-n", "1", "-n", "2"]), "the option '--limit' was supplied more than once")
+            },
+            test("an extra positional argument") {
+                expect_equal(usage_message(["add", "x", "y"]), "unexpected argument 'y'")
+            },
+            test("a usage error names the command and its usage line") {
+                match cli.parse(app(), ["remote", "add"]) {
+                    Err(cli.UsageError(_, command, usage)) => {
+                        expect_equal(command, "todo remote add")
+                        expect_equal(usage, "Usage: todo remote add [OPTIONS] <url> [name]")
+                    }
+                    _ => fail("expected a usage error")
+                }
+            },
+        ]),
+        suite("help and version", [
+            test("--help anywhere shows the deepest command's help") {
+                expect_equal(handled(["--help"]), "help")
+                expect_equal(handled(["add", "-h"]), "help")
+                expect_equal(handled(["add", "--due", "x", "--help"]), "error invalid value 'x' for '--due <days>': expected a whole number")
+            },
+            test("the root's help lists options and commands") {
+                let text = cli.help(app(), [])
+                expect(has_line(text, "Usage: todo [OPTIONS] <COMMAND>"), text)
+                expect(has_line(text, "  -v, --verbose  Say more"), text)
+                expect(has_line(text, "  add     Add an item"), text)
+                expect(has_line(text, "      --version  Print version"), text)
+            },
+            test("a command's help lists arguments, defaults and choices") {
+                let text = cli.help(app(), ["add"])
+                expect(has_line(text, "Usage: todo add [OPTIONS] <text>"), text)
+                expect(has_line(text, "  <text>  What to do"), text)
+                expect(has_line(text, "  -p, --priority <priority>  How urgent [possible values: low, high] [default: low]"), text)
+                expect(has_line(text, "      --due <days>           Days from now"), text)
+            },
+            test("--version only at the root") {
+                expect_equal(handled(["--version"]), "version todo 0.3.0\n")
+                expect_equal(usage_message(["add", "--version"]), "unexpected option '--version'")
+            },
+        ]),
+        suite("run", [
+            test("a handler's output passes through") {
+                let root = cli.command("hi", "Say hi", [cli.argument("who", "Whom")], greet)
+                expect_equal(cli.run(root, ["you"]), { code: 0, stdout: "hi you\n", stderr: "" })
+            },
+            test("help goes to stdout with status 0") {
+                let out = cli.run(cli.command("hi", "Say hi", [], silent), ["-h"])
+                expect_equal(out.code, 0)
+                expect_equal(out.stdout, "Say hi\n\nUsage: hi [OPTIONS]\n\nOptions:\n  -h, --help  Print help\n")
+                expect_equal(out.stderr, "")
+            },
+            test("a usage error goes to stderr with status 2") {
+                let out = cli.run(cli.command("hi", "Say hi", [], silent), ["--loud"])
+                expect_equal(out, {
+                    code: 2,
+                    stdout: "",
+                    stderr: "error: unexpected option '--loud'\n\nUsage: hi [OPTIONS]\n\nFor more information, try 'hi --help'.\n",
+                })
+            },
+            test("failure and exit") {
+                expect_equal(cli.failure("no"), { code: 1, stdout: "", stderr: "error: no\n" })
+                expect_equal(cli.exit(3, "a", "b"), { code: 3, stdout: "a", stderr: "b" })
+            },
+        ]),
+    ])
+}

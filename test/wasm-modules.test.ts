@@ -692,6 +692,7 @@ describe("the bundled standard library", () => {
     assert.strictEqual(library.version, "0.4.0");
     const paths = library.modules.map((m) => m.path);
     assert.deepStrictEqual(paths, [
+      "std/cli",
       "std/codec",
       "std/display",
       "std/equal",
