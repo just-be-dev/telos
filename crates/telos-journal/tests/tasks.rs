@@ -26,14 +26,14 @@ effect Ask =
     | Get(label: String) -> Int
 
 fn main() -> Int requires Ask {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
             let x = Ask.Get("a1")
             x + Ask.Get("a2")
         })
-        let b = Task.Fork(fn() {
-            Task.scope(fn() {
-                let c = Task.Fork(fn() { Ask.Get("c") })
+        let b = Task.Fork(fn {
+            Task.scope(fn {
+                let c = Task.Fork(fn { Ask.Get("c") })
                 Ask.Get("b") * c.Join
             })!
         })
@@ -50,11 +50,11 @@ effect Log =
 error Boom
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let b = Task.Fork(fn() {
-            bracket(fn() { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
         })
-        let a = Task.Fork(fn() {
+        let a = Task.Fork(fn {
             Log.Ev("a")
             Boom
         })
@@ -82,10 +82,10 @@ impl store() for Store {
 }
 
 fn main() -> Int requires Log {
-    actor(store(), fn() {
-        Task.scope(fn() {
-            let a = Task.Fork(fn() { Store.Put(1) })
-            let b = Task.Fork(fn() { Store.Put(2) })
+    actor(store(), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Store.Put(1) })
+            let b = Task.Fork(fn { Store.Put(2) })
             a.Join
             b.Join
             Store.All
@@ -103,9 +103,9 @@ effect Secret =
     | Read -> Int
 
 fn main() requires { Log, Secret } {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { Log.Ev("a") })
-        let b = Task.Fork(fn() { Secret.Read })
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Secret.Read })
         (a.Join, b.Join)
     })!
 }
@@ -541,8 +541,8 @@ fn a_changed_fork_order_is_refused_as_another_program() {
     live.answer(&a.correlation, &HostValue::Unit).unwrap();
     drop(live);
     let swapped = SCHEDULING.replace(
-        "let a = Task.Fork(fn() { Log.Ev(\"a\") })\n        let b = Task.Fork(fn() { Log.Ev(\"b\") })",
-        "let b = Task.Fork(fn() { Log.Ev(\"b\") })\n        let a = Task.Fork(fn() { Log.Ev(\"a\") })",
+        "let a = Task.Fork(fn { Log.Ev(\"a\") })\n        let b = Task.Fork(fn { Log.Ev(\"b\") })",
+        "let b = Task.Fork(fn { Log.Ev(\"b\") })\n        let a = Task.Fork(fn { Log.Ev(\"a\") })",
     );
     assert_ne!(swapped, SCHEDULING);
     // Pin the same source digest is impossible: a changed program is a version error.

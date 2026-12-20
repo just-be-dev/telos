@@ -281,7 +281,7 @@ describe("REPL engine", () => {
         "effect Ask =",
         "    | Name -> String",
         "fn go() -> String requires { Log, Ask } {",
-        '    bracket(fn() { () }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Name })',
+        '    bracket(fn { () }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Name })',
         "}",
       ].join("\n"),
     );
@@ -825,9 +825,9 @@ describe("REPL engine: inclusive ranges", () => {
 describe("REPL engine: tasks", () => {
   const LOG = "effect Log =\n    | Ev(label: String) -> Unit";
   const forkTwo = [
-    "Task.scope(fn() {",
-    '    let a = Task.Fork(fn() { Log.Ev("a") })',
-    '    let b = Task.Fork(fn() { Log.Ev("b") })',
+    "Task.scope(fn {",
+    '    let a = Task.Fork(fn { Log.Ev("a") })',
+    '    let b = Task.Fork(fn { Log.Ev("b") })',
     "    (a.Join, b.Join)",
     "})!",
   ].join("\n");
@@ -893,9 +893,9 @@ describe("REPL engine: tasks", () => {
     expect(
       repl.submit(
         [
-          "Task.scope(fn() {",
-          '    let b = Task.Fork(fn() { Log.Ev("b") })',
-          "    let a = Task.Fork(fn() { Boom })",
+          "Task.scope(fn {",
+          '    let b = Task.Fork(fn { Log.Ev("b") })',
+          "    let a = Task.Fork(fn { Boom })",
           "    (a.Join!, b.Join)",
           "})",
         ].join("\n"),

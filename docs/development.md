@@ -17,15 +17,16 @@ as written.
 
 ## Everyday
 
-| Task                     | What it does                                                             |
-| ------------------------ | ------------------------------------------------------------------------ |
-| `build`                  | The native CLI (`target/debug/telos`) and the static site (`dist/`)      |
-| `test`                   | Rust tests and doctests, then the JavaScript/Wasm suites                 |
-| `check`                  | `check:js`, `check:rust`, `wasm:check` and `conformance`, in that order  |
-| `dev` (alias of `repl`)  | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change) |
-| `format`, `format:check` | oxfmt and rustfmt                                                        |
-| `lint`                   | oxlint and clippy (warnings denied)                                      |
-| `typecheck`              | The TypeScript sources                                                   |
+| Task                                 | What it does                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `build`                              | The native CLI (`target/debug/telos`) and the static site (`dist/`)                                       |
+| `test`                               | Rust tests and doctests, then the JavaScript/Wasm suites                                                  |
+| `check`                              | `check:js`, `check:rust`, `wasm:check`, `conformance`, `std:test` and `format:telos:check`, in that order |
+| `dev` (alias of `repl`)              | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change)                                  |
+| `format`, `format:check`             | oxfmt, rustfmt and `format:telos`                                                                         |
+| `format:telos`, `format:telos:check` | `telos fmt` over every Telos example (below)                                                              |
+| `lint`                               | oxlint and clippy (warnings denied)                                                                       |
+| `typecheck`                          | The TypeScript sources                                                                                    |
 
 ## The `telos` CLI
 
@@ -41,6 +42,21 @@ mise run build:cli         # target/debug/telos; --release for target/release/te
 Paths are relative to the directory you run mise from; standard input and the exit
 status pass through. The [CLI guide](../crates/telos-cli/README.md) has the full
 interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` command.
+
+### Formatting the examples
+
+`mise run format:telos` formats every Telos example with `telos fmt`, and
+`format:telos:check` fails when one is not formatted or does not parse (`-- --list`
+lists them all). Examples are the `.telos` files, the ` ```telos ` fences in Markdown
+and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
+`repl/examples.ts`). Test fixtures are left alone: `conformance/`, `test/`, `formal/`,
+`tree-sitter-telos/test/` and `crates/*/tests/`
+([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
+
+A fence may hold statements as well as declarations, as the REPL accepts. Telos that
+the formatter cannot parse yet (elided `{ ... }` bodies, bare signatures, proposed
+syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
+` ```text `.
 
 ## Examples
 

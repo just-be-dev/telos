@@ -19,6 +19,7 @@ _.path = "node_modules/.bin"
 
 [tools]
 bun = "1.4.3"
+lua = "5.4.8"
 node = "24.18.1"
 rust = { version = "1.90.0", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown", profile = "minimal" }
 
@@ -56,6 +57,7 @@ run = [
   { task = "wasm:check" },
   { task = "conformance" },
   { task = "std:test" },
+  { task = "format:telos:check" },
 ]
 
 [tasks.test]
@@ -63,14 +65,24 @@ description = "All tests: the Rust workspace, then the JavaScript/Wasm suites"
 run = [{ task = "test:rust" }, { task = "test:js" }]
 
 [tasks.format]
-description = "Format the TypeScript/JavaScript (oxfmt) and Rust (rustfmt) sources"
+description = "Format the TypeScript/JavaScript (oxfmt), Rust (rustfmt) and Telos (telos fmt) sources"
 depends = ["deps"]
-run = ["oxfmt .", "cargo fmt --all"]
+run = ["oxfmt .", "cargo fmt --all", { task = "format:telos" }]
 
 [tasks."format:check"]
 description = "Check formatting without changing files"
 depends = ["deps"]
-run = ["oxfmt --check .", "cargo fmt --all --check"]
+run = ["oxfmt --check .", "cargo fmt --all --check", { task = "format:telos:check" }]
+
+[tasks."format:telos"]
+description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped; see scripts/telos-examples.ts)"
+depends = ["deps", "build:cli"]
+run = "node scripts/format-examples.ts --write"
+
+[tasks."format:telos:check"]
+description = "Fail if a Telos example is not formatted or does not parse (`-- --list` lists every example and skipped fence)"
+depends = ["deps", "build:cli"]
+run = "node scripts/format-examples.ts"
 
 [tasks.lint]
 description = "Lint TypeScript/JavaScript (oxlint) and Rust (clippy, warnings denied)"
@@ -106,6 +118,13 @@ dir = "{{cwd}}"
 raw = true
 quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- run"
+
+[tasks."telos:app"]
+description = "Run a command-line app written with std/cli: `mise run telos:app FILE [ARG...]` (ARGs are passed as plain strings; exits with the app's status)"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "'{{config_root}}/scripts/build-wasm.sh' > /dev/null 2>&1 || '{{config_root}}/scripts/build-wasm.sh' >&2 && node '{{config_root}}/scripts/cli-app.ts'"
 
 [tasks."telos:check"]
 description = "Check Telos programs: `mise run telos:check [--types] [--allow-incomplete] FILE...`"
@@ -166,7 +185,8 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps", "build:wasm"]
 run = [
-  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos",
+  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos",
+  "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
   "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
   "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
   "cargo run -q --locked -p telos-cli -- run examples/consumers.telos",
@@ -235,7 +255,7 @@ run = "node examples/checkers/checkers.ts"
 # `import std/...` themselves. See std/README.md.
 
 [tasks."std:test"]
-description = "Check every std/ module and run test/std and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
+description = "Check every std/ module and run test/std, test/lang and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
 depends = ["deps", "build:cli", "build:wasm"]
 run = "node scripts/std-test.ts"
 
@@ -339,6 +359,16 @@ run = "cargo build --release --locked -p telos-cli -p telos-bench && target/rele
 description = "Profile one bench/vm workload (macOS Time Profiler) and attribute its time by cost bucket, function and source line: `mise run bench:vm:profile fib [SECONDS]`"
 depends = ["deps"]
 run = "scripts/bench-profile.sh"
+
+[tasks."bench:lua"]
+description = "Time the bench/vm workloads against their stock Lua ports (bench/lua, the pinned PUC Lua) under the same rules; prints Telos÷Lua CPU-time ratios. Extra arguments go to scripts/bench-lua.ts, e.g. `--only fib`"
+depends = ["deps"]
+run = "cargo build --release --locked -p telos-cli -p telos-bench && node scripts/bench-lua.ts"
+
+[tasks."bench:lua:check"]
+description = "Run every Lua port in bench/lua once and check its result against the Telos workload's `// expect:`, untimed (also checks that a wrong result fails)"
+depends = ["deps"]
+run = "node scripts/bench-lua.ts --check"
 
 [tasks."wasm:bench"]
 description = "Sample load and repeated-call cost of the same programs in the full Wasm module (source and artifact) and the runtime-only one (artifact)"

@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.4–12.6 Continuation IR, prompt lowering, capture tracking](12c-acceptance-lowering-and-capture.md) · Next: [12.10–12.15 Computation rows, expansion, interface projection, operation records](12e-acceptance-rows-and-interfaces.md)
+[Index](README.md) · Previous: [12.4–12.6 Continuation IR, handler environments, capture tracking](12c-acceptance-lowering-and-capture.md) · Next: [12.10–12.15 Computation rows, expansion, interface projection, operation records](12e-acceptance-rows-and-interfaces.md)
 <!-- spec-nav:end -->
 
 ### 12.7 Unified implementation resolution
@@ -60,5 +60,5 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.4–12.6 Continuation IR, prompt lowering, capture tracking](12c-acceptance-lowering-and-capture.md) · Next: [12.10–12.15 Computation rows, expansion, interface projection, operation records](12e-acceptance-rows-and-interfaces.md)
+[Index](README.md) · Previous: [12.4–12.6 Continuation IR, handler environments, capture tracking](12c-acceptance-lowering-and-capture.md) · Next: [12.10–12.15 Computation rows, expansion, interface projection, operation records](12e-acceptance-rows-and-interfaces.md)
 <!-- spec-nav:end -->

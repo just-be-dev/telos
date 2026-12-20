@@ -26,7 +26,7 @@
 //! - **Pipes** (`|>`, `<|`, `->`, `<-`) are lowered to calls. A value pipe
 //!   `x |> f(a)` becomes the block `{ let #input = x; f(#input, a) }` ([`PIPE_INPUT`]
 //!   is a name no program can write); a closure pipe `x -> f(a)` becomes
-//!   `f(fn() { x }, a)`. A hole `_` in the stage receives the input instead of the
+//!   `f(fn { x }, a)`. A hole `_` in the stage receives the input instead of the
 //!   first (`|>`, `->`) or last (`<|`, `<-`) argument. A parenthesized stage is called
 //!   as a whole. Every node built this way has the operator's span.
 //! - **`T?`** is the type `Option<T>`; its `Option` name has the span of the `?`.
@@ -959,7 +959,7 @@ pub struct ImplDecl {
     /// The operation clauses.
     pub clauses: Vec<Clause>,
     /// `return(pattern) => body`, the completion clause (provisional syntax, §7,
-    /// §10.8.2, §13.1): maps the handled expression's normal result to the
+    /// §13.1): maps the handled expression's normal result to the
     /// installation's answer. `None` is the identity.
     pub completion: Option<Completion>,
     /// From `impl` to `}`.

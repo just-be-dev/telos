@@ -6,8 +6,10 @@
 
 A scoped call takes a callback as an ordinary argument. The callee controls when and how often it invokes the callback.
 
-```text
-let doubled = List.map([1, 2], fn(x) { x * 2 })
+```telos
+let doubled = List.map([1, 2], fn(x) {
+    x * 2
+})
 let n = Counter.Next given counting_from(10)
 ```
 
@@ -17,8 +19,10 @@ The first expression calls a function with a callback and returns `[2, 4]`. The 
 
 Passing a callback adds no propagation. A fallible call returns its full outcome. Apply `!` to the answer to propagate one failure layer, or inspect it directly.
 
-```text
-let attempt = fn() { Http.Get(url) <- timeout(5.seconds) }
+```telos
+let attempt = fn {
+    Http.Get(url) <- timeout(5.seconds)
+}
 let outcome = retry(3, attempt)
 ```
 
@@ -26,7 +30,7 @@ Writing `retry(3, attempt)!` propagates a final failure after retries finish.
 
 ### 4.2 Resource lifetime
 
-```text
+```telos
 let header = File.open(path, fn(file) {
     file.ReadLine!
 })!

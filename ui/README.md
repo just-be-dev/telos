@@ -38,7 +38,7 @@ target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
 A component is a Model type, a message type, an event type (what it reports to its
 parent), and pure functions:
 
-```telos
+```telos nofmt (signatures only)
 pub fn init(...) -> Model
 pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
 pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires ui.View<M>
@@ -55,7 +55,9 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
       ui.input {
           ui.attr("type", "checkbox")
           ui.checked(task.done)
-          ui.on_toggle { done => send(ToggledDone(done)) }
+          ui.on_toggle fn(done) {
+              send(ToggledDone(done))
+          }
       }
       ui.button {
           ui.on_click(send(ClickedRemove))
@@ -65,9 +67,9 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   ```
 
   The bodies are trailing closures (spec §3.1.1): `ui.li { ... }` is
-  `ui.li(fn() { ... })`, and `ui.on_toggle { done => ... }` is
+  `ui.li(fn { ... })`, and `ui.on_toggle fn(done) { ... }` is
   `ui.on_toggle(fn(done) { ... })`. The root view (`tasks.telos`) is written this
-  way; the child components still spell out `fn() { ... }`, which means the same.
+  way; the child components still spell out `fn { ... }`, which means the same.
 
   The statements are requests of the `View<M>` effect. Each element installs a
   handler (`building`) that collects its own body's requests into an `Element<M>`, so
@@ -209,14 +211,14 @@ The prototype needed no runtime or language changes. It ran into the following
 5. **No tuple patterns in `let`.** `let (a, b) = t` is a syntax error. Records with
    named fields (`Lowered<M>`) work instead.
 6. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
-   `f(fn() { body })` (spec §3.2.3), and the views would read best as
+   `f(fn { body })` (spec §3.2.3), and the views would read best as
    `{ ... } <- ui.li()`. But a `<-` body inside a conditional or `for` that is itself inside
    another `<-` body fails at run time with "Unhandled operation". In the repro below
    this happens when the inner body makes three requests through a generic helper.
-   With two, or with `Build.Add` called directly, it works, and writing `fn() { ... }`
+   With two, or with `Build.Add` called directly, it works, and writing `fn { ... }`
    works too, as does a trailing closure (`el() { ... }`, spec §3.1.1), whose
    closure and call get distinct spans. The views use those for that reason. Repro (prints 1 with
-   `el(fn() { ... })` in place of the inner `<-`):
+   `el(fn { ... })` in place of the inner `<-`):
 
    ```telos
    import std/list
@@ -225,7 +227,9 @@ The prototype needed no runtime or language changes. It ran into the following
        | Built -> List<Int>
    impl collecting<M>() for Build<M> {
        mut out: List<Int> = []
-       Add(n) => { out = list.append(out, n) }
+       Add(n) => {
+           out = list.append(out, n)
+       }
        Built => out
    }
    fn group<M>(body: fn() -> Unit requires Build<M>) -> List<Int> {
@@ -237,9 +241,11 @@ The prototype needed no runtime or language changes. It ran into the following
    fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
        Build.Add(List.length(group(body)))
    }
-   fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
+   fn add<M>(n: Int) -> Unit requires Build<M> {
+       Build.Add(n)
+   }
    fn main() -> Int {
-       let out = group(fn() -> Unit requires Build<Int> {
+       let out = group(fn -> Unit requires Build<Int> {
            {
                Build.Add(0)
                true ? {

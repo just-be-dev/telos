@@ -1,0 +1,143 @@
+// Both conditional spellings (`c ? a ?? b`, `a ?> c ?? b`), guards in match and
+// catch arms, and subjectless matches. Moved from crates/telos/tests/conditional.rs
+// and crates/telos/tests/predicate_match.rs; the parse, discard and arm rejections
+// stay there.
+//
+// Run with `mise run std:test conditionals`.
+
+import std/test.{TestsFailed, expect_equal, run, suite, test}
+
+fn missing() -> Int? {
+    None
+}
+
+fn selected_branch() {
+    mut n = 0
+    let a = {
+        n += 10
+        1
+    } ?> {
+        n += 1
+        n == 1
+    } ?? {
+        n += 100
+        2
+    }
+    let b = false ? {
+        n += 1000
+        3
+    } ?? 4
+    (a, b, n, true ? missing(), missing() ?> false, missing() ?> true ?? Some(42))
+}
+
+fn decrement(x: Int?) -> Int? {
+    x? > 0 ? x? - 1 ?? -1
+}
+
+fn ignore() -> Unit {
+    7 ?> true
+}
+
+fn callback(body: fn() -> Unit) -> Unit {
+    body()
+}
+
+fn precedence() {
+    (decrement(Some(2)), decrement(None), ignore(), callback(fn {
+        true ? 1
+    }), 1 + 2 ?> false || true ?? 4, false ? 1 ?? true ? 2 ?? 3)
+}
+
+error Missing(n: Int)
+
+fn find(n: Int) -> Result<Int, Missing> {
+    Missing(n)
+}
+
+fn recover(n: Int) -> Int {
+    (find(n)) catch {
+        Missing(x) ?> x > 0 => x
+        Missing(_) => 0
+    }
+}
+
+fn choose(n: Int) -> Int? {
+    match n {
+        x ?> x > 0 => x ?> x < 10
+        _ => Some(0)
+    }
+}
+
+// --- subjectless matches -------------------------------------------------------------
+
+effect Counter =
+    | Next -> Int
+
+impl counting() for Counter {
+    mut n = 0
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn first_success() requires Counter {
+    let result = match {
+        Counter.Next == 0 => Counter.Next
+        Counter.Next == 2 => 42
+        Counter.Next == 3 => 99
+        _ => Counter.Next
+    }
+    (result, Counter.Next)
+}
+
+fn down(n: Int) -> Int? {
+    match {
+        n < 0 => None
+        n > 0 => down(n - 1)
+        _ => match { x: 7 } {
+            { x } => x
+        }
+    }
+}
+
+fn nested_tail() {
+    match {
+        down(10000)
+    } {
+        Some(x) => x
+        None => 0
+    }
+}
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("conditionals", [
+            test("preserves nested absence and evaluates only the selected branch") {
+                let (a, b, n, nested, filtered, defaulted) = selected_branch()
+                expect_equal((a, b, n), (1, 4, 11))
+                expect_equal(nested, Some(None))
+                expect_equal((filtered, defaulted), (None, None))
+            },
+            test("propagation, precedence and unit completion") {
+                let (p, q, r, s, t, u) = precedence()
+                expect_equal((p, q), (Some(1), None))
+                expect_equal((r, s), ((), ()))
+                expect_equal((t, u), (3, 2))
+            },
+            test("guards bind and fall through before selecting a value") {
+                expect_equal((recover(3), recover(-1)), (3, 0))
+                expect_equal((choose(4), choose(12), choose(-1)), (Some(4), None, Some(0)))
+            },
+        ]),
+        suite("subjectless match", [
+            test("stops at the first success and runs only its body") {
+                expect_equal(first_success() given counting(), (42, 3))
+            },
+            test("tail positions and nested matches") {
+                expect_equal(nested_tail(), 7)
+            },
+        ]),
+    ])
+}

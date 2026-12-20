@@ -29,7 +29,7 @@ impl Iterate<Inbox, String, Unit> requires Mail {
 }
 
 fn logged(body) {
-    bracket(fn() { Log.Ev("open") }, fn(_) { Log.Ev("close") }, body)
+    bracket(fn { Log.Ev("open") }, fn(_) { Log.Ev("close") }, body)
 }
 
 fn check(message: String) -> Result<Int, Bad> {

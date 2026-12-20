@@ -230,10 +230,9 @@ effect Default<T> = Value -> T
 
 // A trailing closure is the call's last argument (spec 3.1.1).
 fn summed(numbers: List<Int>) -> Int {
-    fold(numbers, 0) { sum, n => sum + n }
-//                     ^ variable.parameter
-//                          ^ variable.parameter
-//                            ^ operator
+    fold(numbers, 0) fn(sum, n) { sum + n }
+//                      ^ variable.parameter
+//                           ^ variable.parameter
 }
 
 fn first<k, T, R>(r: { [k]: T, ..R }) -> T {

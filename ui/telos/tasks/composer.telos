@@ -40,17 +40,17 @@ pub fn update(model: ComposerModel, message: ComposerMessage) -> Step<ComposerMo
 }
 
 pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit requires ui.View<M> {
-    ui.form(fn() {
+    ui.form(fn {
         ui.class("composer")
         ui.aria("label", "Add a task")
         ui.on_submit(send(SubmittedNewTask))
-        ui.label(fn() {
+        ui.label(fn {
             ui.attr("for", field_id())
             ui.text("New task")
         })
-        ui.div(fn() {
+        ui.div(fn {
             ui.class("row")
-            ui.input(fn() {
+            ui.input(fn {
                 ui.id(field_id())
                 ui.attr("type", "text")
                 ui.attr("autocomplete", "off")
@@ -60,9 +60,11 @@ pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit req
                     ui.aria("describedby", "new-task-error")
                 }
                 ui.value(model.draft)
-                ui.on_input(fn(text: String) -> M { send(UpdatedNewTitle(text)) })
+                ui.on_input(fn(text: String) -> M {
+                    send(UpdatedNewTitle(text))
+                })
             })
-            ui.button(fn() {
+            ui.button(fn {
                 ui.attr("type", "submit")
                 ui.text("Add")
             })

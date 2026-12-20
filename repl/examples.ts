@@ -33,7 +33,9 @@ n > 10 ? "big" ?? "small"`,
     n * n
 }`,
       "square(12)",
-      `fn sum_squares(a, b) { square(a) + square(b) }`,
+      `fn sum_squares(a, b) {
+    square(a) + square(b)
+}`,
       "sum_squares(3, 4)",
     ],
   },
@@ -45,7 +47,11 @@ n > 10 ? "big" ?? "small"`,
       `fn sign(n) {
     match n {
         0 => "zero"
-        n => n > 0 ? { "positive" } ?? { "negative" }
+        n => n > 0 ? {
+            "positive"
+        } ?? {
+            "negative"
+        }
     }
 }
 
@@ -90,7 +96,11 @@ fn describe(d: Drawing) -> String {
       `let ada = { name: "Ada", langs: ["Telos", "Rust"] }
 { ..ada, name: "Grace" }`,
       `fn positive(n: Int) -> Int? {
-    n > 0 ? { Some(n) } ?? { None }
+    n > 0 ? {
+        Some(n)
+    } ?? {
+        None
+    }
 }`,
       `(positive(3), positive(-1), positive(0) ?? 7)`,
       `effect Canvas =
@@ -196,7 +206,11 @@ fn pair() -> (Int, Int) {
 
 fn review(text: String) {
     let approved = Approval.Wait(text)
-    approved ? { (text, "shipped") } ?? { (text, "held") }
+    approved ? {
+        (text, "shipped")
+    } ?? {
+        (text, "held")
+    }
 }`,
       `review("v1.2")`,
     ],
@@ -239,7 +253,11 @@ machine atm() for ATM {
 }
 
 impl test_bank(pin: String) for Bank {
-    Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
+    Authenticate(provided) => provided == pin ? {
+        7
+    } ?? {
+        BankError
+    }
     Withdraw(account, amount) => Ok((account, amount))
 }`,
       `fn session() {
@@ -305,7 +323,11 @@ fn safe(n: Int) -> Result<Int, Gone> {
     blurb: "Exponential fib: press Stop, or wait for the timeout.",
     steps: [
       `fn fib(n) {
-    n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) }
+    n < 2 ? {
+        n
+    } ?? {
+        fib(n - 1) + fib(n - 2)
+    }
 }`,
       "fib(10)",
       "fib(45)",

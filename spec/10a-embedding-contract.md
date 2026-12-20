@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
 <!-- spec-nav:end -->
 
 ## 10. Embedding contract
@@ -33,7 +33,7 @@ Native code retaining a scoped handle must keep its owning scope live through an
 
 Use deterministic replay from a committed event history as the first recovery mechanism. Pin the compiled implementation graph with the program version, including canonical choices and their prerequisites (§5.6). The host retains the immutable program artifact, input and history. On recovery it executes the same program again, returning recorded observations at the same logical operations until it reaches new work. Local variables, closures, handler installations and suspended control flow are reconstructed by execution. Raw VM stack serialization is optional. A process-local one-shot token from §10 is never a durable resume key.
 
-```text
+```telos
 error ModelError(reason: String)
 error PublishError(reason: String)
 
@@ -145,5 +145,5 @@ An empty public effect row alone does not establish that a function can run on a
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
 <!-- spec-nav:end -->

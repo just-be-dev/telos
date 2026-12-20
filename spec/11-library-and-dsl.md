@@ -1,17 +1,19 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
+[Index](README.md) · Previous: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
 <!-- spec-nav:end -->
 
 ## 11. Library and DSL boundary
 
 **Core.** Ordinary functions, closures and handlers provide the initial tools for embedded DSLs. Custom grammars are deferred.
 
-```text
+```telos
 fn settings() {
-    window("Settings", fn() {
-        column(fn() {
+    window("Settings", fn {
+        column(fn {
             text("Preferences")
-            button("Save", fn() { save() })
+            button("Save", fn {
+                save()
+            })
         })
     })
 }
@@ -41,8 +43,8 @@ A Scene or Play handle exposes neither direct message injection nor model access
 
 **Proposed API.** The counter starts at zero. Its delayed reset requests a one-second delay whose completion delivers the reset message. In the Story the test supplies the outcome. In the Play virtual time wakes the real command.
 
-```text
-test("increment during a pending reset", fn() {
+```telos
+test("increment during a pending reset", fn {
     story(Counter, fn(s) {
         s.send(ResetLater)
         let delay = s.pending(Effect<Clock>.Sleep(seconds(1)))
@@ -54,14 +56,14 @@ test("increment during a pending reset", fn() {
     })
 })
 
-test("increment is wired to the button", fn() {
+test("increment is wired to the button", fn {
     scene(Counter, fn(s) {
         s.click(button("+"))
         s.expect(output()).text("1")
     })
 })
 
-test("reset waits for the full second", fn() {
+test("reset waits for the full second", fn {
     test_clock(fn(clock) {
         play(Counter, fn(app) {
             app.click(button("+"))
@@ -91,8 +93,10 @@ Vary only choices permitted by the runtime contract (§9 and §10.4). For exampl
 
 **Core library design.** A mock matching an `Effect<F, A>` accepts answers of type `A`. A UI command can pair the same description with a mapping from `A` to its message type. A heterogeneous command queue hides each entry's answer type while preserving the relationship between request and mapping. The mapping must satisfy the queue's capture, transfer and lifetime checks. A stored closure can prevent serialization even if the request is portable.
 
-```text
-command(Effect<Clock>.Sleep(seconds(1)), fn() { Reset })
+```telos
+command(Effect<Clock>.Sleep(seconds(1)), fn {
+    Reset
+})
 ```
 
 Here executing `Sleep` returns `Unit`. The explicit zero-argument closure is the unit-specific library adapter. The Story in §11.2 supplies `()` and the component's own mapping produces `Reset`. For a fallible operation the mapping receives the full result, including any reified error. A strict mock for `Directory.Count` can return `Ok(3)` or a declared `Err`, and must reject `Ok(None)`.
@@ -103,5 +107,5 @@ A pending command may be a queue entry with a mapping. It need not suspend a fib
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
+[Index](README.md) · Previous: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
 <!-- spec-nav:end -->

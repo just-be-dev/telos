@@ -61,8 +61,8 @@ fn deep_values_are_built_compared_printed_and_dropped() {
 fn deep_closure_chains_run_without_native_recursion() {
     // Each closure calls the previous one: a chain 200k closures long.
     let p = program(
-        "fn wrap(f, n) { n == 0 ? { f } ?? { wrap(fn() { f() + 1 }, n - 1) } }\n\
-         fn main() { wrap(fn() { 0 }, 200000)() }",
+        "fn wrap(f, n) { n == 0 ? { f } ?? { wrap(fn { f() + 1 }, n - 1) } }\n\
+         fn main() { wrap(fn { 0 }, 200000)() }",
     );
     assert_eq!(call(&p, "main", vec![]), "200000");
 }
@@ -82,7 +82,7 @@ fn the_frame_limit_is_a_diagnostic_not_a_crash() {
 #[test]
 fn the_heap_limit_is_a_diagnostic() {
     // Every level keeps its scope alive through the closure it passes down.
-    let p = program("fn keep(n, f) { n == 0 ? { f() } ?? { keep(n - 1, fn() { f() + n }) } }");
+    let p = program("fn keep(n, f) { n == 0 ? { f() } ?? { keep(n - 1, fn { f() + n }) } }");
     let limits = Limits { max_scopes: 5_000, ..Limits::default() };
     let args = vec![Value::int(100_000), Value::Unit];
     let mut run = p.start_with("keep", args, limits).expect("starts");
@@ -108,8 +108,8 @@ fn self_referential_closures_are_collected() {
     let p = program(
         "fn spin(n) {\n\
            n == 0 ? { 0 } ?? {\n\
-             mut g = fn() { 1 }\n\
-             g = fn() { g() }\n\
+             mut g = fn { 1 }\n\
+             g = fn { g() }\n\
              spin(n - 1)\n\
            }\n\
          }",
@@ -225,7 +225,7 @@ fn loops_transfers_interpolation_and_numerics() {
 fn the_collection_policy_changes_collections_not_results() {
     // Every level allocates scopes that become garbage at once.
     let p = program(
-        "fn spin(n, acc) {\n n == 0 ? { acc } ?? {\n let f = fn() { n }\n spin(n - 1, acc + f())\n }\n}",
+        "fn spin(n, acc) {\n n == 0 ? { acc } ?? {\n let f = fn { n }\n spin(n - 1, acc + f())\n }\n}",
     );
     let run_under = |collection| {
         let limits = Limits { collection, ..Limits::default() };
@@ -251,7 +251,7 @@ fn the_collection_policy_changes_collections_not_results() {
 #[test]
 fn without_collection_the_heap_limit_still_ends_the_run() {
     let p = program(
-        "fn spin(n) {\n n == 0 ? { 0 } ?? {\n let f = fn() { n }\n spin(n - 1) + 0 * f()\n }\n}",
+        "fn spin(n) {\n n == 0 ? { 0 } ?? {\n let f = fn { n }\n spin(n - 1) + 0 * f()\n }\n}",
     );
     let limits = Limits { max_scopes: 1_000, collection: Collection::Never, ..Limits::default() };
     let mut run = p.start_with("spin", vec![Value::int(10_000)], limits).expect("starts");
@@ -265,7 +265,7 @@ fn a_for_loop_keeps_the_environments_of_its_remaining_items() {
     // The closures are reachable only through the list the loop walks: a collection
     // at every safe point must still find their scopes through the loop's frame.
     let p = program(
-        "fn main() {\n mut total = 0\n for f in List.map([1, 2, 3], fn(x) { fn() { x * 10 } }) {\n total = total + f()\n }\n total\n}",
+        "fn main() {\n mut total = 0\n for f in List.map([1, 2, 3], fn(x) { fn { x * 10 } }) {\n total = total + f()\n }\n total\n}",
     );
     for collection in [Collection::Adaptive, Collection::EverySafePoint] {
         let limits = Limits { collection, ..Limits::default() };

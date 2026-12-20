@@ -4,7 +4,7 @@
 
 ## 1. A complete script
 
-```text
+```telos
 effect Counter =
     | Next -> Int
 
@@ -45,7 +45,7 @@ Each call of `pair` gets the same implicit `Counter` implementation from `two_pa
 
 Prices are in cents. This example uses a fixed menu and a simulated wallet. No function needs an explicit requirement annotation.
 
-```text
+```telos
 effect Catalog =
     | Price(product: String) -> Int
 
@@ -58,7 +58,11 @@ fn subtotal() -> Int {
 
 fn checkout(member: Bool) {
     let total = subtotal()
-    let amount = member ? { total * 90 / 100 } ?? { total }
+    let amount = member ? {
+        total * 90 / 100
+    } ?? {
+        total
+    }
     Payments.Charge(amount)
 }
 

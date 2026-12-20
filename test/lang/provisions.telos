@@ -1,0 +1,143 @@
+// Direct provision lists (`given { a(), b() }`): configuration order, last-wins
+// replacement, setup, scopes and failing configuration. Moved from
+// crates/telos/tests/provisions.rs; the cycle rejection stays there.
+//
+// Run with `mise run std:test provisions`.
+
+import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+
+effect A = | Get -> Int
+effect B = | Get -> Int
+
+// --- dependencies before consumers ---------------------------------------------------
+
+impl reads_b() for A {
+    let value = B.Get
+    Get => value + B.Get
+}
+
+impl counts_b() for B {
+    mut n = 0
+    Get => {
+        n += 1
+        n
+    }
+}
+
+fn dependencies_first() {
+    A.Get given { reads_b(), counts_b(), }
+}
+
+// --- source order and replacement ----------------------------------------------------
+
+effect Log = | Next -> Int
+effect Missing = | Get -> Int
+
+impl unused(n: Int) for A {
+    let value = Missing.Get
+    Get => n + value
+}
+
+impl actual(n: Int) for A {
+    Get => n
+}
+
+impl ticks() for Log {
+    mut n = 0
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn replaced_entries() {
+    {
+        let value = A.Get given { unused(Log.Next), actual(Log.Next) }
+        (value, Log.Next)
+    } given ticks()
+}
+
+// --- scopes --------------------------------------------------------------------------
+
+impl a_value(n: Int) for A {
+    Get => n
+}
+
+impl b_value(n: Int) for B {
+    Get => n
+}
+
+fn scopes_and_empty() {
+    (A.Get given { a_value(1), a_value(8) }, (A.Get given a_value(1)) given a_value(8), 10 given {})
+}
+
+impl three() for A {
+    Get => 3
+}
+
+fn wrapped_first() -> Int? {
+    (A.Get) given { three() }
+}
+
+fn wrapped_second() -> Int? {
+    (4) given {}
+}
+
+effect G<T> = | Get(value: T) -> Int
+
+impl g_same() for G<Int> {
+    Get(v) => v
+}
+
+impl g_next() for G<Int> {
+    Get(v) => v + 1
+}
+
+fn outer_scope() {
+    ((A.Get, B.Get) given { a_value(7), b_value(A.Get) }) given a_value(2)
+}
+
+// --- failing configuration -----------------------------------------------------------
+
+error Stop
+
+impl one() for A {
+    Get => 1
+}
+
+impl two() for B {
+    Get => 2
+}
+
+fn fail() -> Result<Int, Stop> {
+    7 given { one(), Stop, two() }
+}
+
+// expect: Ok("7 passed, 0 failed, 0 skipped, 7 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("provisions", [
+            test("installs dependencies before consumers") {
+                expect_equal(dependencies_first(), 3)
+            },
+            test("configures in source order but does not install replaced entries") {
+                expect_equal(replaced_entries(), (2, 3))
+            },
+            test("scopes and empty provisions") {
+                expect_equal(scopes_and_empty(), (8, 1, 10))
+            },
+            test("keeps completion wrapping and parenthesized body spans") {
+                expect_equal((wrapped_first(), wrapped_second()), (Some(3), Some(4)))
+            },
+            test("an exact generic instantiation can be replaced") {
+                expect_equal(G.Get(3) given { g_same(), g_next() }, 4)
+            },
+            test("a configuration can read only the outer scope") {
+                expect_equal(outer_scope(), (7, 2))
+            },
+            test("a failing configuration skips the body and other installations") {
+                expect(fail() == Err(Stop), "expected Err(Stop)")
+            },
+        ]),
+    ])
+}

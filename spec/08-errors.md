@@ -8,7 +8,7 @@
 
 **Core.** Expected errors occupy a distinct kind in the type system. An individual error declaration introduces a nominal identity and a typed payload. Named sets combine these identities transparently (§8.5). A regular record, string or tagged union cannot occupy the error position. Conversely, an error type cannot occupy an ordinary value position. Generic parameters used for errors range over error sets.
 
-```text
+```telos
 error NotFound(id: Int)
 error Unavailable(reason: String)
 
@@ -34,7 +34,7 @@ Reject `fn f() -> NotFound` and `Err("missing")`. A regular type with the same s
 
 **Core.** `Result` is a value type with a success parameter and a dedicated error parameter. `Ok` carries a value. `Err` carries a reified error occurrence. `Err` explicitly captures its error operand instead of raising it. `Err(NotFound(id))` creates a fresh occurrence and `Err(err)` retains a bound one. Both produce ordinary results. A qualified constructor such as `Result<Int, Missing>.Err` retains this capture behavior when selected through an alias or stored in a binding. Its operand must belong to the selected error set. This special operand position accepts an error construction or bound occurrence, not an arbitrary computation. Payload arguments still evaluate normally: in `Err(NotFound(read_id()!))`, a failure of `read_id` propagates before `NotFound` is constructed.
 
-```text
+```telos
 type Lookup = Result<User, NotFound | Unavailable>
 let outcome: Lookup = (require_user(42))
 
@@ -55,7 +55,7 @@ match outcome {
 
 The call still requires `Users` in every case where it runs. A postfix `!` evaluates its operand once and unwraps exactly one result layer. It binds to the preceding expression, so `(load(id)!).name` reads a field of the success value. In `submit(parse(s)!)!` the inner failure skips `submit`. The outer operator handles the result of `submit` alone.
 
-```text
+```telos
 // Equivalent to (require_user(id))!
 match (require_user(id)) {
     Ok(value) => value
@@ -71,7 +71,7 @@ Bare errors and the failure branch of `!` perform the same internal non-resumabl
 
 **Core.** Apply postfix operators from left to right. Each step consumes exactly one outer layer. In the following example, assume `User.name` is a string and use the `Users` declaration in §8.1.
 
-```text
+```telos
 fn find_name(id: Int) -> Result<String?, Unavailable> requires Users {
     let user = Users.Find(id)!?
     Ok(Some(user.name))
@@ -114,7 +114,7 @@ For a normally completing expression `x`, first accept the complete expected typ
 
 Preserve explicit constructors. Never insert a constructor inside an existing one, flatten nested outcomes, or interpret an ordinary value as a propagated transfer. For example, `Ok(42)` cannot complete `Result<Int?, E>` by silently changing its payload. Use `42` or `Ok(Some(42))`. Ordinary arguments, initializers, assignment values, record fields and collection elements receive no such conversions.
 
-```text
+```telos
 fn forward(id: Int) -> Result<User, NotFound | Unavailable> requires Users {
     (require_user(id))
 }
@@ -136,16 +136,22 @@ fn name(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
 
 For example, `positive` infers `Result<Int?, Negative>`. A negative input raises an error, zero returns an absent success and a positive input returns a present success.
 
-```text
+```telos
 error Negative(n: Int)
 
 fn positive(n: Int) {
-    n < 0 ? { Negative(n) }
-    n == 0 ? { return None }
+    n < 0 ? {
+        Negative(n)
+    }
+    n == 0 ? {
+        return None
+    }
     n
 }
 
-fn increment(n: Int?) { n? + 1 }
+fn increment(n: Int?) {
+    n? + 1
+}
 ```
 
 The `?` in `increment` supplies the absence path even without an explicit `None`, so the return type is `Int?`. If `?` itself is the tail, apply normal completion only to the present payload. The absence exit always supplies `None` or `Ok(None)` directly.
@@ -154,7 +160,7 @@ When absence and failure both propagate and a tail call returns `Result<Int, E>`
 
 Decide forwarding and insertion while checking the generic definition with rigid parameters. For example, `fn choose<T>(x: T, keep: Bool) { keep ? x }` returns `T?`. Thus `choose(None, true)` yields `Some(None)` and `choose(None, false)` yields `None`. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
 
-```text
+```telos
 fn map_option<A, B>(x: A?, f: fn(A) -> B) -> B? {
     f(x?)
 }
@@ -170,7 +176,7 @@ The first body inserts `Some` around the callback result. The second forwards it
 
 **Core.** Postfix `catch` matches error occurrences against patterns in order. On success it yields the success value without evaluating any recovery arm. Each normally completing arm produces a compatible success value. Exhaustive recovery removes the error layer. Partial recovery yields a result with the uncovered alternatives. A final `!` propagates that residual set. A guarded pattern eliminates an alternative only if all cases are covered.
 
-```text
+```telos
 fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
     let user = (require_user(id)) catch {
         NotFound(_) => return "Guest"
@@ -183,7 +189,7 @@ The `NotFound` arm exits `display_name`. An unmatched `Unavailable` propagates t
 
 A block followed by `catch` establishes a local failure boundary around the block. This catches both bare errors and failures propagated with `!`, including after a scoped call. To recover a single call, attach `catch` to the call before any postfix `!`, as in `(require_user(id)) catch { ... }`. No `try` keyword is needed.
 
-```text
+```telos
 let label = {
     File.open(path, fn(file) {
         let contents = file.ReadAll!
@@ -202,7 +208,7 @@ let label = {
 
 **Proposed.** Bind the original occurrence in an error context with `as`. A bare catch-all binding such as `err` receives the remaining error alternatives. Use the binding alone to re-raise it, inside `Err` to capture it or as a diagnostic cause below. The payload fields can be used as ordinary values.
 
-```text
+```telos
 error ServiceUnavailable
 
 fn translated(id: Int) -> Result<User, NotFound | ServiceUnavailable> requires Users {
@@ -219,7 +225,7 @@ Bare `err` and postfix `!` preserve an occurrence. `NotFound(id)` creates a new 
 
 **Core.** Named error unions are transparent aliases. Expand a named set with `..Name` in a union. Repeated identities merge. The alias cannot be constructed or matched as an additional error. Expansion adds no wrapper and preserves occurrence identity on forwarding. Grouped declarations introduce individual nominal identities and a union of those identities.
 
-```text
+```telos
 error LookupError = NotFound | Unavailable
 error RequestError = ..LookupError | ServiceUnavailable
 
@@ -235,8 +241,8 @@ Recovering `FileNotFound` exhaustively from `FileError` leaves `PermissionDenied
 
 Use a nested function to retain the outcome of a sequence. Its execution boundary reifies failures. A standalone block would propagate them to the surrounding boundary.
 
-```text
-let load_name = fn() {
+```telos
+let load_name = fn {
     let user = require_user(id)!
     user.name
 }

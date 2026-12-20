@@ -60,57 +60,61 @@ pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<
 
 pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -> Unit requires ui.View<M> {
     let title = task.title
-    ui.li(fn() {
+    ui.li(fn {
         ui.key(domain.key_of(task))
         ui.class(task.done ? "task done" ?? "task")
         model.editing ? {
-            ui.form(fn() {
+            ui.form(fn {
                 ui.class("edit")
                 ui.aria("label", "Edit task")
                 ui.on_submit(send(SubmittedDraft))
-                ui.label(fn() {
+                ui.label(fn {
                     ui.class("visually-hidden")
                     ui.attr("for", element_id(task, "title"))
                     ui.text("Task title")
                 })
-                ui.input(fn() {
+                ui.input(fn {
                     ui.id(element_id(task, "title"))
                     ui.attr("type", "text")
                     ui.attr("autocomplete", "off")
                     ui.value(model.draft)
-                    ui.on_input(fn(text: String) -> M { send(UpdatedDraft(text)) })
+                    ui.on_input(fn(text: String) -> M {
+                        send(UpdatedDraft(text))
+                    })
                     ui.on_key(fn(key: String) -> M? {
                         send(PressedDraftKey(key)) ?> key == "Escape"
                     })
                 })
-                ui.button(fn() {
+                ui.button(fn {
                     ui.attr("type", "submit")
                     ui.text("Save")
                 })
-                ui.button(fn() {
+                ui.button(fn {
                     ui.on_click(send(ClickedCancelEdit))
                     ui.text("Cancel")
                 })
             })
         } ?? {
-            ui.input(fn() {
+            ui.input(fn {
                 ui.id(element_id(task, "done"))
                 ui.attr("type", "checkbox")
                 ui.checked(task.done)
-                ui.on_toggle(fn(done: Bool) -> M { send(ToggledDone(done)) })
+                ui.on_toggle(fn(done: Bool) -> M {
+                    send(ToggledDone(done))
+                })
             })
-            ui.label(fn() {
+            ui.label(fn {
                 ui.class("title")
                 ui.attr("for", element_id(task, "done"))
                 ui.text(title)
             })
-            ui.button(fn() {
+            ui.button(fn {
                 ui.id(element_id(task, "edit"))
                 ui.aria("label", "Edit “{title}”")
                 ui.on_click(send(ClickedEdit))
                 ui.text("Edit")
             })
-            ui.button(fn() {
+            ui.button(fn {
                 ui.class("remove")
                 ui.aria("label", "Delete “{title}”")
                 ui.on_click(send(ClickedRemove))

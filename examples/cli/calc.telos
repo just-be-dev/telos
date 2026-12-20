@@ -1,0 +1,87 @@
+// calc: a small command-line calculator written with std/cli.
+//
+//   mise run telos:app examples/cli/calc.telos sum 1 2 3            # 6
+//   mise run telos:app examples/cli/calc.telos range 1 10 --step 3  # 1 4 7 10
+//   mise run telos:app examples/cli/calc.telos -v pow 2 64          # 2^64 = 18446744073709551616
+//   mise run telos:app examples/cli/calc.telos --help
+//
+// `main` is pure: it gets the arguments as strings and returns what to print and
+// the exit status, which the host (scripts/cli-app.ts) writes. Usage errors exit 2;
+// arithmetic the calculator refuses (a zero step, a negative exponent) exits 1.
+
+import std/cli
+import std/int
+import std/list
+import std/string
+
+fn main(argv: List<String>) -> cli.Output {
+    cli.run(app(), argv)
+}
+
+// --- the command tree --------------------------------------------------------
+
+fn app() -> cli.Command<cli.Output> {
+    let verbose = cli.flag("verbose", "Show the working") |> cli.short("v")
+    let commands = [
+        cli.command("sum", "Add numbers", [cli.rest("numbers", "The numbers to add") |> cli.integer()], sum),
+        cli.command("range", "Count from <first> to <last>", range_params(), range),
+        cli.command("pow", "Raise <base> to the power <exponent>", pow_params(), pow),
+    ]
+    cli.group("calc", "Whole-number arithmetic on the command line", [verbose], commands) |> cli.version("1.0.0")
+}
+
+fn range_params() -> List<cli.Param> {
+    [
+        cli.argument("first", "The first number") |> cli.integer(),
+        cli.argument("last", "The last number") |> cli.integer(),
+        cli.option("step", "The distance between numbers") |> cli.integer() |> cli.short("s") |> cli.default("1"),
+        cli.option("separator", "Text between numbers") |> cli.value_name("text") |> cli.default(" "),
+    ]
+}
+
+fn pow_params() -> List<cli.Param> {
+    [
+        cli.argument("base", "The number to raise") |> cli.integer(),
+        cli.argument("exponent", "How many times to multiply") |> cli.integer(),
+    ]
+}
+
+// --- the handlers ------------------------------------------------------------
+
+// Required and defaulted values are always present after a successful parse, so
+// the `??` fallbacks below are never taken.
+
+fn sum(m: cli.Matches) -> cli.Output {
+    let values = cli.ints(m, "numbers")
+    mut total = 0
+    for n in values {
+        total = total + n
+    }
+    let working = string.join(texts(values), " + ")
+    cli.print(cli.is_set(m, "verbose") ? "{working} = {total}" ?? "{total}")
+}
+
+fn range(m: cli.Matches) -> cli.Output {
+    let from = cli.int(m, "first") ?? 0
+    let to = cli.int(m, "last") ?? 0
+    let by = cli.int(m, "step") ?? 1
+    by < 1 ? cli.failure("--step must be at least 1, got {by}") ?? {
+        let numbers = from <= to ? texts(list.collect(Range.by(from..to, by))) ?? []
+        cli.print(string.join(numbers, cli.text(m, "separator") ?? " "))
+    }
+}
+
+fn pow(m: cli.Matches) -> cli.Output {
+    let base = cli.int(m, "base") ?? 0
+    let exponent = cli.int(m, "exponent") ?? 0
+    match int.pow(base, exponent) {
+        Ok(n) => cli.print(cli.is_set(m, "verbose") ? "{base}^{exponent} = {n}" ?? "{n}")
+        Err(int.NegativeExponent(_)) => cli.failure("the exponent must not be negative, got {exponent}")
+    }
+}
+
+fn texts(numbers: List<Int>) -> List<String> {
+    list.map(numbers, fn(n: Int) {
+        "{n}"
+    })
+}

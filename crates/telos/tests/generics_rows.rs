@@ -91,8 +91,8 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R) -> List<B> ..R {
 
 fn main() {
     (
-        twice_through(fn() { check(3) }),
-        twice_through(fn() { half(1) }),
+        twice_through(fn { check(3) }),
+        twice_through(fn { half(1) }),
         traverse([1, 2, 3], fn(n) { check(n) }),
         traverse([1, 0, 3], fn(n) { check(n) }),
         traverse([4, 2], half),
@@ -138,8 +138,8 @@ fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
 }
 
 fn main() {
-    let a = logged(fn() { check(0) }, "x") given quiet
-    let b = with_log(fn() { Logger.Info("hi")
+    let a = logged(fn { check(0) }, "x") given quiet
+    let b = with_log(fn { Logger.Info("hi")
         Counter.Next }) given counting_from(4)
     (a, b)
 }
@@ -440,7 +440,7 @@ fn closures_and_function_values_carry_generic_evidence() {
     let closure = format!(
         "{INSTANCES}
 fn f() -> String requires Display<Int> {{
-    let g = fn() {{ Display.Show(1) }}
+    let g = fn {{ Display.Show(1) }}
     g() given optd
 }}
 
@@ -458,7 +458,7 @@ impl intd2() for Display<Int> {{
 fn main() {{
     let f = fn(x: Int) {{ Display.Show(x) }}
     let h = fn(s: String) {{ Display.Show(s) }}
-    let o = fn() {{ Display.Show(Some(1)) }}
+    let o = fn {{ Display.Show(Some(1)) }}
     let g = fn(y: Int) {{ f(y) }}
     (({{ (f(1), h(\"s\"), o(), {{ f(1) }} given intd2, {{ g(1) }} given intd2) }} given intd) given strd) given optd
 }}
@@ -614,7 +614,7 @@ fn a_stored_closure_uses_the_callers_key_and_keeps_its_ordinary_captures() {
     let program = r#"
 type Action = | Local(fn() -> Int requires Read<Int>)
 fn make(delta: Int) -> Action requires {} {
-    Local(fn() -> Int requires Read<Int> { Read.Get + delta })
+    Local(fn -> Int requires Read<Int> { Read.Get + delta })
 }
 fn main() requires {} {
     let action = make(10)
@@ -630,7 +630,7 @@ fn main() requires {} {
 fn stored_layouts_are_instantiated_with_their_result_types() {
     let program = r#"
 fn make<T>(sample: T) -> (fn() -> T requires Read<T>) requires {} {
-    fn() -> T requires Read<T> { Read.Get }
+    fn -> T requires Read<T> { Read.Get }
 }
 fn main() requires {} {
     let a = make(1)
@@ -646,7 +646,7 @@ fn generic_variant_payloads_instantiate_their_own_evidence() {
     let program = r#"
 type Action<A> = | Local(fn() -> A requires Read<A>)
 fn make<T>(sample: T) -> Action<T> requires {} {
-    Local(fn() -> T requires Read<T> { Read.Get })
+    Local(fn -> T requires Read<T> { Read.Get })
 }
 fn invoke<T>(action: Action<T>) -> T requires Read<T> {
     match action { Local(f) => f() }
@@ -662,7 +662,7 @@ fn main() requires {} {
 fn a_returned_callback_adapts_the_order_of_multiple_instances() {
     let program = r#"
 fn make() -> (fn() -> (Int, String) requires { Read<String>, Read<Int> }) requires {} {
-    fn() -> (Int, String) requires { Read<String>, Read<Int> } {
+    fn -> (Int, String) requires { Read<String>, Read<Int> } {
         (Read<Int>.Get, Read<String>.Get)
     }
 }
@@ -676,12 +676,12 @@ fn main() requires {} { apply(make()) given { number(5), text() } }
 #[test]
 fn stored_requirements_survive_inference_and_cell_updates() {
     let program = r#"
-fn make() { [fn() -> Int { Read<Int>.Get }] }
+fn make() { [fn -> Int { Read<Int>.Get }] }
 fn main() requires {} {
     let actions = make()
     mut f = actions[0]
     let a = (f() given text()) given number(7)
-    f = fn() -> Int { Read<Int>.Get + 1 }
+    f = fn -> Int { Read<Int>.Get + 1 }
     (a, (f() given text()) given number(8))
 }
 "#;
@@ -693,7 +693,7 @@ fn canonical_resolution_of_a_stored_requirement_happens_at_each_call() {
     let program = r#"
 impl Read<Int> { Get => 9 }
 fn make() -> (fn() -> Int requires Read<Int>) requires {} {
-    fn() -> Int requires Read<Int> { Read.Get }
+    fn -> Int requires Read<Int> { Read.Get }
 }
 fn main() requires {} {
     let f = make()
@@ -708,7 +708,7 @@ fn stored_functions_preserve_key_checks_and_scoped_lifetimes() {
     for (program, diagnostic) in [
         (
             r#"
-fn make() { fn() -> Int { Read<Int>.Get } }
+fn make() { fn -> Int { Read<Int>.Get } }
 fn main() requires {} { make()() given text() }
 "#,
             "main requires Read",
@@ -716,7 +716,7 @@ fn main() requires {} { make()() given text() }
         (
             r#"
 fn main() {
-    let f: fn() -> Int requires Read<String> = fn() -> Int requires Read<Int> { Read.Get }
+    let f: fn() -> Int requires Read<String> = fn -> Int requires Read<Int> { Read.Get }
     f() given text()
 }
 "#,
@@ -724,7 +724,7 @@ fn main() {
         ),
         (
             r#"
-fn make() { { fn() { reader.Get } } given number(1) as reader }
+fn make() { { fn { reader.Get } } given number(1) as reader }
 fn main() { make()() }
 "#,
             "retains `reader`",
@@ -1039,11 +1039,11 @@ effect Default<T> = | Value -> T
 impl five() for Default<Int> { Value => 5 }
 impl word() for Default<String> { Value => "w" }
 fn outer() -> Int requires Default<Int> {
-    let g = fn() requires Default<Int> { Default.Value }
+    let g = fn requires Default<Int> { Default.Value }
     g() + 1
 }
 fn mixed() -> String requires { Default<String>, Default<Int> } {
-    let g = fn() requires Default<Int> { Default.Value }
+    let g = fn requires Default<Int> { Default.Value }
     let v = g()
     let w: String = Default.Value
     "{v} {w}"
@@ -1097,7 +1097,7 @@ effect Default<T> = | Value -> T
 impl constant<T>(v: T) for Default<T> { Value => v }
 impl five() for Default<Int> { Value => 5 }
 fn pick<T>(v: T) -> Int {
-    (fn() { 0 })() given {five(), constant(v)}
+    (fn { 0 })() given {five(), constant(v)}
 }
 "#,
         "Two entries of this provision install Default with keys that are not known to differ",

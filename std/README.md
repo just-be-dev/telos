@@ -3,13 +3,15 @@
 Small modules written in Telos itself, for the everyday gaps between the language and
 the prelude. Each file is one module (spec §11.5) whose logical path is `std/NAME`:
 
-```text
+```telos
 import std/list
 import std/iterate.{first}
 
 fn main() {
-    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
-    first(ordered) ?? 0    // 3
+    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) {
+        a > b
+    })
+    first(ordered) ?? 0 // 3
 }
 ```
 
@@ -60,7 +62,7 @@ callback.
 can be passed as values. Their ordinary Telos implementations compose through
 the requirements of each field, element or payload.
 
-```text
+```telos
 import std/equal.{equal}
 import std/display.{Display, display}
 
@@ -99,7 +101,7 @@ current value has a different tag. See [the example](../examples/std/equal-displ
 unions. For example, the list in this tree uses the same display implementation
 for every level, including any scoped choices for its leaves.
 
-```text
+```telos
 import std/display.{display}
 import std/equal.{equal}
 
@@ -122,7 +124,7 @@ is requested. An unused definition does not prevent importing either module.
 `Object` holds a list of name/value pairs so duplicate names remain visible
 to the decoder. Preserve them when converting from JSON text.
 
-```text
+```telos
 import std/json.{Object, Text, Integer}
 import std/codec.{Codec, DecodeError, decode, encode}
 
@@ -138,7 +140,7 @@ fn main() requires {} {
 `encode(value)` selects `Codec<T>` from the input. For `decode(wire)`, the
 expected result type determines `T`. Each codec provides three operations.
 
-```text
+```telos
 pub effect Codec<T> =
     | encode(value: T) -> Json
     | decode(value: Json) -> Result<T, DecodeError>
@@ -266,9 +268,11 @@ import std/iterate
 import std/list
 
 fn main() {
-    let squares = 1..100 |> iterate.map() { n => n * n }
+    let squares = 1..100 |> iterate.map fn(n) {
+        n * n
+    }
     let first_three = squares |> iterate.take(3)
-    (list.collect(first_three), iterate.sum(first_three))  // ([1, 4, 9], 14)
+    (list.collect(first_three), iterate.sum(first_three)) // ([1, 4, 9], 14)
 }
 ```
 
@@ -373,10 +377,14 @@ import std/iterate
 import std/list
 
 effect Offset = | get -> Int
-impl offset(n: Int) for Offset { get => n }
+impl offset(n: Int) for Offset {
+    get => n
+}
 
 fn build() requires {} {
-    1..100 |> iterate.map() { n => n + Offset.get } |> iterate.take(2)
+    1..100 |> iterate.map fn(n) {
+        n + Offset.get
+    } |> iterate.take(2)
 }
 
 fn main() requires {} {
@@ -400,17 +408,19 @@ implementation and keep separate traversal states.
 Tests written in Telos: named cases grouped into suites, run later by `run`. A
 test file is an ordinary program whose entry returns `run([...])`.
 
-```text
+```telos
 import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, test}
 
 fn main() -> Result<String, TestsFailed> {
     run([
         suite("lists", [
             test("first item") {
-                let x = require_some(List.get([3, 4], 0))  // ends the case on None
+                let x = require_some(List.get([3, 4], 0)) // ends the case on None
                 expect_equal(x, 3)
             },
-            test("length") { expect(List.length([1, 2]) == 2, "two items") },
+            test("length") {
+                expect(List.length([1, 2]) == 2, "two items")
+            },
         ]),
     ])
 }
@@ -421,7 +431,7 @@ exits 0. When a case fails (here, had the first case expected 4) it prints the c
 exits 3 (the CLI's status for an `Err` result), so scripts and CI need only the exit
 status:
 
-```text
+```telos
 Err(TestsFailed("1 passed, 1 failed, 0 skipped, 2 total", ["lists > first item: check 2: expected 4, got 3"]))
 ```
 
@@ -477,7 +487,7 @@ with ordinary handlers: install a fake (`reorder(items, 10) given shelf(3)`) or 
 inline mock. A mock's clauses can assert, because a clause runs outside its own
 installation, where the runner's `Assert` is:
 
-```text
+```telos
 let n = bump("hits") given impl Store {
     Get(key) => {
         expect_equal(key, "hits")
@@ -495,6 +505,89 @@ discards the rest of it, so each case ends with its own trace.
 show the error. Display text is for people: strings are not quoted, so
 `expected , got a` means the empty string. There is no I/O: the report reaches a
 person as the printed result. Cases cannot be selected by name.
+
+### `std/cli`
+
+Command-line apps written in Telos. An app is a tree of commands declared as data;
+`parse` reads a `List<String>` of arguments against it, `dispatch` also calls the
+chosen command's handler, and `run` turns everything into an `Output`
+(`{ code: Int, stdout: String, stderr: String }`). Nothing reads the process's
+arguments or writes anywhere: the host passes the strings in and writes the
+`Output`. `mise run telos:app FILE [ARG...]` is that host (below).
+
+```text
+import std/cli
+import std/string
+
+fn main(argv: List<String>) -> cli.Output {
+    let name = cli.argument("name", "Whom to greet") |> cli.default("world")
+    let times = cli.option("times", "How often") |> cli.short("n") |> cli.integer() |> cli.default("1")
+    let hello = cli.command("hello", "Say hello", [name, times], fn(m: cli.Matches) {
+        let who = cli.text(m, "name") ?? ""
+        cli.exit(0, string.repeat("Hello, {who}!\n", cli.int(m, "times") ?? 1), "")
+    })
+    cli.run(cli.group("greet", "A greeter", [], [hello]) |> cli.version("1.0.0"), argv)
+}
+```
+
+**Parameters** are `Param` records built by `flag(name, help)` (`--name`, no
+value), `option(name, help)` (`--name VALUE`, `--name=VALUE`), `argument(name,
+help)` (the next positional, required) and `rest(name, help)` (every positional
+left, and everything after `--`), then refined with `|>`: `short("n")` (`-n 3`,
+`-n3`, `-abc` for several flags), `integer()` (an optional sign and digits),
+`choice(["a", "b"])`, `required()`, `optional()`, `default("text")` (converted
+like a supplied value), `repeated()` (an option or flag that may appear more than
+once) and `value_name("file")` (the placeholder in help).
+
+**Commands** are `command(name, about, params, handler)` with a handler
+`fn(Matches) -> A`, and `group(name, about, params, commands)` whose first
+positional names a subcommand. A group's options are accepted anywhere below it
+(`calc -v sum` and `calc sum -v`). `version(c, "1.2.0")` on the root adds
+`--version`. Every command gets `-h`/`--help`.
+
+**Reading values** from `Matches` (`{ command: List<String>, values: List<Entry> }`):
+`text` and `int` give the last value (always `Some` for a required or defaulted
+parameter of that kind), `texts` and `ints` every value in command-line order,
+`values_of` the raw `Value`s, `is_set` and `count` a flag (`-vvv` counts 3), and
+`subcommand` the chosen path below the root (`"remote add"`).
+
+**Results.** `parse` returns `Run(Matches)`, `ShowHelp(text)`, `ShowVersion(text)`
+or `Err(UsageError(message, command, usage))`; `dispatch` returns `Done(A)`,
+`Help(text)` or `Version(text)` the same way. `run` writes help and the version to
+stdout with status 0, a usage error to stderr with the usage line and a `--help`
+hint with status 2 (`usage_status()`), and otherwise returns the handler's
+`Output`: `print(line)` (stdout, 0), `failure(message)` (`error: ...` on stderr,
+1) or `exit(code, stdout, stderr)`. `help(root, ["remote", "add"])` gives any
+command's help text. Messages follow the common style:
+
+```text
+error: invalid value 'x' for '<exponent>': expected a whole number
+
+Usage: calc pow [OPTIONS] <base> <exponent>
+
+For more information, try 'calc pow --help'.
+```
+
+An unknown command or option close to a known one (edit distance up to a third of
+its length) ends with `; did you mean 'range'?`. A word starting with `-` followed
+by digits is a value (`sum -3 4`), never an option.
+
+**Running an app.** `mise run telos:app FILE [ARG...]` loads `FILE` through the
+Wasm module, calls its `main(argv: List<String>) -> cli.Output` with the ARGs as
+plain strings (not Telos literals, unlike `telos run`), writes `stdout` and
+`stderr` and exits with `code`. The app gets no other capability: no environment,
+files or clock. Imports resolve as for `telos run` (`a/b` is `a/b.telos` beside
+`FILE`). When the app itself cannot run the status is 1 (it does not load), 4 (a
+defect), 64 (no `main` taking one argument) or 70 (`main` returned something else).
+See [examples/cli/calc.telos](../examples/cli/calc.telos) and
+[test/std/cli.telos](../test/std/cli.telos).
+
+Not supported: long-option abbreviations, aliases for commands, options that
+take several values at once (`--pair a b`), optional option values, mutually
+exclusive groups, environment-variable fallbacks, shell completion, a positional
+after a `rest`, and wrapping help to the terminal width. Handlers are pure, so an
+app that needs effects (files, network) must have them granted by a host that
+handles them; `telos:app` grants none.
 
 ## How the modules load
 

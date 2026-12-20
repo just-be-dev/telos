@@ -19,12 +19,16 @@ fn line((name, score): (String, Int)) -> String {
 
 // The highest score first; players with equal scores keep the order they joined in.
 fn ranked(entries: List<(String, Int)>) -> List<(String, Int)> {
-    list.sort_by(entries, fn(a: (String, Int), b: (String, Int)) { score_of(a) > score_of(b) })
+    list.sort_by(entries, fn(a: (String, Int), b: (String, Int)) {
+        score_of(a) > score_of(b)
+    })
 }
 
 fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
     let order = ranked(entries)
-    let (passed, missed) = list.partition(order) { (_, score) => score >= cutoff }
+    let (passed, missed) = list.partition(order) fn((_, score)) {
+        score >= cutoff
+    }
     let qualified = string.join(list.map(passed, line), ", ")
     let others = string.join(list.map(missed, line), ", ")
     let top = option.map(iterate.first(order), line) ?? "nobody"

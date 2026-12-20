@@ -1,6 +1,6 @@
 //! Scoped actors (spec §9.4; provisional API): `actor(implementation, f)`.
 //!
-//! `actor(counter(0), fn() { ... })` forks an **owner** task into a private scope of
+//! `actor(counter(0), fn { ... })` forks an **owner** task into a private scope of
 //! the installing task. The owner installs the implementation (its setup runs once,
 //! on the owner) and runs a service loop under it. Once the installation is ready,
 //! the installing task runs `f` with a **forwarding capability** innermost in its

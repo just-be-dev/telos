@@ -33,8 +33,8 @@ impl collect() for Counter {
 ## Request constructors (§5.9)
 
 ```telos
-let request = Effect<Directory>.Find(Counter.Next)   // Effect<Directory, Int>
-Effect.perform(request)                               // performs Find now
+let request = Effect<Directory>.Find(Counter.Next) // Effect<Directory, Int>
+Effect.perform(request) // performs Find now
 ```
 
 The first line calls `Counter.Next` once and saves the result as the argument
@@ -67,7 +67,7 @@ Each call creates a fresh request, so it never reuses a one-shot continuation.
 ```telos
 fn answer<A>(request: Effect<Directory, A>) -> A {
     match request {
-        Directory.Find(id) => id + 1    // here A = Int
+        Directory.Find(id) => id + 1 // here A = Int
         Directory.Count => 0
     }
 }
@@ -94,8 +94,12 @@ fn perform_encoded<F, A>(request: Effect<F, A>, encode: fn(A) -> String) -> Stri
 
 fn observe(request: Effect<Workspace>) -> String requires Workspace {
     match request {
-        Workspace.Read(_) as read => perform_encoded(read, fn(text) { text })
-        Workspace.Write(_) as write => perform_encoded(write, fn(unit) { "written" })
+        Workspace.Read(_) as read => perform_encoded(read, fn(text) {
+            text
+        })
+        Workspace.Write(_) as write => perform_encoded(write, fn(unit) {
+            "written"
+        })
     }
 }
 ```

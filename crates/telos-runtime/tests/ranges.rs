@@ -41,17 +41,17 @@ fn bounds_are_evaluated_left_to_right_once() {
     let text = "
 fn main() {
     mut trace = 0
-    let lo = fn() {
+    let lo = fn {
         trace = trace * 10 + 1
         1
     }
-    let hi = fn() {
+    let hi = fn {
         trace = trace * 10 + 2
         3
     }
     let r = lo()..hi()
     mut seen = 0
-    let end = fn() {
+    let end = fn {
         seen = seen + 1
         4
     }

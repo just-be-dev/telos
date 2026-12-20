@@ -1,4 +1,4 @@
-// Effects, impls and installations (spec §§1, 2.1, 6.1, 7, 10.8.3).
+// Effects, impls and installations (spec §§1, 2.1, 6.1, 7, 12.4).
 
 effect Counter =
     | Next -> Int
@@ -99,7 +99,7 @@ effect Two =
 
 
 fn escaped_reference() -> Int {
-    let escaped = fn() { c.Next } given counting_from(0) as c
+    let escaped = fn { c.Next } given counting_from(0) as c
     escaped() given counting_from(5)
 }
 

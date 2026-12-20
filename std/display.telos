@@ -5,11 +5,21 @@ pub fn display<T>(value: T) -> String requires show: Display<T> {
     show.display(value)
 }
 
-impl Display<Int> { display(n) => "{n}" }
-impl Display<Float> { display(n) => "{n}" }
-impl Display<String> { display(s) => s }
-impl Display<Bool> { display(b) => "{b}" }
-impl Display<Unit> { display(value) => "()" }
+impl Display<Int> {
+    display(n) => "{n}"
+}
+impl Display<Float> {
+    display(n) => "{n}"
+}
+impl Display<String> {
+    display(s) => s
+}
+impl Display<Bool> {
+    display(b) => "{b}"
+}
+impl Display<Unit> {
+    display(value) => "()"
+}
 
 impl<T> Display<T?> requires item: Display<T> {
     display(value) => match value {
@@ -58,12 +68,18 @@ impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B
 // Only the outer record adds braces. Even an empty field value has a label,
 // so an empty suffix always means there are no more fields.
 fn join_field(label: String, value: String, more: String) -> String {
-    more == "" ? { "{label}: {value}" } ?? { "{label}: {value}, {more}" }
+    more == "" ? {
+        "{label}: {value}"
+    } ?? {
+        "{label}: {value}, {more}"
+    }
 }
 
 effect Fields<T> = | fields(value: T) -> String
 
-impl Fields<{}> { fields(value) => "" }
+impl Fields<{}> {
+    fields(value) => ""
+}
 impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Display<T>, rest: Fields<{ ..R }> } {
     fields(record) => {
         let { [k]: x, ..xs } = record
@@ -73,7 +89,9 @@ impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Display<T>, rest: Fields
     }
 }
 
-impl Display<{}> { display(value) => "\{}" }
+impl Display<{}> {
+    display(value) => "\{}"
+}
 impl<k, T, R> Display<{ [k]: T, ..R }> requires { field: Display<T>, rest: Fields<{ ..R }> } {
     display(record) => {
         let { [k]: x, ..xs } = record
@@ -84,7 +102,9 @@ impl<k, T, R> Display<{ [k]: T, ..R }> requires { field: Display<T>, rest: Field
     }
 }
 
-impl Display<Never> { display(value) => value }
+impl Display<Never> {
+    display(value) => value
+}
 
 impl<k, T, R> Display<{ [k](T), ..R }> requires { payload: Display<T>, rest: Display<R> } {
     display(value) => match value {

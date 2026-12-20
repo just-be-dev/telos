@@ -22,7 +22,7 @@ fn pair() { (next(), next()) }
 fn step(label: String) { Logger.Info(label) }
 fn callbacks() -> Int {
     step("now")
-    let work = fn() { step("work") }
+    let work = fn { step("work") }
     Logger.Info("constructed")
     work()
     work()
@@ -40,7 +40,7 @@ fn partial() {
 
 // A returned closure uses the default at its invocation site.
 fn draw() -> Int requires Counter { Counter.Next }
-fn later() requires {} { fn() { draw() } }
+fn later() requires {} { fn { draw() } }
 fn returned_closure() {
     let work = later() given count(1)
     (work() given count(10), work() given count(20), draw() given count(1))
@@ -57,7 +57,7 @@ fn stored() {
 // Closures share a mutable location.
 fn shared_location() -> Int {
     mut total = 1
-    let bump = fn() { total = total * 3 }
+    let bump = fn { total = total * 3 }
     bump()
     bump()
     total

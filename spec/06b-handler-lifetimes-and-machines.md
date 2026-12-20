@@ -4,7 +4,7 @@
 
 ### 6.2 Resource-backed handlers
 
-```text
+```telos
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
         let log = impl Logger {
@@ -27,17 +27,21 @@ This is the basic model for dependency construction. Plain higher-order function
 
 An instance is valid inside its installation. Aliases may circulate within that lifetime. No result, outstanding requirement, retained callback, mutable store or host reference may carry that instance beyond its lifetime. The rule covers indirect captures, including hidden fields and borrowed results.
 
-```text
+```telos
 fn snapshot() {
     {
         let n = c.Next
-        fn() { n }
+        fn {
+            n
+        }
     } given counting_from(1) as c
 }
 
 fn invalid() {
     {
-        fn() { c.Next }
+        fn {
+            c.Next
+        }
     } given counting_from(1) as c
 }
 ```
@@ -69,10 +73,14 @@ For a function, infer these facts independently and retain them in the checked i
 | Result captures | What can the returned value retain as a function of arguments, captured values and resolved defaults? |
 | Retention constraints | What can be stored or transferred beyond the call, and for how long? |
 
-```text
+```telos
 {
-    let get_db = fn() { db }
-    let load = fn() { db.Query("users") }
+    let get_db = fn {
+        db
+    }
+    let load = fn {
+        db.Query("users")
+    }
     let current = Effect<Database>.Query("users")
     let cursor = Effect<Database>.Cursor("users")
 } given postgres(url) as db
@@ -96,9 +104,11 @@ For these examples assume rows and errors are owned and a cursor borrows its con
 - **Generic calls.** Quantify over capture summaries along with generic values. `identity(x)` preserves the entire summary of `x`. A pair preserves both projections. A function creating a closure over its argument transfers that argument's retained roots into the closure. An invocation that merely reads an owned field need not retain the whole argument in its result. Track effects of invocation separately.
 - **Mutation.** Set a conservative retention bound for each mutable location, shared across aliases. Require every write to satisfy it, even when another write might overwrite that value later. Reads include every possible retained root. Promotion to a longer-lived cell rechecks all writes. Promotion never lengthens the lifetime of its contents.
 
-```text
+```telos
 fn make_reader(db: Database) {
-    fn() { db.Query("users") }
+    fn {
+        db.Query("users")
+    }
 }
 
 fn count_only() {
@@ -154,7 +164,7 @@ group_clause     = operation_pattern "=>" ( expression | block )
 
 The head's bindings, including an alias, are visible in every group clause body together with that clause's operation bindings. They form one scope per expanded clause, so a name used by the head and an operation pattern is a duplicate and is rejected (§2.3.6). The alias is the whole state value matched, typed as the narrowed state case. A head with alternatives follows the alternative rule above: each alternative binds the same names, and an alias must cover every alternative.
 
-```text
+```telos
 machine atm() for ATM {
     state =
         | Locked
@@ -201,7 +211,7 @@ The rule keys on the declaration, never on the shape of the value. Write the rep
 
 **Scope and fibers.** The state cell is fiber-local like a handler's `mut` (§9.2). Its clauses are ordinary returning clauses, so `actor` (§9.4) can own a machine installation to share it. Nothing else changes about actors. The reference given by `as` has the lifetime of the installation.
 
-```text
+```telos
 error NotAuthenticated
 
 effect ATM =
@@ -236,7 +246,9 @@ fn session() {
     receipt
 }
 
-fn main() { session() given { atm(), bank(connection) } }
+fn main() {
+    session() given { atm(), bank(connection) }
+}
 ```
 
 The machine requires `Bank` (supplied by the outer `given`) and discharges `ATM`. `session` requires `ATM`. `main` returns `Result<Receipt, BankError | NotAuthenticated>` with nothing outstanding. A bank failure in `Authenticate` leaves the state `Locked`. `Withdraw` before `Authenticate` fails with `NotAuthenticated` and the machine stays `Locked`.
@@ -245,7 +257,7 @@ The machine requires `Bank` (supplied by the outer `given`) and discharges `ATM`
 
 The game state is the machine state. The effect has one fallible unit operation, one reply operation and one infallible one.
 
-```text
+```telos
 error IllegalMove(reason: String)
 error GameOver
 error InProgress

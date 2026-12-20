@@ -8,7 +8,7 @@ fn score((a, { b }): (Int, { b: Int })) {
     for (i, _) in pairs {
         log({ i, })
     }
-    List.map(pairs) { (n, { k }) => { n, k, left } }
+    List.map(pairs) fn((n, { k })) { { n, k, left } }
     { left }
 }
 
@@ -66,17 +66,19 @@ fn score((a, { b }): (Int, { b: Int })) {
             (identifier))
           (arguments
             (identifier))
-          (trailing_closure
-            (closure_parameters
-              (tuple_pattern
-                (identifier)
-                (record_pattern
-                  (identifier))))
-            (expression_statement
-              (record_expression
-                (identifier)
-                (identifier)
-                (identifier))))))
+          (lambda_expression
+            (parameters
+              (parameter
+                (tuple_pattern
+                  (identifier)
+                  (record_pattern
+                    (identifier)))))
+            (block
+              (expression_statement
+                (record_expression
+                  (identifier)
+                  (identifier)
+                  (identifier)))))))
       (expression_statement
         (block
           (expression_statement

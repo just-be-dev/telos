@@ -32,7 +32,7 @@ import std/list
 // is still a value, `Node<M>`, which `render` lowers for the host.
 //
 // The body is a trailing closure (spec §3.1.1): `ui.li { ... }` is
-// `ui.li(fn() { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
+// `ui.li(fn { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
 // which the current runtime can run without the `View` handler inside `for` or
 // `if`: see "Language notes" in ui/README.md.
 
@@ -86,7 +86,9 @@ impl building<M>(tag: String) for View<M> {
     Attribute(a) => {
         mut attrs: List<Attr> = []
         for old in element.attrs {
-            old.name != a.name ? { attrs = list.append(attrs, old) }
+            old.name != a.name ? {
+                attrs = list.append(attrs, old)
+            }
         }
         element = { ..element, attrs: list.append(attrs, a) }
     }
@@ -129,26 +131,58 @@ pub fn node<M>(n: Node<M>) -> Unit requires View<M> {
     View.Child(n)
 }
 
-pub fn div<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("div", body) }
-pub fn span<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("span", body) }
-pub fn p<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("p", body) }
-pub fn input<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("input", body) }
-pub fn label<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("label", body) }
-pub fn form<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("form", body) }
-pub fn ul<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("ul", body) }
-pub fn li<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("li", body) }
-pub fn section<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("section", body) }
-pub fn header<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("header", body) }
-pub fn footer<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("footer", body) }
-pub fn main<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("main", body) }
-pub fn nav<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("nav", body) }
-pub fn h1<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("h1", body) }
-pub fn h2<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("h2", body) }
-pub fn strong<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> { el("strong", body) }
+pub fn div<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("div", body)
+}
+pub fn span<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("span", body)
+}
+pub fn p<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("p", body)
+}
+pub fn input<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("input", body)
+}
+pub fn label<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("label", body)
+}
+pub fn form<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("form", body)
+}
+pub fn ul<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("ul", body)
+}
+pub fn li<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("li", body)
+}
+pub fn section<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("section", body)
+}
+pub fn header<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("header", body)
+}
+pub fn footer<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("footer", body)
+}
+pub fn main<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("main", body)
+}
+pub fn nav<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("nav", body)
+}
+pub fn h1<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("h1", body)
+}
+pub fn h2<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("h2", body)
+}
+pub fn strong<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("strong", body)
+}
 
 // A button that does not submit its form unless the body sets `type` to "submit".
 pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
-    el("button", fn() -> Unit requires View<M> {
+    el("button", fn -> Unit requires View<M> {
         attr("type", "button")
         body()
     })
@@ -198,32 +232,44 @@ pub fn on<M>(event: String, handle: fn(Event) -> M?) -> Unit requires View<M> {
 }
 
 pub fn on_click<M>(message: M) -> Unit requires View<M> {
-    on("click", fn(event: Event) -> M? { Some(message) })
+    on("click", fn(event: Event) -> M? {
+        Some(message)
+    })
 }
 
 // The form's submit; the host always prevents the page load.
 pub fn on_submit<M>(message: M) -> Unit requires View<M> {
-    on("submit", fn(event: Event) -> M? { Some(message) })
+    on("submit", fn(event: Event) -> M? {
+        Some(message)
+    })
 }
 
 // Every edit of a text field, with its whole new value.
 pub fn on_input<M>(message: fn(String) -> M) -> Unit requires View<M> {
-    on("input", fn(event: Event) -> M? { Some(message(event.value)) })
+    on("input", fn(event: Event) -> M? {
+        Some(message(event.value))
+    })
 }
 
 // A checkbox's new state.
 pub fn on_toggle<M>(message: fn(Bool) -> M) -> Unit requires View<M> {
-    on("change", fn(event: Event) -> M? { Some(message(event.checked)) })
+    on("change", fn(event: Event) -> M? {
+        Some(message(event.checked))
+    })
 }
 
 // A key press, named as `KeyboardEvent.key` names it; `None` ignores the key.
 pub fn on_key<M>(message: fn(String) -> M?) -> Unit requires View<M> {
-    on("keydown", fn(event: Event) -> M? { message(event.key) })
+    on("keydown", fn(event: Event) -> M? {
+        message(event.key)
+    })
 }
 
 // Focus leaving the element or anything inside it.
 pub fn on_blur<M>(message: M) -> Unit requires View<M> {
-    on("focusout", fn(event: Event) -> M? { Some(message) })
+    on("focusout", fn(event: Event) -> M? {
+        Some(message)
+    })
 }
 
 // --- update ----------------------------------------------------------------
@@ -272,7 +318,9 @@ pub fn then<S, E>(step: Step<S, E>, next: fn(S) -> Step<S, E>) -> Step<S, E> {
 pub fn adopt<P, D, C, F>(child_step: Step<C, D>, parent_model: P, on_event: fn(P, D) -> Step<P, F>) -> Step<P, F> {
     mut step: Step<P, F> = { model: parent_model, events: [], commands: child_step.commands }
     for event in child_step.events {
-        step = then(step, fn(current: P) -> Step<P, F> { on_event(current, event) })
+        step = then(step, fn(current: P) -> Step<P, F> {
+            on_event(current, event)
+        })
     }
     step
 }
@@ -284,7 +332,9 @@ pub type Child<S> = { key: String, model: S }
 
 pub fn child<S>(children: List<Child<S>>, key: String) -> S? {
     for c in children {
-        c.key == key ? { return Some(c.model) }
+        c.key == key ? {
+            return Some(c.model)
+        }
     }
     None
 }
@@ -393,7 +443,9 @@ pub fn render<M>(tree: Node<M>) -> Lowered<M> {
 
 // The message a host event asks for, if its handler is in `handlers` and answers one.
 pub fn dispatch<M>(handlers: List<Handler<M>>, event: DomEvent) -> M? {
-    event.handler < 0 || event.handler >= List.length(handlers) ? { return None }
+    event.handler < 0 || event.handler >= List.length(handlers) ? {
+        return None
+    }
     let handler = handlers[event.handler]
     let handle = handler.handle
     handle({ value: event.value, key: event.key, checked: event.checked })
@@ -407,7 +459,9 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
     mut commands = first.commands
     loop {
         let current = model
-        let drawn = render(build(fn() -> Unit requires View<M> { draw(current) }))
+        let drawn = render(build(fn -> Unit requires View<M> {
+            draw(current)
+        }))
         Dom.Render(drawn.nodes)
         for c in commands {
             Dom.Perform(c)

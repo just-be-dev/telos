@@ -68,7 +68,7 @@ impl alias_once() for Counter {
 
 impl closure_once() for Counter {
     Next, resume => {
-        let go = fn() { resume(4) }
+        let go = fn { resume(4) }
         go()
     }
 }
@@ -80,12 +80,12 @@ impl discard() for Counter {
 fn snapshot() -> fn() -> Int {
     mut count = 5
     let s = count
-    fn() { s }
+    fn { s }
 }
 
 fn counter() {
     mut count = 0
-    fn() { count = count + 1
+    fn { count = count + 1
     count }
 }
 
@@ -96,7 +96,7 @@ fn project() -> Int {
 
 fn local_closure() -> Int {
     mut count = 0
-    let bump = fn() { count = count + 1 }
+    let bump = fn { count = count + 1 }
     bump()
     bump()
     count
@@ -127,17 +127,17 @@ fn keep(f) { f }
 fn call_plain(f: fn() -> Int) -> Int { f() }
 
 impl via_once() for Counter {
-    Next, resume => once(fn() { resume(1) })
+    Next, resume => once(fn { resume(1) })
 }
 
 
 fn plain_ok() -> Int {
-    call_plain(fn() { c.Next }) given counting_from(1) as c
+    call_plain(fn { c.Next }) given counting_from(1) as c
 }
 
 fn projected() -> Int {
-    let r = { reader: fn() { 1 }, n: 2 }
-    let k = { reader: fn() { c.Next }, n: c.Next }.n given counting_from(1) as c
+    let r = { reader: fn { 1 }, n: 2 }
+    let k = { reader: fn { c.Next }, n: c.Next }.n given counting_from(1) as c
     k + r.n
 }
 
@@ -193,7 +193,7 @@ impl alias_twice() for Counter {
 
 impl closure_twice() for Counter {
     Next, resume => {
-        let go = fn() { resume(4) }
+        let go = fn { resume(4) }
         go() + go()
     }
 }
@@ -210,7 +210,7 @@ impl looped() for Counter {
 
 impl escapes() for Counter {
     Next, resume => {
-        let f = fn() { resume(1) }
+        let f = fn { resume(1) }
         0
     }
 }
@@ -223,11 +223,11 @@ impl mapped() for Counter {
 }
 
 fn direct() {
-    (fn() { c.Next }) given counting_from(1) as c
+    (fn { c.Next }) given counting_from(1) as c
 }
 
 fn record() {
-    { reader: fn() { c.Next }, n: 1 } given counting_from(1) as c
+    { reader: fn { c.Next }, n: 1 } given counting_from(1) as c
 }
 
 fn tuple() {
@@ -241,9 +241,9 @@ fn via_call() {
 }
 
 fn outer_mut() -> Int {
-    mut keep = fn() { 0 }
+    mut keep = fn { 0 }
     let n = {
-        keep = fn() { c.Next }
+        keep = fn { c.Next }
         1
     } given counting_from(1) as c
     n
@@ -291,23 +291,23 @@ fn retry(f) { f() + f() }
 fn keep(f) { f }
 
 impl via_retry() for Counter {
-    Next, resume => retry(fn() { resume(1) })
+    Next, resume => retry(fn { resume(1) })
 }
 
 fn kept() {
-    keep(fn() { c.Next }) given counting_from(1) as c
+    keep(fn { c.Next }) given counting_from(1) as c
 }
 
 fn match_branch(flag: Bool) {
     match flag {
-        true => fn() { c.Next }
-        false => fn() { 0 }
+        true => fn { c.Next }
+        false => fn { 0 }
     } given counting_from(1) as c
 }
 
 fn loop_break() {
     loop {
-        break fn() { c.Next }
+        break fn { c.Next }
     } given counting_from(1) as c
 }
 
@@ -341,22 +341,22 @@ impl ignoring() for Registry {
 fn register(f: fn() -> Int) requires Registry { Registry.Add(f) }
 
 fn via_register() requires Registry {
-    register(fn() { c.Next }) given counting_from(1) as c
+    register(fn { c.Next }) given counting_from(1) as c
 }
 
 fn direct_op() requires Registry {
-    Registry.Add(fn() { c.Next }) given counting_from(1) as c
+    Registry.Add(fn { c.Next }) given counting_from(1) as c
 }
 
 fn local_handler() -> Int {
-    (Registry.Add(fn() { c.Next }) given ignoring()) given counting_from(1) as c
+    (Registry.Add(fn { c.Next }) given ignoring()) given counting_from(1) as c
     0
 }
 
 fn setter() -> Int {
-    mut saved = fn() { 0 }
+    mut saved = fn { 0 }
     let set = fn(f: fn() -> Int) { saved = f }
-    set(fn() { c.Next }) given counting_from(1) as c
+    set(fn { c.Next }) given counting_from(1) as c
     0
 }
 
@@ -432,8 +432,8 @@ fn a_joined_result_carries_what_the_child_returned() {
     rejects(
         "fn leak() -> Int {
     let h = Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { 1 })
-        let b = tasks.Fork(fn() { a })
+        let a = tasks.Fork(fn { 1 })
+        let b = tasks.Fork(fn { a })
         b.Join
     })!
     h.Join
@@ -443,7 +443,7 @@ fn a_joined_result_carries_what_the_child_returned() {
     rejects(
         "fn leak() -> Int {
     let s = Task.scope(fn(tasks) {
-        let c = tasks.Fork(fn() { tasks })
+        let c = tasks.Fork(fn { tasks })
         c.Join
     })!
     0
@@ -453,13 +453,13 @@ fn a_joined_result_carries_what_the_child_returned() {
     verified(
         "fn inside() -> Int {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { 1 })
-        let b = tasks.Fork(fn() { a })
+        let a = tasks.Fork(fn { 1 })
+        let b = tasks.Fork(fn { a })
         b.Join.Join
     })!
 }
 fn data() -> (Int, String) {
-    Task.scope(fn(tasks) { tasks.Fork(fn() { (1, \"x\") }).Join })!
+    Task.scope(fn(tasks) { tasks.Fork(fn { (1, \"x\") }).Join })!
 }",
     );
 }

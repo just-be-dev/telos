@@ -7,9 +7,11 @@
 Use the modules and contracts of §§11.5–11.6. The following fixture exercises the
 effect without filesystem access or a native loader.
 
-```text
+```telos
 impl fixture() for Module<Plugin> {
-    Load("echo") => { name: "echo", transform: fn(s) { s } }
+    Load("echo") => { name: "echo", transform: fn(s) {
+        s
+    } }
     Load(path) => LoadError(path, "missing")
 }
 

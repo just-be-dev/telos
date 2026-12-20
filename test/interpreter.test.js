@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, UNIT } from "telos-js";
+import { load, formatValue, TelosError } from "telos-js";
 
 const show = (v) => formatValue(v);
 
@@ -54,69 +54,6 @@ test("§1 complete script: main() returns ((10, 11), (12, 13))", () => {
   assert.equal(show(program.call("main")), "((10, 11), (12, 13))");
 });
 
-test("§2.1 block with let bindings inside and outside an installation yields 21", () => {
-  const program = load(`${COUNTER}
-fn result() -> Int {
-    let result = {
-        let start = 10
-        {
-            let first = Counter.Next
-            first + Counter.Next
-        } given counting_from(start)
-    }
-    result
-}
-`);
-  assert.equal(program.call("result"), 21n);
-});
-
-test("§6.1 nested installations and scoped references", () => {
-  const program = load(`${COUNTER}
-fn sample() -> (Int, (Int, Int, Int), Int) {
-    {
-        let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
-        (a, middle, Counter.Next)
-    } given counting_from(10) as first
-}
-`);
-  assert.equal(show(program.call("sample")), "(10, (50, 11, 51), 12)");
-});
-
-test("§10.8.3 explicit resume returns to the handler", () => {
-  const program = load(`
-effect Choose =
-    | Value -> Int
-
-impl add_one() for Choose {
-    Value, resume => {
-        let answer = resume(10)
-        answer + 1
-    }
-}
-
-fn main() -> Int {
-    Choose.Value * 2 given add_one
-}
-`);
-  assert.equal(program.call("main"), 21n);
-});
-
-test("§7 fixed(value) resumes once per request", () => {
-  const program = load(`${COUNTER}
-impl fixed(value: Int) for Counter {
-    Next, resume => {
-        resume(value)
-    }
-}
-
-fn main() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
-}
-`);
-  assert.equal(show(program.call("main")), "(7, 7)");
-});
-
 // --- one-shot continuations in scripts ---------------------------------------
 
 test("a script continuation that is resumed twice is rejected at load (§7)", () => {
@@ -135,111 +72,17 @@ fn main() -> Int {
 `, /one-shot continuation `resume` again/);
 });
 
-test("a clause that does not resume discards the rest of the body", () => {
-  const program = load(`${COUNTER}${LOGGER}
-impl stop() for Counter {
-    Next, resume => {
-        0
-    }
-}
+// Value behaviour of scripts (blocks, installations, resumption, closures, clause
+// matching, labels) is tested in Telos: test/lang/core.telos (`mise run std:test core`).
+// This file keeps what only the host API shows: signatures, tokens, capabilities and
+// load-time rejections.
 
-fn main() -> Int requires Logger {
-    {
-        Logger.Info("before")
-        let n = Counter.Next
-        Logger.Info("after")
-        n + 100
-    } given stop
-}
-`);
-  const log = [];
-  let s = program.start("main", [], { capabilities: ["Logger"] });
-  while (s.status === "suspended") {
-    log.push(s.request.args[0]);
-    s = s.resume(UNIT);
-  }
-  assert.deepEqual(log, ["before"]);
-  assert.equal(s.value, 0n);
-});
-
-// --- direct calls and delayed work -------------------------------------------
-
-function drive(program, name, args = [], answers = () => UNIT) {
-  const log = [];
-  let s = program.start(name, args, { capabilities: ["Logger"] });
-  while (s.status === "suspended") {
-    log.push(s.request.args.map(show).join(", "));
-    s = s.resume(answers(s.request));
-  }
-  return { log, value: s.value };
-}
-
-test("a call runs now; a callback can repeat it", () => {
-  const program = load(`${LOGGER}
-fn step(label: String) { Logger.Info(label) }
-fn flow() -> Int {
-    step("now")
-    let work = fn() { step("work") }
-    Logger.Info("constructed")
-    work()
-    work()
-    1
-}
-`);
-  const { log, value } = drive(program, "flow");
-  assert.deepEqual(log, ['"now"', '"constructed"', '"work"', '"work"']);
-  assert.equal(value, 1n);
-});
-
-test("partial application stores supplied arguments; invocation runs the body", () => {
-  const program = load(`${COUNTER}
-fn tag(n, offset) { (n, Counter.Next + offset) }
-fn main() {
-    {
-        let work = tag(Counter.Next, _)
-        (work(0), work(0))
-    } given counting_from(0)
-}
-`);
-  assert.equal(show(program.call("main")), "((0, 1), (0, 2))");
-});
-
-test("a returned closure uses the invocation site's default", () => {
+test("a returned closure's declared empty row is its signature's requirements", () => {
   const program = load(`${COUNTER}
 fn draw() -> Int requires Counter { Counter.Next }
-fn later() requires {} { fn() { draw() } }
-fn main() {
-    let work = later() given counting_from(1)
-    (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
-}
+fn later() requires {} { fn { draw() } }
 `);
   assert.deepEqual(program.signature("later").requirements, []);
-  assert.equal(show(program.call("main")), "(10, 20, 1)");
-});
-
-test("stored answers never repeat an operation", () => {
-  const program = load(`${COUNTER}
-fn main() {
-    {
-        let once = Counter.Next
-        (once, once, Counter.Next)
-    } given counting_from(5)
-}
-`);
-  assert.equal(show(program.call("main")), "(5, 5, 6)");
-});
-
-test("closures share a mutable location", () => {
-  const program = load(`
-fn main() -> Int {
-    mut total = 1
-    let bump = fn() { total = total * 3 }
-    bump()
-    bump()
-    total
-}
-`);
-  assert.equal(program.call("main"), 9n);
 });
 
 // --- host boundary -----------------------------------------------------------
@@ -338,7 +181,7 @@ fn main() { Counter.Next() given counting_from(0) }
 test("an installation reference cannot escape its scope (§6.3)", () => {
   rejectedAtLoad(`${COUNTER}
 fn main() -> Int {
-    let escaped = fn() { c.Next } given counting_from(0) as c
+    let escaped = fn { c.Next } given counting_from(0) as c
     escaped() given counting_from(5)
 }
 `, /valid only inside its installation/);
@@ -358,23 +201,6 @@ fn main() -> Int {
     Two.A + Two.B given only_a()
 }
 `, /impl only_a has no clause for Two.B/);
-});
-
-test("clauses match arguments in source order", () => {
-  const program = load(`
-effect Directory =
-    | Find(id: Int) -> String
-
-impl mock_directory() for Directory {
-    Find(42) => "alice"
-    Find(_) => "nobody"
-}
-
-fn main() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
-}
-`);
-  assert.equal(show(program.call("main")), '("alice", "nobody")');
 });
 
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
@@ -412,16 +238,6 @@ test("packed requests recover their answer type only through an operation patter
   );
 });
 
-test("a named requirement retains its caller's instance under a nested given", () => {
-  const p = load(`${COUNTER}
-    fn sample() requires c: Counter {
-        (c.Next, Counter.Next, c.Next) given counting_from(10)
-    }
-    fn main() { sample() given counting_from(1) }
-  `);
-  assert.equal(show(p.call("main")), "(1, 10, 2)");
-});
-
 test("a lowercase operation on a named host receiver bypasses a nested default", () => {
   const program = load(`
     effect Database = get(key: String) -> String
@@ -433,66 +249,4 @@ test("a lowercase operation on a named host receiver bypasses a nested default",
   assert.equal(step.request.op, "get");
   assert.deepEqual([...step.request.args], ["key"]);
   assert.equal(step.resume("host").value, "host");
-});
-
-test("record labels select the same field for a pattern, projection and spelling", () => {
-  const p = load(`
-    fn first<k, T, R>(r: { [k]: T, ..R }) {
-        let { [k]: value, ..rest } = r
-        (k, value, r[k], rest)
-    }
-    fn main() { first({ name: "Justin", age: 32 }) }
-  `);
-  assert.equal(show(p.call("main")), '("age", 32, 32, { name: "Justin" })');
-});
-
-test("member labels inspect tags and operations without a host capability", () => {
-  const p = load(`
-    type Change = | Created | Renamed(String)
-    effect Storage = | read(key: String) -> String | clear -> Unit
-    fn tag(change: Change) { match change { [k] => k } }
-    fn operation(description: Effect<Storage>) requires {} {
-        match description { [k] as request => k }
-    }
-    fn main() { (tag(Renamed("new")), operation(Effect<Storage>.read("x"))) }
-  `);
-  assert.equal(show(p.call("main")), '("Renamed", "read")');
-});
-
-test("structural rows derive a union codec and reconstruct typed tags", () => {
-  const p = load(`
-type Event = | Created | Renamed(String)
-effect Codec<T> =
-    | encode(value: T) -> (String, String)
-    | decode(tag: String, body: String) -> T?
-impl Codec<Never> {
-    encode(x) => ("", "")
-    decode(tag, body) => None
-}
-impl Codec<Unit> {
-    encode(x) => ("", "")
-    decode(tag, body) => Some(())
-}
-impl Codec<String> {
-    encode(x) => ("", x)
-    decode(tag, body) => Some(body)
-}
-impl<k,T,R> Codec<{ [k](T), ..R }> requires { payload: Codec<T>, rest: Codec<R> } {
-    encode(x) => match x {
-        [k](v) => match payload.encode(v) { (_, body) => (k, body) }
-        ..other => rest.encode(other)
-    }
-    decode(tag, body) => tag == k ? {
-        match payload.decode("", body) {
-            Some(v) => Some([k](v))
-            None => None
-        }
-    } ?? { rest.decode(tag, body) }
-}
-fn roundtrip(x: Event) -> Event? requires codec: Codec<Event> {
-    match codec.encode(x) { (tag, body) => codec.decode(tag, body) }
-}
-fn main() { (roundtrip(Created), roundtrip(Renamed("new"))) }
-  `);
-  assert.equal(show(p.call("main")), '(Some(Created), Some(Renamed("new")))');
 });

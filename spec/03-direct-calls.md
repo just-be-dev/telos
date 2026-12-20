@@ -6,21 +6,29 @@
 
 **Core.** Apply a fully supplied function by evaluating its callee and arguments once, left to right, then entering its body. The same rule applies to pure functions, effectful functions and callbacks. An operation dispatches to its implementation and resumes with its declared answer. A call can suspend. A requirement never changes the shape of the returned value.
 
-```text
-fn die_roll() -> Int { Random.Int(1, 6) }
+```telos
+fn die_roll() -> Int {
+    Random.Int(1, 6)
+}
 
-let n = die_roll()             // Draw now.
-let again = die_roll           // Save the function.
-let later = fn() { die_roll() }
-let a = again()                // Draw again.
-let b = later()                // Draw again.
+let n = die_roll() // Draw now.
+let again = die_roll // Save the function.
+let later = fn {
+    die_roll()
+}
+let a = again() // Draw again.
+let b = later() // Draw again.
 ```
 
 **Core. Proper tail calls.** A function call that forwards its result unchanged to the caller’s return destination uses bounded additional control stack space across any number of calls. This includes self-recursion, mutual recursion and calls through function values. Tail position extends through a block’s final expression, the selected arm of a tail conditional with a fallback or a `match`, and the operand of `return` when no further work remains.
 
-```text
+```telos
 fn sum(n: Int, acc: Int) -> Int {
-    n == 0 ? { acc } ?? { sum(n - 1, acc + n) }
+    n == 0 ? {
+        acc
+    } ?? {
+        sum(n - 1, acc + n)
+    }
 }
 ```
 
@@ -28,9 +36,9 @@ In `sum`, the addition finishes before the call. In `n + sum(n - 1, 0)`, the pen
 
 A reference to a function retains its invocation contract. Creating a closure checks its captures now and records its body requirements for invocation. A closure referencing an explicitly bound instance retains evidence from that scope and must obey §6.4. A `given` expression supplies implementations for calls made within its scope (§3.4). A stored answer never repeats the call that produced it.
 
-To return delayed work, return a function. For example, `fn later() { fn() { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.
+To return delayed work, return a function. For example, `fn later() { fn { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.
 
-Pass callbacks inside the argument list, through a pipe, or as a trailing closure (§3.1.1). For example, `Task.Fork(fn() { fetch() })` gives the child the work. In `Task.Fork(fetch())`, the parent calls `fetch` first and the call type-checks only if the result is itself a suitable callback.
+Pass callbacks inside the argument list, through a pipe, or as a trailing closure (§3.1.1). For example, `Task.Fork(fn { fetch() })` gives the child the work. In `Task.Fork(fetch())`, the parent calls `fetch` first and the call type-checks only if the result is itself a suitable callback.
 
 ### 3.1 Partial application and closures
 
@@ -42,17 +50,21 @@ Pass callbacks inside the argument list, through a pipe, or as a trailing closur
 | `f(a, _, c)` | A function of the middle argument |
 | `f(_, b, _)` | A function of the first and third arguments, in that order |
 | `f(a, _, _)` | A function of the second and third arguments |
-| `fn() { f(a, b, c) }` | A zero-argument closure that evaluates the call when invoked |
+| `fn { f(a, b, c) }` | A zero-argument closure that evaluates the call when invoked |
 
 An ordinary call must account for every explicit parameter. Resolve implicit implementation parameters separately (§3.4). There is no implicit currying. Each standalone `_` in an immediate argument slot leaves one distinct parameter open. Its type and position come from that slot. Holes belong to the innermost call containing them as arguments. In `List.map(xs, add(1, _))` only `add` is partially applied. In `List.map(_, add(1, _))` both calls are partial. This rule introduces no general expression shorthand such as `_ + 1`.
 
-To delay a calculation, pass a zero-argument closure such as `fn() { double(21) }` or `fn() { fetch_user(id) }`. The same rule applies to pure and effectful functions. Calling `fetch_user(id)` performs the lookup immediately. Creating the closure defers the lookup and its requirements until invocation.
+To delay a calculation, pass a zero-argument closure such as `fn { double(21) }` or `fn { fetch_user(id) }`. The same rule applies to pure and effectful functions. Calling `fetch_user(id)` performs the lookup immediately. Creating the closure defers the lookup and its requirements until invocation.
 
-```text
-fn add(a: Int, b: Int) -> Int { a + b }
+```telos
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
 
 let increment = add(1, _)
-let later = fn() { increment(4) }
+let later = fn {
+    increment(4)
+}
 let five = later()
 ```
 
@@ -64,44 +76,54 @@ Implementation values have their own contract (§6.1.8). To save a configuration
 
 A closure that captures a one-shot continuation by ownership is itself usable at most once. A combinator that repeats a callback, such as `retry`, requires a reusable closure. Reusability makes another call legal. It gives no guarantee that repeating external actions is safe.
 
+An anonymous function with zero parameters omits the parameter list. Write `fn { work() }`, `fn -> Int { 1 }` or `fn requires Clock { Clock.Now }`. Named functions and function types retain their parameter lists.
+
 #### 3.1.1 Trailing closures
 
-**Core.** A call's last argument may be a trailing closure: a block, optionally starting with comma-separated parameter patterns and `=>`. When the closure is the only written argument to a name or member, the empty parentheses are optional. `ui.h1 { body }` and `ui.h1() { body }` both mean `ui.h1(fn() { body })`. The formatter omits empty parentheses unless they contain comments. `f(a) { x, y => body }` means `f(a, fn(x, y) { body })` and `f(a) { body }` means `f(a, fn() { body })`.
+**Core.** A call may take its last argument after the closing parenthesis as an anonymous function. Write `f(a) fn(x, y) { body }` for `f(a, fn(x, y) { body })`. For zero parameters, `f(a) { body }` abbreviates `f(a) fn { body }`. A name or member with only a trailing closure may omit empty call parentheses. Format `ui.div() { body }` as `ui.div { body }` and `on() fn(key) { body }` as `on fn(key) { body }`. To add parameters, insert `fn(x, y)` before the opening brace.
 
 ```telos
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
     mut acc = init
-    for x in xs { acc = f(acc, x) }
+    for x in xs {
+        acc = f(acc, x)
+    }
     acc
 }
 
-let total = fold(numbers, 0) { sum, n => sum + n }
-let same = fold(numbers, 0, fn(sum, n) { sum + n })
+let total = fold(numbers, 0) fn(sum, n) {
+    sum + n
+}
+let same = fold(numbers, 0, fn(sum, n) {
+    sum + n
+})
 ```
 
-The closure is an ordinary `fn` written in that position, with nothing implicit. Its parameters are irrefutable patterns (§2.1) without annotations. They take their types from the callee's parameter as an unannotated `fn` would. For example, `List.map(pairs) { (x, y) => x + y }` takes one pair per call. Write `fn(name: Type) { ... }` inside the parentheses to annotate. There is no `it` or other implicit parameter, and a block with no `=>` takes zero parameters. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
+The trailing function accepts the same irrefutable patterns (§2.1) and annotations as an inline function. For `List.map` and `List.each`, a known list element type supplies the callback parameter type before checking its body, including all fields of a record. For example, `List.map(pairs) fn((x, y)) { x + y }` takes one pair per call. `apply(1) fn(n: Int) { n + 1 }` names its parameter type. There is no implicit parameter. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
 
-A trailing closure is always the last argument of the call it follows. A call takes at most one. The `{` must be on the same line as the callee or closing `)`; a `{` on a later line starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) { x => x }` is `f(_, fn(x) { x })`. A pipe may supply an earlier argument, as in `xs |> List.map { x => x + 1 }`. Keep parentheses on other callees, such as `factory()() { body }`, where dropping a pair would change the call.
+A trailing closure is always the last argument of the call it follows. A call takes at most one. The initial `fn` or bare `{` must be on the same line as the callee or closing `)`. On a later line either starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) fn(x) { x }` is `f(_, fn(x) { x })`. Keep parentheses for computed callees and when they contain comments.
 
-In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a name, member or call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) { x => x > 0 }) { ... }`. Reject a `{` that begins with bindings and `=>` after a call in a `while` or `for` header.
+In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) fn(x) { x > 0 }) { ... }`.
 
-Value pipes and `->` insert their input before a trailing closure, which stays last: `xs |> fold(0) { s, n => s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `<|` and `<-` add the last argument, reject them on a stage that has a trailing closure.
+Value pipes and `->` insert their input before a trailing closure, which stays last: `xs |> fold(0) fn(s, n) { s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `<|` and `<-` add the last argument, reject them on a stage that has a trailing closure.
 
 ### 3.2 Pipelines
 
 **Core.** Every chain reads from left to right. A bar passes a value. A dash passes a zero-argument closure. A right-pointing arrow selects the first argument by default and a left-pointing arrow selects the last.
 
-```text
-x |> f(a, b)    // f(x, a, b)
-x <| f(a, b)    // f(a, b, x)
-x -> f(a, b)    // f(fn() { x }, a, b)
-x <- f(a, b)    // f(a, b, fn() { x })
+```telos
+x |> f(a, b) // f(x, a, b)
+x <| f(a, b) // f(a, b, x)
+x -> f(a, b) // f(fn { x }, a, b)
+x <- f(a, b) // f(a, b, fn { x })
 ```
 
-These examples show argument positions. Both value pipes evaluate the input before the stage, even when it occupies the last slot (§3.2.1). Both closure pipes delay the input (§3.2.3). With a bare stage or an empty argument list there is only one slot, so either value pipe calls `f(x)` and either closure pipe calls `f(fn() { x })`.
+These examples show argument positions. Both value pipes evaluate the input before the stage, even when it occupies the last slot (§3.2.1). Both closure pipes delay the input (§3.2.3). With a bare stage or an empty argument list there is only one slot, so either value pipe calls `f(x)` and either closure pipe calls `f(fn { x })`.
 
-```text
-fn double(n: Int) -> Int { n * 2 }
+```telos
+fn double(n: Int) -> Int {
+    n * 2
+}
 
 let result = [1, 2, 3]
     |> List.map(double)
@@ -113,20 +135,22 @@ For either value pipe, one explicit hole in the stage's immediate argument list 
 
 A pipeline stage accepts a named or inline callback like any other call.
 
-```text
-xs |> List.map(double)           // List.map(xs, double)
-xs |> List.map(fn(x) { x * 2 })  // List.map(xs, fn(x) { x * 2 })
+```telos
+xs |> List.map(double) // List.map(xs, double)
+xs |> List.map(fn(x) {
+    x * 2
+}) // List.map(xs, fn(x) { x * 2 })
 ```
 
 Library functions normally put data first and callbacks last. A wrapper such as `retry(attempts, body)` takes a reusable callback. Here the callback returns a result and retry observes failures before any propagation by the caller.
 
-```text
+```telos
 let outcome = Http.Get(url)
     <- timeout(5.seconds)
     <- retry(3)
 ```
 
-This calls `retry(3, fn() { timeout(5.seconds, fn() { Http.Get(url) }) })`. Each attempt gets a separate deadline. Reversing the stages puts one deadline around all attempts. A value pipe into a callback slot requires an actual callable value.
+This calls `retry(3, fn { timeout(5.seconds, fn { Http.Get(url) }) })`. Each attempt gets a separate deadline. Reversing the stages puts one deadline around all attempts. A value pipe into a callback slot requires an actual callable value.
 
 Choose the expansion syntactically. For an unparenthesized call stage with no immediate holes, `|>` prepends the input and `<|` appends it. Never retry a failed arity check by interpreting the call as a function factory. To invoke a returned unary function, write `x |> (make_stage())` or bind it to a name first. Check arity after filling the selected hole or inserting the input in its default position. Never use argument types to choose a position.
 
@@ -134,14 +158,14 @@ Choose the expansion syntactically. For an unparenthesized call stage with no im
 
 For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
 
-```text
+```telos
 let input = read()
 combine(input, suffix())
 ```
 
 The temporary introduces no source bindings, generalization points, closures or control boundaries. If a step transfers control out of the pipeline, skip the remaining steps. If it suspends, preserve the live values and resume at the suspended step without repeating earlier work. Check each call with ordinary argument and result inference, including generic specialization, capture, ownership, lifetime and usage checks. Account for effects of the input, stage construction and invocation. The result is the call's full return value.
 
-```text
+```telos
 let answer = id |> Directory.Find
 let user = (id |> Directory.Find)!?
 ```
@@ -156,18 +180,22 @@ Calls, member selection and postfix operators bind more tightly than the four pi
 
 #### 3.2.3 Closure pipes
 
-**Core.** Expand the chain before evaluating it. At each `->` or `<-`, enclose the accumulated left expression in an ordinary `fn() { ... }` and insert it first or last respectively. The body ends at the operator. No subsequent statement enters the closure.
+**Core.** Expand the chain before evaluating it. At each `->` or `<-`, enclose the accumulated left expression in an ordinary `fn { ... }` and insert it first or last respectively. The body ends at the operator. No subsequent statement enters the closure.
 
-The generated closure always has zero parameters. In `add(_, 10) -> consume(tag)`, the expansion is `consume(fn() { add(_, 10) }, tag)`. Calling the body returns a partial application (§3.1). Neither `_ + 1` nor `_.name` becomes legal. To pass a parameterized callback, use a value pipe, as in `add(_, 10) <| List.map(xs)`.
+The generated closure always has zero parameters. In `add(_, 10) -> consume(tag)`, the expansion is `consume(fn { add(_, 10) }, tag)`. Calling the body returns a partial application (§3.1). Neither `_ + 1` nor `_.name` becomes legal. To pass a parameterized callback, use a value pipe, as in `add(_, 10) <| List.map(xs)`.
 
-Closure stages accept no immediate holes. Nested partial applications keep their ordinary meaning. For another position use an explicit closure with a value pipe, as in `fn() { read() } |> f(a, _, b)`.
+Closure stages accept no immediate holes. Nested partial applications keep their ordinary meaning. For another position use an explicit closure with a value pipe, as in `fn { read() } |> f(a, _, b)`.
 
 ```telos
 read() |> parse <- twice()
-twice(fn() { parse(read()) })
+twice(fn {
+    parse(read())
+})
 
 read() <- twice() |> summarize
-summarize(twice(fn() { read() }))
+summarize(twice(fn {
+    read()
+}))
 ```
 
 Each pair shows equivalent expressions. In the first pair, calling the body twice repeats both reading and parsing. In the second, the value pipe passes the result of `twice` to `summarize` once.
@@ -178,9 +206,9 @@ Closure pipes create ordinary callbacks. Use `given` to supply an implementation
 
 ### 3.3 Operations and answers
 
-A payload operation such as `Directory.Find(id)` dispatches when fully applied. Selecting `Directory.Find` alone yields a callable. A nullary operation such as `Counter.Next` dispatches on evaluation. Use `fn() { Counter.Next }` to defer it. Patterns and declarations never dispatch. Select `Effect<Directory>.Find` to obtain a pure request constructor or `Effect<Counter>.Next` to construct a nullary request (§5.9).
+A payload operation such as `Directory.Find(id)` dispatches when fully applied. Selecting `Directory.Find` alone yields a callable. A nullary operation such as `Counter.Next` dispatches on evaluation. Use `fn { Counter.Next }` to defer it. Patterns and declarations never dispatch. Select `Effect<Directory>.Find` to obtain a pure request constructor or `Effect<Counter>.Next` to construct a nullary request (§5.9).
 
-```text
+```telos
 let answer = Directory.Find(id)
 let user = Directory.Find(id)!?
 Logger.Info(user.name)
@@ -192,12 +220,14 @@ Each lookup returns its declared result. Neither an ordinary call nor a pipe imp
 
 **Core.** `expression given implementation` is a primitive expression. A function’s `requires` row declares implicit implementation parameters. Inferred requirements have the same meaning. A `given` expression supplies a matching implementation to operations and calls in its left operand. This rule specifies dispatch directly. It introduces no ordinary function, callback, return target or implicit result conversion.
 
-```text
+```telos
 fn pair() -> (Int, Int) requires Counter {
     (Counter.Next, Counter.Next)
 }
 
-fn four() { (pair(), pair()) }
+fn four() {
+    (pair(), pair())
+}
 
 let values = four() given counting_from(10)
 ```
@@ -218,7 +248,7 @@ A provision expression is a primary expression. Immediately after infix `given`,
 
 `given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. A handled expression takes at most one infix `given`. To supply several implementations, write `expression given { a, b }`; reject a second unparenthesized `given`. Explicitly parenthesize an inner handled expression to nest installation scopes. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
-```text
+```telos
 fetch() <- retry(3) given client(config)
 (fetch() given client(config)) <- retry(3)
 
@@ -239,13 +269,13 @@ The first form installs one client for the retry loop. The second installs a fre
 
 For explicit nesting, `(e given a) given b` establishes two scopes. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
 
-**Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The models in §§10.7–10.9 must preserve the behavior above.
+**Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The compiler model in §10.7 and every backend must preserve the behavior above.
 
 #### 3.4.3 Using two instances of one effect
 
 **Core.** Identify implicit requirements by nominal effect type, including type arguments. Keep any distinction between two instances local to the code that needs it. For example, assume a database with infallible operations on owned rows.
 
-```text
+```telos
 fn get_users() requires Database {
     Database.Query("SELECT * FROM users")
 }
@@ -261,7 +291,7 @@ fn migrate(source: Database, destination: Database) {
 
 fn main() {
     (migrate(old, new_db)
-        given postgres(old_url) as old)
+            given postgres(old_url) as old)
         given postgres(new_url) as new_db
 }
 ```
@@ -279,7 +309,7 @@ rules for a braced list. Extracting the list into a binding at the same evaluati
 point preserves behavior. The type of the left operand never changes the meaning
 of infix `given`, even when that operand returns an installer.
 
-```text
+```telos nofmt (not parseable yet)
 fn defaults() {
     given { counting_from(10), seeded_random(42) }
 }

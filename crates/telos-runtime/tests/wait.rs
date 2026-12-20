@@ -161,9 +161,9 @@ fn a_primitive_leaf_invoked_alone_is_an_ordinary_request() {
 fn choices_in_sibling_tasks_are_independent() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
-        let b = Task.Fork(fn() { Effect.perform(next(Effect<Wait>.Receive(\"b\"))) })
+    Task.scope(fn {
+        let a = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
+        let b = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive(\"b\"))) })
         (a.Join, b.Join)
     })
 }
@@ -190,9 +190,9 @@ fn main() {
 fn a_failing_sibling_cancels_a_waiting_choice_and_withdraws_every_leaf() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let w = Task.Fork(fn() { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
-        let f = Task.Fork(fn() {
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
+        let f = Task.Fork(fn {
             Log.Ev(\"fail\")
             Boom
         })
@@ -251,9 +251,9 @@ fn main() {
 fn an_empty_choice_waits_until_cancelled() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let w = Task.Fork(fn() { Effect.perform(Effect<Wait>.Choose([])) })
-        let f = Task.Fork(fn() { Boom })
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(Effect<Wait>.Choose([])) })
+        let f = Task.Fork(fn { Boom })
         (f.Join!, w.Join)
     })!
 }
@@ -281,9 +281,9 @@ fn alternatives_ready_together_resolve_in_depth_first_order() {
 fn a_batch_settles_each_decision_once_and_refuses_as_a_whole() {
     let src = "
 fn main() {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
-        let b = Task.Fork(fn() { Effect.perform(next(Effect<Wait>.Receive(\"b\"))) })
+    Task.scope(fn {
+        let a = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive(\"a\"))) })
+        let b = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive(\"b\"))) })
         (a.Join, b.Join)
     })
 }

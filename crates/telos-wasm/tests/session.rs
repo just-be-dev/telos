@@ -541,8 +541,9 @@ fn error_set_misuse_is_located_by_the_checker() {
 fn std_lists_the_bundled_library() {
     let mut s = Session::new();
     let std = ask(&mut s, "std", "{}");
-    assert!(std.starts_with(r#"{"ok":{"version":"0.4.0","modules":[{"path":"std/codec","origin":"std/codec.telos","source":"#), "{std}");
+    assert!(std.starts_with(r#"{"ok":{"version":"0.4.0","modules":[{"path":"std/cli","origin":"std/cli.telos","source":"#), "{std}");
     for path in [
+        "std/codec",
         "std/display",
         "std/equal",
         "std/int",

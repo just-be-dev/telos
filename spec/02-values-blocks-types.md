@@ -39,7 +39,7 @@ Each parameter consumes one argument. A type annotation on a binding or paramete
 
 A new binding is invisible in its own initializer. If the initializer transfers control, no binding or location is created and the body is skipped (§8.1). A final `let` or `mut` has an empty body and yields `()` on normal completion. Assignment updates a mutable location and yields `()`. Sections 5.1–5.3 define private state, automatic promotion and aggregate updates.
 
-```text
+```telos
 let result = {
     let start = 10
     {
@@ -58,7 +58,7 @@ The block yields `21`. The initializer for `start` runs before handler installat
 For a value of type `T`, success produces `Some(value)` and a false condition
 produces `None`. The type is `T?`, even when `T` is itself optional.
 
-```text
+```telos
 let badge = premium ? "Pro"
 let same = "Pro" ?> premium
 let label = editing ? "Save" ?? "Edit"
@@ -83,7 +83,7 @@ operators share a precedence and do not associate. Parenthesize a second
 construction, as in `a ? (b ?> c)`. Right-associative `??` binds next, followed
 by pipelines and `given`. Use a block for assignments or multiple statements.
 
-```text
+```telos
 fn log_if(enabled: Bool) -> Unit requires Console {
     Console.Print("started") ?> enabled
 }
@@ -108,7 +108,7 @@ Conditions may perform effects. The purity restriction on
 pattern guards does not apply. The arms follow the same typing and return-position
 rules as paired conditional expressions.
 
-```text
+```telos
 fn clamp(n: Int) -> Int {
     match {
         n < 0 => 0
@@ -121,7 +121,7 @@ fn clamp(n: Int) -> Int {
 A top-level `=>` inside the braces immediately after `match` identifies this form.
 A block or record subject may still precede a separate set of pattern arms.
 
-```text
+```telos
 let n = loop {
     let candidate = read_number()
     candidate > 0 ? {
@@ -138,7 +138,7 @@ Each `fn` establishes a fresh return target and hides outer loop targets. Sectio
 
 **Proposed.** `for p in e { body }` traverses the value of `e` through the prelude effect `Iterate`:
 
-```text
+```telos
 effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
@@ -152,7 +152,7 @@ The prelude implements `Iterate` for `List<T>` (by index), `Range` (§2.3.7) and
 
 The bundled module `std/iterate` (§11.5) provides generic consumers, ordinary functions over any source with `Iterate` evidence:
 
-```text
+```telos nofmt (not parseable yet)
 fn count<S>(source: S) -> Int requires Iterate<S>
 fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
 fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
@@ -170,20 +170,24 @@ fn maximum<S>(source: S) -> Int? requires Iterate<S, Int>
 
 `std/list` supplies two immediate consumers that produce lists. Both accept any source with the required evidence.
 
-```text
+```telos nofmt (not parseable yet)
 fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
 fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U> requires { Iterate<S, T>, R }
 ```
 
 Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all`, `first`, `is_empty` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. The callback's requirements are the call's. A consumer is visible only where its module is imported, as `iterate.count` or by a selective import.
 
-```text
+```telos
 type Countdown = | Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        n <= 0 ? { None } ?? { (n, n - 1) }
+        n <= 0 ? {
+            None
+        } ?? {
+            (n, n - 1)
+        }
     }
 }
 
@@ -201,7 +205,7 @@ fn first_small(limit: Int) -> Int? {
 
 **Core.** Calls evaluate the callee first, then arguments from left to right. Indexing `list[i]` evaluates the list, then the index (§5.3.1).
 
-```text
+```telos
 type User = { id: Int, name: String }
 
 type Option<T> =
@@ -234,7 +238,7 @@ The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `
 
 **Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. In a function or closure with an inferred return type, `?` requires an optional success position (§8.3.3). Reject propagation when the declared target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
 
-```text
+```telos
 fn city(user: User?) -> String? {
     let found = user?
     let address = found.address?
@@ -244,7 +248,7 @@ fn city(user: User?) -> String? {
 
 **Core.** Assume `User.address` is optional and `address.city` is a string. The following expression supplies a local fallback even in a function returning a plain string.
 
-```text
+```telos
 fn city_label(user: User?) -> String {
     user?.address?.city ?? "Unknown"
 }
@@ -260,7 +264,7 @@ A bare field name in a record expression reads the same-named variable. For exam
 
 **Core.** In a record type, `..R` stands for additional fields. In a value, `..record` contributes the fields of an existing value. In a record pattern, `..rest` binds the fields left after the named fields have been extracted. A row variable is a type-level remainder. A pattern binding is an ordinary record value.
 
-```text
+```telos
 fn parse_age<R>(user: { age: String, ..R })
     -> Result<{ age: Int, ..R }, ParseError> {
     { ..user, age: parse_int(user.age)! }
@@ -278,7 +282,7 @@ Evaluate record entries once in source order. A later explicit field can replace
 
 **Polymorphic field labels.** In a direct function parameter or a canonical implementation key, `{ [k]: T, ..R }` selects the lexicographically first field of a closed, nonempty record. Compare identifier spellings in ascending byte order, independently of record construction order. Declare `k` alongside the type and row parameters. Its use in brackets determines that it is a label parameter. A lowercase generic parameter must bind a label.
 
-```text
+```telos
 fn split<k, T, R>(value: { [k]: T, ..R }) -> (String, T, { ..R }) {
     let { [k]: head, ..tail } = value
     (k, head, tail)
@@ -298,7 +302,7 @@ One step binds one label per declaration. Repeated occurrences refer to the same
 
 **Core.** A constructor declaration introduces a nominal identity and a payload type. A transparent tagged union describes a set of those identities with their instantiated payloads. Expand `| ..U` to include the alternatives of `U` directly. The expansion preserves each identity and payload. It creates no extra case or wrapper. Extending a union defines a new set and leaves previously checked matches against the original set intact.
 
-```text
+```telos
 type MouseEvent =
     | Click(Position)
     | Move(Position)
@@ -320,7 +324,7 @@ A `Click(p)` can inhabit all three unions containing that constructor. Two decla
 
 **Qualified selection.** A named type may qualify a visible constructor. An applied effect interface may qualify an operation (§5.6.1). In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.
 
-```text
+```telos
 type Event<T> = | Received(T) | Closed
 type Incoming = Event<String>
 type Maybe<T> = Option<T>
@@ -335,9 +339,29 @@ let items = [1, 2] |> List.map(Maybe<Int>.Some)
 
 The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§5.9). A structural implementation may also select a statically bound label with `U.[k]` or `Effect<F>.[k]` (§5.6.3). Record construction continues to supply fields and an optional remainder (§2.3.2).
 
-An open declaration can require known variants and preserve an unknown remainder. In `WithMouse<R>` below, `R` ranges over variant rows. In value type position, `R` denotes the union of the remaining alternatives. Instantiate it with a union such as `KeyboardEvent`. The exact remainder excludes the known constructors. The empty variant row denotes `Never`.
+**Contextual selection.** In an expression or pattern, `.Case` selects the visible constructor of the expected family. Resolve aliases, type arguments and included alternatives just as for qualified selection. Never search lexical bindings or available operations by case name. A direct call can supply the expected family through a declared requirement. For example, given `click<M>(message: M) requires View<M>` inside a function declaring `requires View<Msg>`, `click(.Save)` expects a `Msg`. This also applies to constructor callbacks and closure results, including the payload of an optional result. The family must be unambiguous before considering the case name. A local installation of that effect, a partial call or competing families prevent this inference. The hint does not select an implementation or bypass ordinary type checking. Without a known family, write the qualifier. Existing bare names retain their meaning.
 
 ```text
+type Size = | Small | Medium
+type Weight = | Medium | Bold
+type Action = | Resize(Size) | Reset
+
+fn start() -> Action { .Resize(.Medium) }
+fn small(action: Action) -> Bool {
+    match action {
+        .Resize(size) => size == .Small
+        .Reset => false
+    }
+}
+```
+
+The subject supplies a pattern's family. Expressions can use a declared return, annotated binding, assignment target, parameter, constructor payload, record field, list element or either side of equality or inequality. Paired branches inherit the expected result. A callable context selects a payload constructor by its result, including `xs |> List.map(.Received)` when the expected list element is `Event<Int>`. Two context-free operands such as `.Small == .Medium` are insufficient.
+
+With an expected `Effect<F>`, a fully supplied operation such as `.Print("ready")` builds a description (§5.9). A `requires` clause alone never enables this spelling.
+
+An open declaration can require known variants and preserve an unknown remainder. In `WithMouse<R>` below, `R` ranges over variant rows. In value type position, `R` denotes the union of the remaining alternatives. Instantiate it with a union such as `KeyboardEvent`. The exact remainder excludes the known constructors. The empty variant row denotes `Never`.
+
+```telos nofmt (not parseable yet)
 type WithMouse<R> =
     | ..MouseEvent
     | ..R
@@ -368,7 +392,7 @@ The illustrative capabilities above have infallible operations returning `Unit`.
 
 **Polymorphic constructor labels.** An unbound label in a match on a known tagged union can bind the constructor spelling and payload in one arm. For example, the following function produces `"Moved"` for `Moved(2, 3)`.
 
-```text
+```telos
 type Change = | Created | Renamed(String) | Moved(Int, Int)
 
 fn change_name(change: Change) -> String {
@@ -393,7 +417,7 @@ Only the recognized `Option` and `Result` shapes have the completion behavior of
 
 #### 2.3.5 Recursive expansion and representation
 
-```text
+```telos
 type Arithmetic<A> =
     | Number(Int)
     | Add(A, A)
@@ -423,7 +447,7 @@ base_pattern  = existing_pattern | "(" pattern ")"
 
 **Precedence.** `as` binds tighter than `|` and looser than constructor application, so `as` names the nearest alternative or component to its left. `Click(p) | Move(p) as e` means `Click(p) | (Move(p) as e)`. The alternatives then bind different names, which §6.5 and §2.3.4 already reject. Write one of the following instead.
 
-```text
+```telos nofmt (not parseable yet)
 Click(p) as e | Move(p) as e      // alias each alternative
 (Click(p) | Move(p)) as e          // parenthesize the whole or-pattern
 ```
@@ -438,7 +462,7 @@ Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B 
 
 **Coverage.** Aliases do not change what a pattern matches. Usefulness, exhaustiveness, remainder narrowing and the unreachable-clause check (§2.3.4) treat `P as x` exactly as `P`.
 
-```text
+```telos nofmt (not parseable yet)
 match event {
     Click(p) as e => log(e, p)
     (Move(_) | KeyDown(_)) as e => log(e)
@@ -458,7 +482,7 @@ match event {
 
 **Patterns.** `lo..hi` is a pattern of type `Int` that matches every integer `n` with `lo <= n <= hi`. Its bounds are integer literals, each optionally negated. Expressions, names and `Float` literals are rejected. Reject a range pattern whose `lo` exceeds `hi`: it matches nothing. An integer literal pattern `n` behaves as `n..n`. Range patterns compose with or-patterns, aliases, tuples and constructors like any other pattern.
 
-```text
+```telos
 fn describe(n: Int) -> String {
     match n {
         n ?> n < 0 => "negative"
@@ -476,7 +500,7 @@ fn describe(n: Int) -> String {
 
 **Proposed.** Three prelude functions return views: values that `for` traverses and that hold only their source's bounds or text. No view materializes its items, so `Range.by(0..1000000000000, 7)` costs the same as `Range.by(0..1, 7)`. A view loop follows the rules of §2.3.7: the operand is evaluated once, before the first iteration, each item is computed from the previous one, and `break`, `continue`, `return` and requests inside the body behave as in a list loop.
 
-```text
+```telos nofmt (not parseable yet)
 Range.by(range: Range, step: Int) -> Stepped
 fn reversed<S>(source: S) -> Reversed<S> requires Reverse<S>
 String.scalars(text: String) -> Scalars
@@ -484,7 +508,7 @@ String.scalars(text: String) -> Scalars
 
 `reversed` is an ordinary prelude function over the prelude effect `Reverse`, which has the operations and determined parameters of `Iterate` and traverses a source from its end:
 
-```text
+```telos nofmt (not parseable yet)
 effect Reverse<Source -> Item, State> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
@@ -508,13 +532,13 @@ The prelude implements `Reverse` for `List<T>`, `Range` and `Stepped`, and for n
 
 **Values.** A view is an immutable value; a list is a value (§5.3.1), so a later assignment to the variable a view was built from does not change the view. It can be bound, passed, returned, stored and traversed more than once. Its type is one of `Stepped`, `Reversed<S>` and `Scalars`. Views are not comparable with `==`: compare their sources. A view renders as the call that built it, such as `reversed(Range.by(1..8, 3))`, `reversed([1, 2])` or `String.scalars("ab")`. It crosses the host boundary as that opaque rendering and cannot be passed back (§10.1).
 
-```text
+```telos
 fn dark_columns(row: Int) -> String {
     mut out = ""
     for col in reversed(Range.by(row % 2..7, 2)) {
         out = "{out}{col} "
     }
-    out                                         // dark_columns(1) is "7 5 3 1 "
+    out // dark_columns(1) is "7 5 3 1 "
 }
 
 fn count_scalars(text: String) -> Int {
@@ -522,7 +546,7 @@ fn count_scalars(text: String) -> Int {
     for ch in String.scalars(text) {
         n = n + 1
     }
-    n                                           // count_scalars("héllo") is 5
+    n // count_scalars("héllo") is 5
 }
 ```
 
@@ -547,7 +571,7 @@ Determinism and purity answer different questions. A counter backed by a promote
 
 **Core.** Garbage collection manages storage. The language defines resource lifetime through scopes and control transfers. A host may collect at different times, compact objects or run collection incrementally. Given the same host inputs and sufficient resources, those choices must preserve the trace in §2.4.
 
-```text
+```telos
 fn read_header(path) {
     File.open(path, fn(file) {
         let header = file.ReadLine!

@@ -55,7 +55,7 @@
 | Return an installer borrowing a file acquired inside the factory | Reject the escape. Acquisition inside the installer instead encloses the handled expression. |
 | Compare `given` expressions with and without an explicit receiver | Both select the same default and preserve the answer. |
 | Put an implementation expression in a module-level initializer | Do not register a canonical implementation. |
-| Use a factory taking one configuration argument as `make_logger(debug, fn() { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
+| Use a factory taking one configuration argument as `make_logger(debug, fn { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
 
 ### 12.18 Parameterized implementation expressions
 

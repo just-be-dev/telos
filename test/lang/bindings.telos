@@ -1,0 +1,111 @@
+// Value bindings and record shorthand: nested patterns in let, mut, parameters,
+// installers and machines. Moved from crates/telos/tests/binding_patterns.rs; the
+// rejections (refutable patterns, duplicate binders, field errors) stay there.
+//
+// Run with `mise run std:test bindings`.
+
+import std/test.{TestsFailed, expect_equal, run, suite, test}
+
+fn plus((a, b): (Int, Int)) {
+    a + b
+}
+
+fn nested_patterns() {
+    let (a, { b }) = (1, { b: 2 })
+    mut (c, d): (Int, Int) = (a, b)
+    c += d
+    let pairs = List.map([(a, b)]) fn((x, y)) { x + y
+    }
+    let records = List.map([{ a, b }]) fn({ a, b }) { a + b
+    }
+    let f = fn((x, y)) {
+        x + y
+    }
+    ({ a, b, c, d }, { a, }, {
+        a
+    }, pairs, records, plus((a, b)), f((c, d)))
+}
+
+type Box = | Box(Int)
+
+effect Count = | get -> Int
+
+impl count((x, y): (Int, Int)) for Count {
+    let Box(n) = Box(x)
+    get => n + y
+}
+
+machine counter({ x, y }: { x: Int, y: Int }) for Count {
+    state = | At(value: Int)
+    initial At(x + y)
+    At(n), get => (At(n), n)
+}
+
+fn installers() {
+    let Box(x) = Box(5)
+    let (y, _) as pair = (3, 4)
+    let inc = impl((a, b): (Int, Int)) for Count {
+        get => a + b
+    }
+    (Count.get given count(pair), Count.get given counter({ x, y }), Count.get given inc(pair))
+}
+
+fn mutable_patterns() {
+    mut calls = 0
+    mut (x, { y, ..rest }) = {
+        calls += 1
+        (2, { y: 3, z: 4 })
+    }
+    let add = fn {
+        x += y
+    }
+    y += 1
+    add()
+    (calls, { ..rest, x, y })
+}
+
+fn pick(_, _, (x, _)) {
+    x
+}
+
+fn alternatives_and_wildcards() {
+    let true | false = true
+    let () = ()
+    pick(0, 1, (2, 3))
+}
+
+fn apply_number(n: Int, f: fn(Int) -> Int) { f(n) }
+fn call_thunk(body: fn() -> Int) { body() }
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("bindings", [
+            test("zero-argument and parameterized callbacks") {
+                let n = 3
+                let thunk = fn { n + 1 }
+                expect_equal(call_thunk(thunk), 4)
+                expect_equal(call_thunk(fn { 5 }), 5)
+                expect_equal(call_thunk { 6 }, 6)
+                expect_equal(apply_number(7) fn(x: Int) { x + n }, 10)
+            },
+            test("nested patterns and record expressions") {
+                let (abcd, trailing, shorthand, pairs, records, plussed, applied) = nested_patterns()
+                expect_equal(abcd, { a: 1, b: 2, c: 3, d: 2 })
+                expect_equal(trailing, { a: 1 })
+                expect_equal(shorthand, 1)
+                expect_equal((pairs, records), ([3], [3]))
+                expect_equal((plussed, applied), (3, 5))
+            },
+            test("installer parameters and constructor patterns") {
+                expect_equal(installers(), (7, 8, 7))
+            },
+            test("mutable patterns evaluate once and capture distinct cells") {
+                expect_equal(mutable_patterns(), (1, { x: 6, y: 4, z: 4 }))
+            },
+            test("exhaustive alternatives and wildcards") {
+                expect_equal(alternatives_and_wildcards(), 2)
+            },
+        ]),
+    ])
+}

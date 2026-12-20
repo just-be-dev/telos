@@ -8,7 +8,7 @@
 
 Applying an operation evaluates its arguments and immediately dispatches. Dispatch selects an implementation under §5.6. An effect can describe an ordinary dependency or an operation that transfers control. Both use the same declaration form. A line-leading `|` at declaration depth starts the next case. A `|` inside the error argument of `Result` joins error alternatives.
 
-```text
+```telos
 effect Random =
     | Int(min: Int, max: Int) -> Int
 
@@ -36,12 +36,22 @@ operation_param  = [ identifier ":" ] type
 
 **Core.** The result annotation and the `requires` clause are independently optional on every function with a body, including public functions, recursive functions and closures. Omitting `requires` asks the compiler to infer the outstanding requirements even when the result type is explicit. An explicit clause is a checked upper bound and the advertised contract. An explicit `requires {}` rules out outstanding implicit requirements. Other purity constraints still apply (§5.4). Each default requirement denotes an implicit implementation parameter for that interface. An implicit parameter is identified by its instantiated effect type. A requirement can bind a local name. Names do not participate in matching or appear as labels at the call site. `given source = postgres(url)` remains invalid. Explicit instance use is tracked separately by identity (§6.1.1).
 
-```text
-fn draw() { Random.Int(1, 6) }
-fn draw_typed() -> Int { draw() }
-fn draw_checked() -> Int requires Random { draw() }
-fn draw_inferred_result() requires Random { draw() }
-fn double(n: Int) -> Int requires {} { n * 2 }
+```telos
+fn draw() {
+    Random.Int(1, 6)
+}
+fn draw_typed() -> Int {
+    draw()
+}
+fn draw_checked() -> Int requires Random {
+    draw()
+}
+fn draw_inferred_result() requires Random {
+    draw()
+}
+fn double(n: Int) -> Int requires {} {
+    n * 2
+}
 ```
 
 All four draw functions export the same contract. Adding a call to `Logger.Info` inside `draw` expands the inferred rows of `draw` and `draw_typed`. The two explicitly constrained bodies then fail checking unless they satisfy `Logger` locally or extend their contracts.
@@ -67,7 +77,7 @@ A named requirement must select an effect interface. The name denotes the implem
 
 A generic effect can express a capability such as encoding and decoding. Both requirements below follow the same resolution rules (§5.6). A canonical implementation supplies the default codec. A scoped implementation can override it for one call.
 
-```text
+```telos
 effect Database = put(key: String, value: String) -> String
 effect Codec<T> =
     | encode(value: T) -> String
@@ -91,7 +101,9 @@ impl digits() for Codec<Bool> {
     }
 }
 
-impl preview() for Database { put(key, value) => "{key}={value}" }
+impl preview() for Database {
+    put(key, value) => "{key}={value}"
+}
 
 fn save<T>(key: String, value: T) -> String
     requires { db: Database, codec: Codec<T> } {
@@ -113,7 +125,7 @@ Here `main()` returns `("active=true", "active=1")`. Both calls use `preview()` 
 4. Record inferred rows in exported interfaces and check callers against those interfaces. A changed public row requires rechecking dependent callers. At a closed entry point reject any requirement left after host provisioning, showing a call path to each missing capability. Installers are legal in any scope. Supplying infrastructure in `main` is a convention.
 5. **Proposed.** In a parameter type, an omitted callback requirement introduces a fresh inferred row. Reflect it in the enclosing contract if invoked. Signature-only external declarations need a known contract from a provider or interface. Never silently assume purity across an unknown boundary. Use `requires {}` for a callback that needs no implicit implementations. Check §5.4 separately when purity is required.
 
-```text
+```telos
 fn twice<A, E, R>(work: fn() -> Result<A, E> requires R)
     -> Result<(A, A), E> requires R {
     (work()!, work()!)
@@ -126,7 +138,7 @@ The callback must be reusable. The first failure skips the second call. Multiple
 
 **Core.** Each evaluation of `mut x = initial` evaluates `initial` once in the surrounding environment, then introduces a fresh private state instance for the remainder of the block. Reading `x` requests its current value. Assigning `x = e` evaluates `e` once, replaces the stored value and yields `()`. Both reading and writing carry the same state requirement. A compound assignment such as `x += n` reads, adds and writes. It provides no atomicity guarantee.
 
-```text
+```telos
 fn sum(numbers: List<Int>) -> Int {
     mut total = 0
     for n in numbers {
@@ -138,7 +150,7 @@ fn sum(numbers: List<Int>) -> Int {
 
 The following expansion describes the semantics. `private_state` is compiler notation for a primitive scoped installation. It binds a fresh identity without changing any default handler. In particular, declaring a variable inside a user-defined `State` handler cannot redirect an existing `State.Get` execution.
 
-```text
+```telos
 fn sum(numbers: List<Int>) -> Int {
     private_state(0, fn(cell) {
         for n in numbers {
@@ -157,10 +169,10 @@ A callback may access the location repeatedly within its lifetime. Each executio
 
 **Core.** If the location must survive its declaring block, the compiler automatically promotes it to a persistent, garbage-collected cell. Use the same `mut` syntax in both cases. The effect `Heap` tracks persistent mutable state. It covers creation of a fresh persistent cell and all its reads and writes, including reads through apparently read-only callbacks. Ordinary allocation of immutable data carries no `Heap` requirement.
 
-```text
+```telos
 fn counter() -> (fn() -> Int requires Heap) requires Heap {
     mut count = 0
-    let step = fn() -> Int requires Heap {
+    let step = fn -> Int requires Heap {
         count += 1
         count
     }
@@ -170,11 +182,11 @@ fn counter() -> (fn() -> Int requires Heap) requires Heap {
 
 The outer row records creation. The inner row records invocation. Each execution of `counter()` creates a fresh cell. Copying the resulting closure preserves its cell.
 
-```text
+```telos
 let a = counter()
 let alias = a
 let b = counter()
-(a(), alias(), b())  // (1, 2, 1)
+(a(), alias(), b()) // (1, 2, 1)
 ```
 
 | Use of a binding | Effect at the enclosing boundary |
@@ -193,11 +205,11 @@ Promotion applies to compiler-created variable cells only. It cannot extend a da
 
 **Core.** Ordinary records and lists are immutable values. A mutable binding can be reassigned to an updated value. Separate bindings retain their previous values.
 
-```text
+```telos
 mut a = { x: 1 }
 let b = a
 a.x = 2
-(a.x, b.x)  // (2, 1)
+(a.x, b.x) // (2, 1)
 ```
 
 **Core update syntax.** An assignment target is a *place*: a variable, optionally followed by field selectors `.name` and list indices `[index]` in any order, such as `a.x`, `items[i]` or `game.rows[r][c]`. A place with selectors updates the whole binding. `a.x = 2` abbreviates `a = { ..a, x: 2 }`. `items[i] = v` stores in `items` a list equal to the old one except at index `i` (§5.3.1). Every place, plain or selected, must be rooted at a `mut` binding in scope. Reject a root that is a `let` binding, a parameter, a pattern binding or a declaration. Reject a target that is not a place, such as `f()[0] = v` or `(xs)[0] = v`. Section 5.3.1 defines evaluation order, bounds checking and atomicity for every place with selectors, including field-only places. Implementations may share storage or reuse it when no alias can observe a change.
@@ -208,19 +220,19 @@ Explicit mutable collections and references have shared identity. An immutable r
 
 **Core.** `List<T>` is an immutable sequence indexed from zero. `List.filled` builds a list of one repeated value. Postfix `list[index]` reads an element. An indexed place `root[index] = value` replaces an element through a `mut` binding. `List.get` reads an element without failing. There is no separate array type, mutable list or reference type for this purpose.
 
-```text
+```telos
 fn grid_demo() -> (Int, Int, Int?) {
-    let zeros = List.filled(3, 0)                  // [0, 0, 0]
+    let zeros = List.filled(3, 0) // [0, 0, 0]
     mut grid = List.filled(2, List.filled(3, 0))
     grid[0][1] = 7
     let row = grid[1]
-    (grid[0][1], row[1], List.get(zeros, 3))       // (7, 0, None)
+    (grid[0][1], row[1], List.get(zeros, 3)) // (7, 0, None)
 }
 ```
 
 The prelude adds three functions to the `List` namespace of `List.each` and `List.map`. Like those, they are available while no binding or declaration named `List` hides the prelude name. They are ordinary function values that can be passed, partially applied and piped, as in `xs |> List.get(0)`. All three require nothing.
 
-```text
+```telos nofmt (not parseable yet)
 List.filled<T>(count: Int, value: T) -> List<T>
 List.get<T>(list: List<T>, index: Int) -> T?
 List.length<T>(list: List<T>) -> Int
@@ -260,7 +272,7 @@ If phase 1 or 2 transfers control, no commit happens. If an index is out of rang
 
 Because the commit reads `root` after the operands, a write to the same location made while evaluating them is not lost. Bounds are checked against the list actually being updated. In the following example `mark` appends to `order` and returns its argument.
 
-```text
+```telos
 fn order_demo() -> (String, List<List<Int>>) {
     mut order = ""
     mut grid = List.filled(2, List.filled(2, 0))
@@ -269,26 +281,26 @@ fn order_demo() -> (String, List<List<Int>>) {
         n
     }
     grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
-    (order, grid)  // ("rcv", [[0, 0], [5, 0]])
+    (order, grid) // ("rcv", [[0, 0], [5, 0]])
 }
 ```
 
 **Value semantics.** An update replaces the value stored in one location. Every other binding, element, field and captured snapshot keeps the old value. A `for` loop evaluated its list once and is unaffected by later updates to the same binding.
 
-```text
+```telos
 let original = [1, 2, 3]
 mut copy = original
 copy[0] = 99
-(original[0], copy[0])  // (1, 99)
+(original[0], copy[0]) // (1, 99)
 
 mut grid = List.filled(8, List.filled(8, 0))
 grid[0][0] = 1
-(grid[0][0], grid[1][0])  // (1, 0)
+(grid[0][0], grid[1][0]) // (1, 0)
 ```
 
 A functional update needs no new API. A parameter is immutable, so copy it into a `mut` binding.
 
-```text
+```telos
 fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
     mut out = xs
     out[i] = v
@@ -300,7 +312,7 @@ fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
 
 **Compatibility.** Each form is new syntax or a new prelude member. A `[` directly after a complete operand on the same line was a syntax error, so no valid program changes meaning. A `[` after an operator, as in `a * [1]`, still begins a list literal. A `[` that starts a line still begins a list literal, so the following lines stay two statements:
 
-```text
+```telos
 let xs = load()
 [1, 2]
 ```
@@ -327,7 +339,7 @@ Multi-line list literals are unaffected. A program that declares its own `List` 
 
 For the same inputs, including the closure environment, a pure invocation cannot observe ambient mutable state, expose fresh allocation identity to ordinary code, make external changes or depend on external time or scheduling. It may use isolated local mutation, allocate immutable data and return an effectful closure. Check the returned closure's own effects when it runs. Purity guarantees neither termination nor freedom from defects.
 
-```text
+```telos
 error DivisionByZero
 
 fn divide(a: Int, b: Int) -> Result<Int, DivisionByZero> {
@@ -374,7 +386,7 @@ A handler removes the requests it implements. Its implementation must account fo
 | Can children invoke a closure repeatedly? | Check reusability, actual arguments, captured roots, resolved defaults and the return path. A one-time transfer does not establish permission to duplicate. |
 | Can a host run it in isolation? | The host grants every dependency used or conveyed across its boundary, including explicit arguments, retained capabilities and invocation-time evidence. Check returned capabilities against export policy. |
 
-For example, `fn() { db }` can be pure while retaining a restricted database capability. A host granting no access to that database must reject importing this closure. Conversely, `Clock.Now` can be capture-free while requiring a clock at execution. Static summaries assist authorization. The host enforces its permissions and native binding contracts.
+For example, `fn { db }` can be pure while retaining a restricted database capability. A host granting no access to that database must reject importing this closure. Conversely, `Clock.Now` can be capture-free while requiring a clock at execution. Static summaries assist authorization. The host enforces its permissions and native binding contracts.
 
 Sharing permission does not imply that overlapping operations commute. Neither purity nor sharing licenses parallel reordering that changes the observable trace (§2.4).
 
@@ -382,9 +394,11 @@ Sharing permission does not imply that overlapping operations commute. Neither p
 
 **Design constraints.** Automatic memoization is deferred. An explicit library combinator remains a candidate. A cross-scope cache would require pure evaluation, reusable inputs and outputs, no escaping borrows and a stable key. It must preserve occurrence diagnostics, control transfers, scheduling and logical metering. A cache must not turn an affine result into a reusable one.
 
-```text
+```telos
 fn adder(n: Int) {
-    fn(x: Int) { x + n }
+    fn(x: Int) {
+        x + n
+    }
 }
 
 let a = adder(1)
