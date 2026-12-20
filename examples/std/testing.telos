@@ -37,15 +37,15 @@ impl shelf(level: Int) for Stock {
 fn main() -> Result<String, TestsFailed> {
     run([
         suite("reorder", [
-            test("tops up a low item", fn() {
+            test("tops up a low item") {
                 let orders = reorder(["tea"], 10) given shelf(3)
                 expect_equal(orders, [{ item: "tea", quantity: 7 }])
-            }),
-            test("leaves full items alone", fn() {
+            },
+            test("leaves full items alone") {
                 let orders = reorder(["tea", "milk"], 10) given shelf(12)
                 expect_none(List.get(orders, 0))
-            }),
-            test("orders only what is low", fn() {
+            },
+            test("orders only what is low") {
                 let orders = reorder(["tea", "milk"], 5) given impl Stock {
                     Level(item) => {
                         expect(item == "tea" || item == "milk", "unexpected item {item}")
@@ -55,13 +55,13 @@ fn main() -> Result<String, TestsFailed> {
                 let only = require_some(List.get(orders, 0))
                 expect_equal(only.item, "tea")
                 expect_equal(List.length(orders), 1)
-            }),
+            },
         ]),
         suite("edge cases", [
-            test("no items, no orders", fn() {
+            test("no items, no orders") {
                 let orders = reorder([], 10) given shelf(0)
                 expect_equal(List.length(orders), 0)
-            }),
+            },
         ]),
     ])
 }

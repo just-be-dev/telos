@@ -351,11 +351,11 @@ import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, te
 fn main() -> Result<String, TestsFailed> {
     run([
         suite("lists", [
-            test("first item", fn() {
+            test("first item") {
                 let x = require_some(List.get([3, 4], 0))  // ends the case on None
                 expect_equal(x, 3)
-            }),
-            test("length", fn() { expect(List.length([1, 2]) == 2, "two items") }),
+            },
+            test("length") { expect(List.length([1, 2]) == 2, "two items") },
         ]),
     ])
 }
@@ -377,7 +377,9 @@ the whole run with status 4. See [the example](../examples/std/testing.telos)
 (`mise run telos:run examples/std/testing.telos`) and [the self-tests](../test/std/test.telos)
 (`mise run std:test test`).
 
-**Cases and running.** Nothing runs while cases are built.
+**Cases and running.** A body is the trailing closure of `test`, `skip` and
+`within` (spec §3.1.1): `test("name") { ... }` is `test("name", fn() { ... })`.
+Nothing runs while cases are built.
 
 | Function | Type | Notes |
 | --- | --- | --- |
@@ -410,7 +412,7 @@ records a failure and lets the case go on; `require_*` and `stop` also end it.
 | `require_ok(r)` | `r` is `Err`; otherwise returns the value |
 | `expect_err(r)` | `r` is `Ok` |
 | `fail(message)`, `stop(message)` | always |
-| `within(label, body)` | prefixes `label: ` to the failures `body` records |
+| `within(label) { ... }` | prefixes `label: ` to the failures `body` records |
 
 Equality and display come from `std/equal` and `std/display`, so a scoped
 implementation changes them for one assertion (`expect_equal(a, b) given parity()`).
