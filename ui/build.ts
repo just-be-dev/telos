@@ -1,7 +1,7 @@
 // Bundles the task list demo into dist/ui. Run with: mise run ui:build
 //
 // The Telos modules (ui/telos/) are embedded in the bundle as source text; the
-// runtime is the committed artifacts/telos.wasm, checked fresh against the Rust
+// runtime is the generated artifacts/telos.wasm, checked fresh against the Rust
 // sources and copied in as telos.<sha>.wasm, as the REPL does.
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { verifiedArtifact } from "../scripts/wasm-artifact.ts";

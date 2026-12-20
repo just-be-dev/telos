@@ -20,7 +20,9 @@ outcome["layer"] = await Effect.runPromise(
     Effect.orDie,
   ),
 );
-const bytes = readFileSync(new URL("../../artifacts/telos.wasm", import.meta.url));
+const bytes = readFileSync(
+  process.env["TELOS_WASM"] ?? new URL("../../target/wasm/telos.wasm", import.meta.url),
+);
 await Telos.initTelos(new Response(bytes));
 outcome["after"] = String(Telos.load("fn main() -> Int { 41 + 1 }").call("main"));
 console.log(JSON.stringify(outcome));

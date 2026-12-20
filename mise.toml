@@ -141,7 +141,7 @@ run = "cargo build --locked -p telos-cli"
 
 [tasks."telos-check"]
 description = "The JS `telos-check` command (telos-js/check): `[--types] [--allow-incomplete] FILE.telos...`"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 dir = "{{cwd}}"
 quiet = true
 run = "node '{{config_root}}/src/check/cli.ts'"
@@ -150,7 +150,7 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 
 [tasks.examples]
 description = "Check every example with the CLI, then run the non-interactive JS examples"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 run = [
   "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos",
   "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
@@ -165,22 +165,22 @@ run = [
 
 [tasks.example]
 description = "Run examples/approval.telos through the plain JS API"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 run = "node examples/run.js"
 
 [tasks."example:effect"]
 description = "Run examples/approval.telos through the Effect API"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 run = "node examples/run-effect.ts"
 
 [tasks."example:recovery"]
 description = "Run examples/recovery.telos (error sets, catch, guards) through the plain JS API"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 run = "node examples/run-recovery.js"
 
 [tasks."example:atm"]
 description = "Run examples/atm.telos through the plain JS API"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 run = "node examples/run-atm.js"
 
 [tasks."example:journal"]
@@ -192,7 +192,7 @@ run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p tel
 
 [tasks.checkers]
 description = "Play two-player checkers (examples/checkers) in the terminal"
-depends = ["deps"]
+depends = ["deps", "build:wasm"]
 raw = true
 run = "node examples/checkers/checkers.ts"
 
@@ -281,7 +281,7 @@ description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (pr
 run = "scripts/build-wasm.sh"
 
 [tasks."wasm:artifact"]
-description = "Rebuild the committed module artifacts/telos.wasm and its manifest (commit both after a change under crates/)"
+description = "Build the local Wasm module and release manifest in artifacts/"
 depends = ["deps"]
 run = "node scripts/wasm-artifact.ts update"
 
@@ -300,38 +300,38 @@ run = "cargo test --locked -p telos-wasm --test protocol"
 [tasks.repl]
 alias = "dev"
 description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 raw = true
 run = "bun repl/serve.ts"
 
 [tasks."repl:build"]
 description = "Bundle the browser REPL into dist/repl"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 run = "bun repl/build.ts"
 
 [tasks."ui:build"]
 description = "Bundle the Telos UI prototype (ui/, the task list demo) into dist/ui"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 run = "bun ui/build.ts"
 
 [tasks."ui:serve"]
 description = "Build and serve the Telos UI prototype on http://127.0.0.1:4180/ (PORT overrides)"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 run = "bun ui/serve.ts"
 
 [tasks."ui:e2e"]
 description = "Build the Telos UI prototype and drive it in headless Chrome (CHROME overrides the browser path)"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 run = ["bun ui/build.ts", "node ui/e2e.ts"]
 
 [tasks."build:site"]
-description = "Build the static site into dist/ (landing page + REPL; what Projects deploys, no Cargo needed)"
-depends = ["deps"]
+description = "Build the static site into dist/ (landing page + REPL; local Wasm build)"
+depends = ["deps", "wasm:artifact"]
 run = "bun site/build.ts"
 
 [tasks."site:preview"]
 description = "Serve the deployed Worker locally (alchemy dev, workerd on :1337, local state; deploys nothing)"
-depends = ["deps"]
+depends = ["deps", "wasm:artifact"]
 raw = true
 run = "alchemy dev --stage check --no-input"
 

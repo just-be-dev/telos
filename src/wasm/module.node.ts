@@ -3,15 +3,14 @@
 // browsers get ./module.browser.ts instead, which has no file system access.
 //
 // Which module: $TELOS_WASM if set, else the local build (target/wasm/telos.wasm,
-// from scripts/build-wasm.sh), else the committed artifacts/telos.wasm, so a
-// checkout runs without Cargo.
+// from scripts/build-wasm.sh), else the release asset in artifacts/.
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Where `scripts/build-wasm.sh` writes the module. */
 export const DEFAULT_WASM_PATH = new URL("../../target/wasm/telos.wasm", import.meta.url);
-/** The committed module (scripts/wasm-artifact.ts keeps it current). */
+/** The release module (scripts/wasm-artifact.ts keeps it current). */
 export const ARTIFACT_WASM_PATH = new URL("../../artifacts/telos.wasm", import.meta.url);
 
 /** The module path `readWasm()` uses without an argument. */

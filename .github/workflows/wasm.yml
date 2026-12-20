@@ -1,0 +1,71 @@
+name: Wasm
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/wasm-artifact.ts update
+      - run: node scripts/wasm-artifact.ts check --rebuild
+      - name: Exercise clean and cached site builds with local release assets
+        run: |
+          mv artifacts release
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          globalThis.fetch = async url => new Response(readFileSync("release/" + new URL(url).pathname.split("/").pop()));
+          await import("./scripts/ensure-wasm.ts");
+          JS
+          node scripts/wasm-artifact.ts check
+          node scripts/ensure-wasm.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telos-wasm
+          path: |
+            artifacts/telos.wasm
+            artifacts/telos.wasm.json
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: wasm-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: telos-wasm
+      - name: Attach verified assets to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAG" ]]; then
+            # An older build can finish after a newer push.
+            [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
+            TAG=wasm-main
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Wasm for main" \
+                --notes "Rolling build for the site. See telos.wasm.json for the current source digest."
+            fi
+          fi
+          gh release upload "$TAG" telos.wasm telos.wasm.json --clobber

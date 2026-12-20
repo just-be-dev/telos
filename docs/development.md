@@ -82,7 +82,7 @@ Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design;
 | --------------- | ---------------------------------------------------------------------------------------------------- |
 | `build:wasm`    | `target/wasm/telos.wasm`, with its size and SHA-256                                                  |
 | `wasm:check`    | `artifacts/telos.wasm` matches its manifest and the Rust sources; `--rebuild` compares a fresh build |
-| `wasm:artifact` | Rebuild `artifacts/telos.wasm` and its manifest; commit both after a change under `crates/`          |
+| `wasm:artifact` | Build the ignored `artifacts/telos.wasm` and its manifest locally          |
 | `wasm:bless`    | Re-record the Wasm protocol transcript after an intended change                                      |
 
 ## Site and REPL
@@ -90,7 +90,7 @@ Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design;
 | Task                 | What it does                                                            |
 | -------------------- | ----------------------------------------------------------------------- |
 | `repl`, `repl:build` | Serve, or only bundle, the REPL into `dist/repl`                        |
-| `build:site`         | The static site in `dist/`, what Projects deploys (no Rust needed)      |
+| `build:site`         | The static site in `dist/`, including a local Rust/Wasm build      |
 | `site:preview`       | The deployed Worker locally (`alchemy dev`, local state)                |
 | `site:plan`          | What a deploy would change (`alchemy plan`; needs a Cloudflare profile) |
 
