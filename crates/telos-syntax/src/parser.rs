@@ -1030,7 +1030,7 @@ impl Parser<'_> {
         let state = if self.is_sym(Symbol::Bar) {
             let mut cases: Vec<StateCase> = Vec::new();
             while self.is_sym(Symbol::Bar) {
-                self.next();
+                self.next_as(LayoutRole::Variant);
                 let case = self.expect_upper()?;
                 if cases.iter().any(|c| c.name.name == case.name) {
                     return Err(syntax_error(format!("Duplicate state {}", case.name), case.span));

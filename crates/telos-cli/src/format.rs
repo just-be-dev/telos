@@ -235,6 +235,28 @@ Protocol<Int>.request("a") ?? x?.a
             ),
             "// heading\nfn f() { // inside\n    \"// \\{x} {name}\" // café\n}\n\n// tail\n"
         );
+        // A wrapped return type is a continuation like a wrapped requires
+        // clause; the body after it is indented from the declaration.
+        assert_eq!(
+            format_one(
+                &program,
+                "fn f(x: Int)\n-> Int\nrequires E\n{\nx\n}\nfn g()\n-> Int {\n1\n}"
+            ),
+            "fn f(x: Int)\n    -> Int\n    requires E\n{\n    x\n}\nfn g()\n    -> Int {\n    1\n}\n"
+        );
+        // Every machine state alternative is a variant line, not only the first.
+        assert_eq!(
+            format_one(
+                &program,
+                "machine m() for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}"
+            ),
+            "machine m() for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n"
+        );
+        // A line starting with `<-` or `given` continues the expression above.
+        assert_eq!(
+            format_one(&program, "fn f() {\nlet a = g()\n<- retry(3)\nh()\ngiven c()\n}"),
+            "fn f() {\n    let a = g()\n        <- retry(3)\n    h()\n        given c()\n}\n"
+        );
         assert_eq!(format_one(&program, "  \r\n\t"), "");
         assert_eq!(format_one(&program, " // only comment"), "// only comment\n");
     }

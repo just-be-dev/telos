@@ -143,17 +143,19 @@ pub fn format(tokens: List<Token>) -> String {
                 } ?? {
                     base
                 }
-                let continuation = token.role == Variant || token.text == "requires" || token.text == "|>" || token.text == "<|" || previous.text == "=" || previous.text == "=>" || previous.text == "->"
+                let signature = token.text == "requires" || token.text == "->"
+                let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
+                let continuation = token.role == Variant || signature || operator || previous.text == "=" || previous.text == "=>" || previous.text == "->"
                 line_level = continuation && closing(token) == false ? {
                     closing_level + 1
                 } ?? {
                     closing_level
                 }
-                // A body following a wrapped requires clause belongs to
-                // the declaration, not to the continuation indentation.
+                // A body following a wrapped return type or requires clause
+                // belongs to the declaration, not to the continuation indentation.
                 body_level = closing(token) ? {
                     bases[depth]
-                } ?? token.text == "requires" ? {
+                } ?? signature ? {
                     base
                 } ?? {
                     line_level
