@@ -25,7 +25,7 @@ Conventions in this document:
 where its items come from by one standard generic effect with explicit
 traversal state:
 
-```text
+```telos
 // N1 (determined parameters) + N2 (for over Iterate)
 pub effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
@@ -341,7 +341,7 @@ work.
 
 ### D.2 The traversal interface
 
-```text
+```telos
 // std/iterate (N1)
 pub effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
@@ -613,7 +613,7 @@ caller passes a list.
 
 ### D.10 Worked example
 
-```text
+```telos
 // N1, N2. The same program with the three-parameter stand-in and a
 // hand-written loop runs today and prints 5, 4, 3 (appendix, e-given).
 type Countdown = | Countdown(Int)
@@ -621,7 +621,11 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        n <= 0 ? { None } ?? { (n, n - 1) }
+        n <= 0 ? {
+            None
+        } ?? {
+            (n, n - 1)
+        }
     }
 }
 
@@ -732,15 +736,19 @@ fn weigh(xs: List<Int?>) -> Int {
     mut seen = 0
     for x in xs {
         match x {
-            Some(v) => { seen += v }
-            None => { seen += 100 }
+            Some(v) => {
+                seen += v
+            }
+            None => {
+                seen += 100
+            }
         }
     }
     seen
 }
 ```
 
-```text
+```telos nofmt (elided bodies)
 // 4, 5, 6. Ranges. N3, N4.
 for row in 1..8 { ... }                     // 1, 2, ..., 8 (inclusive)
 for i in 0..List.length(xs) - 1 { ... }     // every index; no iterations for an empty list
@@ -755,7 +763,7 @@ implement a separate `Reverse` effect (ranges and lists), returning a
 `Reversed<S>` view. `Range.by` returns a `Stepped` view; a step of zero or
 less is a defect, like a negative `List.filled` count.
 
-```text
+```telos nofmt (elided bodies)
 // 7. A string. N4.
 for ch in String.scalars("héllo") { ... }   // "h", "é", "l", "l", "o"
 
@@ -771,7 +779,7 @@ which is what checkers already matches on (`(Start, " " | "\t")`). See
 
 ### User-defined sources
 
-```text
+```telos
 // 8. Countdown: D.10.
 
 // 9. Checkers. N1, N2.
@@ -794,7 +802,7 @@ The brief's version uses `return None` inside the clause. That is rejected
 today (`error[control]: return outside a function`): a clause is not a
 function body. The paired conditional form is the valid one.
 
-```text
+```telos
 // 10. A tree. N1, N2. The state is the stack of subtrees still to visit.
 type Tree<T> =
     | Empty
@@ -860,7 +868,7 @@ the first; one who wants the simplest producer writes the second and offers
 
 ### Generic consumers
 
-```text
+```telos
 // 11, 12, 13. N1, N2.
 fn count<S>(source: S) -> Int requires Iterate<S> {
     mut n = 0
@@ -873,7 +881,7 @@ fn count<S>(source: S) -> Int requires Iterate<S> {
 fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
         wanted(item) ? {
-            return Some(item)                 // 16. early return from a generic traversal
+            return Some(item) // 16. early return from a generic traversal
         }
     }
     None
@@ -898,7 +906,7 @@ and the closure parameter is a `Square`.
 
 ### Views, nesting, control
 
-```text
+```telos nofmt (elided bodies)
 // 14. Several views of one collection. N1, N2.
 type Board = | Board(List<List<Piece?>>)
 type OccupiedSquares = | OccupiedSquares(Board)
@@ -920,7 +928,7 @@ that capability's lifetime under §6.3, with no new rule (example 27).
 
 Composition is wrapping, and reads well through a pipe:
 
-```text
+```telos nofmt (elided bodies)
 for (i, square) in OccupiedSquares(board) |> enumerate { ... }      // N7 for the binder
 
 impl<S, T, St> Iterate<Enumerate<S>, (Int, T), (Int, St)> requires Iterate<S, T, St> {
@@ -956,7 +964,7 @@ fn pairs(xs: List<Int>) -> Int {
 }
 ```
 
-```text
+```telos
 // 17. An infinite traversal. N1, N2.
 type Naturals = | Naturals
 
@@ -986,7 +994,7 @@ fn announce(rows: List<Int>) -> Unit requires Console {
 
 ### Rejections
 
-```text
+```telos nofmt (elided bodies)
 // 19. Conflicting canonical implementations. N1.
 impl Iterate<Board, Square, Int> { ... }
 impl Iterate<Board, Piece, Int> { ... }
@@ -999,7 +1007,7 @@ impl Iterate<Board, Piece, Int> { ... }
 Today the same two declarations are accepted (verified problem 3). The
 existing overlap diagnostic fires only for identical full heads.
 
-```text
+```telos nofmt (elided bodies)
 // 20. A structural alias. Needs modules (N5) to be observable.
 import std/iterate.{Iterate}
 
@@ -1012,7 +1020,7 @@ impl Iterate<Board, Square, Int> { ... }
 // (spec §5.6.3)
 ```
 
-```text
+```telos nofmt (elided bodies)
 // 21. An ambiguous element type.
 fn main() -> Int {
     let plugin = Module.Load("p")!     // type not determined by anything
@@ -1026,12 +1034,16 @@ With determined parameters there is no other way for an element type to be
 ambiguous: a known source type has at most one evidence at a site. Today's
 equivalent (problem 1) is not diagnosed at all: the check says `verified`.
 
-```text
+```telos
 // 22. A scoped alternative. N1, N2.
 impl backwards<T>() for Iterate<List<T>, T, Int> {
     Start(xs) => List.length(xs) - 1
     Next(xs, i) => {
-        i < 0 ? { None } ?? { (xs[i], i - 1) }
+        i < 0 ? {
+            None
+        } ?? {
+            (xs[i], i - 1)
+        }
     }
 }
 
@@ -1052,7 +1064,7 @@ both times (canonical), declared callee `(30201, 60402)`.
 
 ### Effects, failure, resources
 
-```text
+```telos nofmt (not parseable yet)
 // 23. A traversal that can fail. N1, N2.
 impl Iterate<Lines, Result<String, ReadError>, Unit> {
     Start(_) => ()
@@ -1074,17 +1086,17 @@ by accident: `line` has type `Result<String, ReadError>`. After an `Err` the
 source decides whether a further `Next` makes sense; the loop usually ends
 by propagation first.
 
-```text
+```telos
 // 24. A traversal that suspends. N1, N2.
 impl Iterate<Inbox, Message, Unit> requires Mail {
     Start(_) => ()
-    Next(Inbox(name), _) => match Mail.Receive(name) {      // a host request: suspends
+    Next(Inbox(name), _) => match Mail.Receive(name) { // a host request: suspends
         Some(message) => (message, ())
         None => None
     }
 }
 
-fn drain(inbox: Inbox) -> Int {          // inferred row: Mail
+fn drain(inbox: Inbox) -> Int { // inferred row: Mail
     mut n = 0
     for message in inbox {
         n += 1
@@ -1100,7 +1112,7 @@ That is acceptable because the row does: a traversal with a non-empty
 stand-in: the canonical implementation's prerequisite is requested from the
 host at each step and `requires {}` callers are rejected.
 
-```text
+```telos nofmt (elided bodies)
 // 25. A lazy pipeline. N1, N2, N4.
 let wanted = users
     |> filter(fn(user) { user.active })
@@ -1114,7 +1126,7 @@ for name in wanted { ... }
 `Taken<S>`); nothing runs until the loop. In the first version the functions
 must be pure (`requires {}`). See [laziness](#laziness-and-effect-lifetimes).
 
-```text
+```telos nofmt (not parseable yet)
 // 26. Private traversal state. N1, N2, N5.
 pub type DarkSquares = | DarkSquares
 pub opaque type DarkCursor = | DarkCursor(Int)
@@ -1130,7 +1142,7 @@ A consumer never writes `DarkCursor`: `for square in DarkSquares` and
 public and opaque rather than private, because §11.5 rejects a private type
 in an exported contract.
 
-```text
+```telos
 // 27. A resource. N1, N2. File.open is the existing provisional library over bracket.
 fn count_lines(path: String) -> Result<Int, FileError> requires File {
     File.open(path, fn(file) {
@@ -1154,7 +1166,7 @@ needs no cleanup step because it owns nothing.
 
 The real example is unchanged. With N1–N4:
 
-```text
+```telos nofmt (elided bodies)
 fn initial_board() -> Board {
     mut board = empty_board()
     for square in DarkSquares {
@@ -1209,7 +1221,7 @@ less so in a 450-line program.
 
 The brief's example:
 
-```text
+```telos nofmt (elided bodies)
 fn users_with_details() -> Mapped<List<User>, User, Details> requires Directory {
     users |> map(fn(user) { Directory.Find(user.id) })
 }
@@ -1584,7 +1596,9 @@ fn apply<R>(Saved(f): Saved<fn(Int) -> Int requires R>) -> Int requires R {
 }
 
 fn main() requires {} {
-    let saved = store(fn(i: Int) { i + Counter.Next })
+    let saved = store(fn(i: Int) {
+        i + Counter.Next
+    })
     (apply(saved) given counting(10), apply(saved) given counting(20))
 }
 ```

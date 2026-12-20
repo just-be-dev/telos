@@ -81,7 +81,9 @@ fn twice(n: Int, f: fn(Int) -> Int) -> Int {
 }
 
 fn main() {
-    (add(2, 3), twice(5) { x => x * 3 })
+    (add(2, 3), twice(5) {
+        x => x * 3
+    })
 }`,
   },
   {
@@ -120,7 +122,9 @@ fn width(shape: Shape) -> Int {
     }
 }
 
-fn main() { width(Rect(3, 4)) }`,
+fn main() {
+    width(Rect(3, 4))
+}`,
   },
   {
     slug: "effects",
@@ -201,7 +205,9 @@ fn visit() {
     (Gate.Pass, Gate.Pass)
 }
 
-fn main() { visit() given gate() }`,
+fn main() {
+    visit() given gate()
+}`,
   },
   {
     slug: "errors",
@@ -220,7 +226,9 @@ fn total(id: Int) -> Result<Int, Missing> {
     each * 2
 }
 
-fn main() { (total(1), total(2)) }`,
+fn main() {
+    (total(1), total(2))
+}`,
   },
   {
     slug: "recovery",
@@ -235,12 +243,16 @@ fn main() { (total(1), total(2)) }`,
     source: `${lookup}
 
 fn quote(id: Int) -> Int {
-    { price(id)! } catch {
+    {
+        price(id)!
+    } catch {
         Missing => 15
     }
 }
 
-fn main() { (quote(1), quote(2)) }`,
+fn main() {
+    (quote(1), quote(2))
+}`,
   },
 ];
 

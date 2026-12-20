@@ -64,7 +64,9 @@ pub fn init() -> Step<TaskListModel, TaskListEvent> {
 
 fn find_task(tasks: List<Task>, key: String) -> Task? {
     for t in tasks {
-        domain.key_of(t) == key ? { return Some(t) }
+        domain.key_of(t) == key ? {
+            return Some(t)
+        }
     }
     None
 }
@@ -74,13 +76,17 @@ fn with_tasks(model: TaskListModel, tasks: List<Task>, status: String) -> TaskLi
 }
 
 fn change_task(tasks: List<Task>, key: String, change: fn(Task) -> Task) -> List<Task> {
-    List.map(tasks, fn(t: Task) -> Task { domain.key_of(t) == key ? change(t) ?? t })
+    List.map(tasks, fn(t: Task) -> Task {
+        domain.key_of(t) == key ? change(t) ?? t
+    })
 }
 
 fn without_task(tasks: List<Task>, key: String) -> List<Task> {
     mut out: List<Task> = []
     for t in tasks {
-        domain.key_of(t) != key ? { out = list.append(out, t) }
+        domain.key_of(t) != key ? {
+            out = list.append(out, t)
+        }
     }
     out
 }
@@ -98,18 +104,26 @@ fn composer_reported(model: TaskListModel, event: ComposerEvent) -> Step<TaskLis
 fn row_reported(model: TaskListModel, key: String, event: TaskRowEvent) -> Step<TaskListModel, TaskListEvent> {
     match event {
         Toggled(done) => {
-            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task { { ..t, done: done } })
+            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task {
+                { ..t, done: done }
+            })
             let status = match find_task(tasks, key) {
                 Some(t) => {
                     let title = t.title
-                    done ? { "Marked “{title}” done." } ?? { "Marked “{title}” active." }
+                    done ? {
+                        "Marked “{title}” done."
+                    } ?? {
+                        "Marked “{title}” active."
+                    }
                 }
                 None => ""
             }
             ui.set(with_tasks(model, tasks, status))
         }
         RequestedRename(title) => {
-            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task { { ..t, title: title } })
+            let tasks = change_task(model.tasks, key, fn(t: Task) -> Task {
+                { ..t, title: title }
+            })
             ui.set(with_tasks(model, tasks, "Renamed to “{title}”."))
         }
         RequestedRemove => {
@@ -146,7 +160,11 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
             mut kept: List<Task> = []
             mut cleared = 0
             for t in model.tasks {
-                t.done ? { cleared += 1 } ?? { kept = list.append(kept, t) }
+                t.done ? {
+                    cleared += 1
+                } ?? {
+                    kept = list.append(kept, t)
+                }
             }
             ui.set(with_tasks(model, kept, "Cleared {cleared} done."))
         }
@@ -156,7 +174,9 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
 fn counts(tasks: List<Task>) -> Counts {
     mut done = 0
     for t in tasks {
-        t.done ? { done += 1 }
+        t.done ? {
+            done += 1
+        }
     }
     let all = List.length(tasks)
     { all: all, active: all - done, done: done }
@@ -183,7 +203,9 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
             for t in shown {
                 let key = domain.key_of(t)
                 match ui.child(model.rows, key) {
-                    Some(row) => task_row.view(row, t) { m => SentRow(key, m) }
+                    Some(row) => task_row.view(row, t) {
+                        m => SentRow(key, m)
+                    }
                     None => {}
                 }
             }
@@ -198,7 +220,9 @@ pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     ui.main {
         ui.class("app")
         ui.header {
-            ui.h1 { ui.text("Tasks") }
+            ui.h1 {
+                ui.text("Tasks")
+            }
             ui.p {
                 ui.class("lede")
                 ui.text("Model, update and view written in Telos; the host only draws.")
@@ -208,7 +232,9 @@ pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
         filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter)
         task_list(model)
         ui.footer {
-            ui.span { ui.text(active == 1 ? "1 task left" ?? "{active} tasks left") }
+            ui.span {
+                ui.text(active == 1 ? "1 task left" ?? "{active} tasks left")
+            }
             ui.button {
                 ui.disabled(done == 0)
                 ui.on_click(ClickedClearDone)

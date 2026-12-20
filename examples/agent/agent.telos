@@ -22,7 +22,9 @@ pub fn agent<F, R>(prompt: String, turns: Int,
     mut messages: List<Message> = [User(prompt)]
     mut remaining = turns
     loop {
-        remaining <= 0 ? { TurnLimit }
+        remaining <= 0 ? {
+            TurnLimit
+        }
         remaining -= 1
         match Model.Generate(messages, catalog) {
             Answer(text) => return text

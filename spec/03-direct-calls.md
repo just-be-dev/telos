@@ -6,21 +6,29 @@
 
 **Core.** Apply a fully supplied function by evaluating its callee and arguments once, left to right, then entering its body. The same rule applies to pure functions, effectful functions and callbacks. An operation dispatches to its implementation and resumes with its declared answer. A call can suspend. A requirement never changes the shape of the returned value.
 
-```text
-fn die_roll() -> Int { Random.Int(1, 6) }
+```telos
+fn die_roll() -> Int {
+    Random.Int(1, 6)
+}
 
-let n = die_roll()             // Draw now.
-let again = die_roll           // Save the function.
-let later = fn() { die_roll() }
-let a = again()                // Draw again.
-let b = later()                // Draw again.
+let n = die_roll() // Draw now.
+let again = die_roll // Save the function.
+let later = fn() {
+    die_roll()
+}
+let a = again() // Draw again.
+let b = later() // Draw again.
 ```
 
 **Core. Proper tail calls.** A function call that forwards its result unchanged to the caller’s return destination uses bounded additional control stack space across any number of calls. This includes self-recursion, mutual recursion and calls through function values. Tail position extends through a block’s final expression, the selected arm of a tail conditional with a fallback or a `match`, and the operand of `return` when no further work remains.
 
-```text
+```telos
 fn sum(n: Int, acc: Int) -> Int {
-    n == 0 ? { acc } ?? { sum(n - 1, acc + n) }
+    n == 0 ? {
+        acc
+    } ?? {
+        sum(n - 1, acc + n)
+    }
 }
 ```
 
@@ -48,11 +56,15 @@ An ordinary call must account for every explicit parameter. Resolve implicit imp
 
 To delay a calculation, pass a zero-argument closure such as `fn() { double(21) }` or `fn() { fetch_user(id) }`. The same rule applies to pure and effectful functions. Calling `fetch_user(id)` performs the lookup immediately. Creating the closure defers the lookup and its requirements until invocation.
 
-```text
-fn add(a: Int, b: Int) -> Int { a + b }
+```telos
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
 
 let increment = add(1, _)
-let later = fn() { increment(4) }
+let later = fn() {
+    increment(4)
+}
 let five = later()
 ```
 
@@ -71,12 +83,18 @@ A closure that captures a one-shot continuation by ownership is itself usable at
 ```telos
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
     mut acc = init
-    for x in xs { acc = f(acc, x) }
+    for x in xs {
+        acc = f(acc, x)
+    }
     acc
 }
 
-let total = fold(numbers, 0) { sum, n => sum + n }
-let same = fold(numbers, 0, fn(sum, n) { sum + n })
+let total = fold(numbers, 0) {
+    sum, n => sum + n
+}
+let same = fold(numbers, 0, fn(sum, n) {
+    sum + n
+})
 ```
 
 The closure is an ordinary `fn` written in that position, with nothing implicit. Its parameters are irrefutable patterns (§2.1) without annotations. They take their types from the callee's parameter as an unannotated `fn` would. For example, `List.map(pairs) { (x, y) => x + y }` takes one pair per call. Write `fn(name: Type) { ... }` inside the parentheses to annotate. There is no `it` or other implicit parameter, and a block with no `=>` takes zero parameters. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
@@ -91,17 +109,19 @@ Value pipes and `->` insert their input before a trailing closure, which stays l
 
 **Core.** Every chain reads from left to right. A bar passes a value. A dash passes a zero-argument closure. A right-pointing arrow selects the first argument by default and a left-pointing arrow selects the last.
 
-```text
-x |> f(a, b)    // f(x, a, b)
-x <| f(a, b)    // f(a, b, x)
-x -> f(a, b)    // f(fn() { x }, a, b)
-x <- f(a, b)    // f(a, b, fn() { x })
+```telos
+x |> f(a, b) // f(x, a, b)
+x <| f(a, b) // f(a, b, x)
+x -> f(a, b) // f(fn() { x }, a, b)
+x <- f(a, b) // f(a, b, fn() { x })
 ```
 
 These examples show argument positions. Both value pipes evaluate the input before the stage, even when it occupies the last slot (§3.2.1). Both closure pipes delay the input (§3.2.3). With a bare stage or an empty argument list there is only one slot, so either value pipe calls `f(x)` and either closure pipe calls `f(fn() { x })`.
 
-```text
-fn double(n: Int) -> Int { n * 2 }
+```telos
+fn double(n: Int) -> Int {
+    n * 2
+}
 
 let result = [1, 2, 3]
     |> List.map(double)
@@ -113,14 +133,16 @@ For either value pipe, one explicit hole in the stage's immediate argument list 
 
 A pipeline stage accepts a named or inline callback like any other call.
 
-```text
-xs |> List.map(double)           // List.map(xs, double)
-xs |> List.map(fn(x) { x * 2 })  // List.map(xs, fn(x) { x * 2 })
+```telos
+xs |> List.map(double) // List.map(xs, double)
+xs |> List.map(fn(x) {
+    x * 2
+}) // List.map(xs, fn(x) { x * 2 })
 ```
 
 Library functions normally put data first and callbacks last. A wrapper such as `retry(attempts, body)` takes a reusable callback. Here the callback returns a result and retry observes failures before any propagation by the caller.
 
-```text
+```telos
 let outcome = Http.Get(url)
     <- timeout(5.seconds)
     <- retry(3)
@@ -134,14 +156,14 @@ Choose the expansion syntactically. For an unparenthesized call stage with no im
 
 For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
 
-```text
+```telos
 let input = read()
 combine(input, suffix())
 ```
 
 The temporary introduces no source bindings, generalization points, closures or control boundaries. If a step transfers control out of the pipeline, skip the remaining steps. If it suspends, preserve the live values and resume at the suspended step without repeating earlier work. Check each call with ordinary argument and result inference, including generic specialization, capture, ownership, lifetime and usage checks. Account for effects of the input, stage construction and invocation. The result is the call's full return value.
 
-```text
+```telos
 let answer = id |> Directory.Find
 let user = (id |> Directory.Find)!?
 ```
@@ -164,10 +186,14 @@ Closure stages accept no immediate holes. Nested partial applications keep their
 
 ```telos
 read() |> parse <- twice()
-twice(fn() { parse(read()) })
+twice(fn() {
+    parse(read())
+})
 
 read() <- twice() |> summarize
-summarize(twice(fn() { read() }))
+summarize(twice(fn() {
+    read()
+}))
 ```
 
 Each pair shows equivalent expressions. In the first pair, calling the body twice repeats both reading and parsing. In the second, the value pipe passes the result of `twice` to `summarize` once.
@@ -180,7 +206,7 @@ Closure pipes create ordinary callbacks. Use `given` to supply an implementation
 
 A payload operation such as `Directory.Find(id)` dispatches when fully applied. Selecting `Directory.Find` alone yields a callable. A nullary operation such as `Counter.Next` dispatches on evaluation. Use `fn() { Counter.Next }` to defer it. Patterns and declarations never dispatch. Select `Effect<Directory>.Find` to obtain a pure request constructor or `Effect<Counter>.Next` to construct a nullary request (§5.9).
 
-```text
+```telos
 let answer = Directory.Find(id)
 let user = Directory.Find(id)!?
 Logger.Info(user.name)
@@ -192,12 +218,14 @@ Each lookup returns its declared result. Neither an ordinary call nor a pipe imp
 
 **Core.** `expression given implementation` is a primitive expression. A function’s `requires` row declares implicit implementation parameters. Inferred requirements have the same meaning. A `given` expression supplies a matching implementation to operations and calls in its left operand. This rule specifies dispatch directly. It introduces no ordinary function, callback, return target or implicit result conversion.
 
-```text
+```telos
 fn pair() -> (Int, Int) requires Counter {
     (Counter.Next, Counter.Next)
 }
 
-fn four() { (pair(), pair()) }
+fn four() {
+    (pair(), pair())
+}
 
 let values = four() given counting_from(10)
 ```
@@ -218,7 +246,7 @@ A provision expression is a primary expression. Immediately after infix `given`,
 
 `given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. A handled expression takes at most one infix `given`. To supply several implementations, write `expression given { a, b }`; reject a second unparenthesized `given`. Explicitly parenthesize an inner handled expression to nest installation scopes. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
-```text
+```telos
 fetch() <- retry(3) given client(config)
 (fetch() given client(config)) <- retry(3)
 
@@ -245,7 +273,7 @@ For explicit nesting, `(e given a) given b` establishes two scopes. Establish `b
 
 **Core.** Identify implicit requirements by nominal effect type, including type arguments. Keep any distinction between two instances local to the code that needs it. For example, assume a database with infallible operations on owned rows.
 
-```text
+```telos
 fn get_users() requires Database {
     Database.Query("SELECT * FROM users")
 }
@@ -261,7 +289,7 @@ fn migrate(source: Database, destination: Database) {
 
 fn main() {
     (migrate(old, new_db)
-        given postgres(old_url) as old)
+            given postgres(old_url) as old)
         given postgres(new_url) as new_db
 }
 ```
@@ -279,7 +307,7 @@ rules for a braced list. Extracting the list into a binding at the same evaluati
 point preserves behavior. The type of the left operand never changes the meaning
 of infix `given`, even when that operand returns an installer.
 
-```text
+```telos nofmt (not parseable yet)
 fn defaults() {
     given { counting_from(10), seeded_random(42) }
 }

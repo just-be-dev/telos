@@ -46,7 +46,7 @@ The local join receives exactly one integer from either predecessor. `^ret` is a
 
 #### 10.7.2 Example — results and failure
 
-```text
+```telos
 fn name(id: Int) -> Result<String, LookupError> requires Users {
     (require_user(id)!).name
 }

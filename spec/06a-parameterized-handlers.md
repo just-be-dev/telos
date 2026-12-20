@@ -15,7 +15,7 @@ continuation_binding = identifier | "_"
 
 In `Find(id), k => k(lookup(id))`, only `id` matches a request argument. The binding after the closing parenthesis belongs to the clause. It does not change the operation's arity, dispatch, coverage or usefulness. Reject a continuation name already bound in the same pattern.
 
-```text
+```telos
 impl mock_directory() for Directory {
     Find(42) => Ok(Some(alice))
     Find(_) => Ok(None)
@@ -25,7 +25,7 @@ impl mock_directory() for Directory {
 
 Here `alice` is an available `User`. Run initialization once per installation. On each execution, dispatch by nominal operation identity, then match evaluated arguments against that operation's clauses in source order. Execute only the first matching body. Patterns bind local variables for that clause. Apply the usual pattern typing, usefulness and exhaustiveness checks (§2.3.4). Each explicitly handled operation must cover all its argument values. Reject unreachable clauses, including a repeated nullary case. Check ordinary bodies against the declared answer after substitution, preserving success insertion (§8). Explicit continuation clauses follow §7. Matching introduces no new resumption.
 
-```text
+```telos
 impl seeded_random(seed: Int) for Random {
     mut state = seed
 
@@ -50,7 +50,7 @@ A configured implementation can be named and reused. For example, `let rng = see
 
 **Core.** In `expr given implementation as name`, the local name and the default refer to the same instance. With a live operand, this introduces another alias. Neither aliasing nor rebinding widens the instance’s lifetime.
 
-```text
+```telos
 fn sample() {
     {
         let a = Counter.Next
@@ -74,7 +74,7 @@ Under left-to-right evaluation, `sample()` yields `(10, (50, 11, 51), 12)`. The 
 
 **Core.** Passing a capability explicitly preserves its identity. The checker records uses of explicit arguments by parameter position and uses of captures by their retained identity. Substitute actual identities at calls. The names in internal summaries are explanatory labels only. An exported summary cannot require a caller to supply a local name.
 
-```text
+```telos
 fn advance(c: Counter) -> Int {
     c.Next
 }
@@ -92,7 +92,7 @@ Standalone identity creation with `new` is deferred. Handler installation suppli
 
 **Core.** An implementation may supply operations by spreading existing evidence. Every declared operation must have a route after expansion. An omitted clause without a route is a compile-time error. Missing operations never implicitly delegate.
 
-```text
+```telos
 impl audited(base: Storage) for Storage {
     ..base
 
@@ -120,15 +120,15 @@ impl audit_writes() for Storage {
 
 Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a distinct reader.
 
-```text
+```telos
 (({
     let a = Reader.Read("name")
     let b = Storage.Read("name")
     let c = inspect(store)
     Storage.Write("name", "Alice")
 } given cached_reader as cache)
-  given audited(raw) as store)
-  given memory_storage as raw
+        given audited(raw) as store)
+    given memory_storage as raw
 ```
 
 The first read selects `cache`. The other two select the audited interface and follow its read route to `raw`. The write logs once and explicitly writes to `raw`. A later default installation cannot redirect any route already selected by a spread.
@@ -137,7 +137,7 @@ The first read selects `cache`. The other two select the audited interface and f
 
 **Core.** Selecting a payload operation through an interface yields a function whose requirement is resolved at invocation. Selecting it through an explicit receiver binds that receiver now. Fully applying either form dispatches immediately. Check lifetime and ownership at selection and invocation. Neither callable captures a resumption.
 
-```text
+```telos
 fn read_default() {
     Storage.Read
 }
@@ -172,7 +172,7 @@ Forming a configured value evaluates the configuration arguments once in source 
 
 **Returning a view.** A helper can return a capability already owned by its caller or a projection of it. The result retains its original identity and lifetime. Creating a fresh installation inside the helper gives no right to export that installation. A bound method retains its visible receiver as well as its operation route, even when the route leads to a longer-lived base. No return implicitly transfers ownership of resource cleanup.
 
-```text
+```telos
 fn as_reader(store: Storage) -> Reader {
     store
 }
@@ -190,7 +190,7 @@ The first definition preserves the input dependency. Reject the second because i
 
 **Core.** In expression position, `impl Effect { ... }` creates a zero-configuration implementation value. Named declarations and the longer expression form (§6.1.7) can bind parameters. All forms retain the same checked contract (§6.1.4).
 
-```text
+```telos
 fn make_counter(start: Int) {
     impl Counter {
         mut n = start
@@ -212,7 +212,7 @@ The result is `((11, 12), 11)`. Calling `make_counter` evaluates the factory and
 
 A factory may return an installer when its captures permit escape. Acquire resources around the installation (§6.2). Returning an installer retaining a file after its scope ends would violate §6.3. Resolve an outer-default spread such as `..Logger` at installation, before exposing the new default. An explicit spread such as `..base` retains the lexical capability.
 
-```text
+```telos
 fn make_logger(debug: Bool) {
     debug ? {
         impl Logger {
@@ -232,7 +232,7 @@ Only the selected branch is evaluated. To join installer values, check that they
 
 **Core.** A local implementation binding can supply an implicit parameter directly.
 
-```text
+```telos
 let log = impl Logger {
     Info(message) => Console.Print(message)
 }
@@ -254,7 +254,7 @@ inline_impl  = "impl" effect_interface impl_block
 impl_block   = "{" implementation_body "}"
 ```
 
-```text
+```telos
 let counter = impl(start: Int) for Counter {
     mut n = start
     Next => {
@@ -272,7 +272,7 @@ The result is `(11, 12)`. Both calls use the same installation. In expression po
 
 Constructing the expression captures lexical dependencies. Evaluate configuration arguments once from left to right. Each installation runs its own initialization and establishes a fresh identity. Parameters are visible to setup and clauses. Outer captures preserve their original identity and lifetime. An installer retaining an affine capture may be usable only once. Joining installers also requires compatible explicit parameter lists.
 
-```text
+```telos
 fn make_logger_for(environment: String) {
     impl(prefix: String) for Logger {
         Info(message) => {
@@ -287,7 +287,7 @@ Logger.Info("ready") given log("API: ")
 
 The factory captures the environment once. Each configuration binds its own prefix.
 
-```text
+```telos
 effect Source<T> =
     | Get -> T
 
@@ -302,7 +302,7 @@ Infer `T` from the explicit argument and context at each valid instantiation. `f
 
 **Core.** Use `impl` to define operation clauses, `given` to compose or supply implementations (§3.4), and `Impl<…>` in type position. Configuration binds the explicit parameters. Only installation establishes a scope.
 
-```text
+```telos
 fn simulate(random: Impl<Int, Random>, seed: Int) -> Int {
     Random.Int(1, 6) given random(seed)
 }

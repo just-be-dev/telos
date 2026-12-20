@@ -205,7 +205,9 @@ fn trace(body: fn() -> () requires Assert) -> Trace {
 // The failures of a trace numbered from the first check: a failure recorded as
 // `-n` (n-th check from the end) is check `checks - n + 1`.
 fn numbered(t: Trace) -> List<Failure> {
-    List.map(t.failures, fn(f: Failure) { { check: t.checks + f.check + 1, message: f.message } })
+    List.map(t.failures, fn(f: Failure) {
+        { check: t.checks + f.check + 1, message: f.message }
+    })
 }
 
 // Runs one case of `suite`.
@@ -238,9 +240,15 @@ pub fn summarize(results: List<Outcome>) -> Summary {
     mut skipped = 0
     for o in results {
         match o.status {
-            Passed => { passed += 1 }
-            Failed => { failed += 1 }
-            Skipped => { skipped += 1 }
+            Passed => {
+                passed += 1
+            }
+            Failed => {
+                failed += 1
+            }
+            Skipped => {
+                skipped += 1
+            }
         }
     }
     { passed: passed, failed: failed, skipped: skipped, total: List.length(results), report: report(results) }

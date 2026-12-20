@@ -27,8 +27,12 @@ fn apply(path: String, input: String) -> Result<String, LoadError> requires Modu
 
 // A fixture that knows two plugins and refuses every other path.
 impl registry() for Module<Plugin> {
-    Load("echo") => { name: "echo", transform: fn(s) { s } }
-    Load("shout") => { name: "shout", transform: fn(s: String) { "{s}!" } }
+    Load("echo") => { name: "echo", transform: fn(s) {
+        s
+    } }
+    Load("shout") => { name: "shout", transform: fn(s: String) {
+        "{s}!"
+    } }
     Load(path) => LoadError(path, "missing")
 }
 

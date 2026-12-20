@@ -6,7 +6,7 @@
 
 The non-tail handler resumes the body with `10` and adds one to the resumed answer (§7).
 
-```text
+```telos
 effect Choose =
     | Value -> Int
 
@@ -41,7 +41,7 @@ These checks apply to every backend and optimization, including evidence passing
 
 In the nested defaults program, the outer `D` answers `1`. The clause for `C` asks the default `D` and resumes with that number. Another `D` answering `2` is installed inside the body of `C`.
 
-```text
+```telos
 effect D =
     | Read -> Int
 

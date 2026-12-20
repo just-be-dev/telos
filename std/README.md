@@ -3,13 +3,15 @@
 Small modules written in Telos itself, for the everyday gaps between the language and
 the prelude. Each file is one module (spec §11.5) whose logical path is `std/NAME`:
 
-```text
+```telos
 import std/list
 import std/iterate.{first}
 
 fn main() {
-    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
-    first(ordered) ?? 0    // 3
+    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) {
+        a > b
+    })
+    first(ordered) ?? 0 // 3
 }
 ```
 
@@ -60,7 +62,7 @@ callback.
 can be passed as values. Their ordinary Telos implementations compose through
 the requirements of each field, element or payload.
 
-```text
+```telos
 import std/equal.{equal}
 import std/display.{Display, display}
 
@@ -99,7 +101,7 @@ current value has a different tag. See [the example](../examples/std/equal-displ
 unions. For example, the list in this tree uses the same display implementation
 for every level, including any scoped choices for its leaves.
 
-```text
+```telos
 import std/display.{display}
 import std/equal.{equal}
 
@@ -122,7 +124,7 @@ is requested. An unused definition does not prevent importing either module.
 `Object` holds a list of name/value pairs so duplicate names remain visible
 to the decoder. Preserve them when converting from JSON text.
 
-```text
+```telos
 import std/json.{Object, Text, Integer}
 import std/codec.{Codec, DecodeError, decode, encode}
 
@@ -138,7 +140,7 @@ fn main() requires {} {
 `encode(value)` selects `Codec<T>` from the input. For `decode(wire)`, the
 expected result type determines `T`. Each codec provides three operations.
 
-```text
+```telos
 pub effect Codec<T> =
     | encode(value: T) -> Json
     | decode(value: Json) -> Result<T, DecodeError>
@@ -266,9 +268,11 @@ import std/iterate
 import std/list
 
 fn main() {
-    let squares = 1..100 |> iterate.map() { n => n * n }
+    let squares = 1..100 |> iterate.map {
+        n => n * n
+    }
     let first_three = squares |> iterate.take(3)
-    (list.collect(first_three), iterate.sum(first_three))  // ([1, 4, 9], 14)
+    (list.collect(first_three), iterate.sum(first_three)) // ([1, 4, 9], 14)
 }
 ```
 
@@ -373,10 +377,14 @@ import std/iterate
 import std/list
 
 effect Offset = | get -> Int
-impl offset(n: Int) for Offset { get => n }
+impl offset(n: Int) for Offset {
+    get => n
+}
 
 fn build() requires {} {
-    1..100 |> iterate.map() { n => n + Offset.get } |> iterate.take(2)
+    1..100 |> iterate.map {
+        n => n + Offset.get
+    } |> iterate.take(2)
 }
 
 fn main() requires {} {
@@ -400,17 +408,19 @@ implementation and keep separate traversal states.
 Tests written in Telos: named cases grouped into suites, run later by `run`. A
 test file is an ordinary program whose entry returns `run([...])`.
 
-```text
+```telos
 import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, test}
 
 fn main() -> Result<String, TestsFailed> {
     run([
         suite("lists", [
             test("first item") {
-                let x = require_some(List.get([3, 4], 0))  // ends the case on None
+                let x = require_some(List.get([3, 4], 0)) // ends the case on None
                 expect_equal(x, 3)
             },
-            test("length") { expect(List.length([1, 2]) == 2, "two items") },
+            test("length") {
+                expect(List.length([1, 2]) == 2, "two items")
+            },
         ]),
     ])
 }
@@ -421,7 +431,7 @@ exits 0. When a case fails (here, had the first case expected 4) it prints the c
 exits 3 (the CLI's status for an `Err` result), so scripts and CI need only the exit
 status:
 
-```text
+```telos
 Err(TestsFailed("1 passed, 1 failed, 0 skipped, 2 total", ["lists > first item: check 2: expected 4, got 3"]))
 ```
 
@@ -477,7 +487,7 @@ with ordinary handlers: install a fake (`reorder(items, 10) given shelf(3)`) or 
 inline mock. A mock's clauses can assert, because a clause runs outside its own
 installation, where the runner's `Assert` is:
 
-```text
+```telos
 let n = bump("hits") given impl Store {
     Get(key) => {
         expect_equal(key, "hits")

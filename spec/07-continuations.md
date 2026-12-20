@@ -23,7 +23,7 @@ effects. Neither explicit form inserts a resumption on any path. A named continu
 still owned on exit is discarded. The wildcard gives up the right to resume
 on entry. Both forms obey the same cleanup and borrowing rules.
 
-```text
+```telos
 impl fixed(value: Int) for Counter {
     Next => value
 }
@@ -60,7 +60,7 @@ A `return` inside a callback finishes that invocation. It cannot return from the
 
 The library exposes an explicit scoped exit through `boundary`. The callback's normal result and the argument to `exit` must agree.
 
-```text
+```telos
 fn first_negative(numbers) {
     boundary(fn(exit) {
         List.each(numbers, fn(n) {
@@ -88,12 +88,14 @@ Targets are fiber-local. A callback that can transfer to an enclosing target mus
 
 The payload type `T` may differ from the enclosing success type `U`. Absence uses the nearest function’s return target (§2.2). The compiler constructs the required absence value directly, independently of any implicit wrapping of ordinary returns. An explicit nested `fn` creates a fresh return target. The failure branch of `!` and a bare error target the same nearest failure boundary (§§8.1–8.4), including callback boundaries and local block `catch` recovery. Both paths honor cleanup, task draining and fiber ownership. Neither path creates a resumable continuation.
 
-```text
+```telos
 fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {
-    let attempt = fn() { scoped(fn() {
-        let user = Users.Find(id)!?
-        Ok(Some(user))
-    }) }
+    let attempt = fn() {
+        scoped(fn() {
+            let user = Users.Find(id)!?
+            Ok(Some(user))
+        })
+    }
     retry(3, attempt)!
 }
 ```

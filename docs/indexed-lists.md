@@ -4,10 +4,10 @@ Telos indexes its immutable `List<T>` from zero. Three pieces cover what
 programs need from an array:
 
 ```telos
-mut board = List.filled(8, List.filled(8, 0))   // construct
-let piece = board[row][col]                     // read
-board[row][col] = 2                             // write through a mut root
-List.get(board[0], 9)                           // read without failing: None
+mut board = List.filled(8, List.filled(8, 0)) // construct
+let piece = board[row][col] // read
+board[row][col] = 2 // write through a mut root
+List.get(board[0], 9) // read without failing: None
 ```
 
 The normative text is spec §5.3.1
@@ -27,12 +27,16 @@ The board is now an immutable value of type `List<List<Piece?>>`:
 
 ```telos
 fn cell(board: Board, square: Square) -> Piece? {
-    on_board(square) == false ? { return None }
+    on_board(square) == false ? {
+        return None
+    }
     board[square.row - 1][square.col - 1]
 }
 
 fn put(board: Board, square: Square, piece: Piece?) -> Board {
-    on_board(square) == false || (square.row + square.col) % 2 != 0 ? { return board }
+    on_board(square) == false || (square.row + square.col) % 2 != 0 ? {
+        return board
+    }
     mut next = board
     next[square.row - 1][square.col - 1] = piece
     next
@@ -71,7 +75,7 @@ select and stores the result. Effects therefore happen in source order:
 Reading the root first would lose writes. In
 
 ```telos
-grid[0][0] = bump()     // bump() does grid[1][1] = 9 through a captured cell
+grid[0][0] = bump() // bump() does grid[1][1] = 9 through a captured cell
 ```
 
 an early read would capture `grid` before `bump` runs, and the commit would

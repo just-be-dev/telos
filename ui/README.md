@@ -38,7 +38,7 @@ target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
 A component is a Model type, a message type, an event type (what it reports to its
 parent), and pure functions:
 
-```telos
+```telos nofmt (signatures only)
 pub fn init(...) -> Model
 pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
 pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires ui.View<M>
@@ -55,7 +55,9 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
       ui.input {
           ui.attr("type", "checkbox")
           ui.checked(task.done)
-          ui.on_toggle { done => send(ToggledDone(done)) }
+          ui.on_toggle {
+              done => send(ToggledDone(done))
+          }
       }
       ui.button {
           ui.on_click(send(ClickedRemove))
@@ -225,7 +227,9 @@ The prototype needed no runtime or language changes. It ran into the following
        | Built -> List<Int>
    impl collecting<M>() for Build<M> {
        mut out: List<Int> = []
-       Add(n) => { out = list.append(out, n) }
+       Add(n) => {
+           out = list.append(out, n)
+       }
        Built => out
    }
    fn group<M>(body: fn() -> Unit requires Build<M>) -> List<Int> {
@@ -237,7 +241,9 @@ The prototype needed no runtime or language changes. It ran into the following
    fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
        Build.Add(List.length(group(body)))
    }
-   fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
+   fn add<M>(n: Int) -> Unit requires Build<M> {
+       Build.Add(n)
+   }
    fn main() -> Int {
        let out = group(fn() -> Unit requires Build<Int> {
            {

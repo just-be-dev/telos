@@ -56,7 +56,9 @@ from the repository root to try it.
 ### Callable type annotations (§2.3.3, §5.8)
 
 ```telos
-fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger { f(f(1)) }
+fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger {
+    f(f(1))
+}
 ```
 
 - `fn(A, B) -> C`, with an optional `requires` row, is a type anywhere a type is.

@@ -60,7 +60,9 @@ pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit req
                     ui.aria("describedby", "new-task-error")
                 }
                 ui.value(model.draft)
-                ui.on_input(fn(text: String) -> M { send(UpdatedNewTitle(text)) })
+                ui.on_input(fn(text: String) -> M {
+                    send(UpdatedNewTitle(text))
+                })
             })
             ui.button(fn() {
                 ui.attr("type", "submit")

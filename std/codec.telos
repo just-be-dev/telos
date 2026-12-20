@@ -123,7 +123,9 @@ impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
         Array(xs) ?> list.length(xs) == 2 => (first.decode(xs[0])!, second.decode(xs[1])!)
         _ => DecodeError("expected an array of length 2")
     }
-    schema(depth) => depth <= 0 ? { Truncated } ?? {
+    schema(depth) => depth <= 0 ? {
+        Truncated
+    } ?? {
         STuple([first.schema(depth - 1), second.schema(depth - 1)])
     }
 }
@@ -134,7 +136,9 @@ impl<A, B, C> Codec<(A, B, C)> requires { first: Codec<A>, second: Codec<B>, thi
         Array(xs) ?> list.length(xs) == 3 => (first.decode(xs[0])!, second.decode(xs[1])!, third.decode(xs[2])!)
         _ => DecodeError("expected an array of length 3")
     }
-    schema(depth) => depth <= 0 ? { Truncated } ?? {
+    schema(depth) => depth <= 0 ? {
+        Truncated
+    } ?? {
         STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
     }
 }
@@ -148,7 +152,9 @@ fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeErr
         name == key ? {
             match found {
                 Some(_) => DecodeError("duplicate field {key}")
-                None => { found = Some(value) }
+                None => {
+                    found = Some(value)
+                }
             }
         }
     }
@@ -229,7 +235,9 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
         }
         _ => DecodeError("expected object")
     }
-    schema(depth) => depth <= 0 ? { Truncated } ?? {
+    schema(depth) => depth <= 0 ? {
+        Truncated
+    } ?? {
         let entry = (k, field.schema(depth - 1))
         SObject(list.prepend(rest.describe_fields(depth - 1), entry))
     }
@@ -257,7 +265,9 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         }
         _ => DecodeError("expected a single tagged property")
     }
-    schema(depth) => depth <= 0 ? { Truncated } ?? {
+    schema(depth) => depth <= 0 ? {
+        Truncated
+    } ?? {
         match rest.schema(depth) {
             SUnion(tags) => SUnion(list.prepend(tags, (k, payload.schema(depth - 1))))
             _ => Truncated

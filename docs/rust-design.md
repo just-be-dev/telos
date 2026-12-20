@@ -146,8 +146,12 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   ```telos
   actor(counter(0), fn() {
       Task.scope(fn() {
-          let a = Task.Fork(fn() { Counter.Increment })
-          let b = Task.Fork(fn() { Counter.Increment })
+          let a = Task.Fork(fn() {
+              Counter.Increment
+          })
+          let b = Task.Fork(fn() {
+              Counter.Increment
+          })
           a.Join
           b.Join
           Counter.Get
@@ -173,8 +177,8 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
 
   ```telos
   effect Wait =
-      | Sleep(seconds: Int) -> Unit        // seconds(n) is n, for now
-      | Receive(source: String) -> String  // a host-named message source
+      | Sleep(seconds: Int) -> Unit // seconds(n) is n, for now
+      | Receive(source: String) -> String // a host-named message source
   ```
 
   The built-in constructors `Effect<Wait>.Choose(list)` and
@@ -200,7 +204,9 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   ```telos
   fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
       let message = Effect<Wait>.Map(incoming, Received)
-      let timeout = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(unit) { TimedOut })
+      let timeout = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(unit) {
+          TimedOut
+      })
       Effect<Wait>.Choose([message, timeout])
   }
   ```
