@@ -86,7 +86,7 @@
 
 | Case | Required outcome |
 | --- | --- |
-| Construct `describe Directory.Find(next_id())` | Run `next_id` once. Perform no lookup. Retain the optional result inside the error result. |
+| Construct `Effect<Directory>.Find(next_id())` | Run `next_id` once. Perform no lookup. Retain the optional result inside the error result. |
 | Execute a reusable description under two different defaults | Each execution uses its own selected implementation. |
 | Supply only `Reader` for a request constructed through `Storage` | Reject the missing requirement. |
 | Return `Ok(None)` in the count branch of `empty_answer` | Reject under the refined answer type. |

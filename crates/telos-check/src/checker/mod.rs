@@ -15,6 +15,7 @@
 mod body;
 mod canonical;
 mod complete;
+mod conditional;
 mod coverage;
 mod data;
 mod export;
@@ -413,12 +414,9 @@ pub(crate) struct Checker<'p> {
     /// Per `for` loop over evidence, its anchor and the span of its source
     /// expression, where a source no implementation traverses is reported.
     traversal_sources: HashMap<Span, Span>,
-    /// For a function whose row has requirements tracked per site: those effects, and
-    /// `Tuple([signature, Tuple(args of each)])` generalized together.
-    req_arg_schemes: HashMap<String, (Vec<String>, Scheme)>,
     /// While a group is checked: the tracked requirements its members write in their
     /// `requires` clauses, by name, unchanged for calls within the group. Their
-    /// [`Checker::req_arg_schemes`] exist only after the group is generalized, so a
+    /// row contracts exist only after the group is generalized, so a
     /// call between members uses these to route each request to the callee's own
     /// slot rather than to the caller's slot of the same effect (spec §5.6.1).
     group_tracked: HashMap<String, canonical::Tracked>,
@@ -430,9 +428,6 @@ pub(crate) struct Checker<'p> {
     /// only at the end of the group: the callee, the caller's environment, the call
     /// and the caller's row.
     group_calls: Vec<(String, canonical::SiteEnv, Span, ReqId)>,
-    /// After those requirements in the scheme: the effects whose instances each
-    /// callable parameter declares, by parameter index.
-    param_need_layout: HashMap<String, Vec<(usize, Vec<String>)>>,
     /// The callee of the call being checked is an operation selection.
     op_callee: bool,
     /// The callee of the call being checked is a name.
@@ -592,11 +587,9 @@ impl<'p> Checker<'p> {
             labels: Vec::new(),
             inferred_exports: HashMap::new(),
             traversal_sources: HashMap::new(),
-            req_arg_schemes: HashMap::new(),
             group_tracked: HashMap::new(),
             group_alias: HashMap::new(),
             group_calls: Vec::new(),
-            param_need_layout: HashMap::new(),
             op_callee: false,
             want_callee_args: false,
             pending_ambient: None,
@@ -681,7 +674,8 @@ impl<'p> Checker<'p> {
         let has_error = self.diags.iter().any(|d| d.severity == Severity::Error);
         for name in self.order.clone() {
             // The standard `Iterate` implementations are the library's, not the program's.
-            if name.starts_with(telos_syntax::library::STANDARD_ITERATE)
+            if name.starts_with("#members:")
+                || name.starts_with(telos_syntax::library::STANDARD_ITERATE)
                 || self.library.contains(&name)
             {
                 continue;
@@ -860,7 +854,6 @@ impl<'p> Checker<'p> {
             self.decls.insert(name.to_owned(), global);
             self.order.push(name.to_owned());
         }
-        self.declare_types();
         let error_decls: Vec<&ErrorDecl> = self
             .order
             .iter()
@@ -872,6 +865,9 @@ impl<'p> Checker<'p> {
         for decl in &error_decls {
             self.errors.insert(decl.name.name.clone(), Vec::new());
         }
+        // Aliases and union fields may name Result errors, including named sets.
+        self.declare_error_sets();
+        self.declare_types();
         // Error payloads and operation signatures may name each other's types.
         for decl in &error_decls {
             let mut fields = Vec::new();
@@ -889,7 +885,6 @@ impl<'p> Checker<'p> {
             self.errors.insert(decl.name.name.clone(), fields);
         }
         self.store.errors = std::rc::Rc::new(self.errors.clone());
-        self.declare_error_sets();
         let effect_decls: Vec<&EffectDecl> = self
             .order
             .iter()
@@ -1771,6 +1766,11 @@ impl<'p> Checker<'p> {
         }
         self.decide_sites();
         self.route_group_calls();
+        for (decl, sig) in group.iter().zip(&sigs) {
+            if let Checked::Impl(d) = decl {
+                self.export_prerequisites(&d.name.name, sig);
+            }
+        }
         self.check_deferred();
         self.report_violations();
         self.report_shared_installs();
@@ -2069,7 +2069,18 @@ impl<'p> Checker<'p> {
             }
             _ => (Vec::new(), None, None, None),
         };
-        let requires = req.map(|q| self.store.reqs.effects(q)).unwrap_or_default();
+        let mut requires = req.map(|q| self.store.reqs.effects(q)).unwrap_or_default();
+        let member_rows = req.map(|q| self.member_reports(q)).unwrap_or_default();
+        if let Some(c) = req.and_then(|q| self.store.reqs.contract(q)) {
+            for f in &c.folds {
+                if f.dispatch {
+                    requires.push(f.key.clone())
+                }
+                requires.extend(f.needs.iter().map(|(e, _)| e.clone()));
+            }
+        }
+        requires.sort();
+        requires.dedup();
         let callback_params = match (&pruned, req) {
             (Ty::Fn(params, ..), Some(q)) => params
                 .iter()
@@ -2093,6 +2104,8 @@ impl<'p> Checker<'p> {
             requires,
             declared,
             callback_params,
+            member_row: member_rows.first().cloned(),
+            member_rows,
             fields: exported.fields,
             result_type: exported.result_type,
             written_result: exported.written_result,
@@ -2177,7 +2190,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
             mention_expr(left, out);
             mention_expr(right, out);
         }
-        ExprKind::Member { object, .. } | ExprKind::Describe(object) => mention_expr(object, out),
+        ExprKind::Member { object, .. } | ExprKind::Request(object, _) => mention_expr(object, out),
         // Lifted before checking (see `lift`); added after it.
         ExprKind::Impl(_) | ExprKind::Incoming { .. } | ExprKind::Evidence(_) => {}
         ExprKind::Call { callee, args, .. } => {
@@ -2249,6 +2262,7 @@ fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
         | ExprKind::Float(_)
         | ExprKind::Str(_)
         | ExprKind::Bool(_)
+        | ExprKind::TypePath(..)
         | ExprKind::Unit
         | ExprKind::Continue => {}
     }

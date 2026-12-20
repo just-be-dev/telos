@@ -20,14 +20,14 @@ impl directory() for Directory {
 }
 
 fn invoked_twice() {
-    let request = describe Counter.Next
+    let request = Effect<Counter>.Next
     (Effect.perform(request), Effect.perform(request)) given counting_from(5)
 }
 
 // Arguments are evaluated once, when the description is built.
 fn arguments_once() {
     {
-        let request = describe Directory.Find(Counter.Next)
+        let request = Effect<Directory>.Find(Counter.Next)
         (Effect.perform(request), Effect.perform(request), Counter.Next)
     } given { counting_from(1), directory() }
 }
@@ -41,5 +41,5 @@ fn answer<A>(request: Effect<Directory, A>) -> A {
 
 // Matching inspects requests without performing them or needing Directory.
 fn inspected() -> (Int, Int) requires {} {
-    (answer(describe Directory.Find(4)), answer(describe Directory.Count))
+    (answer(Effect<Directory>.Find(4)), answer(Effect<Directory>.Count))
 }

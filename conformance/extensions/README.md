@@ -201,7 +201,7 @@ the portable format cannot express it. The schema comes from
 - A static rejection says *which* check fired only through its `check`
   report; a checker other than `telos-check` may report other codes or
   locations, and then fails those items.
-- Several cases use Proposed syntax (`describe`, `caused_by`, field update,
+- Several cases use Proposed syntax (`caused_by`, field update,
   `Impl<..>` types); `note` says so.
 - `bracket(acquire, release, use)` stands in for the undecided cleanup
   primitive (P4).

@@ -1,0 +1,50 @@
+effect Show<T> = | show(value: T) -> String
+
+impl Show<Int> { show(n) => "{n}" }
+impl Show<String> { show(s) => s }
+
+type Event = | Count(Int) | Message(String)
+
+fn display<T>(value: T) -> String {
+    match value {
+        [k](payload) => {
+            let text = Show.show(payload)
+            "{k}({text})"
+        }
+    }
+}
+
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => display(value)
+}
+
+effect Feed = | latest -> Event | size -> Int
+
+impl feed() for Feed {
+    latest => Message("hello")
+    size => 2
+}
+
+fn perform_and_show<F>(request: Effect<F>) -> String {
+    match request {
+        [k] as selected => Show.show(Effect.perform(selected))
+    }
+}
+
+fn main() requires {} {
+    (perform_and_show(Effect<Feed>.latest), perform_and_show(Effect<Feed>.size)) given feed()
+}
+
+type Status = | Ready(String) | Queued(Int)
+
+fn display_all<T>(values: List<T>) {
+    values |> List.map(display)
+}
+
+fn display_pair<A, B>(left: A, right: B) {
+    (display(left), display(right))
+}
+
+fn callbacks() requires {} {
+    (display_all([Count(1), Message("ok")]), display_pair(Count(2), Ready("yes")))
+}

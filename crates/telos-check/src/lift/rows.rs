@@ -260,6 +260,22 @@ pub(super) fn expand(out: &mut Lifted) {
                 if let Some(r) = rest {
                     map.insert(r.name.as_str(), &tail);
                 }
+                // Preserve the distinction between a payload and a request for
+                // the whole input, even when a recursive constructor makes the
+                // two types identical after specialization.
+                if !f.effect
+                    && let (Some(req), Some(pattern)) = (&d.requires, &mut d.row)
+                {
+                    pattern.payload_requirements = req
+                        .args
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, args)| match args.as_slice() {
+                            [t] if ty_name(t) == Some(param) => Some(i),
+                            _ => None,
+                        })
+                        .collect();
+                }
                 apply(&mut d, &map);
                 d.effect_args = vec![head];
                 d.type_params = f.params.clone();
@@ -275,6 +291,41 @@ pub(super) fn expand(out: &mut Lifted) {
                     visit(&mut c.body, &mut |e| {
                         out.members.fresh_sites(e);
                         specialize(e, &f, i, row, key, &mut out.diagnostics);
+                    });
+                    // Direct applications have already been specialized. Remaining
+                    // qualified label selections are unary constructor functions.
+                    visit(&mut c.body, &mut |e| {
+                        if !matches!(&e.kind, ExprKind::Member{name,..} if name.label()==Some(key))
+                        {
+                            return;
+                        }
+                        let span = e.span;
+                        let n = id("#constructor_input", span);
+                        let mut body = Expr {
+                            span,
+                            kind: ExprKind::Call {
+                                callee: Box::new(e.clone()),
+                                args: vec![Arg::Expr(Expr {
+                                    span,
+                                    kind: ExprKind::Var(n.name.clone()),
+                                })],
+                                open: span,
+                            },
+                        };
+                        specialize(&mut body, &f, i, row, key, &mut out.diagnostics);
+                        if !matches!(body.kind, ExprKind::Block(_)) {
+                            return;
+                        }
+                        let param = Param { name: n, ty: Some(payload_type(op, f.effect)), span };
+                        e.kind = ExprKind::Lambda(Box::new(Lambda {
+                            params: vec![param],
+                            ret: None,
+                            requires: None,
+                            body: Block {
+                                span,
+                                stmts: vec![Stmt { span, kind: StmtKind::Expr(body) }],
+                            },
+                        }));
                     });
                 }
                 generated.push(Decl::Impl(d));
@@ -401,17 +452,30 @@ fn specialize(
         });
         if selected {
             m.selected_row = Some((owner.name.clone(), remainder));
+            if !f.effect {
+                // Recursive fields can reintroduce the full family into
+                // coverage. The subject still excludes the consumed tags.
+                m.impossible_operations.extend(f.members[..i].iter().map(|m| m.name.name.clone()));
+            }
         }
         return;
     }
-    let (call, describe) = match &e.kind {
-        ExprKind::Describe(x) => (x.as_ref(), true),
-        _ => (&*e, false),
+    let ExprKind::Call { callee, args, open } = &e.kind else { return };
+    let alias = |n: &str| row.alias.as_ref().is_some_and(|a| a.name == n);
+    let qualified = match &callee.kind {
+        ExprKind::Member { object, name } if name.label() == Some(key) => match &object.kind {
+            ExprKind::Var(n) => !f.effect && alias(n),
+            ExprKind::TypePath(t, _) if f.effect => {
+                matches!(&t.kind,TypeKind::Name{name,args} if name.name=="Effect" && matches!(args.as_slice(),[a] if ty_name(a).is_some_and(alias)))
+            }
+            _ => false,
+        },
+        ExprKind::List(items) if !f.effect => {
+            matches!(items.as_slice(),[Expr{kind:ExprKind::Var(n),..}] if n==key)
+        }
+        _ => false,
     };
-    let ExprKind::Call { callee, args, open } = &call.kind else { return };
-    let qualified = matches!(&callee.kind,ExprKind::Member{object,name} if name.label()==Some(key) && matches!(&object.kind,ExprKind::Var(n) if row.alias.as_ref().is_some_and(|a|a.name==*n)));
-    let bare = matches!(&callee.kind,ExprKind::List(items) if matches!(items.as_slice(),[Expr{kind:ExprKind::Var(n),..}] if n==key));
-    if !(qualified || bare) || f.effect != describe {
+    if !qualified {
         return;
     }
     let [Arg::Expr(value)] = args.as_slice() else {
@@ -454,8 +518,8 @@ fn specialize(
             span,
         }
     };
-    if describe {
-        body = Expr { kind: ExprKind::Describe(Box::new(body)), span };
+    if f.effect {
+        body = Expr { kind: ExprKind::Request(Box::new(body), None), span };
     }
     if !patterns.is_empty() {
         let pattern = Pattern { kind: PatternKind::Tuple(patterns), span };

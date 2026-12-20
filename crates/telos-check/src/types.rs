@@ -271,6 +271,14 @@ impl Store {
         Ty::Var(self.vars.len() - 1)
     }
 
+    /// Locally quantified payloads and answers stay rigid when their
+    /// enclosing function is instantiated. Only arm expansion opens them.
+    pub(crate) fn member_binder(&mut self, name: &str) -> Ty {
+        let v = self.vars.len();
+        self.vars.push(VarSlot { bound: None, level: 0, rigid: Some(name.to_owned()) });
+        Ty::Var(v)
+    }
+
     /// A rigid variable for the written type parameter `name`.
     pub(crate) fn rigid(&mut self, name: &str) -> Ty {
         self.vars.push(VarSlot { bound: None, level: self.level, rigid: Some(name.to_owned()) });
@@ -951,7 +959,29 @@ impl Store {
         let mut rmap = HashMap::new();
         let mut qmap = HashMap::new();
         let mut maps = Maps { tmap: &mut tmap, rmap: &mut rmap, qmap: &mut qmap };
-        self.copy(&scheme.ty, scheme.level, &mut maps)
+        let ty = self.copy(&scheme.ty, scheme.level, &mut maps);
+        // Rows can refer to callable keys, including a row already copied.
+        // Traverse the graph after allocating its nodes to preserve sharing.
+        let mut done = std::collections::HashSet::new();
+        while let Some((&old, &new)) = maps.qmap.iter().find(|(q, _)| !done.contains(*q)) {
+            done.insert(old);
+            let Some(mut c) = self.reqs.contract(old).cloned() else { continue };
+            for f in &mut c.folds {
+                f.family = self.copy(&f.family, scheme.level, &mut maps);
+            }
+            for (_, args) in c
+                .instances
+                .iter_mut()
+                .chain(c.parameters.iter_mut().flat_map(|(_, p)| p))
+                .chain(c.folds.iter_mut().flat_map(|f| &mut f.needs))
+            {
+                for t in args {
+                    *t = self.copy(t, scheme.level, &mut maps);
+                }
+            }
+            *self.reqs.contract_mut(new) = c;
+        }
+        ty
     }
 
     fn copy_row(&mut self, r: RowId, level: u32, rmap: &mut HashMap<RowId, RowId>) -> RowId {
@@ -1375,22 +1405,22 @@ impl Store {
         }
     }
 
-    /// A key that tells types apart by identity: variables by their slot and error
-    /// sets by their root, never by how they print. Equal keys are the same type;
-    /// the same type may have several keys (a variable and what it is bound to
-    /// under a constructor no walk looks into), which only costs a repeated walk.
-    fn identity(&self, t: &Ty) -> String {
+    /// A visited key for the three equality checks below. Retain variable
+    /// identity and error row roots. Lists impose exactly the obligations
+    /// of their elements, so G<T> and G<List<T>> can share a visit even
+    /// when the latter occurs recursively. Never use this for unification.
+    fn comparison_key(&self, t: &Ty) -> String {
         let mut out = String::new();
-        self.identity_in(t, &mut out, 0);
+        self.comparison_key_in(t, &mut out, 0);
         out
     }
 
-    fn identity_in(&self, t: &Ty, out: &mut String, depth: usize) {
+    fn comparison_key_in(&self, t: &Ty, out: &mut String, depth: usize) {
         use std::fmt::Write;
         let list = |items: &[Ty], out: &mut String| {
             out.push('(');
             for i in items {
-                self.identity_in(i, out, depth + 1);
+                self.comparison_key_in(i, out, depth + 1);
                 out.push(',');
             }
             out.push(')');
@@ -1415,10 +1445,7 @@ impl Store {
                 out.push_str("Option");
                 list(std::slice::from_ref(&*item), out);
             }
-            Ty::List(item) => {
-                out.push_str("List");
-                list(std::slice::from_ref(&*item), out);
-            }
+            Ty::List(item) => self.comparison_key_in(&item, out, depth + 1),
             Ty::Union(name, args) => {
                 let _ = write!(out, "U{name}");
                 list(&args, out);
@@ -1431,12 +1458,12 @@ impl Store {
                 out.push('{');
                 for (k, f) in &fields {
                     let _ = write!(out, "{k}:");
-                    self.identity_in(f, out, depth + 1);
+                    self.comparison_key_in(f, out, depth + 1);
                     out.push(',');
                 }
                 if let Some(r) = rest {
                     out.push_str("..");
-                    self.identity_in(&r, out, depth + 1);
+                    self.comparison_key_in(&r, out, depth + 1);
                 }
                 out.push('}');
             }
@@ -1478,7 +1505,7 @@ impl Store {
                 if seen.len() > 256 {
                     return Some(Ty::Union(name, args));
                 }
-                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
+                if !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone()))) {
                     return None;
                 }
                 self.alternatives(&name, &args)
@@ -1525,7 +1552,7 @@ impl Store {
                     // can hold comes from an argument, so look at the arguments.
                     return args.iter().any(|a| self.compares_var_in(a, generic, seen));
                 }
-                if !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone()))) {
+                if !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone()))) {
                     return false;
                 }
                 self.alternatives(&name, &args)
@@ -1597,7 +1624,7 @@ impl Store {
                 // even past the bound or when this instance was seen.
                 args.iter().for_each(|a| self.compared_rows(a, seen, out));
                 if seen.len() > 256
-                    || !seen.insert(self.identity(&Ty::Union(name.clone(), args.clone())))
+                    || !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone())))
                 {
                     return;
                 }

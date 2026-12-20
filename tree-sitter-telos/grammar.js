@@ -80,6 +80,10 @@ module.exports = grammar({
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],
 
   conflicts: ($) => [
+    [$.qualified_type, $._place_member],
+    [$.qualified_type, $._indexable_expression],
+    [$.generic_type, $._indexable_expression],
+    [$.qualified_type, $._place_member, $._indexable_expression],
     // `Op(` in an impl body: an operation clause head or a call statement.
     [$._indexable_expression, $.operation_clause],
     [$.field_label, $._indexable_expression],
@@ -620,7 +624,6 @@ module.exports = grammar({
       $.match_expression,
       $.for_expression,
       $.lambda_expression,
-      $.describe_expression,
       $.member_expression,
       $.call_expression,
       $.index_expression,
@@ -702,10 +705,9 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
-    describe_expression: ($) => prec(PREC.unary, seq('describe', choice($.member_expression, $.call_expression))),
 
     member_expression: ($) => prec(PREC.member, seq(
-      field('object', $._tight_expression),
+      field('object', choice($._tight_expression, $.generic_type)),
       '.',
       field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),

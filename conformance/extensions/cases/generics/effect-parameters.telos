@@ -10,7 +10,7 @@ impl project() for Coding {
 }
 
 impl model() for Model<Coding> {
-    Generate => Request(describe Coding.Read("notes"))
+    Generate => Request(Effect<Coding>.Read("notes"))
 }
 
 impl number() for Reader<Int> { Read => 42 }
@@ -36,7 +36,7 @@ fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G 
 }
 
 fn distinct() {
-    let x: Effect<Reader<Int>, Int> = describe Reader.Read
-    let y: Effect<Reader<String>, String> = describe Reader.Read
+    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
+    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
     pair(x, y) given { word(), number() }
 }

@@ -11,7 +11,11 @@
 | Invoke `fn() { lookup(next_id()) }` twice | Evaluate the ID generator and perform the lookup once per call. |
 | Evaluate `List.map(xs, add(1, _))` | Invoke the outer map immediately. |
 | Invoke `fn() { Clock.Now }` twice | Observe the clock twice. |
-| Match `describe Random.Int(1, 6)` against `Random.Int(lo, hi)` | Bind both limits without drawing. |
+| Bind `draw = Effect<Random>.Int`, then call `draw(1, 6)` | Build a typed request without needing a Random implementation. |
+| Select `Effect<Random, String>.Int` when the answer is Int | Reject the incompatible answer index. |
+| Apply `Option<Int>.Some` to a string | Reject the incompatible payload. |
+| Select `U.[k]` in a structural variant implementation | Produce a function of the normalized payload, preserving the selected constructor identity. |
+| Match `Effect<Random>.Int(1, 6)` against `Random.Int(lo, hi)` | Bind both limits without drawing. |
 | Select an operation where a canonical implementation exists, then invoke under a matching local installation | Use the local installation. |
 | Match an ordinary closure as an operation description | Reject. Only explicit descriptions support operation patterns. |
 | Supply `store.Read("name")` as `Effect<Storage, String?>` | Reject loss of the explicit receiver. |

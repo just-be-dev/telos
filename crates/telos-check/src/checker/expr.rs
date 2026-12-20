@@ -109,6 +109,17 @@ impl Checker<'_> {
                         (self.list(items, (**item).clone()), None)
                     }
                     _ if *mutable => (self.expr(init), None),
+                    (ExprKind::Var(n), _)
+                        if self.scope.lookup(n).is_none() && self.members.rows.contains(n) =>
+                    {
+                        self.members.rows.callback = Some(init.span);
+                        let value = self.consumed(init);
+                        self.members.rows.callback = None;
+                        if let Ty::Fn(_, _, q) = &value.0 {
+                            self.row_call(n, init.span, init.anchor(), *q);
+                        }
+                        value
+                    }
                     _ => self.consumed(init),
                 };
                 if let Some(declared) = declared {
@@ -299,7 +310,38 @@ impl Checker<'_> {
             }
             ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
-            ExprKind::Describe(operand) => self.describe(operand, e.anchor()),
+            ExprKind::TypePath(..) => {
+                self.error(codes::UNKNOWN_TYPE, "A type path must select a constructor", e.span);
+                Ty::Unknown
+            }
+            ExprKind::Request(operand, path) => {
+                let at = e.anchor();
+                let result = self.request(operand, at, path.is_some());
+                if let Some(t) = path {
+                    let target = self.resolve(t);
+                    match (&result, &target) {
+                        (Ty::Request(actual, _), Ty::Packed(expected)) => {
+                            self.unify(
+                                codes::TYPE_MISMATCH,
+                                at,
+                                "Request interface",
+                                actual,
+                                expected,
+                            );
+                        }
+                        _ => {
+                            self.unify(
+                                codes::TYPE_MISMATCH,
+                                at,
+                                "Request constructor",
+                                &result,
+                                &target,
+                            );
+                        }
+                    }
+                }
+                result
+            }
             // Added by the elaboration after checking.
             ExprKind::Evidence(_) => Ty::Unknown,
             ExprKind::Incoming { effect, .. } => Ty::Live(effect.name.clone()),
@@ -541,6 +583,12 @@ impl Checker<'_> {
             return local.ty;
         }
         if let Some(scheme) = self.globals.get(name).cloned() {
+            if !self.want_callee_args
+                && self.members.rows.callback != Some(span)
+                && self.members.rows.contains(name)
+            {
+                self.error(codes::PATTERN, "Call a member-polymorphic function directly", span);
+            }
             if !self.want_callee_args
                 && matches!(&scheme.ty, Ty::Fn(params,..) if params.iter().any(super::canonical::has_label))
             {
@@ -839,6 +887,30 @@ impl Checker<'_> {
 
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
         let op_callee = std::mem::take(&mut self.op_callee);
+        if let ExprKind::TypePath(t, _) = &object.kind {
+            let result = self.resolve(t);
+            let fields = match (&result, name) {
+                (Ty::Union(owner, args), _) => self
+                    .store
+                    .alternatives(owner, args)
+                    .into_iter()
+                    .find(|a| a.name == name)
+                    .map(|a| a.fields),
+                (Ty::Option(x), "Some") | (Ty::Result(x, _), "Ok") => Some(vec![*x.clone()]),
+                (Ty::Option(_), "None") => Some(vec![]),
+                (Ty::Result(_, row), "Err") => Some(vec![Ty::Error(*row)]),
+                _ => None,
+            };
+            let Some(fields) = fields else {
+                self.error(
+                    codes::UNKNOWN_NAME,
+                    format!("{} has no constructor {name}", self.fmt(&result)),
+                    at,
+                );
+                return Ty::Unknown;
+            };
+            return if fields.is_empty() { result } else { self.store.pure_fn(fields, result) };
+        }
         if let Some(t) = self.qualified_ctor(object, name, at) {
             return t;
         }
@@ -1097,41 +1169,39 @@ impl Checker<'_> {
             && self.is_prelude("Effect")
     }
 
-    /// `describe F.Name(args)` (spec §5.9, Proposed spelling): evaluates the
+    /// `Effect<F>.Name(args)` (spec §5.9): evaluates the
     /// arguments once and builds an `Effect<F, A>` without dispatching. Only a fully
     /// supplied operation named through its effect qualifies: no explicit instance
     /// receiver, no holes, no other call. Building it requires nothing of F.
-    fn describe(&mut self, operand: &Expr, at: Span) -> Ty {
+    fn request(&mut self, operand: &Expr, at: Span, explicit: bool) -> Ty {
         let (object, name, args) = match &operand.kind {
             ExprKind::Member { object, name } => (object, name, None),
             ExprKind::Call { callee, args, .. } => match &callee.kind {
                 ExprKind::Member { object, name } => (object, name, Some(args)),
-                _ => return self.not_describable(at),
+                _ => return self.invalid_request(at),
             },
-            _ => return self.not_describable(at),
+            _ => return self.invalid_request(at),
         };
         let effect = match &object.kind {
             ExprKind::Var(n) => match self.scope.lookup(n).map(|b| self.store.prune(&b.ty)) {
                 Some(Ty::Live(_)) => {
-                    let message = format!(
-                        "describe takes an operation named through its effect, not the explicit receiver {n}"
-                    );
+                    let message = format!("Expected an interface type, found instance {n}");
                     self.error(codes::HANDLER, message, at);
                     return Ty::Unknown;
                 }
                 None if matches!(self.decls.get(n), Some(Global::Effect(_))) => n.clone(),
-                _ => return self.not_describable(at),
+                _ => return self.invalid_request(at),
             },
-            _ => return self.not_describable(at),
+            _ => return self.invalid_request(at),
         };
         if self.is_prelude_wait(&effect)
             && telos_syntax::prelude::WAIT_COMBINATORS.contains(&name.name.as_str())
         {
             return self.wait_combinator(&name.name, args.map_or(&[][..], |a| a.as_slice()), at);
         }
-        let Some((op, keys)) = self
-            .description_args(&effect, at)
-            .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
+        let Some((op, keys)) =
+            (if explicit { self.effect_sig(&effect) } else { self.description_args(&effect, at) })
+                .and_then(|(e, keys)| Some((e.op(&name.name)?.clone(), keys)))
         else {
             let message = format!("{effect} has no operation {}", name.name);
             self.error(codes::UNKNOWN_OPERATION, message, at);
@@ -1140,7 +1210,7 @@ impl Checker<'_> {
         let args = args.map_or(&[][..], |a| a.as_slice());
         if args.is_empty() && !op.params.is_empty() {
             let message = format!(
-                "describe needs every argument of {effect}.{}; it takes {}",
+                "Supply every argument of {effect}.{}; it takes {}",
                 op.name,
                 op.params.len()
             );
@@ -1149,7 +1219,7 @@ impl Checker<'_> {
         }
         if args.len() != op.params.len() {
             let message = format!(
-                "{effect}.{} takes {} argument(s) but describe gives {}",
+                "{effect}.{} takes {} argument(s) but the constructor received {}",
                 op.name,
                 op.params.len(),
                 args.len()
@@ -1165,23 +1235,15 @@ impl Checker<'_> {
                     self.flow(codes::TYPE_MISMATCH, a.anchor(), &context, &t, param);
                 }
                 Arg::Hole(span) => {
-                    self.error(
-                        codes::HANDLER,
-                        "describe takes no holes; supply every argument",
-                        *span,
-                    );
+                    self.error(codes::HANDLER, "A request constructor needs every argument", *span);
                 }
             }
         }
         Ty::Request(Box::new(Ty::Interface(effect, keys)), Box::new(op.answer))
     }
 
-    fn not_describable(&mut self, at: Span) -> Ty {
-        self.error(
-            codes::HANDLER,
-            "describe takes an operation call F.Name(args) or a nullary F.Name",
-            at,
-        );
+    fn invalid_request(&mut self, at: Span) -> Ty {
+        self.error(codes::HANDLER, "Expected a request constructor Effect<F>.Name", at);
         Ty::Unknown
     }
 
@@ -1406,11 +1468,34 @@ impl Checker<'_> {
             Ty::Fn(params, ..) if params.len() == args.len() => Some(params.clone()),
             _ => None,
         };
+        // A qualified or stored Err constructor captures its error just like
+        // bare Err. Checking the operand as a normal expression would raise it,
+        // letting Never bypass the selected Result's error-set constraint.
+        let captures_error = matches!(&c, Ty::Fn(ps, ret, _)
+            if matches!(ps.as_slice(), [Ty::Error(_)]) && matches!(**ret, Ty::Result(..)));
+        if captures_error
+            && (holes != 0
+                || !matches!(
+                    args,
+                    [Arg::Expr(Expr { kind: ExprKind::Var(_) | ExprKind::Call { .. }, .. })]
+                ))
+        {
+            self.error(
+                codes::ERR_OPERAND,
+                "Err expects a direct error construction or bound occurrence",
+                at,
+            );
+        }
+        let mut callbacks = Vec::new();
+        let mut member_args = Vec::new();
         let arg_tys: Vec<Option<(Ty, Span)>> = args
             .iter()
             .enumerate()
             .map(|(i, a)| match a {
                 Arg::Expr(x) => {
+                    if captures_error {
+                        return Some((self.expr_in(x, true), x.anchor()));
+                    }
                     if matches!(x.kind, ExprKind::Lambda(_)) {
                         self.lambda_hint = expected.as_ref().map(|ps| ps[i].clone());
                     }
@@ -1418,8 +1503,72 @@ impl Checker<'_> {
                     // a function value that needs (some of) them.
                     let declared =
                         param_needs.iter().find(|(k, _)| *k == i).map(|(_, n)| n.clone());
+                    // A callback row flowing into the call can be solved
+                    // once all arguments (including later ones) are known.
+                    let inferred = if holes == 0 && ambient.is_none() && closure.is_none() {
+                        forwarded_row(&self.store, &c, i)
+                    } else {
+                        None
+                    };
+                    // An entirely unused argument never executes its row.
+                    // Only a proven unused parameter can discard evidence.
+                    if inferred.is_none()
+                        && declared.is_none()
+                        && matches!(x.kind, ExprKind::Var(_))
+                        && let ExprKind::Var(n) = &callee.kind
+                        && self.scope.lookup(n).is_none()
+                        && let Some(Global::Checked(super::Checked::Fn(d))) = self.decls.get(n)
+                        && let Some(p) = d.params.get(i)
+                        && p.ty.is_none()
+                        && !super::mentions(super::Checked::Fn(d)).contains(&p.name.name)
+                    {
+                        let (ty, _) = self.consumed(x);
+                        return Some((ty, x.anchor()));
+                    }
+                    if inferred.is_some() || declared.is_some() {
+                        self.members.rows.callback = Some(x.span);
+                    }
+                    if let Some(input) = inferred
+                        && declared.is_none()
+                    {
+                        let (mut t, value) = self.consumed(x);
+                        self.members.rows.callback = None;
+                        if let Ty::Fn(ps, ret, q) = self.store.prune(&t) {
+                            if let ExprKind::Var(n) = &x.kind
+                                && self.scope.lookup(n).is_none()
+                                && self.members.rows.contains(n)
+                            {
+                                member_args.push((n.clone(), x.span, q));
+                            }
+                            if let Some(mut v) = value {
+                                // Route keyed instances separately, so discharging
+                                // one key never erases a sibling of that effect.
+                                let fresh = self.store.req();
+                                let except = self
+                                    .effects
+                                    .values()
+                                    .filter(|e| e.generic.is_some())
+                                    .map(|e| e.name.clone())
+                                    .collect();
+                                self.store.reqs.edge(q, fresh, except);
+                                v.span = x.anchor();
+                                callbacks.push((v, ps.len(), input));
+                                t = Ty::Fn(ps, ret, fresh);
+                            }
+                        } else if let Some(v) = value {
+                            self.escape_value(v)
+                        }
+                        return Some((t, x.anchor()));
+                    }
                     let Some(declared) = declared else { return Some((self.expr(x), x.anchor())) };
                     let (t, value) = self.consumed(x);
+                    self.members.rows.callback = None;
+                    if let (ExprKind::Var(n), Ty::Fn(_, _, q)) = (&x.kind, self.store.prune(&t))
+                        && self.scope.lookup(n).is_none()
+                        && self.members.rows.contains(n)
+                    {
+                        member_args.push((n.clone(), x.span, q));
+                    }
                     if let Some(value) = value {
                         let arity = match self.store.prune(&t) {
                             Ty::Fn(ps, ..) => ps.len(),
@@ -1537,6 +1686,15 @@ impl Checker<'_> {
             let origin = crate::requirements::Origin { span: *span, owner: context };
             self.store.reqs.relocate_since(before, &origin);
         }
+        for (name, span, q) in member_args {
+            self.row_call(&name, span, at, q);
+        }
+        if let ExprKind::Var(n) = &callee.kind
+            && self.scope.lookup(n).is_none()
+            && let Some(q) = req
+        {
+            self.row_call(n, callee.span, at, q);
+        }
         if holes > 0 {
             // A partial application runs nothing until it is called; its requirements
             // stay in its row by name, and its generic ones go with the value (rejected
@@ -1573,7 +1731,25 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|(e, _)| self.tracked_effect(e))
                 .collect();
-            if tracked.is_empty() {
+            if !callbacks.is_empty()
+                && let Some(row) = self.current_req()
+            {
+                let except = tracked
+                    .iter()
+                    .map(|(e, _)| {
+                        e.strip_prefix(super::canonical::PARAM_SLOT).unwrap_or(e).to_owned()
+                    })
+                    .collect();
+                self.store.reqs.edge(req, row, except);
+                self.sites.push(super::canonical::Pending::Callbacks {
+                    values: callbacks,
+                    callee: req,
+                    direct: tracked,
+                    row,
+                    span: at,
+                    env: self.site_env.clone(),
+                });
+            } else if tracked.is_empty() {
                 if let ExprKind::Var(n) = &callee.kind
                     && self.scope.lookup(n).is_none()
                     && self.group_alias.contains_key(n)
@@ -1949,7 +2125,8 @@ impl Checker<'_> {
 
     fn match_(&mut self, m: &Match, span: Span, tail: bool) -> Ty {
         let scrutinee = self.expr(&m.scrutinee);
-        let expanded = self.expand_members(m, &scrutinee, span);
+        let open = self.open_row(m, &scrutinee, span);
+        let expanded = if open { None } else { self.expand_members(m, &scrutinee, span) };
         let m = expanded.as_ref().unwrap_or(m);
         let known = self.known_rows(std::slice::from_ref(&scrutinee));
         let mut result = Ty::Never;
@@ -1980,7 +2157,9 @@ impl Checker<'_> {
                     ),
                 }
             }
-            patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
+            if !open || !self.bind_member(arm, &subject) {
+                patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
+            }
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if let Some(guard) = &arm.guard {
                 self.guard(guard);
@@ -2003,7 +2182,10 @@ impl Checker<'_> {
             self.store.forget(mark);
             self.scope.pop();
         }
-        if patterns_ok && !m.arms.is_empty() {
+        if open && self.has_member(std::slice::from_ref(&result)) {
+            self.error(codes::PATTERN, "A hidden member type cannot escape a label match", span);
+        }
+        if !open && patterns_ok && !m.arms.is_empty() {
             let rows: Vec<Vec<&telos_syntax::ast::Pattern>> =
                 m.arms.iter().map(|a| vec![&a.pattern]).collect();
             let guarded: Vec<bool> = m.arms.iter().map(|a| a.guard.is_some()).collect();
@@ -2255,4 +2437,22 @@ fn standard_native(name: &str) -> Option<bool> {
         n if n == ITERATE_STEP || n == REVERSE_STEP => Some(true),
         _ => None,
     }
+}
+
+/// Only consume evidence at a call when the callback runs in its row and
+/// cannot carry that evidence out in a returned function.
+fn forwarded_row(
+    store: &crate::types::Store,
+    c: &Ty,
+    i: usize,
+) -> Option<crate::requirements::ReqId> {
+    let Ty::Fn(ps, ret, row) = c else { return None };
+    let t = ps.get(i)?;
+    let Ty::Fn(_, _, q) = store.prune(t) else { return None };
+    let mut result = vec![];
+    store.req_rows(ret, &mut result);
+    (!store.reqs.bounded_row(q)
+        && store.reqs.reaches(q, *row)
+        && !result.iter().any(|r| store.reqs.reaches(q, *r)))
+    .then_some(q)
 }

@@ -64,6 +64,7 @@ impl Checker<'_> {
 
     pub(super) fn check_fn(&mut self, decl: &FnDecl, sig: &Ty) {
         let Ty::Fn(params, ret, req) = sig else { return };
+        self.begin_rows(&decl.name.name, params, *req);
         self.type_params = self.fn_type_params.get(&decl.name.name).cloned().unwrap_or_default();
         self.effect_args_here =
             self.decl_effect_args.get(&decl.name.name).cloned().unwrap_or_default();
@@ -113,6 +114,7 @@ impl Checker<'_> {
             self.unify(codes::TYPE_MISMATCH, decl.span, "", &completed, ret);
         }
         self.pop_req_frame(&[(**ret).clone()]);
+        self.end_rows(sig, decl.span);
         self.scope = saved;
         self.site_env = saved_env;
         self.type_params.clear();
@@ -217,7 +219,12 @@ impl Checker<'_> {
         if !prereqs.is_empty() {
             prereqs.remove(0);
         }
-        if prereqs.iter().any(|(e, _)| *e == decl.effect.name) {
+        let infer_members =
+            decl.row.as_ref().is_some_and(|r| r.member != telos_syntax::ast::RowMember::Field)
+                && telos_syntax::ast::Requires::bound(decl.requires.as_ref()).is_none();
+        if !self.effect_args_here.is_empty()
+            && (infer_members || prereqs.iter().any(|(e, _)| *e == decl.effect.name))
+        {
             self.effect_args_here.remove(0);
         }
         // An implementation without `requires` infers its dependencies; its requests are
@@ -228,6 +235,9 @@ impl Checker<'_> {
             BodyKind::Installer
         };
         let saved_env = self.enter_body(&name, decl.requires.as_ref(), &prereqs, kind, None);
+        if infer_members {
+            self.site_env.inferred_owner = Some(name.clone());
+        }
         self.setup(&decl.init, &name);
         if let Some(effect) = effect {
             answers = self.impl_clauses(decl, sig, &effect);

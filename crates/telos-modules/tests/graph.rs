@@ -317,7 +317,7 @@ fn main() {
         run(MemoryHost::new().with("main", main)).as_deref(),
         Ok("(Some(4), Ok(18), 0, -1, Err(NegativeExponent(-3)))")
     );
-    assert_eq!(telos_modules::STD_VERSION, "0.1.0");
+    assert_eq!(telos_modules::STD_VERSION, "0.2.0");
     assert!(telos_modules::std_module("std/option").is_some_and(|m| !m.language));
 }
 
@@ -332,7 +332,7 @@ fn std_paths_are_reserved() {
         MemoryHost::new()
             .with("std/extra", "pub fn x() { 1 }")
             .with("main", "import std/extra\nfn main() { extra.x() }"),
-        "std/extra is not a standard module (std/ is reserved for the standard library 0.1.0",
+        "std/extra is not a standard module (std/ is reserved for the standard library 0.2.0",
     );
     // A host that resolves a specifier of its own to a std/ id gets the bundled
     // module, or a refusal for an id the library does not have.

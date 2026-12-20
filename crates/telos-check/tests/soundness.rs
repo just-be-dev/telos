@@ -232,7 +232,7 @@ fn name<T>(e: Effect<Src<T>, Int>) -> String requires {} {
         Src.get => "get"
     }
 }
-fn main() -> String { name(describe Src.get) }
+fn main() -> String { name(Effect<Src<Int>>.get) }
 "#,
     );
 }
@@ -248,7 +248,7 @@ fn answer<T>(e: Effect<Src<T>, Int>, t: T) -> Int requires {} {
         Src.get => t + 41
     }
 }
-fn main() -> Int { answer(describe Src.get, 1) }
+fn main() -> Int { answer(Effect<Src<Int>>.get, 1) }
 "#,
     );
 }
@@ -278,7 +278,7 @@ effect Src<T> = | count -> Int | get -> T
 fn name(e: Effect<Src<String>, Int>) -> String requires {} {
     match e { [k] => k }
 }
-fn main() -> String { name(describe Src.count) }
+fn main() -> String { name(Effect<Src<String>>.count) }
 "#,
     );
 }
@@ -294,7 +294,7 @@ fn name(e: Effect<Src<String>, Int>) -> String requires {} {
         Src.get => "get"
     }
 }
-fn main() -> String { name(describe Src.count) }
+fn main() -> String { name(Effect<Src<String>>.count) }
 "#,
         Status::Rejected,
     );
@@ -308,7 +308,7 @@ effect Src<T> = | count -> Int | all -> List<T>
 fn name<T>(e: Effect<Src<T>, Int>) -> String requires {} {
     match e { [k] => k }
 }
-fn main() -> String { name(describe Src.count) }
+fn main() -> String { name(Effect<Src<String>>.count) }
 "#,
     );
 }
@@ -322,8 +322,8 @@ fn label<T>(e: Effect<Kv<T>, Int>) -> String requires {} {
     match e { [k] => k }
 }
 fn main() -> String {
-    let a = label(describe Kv.read("x"))
-    let b = label(describe Kv.put("x", 3))
+    let a = label(Effect<Kv<Int>>.read("x"))
+    let b = label(Effect<Kv<Int>>.put("x", 3))
     "${a} ${b}"
 }
 "#,

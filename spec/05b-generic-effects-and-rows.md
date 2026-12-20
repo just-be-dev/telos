@@ -55,7 +55,7 @@ An explicit identity requirement always follows its reference. Canonical resolut
 
 At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed. Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
 
-Constructing `describe Storage.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
+Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
 
 **Core. Multiple requirements of one interface.** An implicit requirement's key consists of the nominal effect declaration and its key arguments (§5.6.6). A row may contain several keys of the same interface. This applies to written and inferred rows, callable parameters, row spreads and implementation prerequisites. Explicit identities remain separate (§6.1.1).
 
@@ -98,8 +98,19 @@ An inferred function body with an unresolved `Display<T>` requirement exports it
 - Permit multiple named alternatives. Importing one never installs it.
 - Require the canonical implementation's module to own the effect or the outer nominal type of its target. Expand transparent aliases before checking ownership and overlap.
 - Reject canonical heads that can match the same concrete request, even if their prerequisites differ. Import order and relative specificity give no priority.
-- Require structural decrease along recursive prerequisite paths. Reject cyclic resolution and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
+- Require structural decrease along recursive prerequisite paths, with the constructor payload rule below. Reject unguarded cycles and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
 - Preserve selected evidence and exported requirements across separate compilation. Check coherence when combining modules. A new implementation that changes inferred public behavior on recompilation is a potential breaking change.
+
+**Recursive constructor payloads.** In a structural union implementation matching `{ [k](T), ..R }`, a written prerequisite of the form `child: F<T>` follows a constructor payload. Record this step before substituting the concrete payload for `T`. Consuming the first tag to obtain `R` decreases the number of alternatives. It does not count as following a payload.
+
+Resolve the prerequisites of a selected implementation in the usual order. If a canonical request repeats a request still being resolved on the same path, the checker may reuse the earlier evidence when both conditions hold.
+
+- The path between them follows at least one constructor payload.
+- The interface and all type arguments agree, including determined arguments.
+
+Finish checking every other prerequisite. A missing leaf instance remains a requirement, and a scoped installation still takes precedence. Reject recursive expansion that grows the arguments of the same union family on that path. A requirement written against the whole input alias earns no payload step, even when that alias and the payload specialize to the same type.
+
+For example, for `type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
 
 **Structural record implementations.** A label in a canonical key (§2.3.2) selects a field before the checker resolves prerequisites. Removing that field decreases the record size. Both the field type and the remaining record are smaller than the input. A closed empty record can have a separate base implementation.
 
@@ -149,15 +160,15 @@ effect Copy<T> = | copy(value: T) -> T
 impl Copy<Never> { copy(value) => value }
 impl<k, T, R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
     copy(value) => match value {
-        [k](payload) => [k](payload)
+        [k](payload) => U.[k](payload)
         ..other => rest.copy(other)
     }
 }
 ```
 
-A computed constructor consumes exactly one normalized payload, evaluated once. Recover the declared arity even for a nullary constructor or a unary constructor whose argument is a tuple. A runtime string never supplies a constructor identity.
+A qualified computed constructor `U.[k]` or `Effect<F>.[k]` is a unary function. It consumes exactly one normalized payload, evaluated once. The short union form `[k](payload)` remains available. Recover the declared arity even for a nullary constructor or a unary constructor whose argument is a tuple. A runtime string never supplies a constructor identity.
 
-For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `describe F.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
+For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `Effect<F>.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
 
 ```text
 effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
@@ -165,13 +176,67 @@ impl Rebuild<effect {}> { rebuild(value) => value }
 impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
     requires rest: Rebuild<R> {
     rebuild(value) => match value {
-        [k](args) => describe F.[k](args)
+        [k](args) => Effect<F>.[k](args)
         ..other => rest.rebuild(other)
     }
 }
 ```
 
 Specialization respects module visibility and opaque declarations. Constructing a description grants no dispatch authority (§5.9). Structural heads obey the usual overlap and termination checks. The prototype specializes canonical heads with one type argument and limits expansion to 256 members per family and approximately 4,096 generated declarations per program.
+
+**Conditional requirements over members.** A label arm can range over the members of a type parameter. Check its body with a fresh rigid payload type. For a packed request, an alias also introduces a fresh rigid answer type. Neither type may escape the arm. An unguarded label or catch-all must cover the remaining members.
+
+```text
+effect Codec<T> = | encode(value: T) -> String
+
+fn perform_encoded<F>(request: Effect<F>) -> String {
+    match request {
+        [k] as selected => Codec.encode(Effect.perform(selected))
+    }
+}
+
+fn forward<G>(request: Effect<G>) -> String {
+    perform_encoded(request)
+}
+```
+
+Performing the selected request requires `F`. Encoding its answer requires `Codec<A>` for every answer type `A` in the interface, including inherited operations. Forwarding renames the family to `G` and preserves the condition. For an interface with two operations answering `Int` and one answering `String`, a caller supplies the interface, one `Codec<Int>` and one `Codec<String>`. Check all operations even if the argument expression constructs a particular request. Inspecting the arguments alone needs no permission to perform the request.
+
+At the first direct call with a known family, substitute the member types. Merge equal keys and resolve the resulting instances using the usual priority, including scoped installations before canonical implementations. Export any residual requirements. A written bound must suffice for the generic body. Writing only `requires F` on `perform_encoded` would leave the answer codecs uncovered.
+
+```text
+effect Show<T> = | show(value: T) -> String
+
+fn display<T>(value: T) -> String {
+    match value { [k](payload) => Show.show(payload) }
+}
+
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => match value { [tag](payload) => Show.show(payload) }
+}
+```
+
+The function constrains its input to a tagged union and requires `Show` for each payload (§2.3.3). The implementation demonstrates the same traversal inside a structural head. The fresh label `[tag]` ranges over the whole current family. The bound label `[k]` would select just the first constructor. A nullary constructor contributes `Show<Unit>` and a constructor with several fields contributes one instance for their tuple.
+
+For a structural variant or operation implementation with an inferred header, infer prerequisites from the requests remaining after local installations. Resolve them where the implementation is selected. Apply the same key, coverage and structural decrease checks. The constructor payload exception requires a written payload prerequisite. A recursive request for the entire unchanged input fails the decrease check. A written header fixes the contract as usual.
+
+**Forwarding through callable rows.** Generalize the family variable and the requirements of the label arm with the function type. A requirement row can depend on several families. At a call, substitute the argument types into the whole row. Preserve unresolved dependencies on the enclosing parameters. Equal keys merge after substitution, including when two distinct family parameters receive the same type.
+
+```text
+fn display_pair<A, B>(a: A, b: B) {
+    (display(a), display(b))
+}
+
+fn display_all<T>(values: List<T>) {
+    values |> List.map(display)
+}
+
+fn apply(f, value) { f(value) }
+```
+
+The two inputs of `display_pair` determine separate sets of payload requirements. A nested match can use both payloads in a single instance. In `display_all`, the element type determines the family of `display`. Its requirements flow through the callback row of `List.map` (§5.8). The same rule applies to `apply(display, event)`, even though the argument determining the family follows the callback. A partial application can learn its remaining family from its use. Check the requirements when the resulting function runs.
+
+The prototype follows direct calls, immutable local bindings, and callbacks with a declared or forwarded row. When an intervening handler or fork could change how a forwarded key is resolved, the prototype requires a declared callback instance. An escaping function with unresolved evidence and a host entry point with an open family still need a concrete wrapper. Specialization is bounded to 64 passes and 4,096 generated functions. It uses ordinary match arms and evidence slots at runtime.
 
 #### 5.6.4 Retaining an implementation
 
@@ -410,7 +475,20 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 
 **Core.** An ordinary operation call performs the operation. Selective waiting, mocks and command queues can also need an inspectable description of exactly one pending request. The built-in type `Effect<F, A>` represents such a request, where `F` names a fully applied effect interface or an effect parameter (§5.6.7) and `A` is the operation’s complete answer type. It records the nominal operation and evaluated arguments, with no implementation or continuation attached. It is not an arbitrary deferred computation; use a closure for that.
 
-**Proposed spelling.** `describe F.Name(args)` evaluates the arguments once but suppresses dispatch of the outer operation. Accept only a fully supplied interface operation, including a nullary case. Reject explicit instance receivers, arbitrary calls and holes in the described operation. `Effect.perform(request)` performs the stored operation under the current evidence for `F`, returning `A`. No implicit conversions connect answers, descriptions and closures.
+**Core.** Select a request constructor through its type (§2.3.3). For an operation `Name` of `F` with argument types `P1, …, Pn` and complete answer `A`, the selection `Effect<F>.Name` has type `fn(P1, …, Pn) -> Effect<F, A> requires {}` when the operation has a payload. A nullary selection directly produces an `Effect<F, A>`. Constructing a request never dispatches. The ordinary operation `F.Name` retains its direct-call semantics (§3). An expected result type cannot switch between the two.
+
+The qualifier `Effect<F>` selects from the whole interface. The result retains its answer index until packed (§5.9.3). A qualifier `Effect<F, B>` selects only operations whose full answer is compatible with `B`. Apply the same rules through transparent aliases. Supply all interface type arguments, even if a handler is in scope. Reject instance receivers, unknown operations and holes in a direct request construction. A constructor can be passed as a value without applying it.
+
+```text
+effect Database = | Get(key: String) -> String | Count -> Int
+type Lookup = Effect<Database, String>
+
+fn prepare(keys: List<String>) -> List<Lookup> requires {} {
+    keys |> List.map(Lookup.Get)
+}
+```
+
+Here `Lookup.Count` is a type error. `Effect<Database>.Count` constructs an indexed request with answer `Int`. `Effect.perform(request)` dispatches using the current evidence for the stored interface. No implicit conversions connect answers, requests and closures.
 
 ```text
 effect Directory =
@@ -419,7 +497,7 @@ effect Directory =
 
 fn lookup(id: Int) { Directory.Find(id) }
 
-let request = describe Directory.Find(next_id())
+let request = Effect<Directory>.Find(next_id())
 let answer = Effect.perform(request)
 let answers = List.map(ids, Directory.Find)
 ```
@@ -430,7 +508,7 @@ The first binding evaluates `next_id()` once. Only the second binding dispatches
 
 1. Expand the interface using §5.6.5. Substitute its type arguments and retain each declaration's nominal identity, argument types, result contract, visibility and control and retention rules. Derive one operation pattern per distinct visible operation after diamond deduplication. Require qualification for ambiguous names.
 2. Evaluate supplied arguments once at each application in source order (§3.1). Their evaluation contributes its ordinary effects. Packing already evaluated arguments is pure. Carry all reachable captures, borrows and ownership obligations into the value (§6.4). Reuse requires reusable contents.
-3. Resolve the requested interface at execution using §5.6.1. For example, `describe Storage.Read("name")` retains the `Storage` requirement and the original `Reader.Read` identity. It cannot be executed with only a `Reader`. Dispatch through the selected route with the same control and cleanup behavior as a direct call.
+3. Resolve the requested interface at execution using §5.6.1. For example, `Effect<Storage>.Read("name")` retains the `Storage` requirement and the original `Reader.Read` identity. It cannot be executed with only a `Reader`. Dispatch through the selected route with the same control and cleanup behavior as a direct call.
 4. In pattern position, a payload case `F.Name(patterns)` or a nullary case `F.Name` tests the operation identity and matches stored arguments in declaration order without invoking the operation. A successful match establishes a branch-local equality between the abstract index and the operation's answer. Check the branch under that equality. Reject impossible cases and require coverage of all possible operations. Where inaccessible cases remain possible, require a fallback. Ordinary code cannot forge an index or expose private arguments.
 
 ```text
@@ -444,7 +522,7 @@ fn empty_answer<A>(request: Effect<Directory, A>) -> A {
 
 The second branch must return a `Result<Int, DbError>`. The refinement ends at the branch boundary. Neither a runtime string comparison nor an unchecked cast establishes this equality. This restricted form of indexed matching introduces no general indexed union declaration syntax.
 
-**Polymorphic operation labels.** On `Effect<F>` or `Effect<F, A>` with a known interface, expand a label arm (§2.3.3) over the operations of the expanded interface. Exclude operations incompatible with a fixed answer type. Preserve the ordinary operation pattern's identity and branch-local answer refinement. The label is the operation spelling without its interface qualifier. The payload contains only the evaluated arguments.
+**Polymorphic operation labels.** For a packed request with an open interface, see §5.6.3. On `Effect<F>` or `Effect<F, A>` with a known interface, expand a label arm (§2.3.3) over the operations of the expanded interface. Exclude operations incompatible with a fixed answer type. Preserve the ordinary operation pattern's identity and branch-local answer refinement. The label is the operation spelling without its interface qualifier. The payload contains only the evaluated arguments.
 
 ```text
 fn operation_name(request: Effect<Storage>) -> String requires {} {
@@ -452,7 +530,7 @@ fn operation_name(request: Effect<Storage>) -> String requires {} {
 }
 ```
 
-Inspecting `describe Storage.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
+Inspecting `Effect<Storage>.Write("x", "y")` this way returns `"Write"` without dispatch. In `[k](args) as request`, the same branch binds `args` to `("x", "y")` and `request` to the typed request with answer `Unit`. Calling `Effect.perform(request)` still requires the interface. Matching grants no permission to perform it.
 
 #### 5.9.2 Scope, representation and persistence
 
@@ -473,8 +551,8 @@ its generic arguments and included operation identities, stays fixed.
 
 ```text
 let requests: List<Effect<Workspace>> = [
-    describe Workspace.Read("notes"),
-    describe Workspace.Write("hello")
+    Effect<Workspace>.Read("notes"),
+    Effect<Workspace>.Write("hello")
 ]
 ```
 

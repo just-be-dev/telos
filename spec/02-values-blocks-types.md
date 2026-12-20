@@ -218,6 +218,23 @@ type EditorEvent =
 
 A `Click(p)` can inhabit all three unions containing that constructor. Two declarations named `Open` in `DoorState` and `ConnectionState` remain distinct even with identical payloads. Use `DoorState.Open` when the short name is ambiguous. Repeated expansion of the same identity with the same payload contributes one case. Reject incompatible instantiations of one identity in the same row. Opaque types preserve their abstraction boundary.
 
+**Constructor selection.** A named type may qualify a visible constructor. In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.
+
+```text
+type Event<T> = | Received(T) | Closed
+type Incoming = Event<String>
+type Maybe<T> = Option<T>
+
+let receive = Event<String>.Received
+let event = receive("ready")
+let closed = Incoming.Closed
+let items = [1, 2] |> List.map(Maybe<Int>.Some)
+```
+
+Resolve transparent aliases, substitute type arguments and expand included constructors before selection. Check visibility at every step (§11.5). Selecting a payload constructor produces a pure function with its declared argument list and instantiated result type. Selecting a nullary constructor produces the value itself. A type argument cannot change the identity of a constructor. Reject unknown members and incompatible payloads. An unconstrained type parameter alone supplies no constructor evidence.
+
+The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§5.9). A structural implementation may also select a statically bound label with `U.[k]` or `Effect<F>.[k]` (§5.6.3). Record construction continues to supply fields and an optional remainder (§2.3.2).
+
 An open declaration can require known variants and preserve an unknown remainder. In `WithMouse<R>` below, `R` ranges over variant rows. In value type position, `R` denotes the union of the remaining alternatives. Instantiate it with a union such as `KeyboardEvent`. The exact remainder excludes the known constructors. The empty variant row denotes `Never`.
 
 ```text
@@ -264,7 +281,7 @@ fn change_name(change: Change) -> String {
 
 Expand `[k](payload)` once for each remaining constructor after union expansion. Each copy binds the exact spelling as a local `String` and checks the guard and body with that constructor's own payload type. Zero arguments give `()`, one gives the value itself, and several give a tuple in declaration order. In this example the two copies bind a `String` and an `(Int, Int)` respectively. A call such as `Display.display(payload)` resolves independently in each copy. All bodies must agree on a result type.
 
-Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. A label arm needs a statically known family, and a string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
+Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. The family must be statically known by the time the call specializes (§5.6.3). A string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
 
 #### 2.3.4 Coverage and widening
 

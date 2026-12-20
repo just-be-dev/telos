@@ -14,7 +14,7 @@
 //! Any other `std/` path does not resolve, and the host is not asked.
 
 /// The version of the bundled standard library. Change it with the sources in `std/`.
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 /// `std/module`: dynamic loading as an ordinary generic effect (spec §11.6).
 const MODULE: &str =
@@ -52,6 +52,8 @@ const fn library(path: &'static str, source: &'static str) -> StdModule {
 
 /// Every standard module, in path order.
 pub const MODULES: &[StdModule] = &[
+    library("std/display", include_str!("../../../std/display.telos")),
+    library("std/equal", include_str!("../../../std/equal.telos")),
     library("std/int", include_str!("../../../std/int.telos")),
     library("std/iterate", include_str!("../../../std/iterate.telos")),
     library("std/list", include_str!("../../../std/list.telos")),

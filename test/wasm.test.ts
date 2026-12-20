@@ -170,6 +170,16 @@ describe("the module", () => {
     assert.strictEqual(formatValue(telos.load(APPROVAL).call("main")), "((10, 11), (12, 13))");
   });
 
+  it("specializes packed requests and infers variant prerequisites", async () => {
+    const telos = await fresh();
+    const program = telos.load(example("conditional-rows.telos"));
+    assert.strictEqual(formatValue(program.call("main")), '("Message(hello)", "2")');
+    assert.strictEqual(
+      formatValue(program.call("callbacks")),
+      '(["Count(1)", "Message(ok)"], ("Count(2)", "Ready(yes)"))',
+    );
+  });
+
   it("instances are independent and check the protocol version", async () => {
     const a = await fresh();
     const b = TelosWasm.instantiateSync(bytes);

@@ -1,9 +1,9 @@
-// describe takes a fully supplied operation call: a hole would describe a
-// function, not a request.
+// A bare constructor is callable. A direct request construction must
+// supply all arguments.
 effect Directory =
     | Find(id: Int) -> Int
 
 fn f() {
-    let request = describe Directory.Find(_)
+    let request = Effect<Directory>.Find(_)
     request
 }
