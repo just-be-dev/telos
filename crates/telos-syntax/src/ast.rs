@@ -275,7 +275,8 @@ impl Pattern {
 
 // --- expressions -------------------------------------------------------------
 
-/// A function or impl parameter, `name` or `name: Type`.
+/// A positional parameter. The parser lowers a destructuring parameter to a
+/// private name and a pattern binding at the start of the body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Param {
     /// The parameter name.
@@ -776,7 +777,7 @@ pub enum StmtKind {
     },
     /// An expression evaluated for its value or effects.
     Expr(Expr),
-    /// `let { a, ..rest } = e` (spec §2.3.2): destructure a record.
+    /// Destructure a value with an irrefutable pattern (§2.1).
     LetPattern {
         /// An irrefutable record pattern.
         pattern: Pattern,

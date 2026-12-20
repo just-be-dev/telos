@@ -1,0 +1,83 @@
+============================================================
+Patterns in parameters and bindings, shorthand and singleton blocks
+============================================================
+
+fn score((a, { b }): (Int, { b: Int })) {
+    mut (x, y) = (a, b)
+    let { left, ..rest } = { left: x, y }
+    for (i, _) in pairs {
+        log({ i, })
+    }
+    List.map(pairs) { (n, { k }) => { n, k, left } }
+    { left }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (tuple_pattern
+          (identifier)
+          (record_pattern
+            (identifier)))
+        (tuple_type
+          (type_identifier)
+          (record_type
+            (record_type_field
+              (identifier)
+              (type_identifier))))))
+    (block
+      (let_declaration
+        (mutable_specifier)
+        (tuple_pattern
+          (identifier)
+          (identifier))
+        (tuple_expression
+          (identifier)
+          (identifier)))
+      (let_declaration
+        (record_pattern
+          (identifier)
+          (identifier))
+        (record_expression
+          (identifier)
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (for_expression
+          (tuple_pattern
+            (identifier)
+            (wildcard_pattern))
+          (identifier)
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments
+                  (record_expression
+                    (identifier))))))))
+      (expression_statement
+        (call_expression
+          (member_expression
+            (type_identifier)
+            (identifier))
+          (arguments
+            (identifier))
+          (trailing_closure
+            (closure_parameters
+              (tuple_pattern
+                (identifier)
+                (record_pattern
+                  (identifier))))
+            (expression_statement
+              (record_expression
+                (identifier)
+                (identifier)
+                (identifier))))))
+      (expression_statement
+        (block
+          (expression_statement
+            (identifier)))))))

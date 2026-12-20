@@ -1,49 +1,35 @@
 // std/pair: two-element tuples, `(A, B)`.
 //
-// A `match` on `(a, b)` is usually clearest; these name the common moves so they
+// A pattern like `(a, b)` works directly; these name the common moves so they
 // can be passed to other functions, e.g. `List.map(pairs, pair.swap)`.
 
 // The first element.
-pub fn first<A, B>(p: (A, B)) -> A {
-    match p {
-        (a, _) => a
-    }
+pub fn first<A, B>((a, _): (A, B)) -> A {
+    a
 }
 
 // The second element.
-pub fn second<A, B>(p: (A, B)) -> B {
-    match p {
-        (_, b) => b
-    }
+pub fn second<A, B>((_, b): (A, B)) -> B {
+    b
 }
 
 // The elements in the other order.
-pub fn swap<A, B>(p: (A, B)) -> (B, A) {
-    match p {
-        (a, b) => (b, a)
-    }
+pub fn swap<A, B>((a, b): (A, B)) -> (B, A) {
+    (b, a)
 }
 
 // `(f(a), b)`.
-pub fn map_first<A, B, C, R>(p: (A, B), f: fn(A) -> C requires R) -> (C, B) requires R {
-    match p {
-        (a, b) => (f(a), b)
-    }
+pub fn map_first<A, B, C, R>((a, b): (A, B), f: fn(A) -> C requires R) -> (C, B) requires R {
+    (f(a), b)
 }
 
 // `(a, f(b))`.
-pub fn map_second<A, B, C, R>(p: (A, B), f: fn(B) -> C requires R) -> (A, C) requires R {
-    match p {
-        (a, b) => (a, f(b))
-    }
+pub fn map_second<A, B, C, R>((a, b): (A, B), f: fn(B) -> C requires R) -> (A, C) requires R {
+    (a, f(b))
 }
 
 // `(f(a), g(b))`; `f` runs before `g`.
-pub fn map_both<A, B, C, D, R>(p: (A, B), f: fn(A) -> C requires R, g: fn(B) -> D requires R) -> (C, D) requires R {
-    match p {
-        (a, b) => {
-            let c = f(a)
-            (c, g(b))
-        }
-    }
+pub fn map_both<A, B, C, D, R>((a, b): (A, B), f: fn(A) -> C requires R, g: fn(B) -> D requires R) -> (C, D) requires R {
+    let c = f(a)
+    (c, g(b))
 }

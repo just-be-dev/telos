@@ -6,17 +6,14 @@
 import std/int
 import std/list
 import std/option
-import std/pair
 import std/string
 
-fn score_of(entry: (String, Int)) -> Int {
-    pair.second(entry)
+fn score_of((_, score): (String, Int)) -> Int {
+    score
 }
 
-fn line(entry: (String, Int)) -> String {
-    match entry {
-        (name, score) => "{name}: {score}"
-    }
+fn line((name, score): (String, Int)) -> String {
+    "{name}: {score}"
 }
 
 // The highest score first; players with equal scores keep the order they joined in.
@@ -26,9 +23,9 @@ fn ranked(entries: List<(String, Int)>) -> List<(String, Int)> {
 
 fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
     let order = ranked(entries)
-    let split = list.partition(order, fn(e: (String, Int)) { score_of(e) >= cutoff })
-    let qualified = string.join(List.map(pair.first(split), line), ", ")
-    let others = string.join(List.map(pair.second(split), line), ", ")
+    let (passed, missed) = list.partition(order) { (_, score) => score >= cutoff }
+    let qualified = string.join(List.map(passed, line), ", ")
+    let others = string.join(List.map(missed, line), ", ")
     let top = option.unwrap_or(option.map(list.first(order), line), "nobody")
     let scores = List.map(entries, score_of)
     let total = list.sum(scores)

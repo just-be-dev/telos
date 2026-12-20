@@ -668,40 +668,25 @@ impl Checker<'_> {
 
     // --- statements ---------------------------------------------------------------------------------
 
-    /// `let { a, ..rest } = e`: an irrefutable pattern binding.
+    /// Single-pattern bindings share the completion clause coverage check.
+    /// Check the pattern first so inferred tuple and constructor types are known.
+    fn bind_irrefutable(&mut self, pattern: &Pattern, ty: &Ty, span: Span, place: &str) {
+        if self.check_binders(std::slice::from_ref(pattern), span) && self.pattern(pattern, ty) {
+            self.irrefutable(pattern, ty, place);
+        }
+    }
+
     pub(super) fn let_pattern(&mut self, pattern: &Pattern, init: &Expr, span: Span) -> Ty {
         let t = self.expr(init);
-        if !irrefutable(pattern) {
-            let message = format!(
-                "let needs a pattern that always matches; use match for {}",
-                super::coverage::format_pattern(pattern)
-            );
-            self.error(codes::PATTERN, message, span);
-        }
-        if self.check_binders(std::slice::from_ref(pattern), span) {
-            self.pattern(pattern, &t);
-        }
+        self.bind_irrefutable(pattern, &t, span, "A binding pattern");
         if matches!(self.store.prune(&t), Ty::Never) { Ty::Never } else { Ty::Unit }
     }
 
-    /// The binder of a `for` loop (N7): an irrefutable pattern matched against each
-    /// item, in the loop's scope.
     pub(super) fn loop_binder(&mut self, binder: &Pattern, item: Ty) {
         match &binder.kind {
             PatternKind::Wild => {}
             PatternKind::Bind(name) => self.scope.define(&name.name, item, false),
-            _ => {
-                if !irrefutable(binder) {
-                    let message = format!(
-                        "A for loop needs a pattern that always matches; match on the item in the body for {}",
-                        super::coverage::format_pattern(binder)
-                    );
-                    self.error(codes::PATTERN, message, binder.span);
-                }
-                if self.check_binders(std::slice::from_ref(binder), binder.span) {
-                    self.pattern(binder, &item);
-                }
-            }
+            _ => self.bind_irrefutable(binder, &item, binder.span, "A for loop pattern"),
         }
     }
 
@@ -773,23 +758,6 @@ impl Checker<'_> {
         let context = format!("Assignment to {place}");
         self.flow(codes::TYPE_MISMATCH, span, &context, &t, &current);
         if never { Ty::Never } else { Ty::Unit }
-    }
-}
-
-/// A pattern that matches every value of its type.
-fn irrefutable(p: &Pattern) -> bool {
-    match &p.kind {
-        PatternKind::Wild | PatternKind::Bind(_) => true,
-        PatternKind::Tuple(items) => items.iter().all(irrefutable),
-        PatternKind::Alias { pattern, .. } => irrefutable(pattern),
-        PatternKind::Record { fields, .. } => {
-            fields.iter().all(|f| f.pattern.as_ref().is_none_or(irrefutable))
-        }
-        PatternKind::Lit(_)
-        | PatternKind::Range { .. }
-        | PatternKind::Ctor { .. }
-        | PatternKind::Request { .. }
-        | PatternKind::Or(_) => false,
     }
 }
 

@@ -22,7 +22,11 @@ pub(super) struct Exported {
 }
 
 fn param_field(p: &Param, ty: TypeTerm) -> Field {
-    Field { name: Some(p.name.name.clone()), ty, written: p.ty.as_ref().map(written) }
+    Field {
+        name: (!p.name.name.starts_with("#pattern")).then(|| p.name.name.clone()),
+        ty,
+        written: p.ty.as_ref().map(written),
+    }
 }
 
 fn op_field(p: &OpParam, ty: TypeTerm) -> Field {
