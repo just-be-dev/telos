@@ -55,6 +55,27 @@ The block yields `21`. The initializer for `start` runs before handler installat
 
 **Core.** An `if` with an `else` and an exhaustive `match` yield the selected branch’s value. Normally completing branches must agree on a result type. `Never` is compatible with any expected result type. An `if` without `else` has an implicit `else { () }`, so its body must be compatible with `Unit`.
 
+**Core.** A subjectless `match` tests one or more `Bool` expressions in source order.
+Write one arm per line and end with `_ => fallback`. Evaluate each reached condition
+once. Evaluate only the body of the first true arm, or the fallback if all are false.
+Conditions may perform effects just like `if` conditions. The purity restriction on
+pattern guards does not apply. The arms follow the same typing and return-position
+rules as the branches of an `if`/`else` chain.
+
+```text
+fn clamp(n: Int) -> Int {
+    match {
+        n < 0 => 0
+        n > 100 => 100
+        _ => n
+    }
+}
+```
+
+A top-level `=>` inside the braces immediately after `match` identifies this form.
+A block or record subject may still precede a separate set of pattern arms.
+
+
 ```text
 let n = loop {
     let candidate = read_number()
