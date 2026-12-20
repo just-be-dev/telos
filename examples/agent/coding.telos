@@ -1,0 +1,38 @@
+import agent.{agent}
+import std/protocol.{Protocol}
+
+effect Workspace =
+    | Read(path: String) -> String
+    | Write(path: String, content: String) -> Unit
+    | Search(query: String) -> List<String>
+
+effect Shell =
+    | Execute(command: String) -> String
+
+effect Coding =
+    | ..Workspace
+    | ..Shell
+
+effect Approval =
+    | Ask(command: String) -> Bool
+
+effect Process =
+    | Run(command: String) -> String
+
+// A request through Coding needs the full interface, including inherited Execute.
+impl supervised() for Coding {
+    Read(path) => Workspace.Read(path)
+    Write(path, content) => Workspace.Write(path, content)
+    Search(query) => Workspace.Search(query)
+    Execute(command) => {
+        if Approval.Ask(command) {
+            Process.Run(command)
+        } else {
+            "Permission denied"
+        }
+    }
+}
+
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, Protocol<Coding>.request) given supervised()
+}

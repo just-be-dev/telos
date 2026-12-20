@@ -603,7 +603,7 @@ pub enum ExprKind {
     Continue,
     /// `return` or `return value`: leave the innermost function (§2.2).
     Return(Option<Box<Expr>>),
-    /// Parameterized qualifier of a constructor selection, erased during elaboration.
+    /// Parameterized constructor or operation qualifier and its resolved owner.
     TypePath(Box<Type>, String),
     /// Internal fully applied request and its optional source type constraint.
     Request(Box<Expr>, Option<Box<Type>>),

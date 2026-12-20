@@ -1,0 +1,10 @@
+import agent.{agent}
+import std/protocol.{Protocol}
+
+effect Delegation =
+    | ResearchTopic(question: String) -> String
+    | Review(question: String) -> String
+
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, Protocol<Delegation>.request)
+}

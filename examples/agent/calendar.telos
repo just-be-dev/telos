@@ -1,0 +1,14 @@
+import agent.{agent}
+import std/protocol.{Protocol}
+
+type Event =
+    | Meeting(String, String)
+
+effect Calendar =
+    | Schedule(event: Event) -> Event
+    | Events(date: String) -> List<Event>
+    | Count -> Int
+
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, Protocol<Calendar>.request)
+}

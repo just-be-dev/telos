@@ -417,6 +417,7 @@ impl Lowerer {
             ExprKind::Int(n) => Node::Const(Value::Int(Int::from_literal(n))),
             ExprKind::Str(s) => Node::Const(Value::str(s)),
             ExprKind::Bool(b) => Node::Const(Value::Bool(*b)),
+            ExprKind::TypePath(_, n) if self.effect(n).is_some() => Node::Var(n.as_str().into()),
             ExprKind::TypePath(..) | ExprKind::Unit => Node::Const(Value::Unit),
             ExprKind::Tuple(items) => Node::Tuple(items.iter().map(|i| self.expr(i)).collect()),
             ExprKind::Var(name) if name == telos_syntax::prelude::PERFORM_SLOT => {
