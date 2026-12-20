@@ -1,0 +1,20 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A qualified call cannot bypass a conflicting scoped implementation",
+  "source": "qualified-conflict.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.6"],
+  "load": { "failure": { "kind": "runtime", "loc": null } },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": { "line": 6, "col": 26 },
+        "message": "The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)"
+      }
+    ]
+  },
+  "runs": []
+}

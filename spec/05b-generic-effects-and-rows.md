@@ -41,6 +41,19 @@ The eager body of `decimal` resolves its own execution of the call to `render` u
 
 #### 5.6.1 Resolving a request
 
+**Qualified operations.** In `Display<Int>.Show`, the qualifier supplies the type arguments of the effect interface. Instantiate the selected operation with these arguments before checking its operands or its expected type. Unqualified `Display.Show` continues to infer the arguments. Both forms follow the same visibility, inclusion and implementation selection rules. An explicit key must be respected even when the surrounding function declares a single different instance.
+
+```text
+fn example() requires {} {
+    let show = Display<Int>.Show
+    (show(42), show(42) given hexadecimal(), show(42))
+}
+```
+
+With the declarations above, this returns `("42", "0x2A", "42")`. A parameterized operation selected as a function carries its requirement. The implementation is resolved at each call. A nullary operation executes at selection. The qualifier grants no authority. For a pure request constructor, select through the request type, as in `Effect<Display<Int>>.Show` (§5.9).
+
+Supply all key arguments. Trailing determined arguments may be omitted (§5.6.6). The selected implementation fixes them. Check any written determined arguments against that implementation and reject disagreement without trying another implementation.
+
 **Core.** Evidence is the implementation supplied for a requirement. Check ordinary argument and expected types first. Match the requested interface and all type arguments, including declared projections where permitted (§5.6.5). Resolve each operation or required slot of a call in the following order within its current function body.
 
 | Order | Source | Rule |

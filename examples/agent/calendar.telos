@@ -1,4 +1,4 @@
-import agent.{agent, Parser}
+import agent.{agent}
 import std/protocol.{Protocol}
 
 type Event =
@@ -10,6 +10,5 @@ effect Calendar =
     | Count -> Int
 
 fn run_agent(prompt: String, turns: Int) {
-    let parse: Parser<Calendar> = Protocol.request
-    agent(prompt, turns, parse)
+    agent(prompt, turns, Protocol<Calendar>.request)
 }

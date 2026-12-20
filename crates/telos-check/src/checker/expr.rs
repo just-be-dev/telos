@@ -4,12 +4,12 @@ use telos_core::Span;
 use telos_syntax::ast::{
     Arg, BinaryOp, Block, Else, Expr, ExprKind, Ident, If, InterpPart, Lambda, Loop, LoopKind,
     Match, MatchArm, Pattern, PatternKind, Stmt, StmtKind, TRAVERSAL_SOURCE, TRAVERSAL_STATE,
-    Traversal, With,
+    Traversal, TypeKind, With,
 };
 
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
-use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, SiteKind, Tail, TailSite};
+use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, Omit, SiteKind, Tail, TailSite};
 use crate::codes;
 use crate::report::{Insertion, Target, Wrap};
 use crate::requirements::Origin;
@@ -885,32 +885,46 @@ impl Checker<'_> {
         }
     }
 
+    fn constructor_member(&mut self, t: &telos_syntax::ast::Type, name: &str, at: Span) -> Ty {
+        let result = self.resolve(t);
+        let fields = match (&result, name) {
+            (Ty::Union(owner, args), _) => self
+                .store
+                .alternatives(owner, args)
+                .into_iter()
+                .find(|a| a.name == name)
+                .map(|a| a.fields),
+            (Ty::Option(x), "Some") | (Ty::Result(x, _), "Ok") => Some(vec![*x.clone()]),
+            (Ty::Option(_), "None") => Some(vec![]),
+            (Ty::Result(_, row), "Err") => Some(vec![Ty::Error(*row)]),
+            _ => None,
+        };
+        let Some(fields) = fields else {
+            self.error(
+                codes::UNKNOWN_NAME,
+                format!("{} has no constructor {name}", self.fmt(&result)),
+                at,
+            );
+            return Ty::Unknown;
+        };
+        if fields.is_empty() { result } else { self.store.pure_fn(fields, result) }
+    }
+
     fn member(&mut self, object: &Expr, name: &str, at: Span) -> Ty {
         let op_callee = std::mem::take(&mut self.op_callee);
-        if let ExprKind::TypePath(t, _) = &object.kind {
-            let result = self.resolve(t);
-            let fields = match (&result, name) {
-                (Ty::Union(owner, args), _) => self
-                    .store
-                    .alternatives(owner, args)
-                    .into_iter()
-                    .find(|a| a.name == name)
-                    .map(|a| a.fields),
-                (Ty::Option(x), "Some") | (Ty::Result(x, _), "Ok") => Some(vec![*x.clone()]),
-                (Ty::Option(_), "None") => Some(vec![]),
-                (Ty::Result(_, row), "Err") => Some(vec![Ty::Error(*row)]),
-                _ => None,
-            };
-            let Some(fields) = fields else {
-                self.error(
-                    codes::UNKNOWN_NAME,
-                    format!("{} has no constructor {name}", self.fmt(&result)),
-                    at,
-                );
-                return Ty::Unknown;
-            };
-            return if fields.is_empty() { result } else { self.store.pure_fn(fields, result) };
-        }
+        // A qualified operation fixes the key before ambient evidence is
+        // considered. Route it through the ordinary operation checks below.
+        let explicit = if let ExprKind::TypePath(t, owner) = &object.kind {
+            if let Some(Global::Effect(_)) = self.decls.get(owner)
+                && let TypeKind::Name { args, .. } = &t.kind
+            {
+                Some((owner, self.effect_args_omitting(owner, args, t.span, Omit::Fresh)))
+            } else {
+                return self.constructor_member(t, name, at);
+            }
+        } else {
+            None
+        };
         if let Some(t) = self.qualified_ctor(object, name, at) {
             return t;
         }
@@ -949,7 +963,10 @@ impl Checker<'_> {
             self.error(codes::UNKNOWN_NAME, message, at);
             return Ty::Unknown;
         }
-        let o = self.expr(object);
+        let o = match &explicit {
+            Some((owner, _)) => Ty::Effect((*owner).clone()),
+            None => self.expr(object),
+        };
         let o = self.store.prune(&o);
         if let Some(t) = self.task_value_member(&o, name, at) {
             return t;
@@ -996,7 +1013,10 @@ impl Checker<'_> {
                 return Ty::Unknown;
             }
         };
-        let found = self.effect_here_args(&effect, at);
+        let found = match explicit {
+            Some((_, args)) => self.selected_signature(&effect, &args, at),
+            None => self.effect_here_args(&effect, at),
+        };
         let Some((op, args)) = found.and_then(|(e, args)| Some((e.op(name).cloned()?, args)))
         else {
             self.error(codes::UNKNOWN_OPERATION, format!("{effect} has no operation {name}"), at);

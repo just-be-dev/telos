@@ -2247,3 +2247,35 @@ fn main() requires {} { 1 }
     rejected(&source.replace("Catalog<{}>", "Catalog<effect {}>"), "syntax");
     rejected(&source.replace("Catalog<{}>", "Catalog<{ x: Int }>"), "Expected an effect");
 }
+
+#[test]
+fn qualified_operations_pin_the_key_across_calls_and_callbacks() {
+    let source = r#"
+effect Show<T> = | show(x: T) -> String
+impl Show<Int> { show(x) => "number" }
+impl strings() for Show<String> { show(x) => x }
+fn render<T>(x: T) requires Show<T> { Show<T>.show(x) }
+fn both() requires Show<String> {
+    (render("text"), Show<Int>.show(1), List.map([1, 2], Show<Int>.show))
+}
+fn main() requires {} { both() given strings() }
+"#;
+    assert_eq!(run(source), r#"("text", "number", ["number", "number"])"#);
+    rejected(&source.replace("Show<Int>.show(1)", "Show<Int>.show(\"x\")"), "expected Int");
+    rejected(&source.replace("Show<Int>.show(1)", "Show<Int>.missing(1)"), "no operation missing");
+    rejected(
+        &source.replace("Show<Int>.show(1)", "Show<Int, Int>.show(1)"),
+        "takes 1 type argument",
+    );
+}
+
+#[test]
+fn qualified_execution_requires_authority_but_construction_is_pure() {
+    let source = r#"
+effect Fetch<T> = | get(id: Int) -> T
+fn main() requires {} { Fetch<String>.get(1) }
+"#;
+    rejected(source, "requires Fetch");
+    let pure = source.replace("Fetch<String>.get", "Effect<Fetch<String>>.get");
+    load(&Source::new("request.telos", &pure).expect("source")).expect("pure constructor");
+}

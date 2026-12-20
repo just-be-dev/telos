@@ -1,0 +1,27 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Qualified operations select a key and dispatch under the current implementation",
+  "source": "qualified-operations.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.6"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "nullary selections, direct calls and a saved operation under scoped overrides",
+      "mode": "call",
+      "entry": "selected",
+      "args": [],
+      "expect": { "value": { "tuple": [
+        { "string": "int" }, { "string": "string" }, { "string": "yes" },
+        { "string": "number" }, { "string": "local" }, { "string": "number" }
+      ] } }
+    },
+    {
+      "name": "the implementation determines omitted trailing arguments",
+      "mode": "call",
+      "entry": "determined",
+      "args": [],
+      "expect": { "value": { "tuple": [{ "string": "yes" }, { "bool": false }] } }
+    }
+  ]
+}

@@ -218,7 +218,7 @@ type EditorEvent =
 
 A `Click(p)` can inhabit all three unions containing that constructor. Two declarations named `Open` in `DoorState` and `ConnectionState` remain distinct even with identical payloads. Use `DoorState.Open` when the short name is ambiguous. Repeated expansion of the same identity with the same payload contributes one case. Reject incompatible instantiations of one identity in the same row. Opaque types preserve their abstraction boundary.
 
-**Constructor selection.** A named type may qualify a visible constructor. In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.
+**Qualified selection.** A named type may qualify a visible constructor. An applied effect interface may qualify an operation (§5.6.1). In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.
 
 ```text
 type Event<T> = | Received(T) | Closed
@@ -231,7 +231,7 @@ let closed = Incoming.Closed
 let items = [1, 2] |> List.map(Maybe<Int>.Some)
 ```
 
-Resolve transparent aliases, substitute type arguments and expand included constructors before selection. Check visibility at every step (§11.5). Selecting a payload constructor produces a pure function with its declared argument list and instantiated result type. Selecting a nullary constructor produces the value itself. A type argument cannot change the identity of a constructor. Reject unknown members and incompatible payloads. An unconstrained type parameter alone supplies no constructor evidence.
+**Constructor selection.** Resolve transparent aliases, substitute type arguments and expand included constructors before selection. Check visibility at every step (§11.5). Selecting a payload constructor produces a pure function with its declared argument list and instantiated result type. Selecting a nullary constructor produces the value itself. A type argument cannot change the identity of a constructor. Reject unknown members and incompatible payloads. An unconstrained type parameter alone supplies no constructor evidence.
 
 The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§5.9). A structural implementation may also select a statically bound label with `U.[k]` or `Effect<F>.[k]` (§5.6.3). Record construction continues to supply fields and an optional remainder (§2.3.2).
 
