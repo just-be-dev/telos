@@ -205,7 +205,7 @@ def judge(_closed_model, case: OpenCase) -> dict:
         finding(CRASH, chk.raw[-600:])
         return out
     if chk.status == "incomplete" or any(d.code == "unchecked" for d in chk.diagnostics):
-        out["incomplete"] = sorted({d.code + ": " + d.message for d in chk.diagnostics})
+        out["incomplete"] = sorted({d.code + ": " + d.message for d in chk.diagnostics if d.code == "unchecked"})
         return out
     if codes - REJECTING:
         finding(OTHER_DIAG, "; ".join(f"{d.code}: {d.message}" for d in chk.errors() if d.code not in REJECTING))

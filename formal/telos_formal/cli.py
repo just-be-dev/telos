@@ -179,9 +179,11 @@ def run(args) -> int:
         print("findings: none")
     if args.expect_findings:
         # Sensitivity runs: the build is known to be wrong, so finding nothing is the failure.
-        confirmed = sum(1 for r in findings for f in r["findings"] if f.get("confirmed"))
-        print(f"confirmed soundness findings: {confirmed} (expected at least 1)")
-        return 0 if confirmed else 1
+        want = args.expect_findings
+        hits = sum(1 for r in findings for f in r["findings"]
+                   if f["kind"].startswith(want) and f.get("confirmed", True))
+        print(f"confirmed `{want}` findings: {hits} (expected at least 1)")
+        return 0 if hits else 1
     if args.baseline:
         gone = len(known - set(current))
         print(f"baseline {args.baseline}: {len(current) - len(new)} known, {len(new)} new, {gone} no longer found")
@@ -205,8 +207,9 @@ def main(argv=None) -> int:
     r.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "out", "run"))
     r.add_argument("--label", default="")
     r.add_argument("--quiet", action="store_true")
-    r.add_argument("--expect-findings", action="store_true",
-                   help="succeed only when a confirmed soundness finding exists (sensitivity runs)")
+    r.add_argument("--expect-findings", nargs="?", const="soundness", default=None, metavar="KIND",
+                   help="sensitivity runs: succeed only when a confirmed finding whose kind starts with KIND "
+                        "(default: soundness) exists")
     r.add_argument("--baseline", help="JSON list of known findings; exit 1 only for findings not in it")
     r.add_argument("--write-baseline", help="write the findings of this run as a baseline")
     r.set_defaults(fn=run)

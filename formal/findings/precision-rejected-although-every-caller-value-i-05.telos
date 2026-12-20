@@ -1,0 +1,21 @@
+// telos-formal finding (open): precision: rejected although every caller value is covered and the match covers its row
+// case: join [B] :: Ok(_) ;; Err(A) ;; _
+// detail: unreachable: This match arm _ is unreachable; earlier arms match first
+// expect-check: rejected unreachable
+// expect-run: exit 1
+error A
+error B(code: Int)
+error C(flag: Bool, why: String)
+type Color = | Red | Green | Blue
+type Shape = | Dot | Circle(Int) | Pair(Bool, Color)
+type Nat = | Z | S(Nat)
+fn h(r, c: Bool) {
+    let s = if c { r } else { Err(A) }
+    match s {
+        Ok(_) => 1
+        Err(A) => 2
+        _ => 3
+    }
+}
+fn g0() -> Result<Bool, B> { Err(B(2)) }
+fn main() -> List<Int> { [h(g0(), true)] }

@@ -110,7 +110,7 @@ def judge(model: Model, case: Case, witnesses_per_class=2) -> dict:
         # admitted limit of the implementation, counted but not compared. The status
         # is `rejected` when another error accompanies the `incomplete[unchecked]`
         # note; the coverage verdict is missing all the same.
-        out["incomplete"] = sorted({d.code + ": " + d.message for d in chk.diagnostics})
+        out["incomplete"] = sorted({d.code + ": " + d.message for d in chk.diagnostics if d.code == "unchecked"})
         return out
 
     # 1. coverage, against the checker.

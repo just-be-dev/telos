@@ -375,3 +375,34 @@ run = "editors/zed/verify-build.sh"
 description = "Browse Effect Solutions guides, e.g. `list` or `show <topic>`"
 depends = ["deps"]
 run = "bunx effect-solutions"
+
+# --- formal bug finder (formal/README.md) ---------------------------------------------
+# Developer tooling only: Python and Z3 from formal/uv.lock in formal/.venv, nothing
+# shipped. It asks the built `telos` CLI questions; it changes no product code.
+
+[tasks."formal:check"]
+description = "SMT-backed bounded search for match-coverage bugs in the checker and runtime (about 15 minutes); fails on findings not in formal/known/main.json"
+depends = ["build:cli"]
+dir = "formal"
+tools = { uv = "0.9.26" }
+run = "uv run python -m telos_formal run --telos ../target/debug/telos --baseline known/main.json --out out/check"
+
+[tasks."formal:quick"]
+description = "A two-minute cut of formal:check (at most 2 arms, 500 sampled cases per scenario)"
+depends = ["build:cli"]
+dir = "formal"
+tools = { uv = "0.9.26" }
+run = "uv run python -m telos_formal run --telos ../target/debug/telos --baseline known/main.json --max-arms 2 --samples 500 --out out/quick"
+
+[tasks."formal:replay"]
+description = "Run the minimized findings in formal/findings against the built CLI; fails when one behaves differently than recorded"
+depends = ["build:cli"]
+dir = "formal"
+tools = { uv = "0.9.26" }
+run = "uv run python -m telos_formal replay --telos ../target/debug/telos findings/*.telos"
+
+[tasks."formal:sensitivity"]
+description = "Check that the bug finder detects seeded mutations and the pre-fix revision d7baa17 (builds each: slow)"
+dir = "formal"
+tools = { uv = "0.9.26" }
+run = "scripts/sensitivity.sh"
