@@ -377,9 +377,7 @@ the whole run with status 4. See [the example](../examples/std/testing.telos)
 (`mise run telos:run examples/std/testing.telos`) and [the self-tests](../test/std/test.telos)
 (`mise run std:test test`).
 
-**Cases and running.** A body is the trailing closure of `test`, `skip` and
-`within` (spec §3.1.1): `test("name") { ... }` is `test("name", fn() { ... })`.
-Nothing runs while cases are built.
+**Cases and running.** Nothing runs while cases are built.
 
 | Function | Type | Notes |
 | --- | --- | --- |
