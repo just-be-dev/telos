@@ -4,7 +4,7 @@
 // answer `import std/...` from the sources compiled into telos-modules; nothing here
 // supplies them.
 //
-//   node scripts/std-test.ts                 std/, test/std and examples/std
+//   node scripts/std-test.ts                 std/, test/std, test/lang and examples/std
 //   node scripts/std-test.ts option list     only files whose name contains a filter
 //
 // A test file is an ordinary Telos program. Each zero-argument function preceded by
@@ -18,6 +18,12 @@
 // themselves included, must check as `verified` (not `incomplete`). The Wasm host must
 // load the same files, reject the same ones with the same codes, and produce the same
 // values and defects.
+//
+// test/lang holds language-behaviour suites written with std/test: each file's `main`
+// runs its cases and is one `// expect: Ok("N passed, 0 failed, 0 skipped, N total")`
+// entry, so a failing case shows as `Err(TestsFailed(...))` with one line per failed
+// check, and a lost or added case changes the count. The summary line adds up those
+// std/test cases.
 //
 // Uses target/debug/telos; the mise task builds it first. Exit status 1 on any failure.
 
@@ -80,6 +86,9 @@ const cases = (text: string): Case[] => {
 };
 
 // --- the Wasm host ----------------------------------------------------------------
+
+/** std/test cases run inside entries that expect `Ok("N passed, ...")`. */
+let suiteCases = 0;
 
 const wasm = TelosWasm.instantiateSync(new WebAssembly.Module(readWasm()));
 
@@ -163,6 +172,8 @@ const testFile = (file: string, reject: boolean) =>
     if (js.load !== null) failures.push(`${name}: Wasm: does not load: ${JSON.stringify(js.load)}`);
     for (const c of found) {
       ran++;
+      const suite = /^Ok\("(\d+) passed, 0 failed, (\d+) skipped, \d+ total"\)$/.exec(c.expected);
+      if (suite) suiteCases += Number(suite[1]) + Number(suite[2]);
       const run = telos(["run", "--entry", c.entry, file]);
       const inWasm = js.runs.get(c.entry);
       if (c.kind === "value") {
@@ -200,6 +211,7 @@ const program = Effect.gen(function* () {
   const plan = [
     ...files("std").map((f) => ({ f, reject: false })),
     ...files("test/std").map((f) => ({ f, reject: false })),
+    ...files("test/lang").map((f) => ({ f, reject: false })),
     ...files("examples/std").map((f) => ({ f, reject: false })),
     ...files("test/std/reject").map((f) => ({ f, reject: true })),
   ].filter(({ f }) => keep(f));
@@ -212,7 +224,7 @@ const program = Effect.gen(function* () {
     for (const failure of r.failures) console.log(`FAIL ${failure}`);
   }
   console.log(
-    `${ran - failed}/${ran} std checks passed (${plan.length} files; native CLI and Wasm)`,
+    `${ran - failed}/${ran} std checks passed (${plan.length} files, ${suiteCases} std/test cases; native CLI and Wasm)`,
   );
   return failed === 0 && plan.length > 0 ? 0 : 1;
 });
