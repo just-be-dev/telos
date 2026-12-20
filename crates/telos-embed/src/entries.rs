@@ -52,7 +52,7 @@ impl Entries {
                         effects.insert(effect.name.name.clone());
                     }
                 }
-                Decl::Fn(f) if f.name.name.starts_with("#members:") => {}
+                Decl::Fn(f) if f.name.name.starts_with("#members:") || is_library_reversed(f) => {}
                 Decl::Fn(f) => {
                     let requirements = checked.requirements(f.name.as_str()).to_vec();
                     functions.insert(
@@ -69,4 +69,19 @@ impl Entries {
         }
         Self { functions, effects }
     }
+}
+
+/// Is `f` the traversal prelude's `reversed` (§2.3.8), which the checker links into
+/// a program that does not declare its own? It is the library's, not an entry: a
+/// source load does not list it either (`telos_check::Report::signatures`). An
+/// artifact does not record which declarations were linked, so tell by the body,
+/// which applies the hidden constructor `#reversed`: no program can name it, so a
+/// `reversed` the program declares is never taken for the library's.
+fn is_library_reversed(f: &ast::FnDecl) -> bool {
+    f.name.name == "reversed"
+        && matches!(
+            f.body.stmts.as_slice(),
+            [ast::Stmt { kind: ast::StmtKind::Expr(ast::Expr { kind: ast::ExprKind::Call { callee, .. }, .. }), .. }]
+                if matches!(&callee.kind, ast::ExprKind::Var(name) if name == telos_ir::library::REVERSED_VIEW)
+        )
 }

@@ -85,6 +85,46 @@ fn an_artifact_runs_as_its_source() {
     }
 }
 
+/// The functions the checker reports, which a source load lists (`load` in the Wasm
+/// protocol): the traversal prelude's are left out, the program's own are in.
+fn reported(program: &telos::Program) -> Vec<String> {
+    program
+        .report()
+        .signatures
+        .iter()
+        .filter(|(_, s)| s.kind == telos_check::DeclKind::Function)
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+#[test]
+fn entries_are_the_programs_functions_and_not_the_preludes() {
+    for (text, expected) in [
+        // The prelude's `reversed` is linked (and callable from Telos), not an entry.
+        ("fn main() -> Int { 1 }", vec!["main"]),
+        (
+            "fn main() -> Int {\n    mut n = 0\n    for d in reversed([1, 2]) { n = n * 10 + d }\n    n\n}",
+            vec!["main"],
+        ),
+        // A program's own `reversed` is an entry, from source and from an artifact.
+        (
+            "fn reversed(xs: List<Int>) -> Int { 0 }\nfn main() -> Int { reversed([]) }",
+            vec!["main", "reversed"],
+        ),
+        (
+            "type Reversed = | Rev(Int)\nfn reversed(n: Int) -> Reversed { Rev(n) }\nfn main() -> Int { 1 }",
+            vec!["main", "reversed"],
+        ),
+    ] {
+        let source = source("entries", text);
+        let from_source = load(&source).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        let from_artifact = embed::Program::load(compile(&source).unwrap().artifact()).unwrap();
+        assert_eq!(from_source.entries(), expected, "{text}");
+        assert_eq!(from_artifact.entries(), expected, "{text}");
+        assert_eq!(reported(&from_source), expected, "{text}");
+    }
+}
+
 #[test]
 fn an_artifact_decodes_to_the_checked_program_and_reencodes_identically() {
     for (name, text) in examples() {

@@ -425,23 +425,9 @@ fn artifacts_answer_as_their_source_does() {
         match (s.op.as_str(), sj.get("ok"), aj.get("ok")) {
             ("load", Some(so), Some(ao)) => {
                 assert_eq!(a.op, "load_artifact");
-                for key in ["program", "effects"] {
+                for key in ["program", "effects", "functions"] {
                     assert_eq!(so.get(key), ao.get(key), "{key} of {}", s.request);
                 }
-                // An artifact also lists the traversal prelude's `reversed`, which the
-                // checker linked into the program (callable either way): the artifact
-                // does not record which declarations were the library's.
-                let names = |o: &Json| match o.get("functions") {
-                    Some(Json::Array(items)) => items
-                        .iter()
-                        .filter_map(
-                            |j| if let Json::String(s) = j { Some(s.clone()) } else { None },
-                        )
-                        .filter(|n| n != "reversed")
-                        .collect::<Vec<_>>(),
-                    other => panic!("functions: {other:?}"),
-                };
-                assert_eq!(names(so), names(ao), "functions of {}", s.request);
             }
             ("contract", _, _) => {
                 // A contract is read from the checker's report, which an artifact

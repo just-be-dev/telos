@@ -99,8 +99,8 @@ the task fails if the runtime-only module is over 500 KiB compressed):
 
 | Module                           | Raw        | gzip -9   | brotli -11 |
 | -------------------------------- | ---------- | --------- | ---------- |
-| `telos.wasm` (full)              | 3381.2 KiB | 980.4 KiB | 695.7 KiB  |
-| `telos-runtime.wasm` (artifacts) | 1180.6 KiB | 373.7 KiB | 287.8 KiB  |
+| `telos.wasm` (full)              | 3381.3 KiB | 980.5 KiB | 696.0 KiB  |
+| `telos-runtime.wasm` (artifacts) | 1180.8 KiB | 373.7 KiB | 287.9 KiB  |
 
 **Cost** (`mise run wasm:bench`: medians on one machine, Node 24, Apple
 silicon; a sample, not a benchmark). Loading an artifact skips parsing and checking,
