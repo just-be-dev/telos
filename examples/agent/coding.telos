@@ -1,4 +1,4 @@
-import agent.{agent, Parser}
+import agent.{agent}
 import std/protocol.{Protocol}
 
 effect Workspace =
@@ -34,6 +34,5 @@ impl supervised() for Coding {
 }
 
 fn run_agent(prompt: String, turns: Int) {
-    let parse: Parser<Coding> = Protocol.request
-    agent(prompt, turns, parse) given supervised()
+    agent(prompt, turns, Protocol<Coding>.request) given supervised()
 }

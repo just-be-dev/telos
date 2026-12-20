@@ -1022,14 +1022,22 @@ impl<'p> Checker<'p> {
         if let Some((n, args)) = &self.selected_effect
             && n == effect
         {
-            let args = args.clone();
-            let (sig, keys) = self.effect_sig(effect)?;
-            for (k, t) in keys.iter().zip(&args) {
-                self.unify(codes::TYPE_MISMATCH, at, "Selected operation", k, t);
-            }
-            return Some((sig, keys));
+            return self.selected_signature(effect, &args.clone(), at);
         }
         self.effect_here_args(effect, at)
+    }
+
+    fn selected_signature(
+        &mut self,
+        effect: &str,
+        selected: &[Ty],
+        at: Span,
+    ) -> Option<(EffectSig, Vec<Ty>)> {
+        let (sig, args) = self.effect_sig(effect)?;
+        for (arg, written) in args.iter().zip(selected) {
+            self.unify(codes::TYPE_MISMATCH, at, "Selected operation", arg, written);
+        }
+        Some((sig, args))
     }
 
     fn effect_sig(&mut self, effect: &str) -> Option<(EffectSig, Vec<Ty>)> {

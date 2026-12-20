@@ -46,7 +46,7 @@ test("the derived catalog flattens includes and hides internal capabilities", as
   });
 });
 
-const mathSource = `import agent.{agent, Parser}
+const mathSource = `import agent.{agent}
 import std/protocol.{Protocol}
 
 effect Math = | Double(Int) -> Int | Positive(value: Int) -> Bool
@@ -55,8 +55,7 @@ impl local() for Math {
     Positive(value) => value > 0
 }
 fn run_agent(prompt: String, turns: Int) {
-    let parse: Parser<Math> = Protocol.request
-    agent(prompt, turns, parse) given local()
+    agent(prompt, turns, Protocol<Math>.request) given local()
 }`;
 
 test("a Telos-only tool with positional input needs no JS dispatcher", async () => {
@@ -305,7 +304,7 @@ test("unsafe integer arguments fail before dispatch", async () => {
 });
 
 test("two protocols in one scope select their own catalogs and requests", async () => {
-  const both = build(`import agent.{agent, Parser}
+  const both = build(`import agent.{agent}
 import std/protocol.{Protocol}
 
 effect Numbers = | Count -> Int
@@ -314,10 +313,8 @@ impl numbers() for Numbers { Count => 42 }
 impl words() for Words { Greet => "hello" }
 
 fn run_agent(prompt: String, turns: Int) {
-    let count: Parser<Numbers> = Protocol.request
-    let greet: Parser<Words> = Protocol.request
-    let text = (agent(prompt, turns, greet) given words())!
-    agent(text, turns, count) given numbers()
+    let text = (agent(prompt, turns, Protocol<Words>.request) given words())!
+    agent(text, turns, Protocol<Numbers>.request) given numbers()
 }`);
   const call = (name) => ({ tools }) => {
     assert.deepEqual(tools.map((tool) => tool.name), [name]);

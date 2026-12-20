@@ -1,4 +1,4 @@
-import agent.{agent, Parser}
+import agent.{agent}
 import std/protocol.{Protocol}
 
 effect Delegation =
@@ -6,6 +6,5 @@ effect Delegation =
     | Review(question: String) -> String
 
 fn run_agent(prompt: String, turns: Int) {
-    let parse: Parser<Delegation> = Protocol.request
-    agent(prompt, turns, parse)
+    agent(prompt, turns, Protocol<Delegation>.request)
 }

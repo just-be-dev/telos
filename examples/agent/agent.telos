@@ -16,13 +16,9 @@ pub error TurnLimit
 pub error DuplicateCall
 
 // The same F selects both operations. Forward the parser's row R at the call.
-pub type Parser<F> = fn(String, Json) -> Result<Effect<F>, DecodeError> requires Protocol<F>
-type Catalog<F> = fn(Int) -> List<Operation> requires Protocol<F>
-
 pub fn agent<F, R>(prompt: String, turns: Int,
     parse: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R) {
-    let read_catalog: Catalog<F> = Protocol.catalog
-    let catalog = read_catalog(8)
+    let catalog = Protocol<F>.catalog(8)
     mut messages: List<Message> = [User(prompt)]
     mut remaining = turns
     loop {

@@ -401,6 +401,7 @@ impl super::members::Expansion {
                 out.members.fresh_sites(e);
                 match &mut e.kind {
                     ExprKind::Block(b) => local(b),
+                    ExprKind::TypePath(t, _) => subst(t),
                     ExprKind::Lambda(l) => {
                         local(&mut l.body);
                         for ty in
