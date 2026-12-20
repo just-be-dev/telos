@@ -39,6 +39,39 @@ Artifacts are trusted input: load only artifacts you compiled or authenticated.
 The format version must match the runtime's. See [artifacts.md](artifacts.md)
 for the format, versioning, trust model and limits.
 
+### Step budgets and frame limits depend on the engine
+
+The runtime has two engines. A fast path runs the functions it could compile at
+load as register bytecode. The reference tree walker runs everything else and
+is the fallback. `Program::reference()` runs on the tree walker alone, and
+`Program::fast_coverage()` reports how many functions compiled. Both engines
+give the same results, requests, defects (code, message, span), cancellation
+and task order. **Step counts and frame use differ**, so do not rely on them as
+exact numbers:
+
+- **A step is an implementation-defined unit.** On the fast path one bytecode
+  instruction is one step. On the tree walker one machine transition is one
+  step. The same program can take several times fewer steps on the fast path.
+  The count is deterministic for a given program and runtime build, and it is
+  the same natively and in Wasm, but it can change between releases. Use
+  `step(budget)` to bound how long one call runs before control returns to
+  you, not as a portable meter of work.
+- **Pausing is invisible to the program.** Running out of budget returns
+  `Paused` (Wasm: `{status: "paused"}`). Stepping again continues exactly where
+  it stopped. It is not a task switch, and a budget is never overspent.
+- **`Limits::max_frames` bounds the stack, not the recursion depth.** A
+  non-tail call between compiled functions takes about one frame, and on the
+  tree walker about two. So the same limit admits roughly twice the depth on
+  the fast path. Under `max_frames: 1000`, a simple recursive function reaches
+  depth 999 on the fast path and 498 on the tree walker. Exceeding the limit
+  still ends the run with the same frame-limit defect. Choose the limit for
+  the memory you allow, with headroom, not to cut programs off at an exact
+  depth.
+
+Whether a step should become a specified, portable unit is an open question
+in the spec ([§13](../spec/13-decisions-and-references.md), open
+decision 12, "logical metering").
+
 For journals, replay and recovery, use the native `telos-journal` crate. See
 [its README](../crates/telos-journal/README.md).
 
