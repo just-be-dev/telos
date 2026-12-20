@@ -57,13 +57,13 @@ remainder sign, short-circuit, break/continue/return) and `tests/handlers.telos`
 
 The prototype refuses rather than diverges:
 
-| test | interpreter | native | Wasm |
-|---|---|---|---|
-| overflow | `9223372036854775808` (bigint) | traps: overflow → fallback | same |
-| divzero | division-by-zero error | traps | traps |
-| spin (`loop {}`) | runs until killed | fuel exhausted | fuel exhausted |
-| deep (1e6 non-tail calls) | `1000000` | `1000000` (256 MiB thread stack) | V8 stack exhausted → fallback |
-| handler_escape (`break` out of `given`) | `2` | refused at lowering | refused |
+| test                                    | interpreter                    | native                           | Wasm                          |
+| --------------------------------------- | ------------------------------ | -------------------------------- | ----------------------------- |
+| overflow                                | `9223372036854775808` (bigint) | traps: overflow → fallback       | same                          |
+| divzero                                 | division-by-zero error         | traps                            | traps                         |
+| spin (`loop {}`)                        | runs until killed              | fuel exhausted                   | fuel exhausted                |
+| deep (1e6 non-tail calls)               | `1000000`                      | `1000000` (256 MiB thread stack) | V8 stack exhausted → fallback |
+| handler_escape (`break` out of `given`) | `2`                            | refused at lowering              | refused                       |
 
 Telos `Int` is arbitrary precision; the AOT code is i64. On overflow the AOT
 run fails and the host reruns the program in the interpreter. That rerun is
@@ -81,18 +81,18 @@ was heavily loaded (load average 80–290 on 10 cores)**: ratios are indicative,
 absolute numbers are noisy.
 Raw data (`results/bench-*.txt`, `results/*.json`) was not kept.
 
-| workload | tree walker | bytecode fast path¹ | Lua 5.4 | native | Wasm (V8) | Lua ÷ native | Lua ÷ Wasm |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| fuel off | | | | | | | |
-| fib | 149.9 | 22.2 | 5.50 | 0.374 | 0.380 | 14.7× | 14.5× |
-| arith_loop | 721.3 | 49.2 | 19.45 | 1.43 | 2.65 | 13.6× | 7.4× |
-| tail_rec | 900.1 | 44.8 | 22.61 | 0.696 | 1.07 | 32.5× | 21.0× |
-| effects_state² | 109.8 | 58.7 | 17.75 | 0.062 | 0.275 | 286× | 64.5× |
-| fuel on | | | | | | | |
-| fib | | | 5.46 | 0.648 | 0.534 | 8.4× | 10.2× |
-| arith_loop | | | 19.41 | 1.82 | 2.76 | 10.7× | 7.0× |
-| tail_rec | | | 22.40 | 0.941 | 1.27 | 23.8× | 17.6× |
-| effects_state² | | | 18.03 | 0.103 | 0.271 | 175× | 66.5× |
+| workload       | tree walker | bytecode fast path¹ | Lua 5.4 | native | Wasm (V8) | Lua ÷ native | Lua ÷ Wasm |
+| -------------- | ----------: | ------------------: | ------: | -----: | --------: | -----------: | ---------: |
+| fuel off       |             |                     |         |        |           |              |            |
+| fib            |       149.9 |                22.2 |    5.50 |  0.374 |     0.380 |        14.7× |      14.5× |
+| arith_loop     |       721.3 |                49.2 |   19.45 |   1.43 |      2.65 |        13.6× |       7.4× |
+| tail_rec       |       900.1 |                44.8 |   22.61 |  0.696 |      1.07 |        32.5× |      21.0× |
+| effects_state² |       109.8 |                58.7 |   17.75 |  0.062 |     0.275 |         286× |      64.5× |
+| fuel on        |             |                     |         |        |           |              |            |
+| fib            |             |                     |    5.46 |  0.648 |     0.534 |         8.4× |      10.2× |
+| arith_loop     |             |                     |   19.41 |   1.82 |      2.76 |        10.7× |       7.0× |
+| tail_rec       |             |                     |   22.40 |  0.941 |      1.27 |        23.8× |      17.6× |
+| effects_state² |             |                     |   18.03 |  0.103 |     0.271 |         175× |      66.5× |
 
 ms. ¹ The register-bytecode fast path on branch
 `helm/plato/implement-and-measure-an-aggressive-fast` (c17e382), timed with its
@@ -107,16 +107,16 @@ Fuel (a decrement and test on each function entry and loop iteration) costs
 
 ### Build time, size, startup
 
-| | fib | arith_loop | tail_rec | effects_state |
-|---|---:|---:|---:|---:|
-| `telos compile` → `.telosc` (ms) | 50 / 7 warm | 7 | 8 | 7 |
-| emit C (ms) | 8 | 8 | 7 | 8 |
-| `cc -O2` C + harness (ms) | 269 | 177 | 166 | 194 |
-| emit Wasm (ms) | 12 | 7 | 10 | 6 |
-| `.telosc` (bytes) | 3057 | 3051 | 3475 | 3453 |
-| program object `.o` (bytes) | 1552 | 1416 | 1744 | 1472 |
-| Wasm module (bytes) | 387 | 400 | 484 | 508 |
-| Wasm compile+instantiate (ms) | 0.64 | 0.64 | 1.69 | 0.74 |
+|                                  |         fib | arith_loop | tail_rec | effects_state |
+| -------------------------------- | ----------: | ---------: | -------: | ------------: |
+| `telos compile` → `.telosc` (ms) | 50 / 7 warm |          7 |        8 |             7 |
+| emit C (ms)                      |           8 |          8 |        7 |             8 |
+| `cc -O2` C + harness (ms)        |         269 |        177 |      166 |           194 |
+| emit Wasm (ms)                   |          12 |          7 |       10 |             6 |
+| `.telosc` (bytes)                |        3057 |       3051 |     3475 |          3453 |
+| program object `.o` (bytes)      |        1552 |       1416 |     1744 |          1472 |
+| Wasm module (bytes)              |         387 |        400 |      484 |           508 |
+| Wasm compile+instantiate (ms)    |        0.64 |       0.64 |     1.69 |          0.74 |
 
 The C path's build is dominated by spawning clang (~170–270 ms). Emitting Wasm
 takes under 12 ms, and the module is about 1/7 the size of the `.telosc`. For
