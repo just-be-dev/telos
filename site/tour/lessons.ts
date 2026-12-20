@@ -42,9 +42,9 @@ export const lessons: ReadonlyArray<Lesson> = [
     group: "Basics",
     title: "Values and names",
     intro:
-      "`let` gives a value a name. Write `let name = value`, then use the name on any later line in place of the value.",
+      "`let` gives a value a name. Write `let name = value`, and later lines in the same block can use the name instead of the value.",
     explanation:
-      "The last expression is the result. Here it’s a tuple, two values in parentheses: the product `rows * seats`, and the `Bool` from comparing `rows` with `seats`.",
+      "The last expression is the result. Here it’s a tuple, a group of values in parentheses. This one holds the product `rows * seats` and a `Bool` from comparing `rows` with `seats`.",
     challenge: "Change `rows` to `7`. Both parts of the result update.",
     source: `let rows = 6
 let seats = 7
@@ -73,10 +73,10 @@ message`,
     group: "Basics",
     title: "Functions",
     intro:
-      "A function names a calculation so you can reuse it. Define one with `fn`, list its parameters with their types, and give the return type after `->`.",
+      "Define a function with `fn`. Each parameter has a type, and the return type follows `->`. Call it with arguments in parentheses.",
     explanation:
-      "`add` takes two `Int` parameters and returns an `Int`. Call it with `add(2, 3)`. A function can also take another function as an argument. When the last argument is a function, write it in braces after the parentheses, as in `twice(5) { x => x * 3 }`. That is the same as `twice(5, fn(x) { x * 3 })`. This is called a trailing closure. If a program only defines functions, the tour calls `main()` for you.",
-    challenge: "Change the trailing closure to `x => x + 10`. What does `twice(5)` give now?",
+      "`add(2, 3)` returns `5`. `twice` applies the function `f` two times. When the last argument is a function, you can write it in braces after the call: `twice(5) { x => x * 3 }`. That is a trailing closure, and it means the same as `twice(5, fn(x) { x * 3 })`. A program that only defines functions runs `main()`.",
+    challenge: "Change the trailing closure to `x => x + 10`. What is the second value now?",
     source: `fn add(a: Int, b: Int) -> Int {
     a + b
 }
