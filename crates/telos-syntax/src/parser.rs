@@ -1478,7 +1478,7 @@ impl Parser<'_> {
                 let span = self.span_from(clause_start);
                 clauses.push(Clause { op, patterns, resume, body, span });
             } else {
-                if (self.is_upper_at(0) || self.is_ident()) && self.is_word_at("when", 1) {
+                if (self.is_upper_at(0) || self.is_ident()) && self.at_reverse_conditional(1) {
                     return Err(syntax_error(
                         "Guards are allowed on match and catch arms only, not on operation clauses",
                         self.peek_at(1).span,
@@ -2411,22 +2411,31 @@ impl Parser<'_> {
             && !self.at_coalesce()
     }
 
+    fn at_reverse_conditional(&self, offset: usize) -> bool {
+        self.is_sym_at(Symbol::Question, offset)
+            && self.is_sym_at(Symbol::Gt, offset + 1)
+            && self.peek_at(offset).span.end == self.peek_at(offset + 1).span.start
+    }
+
+    fn conditional_operator(&mut self) -> PResult<bool> {
+        let reverse = self.at_reverse_conditional(0);
+        let q = self.next_as(LayoutRole::Infix).span;
+        if reverse {
+            self.next_as(LayoutRole::Joined);
+        } else if self.start() == q.end {
+            return Err(syntax_error("Separate both sides of infix `?` with whitespace", q));
+        }
+        if self.start() == self.prev_end || self.is_eof() {
+            return Err(self
+                .error_here("Expected whitespace and an operand after the conditional operator"));
+        }
+        Ok(reverse)
+    }
+
     #[inline(never)]
     fn conditional_tail(&mut self, start: u32, left: Expr) -> PResult<Expr> {
         self.nested(|p| {
-            let q = p.next_as(LayoutRole::Infix).span;
-            let joined = p.start() == q.end;
-            let reverse = joined && p.is_sym(Symbol::Gt);
-            if reverse {
-                p.next_as(LayoutRole::Joined);
-            } else if joined {
-                return Err(syntax_error("Separate both sides of infix `?` with whitespace", q));
-            }
-            if p.start() == p.prev_end || p.is_eof() {
-                return Err(p.error_here(
-                    "Expected whitespace and an operand after the conditional operator",
-                ));
-            }
+            let reverse = p.conditional_operator()?;
             let right = p.binary(0)?;
             if p.at_conditional() {
                 return Err(p.error_here("Parenthesize nested `?` or `?>` expressions"));
@@ -3350,7 +3359,7 @@ impl Parser<'_> {
         self.is_word("catch") && !self.peek().newline_before && self.is_sym_at(Symbol::LBrace, 1)
     }
 
-    /// `{ pattern [when guard] => body ... }`, one arm per line: the arms of a `match` or
+    /// `{ pattern [?> guard] => body ... }`, one arm per line: the arms of a `match` or
     /// a `catch` (`what`). Guards are provisional (audit decision P1).
     fn arms(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
         self.with_header(Header::None, |p| p.arm_list(what))
@@ -3396,8 +3405,8 @@ impl Parser<'_> {
             } else {
                 self.pattern()?
             };
-            let guard = if self.is_word("when") {
-                self.next();
+            let guard = if self.at_conditional() && self.at_reverse_conditional(0) {
+                self.conditional_operator()?;
                 Some(self.expression()?)
             } else {
                 None

@@ -1,6 +1,6 @@
 fn size(x: Int) -> String {
     match x {
-        n when n > 3 => "big"
+        n ?> n > 3 => "big"
         _ => "small"
     }
 }
@@ -8,8 +8,8 @@ fn size(x: Int) -> String {
 // Arms are tried in order; a false guard falls through.
 fn order(x: Int) -> Int {
     match x {
-        n when n > 9 => 1
-        n when n > 3 => 2
+        n ?> n > 9 => 1
+        n ?> n > 3 => 2
         _ => 3
     }
 }
@@ -17,7 +17,7 @@ fn order(x: Int) -> Int {
 // The alias is bound before the guard runs.
 fn keep_positive(o: Int?) -> Int? {
     match o {
-        Some(n) as s when n > 0 => s
+        Some(n) as s ?> n > 0 => s
         _ => None
     }
 }
@@ -33,7 +33,7 @@ type Ev =
 // The guard applies to both alternatives.
 fn either(event: Ev, c: Bool) -> Int {
     match event {
-        A(n) | B(n) when c => n
+        A(n) | B(n) ?> c => n
         _ => 0
     }
 }

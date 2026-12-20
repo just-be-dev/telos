@@ -29,7 +29,7 @@ pub fn agent<F, R>(prompt: String, turns: Int,
             Call(id, name, args) => {
                 for message in messages {
                     match message {
-                        Observation(previous, _) when previous == id => DuplicateCall
+                        Observation(previous, _) ?> previous == id => DuplicateCall
                         _ => ()
                     }
                 }

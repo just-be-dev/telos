@@ -109,7 +109,7 @@ fn range_patterns_match_ints() {
         "
 fn describe(n: Int) -> String {
     match n {
-        n when n < 0 => \"negative\"
+        n ?> n < 0 => \"negative\"
         0 => \"zero\"
         1..9 => \"digit\"
         (10..99 | 100..999) as small => \"small\"

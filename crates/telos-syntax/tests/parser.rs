@@ -500,7 +500,7 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (2, 24),
         ),
         (
-            "impl h() for E {\n  A when true => 1\n}",
+            "impl h() for E {\n  A ?> true => 1\n}",
             "Guards are allowed on match and catch arms only, not on operation clauses",
             (2, 5),
         ),
@@ -552,12 +552,12 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
 
 #[test]
 fn match_and_catch_arms_take_guards() {
-    let (s, program) = ok("fn main() { match x { y when y > 0 => 1\n _ => 0 } }");
+    let (s, program) = ok("fn main() { match x { y ?> y > 0 => 1\n _ => 0 } }");
     let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
     let guard = m.arms[0].guard.as_ref().expect("a guard");
     assert_eq!(slice(&s, guard.span), "y > 0");
     assert!(m.arms[1].guard.is_none());
-    let (s, program) = ok("fn main() { (f()) catch { E(n) when n == 0 => 1\n E(_) => 2 } }");
+    let (s, program) = ok("fn main() { (f()) catch { E(n) ?> n == 0 => 1\n E(_) => 2 } }");
     let ExprKind::Catch { operand, arms, .. } = &last_expr(&program).kind else { panic!("catch") };
     assert_eq!(slice(&s, operand.span), "f()");
     assert_eq!(arms.len(), 2);

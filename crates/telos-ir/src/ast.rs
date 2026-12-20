@@ -363,7 +363,7 @@ pub enum Else {
 pub struct MatchArm {
     /// The pattern.
     pub pattern: Pattern,
-    /// `when cond` after the pattern (provisional: audit decision P1): a pure,
+    /// `?> cond` after the pattern (provisional: audit decision P1): a pure,
     /// infallible `Bool` run after the pattern matched, with its names bound. A
     /// guarded arm never counts toward coverage (§2.3.4).
     pub guard: Option<Expr>,

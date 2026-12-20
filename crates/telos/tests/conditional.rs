@@ -45,6 +45,13 @@ fn main() {
 #[test]
 fn syntax_and_discard_errors() {
     for expr in [
+        "match x { n when true => n }",
+        "match x { n?> true => n }",
+        "match x { n ?>true => n }",
+        "match x { n ? > true => n }",
+        "(f()) catch { E when true => 1 }",
+        "(f()) catch { E?> true => 1 }",
+        "(f()) catch { E ?>true => 1 }",
         "true ?1",
         "1 ?>true",
         "true? 1",
@@ -65,4 +72,28 @@ fn syntax_and_discard_errors() {
         let Err(err) = load(&source) else { panic!("accepted {body}") };
         assert!(format!("{err:?}").contains("unused-result"), "{err:?}");
     }
+}
+
+#[test]
+fn guards_bind_and_fall_through_before_selecting_a_value() {
+    assert_eq!(
+        run(r#"
+error Missing(n: Int)
+fn find(n: Int) -> Result<Int, Missing> { Missing(n) }
+fn recover(n: Int) -> Int {
+    (find(n)) catch {
+        Missing(x) ?> x > 0 => x
+        Missing(_) => 0
+    }
+}
+fn choose(n: Int) -> Int? {
+    match n {
+        x ?> x > 0 => x ?> x < 10
+        _ => Some(0)
+    }
+}
+fn main() { (recover(3), recover(-1), choose(4), choose(12), choose(-1)) }
+"#),
+        "(3, 0, Some(4), None, Some(0))"
+    );
 }

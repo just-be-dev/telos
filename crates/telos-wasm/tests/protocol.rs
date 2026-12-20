@@ -601,9 +601,9 @@ fn recovery(r: &mut Recorder) {
     for bad in [
         "error A\nerror S = A\nfn f() -> Result<Int, S> {\n    S\n}",
         "error A\nerror S = A | ..S",
-        "fn f(n: Int) -> Int {\n    match n {\n        x when x > 0 => 1\n    }\n}",
+        "fn f(n: Int) -> Int {\n    match n {\n        x ?> x > 0 => 1\n    }\n}",
         "error A\nerror B\nfn f() -> Result<Int, A> { A }\nfn g() -> Int {\n    (f()) catch {\n        B => 1\n    }\n}",
-        "effect E =\n    | Op\nimpl h() for E {\n    Op when true => ()\n}",
+        "effect E =\n    | Op\nimpl h() for E {\n    Op ?> true => ()\n}",
     ] {
         let request = format!(r#"{{"source":{}}}"#, quote(bad));
         r.ask("outline", &request);

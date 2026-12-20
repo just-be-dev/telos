@@ -95,7 +95,7 @@ fixture checks on a module built from that checkout.
 | Construct | Capture |
 | --- | --- |
 | `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as`, `type`, `import`, `pub`, `opaque` | `@keyword` |
-| `when`, `match`, a loop's `for` and `in` | `@keyword.control` |
+| `catch`, `match`, a loop's `for` and `in` | `@keyword.control` |
 | pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
 | `_` hole in an argument slot | `@variable.special` |
 | `as name` alias, loop binder in `for n in` | `@variable.definition` |

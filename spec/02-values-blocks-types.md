@@ -96,8 +96,9 @@ infer the value type as usual. Discarding a `Result`, including one under
 optional layers, requires an explicit `let _ = ...` (§8.2). Discarding never
 catches a transfer or failure.
 
-Write a pattern guard as `pattern when condition => value` in a `match` or
-`catch` arm. Guards must be pure, infallible predicates and do not count
+Write a pattern guard as `pattern ?> condition => value` in a `match` or
+`catch` arm. As in a value-first conditional, put whitespace on both sides of
+`?>`. A false guard continues with the next arm. Guards must be pure, infallible predicates and do not count
 toward exhaustiveness.
 
 **Core.** A subjectless `match` tests one or more `Bool` expressions in source order.
@@ -460,7 +461,7 @@ match event {
 ```text
 fn describe(n: Int) -> String {
     match n {
-        n when n < 0 => "negative"
+        n ?> n < 0 => "negative"
         0 => "zero"
         1..9 => "digit"
         10..99 | 100..999 => "small"

@@ -325,7 +325,7 @@ test("unknown constructors and machine-private states are rejected in a function
 test("match syntax: arms on their own lines, at least one arm, optional guards", () => {
   throwsTelos(() => load(`fn f(x) { match x {} }`), "syntax", /at least one arm/);
   // Guards (§2.3.4) were outside the prototype's subset; the runtime implements them.
-  const guarded = load(`fn f(x: Int) -> Int {\n    match x {\n        n when n > 0 => 1\n        _ => 0\n    }\n}`);
+  const guarded = load(`fn f(x: Int) -> Int {\n    match x {\n        n ?> n > 0 => 1\n        _ => 0\n    }\n}`);
   assert.deepEqual([guarded.call("f", 5n), guarded.call("f", -1n)], [1n, 0n]);
   throwsTelos(() => load(`fn f(x) { match x { 1 => 1 _ => 0 } }`), "syntax", /new line/);
 });

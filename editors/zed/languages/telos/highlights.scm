@@ -174,7 +174,7 @@
 "for" @keyword
 
 [
-  "when"
+  "catch"
   "match"
   "in"
 ] @keyword.control

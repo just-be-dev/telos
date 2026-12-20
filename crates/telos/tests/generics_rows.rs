@@ -1578,7 +1578,7 @@ impl<k,T,R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Codec<{ ..R
         Field(k, field.encode(x), rest.encode(xs))
     }
     decode(wire) => match wire {
-        Field(key, x, xs) when key == k => {
+        Field(key, x, xs) ?> key == k => {
             let first = field.decode(x)!
             let others = rest.decode(xs)!
             Ok({ [k]: first, ..others })
@@ -1625,7 +1625,7 @@ type Event = | Start | Stop(Int) | Move(Int)
 fn inspect(e: Event) {
     match e {
         Start => 0
-        [tag](n) when tag == "Stop" => n + 1
+        [tag](n) ?> tag == "Stop" => n + 1
         [tag](n) => n
     }
 }
@@ -1850,7 +1850,7 @@ fn main() { Copy.copy(Text("ok")) }
     rejected(&src.replace("as U", "as T"), "alias must be fresh");
     rejected(&src.replace("..R", "..T"), "distinct declared");
     rejected(&src.replace("=> [k](x)", "=> [k](42)"), "expected");
-    rejected(&src.replace("[k](x) =>", "[k](x) when false =>"), "unguarded selected member");
+    rejected(&src.replace("[k](x) =>", "[k](x) ?> false =>"), "unguarded selected member");
     rejected(&src.replace("=> [k](x)", "=> [k](x,x)"), "one payload");
 }
 
@@ -1961,7 +1961,7 @@ fn main() { (display(Foo(2)),display(Foo("hey")),display(Foo(3)) given special()
     assert_eq!(run(text), r#"("2", "hey", "override")"#);
     rejected(&text.replace("display(Foo(2))", "display(2)"), "Expected a tagged union");
     rejected("fn leak<T>(x:T) { match x { [k](p) => p } }", "cannot escape");
-    rejected("fn name<T>(x:T) { match x { [k] when false => k } }", "unguarded");
+    rejected("fn name<T>(x:T) { match x { [k] ?> false => k } }", "unguarded");
     rejected("fn name<T>(x:T) { match x { [k] => k } }\nfn bad() { name }", "directly");
 }
 

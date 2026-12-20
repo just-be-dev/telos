@@ -91,7 +91,7 @@ pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
 pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
-            Some(b) when b < n => best
+            Some(b) ?> b < n => best
             _ => n
         }
     }
@@ -100,7 +100,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
 pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
-            Some(b) when b > n => best
+            Some(b) ?> b > n => best
             _ => n
         }
     }

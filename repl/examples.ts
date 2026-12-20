@@ -281,7 +281,7 @@ fn safe(n: Int) -> Result<Int, Gone> {
         let v = open(n)!
         v * 10
     } catch {
-        Missing(p) when p == "notes.txt" => -1
+        Missing(p) ?> p == "notes.txt" => -1
         Missing(_) => -2
         Denied as e => Gone caused_by e
     }

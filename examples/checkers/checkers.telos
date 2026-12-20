@@ -61,7 +61,7 @@ fn on_board(square: Square) -> Bool {
 
 fn owned_piece(board: Board, player: Player, square: Square) -> Piece? {
     match cell(board, square) {
-        Some(Man(owner) | King(owner)) as cell when owner == player => cell
+        Some(Man(owner) | King(owner)) as cell ?> owner == player => cell
         _ => None
     }
 }
@@ -367,14 +367,14 @@ fn parse(line: List<String>) -> Command {
             (Prefix("he"), "l" | "L") => Prefix("hel")
             (Prefix("hel"), "p" | "P") => Complete(Help)
 
-            (Start, _) when file(ch) != 0 => FirstFile(file(ch))
-            (FirstFile(c), _) when rank(ch) != 0 => From({ row: rank(ch), col: c })
+            (Start, _) ?> file(ch) != 0 => FirstFile(file(ch))
+            (FirstFile(c), _) ?> rank(ch) != 0 => From({ row: rank(ch), col: c })
             (From(from), "-") => Separated(from, EitherMove)
             (From(from), "x" | "X") => Separated(from, CaptureOnly)
             (From(_) | Separated(_, _), " " | "\t") => state
-            (From(from), _) when file(ch) != 0 => ToFile(from, EitherMove, file(ch))
-            (Separated(from, notation), _) when file(ch) != 0 => ToFile(from, notation, file(ch))
-            (ToFile(from, notation, dest), _) when rank(ch) != 0 => {
+            (From(from), _) ?> file(ch) != 0 => ToFile(from, EitherMove, file(ch))
+            (Separated(from, notation), _) ?> file(ch) != 0 => ToFile(from, notation, file(ch))
+            (ToFile(from, notation, dest), _) ?> rank(ch) != 0 => {
                 let to = { row: rank(ch), col: dest }
                 notation == CaptureOnly && (abs(to.row - from.row) != 2 || abs(to.col - from.col) != 2) ? {
                     return ExpectedJump

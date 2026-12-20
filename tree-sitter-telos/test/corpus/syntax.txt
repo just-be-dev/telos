@@ -3083,7 +3083,7 @@ Member label arms
 
 fn inspect(x) {
     match x {
-        [k](args) as request when ok(k) => args
+        [k](args) as request ?> ok(k) => args
         [tag] => tag
     }
 }
@@ -3424,3 +3424,69 @@ fn label(x: Int?) {
             (identifier))
           (string
             (string_content)))))))
+
+==================
+Guarded match and catch arms
+==================
+fn choose(item) {
+    match item {
+        Some(x) ?> x > 0 => x ?> x < 10
+        _ => None
+    }
+}
+fn recover() {
+    (find()) catch {
+        Missing(n) ?> n == 0 => 1
+        Missing(_) => 2
+    }
+}
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)))
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (binary_expression
+              (identifier)
+              (integer))
+            (conditional_expression
+              (identifier)
+              (binary_expression
+                (identifier)
+                (integer))))
+          (match_arm
+            (wildcard_pattern)
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (catch_expression
+          (parenthesized_expression
+            (call_expression
+              (identifier)
+              (arguments)))
+          (catch_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (binary_expression
+              (identifier)
+              (integer))
+            (integer))
+          (catch_arm
+            (constructor_pattern
+              (type_identifier)
+              (wildcard_pattern))
+            (integer)))))))

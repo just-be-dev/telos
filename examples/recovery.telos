@@ -31,7 +31,7 @@ fn lookup(id: Int) -> Result<Int, Gone> requires Users {
         let b = find(id + 1)!
         a + b
     } catch {
-        NotFound(n) when n > 10 => return 1000
+        NotFound(n) ?> n > 10 => return 1000
         NotFound(n) => n
         Unavailable as e => Gone caused_by e
     }
