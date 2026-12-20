@@ -1,6 +1,7 @@
 // Grouped machine clauses and alias state patterns (spec §6.5, acceptance
 // table §12.27). A group is source sugar: it must dispatch, check and fail
-// exactly like the paired clauses it expands to.
+// exactly like the paired clauses it expands to. Groups that need neither the host
+// nor examples/atm.telos are run in Telos: test/lang/machines.telos.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -177,47 +178,6 @@ test("coverage with groups only is the coverage of the expansion", () => {
 
 // --- scope and aliases --------------------------------------------------------------
 
-test("the head's binders and alias are visible in every group clause", () => {
-  const source = `
-effect Tally =
-    | Add(n: Int) -> Int
-    | Peek -> (Int, Int)
-    | Reset
-
-machine tally() for Tally {
-    state =
-        | Empty
-        | Counting(total: Int, steps: Int)
-
-    initial Empty
-
-    Empty as s {
-        Add(n) => (Counting(n, 1), n)
-        Peek => (s, (0, 0))
-    }
-    Counting(total, steps) as s {
-        Add(n) => (Counting(total + n, steps + 1), total + n)
-        Peek => (s, (total, steps))
-    }
-    _ {
-        Reset => Empty
-    }
-}
-
-fn main() {
-    {
-        let before = Tally.Peek
-        Tally.Add(2)
-        Tally.Add(5)
-        let mid = Tally.Peek
-        Tally.Reset
-        (before, mid, Tally.Peek)
-    } given tally()
-}
-`;
-  assert.equal(show(load(source).call("main")), "((0, 0), (7, 2), (0, 0))");
-});
-
 test("a head alias over alternatives: A as s | B as s and (A | B) as s", () => {
   const machine = (head) => `
 effect Light =
@@ -242,8 +202,9 @@ machine light() for Light {
 
 fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) given light() }
 `;
-  assert.equal(show(load(machine("Dim(_) as s | On(_) as s")).call("main")), "(0, 9, 9, 0, 0)");
-  assert.equal(show(load(machine("(Dim(_) | On(_)) as s")).call("main")), "(0, 9, 9, 0, 0)");
+  // What both accepted heads answer is tested in test/lang/machines.telos.
+  load(machine("Dim(_) as s | On(_) as s"));
+  load(machine("(Dim(_) | On(_)) as s"));
   throwsTelos(() => load(machine("Dim(_) | On(_) as s")), "load", /bind the same names/);
 });
 
@@ -318,27 +279,7 @@ test("initial ends at its line; `initial Locked as s` is rejected", () => {
     "syntax",
     /Expected a new line but found 'as'/,
   );
-  // A pipeline continuation still continues `initial` across lines.
-  const piped = `
-effect Count =
-    | Get -> Int
-
-fn double(n) { n * 2 }
-
-machine count() for Count {
-    state = Int
-
-    initial 21
-        |> double
-
-    n {
-        Get => (n, n)
-    }
-}
-
-fn main() { Count.Get given count() }
-`;
-  assert.equal(show(load(piped).call("main")), "42");
+  // A pipeline continuation after `initial` is tested in test/lang/machines.telos.
 });
 
 test("a group clause calling its own machine is a defect, as for a paired clause", () => {
@@ -362,7 +303,7 @@ fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
 fn own() { Echo.Ask(me) given echo(1) as me }
 `;
   const program = load(source);
-  assert.equal(show(program.call("other")), "1");
+  // `other` (a request to another instance) is tested in test/lang/machines.telos.
   throwsTelos(() => program.call("own"), "runtime", /Defect: machine echo received <op Echo.Value\(\)>/);
 });
 
@@ -386,7 +327,8 @@ machine door() for Door {
 
 fn main() { (Door.Flip, Door.Flip) given door() }
 `;
-  assert.equal(show(load(source).call("main")), "(1, 1)");
+  // The flips themselves are tested in test/lang/machines.telos.
+  load(source);
   throwsTelos(
     () => load(source.replace("Open(n) => (Shut, n)", "Open(n) => (Shut, n)\n        Gone => (Shut, 0)")),
     "load",
