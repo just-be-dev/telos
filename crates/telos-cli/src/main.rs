@@ -17,6 +17,7 @@ mod args;
 mod bind;
 mod check;
 mod cli;
+mod compile;
 mod exit;
 mod format;
 mod grants;

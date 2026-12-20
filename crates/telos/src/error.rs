@@ -74,36 +74,22 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// Why a call or execution did not produce a value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CallError {
-    /// The host broke the entry's contract: no such function, wrong arguments, a
-    /// value that does not fit, a missing or undeclared capability, `call` on an entry
-    /// with requirements, an operation of an ungranted effect, a token that is not
-    /// pending, an answer that does not fit ([`telos_core::Phase::Host`], no location).
-    Host(Diagnostic),
-    /// A defect ended the run (§8: not an expected error; those come back as `Err`
-    /// values). Located in the program.
-    Failed(Diagnostic),
-    /// This implementation cannot do it yet: the run reached a construct the runtime
-    /// does not implement.
-    Unsupported(Diagnostic),
-}
-
-impl CallError {
-    /// The diagnostic.
-    #[must_use]
-    pub const fn diagnostic(&self) -> &Diagnostic {
-        match self {
-            Self::Host(d) | Self::Failed(d) | Self::Unsupported(d) => d,
+impl LoadError {
+    /// The façade's refusal for the runtime-only loader's: the checked program the
+    /// checker compiled was refused by the runtime.
+    pub(crate) fn from_embedded(e: telos_embed::LoadError) -> Self {
+        match e {
+            telos_embed::LoadError::Unsupported(d) => Self::Unsupported(d),
+            telos_embed::LoadError::Runtime(d) => Self::Runtime(d),
+            // The façade compiles every program it loads with the checker and loads
+            // the checked program directly: neither case can arise.
+            other @ (telos_embed::LoadError::Artifact(_) | telos_embed::LoadError::Unchecked) => {
+                Self::Runtime(telos_core::Diagnostic::error(
+                    telos_core::Phase::Runtime,
+                    telos_runtime::codes::INTERNAL,
+                    other.to_string(),
+                ))
+            }
         }
     }
 }
-
-impl fmt::Display for CallError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.diagnostic().message)
-    }
-}
-
-impl std::error::Error for CallError {}

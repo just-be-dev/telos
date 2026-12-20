@@ -3,7 +3,7 @@
 //!
 //! The requirements are the rows the checked program records
 //! ([`telos_ir::CheckedProgram::requirements`]): `telos-check` infers every function's
-//! requirement row and checks written bounds ([`telos_check::Signature`]); an entry
+//! requirement row and checks written bounds (`telos_check::Signature`); an entry
 //! with a written row advertises that row in its written order (§5.4, "Declared
 //! contract"); an entry without one advertises its inferred row, sorted. `Heap` is
 //! left out: it is a trusted runtime operation the host does not grant (§5.1), and
@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use telos_ir::CheckedProgram;
-use telos_syntax::ast::{self, Decl};
+use telos_ir::ast::{self, Decl};
 
 /// One top-level function as the host sees it.
 #[derive(Clone, Debug)]
@@ -42,7 +42,7 @@ impl Entries {
                 // The prelude's traversal effects (`Iterate`, `Reverse`, §2.2, §2.3.8)
                 // are answered by evidence, never by a host.
                 Decl::Effect(e)
-                    if [telos_syntax::library::ITERATE, telos_syntax::library::REVERSE]
+                    if [telos_ir::library::ITERATE, telos_ir::library::REVERSE]
                         .contains(&e.name.name.as_str()) => {}
                 Decl::Effect(e) => {
                     effects.insert(e.name.name.clone());
@@ -65,7 +65,7 @@ impl Entries {
         }
         // The provisional prelude `Wait` (§9.5), unless the program names its own.
         if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
-            effects.insert(telos_syntax::prelude::wait().name.name.clone());
+            effects.insert(telos_ir::prelude::wait().name.name.clone());
         }
         Self { functions, effects }
     }

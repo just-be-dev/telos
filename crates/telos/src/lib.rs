@@ -32,7 +32,7 @@
 //!
 //! # Running
 //!
-//! [`Program::call`] runs an entry with no capabilities; [`Program::start`] returns an
+//! [`Program::call`](embed::Program::call) runs an entry with no capabilities; [`Program::start`](embed::Program::start) returns an
 //! [`Execution`] the host drives with [`Execution::step`] (a budget) or
 //! [`Execution::run`]. Arguments are checked against the entry's parameter
 //! annotations and converted exactly ([`HostValue`]); results come back as host
@@ -42,8 +42,8 @@
 //! # Host requests
 //!
 //! Each entry's [`Signature`] lists the effects its checked requirement row needs
-//! (`Heap` aside, a runtime operation). [`Program::call`] refuses an entry with
-//! requirements, and [`Program::start`] one whose requirements the host does not grant
+//! (`Heap` aside, a runtime operation). [`Program::call`](embed::Program::call) refuses an entry with
+//! requirements, and [`Program::start`](embed::Program::start) one whose requirements the host does not grant
 //! (§10, "Start").
 //!
 //! An operation no installation in the program handles reaches the host. If the host
@@ -56,20 +56,19 @@
 //! request pending. A consumed token, or one from another execution, is refused with
 //! [`CallError::Host`]. An operation whose effect was not granted ends the execution
 //! with [`CallError::Host`], as does any operation reaching the host from
-//! [`Program::call`]. Effects, handlers and machines run in `telos-runtime`; there is
+//! [`Program::call`](embed::Program::call). Effects, handlers and machines run in `telos-runtime`; there is
 //! no fallback to the TypeScript reference.
 
 #![forbid(unsafe_code)]
 
-mod conform;
-mod entries;
 mod error;
-mod execution;
 mod program;
-mod value;
 
-pub use error::{CallError, LoadError, Unestablished};
-pub use execution::{Execution, Outstanding, Progress, Request, State, Suspension, Token};
-pub use program::{Program, Signature, load};
-pub use telos_runtime::{Cancel, Collection, Int, Limits};
-pub use value::{Family, HostValue};
+pub use error::{LoadError, Unestablished};
+pub use program::{Compiled, Program, compile, load};
+/// The runtime-only host API this crate's [`Program`] runs on.
+pub use telos_embed as embed;
+pub use telos_embed::{
+    CallError, Cancel, Collection, Execution, Family, HostValue, Int, Limits, Outstanding,
+    Progress, Request, Signature, State, Suspension, Token, artifact,
+};

@@ -1,0 +1,50 @@
+// The program behind tests/fixtures/v1.telosc, the pinned artifact of format
+// version 1 (tests/artifacts.rs). It touches each part of the format: errors,
+// unions, records, effects, a machine, handlers, patterns, ranges, lists and an
+// inferred completion.
+
+error NotFound(key: String)
+
+type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+effect Ask =
+    | Question -> Int
+
+effect Tally =
+    | Add(n: Int) -> Int
+
+machine tally() for Tally {
+    state = Int
+    initial 0
+    n, Add(k) => (n + k, n + k)
+}
+
+fn area(side: Int) -> Int {
+    match Square(side) {
+        Circle(r) => 3 * r * r
+        Square(w) => w * w
+    }
+}
+
+fn find(key: String) -> Result<Int, NotFound> {
+    if key == "a" { Ok(1) } else { Err(NotFound(key)) }
+}
+
+fn total(xs: List<Int>) -> Int {
+    mut sum = 0
+    for x in xs { sum = sum + x }
+    sum
+}
+
+fn person() -> { name: String, age: Int } {
+    { name: "Ada", age: 36 }
+}
+
+fn main() -> Int requires Ask {
+    let n = Ask.Question
+    let counted = Tally.Add(n) given tally()
+    let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
+    ranged + n * n + 0 * person().age
+}

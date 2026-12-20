@@ -13,7 +13,7 @@
 //! Nothing is granted implicitly: a plain `Ask` never selects an imported effect, and
 //! a last segment that names several modules is refused. Each grant names one effect.
 
-use telos::Program;
+use telos::embed::Program;
 
 /// The linked effect names for `spellings`, in order, or why one does not name
 /// exactly one declared effect.

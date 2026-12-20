@@ -571,8 +571,10 @@ fn main() requires Log {
     /// the run makes; one that asks gets only those since its last call.
     #[test]
     fn issued_requests_are_kept_only_on_request() {
-        let program =
-            crate::load(&Source::new("loop.telos", LOOP).expect("source")).expect("loads");
+        let source = Source::new("loop.telos", LOOP).expect("source");
+        let loaded = telos_check::load(&source, telos_check::LoadPolicy::RequireVerified);
+        let (checked, _) = loaded.expect("verified").into_checked();
+        let program = crate::Program::from_checked(&checked).expect("loads");
         let mut exec = program.start("main", &[], &["Log"]).expect("starts");
         let mut state = exec.run().expect("runs");
         for i in 0..200 {

@@ -982,3 +982,157 @@ fn fmt_write_validates_every_file_before_touching_any() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- compile: checked artifacts (docs/artifacts.md) ----
+
+/// Compile `fixtures/<name>.telos` into `dir/<name>.telosc`.
+fn compiled(dir: &std::path::Path, name: &str) -> PathBuf {
+    let out = dir.join(format!("{name}.telosc"));
+    let source = fixtures().join(format!("{name}.telos"));
+    let compiled = telos(&["compile", "--out", out.to_str().unwrap(), source.to_str().unwrap()]);
+    expect(&compiled, 0, "", "");
+    out
+}
+
+#[test]
+fn a_compiled_artifact_runs_as_its_source() {
+    let dir = scratch("artifacts");
+    // (fixture, run arguments after FILE, flags before it, standard input)
+    let runs: &[(&str, &[&str], &[&str], &str)] = &[
+        ("pure", &[], &[], ""),
+        ("pure", &["123456789012345678901234567890", "-1"], &["--entry", "add"], ""),
+        ("pure", &["\"b\""], &["--entry", "find"], ""),
+        ("pure", &["1"], &["--entry", "add"], ""),
+        ("pure", &["1", "\"x\""], &["--entry", "add"], ""),
+        ("pure", &[], &["--entry", "nope"], ""),
+        ("effects", &[], &["--grant", "Ask", "--entry", "ask"], "41\n"),
+        ("effects", &[], &["--entry", "ask"], ""),
+        ("host", &["2"], &["--grant=Console"], "40\n\"x\"\nnope\n2\n()\n"),
+        ("host", &["2"], &["--grant=Console"], "40\n"),
+        ("host", &["1"], &["--grant", "Nope"], ""),
+        ("loops", &["[1.5, 2.5, -1.0]"], &["--entry", "mean"], ""),
+        ("loops", &["[1, 2.0]"], &["--entry", "halves"], ""),
+        (
+            "loops",
+            &["[1, 2, 3, 4]"],
+            &["--grant", "Console", "--entry", "approved"],
+            "true\ntrue\nfalse\n",
+        ),
+        ("requires", &["\"ok\""], &["--grant", "Approval", "--entry", "review"], "true\n"),
+    ];
+    for (name, args, flags, stdin) in runs {
+        let artifact = compiled(&dir, name);
+        let artifact = artifact.to_str().unwrap();
+        let source = format!("{name}.telos");
+        let run = |file: &str| {
+            let mut argv = vec!["run"];
+            argv.extend_from_slice(flags);
+            argv.push(file);
+            argv.extend_from_slice(args);
+            telos_with(&argv, stdin)
+        };
+        let (from_source, from_artifact) = (run(&source), run(artifact));
+        assert_eq!(
+            (
+                from_artifact.code,
+                from_artifact.out.as_str(),
+                from_artifact.err.replace(artifact, &source)
+            ),
+            (from_source.code, from_source.out.as_str(), from_source.err.clone()),
+            "{name} {flags:?} {args:?}"
+        );
+    }
+    // Without a source, a runtime diagnostic has no line and column.
+    let artifact = compiled(&dir, "pure");
+    let deep = telos(&["run", "--entry", "deep", artifact.to_str().unwrap(), "0"]);
+    assert_eq!(deep.code, 4, "{}", deep.err);
+    assert!(
+        deep.err.starts_with(&format!("{}: error[frame-limit]: ", artifact.display())),
+        "{}",
+        deep.err
+    );
+}
+
+#[test]
+fn a_module_graph_compiles_to_one_artifact() {
+    let dir = scratch("artifact-modules");
+    let out = dir.join("counter.telosc");
+    let path = examples("counter/main.telos");
+    expect(&telos(&["compile", "-o", out.to_str().unwrap(), &path]), 0, "", "");
+    // The artifact holds every module: it runs from anywhere.
+    expect(&telos_in(&dir, &["run", "counter.telosc"], ""), 0, "(10, 11)\n", "");
+    let modules = fixtures().join("modules");
+    // `-o -` writes the same bytes to standard output.
+    let stdout = Command::new(env!("CARGO_BIN_EXE_telos"))
+        .args(["compile", "-o", "-", "main.telos"])
+        .current_dir(&modules)
+        .output()
+        .unwrap();
+    assert!(stdout.status.success() && stdout.stdout.starts_with(b"\x89TELOS\r\n"));
+    let linked = telos_in(&modules, &["compile", "-o", out.to_str().unwrap(), "main.telos"], "");
+    expect(&linked, 0, "", "");
+    assert_eq!(std::fs::read(&out).unwrap(), stdout.stdout);
+    expect(
+        &telos_in(&dir, &["run", "--grant", "io.Ask", "counter.telosc"], "41\n"),
+        0,
+        "? io.Ask.Question()\n42\n",
+        "",
+    );
+}
+
+#[test]
+fn compile_writes_next_to_the_script_and_refuses_what_would_not_run() {
+    let dir = scratch("artifact-default");
+    std::fs::copy(fixtures().join("pure.telos"), dir.join("pure.telos")).unwrap();
+    expect(&telos_in(&dir, &["compile", "pure.telos"], ""), 0, "", "");
+    let bytes = std::fs::read(dir.join("pure.telosc")).unwrap();
+    assert!(bytes.starts_with(b"\x89TELOS\r\n\x01\x00\x00\x00"), "{:?}", &bytes[..12]);
+    // Compiling is deterministic.
+    expect(&telos_in(&dir, &["compile", "-o", "again.telosc", "pure.telos"], ""), 0, "", "");
+    assert_eq!(std::fs::read(dir.join("again.telosc")).unwrap(), bytes);
+    // Only a program that would run compiles; nothing is written otherwise.
+    let rejected = dir.join("rejected.telosc");
+    expect(
+        &telos(&["compile", "-o", rejected.to_str().unwrap(), "rejected.telos"]),
+        1,
+        "",
+        "rejected.telos:1:20: error[unknown-name]: Unknown name missing\nrejected.telos: rejected\n",
+    );
+    let incomplete = telos(&["compile", "-o", rejected.to_str().unwrap(), "incomplete.telos"]);
+    assert_eq!((incomplete.code, incomplete.out.as_str()), (2, ""));
+    assert!(incomplete.err.ends_with("incomplete.telos: incomplete\n"), "{}", incomplete.err);
+    assert!(!rejected.exists());
+    let stdin = telos_with(&["compile", "-"], "fn main() -> Int { 1 }\n");
+    assert_eq!(stdin.code, 64);
+    assert!(stdin.err.starts_with("telos: compile reads standard input only with --out"));
+}
+
+#[test]
+fn damaged_and_foreign_artifacts_are_refused() {
+    let dir = scratch("artifact-damaged");
+    let artifact = compiled(&dir, "pure");
+    let bytes = std::fs::read(&artifact).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let mut version = bytes.clone();
+    version[8] = 2;
+    let mut flipped = bytes.clone();
+    *flipped.last_mut().unwrap() ^= 0xff;
+    for (path, reason) in [
+        (write("truncated.telosc", &bytes[..40]), "the artifact is truncated"),
+        (
+            write("version.telosc", &version),
+            "artifact format version 2 is not supported (this runtime reads version 1); \
+             recompile it from source",
+        ),
+        (
+            write("damaged.telosc", &flipped),
+            "the artifact's checksum does not match: it is damaged",
+        ),
+    ] {
+        expect(&telos(&["run", &path]), 1, "", &format!("{path}: error[artifact]: {reason}\n"));
+    }
+}

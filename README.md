@@ -6,6 +6,7 @@ deterministic by default, with algebraic effects and scoped handlers.
 **[Try Telos in your browser](https://telos.just-be.dev/repl/)** ·
 [CLI guide](crates/telos-cli/README.md) ·
 [Embedding guide](docs/embedding.md) ·
+[Checked artifacts](docs/artifacts.md) ·
 [Language spec](spec/README.md)
 
 Telos is pre-release. See [implementation status](docs/implementation.md)

@@ -14,7 +14,14 @@
 //!   [`Pending`] (component `checker`), never `ok`;
 //! - **refused by the runtime**: a construct the runtime does not implement is
 //!   [`Pending`] (component `runtime`); any other runtime load error fails the load;
-//! - **verified** (warnings allowed): the load is `ok` with the [`telos::Program`].
+//! - **verified** (warnings allowed): the load is `ok` with the program the runtime
+//!   loaded ([`telos::embed::Program`]).
+//!
+//! With `--artifacts` ([`CheckedLoad::artifacts`]) a verified program instead goes
+//! through the runtime-only path a host without the compiler takes: compiled to an
+//! artifact ([`telos::Compiled`]), its bytes loaded by
+//! [`telos::embed::Program::load`]. The corpus then pins that a checked artifact runs
+//! exactly as the program loaded from source.
 //!
 //! This differs from the core corpus wherever the prototype loads a program and fails
 //! only when it runs, or loads it and leaves rejection to its opt-in checker: those
@@ -42,30 +49,52 @@ pub const CHECK_INCOMPLETE: &str = "semantic load: check incomplete";
 /// The syntax gate followed by [`CheckedLoad`].
 #[must_use]
 pub fn checked_parser() -> SyntaxParser<CheckedLoad> {
-    SyntaxParser::new().with_semantics(CheckedLoad)
+    SyntaxParser::new().with_semantics(CheckedLoad::default())
 }
 
 /// The semantic load gate: the `telos` façade's checked load of a parsed program.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CheckedLoad;
+pub struct CheckedLoad {
+    artifacts: bool,
+}
+
+impl CheckedLoad {
+    /// Load every verified program through its artifact, as a runtime-only host does.
+    #[must_use]
+    pub const fn artifacts() -> Self {
+        Self { artifacts: true }
+    }
+}
 
 impl SemanticLoad for CheckedLoad {
-    type Program = telos::Program;
+    type Program = telos::embed::Program;
 
     fn load_parsed(
         &mut self,
         source: &Source,
         parsed: ast::Program,
-    ) -> Step<Result<telos::Program, Failed>> {
-        match telos::Program::from_parsed(source, parsed) {
-            Ok(program) => Ok(Ok(program)),
-            Err(error) => load_error(&error),
+    ) -> Step<Result<telos::embed::Program, Failed>> {
+        if !self.artifacts {
+            return match telos::Program::from_parsed(source, parsed) {
+                Ok(program) => Ok(Ok(program.into_runtime())),
+                Err(error) => load_error(&error),
+            };
         }
+        let compiled = match telos::Compiled::from_parsed(source, parsed) {
+            Ok(compiled) => compiled,
+            Err(error) => return load_error(&error),
+        };
+        // A compiled artifact always loads: a refusal here is a fault of the format.
+        Ok(telos::embed::Program::load(compiled.artifact()).map_err(|e| Failed {
+            kind: FailureKind::Runtime,
+            span: None,
+            message: Some(format!("artifact: {e}")),
+        }))
     }
 }
 
 /// A refused load as the runner judges it.
-fn load_error(error: &LoadError) -> Step<Result<telos::Program, Failed>> {
+fn load_error(error: &LoadError) -> Step<Result<telos::embed::Program, Failed>> {
     match error {
         LoadError::Rejected(rejected) => {
             let first = rejected.causes().next();

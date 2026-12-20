@@ -6,20 +6,26 @@
 //! `telos-check` ([`TelosChecker`]). Signatures and runs go to the `telos` façade
 //! ([`TelosRuntime`]), effects, handlers, machines and host requests included. The
 //! extension corpus's pending durability programs run as host checks on
-//! `telos-journal` ([`JournalHost`]).
+//! `telos-journal` ([`JournalHost`]). `--artifacts` loads every verified program
+//! from its compiled artifact instead (`docs/artifacts.md`).
 //! See `conformance/README.md`.
 
 use std::process::ExitCode;
 
 use telos_conformance::{
-    Implementation, JournalHost, TelosChecker, TelosRuntime, checked_parser, cli,
+    CheckedLoad, Implementation, JournalHost, SyntaxParser, TelosChecker, TelosRuntime, cli,
 };
 
 fn main() -> ExitCode {
+    // `--artifacts`: load every verified program from its compiled artifact.
+    let (artifacts, args): (Vec<String>, Vec<String>) =
+        std::env::args().skip(1).partition(|a| a == "--artifacts");
+    let semantics =
+        if artifacts.is_empty() { CheckedLoad::default() } else { CheckedLoad::artifacts() };
     let imp = Implementation {
-        parser: checked_parser(),
+        parser: SyntaxParser::new().with_semantics(semantics),
         checker: TelosChecker,
         runtime: TelosRuntime::default(),
     };
-    cli::main_with_host(imp, JournalHost, std::env::args().skip(1))
+    cli::main_with_host(imp, JournalHost, args)
 }

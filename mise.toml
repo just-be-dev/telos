@@ -93,6 +93,13 @@ raw = true
 quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli --"
 
+[tasks."telos:compile"]
+description = "Compile a Telos program to a checked artifact (docs/artifacts.md): `mise run telos:compile [--out PATH] FILE` (default: FILE with .telosc)"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- compile"
+
 [tasks."telos:run"]
 description = "Run a Telos program: `mise run telos:run [--entry NAME] [--grant EFFECT]... FILE [ARG...]`"
 dir = "{{cwd}}"
@@ -163,11 +170,21 @@ run = [
   "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
   "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
   "cargo run -q --locked -p telos-cli -- run examples/consumers.telos",
+  { task = "example:artifact" },
   "node examples/run.js",
   "node examples/run-effect.ts",
   "node examples/run-recovery.js",
   "node examples/run-atm.js",
   "node examples/run-ranges.js",
+]
+
+[tasks."example:artifact"]
+description = "Compile examples/ranges.telos to a checked artifact (docs/artifacts.md), run it with `telos run` and with a runtime-only Rust host (no parser or checker linked)"
+run = [
+  "mkdir -p target/artifacts",
+  "cargo run -q --locked -p telos-cli -- compile examples/ranges.telos --out target/artifacts/ranges.telosc",
+  "cargo run -q --locked -p telos-cli -- run target/artifacts/ranges.telosc",
+  "cargo run -q --locked -p telos-embed --example run-artifact -- target/artifacts/ranges.telosc first_square_over 50",
 ]
 
 [tasks.example]
@@ -261,6 +278,14 @@ description = "Strict conformance: the core corpus in spec mode and the extensio
 run = [
   "cargo run -q --locked -p telos-conformance -- --spec --strict --quiet",
   "cargo run -q --locked -p telos-conformance -- --extensions --strict --quiet",
+  { task = "conformance:artifacts" },
+]
+
+[tasks."conformance:artifacts"]
+description = "Strict conformance with every verified program loaded from its compiled artifact by the runtime alone (docs/artifacts.md)"
+run = [
+  "cargo run -q --locked -p telos-conformance -- --artifacts --spec --strict --quiet",
+  "cargo run -q --locked -p telos-conformance -- --artifacts --extensions --strict --quiet",
 ]
 
 [tasks."conformance:rust"]

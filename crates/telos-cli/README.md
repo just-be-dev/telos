@@ -18,6 +18,7 @@ the directory you run mise from, and standard input is passed through.
 ```text
 telos check [--types] [--allow-incomplete] FILE...
 telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+telos compile [--out PATH] FILE
 telos inspect [--entry NAME]... FILE
 telos fmt [--check | --write] FILE...
 telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -59,6 +60,20 @@ telos fmt --write main.telos helpers.telos
 telos fmt --check main.telos helpers.telos
 echo 'fn main(){1+2}' | telos fmt -
 ```
+
+`FILE` may also be an artifact written by `compile`. `run` recognises it by its
+magic bytes and loads it with the runtime alone (`telos_embed::Program::load`),
+without the parser or the checker. It runs the same way. Diagnostics have no
+source to point into, so they print as `FILE: error[code]: message`. A damaged
+artifact, or one of another format version, is refused as `FILE: error[artifact]:
+...` with status 1.
+
+**`compile`** loads `FILE` as `run` does (module graph, checker gate, runtime load)
+and writes its checked artifact to `PATH`. The default `PATH` is `FILE` with the
+extension `.telosc`, and `-` means stdout. Standard input needs `--out`. A
+program that would not run is not compiled and gets the same status as `run`
+(1, 2 or 69). The artifact is versioned and trusted. See
+[docs/artifacts.md](../../docs/artifacts.md).
 
 **`inspect`** prints the program's host contract as JSON
 ([docs/host-contract.md](../../docs/host-contract.md)); **`bind`** writes host bindings
@@ -114,7 +129,7 @@ escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 | Status | Meaning                                                                                 |
 | ------ | --------------------------------------------------------------------------------------- |
 | 0      | every file verified (`check`), a value returned (`run`), or formatting succeeded (`fmt`)  |
-| 1      | a file was rejected (syntax or type error) or could not be read; `bind --check`: stale bindings; `fmt --check`: needs formatting |
+| 1      | a file was rejected (syntax or type error) or could not be read, or is a damaged artifact or one of another format version; `bind --check`: stale bindings; `fmt --check`: needs formatting |
 | 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses) |
 | 3      | `run`: the entry returned `Err(...)` (printed on stdout)                                |
 | 4      | `run`: a defect ended the run (§8), e.g. `error[frame-limit]`                           |
@@ -123,7 +138,7 @@ escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 | 69     | not supported yet: a construct the runtime does not implement; `bind`: an entry or type the target cannot bind |
 | 70     | internal: the runtime refused a program the checker admitted                            |
 | 73     | `bind`: files in the way in `DIR`; nothing was written                                  |
-| 74     | output could not be written                                                             |
+| 74     | output could not be written (`compile`: the artifact)                                   |
 
 0, 1, 2 and 64 are those of `telos-check`.
 

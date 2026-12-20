@@ -373,9 +373,9 @@ fn check_constructor(
 
 /// The constructors each union of `program` declares, for [`Declared::unions`].
 pub(crate) fn declared_unions(
-    program: &telos_syntax::ast::Program,
+    program: &telos_ir::ast::Program,
 ) -> HashMap<String, HashMap<String, usize>> {
-    use telos_syntax::ast::{Alternative, Decl, TypeBody};
+    use telos_ir::ast::{Alternative, Decl, TypeBody};
     let mut out: HashMap<String, HashMap<String, usize>> = HashMap::new();
     for decl in &program.decls {
         let Decl::Type(t) = decl else { continue };

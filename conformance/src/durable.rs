@@ -5,7 +5,7 @@
 //! from its store; the in-memory baseline is a plain [`telos::Execution`]. The adapter
 //! provides [`Hook::Journal`] and [`Hook::ForcedCollection`] (the runtime's
 //! [`Collection`] policy, through [`DurableProgram::with_limits`] and
-//! [`telos::Program::start_with`]). Cancellation runs cleanup as ordinary work, so it
+//! [`telos::embed::Program::start_with`]). Cancellation runs cleanup as ordinary work, so it
 //! also provides [`Hook::CleanupRequests`] (requests issued by releases after a cancel,
 //! journaled like any other), [`Hook::MaskedCancel`] ([`telos::Execution::cancel`]
 //! leaves a request of a running release pending) and [`Hook::ExitReport`]

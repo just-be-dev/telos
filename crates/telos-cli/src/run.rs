@@ -7,13 +7,20 @@
 //! line, from standard input; a refused answer (malformed, or not of the declared
 //! answer type) is reported on stderr and the same request is asked again, since the
 //! token stays pending. End of input cancels the execution.
+//!
+//! A FILE that starts with the artifact magic (`telos compile`) is not source: it is
+//! loaded by the runtime alone ([`telos::embed::Program::load`]), without the
+//! parser or the checker, and runs the same way. Its diagnostics have no source to
+//! point into, so they print without a line and column.
 
 use std::io::{self, BufRead, BufReader, Write};
 
+use telos::artifact;
+use telos::embed::Program;
 use telos::{
-    CallError, Execution, Family, HostValue, LoadError, Program, Progress, State, Suspension,
-    Unestablished,
+    CallError, Execution, Family, HostValue, LoadError, Progress, State, Suspension, Unestablished,
 };
+use telos_core::Diagnostic;
 use telos_modules::Linked;
 
 use crate::cli::{Io, RunOptions, usage};
@@ -26,32 +33,10 @@ use crate::{args, grants, input};
 const BUDGET: u64 = 1 << 20;
 
 pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
-    let mut linked = match modules::load(&options.file, io.stdin) {
-        Ok(Graph::Linked(linked)) => linked,
-        Ok(graph @ Graph::Rejected(_)) => {
-            let Graph::Rejected(rejected) = &graph else { unreachable!() };
-            for d in &rejected.diagnostics {
-                writeln!(io.err, "{}", rejected.sources.render(d))?;
-            }
-            writeln!(io.err, "{}: rejected", graph.name())?;
-            return Ok(Exit::Rejected);
-        }
-        Err(reason) => {
-            writeln!(io.err, "{}: error[read]: {reason}", input::display_name(&options.file))?;
-            return Ok(Exit::Rejected);
-        }
+    let (program, script) = match load(&options.file, io)? {
+        Ok(loaded) => loaded,
+        Err(exit) => return Ok(exit),
     };
-    let source = linked.sources.iter().next().map(|(_, s)| s.clone()).expect("the entry is loaded");
-    let parsed = std::mem::take(&mut linked.program.decls);
-    let linked = linked;
-    let program = match Program::from_parsed(&source, telos_syntax::ast::Program { decls: parsed })
-    {
-        Ok(program) => program,
-        Err(error) => return refused(&linked, &error, io.err),
-    };
-    for d in &program.report().diagnostics {
-        writeln!(io.err, "{}", linked.render(d))?;
-    }
     // Arguments are read once the program is loaded: a constructor is resolved
     // against its declarations.
     let mut values = Vec::with_capacity(options.args.len());
@@ -64,7 +49,7 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
     let grants = match grants::resolve(&program, &options.grants) {
         Ok(grants) => grants,
         Err(message) => {
-            writeln!(io.err, "{}: error[host-call]: {message}", source.name())?;
+            writeln!(io.err, "{}: error[host-call]: {message}", script.name())?;
             return Ok(Exit::Usage);
         }
     };
@@ -83,13 +68,13 @@ pub(crate) fn run(options: &RunOptions, io: &mut Io<'_>) -> io::Result<Exit> {
             writeln!(
                 io.err,
                 "{}: cancelled: standard input ended while a request was pending",
-                source.name()
+                script.name()
             )?;
             Ok(Exit::Cancelled)
         }
         Err(Driven::Io(e)) => Err(e),
         Err(Driven::Call(error)) => {
-            writeln!(io.err, "{}", linked.render(error.diagnostic()))?;
+            writeln!(io.err, "{}", script.render(error.diagnostic()))?;
             Ok(match error {
                 CallError::Host(_) => Exit::Usage,
                 CallError::Failed(_) => Exit::Defect,
@@ -198,7 +183,7 @@ fn is_err(value: &HostValue) -> bool {
 /// program (1), something the checker did not establish (2), something this
 /// implementation does not run yet (69), or a disagreement between the checker and
 /// the runtime (70).
-fn refused(linked: &Linked, error: &LoadError, err: &mut dyn Write) -> io::Result<Exit> {
+pub(crate) fn refused(linked: &Linked, error: &LoadError, err: &mut dyn Write) -> io::Result<Exit> {
     let (diagnostics, status, exit) = match error {
         LoadError::Syntax(d) => (vec![d.clone()], "rejected", Exit::Rejected),
         LoadError::Rejected(e) => (e.diagnostics.clone(), "rejected", Exit::Rejected),
@@ -214,4 +199,100 @@ fn refused(linked: &Linked, error: &LoadError, err: &mut dyn Write) -> io::Resul
     let name = linked.sources.iter().next().map_or("<program>", |(_, s)| s.name());
     writeln!(err, "{name}: {status}")?;
     Ok(exit)
+}
+
+/// What `telos run` loaded: the module graph of a script, or an artifact.
+pub(crate) enum Script {
+    Linked(Linked),
+    Artifact(String),
+}
+
+impl Script {
+    /// The name the `name: status` lines use.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Linked(linked) => {
+                linked.sources.iter().next().map_or("<program>", |(_, s)| s.name())
+            }
+            Self::Artifact(name) => name,
+        }
+    }
+
+    /// `d` with its location, when there is a source to locate it in.
+    pub(crate) fn render(&self, d: &Diagnostic) -> String {
+        match self {
+            Self::Linked(linked) => linked.render(d),
+            Self::Artifact(name) => format!("{name}: {}[{}]: {}", d.severity, d.code, d.message),
+        }
+    }
+}
+
+/// Load `file`: an artifact by its magic, otherwise a script through the checker,
+/// printing its warnings. `Err` is the exit status of a refusal already reported.
+fn load(file: &str, io: &mut Io<'_>) -> io::Result<Result<(Program, Script), Exit>> {
+    if file != input::STDIN {
+        match std::fs::read(file) {
+            Ok(bytes) if bytes.starts_with(&artifact::MAGIC) => {
+                return load_artifact(file, &bytes, io.err);
+            }
+            // Not an artifact: read again as a script below, which reports a read error.
+            _ => {}
+        }
+    }
+    let mut linked = match modules::load(file, io.stdin) {
+        Ok(Graph::Linked(linked)) => linked,
+        Ok(graph @ Graph::Rejected(_)) => {
+            let Graph::Rejected(rejected) = &graph else { unreachable!() };
+            for d in &rejected.diagnostics {
+                writeln!(io.err, "{}", rejected.sources.render(d))?;
+            }
+            writeln!(io.err, "{}: rejected", graph.name())?;
+            return Ok(Err(Exit::Rejected));
+        }
+        Err(reason) => {
+            writeln!(io.err, "{}: error[read]: {reason}", input::display_name(file))?;
+            return Ok(Err(Exit::Rejected));
+        }
+    };
+    let source = linked.sources.iter().next().map(|(_, s)| s.clone()).expect("the entry is loaded");
+    let parsed = std::mem::take(&mut linked.program.decls);
+    let program =
+        match telos::Program::from_parsed(&source, telos_syntax::ast::Program { decls: parsed }) {
+            Ok(program) => program,
+            Err(error) => return refused(&linked, &error, io.err).map(Err),
+        };
+    for d in &program.report().diagnostics {
+        writeln!(io.err, "{}", linked.render(d))?;
+    }
+    Ok(Ok((program.into_runtime(), Script::Linked(linked))))
+}
+
+/// Load the artifact `bytes` read from `file`. A damaged artifact, or one of another
+/// format version, is refused (1); a construct this build does not run is 69; a
+/// program the runtime refuses otherwise is 70.
+fn load_artifact(
+    file: &str,
+    bytes: &[u8],
+    err: &mut dyn Write,
+) -> io::Result<Result<(Program, Script), Exit>> {
+    let script = Script::Artifact(file.to_owned());
+    let error = match Program::load(bytes) {
+        Ok(program) => return Ok(Ok((program, script))),
+        Err(error) => error,
+    };
+    let exit = match &error {
+        telos::embed::LoadError::Artifact(_) | telos::embed::LoadError::Unchecked => {
+            writeln!(err, "{file}: error[artifact]: {error}")?;
+            Exit::Rejected
+        }
+        telos::embed::LoadError::Unsupported(d) => {
+            writeln!(err, "{}", script.render(d))?;
+            Exit::Unsupported
+        }
+        telos::embed::LoadError::Runtime(d) => {
+            writeln!(err, "{}", script.render(d))?;
+            Exit::Internal
+        }
+    };
+    Ok(Err(exit))
 }

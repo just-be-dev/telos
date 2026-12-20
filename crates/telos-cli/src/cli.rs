@@ -4,11 +4,12 @@ use std::io::{self, Read, Write};
 
 use crate::exit::Exit;
 use crate::input::STDIN;
-use crate::{bind, check, format, inspect, run};
+use crate::{bind, check, compile, format, inspect, run};
 
 pub(crate) const USAGE: &str = "\
 usage: telos check [--types] [--allow-incomplete] FILE...
        telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos compile [--out PATH] FILE
        telos inspect [--entry NAME]... FILE
        telos fmt [--check | --write] FILE...
        telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -33,6 +34,14 @@ run    Load FILE through the checker (only a verified program runs) and call its
        module is named with its module path: --grant io.Ask, --grant
        counters/local.Tick (or local.Tick when no other module's path ends in
        local); a plain name only names an effect of FILE itself.
+       FILE may also be an artifact written by compile: it runs without the
+       parser or the checker, the same way.
+compile
+       Load FILE through the checker, as run does, and write its checked
+       artifact (docs/artifacts.md) to PATH (default: FILE with the extension
+       .telosc; - for stdout). The artifact is versioned and runs, without the
+       compiler, in a runtime of the same artifact format version (telos run,
+       telos_embed::Program::load, the Wasm module's loadArtifact).
 inspect
        Load FILE through the checker, as run does, and print its host contract as
        JSON (format telos.host-contract version 1, docs/host-contract.md): the
@@ -53,7 +62,8 @@ bind   Load FILE as inspect does and write host bindings for its entries (every
 
 exit status:
    0  verified (check) or a value returned (run)
-   1  a FILE was rejected or could not be read; bind --check: stale bindings; fmt --check: needs formatting
+   1  a FILE was rejected or could not be read (or is a damaged artifact, or one
+      of another format version); bind --check: stale bindings; fmt --check: needs formatting
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run: the entry returned Err(...)
    4  run: a defect ended the run
@@ -64,7 +74,7 @@ exit status:
       build, or an entry or type the target cannot bind
   70  internal error: the runtime refused a checked program
   73  bind: files in the way in DIR (nothing was written)
-  74  output could not be written";
+  74  output could not be written (compile: the artifact)";
 
 /// Where a command reads and writes; the binary passes the process's streams,
 /// tests pass buffers.
@@ -81,6 +91,7 @@ pub(crate) enum Command {
     Version,
     Check(CheckOptions),
     Run(RunOptions),
+    Compile(CompileOptions),
     Inspect(InspectOptions),
     Bind(BindOptions),
     Format(FormatOptions),
@@ -132,6 +143,14 @@ pub(crate) struct CheckOptions {
     pub(crate) files: Vec<String>,
 }
 
+/// `telos compile`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CompileOptions {
+    /// `--out PATH`; `None` for the default next to FILE.
+    pub(crate) out: Option<String>,
+    pub(crate) file: String,
+}
+
 /// `telos run`.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct RunOptions {
@@ -156,6 +175,7 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
         .map(|()| Exit::Ok),
         Ok(Command::Check(options)) => check::check(&options, io),
         Ok(Command::Run(options)) => run::run(&options, io),
+        Ok(Command::Compile(options)) => compile::compile(&options, io),
         Ok(Command::Inspect(options)) => inspect::inspect(&options, io),
         Ok(Command::Format(options)) => format::format(&options, io),
         Ok(Command::Bind(options)) => bind::bind(&bind::registry(), &options, io),
@@ -191,6 +211,7 @@ pub(crate) fn parse(argv: &[String]) -> Result<Command, String> {
         "--version" | "-V" => Ok(Command::Version),
         "check" => parse_check(rest).map(Command::Check),
         "run" => parse_run(rest).map(Command::Run),
+        "compile" => parse_compile(rest).map(Command::Compile),
         "inspect" => parse_inspect(rest).map(Command::Inspect),
         "bind" => parse_bind(rest),
         "fmt" => parse_format(rest).map(Command::Format),
@@ -231,6 +252,34 @@ fn parse_format(rest: &[String]) -> Result<FormatOptions, String> {
         return Err("standard input (-) can be read only once".into());
     }
     Ok(FormatOptions { mode, files })
+}
+
+/// Flags may come anywhere; `--` ends them. One FILE.
+fn parse_compile(rest: &[String]) -> Result<CompileOptions, String> {
+    let mut out = None;
+    let mut file = None;
+    let mut flags = true;
+    let mut iter = rest.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--" if flags => flags = false,
+            "--out" | "-o" if flags => match iter.next() {
+                Some(path) if !path.is_empty() => out = Some(path.clone()),
+                _ => return Err("--out needs a PATH".into()),
+            },
+            flag if flags && flag.starts_with("--out=") => match &flag["--out=".len()..] {
+                "" => return Err("--out needs a PATH".into()),
+                path => out = Some(path.to_owned()),
+            },
+            flag if flags && flag.starts_with('-') && flag != STDIN => {
+                return Err(format!("unknown flag `{flag}` for compile"));
+            }
+            path if file.is_none() => file = Some(path.to_owned()),
+            _ => return Err("compile takes one FILE".into()),
+        }
+    }
+    let file = file.ok_or("compile needs a FILE")?;
+    Ok(CompileOptions { out, file })
 }
 
 /// Flags may come anywhere, as in `telos-check`; `--` ends them.
@@ -458,6 +507,14 @@ mod tests {
             }))
         );
         assert_eq!(parse(&argv(&["bind", "--list-targets"])), Ok(Command::BindTargets));
+        assert_eq!(
+            parse(&argv(&["compile", "a.telos", "-o", "b"])),
+            Ok(Command::Compile(CompileOptions { out: Some("b".into()), file: "a.telos".into() }))
+        );
+        assert_eq!(
+            parse(&argv(&["compile", "--out=b", "--", "-"])),
+            Ok(Command::Compile(CompileOptions { out: Some("b".into()), file: "-".into() }))
+        );
         let stdin = parse(&argv(&["bind", "--target", "t", "--out", "o", "--", "-"]));
         assert!(matches!(stdin, Ok(Command::Bind(BindOptions { ref file, .. })) if file == "-"));
     }
@@ -471,6 +528,11 @@ mod tests {
             (&["check", "--fast", "a"][..], "unknown flag `--fast` for check"),
             (&["check", "-", "-"][..], "standard input (-) can be read only once"),
             (&["run"][..], "run needs a FILE"),
+            (&["compile"][..], "compile needs a FILE"),
+            (&["compile", "a", "b"][..], "compile takes one FILE"),
+            (&["compile", "--out"][..], "--out needs a PATH"),
+            (&["compile", "--out=", "a"][..], "--out needs a PATH"),
+            (&["compile", "--fast", "a"][..], "unknown flag `--fast` for compile"),
             (&["run", "--entry"][..], "--entry needs a NAME"),
             (&["run", "--entry=", "a"][..], "--entry needs a NAME"),
             (&["run", "--grant"][..], "--grant needs an EFFECT"),

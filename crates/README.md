@@ -18,14 +18,15 @@ expectations. Nothing regenerates them.
 | [`telos-syntax`](telos-syntax) | Lexer and parser (the AST is `telos-ir`'s, re-exported), checked against the frozen syntax corpus | native, wasm32 |
 | [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions, the load gate and compiling to a `CheckedProgram`; see its `COVERAGE.md` | native, wasm32 |
 | [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler over a `CheckedProgram`; depends on neither parser nor checker | native, wasm32 |
-| [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
+| [`telos-embed`](telos-embed) | Runtime-only host API: load a checked artifact (`docs/artifacts.md`) or `CheckedProgram` and run its entries (signatures, `call`, `start`, executions, host values, capabilities); depends on neither parser nor checker | native, wasm32 |
+| [`telos`](telos) | Host API for loading programs from source (parser and checker gate) and compiling them to artifacts; runs them through `telos-embed` | native, wasm32 |
 | [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
 | [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |
 | [`telos-bindgen-rust`](telos-bindgen-rust) | The `rust` target of `telos bind`: a typed module per program (entry methods, effect traits, types, codecs, dispatch) over `telos-host`; its tests compile and run the recorded output | native |
 | [`telos-host`](telos-host) | Runtime support for generated Rust bindings: codecs, `load` with the contract check, `call`/`run` with request dispatch, cancellation and cleanup | native |
 | [`telos-bindgen-typescript`](telos-bindgen-typescript) | The `typescript` and `effect-ts` targets of `telos bind`: one `index.ts` per program on telos-js (`telos-js/bind`, `telos-js/bind/effect`) with codecs and the contract check | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
-| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
+| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
 | [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
 | [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 

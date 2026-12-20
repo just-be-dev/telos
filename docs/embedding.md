@@ -22,6 +22,23 @@ If the checker rejects the program,
 `load` returns `LoadError::Rejected`. If it can't verify the program, you get
 `LoadError::Incomplete`. Neither case starts execution.
 
+### Without the compiler: checked artifacts
+
+`telos compile app.telos` (or `telos::compile` in Rust) writes the checked program
+as a versioned artifact. A host that links only `telos-embed` loads it and runs it
+with the same API, without the parser or the checker:
+
+```rust
+use telos_embed::{HostValue, Program};
+
+let program = Program::load(&std::fs::read("app.telosc")?)?;
+let sum = program.call("add", &[HostValue::int(40), HostValue::int(2)])?;
+```
+
+Artifacts are trusted input: load only artifacts you compiled or authenticated.
+The format version must match the runtime's. See [artifacts.md](artifacts.md)
+for the format, versioning, trust model and limits.
+
 For journals, replay and recovery, use the native `telos-journal` crate. See
 [its README](../crates/telos-journal/README.md).
 

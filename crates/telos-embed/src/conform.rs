@@ -17,7 +17,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use telos_syntax::ast::{self, Alternative, Decl, TypeBody, TypeKind};
+use telos_ir::ast::{self, Alternative, Decl, TypeBody, TypeKind};
 
 use crate::value::{Family, HostValue, Refused};
 

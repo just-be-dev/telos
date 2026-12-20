@@ -27,7 +27,8 @@
 
 use std::collections::BTreeMap;
 
-use telos::{Family, HostValue, Int, Program};
+use telos::embed::Program;
+use telos::{Family, HostValue, Int};
 use telos_core::Source;
 use telos_syntax::lexer::{Keyword, Symbol, Token, TokenKind, tokenize};
 
@@ -433,7 +434,7 @@ mod tests {
 
     fn program() -> Program {
         let source = Source::new("t", DECLS).expect("source");
-        telos::load(&source).unwrap_or_else(|e| panic!("{e:?}"))
+        telos::load(&source).unwrap_or_else(|e| panic!("{e:?}")).into_runtime()
     }
 
     fn parse(index: usize, text: &str) -> Result<HostValue, String> {

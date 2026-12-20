@@ -70,12 +70,12 @@ impl TelosRuntime {
     }
 }
 
-impl Runtime<telos::Program> for TelosRuntime {
+impl Runtime<telos::embed::Program> for TelosRuntime {
     type Token = Token;
 
     fn signature(
         &mut self,
-        program: &telos::Program,
+        program: &telos::embed::Program,
         entry: &str,
     ) -> Step<Result<Signature, Failed>> {
         Ok(match program.signature(entry) {
@@ -86,7 +86,7 @@ impl Runtime<telos::Program> for TelosRuntime {
 
     fn call(
         &mut self,
-        program: &telos::Program,
+        program: &telos::embed::Program,
         entry: &str,
         args: &[Value],
     ) -> Step<Result<Returned, Failed>> {
@@ -102,7 +102,7 @@ impl Runtime<telos::Program> for TelosRuntime {
 
     fn start(
         &mut self,
-        program: &telos::Program,
+        program: &telos::embed::Program,
         entry: &str,
         args: &[Value],
         capabilities: &[String],
@@ -124,7 +124,7 @@ impl Runtime<telos::Program> for TelosRuntime {
 
     fn resume(
         &mut self,
-        _: &telos::Program,
+        _: &telos::embed::Program,
         token: &Token,
         answer: &Value,
     ) -> Step<Result<State<Token>, Failed>> {
@@ -140,7 +140,7 @@ impl Runtime<telos::Program> for TelosRuntime {
         self.advance(index, state)
     }
 
-    fn cancel(&mut self, _: &telos::Program, token: &Token) -> Step<Result<(), Failed>> {
+    fn cancel(&mut self, _: &telos::embed::Program, token: &Token) -> Step<Result<(), Failed>> {
         let (_, execution) = match self.execution(*token) {
             Ok(found) => found,
             Err(f) => return Ok(Err(f)),

@@ -21,17 +21,20 @@ wasm_excludes=()
 for crate in "${native_only[@]+"${native_only[@]}"}"; do wasm_excludes+=(--exclude "$crate"); done
 
 step() { printf '\n==> %s\n' "$*"; "$@"; }
-# The runtime runs checked programs (telos-ir) and must not link the compile side:
-# its normal dependencies may not reach the parser or the checker.
+# The runtime and the runtime-only host API run checked programs (telos-ir) and
+# artifacts, and must not link the compile side: their normal dependencies may not
+# reach the parser or the checker.
 runtime_closure() {
-  local deps
-  deps="$(cargo tree -p telos-runtime -e normal --prefix none --format '{p}' --locked)"
-  if grep -Eq '^telos-(syntax|check) ' <<<"$deps"; then
-    echo "telos-runtime depends on the compile side:" >&2
-    grep -E '^telos-(syntax|check) ' <<<"$deps" >&2
-    return 1
-  fi
-  echo "telos-runtime closure: $(grep -Eo '^telos-[a-z-]+' <<<"$deps" | sort -u | tr '\n' ' ')"
+  local crate deps
+  for crate in telos-runtime telos-embed; do
+    deps="$(cargo tree -p "$crate" -e normal --prefix none --format '{p}' --locked)"
+    if grep -Eq '^telos-(syntax|check|modules) ' <<<"$deps"; then
+      echo "$crate depends on the compile side:" >&2
+      grep -E '^telos-(syntax|check|modules) ' <<<"$deps" >&2
+      return 1
+    fi
+    echo "$crate closure: $(grep -Eo '^telos-[a-z-]+' <<<"$deps" | sort -u | tr '\n' ' ')"
+  done
 }
 
 step cargo fmt --all --check

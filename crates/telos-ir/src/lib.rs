@@ -22,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod artifact;
 pub mod ast;
 mod checked;
 pub mod elaboration;
