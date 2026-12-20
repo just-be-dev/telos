@@ -25,9 +25,9 @@ impl supervised() for Coding {
     Write(path, content) => Workspace.Write(path, content)
     Search(query) => Workspace.Search(query)
     Execute(command) => {
-        if Approval.Ask(command) {
+        Approval.Ask(command) ? {
             Process.Run(command)
-        } else {
+        } ?? {
             "Permission denied"
         }
     }

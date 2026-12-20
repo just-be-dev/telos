@@ -53,7 +53,7 @@ effect Toggle = | flip(enabled: Bool) -> Bool
 impl toggle() for Toggle { flip(enabled) => enabled == false }
 
 impl flags() for Codec<Bool> {
-    encode(value) => if value { Text("on") } else { Text("off") }
+    encode(value) => value ? { Text("on") } ?? { Text("off") }
     decode(value) => match value {
         Text("on") => Ok(true)
         Text("off") => Ok(false)

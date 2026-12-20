@@ -71,8 +71,10 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
 
   The statements are requests of the `View<M>` effect. Each element installs a
   handler (`building`) that collects its own body's requests into an `Element<M>`, so
-  ordinary control flow and function calls work in a view: `if` for optional
-  parts, `for` for lists, `match`, `let`, and calling a child component's `view`.
+  ordinary control flow and function calls work in a view. Write
+  `ui.text("Saving") ?> saving` or `saving ? ui.text("Saving")` for an optional
+  child. Both test the condition before issuing a child request. A false
+  condition adds no node. Use `for` for lists and `match` for several branches.
   `ui.build(body)` runs a view and returns the value it drew, a `Node<M>` tree.
   A repeated attribute replaces the earlier one, so `ui.attr("type", "submit")`
   overrides `ui.button`'s default `type="button"`.
@@ -208,7 +210,7 @@ The prototype needed no runtime or language changes. It ran into the following
    named fields (`Lowered<M>`) work instead.
 6. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
    `f(fn() { body })` (spec §3.2.3), and the views would read best as
-   `{ ... } <- ui.li()`. But a `<-` body inside an `if` or `for` that is itself inside
+   `{ ... } <- ui.li()`. But a `<-` body inside a conditional or `for` that is itself inside
    another `<-` body fails at run time with "Unhandled operation". In the repro below
    this happens when the inner body makes three requests through a generic helper.
    With two, or with `Build.Add` called directly, it works, and writing `fn() { ... }`
@@ -240,7 +242,7 @@ The prototype needed no runtime or language changes. It ran into the following
        let out = group(fn() -> Unit requires Build<Int> {
            {
                Build.Add(0)
-               if true {
+               true ? {
                    {
                        add(1)
                        add(2)

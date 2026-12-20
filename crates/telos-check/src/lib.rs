@@ -8,7 +8,7 @@
 //! use telos_core::Source;
 //!
 //! let text = "error Zero\n\
-//!             fn div(a: Int, b: Int) -> Result<Int, Zero> {\n  if b == 0 { Zero } else { a }\n}\n";
+//!             fn div(a: Int, b: Int) -> Result<Int, Zero> {\n  b == 0 ? Zero ?? a\n}\n";
 //! let source = Source::new("div.telos", text).unwrap();
 //! let loaded = load(&source, LoadPolicy::RequireVerified).unwrap();
 //! assert_eq!(loaded.report().types["div"], "fn(Int, Int) -> Result<Int, Zero>");

@@ -214,11 +214,11 @@ A factory may return an installer when its captures permit escape. Acquire resou
 
 ```text
 fn make_logger(debug: Bool) {
-    if debug {
+    debug ? {
         impl Logger {
             Info(message) => Console.Print(message)
         }
-    } else {
+    } ?? {
         impl Logger {
             Info(message) => ()
         }

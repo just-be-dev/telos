@@ -5,16 +5,16 @@ import std/result
 error Negative(n: Int)
 
 fn checked(n: Int) {
-    if n < 0 { Negative(n) }
+    n < 0 ? { Negative(n) }
     n
 }
 
 fn choose<T>(x: T, keep: Bool) {
-    if keep { x } else { None }
+    keep ? { x } ?? { None }
 }
 
 fn early(x, keep) {
-    if keep == false { return None }
+    keep == false ? { return None }
     x
 }
 
@@ -28,7 +28,7 @@ fn inferred(x: Int?) {
 }
 
 fn tail(x: Int?, fail: Bool) {
-    if fail { Negative(-1) }
+    fail ? { Negative(-1) }
     x?
 }
 
@@ -57,15 +57,15 @@ fn test_data() {
 }
 
 fn mixed(choose_missing: Bool) {
-    if choose_missing { declared(None) } else { 42 }
+    choose_missing ? { declared(None) } ?? { 42 }
 }
 
 // expect: (Ok(None), Ok(Some(42)))
 fn test_forwarded_optional_result() { (mixed(true), mixed(false)) }
 
 fn positive(n: Int) {
-    if n < 0 { Negative(n) }
-    if n == 0 { return None }
+    n < 0 ? { Negative(n) }
+    n == 0 ? { return None }
     n
 }
 

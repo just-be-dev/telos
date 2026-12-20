@@ -368,7 +368,7 @@ fn a_failing_actor_setup_skips_the_callback() {
 effect Ignored =
     | Nothing -> Unit
 fn checked(n: Int) -> Result<Int, Boom> {
-    if n < 0 { Boom }
+    n < 0 ? { Boom }
     n
 }
 impl strict(n: Int) for Ignored {

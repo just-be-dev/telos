@@ -19,7 +19,7 @@ const greet = `fn main() {
 const lookup = `error Missing
 
 fn price(id: Int) -> Result<Int, Missing> {
-    if id == 1 { 20 } else { Missing }
+    id == 1 ? 20 ?? Missing
 }`;
 
 const first: Lesson = {
@@ -54,18 +54,13 @@ let seats = 7
     slug: "choices",
     group: "Basics",
     title: "Conditionals",
-    intro:
-      "`if` picks one of two blocks to run, depending on a condition. The condition must be a `Bool`, either `true` or `false`.",
+    intro: "A party of four wants tickets. Choose a message based on how many seats are left.",
     explanation:
-      "A comparison such as `left >= party` produces a `Bool`. `if` is an expression, so the block it picks supplies its value. Both blocks must give the same type, and here the value is named `message`.",
+      "The comparison produces a `Bool`. When it is true, `?` selects the first message. Otherwise `??` supplies the fallback. You can also put the value first, as in `price ?> available`.",
     challenge: "Set `left` to `4`, then replace `>=` with `>`. Which message do you get?",
     source: `let left = 6
 let party = 4
-let message = if left >= party {
-    "come in"
-} else {
-    "join the waitlist"
-}
+let message = left >= party ? "come in" ?? "join the waitlist"
 message`,
   },
   {
@@ -93,7 +88,7 @@ fn main() {
     slug: "patterns",
     group: "Basics",
     title: "Pattern matching",
-    intro: "Two reviewers each vote. Instead of nesting `if`s, list the possible pairs of votes.",
+    intro: "Two reviewers each vote. List the possible pairs of votes in a `match`.",
     explanation:
       "`match` tries patterns from top to bottom, and the first one that fits decides the result. `|` lets two patterns share one answer.",
     challenge:

@@ -28,8 +28,6 @@ pub enum Keyword {
     Mut,
     Requires,
     As,
-    If,
-    Else,
     Match,
     Given,
     True,
@@ -43,7 +41,7 @@ pub enum Keyword {
 }
 
 impl Keyword {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 18] = [
         Self::Effect,
         Self::Impl,
         Self::For,
@@ -52,8 +50,6 @@ impl Keyword {
         Self::Mut,
         Self::Requires,
         Self::As,
-        Self::If,
-        Self::Else,
         Self::Match,
         Self::Given,
         Self::True,
@@ -78,8 +74,6 @@ impl Keyword {
             Self::Mut => "mut",
             Self::Requires => "requires",
             Self::As => "as",
-            Self::If => "if",
-            Self::Else => "else",
             Self::Match => "match",
             Self::Given => "given",
             Self::True => "true",

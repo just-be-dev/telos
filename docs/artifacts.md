@@ -135,7 +135,7 @@ tests the JS and Effect APIs.
 
 ```text
 0..8    magic  89 54 45 4C 4F 53 0D 0A  ("\x89TELOS\r\n")
-8..12   format version, u32 LE           (currently 1)
+8..12   format version, u32 LE           (currently 2)
 12..16  payload length, u32 LE
 16..24  FNV-1a 64 of the payload, u64 LE
 24..    payload: the elaborated tree, the checker's completion insertions,
@@ -153,9 +153,10 @@ reads the version without decoding.
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- Version 1 is pinned by `crates/telos/tests/fixtures/v1.telosc`. The committed
+- Version 2 adds Unit discard and changes a branch without a fallback to construct an option. Recompile version 1 artifacts from source.
+- Version 2 is pinned by `crates/telos/tests/fixtures/v2.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v1.telos`. When the checker's elaboration of that fixture
+  compiler writes for `v2.telos`. When the checker's elaboration of that fixture
   changes but the format does not, regenerate it with
   `TELOS_BLESS=1 cargo test -p telos --test artifacts`. When the format changes,
   bump `FORMAT_VERSION` and pin the new version.

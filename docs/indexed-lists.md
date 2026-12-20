@@ -27,12 +27,12 @@ The board is now an immutable value of type `List<List<Piece?>>`:
 
 ```telos
 fn cell(board: Board, square: Square) -> Piece? {
-    if on_board(square) == false { return None }
+    on_board(square) == false ? { return None }
     board[square.row - 1][square.col - 1]
 }
 
 fn put(board: Board, square: Square, piece: Piece?) -> Board {
-    if on_board(square) == false || (square.row + square.col) % 2 != 0 { return board }
+    on_board(square) == false || (square.row + square.col) % 2 != 0 ? { return board }
     mut next = board
     next[square.row - 1][square.col - 1] = piece
     next

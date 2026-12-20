@@ -30,7 +30,7 @@ fn taken() {
 // return NotFound(1) fails before returning, so the catch recovers it.
 fn raised(flag: Bool) -> Result<Int, NotFound> {
     let n = {
-        if flag { return NotFound(1) } else { NotFound(2) }
+        flag ? { return NotFound(1) } ?? { NotFound(2) }
     } catch {
         NotFound(_) => 7
     }
@@ -40,7 +40,7 @@ fn raised(flag: Bool) -> Result<Int, NotFound> {
 // return Err(...) returns a value and bypasses the catch.
 fn returned(flag: Bool) -> Result<Int, NotFound> {
     let n = {
-        if flag { return Err(NotFound(1)) } else { NotFound(2) }
+        flag ? { return Err(NotFound(1)) } ?? { NotFound(2) }
     } catch {
         NotFound(_) => 7
     }

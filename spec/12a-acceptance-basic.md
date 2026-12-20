@@ -10,7 +10,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | --- | --- |
 | End a block with `n = 2` after `mut n = 1` | The assignment and block yield `()`. |
 | Evaluate the mixed binding block in §2.1 | Returns `21`. Neither local name escapes. |
-| Check `if true { 42 }` | Reject because `Int` and `Unit` disagree. |
+| Check `true ? 42` | Infer `Int?`. Reject a plain `Int` destination without a fallback. |
 | Use `break 1` and `break "done"` on reachable paths of one loop | Reject incompatible result types. |
 | Evaluate `List.map([1, 2], fn(x) { x + 1 })` | Return `[2, 3]` through ordinary application. |
 | Check `sum` in §5.1 against `-> Int` | Accept. The private cell stays local. |

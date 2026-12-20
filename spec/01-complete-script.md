@@ -58,7 +58,7 @@ fn subtotal() -> Int {
 
 fn checkout(member: Bool) {
     let total = subtotal()
-    let amount = if member { total * 90 / 100 } else { total }
+    let amount = member ? { total * 90 / 100 } ?? { total }
     Payments.Charge(amount)
 }
 
@@ -71,10 +71,10 @@ impl cafe() for Catalog {
 impl wallet(balance: Int) for Payments {
     mut remaining = balance
     Charge(amount) => {
-        if remaining >= amount {
+        remaining >= amount ? {
             remaining = remaining - amount
             true
-        } else {
+        } ?? {
             false
         }
     }

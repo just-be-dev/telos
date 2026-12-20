@@ -13,7 +13,7 @@
 // leave out its `|` (spec 5). A case on its own line needs the `|`.
 //
 // BRACE_SAME_LINE is a `{` on the line of the preceding token where a trailing
-// closure may start (after a call's `)`, spec 3.1.1). The body of an `if` or
+// closure may start (after a call's `)`, spec 3.1.1). The body of a `while` or
 // `for` and the arms of a `match` accept it too, so a header call followed by
 // its body stays ambiguous for the grammar to resolve.
 
@@ -27,6 +27,9 @@ enum TokenType {
   BRACE_SAME_LINE,
   RANGE_OPERATOR,
   COMPOUND_ASSIGNMENT_OPERATOR,
+  CONDITIONAL,
+  REVERSE_CONDITIONAL,
+  FALLBACK,
   ERROR_SENTINEL,
 };
 
@@ -52,14 +55,33 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   if (valid_symbols[ERROR_SENTINEL]) return false;
   if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
       !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[RANGE_OPERATOR] &&
-      !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR]) {
+      !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
+      !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK]) {
     return false;
   }
 
   // Skip horizontal whitespace only: a newline (or a comment, which runs to
   // the end of the line) means the expression has ended.
+  bool spaced = false;
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
+    spaced = true;
     lexer->advance(lexer, true);
+  }
+
+  // Attached question marks are postfix operators. Do not consume a
+  // comparison after propagation or a generic type's closing bracket.
+  if (spaced && lexer->lookahead == '?') {
+    lexer->advance(lexer, false);
+    enum TokenType op = CONDITIONAL;
+    if (lexer->lookahead == '>' || lexer->lookahead == '?') {
+      op = lexer->lookahead == '>' ? REVERSE_CONDITIONAL : FALLBACK;
+      lexer->advance(lexer, false);
+    }
+    if (!valid_symbols[op] || (lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
+        lexer->lookahead != '\n' && lexer->lookahead != '\r')) return false;
+    lexer->mark_end(lexer);
+    lexer->result_symbol = op;
+    return true;
   }
 
   if (valid_symbols[SAME_LINE] &&

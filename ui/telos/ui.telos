@@ -86,7 +86,7 @@ impl building<M>(tag: String) for View<M> {
     Attribute(a) => {
         mut attrs: List<Attr> = []
         for old in element.attrs {
-            if old.name != a.name { attrs = list.append(attrs, old) }
+            old.name != a.name ? { attrs = list.append(attrs, old) }
         }
         element = { ..element, attrs: list.append(attrs, a) }
     }
@@ -284,7 +284,7 @@ pub type Child<S> = { key: String, model: S }
 
 pub fn child<S>(children: List<Child<S>>, key: String) -> S? {
     for c in children {
-        if c.key == key { return Some(c.model) }
+        c.key == key ? { return Some(c.model) }
     }
     None
 }
@@ -310,12 +310,12 @@ pub fn forward<C, F>(children: List<Child<C>>, key: String, update_child: fn(C) 
     mut events: List<F> = []
     mut commands: List<Command> = []
     for c in children {
-        if c.key == key {
+        c.key == key ? {
             let step = update_child(c.model)
             events = step.events
             commands = step.commands
             out = list.append(out, { key: c.key, model: step.model })
-        } else {
+        } ?? {
             out = list.append(out, c)
         }
     }
@@ -393,7 +393,7 @@ pub fn render<M>(tree: Node<M>) -> Lowered<M> {
 
 // The message a host event asks for, if its handler is in `handlers` and answers one.
 pub fn dispatch<M>(handlers: List<Handler<M>>, event: DomEvent) -> M? {
-    if event.handler < 0 || event.handler >= List.length(handlers) { return None }
+    event.handler < 0 || event.handler >= List.length(handlers) ? { return None }
     let handler = handlers[event.handler]
     let handle = handler.handle
     handle({ value: event.value, key: event.key, checked: event.checked })

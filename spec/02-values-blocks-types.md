@@ -53,14 +53,60 @@ The block yields `21`. The initializer for `start` runs before handler installat
 
 ### 2.2 Control flow
 
-**Core.** An `if` with an `else` and an exhaustive `match` yield the selected branch’s value. Normally completing branches must agree on a result type. `Never` is compatible with any expected result type. An `if` without `else` has an implicit `else { () }`, so its body must be compatible with `Unit`.
+**Core.** Conditional construction has two spellings. Both evaluate the
+`Bool` condition first, exactly once. Only a true condition evaluates the value.
+For a value of type `T`, success produces `Some(value)` and a false condition
+produces `None`. The type is `T?`, even when `T` is itself optional.
+
+```text
+let badge = premium ? "Pro"
+let same = "Pro" ?> premium
+let label = editing ? "Save" ?? "Edit"
+let same_label = "Save" ?> editing ?? "Edit"
+```
+
+`??` evaluates its fallback only on absence (§2.3.1). Directly paired
+`condition ? value ?? fallback` and `value ?> condition ?? fallback` select
+exactly one branch. A selected `None` is still a selected value. Each branch
+inherits return position (§8.3.2) and can make a proper tail call (§3.1).
+Outside return position, normally completing branches must agree on a type.
+`Never` is compatible with any expected result type. Check requirements and
+possible failures of every branch, including skipped ones.
+
+Put whitespace on both sides of infix `?`, `?>` and `??`. The operator starts
+on the same line as its left operand. Attach postfix `?` to the operand.
+`n? > 0` propagates absence before comparison. `n ?> ready` constructs an option.
+`T?`, `List<T?>` and `T??` in type position keep their usual meanings.
+
+Ordinary binary operators bind more tightly than `?` and `?>`. These two
+operators share a precedence and do not associate. Parenthesize a second
+construction, as in `a ? (b ?> c)`. Right-associative `??` binds next, followed
+by pipelines and `given`. Use a block for assignments or multiple statements.
+
+```text
+fn log_if(enabled: Bool) -> Unit requires Console {
+    Console.Print("started") ?> enabled
+}
+```
+
+Discard the normal result of a non-final expression statement or a loop body.
+At a known `Unit` return destination, including an expected callback return,
+evaluate the expression and complete with `()`. Without a known destination,
+infer the value type as usual. Discarding a `Result`, including one under
+optional layers, requires an explicit `let _ = ...` (§8.2). Discarding never
+catches a transfer or failure.
+
+Write a pattern guard as `pattern ?> condition => value` in a `match` or
+`catch` arm. As in a value-first conditional, put whitespace on both sides of
+`?>`. A false guard continues with the next arm. Guards must be pure, infallible predicates and do not count
+toward exhaustiveness.
 
 **Core.** A subjectless `match` tests one or more `Bool` expressions in source order.
 Write one arm per line and end with `_ => fallback`. Evaluate each reached condition
 once. Evaluate only the body of the first true arm, or the fallback if all are false.
-Conditions may perform effects just like `if` conditions. The purity restriction on
+Conditions may perform effects. The purity restriction on
 pattern guards does not apply. The arms follow the same typing and return-position
-rules as the branches of an `if`/`else` chain.
+rules as paired conditional expressions.
 
 ```text
 fn clamp(n: Int) -> Int {
@@ -75,11 +121,10 @@ fn clamp(n: Int) -> Int {
 A top-level `=>` inside the braces immediately after `match` identifies this form.
 A block or record subject may still precede a separate set of pattern arms.
 
-
 ```text
 let n = loop {
     let candidate = read_number()
-    if candidate > 0 {
+    candidate > 0 ? {
         break candidate
     }
 }
@@ -138,13 +183,13 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        if n <= 0 { None } else { (n, n - 1) }
+        n <= 0 ? { None } ?? { (n, n - 1) }
     }
 }
 
 fn first_small(limit: Int) -> Int? {
     for n in Countdown(5) {
-        if n <= limit {
+        n <= limit ? {
             return Some(n)
         }
     }
@@ -416,7 +461,7 @@ match event {
 ```text
 fn describe(n: Int) -> String {
     match n {
-        n if n < 0 => "negative"
+        n ?> n < 0 => "negative"
         0 => "zero"
         1..9 => "digit"
         10..99 | 100..999 => "small"

@@ -192,7 +192,7 @@ A backend returning `20` skipped the rest of the clause. A backend returning `21
 
 | Source feature | Core construction |
 | --- | --- |
-| Block, `let`, `if`, `match` | Bindings, tagged case analysis and a join destination |
+| Block, `let`, `?`, `?>`, `??`, `match` | Bindings, tagged case analysis and a join destination |
 | Closure pipe (§3.2.3) | Expand to an ordinary call with a zero-argument closure first or last before lowering its body |
 | Value pipe (§3.2) | Evaluate the input and stage in order, then apply the stage to the saved input |
 | Loop, local `break` and `continue` | Recursive local destinations with loop-carried parameters |

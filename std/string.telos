@@ -18,9 +18,9 @@ pub fn join(parts: List<String>, separator: String) -> String {
     mut out = ""
     mut started = false
     for part in parts {
-        if started {
+        started ? {
             out = "{out}{separator}{part}"
-        } else {
+        } ?? {
             out = part
             started = true
         }

@@ -312,7 +312,7 @@ fn values_limits_and_malformed_input(r: &mut Recorder) {
         "error Oops\n\
          fn double(n: Int) -> Int { n * 2 }\n\
          fn echo(s: String) -> String { s }\n\
-         fn deep(n: Int) -> Int { if n == 0 { 0 } else { 1 + deep(n - 1) } }\n\
+         fn deep(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + deep(n - 1) } }\n\
          fn pick(r: Result<Int, Oops>) -> Int {\n    match r {\n        Ok(n) => n\n        Err(_) => 0\n    }\n}\n\
          fn closure() { fn(x: Int) { x } }\n",
     );
@@ -601,9 +601,9 @@ fn recovery(r: &mut Recorder) {
     for bad in [
         "error A\nerror S = A\nfn f() -> Result<Int, S> {\n    S\n}",
         "error A\nerror S = A | ..S",
-        "fn f(n: Int) -> Int {\n    match n {\n        x if x > 0 => 1\n    }\n}",
+        "fn f(n: Int) -> Int {\n    match n {\n        x ?> x > 0 => 1\n    }\n}",
         "error A\nerror B\nfn f() -> Result<Int, A> { A }\nfn g() -> Int {\n    (f()) catch {\n        B => 1\n    }\n}",
-        "effect E =\n    | Op\nimpl h() for E {\n    Op if true => ()\n}",
+        "effect E =\n    | Op\nimpl h() for E {\n    Op ?> true => ()\n}",
     ] {
         let request = format!(r#"{{"source":{}}}"#, quote(bad));
         r.ask("outline", &request);

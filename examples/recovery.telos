@@ -31,7 +31,7 @@ fn lookup(id: Int) -> Result<Int, Gone> requires Users {
         let b = find(id + 1)!
         a + b
     } catch {
-        NotFound(n) if n > 10 => return 1000
+        NotFound(n) ?> n > 10 => return 1000
         NotFound(n) => n
         Unavailable as e => Gone caused_by e
     }
@@ -44,16 +44,16 @@ fn first_found(limit: Int) -> Int requires Users {
             NotFound(_) => -1
             Unavailable => break -2
         }
-        if v > 0 {
+        v > 0 ? {
             break v
         }
         i = i + 1
-        if i == limit {
+        i == limit ? {
             break 0
         }
     }
 }
 
 fn io(flag: Bool) -> Result<String, Io> {
-    if flag { Missing("a") } else { Denied }
+    flag ? Missing("a") ?? Denied
 }

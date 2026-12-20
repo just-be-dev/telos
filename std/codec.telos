@@ -84,11 +84,11 @@ impl<T> Codec<T?> requires item: Codec<T> {
         Some(x) => Array([item.encode(x)])
     }
     decode(v) => match v {
-        Array(xs) if list.length(xs) == 0 => None
-        Array(xs) if list.length(xs) == 1 => item.decode(xs[0])!
+        Array(xs) ?> list.length(xs) == 0 => None
+        Array(xs) ?> list.length(xs) == 1 => item.decode(xs[0])!
         _ => DecodeError("expected a zero- or one-element array")
     }
-    schema(depth) => if depth <= 0 { Truncated } else { SOption(item.schema(depth - 1)) }
+    schema(depth) => depth <= 0 ? Truncated ?? SOption(item.schema(depth - 1))
 }
 
 impl<T> Codec<List<T>> requires item: Codec<T> {
@@ -102,7 +102,7 @@ impl<T> Codec<List<T>> requires item: Codec<T> {
         Array(xs)
     }
     decode(v) => match v {
-        Array(xs) if list.length(xs) == 0 => []
+        Array(xs) ?> list.length(xs) == 0 => []
         Array(xs) => {
             mut out = list.filled(list.length(xs), item.decode(xs[0])!)
             mut i = 1
@@ -114,16 +114,16 @@ impl<T> Codec<List<T>> requires item: Codec<T> {
         }
         _ => DecodeError("expected array")
     }
-    schema(depth) => if depth <= 0 { Truncated } else { SList(item.schema(depth - 1)) }
+    schema(depth) => depth <= 0 ? Truncated ?? SList(item.schema(depth - 1))
 }
 
 impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
     encode((x, y)) => Array([first.encode(x), second.encode(y)])
     decode(v) => match v {
-        Array(xs) if list.length(xs) == 2 => (first.decode(xs[0])!, second.decode(xs[1])!)
+        Array(xs) ?> list.length(xs) == 2 => (first.decode(xs[0])!, second.decode(xs[1])!)
         _ => DecodeError("expected an array of length 2")
     }
-    schema(depth) => if depth <= 0 { Truncated } else {
+    schema(depth) => depth <= 0 ? { Truncated } ?? {
         STuple([first.schema(depth - 1), second.schema(depth - 1)])
     }
 }
@@ -131,10 +131,10 @@ impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
 impl<A, B, C> Codec<(A, B, C)> requires { first: Codec<A>, second: Codec<B>, third: Codec<C> } {
     encode((x, y, z)) => Array([first.encode(x), second.encode(y), third.encode(z)])
     decode(v) => match v {
-        Array(xs) if list.length(xs) == 3 => (first.decode(xs[0])!, second.decode(xs[1])!, third.decode(xs[2])!)
+        Array(xs) ?> list.length(xs) == 3 => (first.decode(xs[0])!, second.decode(xs[1])!, third.decode(xs[2])!)
         _ => DecodeError("expected an array of length 3")
     }
-    schema(depth) => if depth <= 0 { Truncated } else {
+    schema(depth) => depth <= 0 ? { Truncated } ?? {
         STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
     }
 }
@@ -145,7 +145,7 @@ type Members = List<(String, Json)>
 fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeError> {
     mut found = None
     for (name, value) in fields {
-        if name == key {
+        name == key ? {
             match found {
                 Some(_) => DecodeError("duplicate field {key}")
                 None => { found = Some(value) }
@@ -157,7 +157,7 @@ fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeErr
     mut i = 0
     for entry in fields {
         let (name, _) = entry
-        if name != key {
+        name != key ? {
             tail[i] = entry
             i += 1
         }
@@ -178,7 +178,7 @@ fn empty_record() -> {} {
 }
 
 fn no_fields(fields: Members) -> Result<{}, DecodeError> {
-    if list.length(fields) == 0 { empty_record() } else { DecodeError("unexpected field") }
+    list.length(fields) == 0 ? empty_record() ?? DecodeError("unexpected field")
 }
 
 impl Fields<{}> {
@@ -229,7 +229,7 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
         }
         _ => DecodeError("expected object")
     }
-    schema(depth) => if depth <= 0 { Truncated } else {
+    schema(depth) => depth <= 0 ? { Truncated } ?? {
         let entry = (k, field.schema(depth - 1))
         SObject(list.prepend(rest.describe_fields(depth - 1), entry))
     }
@@ -248,8 +248,8 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         ..other => rest.encode(other)
     }
     decode(v) => match v {
-        Object(fields) if list.length(fields) == 1 => match fields[0] {
-            (tag, part) if tag == k => {
+        Object(fields) ?> list.length(fields) == 1 => match fields[0] {
+            (tag, part) ?> tag == k => {
                 let x = payload.decode(part)!
                 U.[k](x)
             }
@@ -257,7 +257,7 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         }
         _ => DecodeError("expected a single tagged property")
     }
-    schema(depth) => if depth <= 0 { Truncated } else {
+    schema(depth) => depth <= 0 ? { Truncated } ?? {
         match rest.schema(depth) {
             SUnion(tags) => SUnion(list.prepend(tags, (k, payload.schema(depth - 1))))
             _ => Truncated

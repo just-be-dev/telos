@@ -21,17 +21,17 @@ error Negative(n: Int)
 error TooBig(n: Int)
 
 fn non_negative(n: Int) -> Result<Int, Negative> {
-    if n < 0 {
+    n < 0 ? {
         Err(Negative(n))
-    } else {
+    } ?? {
         Ok(n)
     }
 }
 
 fn small(n: Int) -> Result<Int, TooBig> {
-    if n > 10 {
+    n > 10 ? {
         Err(TooBig(n))
-    } else {
+    } ?? {
         Ok(n)
     }
 }

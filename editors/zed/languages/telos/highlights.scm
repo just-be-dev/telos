@@ -174,8 +174,7 @@
 "for" @keyword
 
 [
-  "if"
-  "else"
+  "catch"
   "match"
   "in"
 ] @keyword.control
@@ -203,6 +202,7 @@
   "&&"
   "||"
   "??"
+  "?>"
   ".."
   "?"
 ] @operator

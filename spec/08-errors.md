@@ -65,7 +65,7 @@ match (require_user(id)) {
 
 Bare errors and the failure branch of `!` perform the same internal non-resumable operation `Fail<E>`. The operation unwinds intervening scopes once, preserving the occurrence. It never catches cancellation, defects or lexical transfers. `Fail` belongs to internal control flow. Capability rows exclude it. A caller receiving an ordinary `Result` has no outstanding `Fail` from that call. A compiler may eliminate intermediate carriers if the distinction remains observable wherever required.
 
-**Proposed diagnostics.** Reject an implicitly discarded result in statement position. Use `let _ = f()` to discard intentionally. Reject `!` on a non-result. A statically infallible result such as `Result<A, Never>` can still be unwrapped to obtain `A`.
+**Proposed diagnostics.** Reject an implicitly discarded result in statement position, including under one or more option layers. Use `let _ = f()` to discard intentionally. Reject `!` on a non-result. A statically infallible result such as `Result<A, Never>` can still be unwrapped to obtain `A`.
 
 #### 8.2.1 Combining absence and failure
 
@@ -106,7 +106,7 @@ An ordinary call returns the complete value. The inferred or declared row descri
 
 #### 8.3.2 Checking and forwarding
 
-**Core.** Check each explicit return and each normally completing tail against its destination. Return position extends through the final expression of a block and the arms of a tail `if` or `match`. Apply the same rules to closures, callback returns and operation implementations. A non-local return uses its own destination.
+**Core.** Check each explicit return and each normally completing tail against its destination. Return position extends through the final expression of a block and the arms of a tail conditional with a fallback or a `match`. Apply the same rules to closures, callback returns and operation implementations. A non-local return uses its own destination.
 
 Evaluate the operand before transferring control. In `return NotFound(1)` the failure prevents the return, just as `let x = NotFound(1)` never binds `x` or runs its body. Neither an expected result type nor a tail position implicitly captures an error. In contrast, `return Err(NotFound(1))` returns a complete value to the lexical return target, bypassing any intervening failure handler.
 
@@ -140,8 +140,8 @@ For example, `positive` infers `Result<Int?, Negative>`. A negative input raises
 error Negative(n: Int)
 
 fn positive(n: Int) {
-    if n < 0 { Negative(n) }
-    if n == 0 { return None }
+    n < 0 ? { Negative(n) }
+    n == 0 ? { return None }
     n
 }
 
@@ -152,7 +152,7 @@ The `?` in `increment` supplies the absence path even without an explicit `None`
 
 When absence and failure both propagate and a tail call returns `Result<Int, E>`, use `call()!` to contribute an integer and propagate its errors. An explicit nested return type can instead preserve that result as data.
 
-Decide forwarding and insertion while checking the generic definition with rigid parameters. For example, `fn choose<T>(x: T, keep: Bool) { if keep { x } else { None } }` returns `T?`. Thus `choose(None, true)` yields `Some(None)` and `choose(None, false)` yields `None`. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
+Decide forwarding and insertion while checking the generic definition with rigid parameters. For example, `fn choose<T>(x: T, keep: Bool) { keep ? x }` returns `T?`. Thus `choose(None, true)` yields `Some(None)` and `choose(None, false)` yields `None`. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
 
 ```text
 fn map_option<A, B>(x: A?, f: fn(A) -> B) -> B? {

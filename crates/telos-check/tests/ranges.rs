@@ -51,7 +51,7 @@ fn sum(r: Range) -> Int {
 fn evens(n) {
     mut count = 0
     for i in 0..n - 1 {
-        if i % 2 == 0 { count = count + 1 }
+        i % 2 == 0 ? { count = count + 1 }
     }
     count
 }
@@ -109,7 +109,7 @@ fn range_patterns_match_ints() {
         "
 fn describe(n: Int) -> String {
     match n {
-        n if n < 0 => \"negative\"
+        n ?> n < 0 => \"negative\"
         0 => \"zero\"
         1..9 => \"digit\"
         (10..99 | 100..999) as small => \"small\"

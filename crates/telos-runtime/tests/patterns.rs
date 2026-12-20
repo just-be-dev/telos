@@ -47,7 +47,7 @@ fn arms_are_tried_in_order_and_bind_in_their_own_scope() {
                 ((n, true) | (n, false)) as pair => describe(n, pair)\n\
             }\n\
         }\n\
-        fn describe(n, pair) { if n > 9 { \"big\" } else { \"small\" } }\n\
+        fn describe(n, pair) { n > 9 ? { \"big\" } ?? { \"small\" } }\n\
         fn result(r) {\n\
             match r {\n\
                 Ok(Ok(x) as inner) => (x, inner)\n\
@@ -213,7 +213,7 @@ fn elaborated(text: &str, insertions: &[(Span, Wrap, Target)]) -> Program {
 #[test]
 fn the_checker_decides_every_wrap() {
     let text = "error Missing\n\
-        fn find(k) { if k == 1 { 10 } else if k == 2 { Missing } else { 30 } }\n\
+        fn find(k) { k == 1 ? { 10 } ?? k == 2 ? { Missing } ?? { 30 } }\n\
         fn opt(k) { match k { 0 => 100\n _ => 500 } }\n\
         fn both(k) { 77 }\n\
         fn unwrapped(k) { find(k)!\n 1 }\n\
@@ -248,14 +248,14 @@ fn the_checker_decides_every_wrap() {
 }
 
 #[test]
-fn an_if_without_else_in_tail_position_is_one_tail() {
-    let text = "fn f(a, b) { if a { 1 } else if b { () } }\nfn main() { (f(true, false), f(false, true), f(false, false)) }";
-    let inner = at(text, "if b { () }", 0);
+fn an_unpaired_conditional_in_tail_position_is_one_tail() {
+    let text = "fn f(a, b) { a ? { 1 } ?? b ? { () } }\nfn main() { (f(true, false), f(false, true), f(false, false)) }";
+    let inner = at(text, "b ? { () }", 0);
     let p = elaborated(
         text,
         &[(at(text, "1", 0), Wrap::Some, Target::Value), (inner, Wrap::Ok, Target::Value)],
     );
-    assert_eq!(show(p.call("main", vec![])), "(Some(1), Ok(()), Ok(()))");
+    assert_eq!(show(p.call("main", vec![])), "(Some(1), Ok(Some(())), Ok(None))");
 }
 
 #[test]

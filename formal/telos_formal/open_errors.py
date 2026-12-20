@@ -98,7 +98,7 @@ def program(case: OpenCase, values) -> str:
         case "join":
             # The row of `r` meets a known error before the match (F1's join variant).
             out.append(
-                "fn h(r, c: Bool) {\n    let s = if c { r } else { Err(A) }\n    match s {\n"
+                "fn h(r, c: Bool) {\n    let s = c ? { r } ?? { Err(A) }\n    match s {\n"
                 + _arm_lines(arms)
                 + "    }\n}\n"
             )
@@ -107,7 +107,7 @@ def program(case: OpenCase, values) -> str:
             # The match sits in a helper that the function called by main calls twice.
             out.append(
                 "fn h(r) {\n    match r {\n" + _arm_lines(arms) + "    }\n}\n"
-                "fn w(r, n: Int) -> Int {\n    if n == 0 { h(r) } else { w(r, n - 1) }\n}\n"
+                "fn w(r, n: Int) -> Int {\n    n == 0 ? { h(r) } ?? { w(r, n - 1) }\n}\n"
             )
             calls = [f"w(g{i}(), 2)" for i in range(n)]
         case "lambda":

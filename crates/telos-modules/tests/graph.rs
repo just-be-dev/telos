@@ -495,20 +495,20 @@ fn shared_imports_are_loaded_once_and_the_graph_is_bounded() {
 /// error sets to inference across the module boundary.
 const NUMBERS: &str = "// Private helper: callable inside, invisible outside.
 fn clamp_low(n: Int) -> Int {
-    if n < 0 { 0 } else { n }
+    n < 0 ? { 0 } ?? { n }
 }
 
 pub error TooBig(limit: Int)
 
 pub fn max(a: Int, b: Int) -> Int {
-    if a > b { a } else { b }
+    a > b ? { a } ?? { b }
 }
 
 pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
 
 // Inferred error set: `TooBig`.
 pub fn bounded(n: Int, limit: Int) {
-    if n > limit { return Err(TooBig(limit)) }
+    n > limit ? { return Err(TooBig(limit)) }
     Ok(n)
 }
 ";

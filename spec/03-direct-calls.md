@@ -16,11 +16,11 @@ let a = again()                // Draw again.
 let b = later()                // Draw again.
 ```
 
-**Core. Proper tail calls.** A function call that forwards its result unchanged to the caller’s return destination uses bounded additional control stack space across any number of calls. This includes self-recursion, mutual recursion and calls through function values. Tail position extends through a block’s final expression, the selected arm of a tail `if` or `match`, and the operand of `return` when no further work remains.
+**Core. Proper tail calls.** A function call that forwards its result unchanged to the caller’s return destination uses bounded additional control stack space across any number of calls. This includes self-recursion, mutual recursion and calls through function values. Tail position extends through a block’s final expression, the selected arm of a tail conditional with a fallback or a `match`, and the operand of `return` when no further work remains.
 
 ```text
 fn sum(n: Int, acc: Int) -> Int {
-    if n == 0 { acc } else { sum(n - 1, acc + n) }
+    n == 0 ? { acc } ?? { sum(n - 1, acc + n) }
 }
 ```
 
@@ -83,7 +83,7 @@ The closure is an ordinary `fn` written in that position, with nothing implicit.
 
 A trailing closure is always the last argument of the call it follows. A call takes at most one. The `{` must be on the line of the `)`; a `{` on a later line starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) { x => x }` is `f(_, fn(x) { x })`. A trailing closure follows a full argument list; it does not follow a bare name, a member selection without parentheses or a pipe stage without parentheses.
 
-In the header of an `if`, `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `if ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `if (any(xs) { x => x > 0 }) { ... }`. Reject a `{` that begins with bindings and `=>` after a call in an `if`, `while` or `for` header.
+In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) { x => x > 0 }) { ... }`. Reject a `{` that begins with bindings and `=>` after a call in a `while` or `for` header.
 
 Value pipes and `->` insert their input before a trailing closure, which stays last: `xs |> fold(0) { s, n => s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `<|` and `<-` add the last argument, reject them on a stage that has a trailing closure.
 

@@ -28,6 +28,7 @@ pub trait Apply {
 impl Apply for Wrap {
     fn apply(self, value: Value) -> Value {
         match self {
+            Self::Discard => Value::Unit,
             Self::Ok => Value::ok(value),
             Self::Some => Value::some(value),
             Self::OkSome => Value::ok(Value::some(value)),
@@ -59,6 +60,7 @@ pub(crate) const ROW_PARAM: &str = "%row";
 pub(crate) fn encode(wrap: Option<Wrap>) -> Value {
     Value::str(match wrap {
         None => "",
+        Some(Wrap::Discard) => "Discard",
         Some(Wrap::Ok) => "Ok",
         Some(Wrap::Some) => "Some",
         Some(Wrap::OkSome) => "OkSome",
@@ -70,6 +72,7 @@ pub(crate) fn decode(value: &Value) -> Option<Option<Wrap>> {
     let Value::Str(s) = value else { return None };
     match &**s {
         "" => Some(None),
+        "Discard" => Some(Some(Wrap::Discard)),
         "Ok" => Some(Some(Wrap::Ok)),
         "Some" => Some(Some(Wrap::Some)),
         "OkSome" => Some(Some(Wrap::OkSome)),

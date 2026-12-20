@@ -8,7 +8,7 @@ fn break_value(start: Int) -> Int {
     mut candidate = start
     let n = loop {
         candidate = candidate + 1
-        if candidate > 3 {
+        candidate > 3 ? {
             break candidate
         }
     }
@@ -18,7 +18,7 @@ fn break_value(start: Int) -> Int {
 fn sum_skipping_two() {
     mut s = 0
     for x in [1, 2, 3] {
-        if x == 2 {
+        x == 2 ? {
             continue
         }
         s += x
@@ -40,7 +40,7 @@ fn while_break() {
     mut n = 0
     while true {
         n += 1
-        if n == 5 {
+        n == 5 ? {
             break
         }
     }
@@ -51,7 +51,7 @@ fn inner_break() {
     mut count = 0
     for i in [1, 2, 3] {
         for j in [1, 2, 3] {
-            if j == 2 {
+            j == 2 ? {
                 break
             }
             count += 1
@@ -62,7 +62,7 @@ fn inner_break() {
 
 fn negative(xs: List<Int>) -> Int? {
     for x in xs {
-        if x < 0 {
+        x < 0 ? {
             return Some(x)
         }
     }
@@ -76,7 +76,7 @@ fn first_negative() {
 fn spin() {
     mut i = 0
     loop {
-        if i == 1000000 {
+        i == 1000000 ? {
             break i
         }
         i += 1

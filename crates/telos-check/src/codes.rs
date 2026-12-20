@@ -24,8 +24,6 @@ pub const NOT_CALLABLE: Code = Code::new("not-callable");
 pub const NOT_COMPARABLE: Code = Code::new("not-comparable");
 /// Assignment to an immutable binding or a global.
 pub const IMMUTABLE_ASSIGN: Code = Code::new("immutable-assign");
-/// An `if` without `else` whose branch is not `()`.
-pub const IF_WITHOUT_ELSE: Code = Code::new("if-without-else");
 /// An error used as an ordinary type, or a non-error in an error set (§8.1).
 pub const ERROR_TYPE_POSITION: Code = Code::new("error-type-position");
 /// `Err(...)` around something that is not an error construction or occurrence (§8.2).

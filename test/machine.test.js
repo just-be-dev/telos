@@ -47,11 +47,11 @@ impl audited_bank(limit: Int) for Bank {
 
     Authenticate(pin) => {
         calls = calls + 1
-        if pin == "1234" { Ok(7) } else { Err(BankError) }
+        pin == "1234" ? { Ok(7) } ?? { Err(BankError) }
     }
     Withdraw(account, amount) => {
         calls = calls + 1
-        if amount > limit { Err(BankError) } else { Ok((account, amount)) }
+        amount > limit ? { Err(BankError) } ?? { Ok((account, amount)) }
     }
 }
 `;
@@ -369,12 +369,12 @@ effect Game =
     | Resign -> Unit
     | Winner -> Result<String, InProgress>
 
-fn opponent(player) { if player == "black" { "white" } else { "black" } }
+fn opponent(player) { player == "black" ? { "white" } ?? { "black" } }
 
 fn check_move(piece, from, to) {
-    if from == to {
+    from == to ? {
         IllegalMove("no move")
-    } else if piece != -1 && piece != from {
+    } ?? piece != -1 && piece != from ? {
         IllegalMove("continue the jump")
     }
 }
@@ -389,11 +389,11 @@ machine game() for Game {
 
     Choosing(player), Move(from, to) => {
         check_move(-1, from, to)!
-        if Board.Apply(from, to) { Jumping(player, to) } else { Choosing(opponent(player)) }
+        Board.Apply(from, to) ? { Jumping(player, to) } ?? { Choosing(opponent(player)) }
     }
     Jumping(player, piece), Move(from, to) => {
         check_move(piece, from, to)!
-        if Board.Apply(from, to) { Jumping(player, to) } else { Choosing(opponent(player)) }
+        Board.Apply(from, to) ? { Jumping(player, to) } ?? { Choosing(opponent(player)) }
     }
     Over(_), Move(_, _) => GameOver
 
@@ -663,7 +663,7 @@ test("! unwraps Ok and leaves the enclosing function with Err; bare errors do to
   const source = `
 error Odd(n: Int)
 
-fn check(n) { if n == 3 { Odd(n) } else { n * 2 } }
+fn check(n) { n == 3 ? { Odd(n) } ?? { n * 2 } }
 fn twice(n) { check(n)! + check(n + 2)! }
 fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
 `;

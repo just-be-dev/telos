@@ -39,7 +39,7 @@ fn parse(text: String) -> Result<Int, ParseError> {
 fn label(path: String) -> String {
     {
         let n = parse(read(path)!)!
-        if n == 1 { "one" } else { "other" }
+        n == 1 ? { "one" } ?? { "other" }
     } catch {
         FileNotFound(_) => "Missing file"
         _ => "Unparseable"

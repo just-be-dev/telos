@@ -103,7 +103,7 @@ fn escaped_reference() -> Int {
     escaped() given counting_from(5)
 }
 
-fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
+fn a(n) { n == 0 ? { Counter.Next } ?? { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires { Logger, Counter } { b(3) }
 fn rows_bound_recursion() requires {} { b(3) given counting_from(4) }

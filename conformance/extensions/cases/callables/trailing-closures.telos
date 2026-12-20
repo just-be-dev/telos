@@ -39,7 +39,7 @@ fn values() -> (Int, Int, Int, Int, Int, Int, Int) {
 // `return` leaves the closure, as in `fn`, not the enclosing function.
 fn early(n: Int) -> Int {
     let r = apply(n) { m =>
-        if m > 0 { return m * 2 }
+        m > 0 ? { return m * 2 }
         0
     }
     r + 1
@@ -74,12 +74,12 @@ fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
 fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
     Build.Add(digits(group(body)))
 }
-fn digits(n: Int) -> Int { if n < 10 { 1 } else { 1 + digits(n / 10) } }
+fn digits(n: Int) -> Int { n < 10 ? { 1 } ?? { 1 + digits(n / 10) } }
 fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
 fn views() -> Int {
     group() {
         Build.Add(0)
-        if true {
+        true ? {
             el() {
                 add(1)
                 add(2)
@@ -89,7 +89,7 @@ fn views() -> Int {
         for i in [1, 2] {
             el() {
                 add(i)
-                if i > 1 { el() { add(9) } }
+                i > 1 ? { el() { add(9) } }
             }
         }
     }

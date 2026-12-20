@@ -31,7 +31,7 @@ fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
     let scores = iterate.map(entries, score_of)
     let total = iterate.sum(scores)
     let spread = (iterate.maximum(scores) ?? 0) - (iterate.minimum(scores) ?? 0)
-    let label = if int.is_even(total) { "even" } else { "odd" }
+    let label = int.is_even(total) ? "even" ?? "odd"
     string.join(["top: {top}", "qualified: {qualified}", "others: {others}", "total: {total} ({label}), spread: {spread}"], "\n")
 }
 

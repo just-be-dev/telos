@@ -207,6 +207,16 @@ fn rust_parser_matches_the_reference_on_the_corpus() {
     let mut failures = Vec::new();
     for case in &cases {
         let got = actual(case);
+        // The frozen reference accepted the retired if/else grammar. Keep
+        // those programs as negative syntax tests without rewriting history.
+        if case.expected.iter().any(|line| line.contains("(if @")) {
+            assert!(
+                matches!(got.as_slice(), [error] if error.starts_with("error ")),
+                "{}",
+                case.name
+            );
+            continue;
+        }
         if let Some((_, message)) = EXTENSIONS.iter().find(|(name, _)| *name == case.name) {
             let reference = case.expected.join("\n");
             assert!(

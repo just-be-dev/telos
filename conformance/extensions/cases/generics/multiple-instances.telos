@@ -28,11 +28,11 @@ fn pairs() -> ((String, String), (String, String), (String, String)) {
 }
 
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
-    if n == 0 { Display.Show("s") } else { g(n) }
+    n == 0 ? { Display.Show("s") } ?? { g(n) }
 }
 
 fn g(n: Int) -> String requires { Display<String>, Display<Int> } {
-    if n > 5 { f(0) } else { Display.Show(n) }
+    n > 5 ? { f(0) } ?? { Display.Show(n) }
 }
 
 fn recursion() -> (String, String) {

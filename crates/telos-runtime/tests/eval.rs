@@ -29,16 +29,16 @@ fn finish(run: &mut Run, budget: u64) -> (Step, u32) {
 
 #[test]
 fn a_million_levels_of_non_tail_recursion() {
-    let p = program("fn count(n) { if n == 0 { 0 } else { 1 + count(n - 1) } }");
+    let p = program("fn count(n) { n == 0 ? { 0 } ?? { 1 + count(n - 1) } }");
     assert_eq!(call(&p, "count", vec![Value::int(1_000_000)]), "1000000");
 }
 
 #[test]
 fn deep_mutual_recursion_and_tail_calls() {
     let p = program(
-        "fn even(n) { if n == 0 { true } else { odd(n - 1) } }\n\
-         fn odd(n) { if n == 0 { false } else { even(n - 1) } }\n\
-         fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }",
+        "fn even(n) { n == 0 ? { true } ?? { odd(n - 1) } }\n\
+         fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }\n\
+         fn sum(n, acc) { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }",
     );
     assert_eq!(call(&p, "even", vec![Value::int(500_001)]), "false");
     assert_eq!(call(&p, "sum", vec![Value::int(1_000_000), Value::int(0)]), "500000500000");
@@ -47,7 +47,7 @@ fn deep_mutual_recursion_and_tail_calls() {
 #[test]
 fn deep_values_are_built_compared_printed_and_dropped() {
     let p = program(
-        "fn build(n, acc) { if n == 0 { acc } else { build(n - 1, (n, acc)) } }\n\
+        "fn build(n, acc) { n == 0 ? { acc } ?? { build(n - 1, (n, acc)) } }\n\
          fn main() { build(300000, ()) == build(300000, ()) }\n\
          fn one() { build(300000, ()) }",
     );
@@ -61,7 +61,7 @@ fn deep_values_are_built_compared_printed_and_dropped() {
 fn deep_closure_chains_run_without_native_recursion() {
     // Each closure calls the previous one: a chain 200k closures long.
     let p = program(
-        "fn wrap(f, n) { if n == 0 { f } else { wrap(fn() { f() + 1 }, n - 1) } }\n\
+        "fn wrap(f, n) { n == 0 ? { f } ?? { wrap(fn() { f() + 1 }, n - 1) } }\n\
          fn main() { wrap(fn() { 0 }, 200000)() }",
     );
     assert_eq!(call(&p, "main", vec![]), "200000");
@@ -82,7 +82,7 @@ fn the_frame_limit_is_a_diagnostic_not_a_crash() {
 #[test]
 fn the_heap_limit_is_a_diagnostic() {
     // Every level keeps its scope alive through the closure it passes down.
-    let p = program("fn keep(n, f) { if n == 0 { f() } else { keep(n - 1, fn() { f() + n }) } }");
+    let p = program("fn keep(n, f) { n == 0 ? { f() } ?? { keep(n - 1, fn() { f() + n }) } }");
     let limits = Limits { max_scopes: 5_000, ..Limits::default() };
     let args = vec![Value::int(100_000), Value::Unit];
     let mut run = p.start_with("keep", args, limits).expect("starts");
@@ -93,7 +93,7 @@ fn the_heap_limit_is_a_diagnostic() {
 
 #[test]
 fn a_step_budget_pauses_and_resumes_with_the_same_result() {
-    let p = program("fn fib(n) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }");
+    let p = program("fn fib(n) { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }");
     let mut run = p.start("fib", vec![Value::int(20)]).expect("starts");
     let (step, pauses) = finish(&mut run, 1_000);
     let Step::Done(v) = step else { panic!("{step:?}") };
@@ -107,7 +107,7 @@ fn self_referential_closures_are_collected() {
     // recurses in tail position, so earlier levels become garbage.
     let p = program(
         "fn spin(n) {\n\
-           if n == 0 { 0 } else {\n\
+           n == 0 ? { 0 } ?? {\n\
              mut g = fn() { 1 }\n\
              g = fn() { g() }\n\
              spin(n - 1)\n\
@@ -139,11 +139,11 @@ fn captured_cells_survive_their_block_and_collections() {
         "fn cell(start) {\n\
            mut n = start\n\
            fn(write, v) {\n\
-             if write { n = v }\n\
+             write ? { n = v }\n\
              n\n\
            }\n\
          }\n\
-         fn churn(k) { if k == 0 { 0 } else { let x = k\n churn(x - 1) } }\n\
+         fn churn(k) { k == 0 ? { 0 } ?? { let x = k\n churn(x - 1) } }\n\
          fn main() {\n\
            let a = cell(1)\n\
            let b = cell(2)\n\
@@ -190,8 +190,8 @@ fn programs_are_shared_by_independent_runs() {
 #[test]
 fn loops_transfers_interpolation_and_numerics() {
     let p = program(
-        "fn sum(items) { mut t = 0\n for x in items { if x < 0 { continue }\n t = t + x }\n t }\n\
-         fn first_big(items) { for x in items { if x > 9 { return Some(x) } }\n None }\n\
+        "fn sum(items) { mut t = 0\n for x in items { x < 0 ? { continue }\n t = t + x }\n t }\n\
+         fn first_big(items) { for x in items { x > 9 ? { return Some(x) } }\n None }\n\
          fn count() { mut i = 0\n while i < 100000 { i = i + 1 }\n i }\n\
          fn find() { loop { break 42 } }\n\
          fn greet(name) { \"hi {name}, \\{ok}\" }\n\
@@ -199,7 +199,7 @@ fn loops_transfers_interpolation_and_numerics() {
          fn zero(n) { 1 / n }\n\
          fn fzero() { 1.0 / 0.0 }\n\
          fn mapped() { List.map([1, 2, 3], fn(x) { x * 10 }) }\n\
-         fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { if x == 2 { exit(x) } })\n 0 }) }\n\
+         fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { x == 2 ? { exit(x) } })\n 0 }) }\n\
          fn big() { 100000000000000000000 / 3 }\n\
          fn sums() { (sum([1, -5, 2, 3]), first_big([1, 12, 30]), first_big([1])) }",
     );
@@ -219,7 +219,7 @@ fn loops_transfers_interpolation_and_numerics() {
 fn the_collection_policy_changes_collections_not_results() {
     // Every level allocates scopes that become garbage at once.
     let p = program(
-        "fn spin(n, acc) {\n if n == 0 { acc } else {\n let f = fn() { n }\n spin(n - 1, acc + f())\n }\n}",
+        "fn spin(n, acc) {\n n == 0 ? { acc } ?? {\n let f = fn() { n }\n spin(n - 1, acc + f())\n }\n}",
     );
     let run_under = |collection| {
         let limits = Limits { collection, ..Limits::default() };
@@ -245,7 +245,7 @@ fn the_collection_policy_changes_collections_not_results() {
 #[test]
 fn without_collection_the_heap_limit_still_ends_the_run() {
     let p = program(
-        "fn spin(n) {\n if n == 0 { 0 } else {\n let f = fn() { n }\n spin(n - 1) + 0 * f()\n }\n}",
+        "fn spin(n) {\n n == 0 ? { 0 } ?? {\n let f = fn() { n }\n spin(n - 1) + 0 * f()\n }\n}",
     );
     let limits = Limits { max_scopes: 1_000, collection: Collection::Never, ..Limits::default() };
     let mut run = p.start_with("spin", vec![Value::int(10_000)], limits).expect("starts");
@@ -275,13 +275,13 @@ fn tail_calls_share_a_small_stack() {
     let p = program(
         r#"
         fn sum(n, acc) {
-            if n > 0 { return sum(n - 1, acc + n) }
+            n > 0 ? { return sum(n - 1, acc + n) }
             acc
         }
         fn even(n) { match n { 0 => true
                                k => odd(k - 1) } }
-        fn odd(n) { if n == 0 { false } else { even(n - 1) } }
-        fn bounce(f, n) { if n == 0 { 42 } else { f(f, n - 1) } }
+        fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
+        fn bounce(f, n) { n == 0 ? { 42 } ?? { f(f, n - 1) } }
         fn main() { (sum(10000, 0), even(10001), bounce(fn(f, n) { bounce(f, n) }, 10000)) }
     "#,
     );
@@ -298,8 +298,8 @@ fn tail_calls_keep_unchecked_completion_boundaries() {
     let p = program(
         r#"
         error Denied
-        fn down(n) { if n == 0 { 7 } else { down(n - 1) } }
-        fn guarded(b) { if b { Denied } else { down(1000) } }
+        fn down(n) { n == 0 ? { 7 } ?? { down(n - 1) } }
+        fn guarded(b) { b ? { Denied } ?? { down(1000) } }
         fn relay(b) { guarded(b) }
         fn main() { (relay(false), relay(true)) }
     "#,

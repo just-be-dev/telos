@@ -127,7 +127,7 @@ fn f1_row_joined_with_a_known_error_is_closed() {
 error A
 error B
 fn h(r, c: Bool) {
-    let s = if c { r } else { Err(A) }
+    let s = c ? { r } ?? { Err(A) }
     match s {
         Ok(n) => n
         Err(A) => 1
@@ -147,12 +147,12 @@ fn f1_recursive_function_closes_its_row() {
 error A
 error B
 fn h(r, n: Int) -> Int {
-    if n == 0 {
+    n == 0 ? {
         match r {
             Ok(v) => v
             Err(A) => 1
         }
-    } else {
+    } ?? {
         h(r, n - 1)
     }
 }
@@ -168,12 +168,12 @@ fn f1_recursive_function_rejects_an_unlisted_error() {
 error A
 error B
 fn h(r, n: Int) -> Int {
-    if n == 0 {
+    n == 0 ? {
         match r {
             Ok(v) => v
             Err(A) => 1
         }
-    } else {
+    } ?? {
         h(r, n - 1)
     }
 }

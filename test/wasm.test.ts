@@ -628,9 +628,7 @@ describe("the JS adapter", () => {
 
   it("a runtime error ends the run with a runtime TelosWasmError", async () => {
     const telos = await fresh();
-    const program = telos.load(
-      "fn deep(n: Int) -> Int { if n == 0 { 0 } else { 1 + deep(n - 1) } }",
-    );
+    const program = telos.load("fn deep(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + deep(n - 1) } }");
     assert.strictEqual(program.call("deep", 2000n), 2000n);
     const execution = program.open("deep", [500n], { limits: { maxFrames: 50 } });
     const error = (() => {
@@ -752,7 +750,7 @@ describe("the JS adapter", () => {
         "effect Ask =",
         "    | Get -> Int",
         "fn sum(n: Int) -> Int requires Ask {",
-        "    if n == 0 { 0 } else { Ask.Get + sum(n - 1) }",
+        "    n == 0 ? { 0 } ?? { Ask.Get + sum(n - 1) }",
         "}",
       ].join("\n"),
     );

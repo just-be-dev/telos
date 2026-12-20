@@ -19,10 +19,10 @@ impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
         let entry = { name: k, arguments: params.schema(depth), answer: answer.schema(depth) }
         list.prepend(rest.catalog(depth), entry)
     }
-    request(name, arguments) => if name == k {
+    request(name, arguments) => name == k ? {
         let args = params.decode(arguments)!
         Effect<F>.[k](args)
-    } else {
+    } ?? {
         rest.request(name, arguments)
     }
 }

@@ -19,9 +19,9 @@ fn nested(kind: Int) -> Result<Int?, E> {
 
 // Unannotated: an Int branch and a None branch infer Int? in either order.
 fn pick(flag: Bool) {
-    if flag { 1 } else { None }
+    flag ? { 1 } ?? { None }
 }
 
 fn pick_reversed(flag: Bool) {
-    if flag { None } else { 1 }
+    flag ? { None } ?? { 1 }
 }

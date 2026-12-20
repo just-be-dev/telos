@@ -621,14 +621,14 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        if n <= 0 { None } else { (n, n - 1) }
+        n <= 0 ? { None } ?? { (n, n - 1) }
     }
 }
 
 fn first_small(limit: Int) -> Int? requires Console {
     for n in Countdown(5) {
         Console.Print("{n}")
-        if n <= limit {
+        n <= limit ? {
             return Some(n)
         }
     }
@@ -780,9 +780,9 @@ type DarkSquares = | DarkSquares
 impl Iterate<DarkSquares, Square, Int> {
     Start(_) => 0
     Next(_, i) => {
-        if i >= 32 {
+        i >= 32 ? {
             None
-        } else {
+        } ?? {
             let row = i / 4 + 1
             ({ row: row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
         }
@@ -792,7 +792,7 @@ impl Iterate<DarkSquares, Square, Int> {
 
 The brief's version uses `return None` inside the clause. That is rejected
 today (`error[control]: return outside a function`): a clause is not a
-function body. The `if`/`else` form is the valid one.
+function body. The paired conditional form is the valid one.
 
 ```text
 // 10. A tree. N1, N2. The state is the stack of subtrees still to visit.
@@ -844,9 +844,9 @@ fn first_over(tree: Tree, limit: Int) -> Int? {
         None
     } given impl Yield<Int> {
         Emit(v), k => {
-            if v > limit {
+            v > limit ? {
                 Some(v)
-            } else {
+            } ?? {
                 k(())
             }
         }
@@ -872,7 +872,7 @@ fn count<S>(source: S) -> Int requires Iterate<S> {
 
 fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
-        if wanted(item) {
+        wanted(item) ? {
             return Some(item)                 // 16. early return from a generic traversal
         }
     }
@@ -966,7 +966,7 @@ impl Iterate<Naturals, Int, Int> {
 }
 
 for n in Naturals {
-    if n * n > limit {
+    n * n > limit ? {
         break
     }
 }
@@ -1031,7 +1031,7 @@ equivalent (problem 1) is not diagnosed at all: the check says `verified`.
 impl backwards<T>() for Iterate<List<T>, T, Int> {
     Start(xs) => List.length(xs) - 1
     Next(xs, i) => {
-        if i < 0 { None } else { (xs[i], i - 1) }
+        i < 0 ? { None } ?? { (xs[i], i - 1) }
     }
 }
 
@@ -1158,9 +1158,9 @@ The real example is unchanged. With N1–N4:
 fn initial_board() -> Board {
     mut board = empty_board()
     for square in DarkSquares {
-        if square.row <= 3 {
+        square.row <= 3 ? {
             board = put(board, square, Some(Piece(White, Man)))
-        } else if square.row >= 6 {
+        } ?? square.row >= 6 ? {
             board = put(board, square, Some(Piece(Black, Man)))
         }
     }
@@ -1169,7 +1169,7 @@ fn initial_board() -> Board {
 
 fn can_move(board: Board, player: Player, search: Search) -> Bool {
     for square in DarkSquares {
-        if can_move_from(board, player, square, search) {
+        can_move_from(board, player, square, search) ? {
             return true
         }
     }
@@ -1505,9 +1505,9 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        if n <= 0 {
+        n <= 0 ? {
             None
-        } else {
+        } ?? {
             Some((n, n - 1))
         }
     }
@@ -1532,7 +1532,7 @@ impl Iterate<Countdown, Int, Int> {
 | e-own         | `impl Iterate<Board, ...>` for a record alias and `impl<T> Iterate<List<T>, ...>` in the module declaring the effect               | `verified` (the module owns the effect; no modules exist to test the other case)                                                                         |
 | y-early       | Example 10b                                                                                                                        | `(Some(5), None)`                                                                                                                                        |
 | y-each        | `fn each<T, R>(produce: fn() -> Unit requires { Yield<T>, ..R }, body: fn(T) -> Unit requires R)`, body mutating a captured `mut`  | `15`                                                                                                                                                     |
-| y-exit        | `boundary(fn(exit) { ... given impl Yield<Int> { Emit(v) => { if v > limit { exit(Some(v)) } } } })` over a `for` producer         | `Some(4)`; the producer's code after the loop does not run                                                                                               |
+| y-exit        | `boundary(fn(exit) { ... given impl Yield<Int> { Emit(v) => { v > limit ? { exit(Some(v)) } } } })` over a `for` producer          | `Some(4)`; the producer's code after the loop does not run                                                                                               |
 | y-bracket     | Producer emitting inside `bracket`; handler stops resuming at the second item                                                      | host sees `Log.Say("open")`, `Log.Say("close")`; answer `Some(2)`                                                                                        |
 | y-canonical   | `impl Traverse<Countdown> requires Yield<Int>`; `Traverse.Each(Countdown(n)) given impl Yield<Int> { ... }`                        | Works; with `Traverse<Source, Item>` the request is unresolvable (host-call error), as in e-start                                                        |
 | y-escape      | `Emit(v), k => Some((v, k))`                                                                                                       | `error[affine]: The answer of this clause retains the continuation k ... beyond its clause`                                                              |

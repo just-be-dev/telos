@@ -39,7 +39,7 @@ fn release_fails_after_success() {
 }
 
 fn nest(n: Int) {
-    if n == 0 { Ask.Question } else { bracket(fn() { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
+    n == 0 ? { Ask.Question } ?? { bracket(fn() { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
 }
 
 fn deep_discard(n: Int) {
@@ -47,7 +47,7 @@ fn deep_discard(n: Int) {
 }
 
 fn go(k: Int, on_release) {
-    if k == 0 { Ask.Question } else {
+    k == 0 ? { Ask.Question } ?? {
         bracket(fn() { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
     }
 }

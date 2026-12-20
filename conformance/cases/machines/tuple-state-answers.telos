@@ -19,7 +19,7 @@ machine tally() for Tally {
     initial (0, 0)
     (a, b), Bump => (a + 1, b)
     (a, b), Note => (a, b + 10)
-    (a, b), Try(limit) => if a >= limit { Full((a, b)) } else { (a + 1, b) }
+    (a, b), Try(limit) => a >= limit ? { Full((a, b)) } ?? { (a + 1, b) }
     (a, b), Maybe => (a, b + 1)
     (a, b), Both => (a + 100, b)
     (a, b), Read => ((a, b), a)

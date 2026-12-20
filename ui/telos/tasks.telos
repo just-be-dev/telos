@@ -64,7 +64,7 @@ pub fn init() -> Step<TaskListModel, TaskListEvent> {
 
 fn find_task(tasks: List<Task>, key: String) -> Task? {
     for t in tasks {
-        if domain.key_of(t) == key { return Some(t) }
+        domain.key_of(t) == key ? { return Some(t) }
     }
     None
 }
@@ -74,13 +74,13 @@ fn with_tasks(model: TaskListModel, tasks: List<Task>, status: String) -> TaskLi
 }
 
 fn change_task(tasks: List<Task>, key: String, change: fn(Task) -> Task) -> List<Task> {
-    List.map(tasks, fn(t: Task) -> Task { if domain.key_of(t) == key { change(t) } else { t } })
+    List.map(tasks, fn(t: Task) -> Task { domain.key_of(t) == key ? change(t) ?? t })
 }
 
 fn without_task(tasks: List<Task>, key: String) -> List<Task> {
     mut out: List<Task> = []
     for t in tasks {
-        if domain.key_of(t) != key { out = list.append(out, t) }
+        domain.key_of(t) != key ? { out = list.append(out, t) }
     }
     out
 }
@@ -102,7 +102,7 @@ fn row_reported(model: TaskListModel, key: String, event: TaskRowEvent) -> Step<
             let status = match find_task(tasks, key) {
                 Some(t) => {
                     let title = t.title
-                    if done { "Marked “{title}” done." } else { "Marked “{title}” active." }
+                    done ? { "Marked “{title}” done." } ?? { "Marked “{title}” active." }
                 }
                 None => ""
             }
@@ -146,7 +146,7 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
             mut kept: List<Task> = []
             mut cleared = 0
             for t in model.tasks {
-                if t.done { cleared += 1 } else { kept = list.append(kept, t) }
+                t.done ? { cleared += 1 } ?? { kept = list.append(kept, t) }
             }
             ui.set(with_tasks(model, kept, "Cleared {cleared} done."))
         }
@@ -156,7 +156,7 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
 fn counts(tasks: List<Task>) -> Counts {
     mut done = 0
     for t in tasks {
-        if t.done { done += 1 }
+        t.done ? { done += 1 }
     }
     let all = List.length(tasks)
     { all: all, active: all - done, done: done }
@@ -165,18 +165,18 @@ fn counts(tasks: List<Task>) -> Counts {
 fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     mut matching: List<Task> = []
     for t in model.tasks {
-        if domain.shows(model.filter, model.query, t) {
+        domain.shows(model.filter, model.query, t) ? {
             matching = list.append(matching, t)
         }
     }
     // A view's closures may not capture a `mut` (that would need Heap).
     let shown = matching
-    if List.length(shown) == 0 {
+    List.length(shown) == 0 ? {
         ui.p() {
             ui.class("empty")
-            ui.text(if List.length(model.tasks) == 0 { "Nothing to do. Add a task above." } else { "No task matches this filter." })
+            ui.text(List.length(model.tasks) == 0 ? "Nothing to do. Add a task above." ?? "No task matches this filter.")
         }
-    } else {
+    } ?? {
         ui.ul() {
             ui.class("tasks")
             ui.aria("label", "Tasks")
@@ -208,7 +208,7 @@ pub fn view(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
         filter_bar.view(model.filter, model.query, c, UpdatedQuery, PickedFilter)
         task_list(model)
         ui.footer() {
-            ui.span() { ui.text(if active == 1 { "1 task left" } else { "{active} tasks left" }) }
+            ui.span() { ui.text(active == 1 ? "1 task left" ?? "{active} tasks left") }
             ui.button() {
                 ui.disabled(done == 0)
                 ui.on_click(ClickedClearDone)

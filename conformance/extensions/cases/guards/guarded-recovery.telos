@@ -13,6 +13,6 @@ fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires User
 
 fn zero_is_guest(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
     (require_user(id)) catch {
-        NotFound(n) if n == 0 => "Guest"
+        NotFound(n) ?> n == 0 => "Guest"
     }!
 }

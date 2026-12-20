@@ -10,7 +10,7 @@
 // 2. The JS adapter (`TelosWasm#loadArtifact`) and the Effect API (`loadArtifact`).
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -42,6 +42,7 @@ const fromHex = (hex: string): Uint8Array =>
 
 /** The artifact of an example, compiled by the CLI (as `telos compile` would). */
 const compiled = (example: string): Uint8Array => {
+  mkdirSync(new URL("../target/artifacts/", import.meta.url), { recursive: true });
   const out = fileURLToPath(new URL(`../target/artifacts/test-${example}c`, import.meta.url));
   execFileSync(
     "cargo",

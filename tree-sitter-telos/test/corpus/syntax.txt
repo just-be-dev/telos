@@ -107,11 +107,11 @@ fn later() {
           (arguments))))))
 
 ============================================================
-If with a call condition
+Conditional with a call predicate
 ============================================================
 
 fn main() {
-    if f(x) { 1 } else { 2 }
+    f(x) ? { 1 } ?? { 2 }
 }
 
 ------------------------------------------------------------
@@ -122,14 +122,15 @@ fn main() {
     (parameters)
     (block
       (expression_statement
-        (if_expression
-          (call_expression
-            (identifier)
-            (arguments
-              (identifier)))
-          (block
-            (expression_statement
-              (integer)))
+        (fallback_expression
+          (conditional_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))
+            (block
+              (expression_statement
+                (integer))))
           (block
             (expression_statement
               (integer))))))))
@@ -871,7 +872,7 @@ fn p() {
                 (type_identifier))))))
       (let_declaration
         (identifier)
-        (binary_expression
+        (fallback_expression
           (identifier)
           (identifier))))))
 
@@ -3082,7 +3083,7 @@ Member label arms
 
 fn inspect(x) {
     match x {
-        [k](args) as request if ok(k) => args
+        [k](args) as request ?> ok(k) => args
         [tag] => tag
     }
 }
@@ -3388,3 +3389,104 @@ fn main(n: Int) {
             (integer))
           (fallback_arm
             (identifier)))))))
+
+============================================================
+Conditional construction, comparison after propagation and fallback
+============================================================
+
+fn label(x: Int?) {
+    let n = x? > 0
+    "positive" ?> n ?? "other"
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (type_identifier))))
+    (block
+      (let_declaration
+        (identifier)
+        (binary_expression
+          (postfix_expression
+            (identifier))
+          (integer)))
+      (expression_statement
+        (fallback_expression
+          (conditional_expression
+            (string
+              (string_content))
+            (identifier))
+          (string
+            (string_content)))))))
+
+==================
+Guarded match and catch arms
+==================
+fn choose(item) {
+    match item {
+        Some(x) ?> x > 0 => x ?> x < 10
+        _ => None
+    }
+}
+fn recover() {
+    (find()) catch {
+        Missing(n) ?> n == 0 => 1
+        Missing(_) => 2
+    }
+}
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)))
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (binary_expression
+              (identifier)
+              (integer))
+            (conditional_expression
+              (identifier)
+              (binary_expression
+                (identifier)
+                (integer))))
+          (match_arm
+            (wildcard_pattern)
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (catch_expression
+          (parenthesized_expression
+            (call_expression
+              (identifier)
+              (arguments)))
+          (catch_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (binary_expression
+              (identifier)
+              (integer))
+            (integer))
+          (catch_arm
+            (constructor_pattern
+              (type_identifier)
+              (wildcard_pattern))
+            (integer)))))))

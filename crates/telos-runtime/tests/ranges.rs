@@ -78,8 +78,8 @@ fn digits(lo, hi) {
 fn skip_and_stop() {
     mut out = 0
     for i in 1..100 {
-        if i % 2 == 0 { continue }
-        if i > 7 { break }
+        i % 2 == 0 ? { continue }
+        i > 7 ? { break }
         out = out * 10 + i
     }
     out
@@ -114,7 +114,7 @@ fn iterating_a_huge_range_holds_no_list() {
     let p = program(
         "fn main() {
             mut n = 0
-            for i in 0..1000000000000 { if i == 200000 { break }\n n = n + 1 }
+            for i in 0..1000000000000 { i == 200000 ? { break }\n n = n + 1 }
             n
         }",
     );

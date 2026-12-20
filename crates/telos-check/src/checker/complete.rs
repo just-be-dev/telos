@@ -2,7 +2,7 @@
 //! an unannotated return (§8.3.3).
 //!
 //! A destination (function, closure, returning operation clause) collects its tails:
-//! the final expression of its body, through blocks and the arms of tail `if` and
+//! the final expression of its body, through blocks and the arms of paired conditionals and
 //! `match`. With a declared type each tail is checked on its own: the type unchanged
 //! first (result error sets may widen), then `Some(x)` or `Ok(x)`, then `Ok(Some(x))`,
 //! as the outer layers permit. Without one, the layers are inferred from all tails and
@@ -69,6 +69,21 @@ impl Checker<'_> {
         at: Span,
     ) {
         let t = self.store.prune(&tail.ty);
+        if matches!(self.store.prune(declared), Ty::Unit)
+            && !matches!(t, Ty::Unit | Ty::Never | Ty::Var(_) | Ty::Unknown)
+        {
+            if self.discards_result(&t) {
+                self.error(
+                    codes::UNUSED_RESULT,
+                    "Handle the discarded result, propagate it with !, or write let _ = ..."
+                        .to_owned(),
+                    at,
+                );
+            } else {
+                self.insert(tail.span, Wrap::Discard, target);
+            }
+            return;
+        }
         let mut attempts: Vec<(Option<Wrap>, Ty)> = vec![(None, declared.clone())];
         match self.store.prune(declared) {
             Ty::Result(ok, _) => {
@@ -187,12 +202,12 @@ impl Checker<'_> {
             match self.store.join(&payload, &contributes) {
                 Ok(joined) => payload = joined,
                 Err(m) => {
-                    // Located at the innermost `if` or `match` arm whose branches
-                    // disagree, as a non-tail `if`/`match` would report it.
+                    // Located at the innermost conditional or `match` arm whose branches
+                    // disagree, as a non-tail expression would report it.
                     let site = previous.and_then(|p| common_site(p, &tail.sites));
                     let (at, context) = match site {
                         Some(TailSite { at, kind: SiteKind::If, .. }) => {
-                            (at, "The branches of this if disagree".to_owned())
+                            (at, "The conditional branches disagree".to_owned())
                         }
                         Some(TailSite { at, kind: SiteKind::Arm, .. }) => {
                             (at, "This match arm disagrees with the earlier arms".to_owned())

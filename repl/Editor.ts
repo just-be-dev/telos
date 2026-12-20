@@ -43,8 +43,6 @@ const KEYWORDS = new Set([
   "mut",
   "requires",
   "as",
-  "if",
-  "else",
   "match",
   "given",
 ]);

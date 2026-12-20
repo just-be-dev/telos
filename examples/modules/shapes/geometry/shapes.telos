@@ -10,7 +10,7 @@ fn squared(n: Int) -> Int { n * n }
 // Area rounded with pi = 3; the error set is inferred.
 pub fn area(shape: Shape) {
     match shape {
-        Circle(r) => if r < 0 { Negative(r) } else { 3 * squared(r) }
-        Square(s) => if s < 0 { Negative(s) } else { squared(s) }
+        Circle(r) => r < 0 ? Negative(r) ?? 3 * squared(r)
+        Square(s) => s < 0 ? Negative(s) ?? squared(s)
     }
 }

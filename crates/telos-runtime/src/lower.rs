@@ -333,6 +333,16 @@ impl Lowerer {
             None => lw.block(b),
         };
         let then = block(self, &i.then);
+        // Without a fallback the selected value gains exactly one layer,
+        // including when the value already is an option.
+        if i.otherwise.is_none() {
+            let then = self.code.add(
+                Node::Complete { wrap: Wrap::Some, target: Target::Value, inner: then },
+                i.then.span,
+            );
+            let absent = self.code.add(Node::Const(Value::none()), i.span);
+            return self.code.add(Node::If { cond, then, otherwise: Some(absent) }, i.span);
+        }
         let otherwise = match (&i.otherwise, tail) {
             (Some(Else::Block(b)), _) => Some(block(self, b)),
             (Some(Else::If(inner)), Some(target)) if inner.otherwise.is_none() => {
