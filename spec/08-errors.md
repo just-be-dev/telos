@@ -16,14 +16,11 @@ effect Users =
     | Find(id: Int) -> Result<User?, Unavailable>
 
 fn require_user(id: Int) -> Result<User, NotFound | Unavailable> requires Users {
-    match (Users.Find(id)!) {
-        Some(user) => user
-        None => NotFound(id)
-    }
+    Users.Find(id)! ?? NotFound(id)
 }
 ```
 
-Executing `Users.Find` returns an option inside a result. Postfix `!` propagates `Unavailable` before matching the option. `None` raises `NotFound`. The function returns either `Ok(user)` or an `Err` for one of those errors. Executing it still requires `Users`.
+Executing `Users.Find` returns an option inside a result. Postfix `!` propagates `Unavailable`. The `??` fallback raises `NotFound` only when the lookup succeeds with `None`. The function returns either `Ok(user)` or an `Err` for one of those errors. Executing it still requires `Users`.
 
 **Proposed reification rule.** A failure carries the declared error identity and its payload at runtime. Two declarations with identical fields remain distinguishable, including across module and host boundaries. Payload fields are ordinary typed values subject to the same lifetime, sharing and ownership checks as a normal result. The runtime may optimize the representation as long as matching and forwarding preserve the identity and payload.
 
@@ -137,9 +134,25 @@ fn name(id: Int) -> Result<String, NotFound | Unavailable> requires Users {
 2. Otherwise infer the least compatible outer shape that admits all paths under §8.3.2. Reuse compatible existing layers. Union propagated errors with those of forwarded outer results. An absence transfer requires an optional success position. Unify payload types across the paths, including explicit `None` branches.
 3. Require an annotation or explicit constructors or propagation if there is no unique compatible interpretation. Never guess between restructuring a returned container and preserving it as nested data. A bare `None` supplies no payload type. Use context, generalize where permitted, or request a type. Discarded input types provide no evidence for that payload.
 
-For example, a branch returning `None`, a path raising `Zero` and a tail integer infer `Result<Int?, Zero>`. When absence and failure both propagate and a tail call returns `Result<Int, E>`, use `call()!` to contribute an integer and propagate its errors. An explicit nested return type can instead preserve that result as data.
+For example, `positive` infers `Result<Int?, Negative>`. A negative input raises an error, zero returns an absent success and a positive input returns a present success.
 
-Decide forwarding and insertion while checking the generic definition with rigid parameters. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
+```text
+error Negative(n: Int)
+
+fn positive(n: Int) {
+    if n < 0 { Negative(n) }
+    if n == 0 { return None }
+    n
+}
+
+fn increment(n: Int?) { n? + 1 }
+```
+
+The `?` in `increment` supplies the absence path even without an explicit `None`, so the return type is `Int?`. If `?` itself is the tail, apply normal completion only to the present payload. The absence exit always supplies `None` or `Ok(None)` directly.
+
+When absence and failure both propagate and a tail call returns `Result<Int, E>`, use `call()!` to contribute an integer and propagate its errors. An explicit nested return type can instead preserve that result as data.
+
+Decide forwarding and insertion while checking the generic definition with rigid parameters. For example, `fn choose<T>(x: T, keep: Bool) { if keep { x } else { None } }` returns `T?`. Thus `choose(None, true)` yields `Some(None)` and `choose(None, false)` yields `None`. Record that decision in the elaborated body. Later type substitution, inlining and specialization preserve it.
 
 ```text
 fn map_option<A, B>(x: A?, f: fn(A) -> B) -> B? {

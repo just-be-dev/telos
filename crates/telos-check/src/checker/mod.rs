@@ -205,6 +205,8 @@ struct Boundary {
     reported_dynamic: bool,
     /// Whether `expr?` may exit here with absence (§2.3.1).
     absence: data::Absence,
+    /// Inferred `?` exits awaiting the outer result layer.
+    absence_sites: Vec<Span>,
     /// The tails collected for completion; only destinations collect them.
     tails: Vec<Tail>,
     /// A `return` here completes the body like a tail: a function, closure or

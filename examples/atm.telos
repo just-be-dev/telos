@@ -55,7 +55,7 @@ fn attempt() { wrong_pin() given atm() }
 
 impl test_bank(pin: String) for Bank {
     Authenticate(provided) => if provided == pin { 7 } else { BankError }
-    Withdraw(account, amount) => Ok((account, amount))
+    Withdraw(account, amount) => (account, amount)
 }
 
 fn offline() { (session() given atm(), attempt()) given test_bank("1234") }

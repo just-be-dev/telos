@@ -32,6 +32,7 @@ impl Checker<'_> {
             no_layer: opts.no_layer,
             dynamic: opts.dynamic,
             absence: opts.absence,
+            absence_sites: Vec::new(),
             reported_dynamic: false,
             tails: Vec::new(),
             returns: opts.returns,
@@ -44,7 +45,12 @@ impl Checker<'_> {
 
     /// The failure boundary of a function or closure with an optional declared return type.
     pub(super) fn fn_boundary_opts(&self, name: &str, declared: Option<&Ty>) -> BoundaryOpts {
-        let Some(d) = declared.map(|d| self.store.prune(d)) else { return BoundaryOpts::default() };
+        let Some(d) = declared.map(|d| self.store.prune(d)) else {
+            return BoundaryOpts {
+                absence: super::data::Absence::Infer,
+                ..BoundaryOpts::default()
+            };
+        };
         let absence = self.absence_target(&d);
         let opts = match d {
             Ty::Var(_) | Ty::Unknown => BoundaryOpts::default(),

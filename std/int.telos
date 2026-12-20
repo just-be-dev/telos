@@ -107,7 +107,7 @@ pub fn lcm(a: Int, b: Int) -> Int {
 // `base` raised to `exponent` (exact, by repeated squaring); `pow(0, 0) == 1`.
 pub fn pow(base: Int, exponent: Int) -> Result<Int, NegativeExponent> {
     if exponent < 0 {
-        return Err(NegativeExponent(exponent))
+        NegativeExponent(exponent)
     }
     mut result = 1
     mut factor = base
@@ -119,5 +119,5 @@ pub fn pow(base: Int, exponent: Int) -> Result<Int, NegativeExponent> {
         factor = factor * factor
         remaining = remaining / 2
     }
-    Ok(result)
+    result
 }

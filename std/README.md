@@ -4,13 +4,12 @@ Small modules written in Telos itself, for the everyday gaps between the languag
 the prelude. Each file is one module (spec §11.5) whose logical path is `std/NAME`:
 
 ```text
-import std/option
 import std/list
 import std/iterate.{first}
 
 fn main() {
     let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) { a > b })
-    option.unwrap_or(first(ordered), 0)    // 3
+    first(ordered) ?? 0    // 3
 }
 ```
 
@@ -209,6 +208,11 @@ around dispatch.
 
 ### `std/option`
 
+Return a plain value for presence and `None` for absence. Use `x?` to return early
+on absence, `x?.field` for an optional field lookup and `x ?? fallback` to evaluate
+a fallback only when needed. A function or closure can infer an optional return
+from either `None` or `?`.
+
 | Function | Type | Notes |
 | --- | --- | --- |
 | `is_some(o)` | `fn(A?) -> Bool` | |
@@ -228,7 +232,9 @@ around dispatch.
 
 ### `std/result`
 
-For results held as values. To propagate write `r!`; to recover write
+Return a plain value on success and raise an error directly on failure.
+For example, `price ?? UnknownItem(name)` turns a missing price into an error.
+Use these helpers for results held as values. To propagate write `r!`. To recover write
 `r catch { ... }`. An error occurrence is never handed to a callback (a bound
 occurrence used alone re-raises, §8.4), so there is no `map_err`: translate errors
 with `catch` arms.
@@ -475,7 +481,7 @@ installation, where the runner's `Assert` is:
 let n = bump("hits") given impl Store {
     Get(key) => {
         expect_equal(key, "hits")
-        Some(41)
+        41
     }
     Put(key, value) => expect_equal((key, value), ("hits", 42))
 }

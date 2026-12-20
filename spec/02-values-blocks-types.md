@@ -166,13 +166,13 @@ The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `
 | `Result<User?, E>` | `Result<Option<User>, E>` | A successful lookup may find no user. |
 | `Result<User, E>?` | `Option<Result<User, E>>` | The result itself may be absent. |
 
-**Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. Reject propagation when the target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
+**Core.** Under §7.2, postfix `expr?` evaluates the operand once. It yields the payload of `Some` or exits with absence on `None`. Its target is the lexical return target of §2.2. A function returning `T?` returns `None`. A function returning `Result<T?, E>` returns `Ok(None)`. In a function or closure with an inferred return type, `?` requires an optional success position (§8.3.3). Reject propagation when the declared target cannot accept absence. This transfer runs intervening cleanup and bypasses failure recovery. An explicit nested `fn` has its own target.
 
 ```text
 fn city(user: User?) -> String? {
     let found = user?
     let address = found.address?
-    Some(address.city)
+    address.city
 }
 ```
 

@@ -152,10 +152,7 @@ fn check_squares(from: Square, to: Square) -> Result<Unit, IllegalMove> {
 type Path = | Step | Jump(captured: Square)
 
 fn check_path(board: Board, player: Player, from: Square, to: Square) -> Result<Path, IllegalMove> {
-    let piece = match owned_piece(board, player, from) {
-        Some(piece) => piece
-        None => IllegalMove("You have no piece on that square.")
-    }
+    let piece = owned_piece(board, player, from) ?? IllegalMove("You have no piece on that square.")
     let dr = to.row - from.row
     let dc = to.col - from.col
     if dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 {
