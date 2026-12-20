@@ -123,7 +123,11 @@ impl Checker<'_> {
                     _ => self.consumed(init),
                 };
                 if let Some(declared) = declared {
-                    let context = format!("let {}", name.name);
+                    let context = if name.name.starts_with("#binding") {
+                        "The annotated pattern".to_string()
+                    } else {
+                        format!("let {}", name.name)
+                    };
                     self.flow(codes::TYPE_MISMATCH, init.anchor(), &context, &t, &declared);
                     if !matches!(self.store.prune(&t), Ty::Never) {
                         t = declared;

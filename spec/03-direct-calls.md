@@ -56,7 +56,7 @@ A closure that captures a one-shot continuation by ownership is itself usable at
 
 #### 3.1.1 Trailing closures
 
-**Core.** A call's last argument may follow its parentheses as a trailing closure: a block, optionally starting with comma-separated parameter names and `=>`. The parentheses are required, even when empty. `f(a) { x, y => body }` means `f(a, fn(x, y) { body })` and `f(a) { body }` means `f(a, fn() { body })`.
+**Core.** A call's last argument may follow its parentheses as a trailing closure: a block, optionally starting with comma-separated parameter patterns and `=>`. The parentheses are required, even when empty. `f(a) { x, y => body }` means `f(a, fn(x, y) { body })` and `f(a) { body }` means `f(a, fn() { body })`.
 
 ```telos
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
@@ -69,7 +69,7 @@ let total = fold(numbers, 0) { sum, n => sum + n }
 let same = fold(numbers, 0, fn(sum, n) { sum + n })
 ```
 
-The closure is an ordinary `fn` written in that position, with nothing implicit. Its parameters are names or `_`, without annotations; they take their types from the callee's parameter as an unannotated `fn` would. Write `fn(name: Type) { ... }` inside the parentheses to annotate. There is no `it` or other implicit parameter, and a block with no `=>` takes zero parameters. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
+The closure is an ordinary `fn` written in that position, with nothing implicit. Its parameters are irrefutable patterns (§2.1) without annotations. They take their types from the callee's parameter as an unannotated `fn` would. For example, `List.map(pairs) { (x, y) => x + y }` takes one pair per call. Write `fn(name: Type) { ... }` inside the parentheses to annotate. There is no `it` or other implicit parameter, and a block with no `=>` takes zero parameters. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
 
 A trailing closure is always the last argument of the call it follows. A call takes at most one. The `{` must be on the line of the `)`; a `{` on a later line starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) { x => x }` is `f(_, fn(x) { x })`. A trailing closure follows a full argument list; it does not follow a bare name, a member selection without parentheses or a pipe stage without parentheses.
 

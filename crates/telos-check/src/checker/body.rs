@@ -384,7 +384,7 @@ impl Checker<'_> {
     }
 
     /// Report `pattern` unless it matches every value of `ty`.
-    fn irrefutable(&mut self, pattern: &Pattern, ty: &Ty, place: &str) {
+    pub(super) fn irrefutable(&mut self, pattern: &Pattern, ty: &Ty, place: &str) {
         let rows = vec![vec![pattern]];
         let known = self.known_rows(std::slice::from_ref(ty));
         let columns = std::slice::from_ref(ty);

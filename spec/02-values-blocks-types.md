@@ -16,8 +16,26 @@ A block evaluates expressions in order and yields its final result. Intermediate
 
 | Form before body `B` | Evaluation | Result |
 | --- | --- | --- |
-| `let x = e` | Evaluate `e` once, bind its value to immutable `x`, then evaluate `B`. | Result of `B` |
-| `mut x = e` | Evaluate `e` once, allocate a fresh mutable location for `x`, then evaluate `B`. Closures can share the location. | Result of `B` |
+| `let p = e` | Evaluate `e` once, bind the names in `p` immutably, then evaluate `B`. | Result of `B` |
+| `mut p = e` | Evaluate `e` once, allocate a fresh mutable location for each name in `p`, then evaluate `B`. Closures can share the location. | Result of `B` |
+
+Use an **irrefutable pattern** wherever a single binding must succeed. This includes `let`, `mut`, the item of a `for` loop, parameters of functions, closures, implementations and machines, and the completion pattern of an implementation. The pattern must cover every value of the input type (§2.3.4). For example, a single-constructor wrapper can be unpacked directly. A parameter `Some(x): Int?` would miss `None`, so use `match` for that case.
+
+```telos
+fn swap<A, B>((a, b): (A, B)) -> (B, A) {
+    (b, a)
+}
+
+fn translate(point: (Int, Int), delta: { dx: Int, dy: Int }) {
+    mut (x, y) = point
+    let { dx, dy } = delta
+    x += dx
+    y += dy
+    { x, y }
+}
+```
+
+Each parameter consumes one argument. A type annotation on a binding or parameter applies to the entire pattern. Names must be distinct within a pattern and across a parameter list. Each `_` discards its component. A `mut` pattern must bind at least one name. An alias and its components have independent locations in a mutable binding.
 
 A new binding is invisible in its own initializer. If the initializer transfers control, no binding or location is created and the body is skipped (§8.1). A final `let` or `mut` has an empty body and yields `()` on normal completion. Assignment updates a mutable location and yields `()`. Sections 5.1–5.3 define private state, automatic promotion and aggregate updates.
 
@@ -157,6 +175,8 @@ fn city_label(user: User?) -> String {
 - In expressions, adjacent `?.` and `??` are distinct operators. Write `(nested?)?` to propagate two option layers. In types, each trailing `?` adds a layer.
 
 #### 2.3.2 Record expansion and patterns
+
+A bare field name in a record expression reads the same-named variable. For example, `{ x, y, color: "red" }` means `{ x: x, y: y, color: "red" }`. Shorthand fields follow the same evaluation, duplicate and spread rules as explicit fields. Write `{ x, }` for a one-field record. The expression `{ x }` remains a block yielding `x`. In pattern position `{ x }` binds the field directly. Computed labels still require an explicit value.
 
 **Core.** In a record type, `..R` stands for additional fields. In a value, `..record` contributes the fields of an existing value. In a record pattern, `..rest` binds the fields left after the named fields have been extracted. A row variable is a type-level remainder. A pattern binding is an ordinary record value.
 
@@ -312,7 +332,7 @@ Use stable logical constructor identities across modules and durable schemas. A 
 
 #### 2.3.6 Alias patterns
 
-**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns: `match` arms, `catch` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
+**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns, including single bindings (§2.1), `match` arms, `catch` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
 
 ```ebnf
 pattern       = alternatives
@@ -330,7 +350,7 @@ Click(p) as e | Move(p) as e      // alias each alternative
 
 Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B as e)` aliases only `B`, and `Some((A | B) as e)` aliases the payload. `as` is not an operator on expressions. The only other `as` is the instance name after a `given` operand (§3.4.1), which occurs in expression position and never inside a pattern. A pattern cannot contain `given`, so the two never meet.
 
-**Binding.** The alias is an immutable local with the scope of the pattern's other bindings: the guard, if any, and the arm or clause body. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the `Authenticated` case type, and it widens to the full state type where a union is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
+**Binding.** The alias has the same scope and mutability as the pattern's other bindings. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the `Authenticated` case type, and it widens to the full state type where a union is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
 
 **Alternatives.** Every alternative of an or-pattern must bind the same set of names with the same types, now including aliases. An alias in one alternative alone is therefore an error. An alias on a wildcard `_ as x` and on a binder `y as x` is accepted and binds `x` to the same value.
 

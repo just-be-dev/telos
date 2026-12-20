@@ -80,6 +80,14 @@ module.exports = grammar({
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],
 
   conflicts: ($) => [
+    [$.record_pattern, $.block],
+    [$.record_pattern, $.record_expression],
+    [$.negative_integer, $._indexable_expression],
+    [$._non_name_pattern, $._indexable_expression],
+    [$.wildcard_pattern, $.hole],
+    [$._pattern, $._indexable_expression],
+    [$.record_pattern, $._indexable_expression],
+    [$.constructor_pattern, $._indexable_expression],
     [$.qualified_type, $._place_member],
     [$.qualified_type, $._indexable_expression],
     [$.generic_type, $._indexable_expression],
@@ -363,9 +371,11 @@ module.exports = grammar({
 
     // --- patterns -----------------------------------------------------------
 
-    _pattern: ($) => choice(
+    _pattern: ($) => choice($.identifier, $._non_name_pattern),
+
+    _non_name_pattern: ($) => choice(
+      $.record_pattern,
       $.wildcard_pattern,
-      $.identifier,
       $.integer,
       $.negative_integer,
       $.range_pattern,
@@ -441,7 +451,12 @@ module.exports = grammar({
       '>',
     ),
 
-    parameters: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
+    parameters: ($) => seq('(', commaSep(alias($._binding_parameter, $.parameter)), optional(','), ')'),
+
+    _binding_parameter: ($) => seq(
+      field('name', $._pattern),
+      optional(seq(':', field('type', $._type))),
+    ),
 
     parameter: ($) => seq(
       field('name', $.identifier),
@@ -506,16 +521,22 @@ module.exports = grammar({
     field_label: ($) => seq('[', choice($.identifier, $.type_identifier), ']'),
     record_type_field: ($) => seq(field('name', choice($.identifier, $.field_label)), ':', field('type', $._type)),
 
-    record_pattern: ($) => seq('{', commaSep1(choice(
+    record_pattern: ($) => seq('{', optional(seq(commaSep1(choice(
       seq('..', choice($.identifier, $.wildcard_pattern)),
       seq($.identifier, optional(seq(':', $._pattern))),
       seq($.field_label, ':', $._pattern),
-    )), optional(','), '}'),
+    )), optional(','))), '}'),
 
-    record_expression: ($) => seq('{', commaSep1(choice(
+    // A lone identifier is a block. Its comma commits to a record.
+    record_expression: ($) => seq('{', choice(
+      seq($._record_entry, repeat(seq(',', choice($._record_entry, $.identifier))), optional(',')),
+      seq($.identifier, ',', optional(seq(commaSep1(choice($._record_entry, $.identifier)), optional(',')))),
+    ), '}'),
+
+    _record_entry: ($) => choice(
       seq('..', $._expression),
       seq(choice($.identifier, $.field_label), ':', $._expression),
-    )), optional(','), '}'),
+    ),
 
     optional_type: ($) => seq($._type, '?'),
 
@@ -542,7 +563,7 @@ module.exports = grammar({
 
     let_declaration: ($) => seq(
       choice('let', alias('mut', $.mutable_specifier)),
-      field('name', choice($.identifier, $.wildcard_pattern, $.record_pattern)),
+      field('name', $._pattern),
       optional(seq(':', field('type', $._type))),
       '=',
       field('value', $._expression),
@@ -693,7 +714,7 @@ module.exports = grammar({
     // for n in 1..3 { ... }   for _ in xs { ... }
     for_expression: ($) => seq(
       'for',
-      field('binder', choice($.identifier, $.wildcard_pattern)),
+      field('binder', $._pattern),
       'in',
       field('iterable', $._expression),
       field('body', alias($._header_block, $.block)),
@@ -739,7 +760,7 @@ module.exports = grammar({
 
     closure_parameters: ($) => commaSep1(choice(
       alias($.identifier, $.closure_parameter),
-      $.wildcard_pattern,
+      $._non_name_pattern,
     )),
 
     // The body of an `if` or `for` and the arms of a `match`: the scanner lexes

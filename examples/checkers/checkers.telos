@@ -97,7 +97,7 @@ fn new_board() -> Board {
     for row in [1, 2, 3, 4, 5, 6, 7, 8] {
         mut col = first_dark(row)
         while col <= 8 {
-            board = put(board, { row: row, col: col }, starting_piece(row))
+            board = put(board, { row, col }, starting_piece(row))
             col += 2
         }
     }
@@ -131,7 +131,7 @@ fn can_move(board: Board, player: Player, search: Search) -> Bool {
     for row in [1, 2, 3, 4, 5, 6, 7, 8] {
         mut col = first_dark(row)
         while col <= 8 {
-            if can_move_from(board, player, { row: row, col: col }, search) { return true }
+            if can_move_from(board, player, { row, col }, search) { return true }
             col += 2
         }
     }
@@ -270,7 +270,7 @@ fn render(board: Board) -> String {
     for row in [8, 7, 6, 5, 4, 3, 2, 1] {
         text = "{text}\n{row} "
         for col in [1, 2, 3, 4, 5, 6, 7, 8] {
-            let cell = if (row + col) % 2 == 0 { symbol(cell(board, { row: row, col: col })) } else { " " }
+            let cell = if (row + col) % 2 == 0 { symbol(cell(board, { row, col })) } else { " " }
             text = "{text} {cell}"
         }
         text = "{text}  {row}"

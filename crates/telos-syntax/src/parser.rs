@@ -179,13 +179,119 @@ enum Header {
     Match,
 }
 
+// Keep the callable ABI positional. A structured parameter receives one
+// argument and destructures it once, before any user statements run.
+#[derive(Default)]
+struct Parameters {
+    params: Vec<Param>,
+    prefix: Vec<Stmt>,
+}
+
+fn binding_names<'a>(p: &'a Pattern, out: &mut Vec<&'a Ident>) {
+    match &p.kind {
+        PatternKind::Bind(id) => out.push(id),
+        PatternKind::Alias { pattern, name, .. } => {
+            binding_names(pattern, out);
+            out.push(name);
+        }
+        PatternKind::Tuple(items)
+        | PatternKind::Ctor { args: items, .. }
+        | PatternKind::Request { args: items, .. } => {
+            for item in items {
+                binding_names(item, out);
+            }
+        }
+        PatternKind::Record { fields, rest } => {
+            for f in fields {
+                if let Some(p) = &f.pattern {
+                    binding_names(p, out);
+                } else {
+                    out.push(&f.name);
+                }
+            }
+            out.extend(rest.iter().filter(|id| id.name != "_"));
+        }
+        // The checker verifies that every alternative binds the same names.
+        PatternKind::Or(alts) => {
+            if let Some(first) = alts.first() {
+                binding_names(first, out);
+            }
+        }
+        PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
+    }
+}
+
+fn variable(name: &Ident) -> Expr {
+    Expr { kind: ExprKind::Var(name.name.clone()), span: name.span }
+}
+
+impl Parameters {
+    fn push(&mut self, pattern: Pattern, ty: Option<Type>, span: Span) {
+        let name = match &pattern.kind {
+            PatternKind::Bind(id) => id.clone(),
+            PatternKind::Wild => Ident { name: "_".into(), span: pattern.span },
+            _ => {
+                let name =
+                    Ident { name: format!("#pattern{}", self.params.len()), span: pattern.span };
+                let init = variable(&name);
+                self.prefix.push(Stmt {
+                    span: pattern.span,
+                    kind: StmtKind::LetPattern { pattern, init },
+                });
+                name
+            }
+        };
+        self.params.push(Param { name, ty, span });
+    }
+
+    fn install(self, requires: &Option<Requires>, body: &mut Vec<Stmt>) -> PResult<Vec<Param>> {
+        let mut seen = HashSet::new();
+        for param in &self.params {
+            if param.name.as_str() != "_" && !seen.insert(param.name.as_str()) {
+                return Err(syntax_error(
+                    format!("{} is bound twice in the parameters", param.name.name),
+                    param.name.span,
+                ));
+            }
+        }
+        if !self.prefix.is_empty() {
+            let mut names = Vec::new();
+            for stmt in &self.prefix {
+                if let StmtKind::LetPattern { pattern, .. } = &stmt.kind {
+                    binding_names(pattern, &mut names);
+                }
+            }
+            for name in names {
+                if !seen.insert(name.as_str()) {
+                    return Err(syntax_error(
+                        format!("{} is bound twice in the parameters", name.name),
+                        name.span,
+                    ));
+                }
+                if requires
+                    .iter()
+                    .flat_map(|r| r.bindings.iter().flatten())
+                    .any(|id| id.name == name.name)
+                {
+                    return Err(syntax_error(
+                        "Requirement binding duplicates a parameter",
+                        name.span,
+                    ));
+                }
+            }
+            body.splice(..0, self.prefix);
+        }
+        Ok(self.params)
+    }
+}
+
 /// The header of an `impl`, before its body.
 struct ImplHead {
     kind: ImplKind,
     start: Span,
     name: Ident,
     type_params: Vec<Ident>,
-    params: Vec<Param>,
+    params: Parameters,
     effect: Ident,
     effect_args: Vec<Type>,
     requires: Option<Requires>,
@@ -818,7 +924,7 @@ impl Parser<'_> {
                 name.name
             )));
         }
-        let params = self.param_list()?;
+        let params = self.binding_params()?;
         let mut effect = None;
         let mut requires = None;
         if self.is_kw(Keyword::For) {
@@ -903,7 +1009,7 @@ impl Parser<'_> {
                     self.error_here(format!("machine {} needs an `initial` state", name.name))
                 );
             }
-            init.push(self.statement()?);
+            self.statement(&mut init)?;
             self.expect_new_line()?;
         }
         self.next();
@@ -922,6 +1028,7 @@ impl Parser<'_> {
         if clauses.is_empty() {
             return Err(syntax_error(format!("machine {} has no clauses", name.name), start));
         }
+        let params = params.install(&requires, &mut init)?;
         Self::bind_requirements(&requires, &params, &mut init)?;
         Ok(MachineDecl {
             name,
@@ -1189,7 +1296,7 @@ impl Parser<'_> {
                 start,
                 name,
                 type_params,
-                params: Vec::new(),
+                params: Parameters::default(),
                 effect,
                 effect_args,
                 requires,
@@ -1199,7 +1306,7 @@ impl Parser<'_> {
         }
         let name = self.expect_ident()?;
         let type_params = self.type_params()?;
-        let params = self.param_list()?;
+        let params = self.binding_params()?;
         self.expect_kw(Keyword::For)?;
         let effect = self.expect_upper_path()?;
         let effect_args = self.type_args()?;
@@ -1241,7 +1348,7 @@ impl Parser<'_> {
         let start = self.expect_kw(Keyword::Impl)?;
         let type_params = self.type_params()?;
         let (params, effect, effect_args) = if self.is_sym(Symbol::LParen) {
-            let params = self.param_list()?;
+            let params = self.binding_params()?;
             self.expect_kw(Keyword::For)?;
             let effect = self.expect_upper_path()?;
             (params, effect, self.type_args()?)
@@ -1252,7 +1359,7 @@ impl Parser<'_> {
                 ));
             }
             let effect = self.expect_upper_path()?;
-            (Vec::new(), effect, self.type_args()?)
+            (Parameters::default(), effect, self.type_args()?)
         };
         let name = made_up_name(&effect, start);
         self.impl_rest(ImplHead {
@@ -1333,7 +1440,7 @@ impl Parser<'_> {
                         "Only operation clauses may follow the first clause of an impl",
                     ));
                 }
-                init.push(self.statement()?);
+                self.statement(&mut init)?;
             }
             if !self.is_sym(Symbol::RBrace) && !self.peek().newline_before {
                 return Err(self.error_here(format!(
@@ -1345,6 +1452,7 @@ impl Parser<'_> {
         self.expect_sym(Symbol::RBrace)?;
         let ImplHead { kind, start, name, type_params, params, effect, effect_args, requires } =
             head;
+        let params = params.install(&requires, &mut init)?;
         Self::bind_requirements(&requires, &params, &mut init)?;
         Self::bind_label(&type_params, &params, effect_args.iter(), &mut init)?;
         Ok(ImplDecl {
@@ -1617,10 +1725,11 @@ impl Parser<'_> {
         let start = self.expect_kw(Keyword::Fn)?;
         let name = self.expect_ident()?;
         let type_params = self.type_params()?;
-        let params = self.param_list()?;
+        let params = self.binding_params()?;
         let ret = self.return_type()?;
         let requires = self.requirements()?;
         let mut body = self.block()?;
+        let params = params.install(&requires, &mut body.stmts)?;
         Self::bind_requirements(&requires, &params, &mut body.stmts)?;
         Self::bind_label(
             &type_params,
@@ -1838,6 +1947,11 @@ impl Parser<'_> {
         if let Some(id) = label {
             let duplicate = body.iter().any(|s| match &s.kind {
                 StmtKind::Let { name, .. } => name.name == id.name,
+                StmtKind::LetPattern { pattern, .. } => {
+                    let mut names = Vec::new();
+                    binding_names(pattern, &mut names);
+                    names.iter().any(|n| n.name == id.name)
+                }
                 _ => false,
             });
             if params.iter().any(|p| p.name.name == id.name) || duplicate {
@@ -1908,6 +2022,35 @@ impl Parser<'_> {
         Ok(args)
     }
 
+    fn binding_pattern(&mut self) -> PResult<Pattern> {
+        if let TokenKind::Keyword(kw) = self.peek().kind
+            && !matches!(kw, Keyword::True | Keyword::False)
+        {
+            return Err(
+                self.error_here(format!("Expected ident but found {}", self.describe(self.peek())))
+            );
+        }
+        self.pattern()
+    }
+
+    fn binding_params(&mut self) -> PResult<Parameters> {
+        let mut params = Parameters::default();
+        self.comma_list(|p| {
+            let start = p.start();
+            let pattern = p.binding_pattern()?;
+            let ty = if p.is_sym(Symbol::Colon) {
+                p.next();
+                Some(p.ty()?)
+            } else {
+                None
+            };
+            params.push(pattern, ty, p.span_from(start));
+            Ok(())
+        })?;
+        Ok(params)
+    }
+
+    // Data declarations describe fields rather than binding argument values.
     fn param_list(&mut self) -> PResult<Vec<Param>> {
         self.comma_list(|p| {
             // `_` names a parameter the body ignores (provisional: audit decision P4).
@@ -2092,7 +2235,8 @@ impl Parser<'_> {
                 || (self.is_sym_at(Symbol::LBracket, 1)
                     && self.is_sym_at(Symbol::RBracket, 3)
                     && self.is_sym_at(Symbol::Colon, 4))
-                || (self.peek_at(1).kind == TokenKind::Ident && self.is_sym_at(Symbol::Colon, 2)))
+                || (self.peek_at(1).kind == TokenKind::Ident
+                    && (self.is_sym_at(Symbol::Colon, 2) || self.is_sym_at(Symbol::Comma, 2))))
     }
 
     /// `{ name: e, ..r }`, entries in source order.
@@ -2111,8 +2255,15 @@ impl Parser<'_> {
                 entries.push(RecordEntry::Spread(p.expression()?));
             } else {
                 let name = p.field_label()?;
-                p.expect_sym(Symbol::Colon)?;
-                entries.push(RecordEntry::Field { name, value: p.expression()? });
+                let value = if name.label().is_none()
+                    && (p.is_sym(Symbol::Comma) || p.is_sym(Symbol::RBrace))
+                {
+                    variable(&name)
+                } else {
+                    p.expect_sym(Symbol::Colon)?;
+                    p.expression()?
+                };
+                entries.push(RecordEntry::Field { name, value });
             }
             if !p.is_sym(Symbol::RBrace) {
                 p.expect_sym(Symbol::Comma)?;
@@ -2235,16 +2386,21 @@ impl Parser<'_> {
             if self.is_eof() {
                 return Err(self.error_here("Unterminated block"));
             }
-            stmts.push(self.statement()?);
+            self.statement(&mut stmts)?;
             self.expect_new_line()?;
         }
         Ok(stmts)
     }
 
-    fn statement(&mut self) -> PResult<Stmt> {
+    fn statement(&mut self, out: &mut Vec<Stmt>) -> PResult<()> {
         if self.is_kw(Keyword::Let) || self.is_kw(Keyword::Mut) {
-            return self.let_statement();
+            return self.let_statement(out);
         }
+        out.push(self.non_binding_statement()?);
+        Ok(())
+    }
+
+    fn non_binding_statement(&mut self) -> PResult<Stmt> {
         if self.is_ident() && self.is_sym_at(Symbol::Eq, 1) {
             return self.assignment();
         }
@@ -2260,25 +2416,10 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
-    fn let_statement(&mut self) -> PResult<Stmt> {
+    fn let_statement(&mut self, out: &mut Vec<Stmt>) -> PResult<()> {
         let start = self.start();
         let mutable = self.next().kind == TokenKind::Keyword(Keyword::Mut);
-        if !mutable && self.is_sym(Symbol::LBrace) {
-            let pattern = self.record_pattern()?;
-            self.expect_sym(Symbol::Eq)?;
-            let init = self.expression()?;
-            let kind = StmtKind::LetPattern { pattern, init };
-            return Ok(Stmt { kind, span: self.span_from(start) });
-        }
-        let name = if self.is_sym(Symbol::Underscore) {
-            if mutable {
-                return Err(self.error_here("mut requires a name"));
-            }
-            let span = self.next().span;
-            Ident { name: "_".into(), span }
-        } else {
-            self.expect_ident()?
-        };
+        let pattern = self.binding_pattern()?;
         let ty = if self.is_sym(Symbol::Colon) {
             self.next();
             Some(self.ty()?)
@@ -2286,9 +2427,45 @@ impl Parser<'_> {
             None
         };
         self.expect_sym(Symbol::Eq)?;
-        let init = self.expression()?;
-        let kind = StmtKind::Let { name, mutable, ty, init };
-        Ok(Stmt { kind, span: self.span_from(start) })
+        let mut init = self.expression()?;
+        let span = self.span_from(start);
+        let name = match &pattern.kind {
+            PatternKind::Bind(name) => Some(name.clone()),
+            PatternKind::Wild if !mutable => Some(Ident { name: "_".into(), span: pattern.span }),
+            _ => None,
+        };
+        if let Some(name) = name {
+            out.push(Stmt { kind: StmtKind::Let { name, mutable, ty, init }, span });
+            return Ok(());
+        }
+        // An annotation constrains the whole initializer, before destructuring.
+        if ty.is_some() {
+            let name = Ident { name: format!("#binding{start}"), span: pattern.span };
+            let read = variable(&name);
+            out.push(Stmt { kind: StmtKind::Let { name, mutable: false, ty, init }, span });
+            init = read;
+        }
+        let mut cells = Vec::new();
+        if mutable {
+            let mut names = Vec::new();
+            binding_names(&pattern, &mut names);
+            if names.is_empty() {
+                return Err(syntax_error("mut requires a name", pattern.span));
+            }
+            // Create an independent cell for each name after the single match.
+            for name in names {
+                let kind = StmtKind::Let {
+                    name: name.clone(),
+                    mutable: true,
+                    ty: None,
+                    init: variable(name),
+                };
+                cells.push(Stmt { kind, span: name.span });
+            }
+        }
+        out.push(Stmt { kind: StmtKind::LetPattern { pattern, init }, span });
+        out.extend(cells);
+        Ok(())
     }
 
     #[inline(never)]
@@ -2722,24 +2899,24 @@ impl Parser<'_> {
         self.header == Header::None && self.is_sym(Symbol::LBrace) && !self.peek().newline_before
     }
 
-    /// Whether the tokens after a trailing closure's `{` are its bindings: names or
-    /// `_`, separated by commas, then `=>`.
+    // Only a top-level arrow starts the body. Arrows inside a match, a
+    // record or another closure belong to that nested expression.
     fn at_closure_bindings(&self) -> bool {
-        let mut i = 1;
-        loop {
-            if !(self.peek_at(i).kind == TokenKind::Ident || self.is_sym_at(Symbol::Underscore, i))
-            {
-                return false;
+        let mut depth = 0;
+        for token in &self.tokens[self.pos + 1..] {
+            match token.kind {
+                TokenKind::Symbol(Symbol::FatArrow) if depth == 0 => return true,
+                TokenKind::Symbol(Symbol::LParen | Symbol::LBrace | Symbol::LBracket) => depth += 1,
+                TokenKind::Symbol(Symbol::RParen | Symbol::RBrace | Symbol::RBracket) => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
             }
-            i += 1;
-            if self.is_sym_at(Symbol::FatArrow, i) {
-                return true;
-            }
-            if !self.is_sym_at(Symbol::Comma, i) {
-                return false;
-            }
-            i += 1;
         }
+        false
     }
 
     /// `{ a, b => body }` or `{ body }` after a call's arguments: the call's last
@@ -2747,26 +2924,23 @@ impl Parser<'_> {
     /// the span of the braces, distinct from the call's `(` and from every other site.
     #[inline(never)]
     fn trailing_closure(&mut self) -> PResult<Expr> {
-        if self.at_record() {
+        let bound = self.at_closure_bindings();
+        if self.at_record() && (!self.is_sym_at(Symbol::Comma, 2) || !bound) {
             return Err(self.error_here(
                 "A `{` after a call's arguments starts a trailing closure, not a record: pass \
-                 the record inside the parentheses. Trailing closure bindings take no \
+                 the record inside the parentheses or on a new line inside the closure. Trailing closure bindings take no \
                  annotations: write `fn(name: Type) { ... }` for those",
             ));
         }
         self.with_header(Header::None, |p| {
             p.enter()?;
-            let bound = p.at_closure_bindings();
             let open = p.expect_sym(Symbol::LBrace)?;
-            let mut params = Vec::new();
+            let mut params = Parameters::default();
             if bound {
                 loop {
-                    let name = if p.is_sym(Symbol::Underscore) {
-                        Ident { name: "_".into(), span: p.next().span }
-                    } else {
-                        p.expect_ident()?
-                    };
-                    params.push(Param { span: name.span, name, ty: None });
+                    let pattern = p.pattern()?;
+                    let span = pattern.span;
+                    params.push(pattern, None, span);
                     if p.is_sym(Symbol::FatArrow) {
                         break;
                     }
@@ -2774,7 +2948,8 @@ impl Parser<'_> {
                 }
                 p.expect_sym(Symbol::FatArrow)?;
             }
-            let stmts = p.block_body()?;
+            let mut stmts = p.block_body()?;
+            let params = params.install(&None, &mut stmts)?;
             p.expect_sym(Symbol::RBrace)?;
             p.depth -= 1;
             let span = p.span_from(open.start);
@@ -3099,10 +3274,11 @@ impl Parser<'_> {
 
     fn lambda(&mut self) -> PResult<Expr> {
         let start = self.expect_kw(Keyword::Fn)?.start;
-        let params = self.param_list()?;
+        let params = self.binding_params()?;
         let ret = self.return_type()?;
         let requires = self.requirements()?;
         let mut body = self.block()?;
+        let params = params.install(&requires, &mut body.stmts)?;
         Self::bind_requirements(&requires, &params, &mut body.stmts)?;
         let lambda = Lambda { params, ret, requires, body };
         Ok(Expr { kind: ExprKind::Lambda(Box::new(lambda)), span: self.span_from(start) })
