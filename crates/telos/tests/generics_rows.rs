@@ -2211,3 +2211,27 @@ fn main() { (Node([Leaf(1)]), Node([Leaf("s")])) }
 "#;
     assert_eq!(run(text), r#"(Node([Leaf(1)]), Node([Leaf("s")]))"#);
 }
+
+#[test]
+fn generic_diamond_compares_substitutions_without_source_positions() {
+    let text = r#"
+effect Reader<T> = | read(key: T) -> T
+effect Left = | ..Reader<List<Int>>
+effect Right = | ..Reader<List<Int>>
+effect Store = | ..Left | ..Right
+impl store() for Store { read(key) => key }
+fn main() requires {} { Store.read([1]) given store() }
+"#;
+    assert_eq!(run(text), "[1]");
+    rejected(
+        &text.replace("Right = | ..Reader<List<Int>>", "Right = | ..Reader<List<String>>"),
+        "two operations named read",
+    );
+    rejected(
+        &text.replace(
+            "Right = | ..Reader<List<Int>>",
+            "Right = | read(key: List<Int>) -> List<Int>",
+        ),
+        "two operations named read",
+    );
+}
