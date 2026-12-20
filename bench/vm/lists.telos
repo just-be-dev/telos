@@ -5,10 +5,18 @@ import std/iterate
 import std/list
 
 fn main() -> (Int, Int, Int, Int) {
-    let squares = list.map(0..4999) { n => n * n }
-    let descending = list.map(0..4999) { n => 4999 - n }
+    let squares = list.map(0..4999) {
+        n => n * n
+    }
+    let descending = list.map(0..4999) {
+        n => 4999 - n
+    }
     let sorted = list.sort(descending)
-    let (evens, _) = list.partition(squares) { n => n % 2 == 0 }
-    let total = iterate.fold(squares, 0) { acc, n => acc + n }
+    let (evens, _) = list.partition(squares) {
+        n => n % 2 == 0
+    }
+    let total = iterate.fold(squares, 0) {
+        acc, n => acc + n
+    }
     (list.length(sorted), list.length(evens), total, iterate.sum(evens))
 }

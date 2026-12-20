@@ -28,7 +28,9 @@ impl shop() for Catalog {
 }
 
 fn line_cost((name, quantity): (String, Int)) -> Result<Int, UnknownItem | BadQuantity> requires Catalog {
-    quantity <= 0 ? { BadQuantity(name, quantity) }
+    quantity <= 0 ? {
+        BadQuantity(name, quantity)
+    }
     let price = Catalog.Price(name) ?? UnknownItem(name)
     price * quantity
 }
@@ -64,12 +66,20 @@ fn item(k: Int) -> String {
 }
 
 fn cart(seed: Int) -> List<(String, Int)> {
-    list.map(0..(seed % 8)) { i => (item(seed + i), (seed * 3 + i) % 4 - (seed % 23 == 0 ? 1 ?? 0)) }
+    list.map(0..(seed % 8)) {
+        i => (item(seed + i), (seed * 3 + i) % 4 - (seed % 23 == 0 ? 1 ?? 0))
+    }
 }
 
 fn main() -> (Int, Int, Int, String) {
-    let receipts = list.map(0..399) { seed => checkout(cart(seed)) } given shop()
-    let missing = iterate.count(iterate.filter(receipts) { r => r == "no such item: cake" })
-    let (empty, _) = list.partition(receipts) { r => r == "total 0.00; largest line nothing" }
+    let receipts = list.map(0..399) {
+        seed => checkout(cart(seed))
+    } given shop()
+    let missing = iterate.count(iterate.filter(receipts) {
+        r => r == "no such item: cake"
+    })
+    let (empty, _) = list.partition(receipts) {
+        r => r == "total 0.00; largest line nothing"
+    }
     (list.length(receipts), missing, list.length(empty), list.get(receipts, 3) ?? "")
 }
