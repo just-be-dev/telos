@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
 <!-- spec-nav:end -->
 
 ## 10. Embedding contract
@@ -145,5 +145,5 @@ An empty public effect row alone does not establish that a function can run on a
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
 <!-- spec-nav:end -->

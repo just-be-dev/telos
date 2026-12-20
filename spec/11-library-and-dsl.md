@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
+[Index](README.md) · Previous: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
 <!-- spec-nav:end -->
 
 ## 11. Library and DSL boundary
@@ -103,5 +103,5 @@ A pending command may be a queue entry with a mapping. It need not suspend a fib
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [10. Embedding contract (10.7–10.9)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
+[Index](README.md) · Previous: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md) · Next: [11.5–11.6 Modules and dynamic loading](11b-modules.md)
 <!-- spec-nav:end -->

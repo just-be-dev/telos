@@ -20,7 +20,7 @@ The name after the comma is local to the clause body. `resume` is an ordinary
 identifier. Calling `k(value)` consumes the continuation, supplies a `T` at the
 operation site and returns the resumed computation's answer `A` with its remaining
 effects. Neither explicit form inserts a resumption on any path. A named continuation
-still owned on exit is discarded (§10.8.2). The wildcard gives up the right to resume
+still owned on exit is discarded. The wildcard gives up the right to resume
 on entry. Both forms obey the same cleanup and borrowing rules.
 
 ```text
@@ -48,7 +48,9 @@ The last two implementations require an integer answer (§6.1.8).
 
 A handler that changes the answer type also needs a rule for normal body completion. The surface syntax for this rule is open.
 
-Discarding a continuation must unwind its suspended scopes and run pending cleanup once. A scheduler may own a suspended computation while waiting for the host. Cancellation and completion must compete for the same one-shot right. A late completion cannot resume cancelled work. The API for transferring ownership out of a clause remains open.
+**Core.** Write `B` for the handled body's type and `A` for the handler's answer. The normal completion clause maps `B` to `A`. For a result-preserving handler it is the identity. It runs in the environment immediately outside the installation. The answer of an operation clause goes directly to the installation's destination and bypasses that conversion. Calling `k(value)` is not a tail call: the resumed computation's answer returns to the clause, which continues from there. Resumption reinstalls the handler and the intervening context, so a later operation in the resumed body captures a new continuation. A handler's answer type stays private to its installation. The same `fn roll() -> Int requires Random` can run under a handler whose answer is `Int` or one whose answer is `String`.
+
+Discarding a continuation must unwind its suspended scopes and run pending cleanup once. A resumed or transferred continuation is no longer owned by the clause. Closing a resumed path keeps the installation's outer resource owner alive until the original handler invocation finishes. Cleanup belongs to one owner at a time, including during cancellation. A scheduler may own a suspended computation while waiting for the host. Cancellation and completion must compete for the same one-shot right. A late completion cannot resume cancelled work. The API for transferring ownership out of a clause remains open.
 
 ### 7.1 Scoped control transfers
 

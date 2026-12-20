@@ -29,6 +29,8 @@ fn dashboard(id) {
 
 **Core.** `Task.scope(fn(tasks) { ... })` exposes the same scope selected by `Task.Fork`. A child may capture a capability only if it permits sharing and remains valid for the entire owning task scope. Apply this check to explicit references and inherited defaults. A short-lived default required by a child causes rejection rather than silent fallback to an outer implementation.
 
+A child may receive a permitted shareable implementation, but it cannot resume through its parent's control target. An implementation whose clauses capture or control the continuation needs a distinct child-local installation or a validated forwarding protocol such as the scoped actor (§9.4). Otherwise reject the fork.
+
 `Task.Fork` starts a child with a zero-argument callback. The caller creates the closure and the child invokes it. Evaluating `handle.Join` waits for the child and delivers its answer. `Task.scope` is an ordinary scoped wrapper.
 
 ```text
@@ -140,7 +142,7 @@ The unit of serialization is **one operation**. Two callers can interleave a `Ge
 
 #### 9.4.2 Safety and lifetime
 
-**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (§10.9.5). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
+**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (implicit-resumption clauses, §7). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
 
 Check the installer captures and setup dependencies for use on the owner fiber. A private `mut` created during setup is legal. A captured parent `mut` is illegal. Check every argument and reply, including errors and nested captures, for safe transfer and retention in the destination fiber (§6.4). Reject references that could outlive their owners. Resolve implementation dependencies in the owner's installation environment. Callers supply no implicit access to their private handlers. The forwarding capability remains scoped under §9. Never export the owner's private implementation.
 

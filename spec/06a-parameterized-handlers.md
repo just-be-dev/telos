@@ -68,7 +68,7 @@ Under left-to-right evaluation, `sample()` yields `(10, (50, 11, 51), 12)`. The 
 | `first.Next` | Installation identified by the captured reference |
 | `let alias = first` followed by `alias.Next` | Same identity and state as `first` |
 
-**Core.** A clause uses the environment immediately outside its selected installation (§10.9.4). During a clause, an unqualified default request for the handled interface uses the next outer installation when present, then follows §5.6 in the outer environment. Explicit requests retain their identities. Resumption restores the caller's environment. This lets a logger forward to an outer logger without accidental recursion.
+**Core.** A clause uses the environment immediately outside its selected installation (§12.5). During a clause, an unqualified default request for the handled interface uses the next outer installation when present, then follows §5.6 in the outer environment. Explicit requests retain their identities. Resumption restores the caller's environment. This lets a logger forward to an outer logger without accidental recursion.
 
 #### 6.1.1 Requirements by identity
 
@@ -115,7 +115,7 @@ impl audit_writes() for Storage {
 - `..base` takes routes from the explicit capability. `..Storage` resolves a default in the environment immediately outside this installation. Resolve the spread before exposing the new default. An unsatisfied outer dependency remains a requirement. The implementation cannot satisfy its own dependency.
 - Match routes by nominal operation identity and compatible instantiated contract. An explicit clause group replaces the entire inherited route for its operation. Reject incomplete coverage and unreachable patterns. Conflicting inherited routes require an exhaustive explicit group. Never add operations outside the declared target interface.
 - A named implementation creates a fresh identity even when it forwards every operation. Projecting this identity keeps it distinct from its base. The destination of an unchanged operation still belongs to the original provider. An overriding clause executes at the new installation and can explicitly call the base.
-- Forward an unchanged operation directly to its selected destination. No synthetic intercepting clause or extra resumption is introduced. Preserve intervening frames, prompts, cleanup, clause environments, caller restoration and the original answer contract (§10.9). Discarding the selected continuation must also unwind intervening scopes exactly once.
+- Forward an unchanged operation directly to its selected destination. No synthetic intercepting clause or extra resumption is introduced. Preserve intervening frames, prompts, cleanup, clause environments, caller restoration and the original answer contract (§7). Discarding the selected continuation must also unwind intervening scopes exactly once.
 - Retain the lifetime, ownership, sharing and authority dependencies of forwarded routes. Keep outstanding setup, clause and cleanup requirements such as `Logger`. For a canonical implementation a spread may reuse an exact, statically selected canonical implementation only when its prerequisites are accounted for and coherence and termination hold. A canonical spread cannot capture an installed default.
 
 Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a distinct reader.

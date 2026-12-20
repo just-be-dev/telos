@@ -239,7 +239,7 @@ The first form installs one client for the retry loop. The second installs a fre
 
 For explicit nesting, `(e given a) given b` establishes two scopes. Establish `b` first, then `a`. Thus `a` may depend on `b`. When both supply the same interface, `a` is nearest to `e`. Leave the scope of `a` before that of `b`. A rebound instance retains its original clause environment, forwarding destinations and control target. Resumption restores the caller’s environment (§6.1).
 
-**Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The models in §§10.7–10.9 must preserve the behavior above.
+**Open implementation strategy.** Implicit parameters describe which implementation each operation uses. No calling convention, representation of handlers, lookup algorithm or control mechanism is prescribed. The compiler model in §10.7 and every backend must preserve the behavior above.
 
 #### 3.4.3 Using two instances of one effect
 

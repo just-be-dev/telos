@@ -83,7 +83,7 @@ fn sample() -> (Int, (Int, Int, Int), Int) {
   assert.equal(show(program.call("sample")), "(10, (50, 11, 51), 12)");
 });
 
-test("§10.8.3 explicit resume returns to the handler", () => {
+test("§7 explicit resume returns to the handler", () => {
   const program = load(`
 effect Choose =
     | Value -> Int

@@ -101,10 +101,8 @@ chapter file and every `##` and `###` heading.
     - [10.4 Scopes, scheduling and host controls](10a-embedding-contract.md#104-scopes-scheduling-and-host-controls)
     - [10.5 Memory across restarts](10a-embedding-contract.md#105-memory-across-restarts)
     - [10.6 Native embedding and WebAssembly targets](10a-embedding-contract.md#106-native-embedding-and-webassembly-targets)
-- [`10b-lowering-and-ssa.md`](10b-lowering-and-ssa.md): 10. Embedding contract (10.7–10.9)
+- [`10b-lowering-and-ssa.md`](10b-lowering-and-ssa.md): 10. Embedding contract (10.7)
     - [10.7 Continuation-based SSA](10b-lowering-and-ssa.md#107-continuation-based-ssa)
-    - [10.8 Handler semantics before prompt lowering](10b-lowering-and-ssa.md#108-handler-semantics-before-prompt-lowering)
-    - [10.9 Typed prompt lowering](10b-lowering-and-ssa.md#109-typed-prompt-lowering)
 - [`11-library-and-dsl.md`](11-library-and-dsl.md): 11. Library and DSL boundary
   - [11. Library and DSL boundary](11-library-and-dsl.md#11-library-and-dsl-boundary)
     - [11.1 Testing with scoped implementations](11-library-and-dsl.md#111-testing-with-scoped-implementations)
@@ -120,9 +118,9 @@ chapter file and every `##` and `###` heading.
     - [12.1 Durable profile acceptance examples](12b-acceptance-durability-determinism-targets.md#121-durable-profile-acceptance-examples)
     - [12.2 Determinism and collection acceptance examples](12b-acceptance-durability-determinism-targets.md#122-determinism-and-collection-acceptance-examples)
     - [12.3 Cross-target acceptance examples](12b-acceptance-durability-determinism-targets.md#123-cross-target-acceptance-examples)
-- [`12c-acceptance-lowering-and-capture.md`](12c-acceptance-lowering-and-capture.md): 12.4–12.6 Continuation IR, prompt lowering, capture tracking
-    - [12.4 Continuation IR and candidate core examples](12c-acceptance-lowering-and-capture.md#124-continuation-ir-and-candidate-core-examples)
-    - [12.5 Prompt lowering and evidence passing](12c-acceptance-lowering-and-capture.md#125-prompt-lowering-and-evidence-passing)
+- [`12c-acceptance-lowering-and-capture.md`](12c-acceptance-lowering-and-capture.md): 12.4–12.6 Continuation IR, handler environments, capture tracking
+    - [12.4 Continuation IR and handler control examples](12c-acceptance-lowering-and-capture.md#124-continuation-ir-and-handler-control-examples)
+    - [12.5 Handler environments and evidence passing](12c-acceptance-lowering-and-capture.md#125-handler-environments-and-evidence-passing)
     - [12.6 Capture tracking and derived constraints](12c-acceptance-lowering-and-capture.md#126-capture-tracking-and-derived-constraints)
 - [`12d-acceptance-resolution-and-completion.md`](12d-acceptance-resolution-and-completion.md): 12.7–12.9 Implementation resolution, optionality, completion modes
     - [12.7 Unified implementation resolution](12d-acceptance-resolution-and-completion.md#127-unified-implementation-resolution)
