@@ -1,5 +1,8 @@
 // Machines (spec §6.5) and the failure subset they need (`error`, `Ok`/`Err`,
 // intrinsic failure, postfix `!`). Cases follow the provisional acceptance table §12.27.
+//
+// Machine behaviour that needs neither the host nor examples/atm.telos is tested in
+// Telos: test/lang/machines.telos (`mise run std:test machines`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -105,29 +108,6 @@ fn entry() { flow() given { atm(), audited_bank(100) } }
   assert.equal(run(source, "entry"), "Ok((Err(BankError), (7, 5)))");
 });
 
-test("transitions are committed only on success: nothing is written by a failing clause", () => {
-  const source = `
-error Refused
-
-effect Steps =
-    | Step(ok: Bool) -> Result<Int, Refused>
-
-machine steps() for Steps {
-    state = Int
-
-    initial 0
-
-    n, Step(true) => (n + 1, n + 1)
-    _, Step(false) => Refused
-}
-
-fn main() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
-}
-`;
-  assert.equal(run(source), "(Ok(1), Err(Refused), Err(Refused), Ok(2))");
-});
-
 // --- scoped instances -------------------------------------------------------------
 
 test("each installation starts at its initial state; nested instances do not share it", () => {
@@ -143,65 +123,6 @@ fn entry() { flow() given { atm(), test_bank("1234") } }
   assert.equal(run(source, "entry"), "Ok((Err(NotAuthenticated), (7, 2)))");
 });
 
-const COUNTED = `
-effect Counter =
-    | Next -> Int
-
-impl counting_from(start: Int) for Counter {
-    mut current = start
-
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-
-effect Meter =
-    | Add(amount: Int)
-    | Read -> Int
-
-// \`state = T\` keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
-    state = Int
-
-    let base = Counter.Next
-
-    initial base + offset
-
-    n, Add(k) => n + k
-    n, Read => (n, n)
-}
-`;
-
-test("a live reference shares the instance and its state; initialization runs once", () => {
-  const source = `${COUNTED}
-fn main() {
-    {
-        Meter.Add(5)
-        let shared = Meter.Read given m
-        Meter.Add(1) given m
-        (shared, Meter.Read, Counter.Next)
-    } given meter(100) as m
-}
-fn entry() { main() given counting_from(10) }
-`;
-  // base = 10 from the outer Counter; the next draw is 11, so setup ran once.
-  assert.equal(run(source, "entry"), "(115, 116, 11)");
-});
-
-test("initial and setup run once per installation, before the first request", () => {
-  const source = `${COUNTED}
-fn main() {
-    let a = Meter.Read given meter(0)
-    let b = Meter.Read given meter(0)
-    let c = { Counter.Next } given meter(0)
-    (a, b, c)
-}
-fn entry() { main() given counting_from(1) }
-`;
-  assert.equal(run(source, "entry"), "(1, 2, 4)");
-});
 
 // --- inline effects, private state ------------------------------------------------
 
@@ -236,7 +157,7 @@ fn main() {
     } given toggle()
 }
 `;
-  assert.equal(run(source), "(false, true, false)");
+  // The flips themselves are tested in test/lang/machines.telos.
   assert.deepEqual(load(source).signature("main").requirements, []);
 });
 
@@ -265,11 +186,6 @@ test("an inline effect is still a global declaration: duplicates are rejected", 
   );
   throwsTelos(() => load(`${TOGGLE}\neffect Toggle =\n    | Other`), "load", /Duplicate declaration Toggle/);
   throwsTelos(() => load(`${TOGGLE}\n${TOGGLE}`), "load", /Duplicate declaration (Toggle|toggle)/);
-  // The derived effect is usable by name from other declarations.
-  assert.equal(
-    run(`${TOGGLE}\nfn peek() requires Toggle { Toggle.Peek }\nfn main() { peek() given toggle() }`),
-    "false",
-  );
 });
 
 test("state constructors are private to the machine", () => {
@@ -405,43 +321,6 @@ machine game() for Game {
 }
 `;
 
-test("Game: an illegal first move fails and Black is still to move", () => {
-  const source = `${GAME}
-fn main() {
-    {
-        let illegal = Game.Move(4, 4)
-        let before = Game.Winner
-        Game.Resign
-        (illegal, before, Game.Winner, Game.Move(1, 2), Board.Moves)
-    } given { game(), board() }
-}
-`;
-  assert.equal(
-    run(source),
-    '(Err(IllegalMove("no move")), Err(InProgress), Ok("white"), Err(GameOver), 0)',
-  );
-});
-
-test("Game: a jump that can continue must be continued by the same piece", () => {
-  const source = `${GAME}
-fn main() {
-    {
-        let jump = Game.Move(1, 3)
-        let elsewhere = Game.Move(5, 7)
-        let again = Game.Move(3, 5)
-        let step = Game.Move(5, 6)
-        Game.Resign
-        (jump, elsewhere, again, step, Game.Winner, Board.Moves)
-    } given { game(), board() }
-}
-`;
-  // Black jumps twice, steps, then White resigns.
-  assert.equal(
-    run(source),
-    '(Ok(()), Err(IllegalMove("continue the jump")), Ok(()), Ok(()), Ok("black"), 3)',
-  );
-});
-
 test("Game requires Board; supplying it outside game() discharges both", () => {
   const source = `${GAME}
 fn play() { Game.Move(1, 2) given game() }
@@ -450,7 +329,6 @@ fn main() { play() given board() }
   const program = load(source);
   assert.deepEqual(program.signature("play").requirements, ["Board"]);
   assert.deepEqual(program.signature("main").requirements, []);
-  assert.equal(show(program.call("main")), "Ok(())");
 });
 
 // --- invalid transitions and rejected forms -----------------------------------------
@@ -479,10 +357,6 @@ const DOOR = `    Shut, Open => Ajar(0)
     Shut, Knock => (Shut, 0)
     Ajar(n), Knock => (Ajar(n + 1), n + 1)
     _, Close => Shut`;
-
-test("a complete door machine loads and runs", () => {
-  assert.equal(run(machineWith(DOOR)), "Ok(())");
-});
 
 test("an uncovered (state, operation) pair is rejected at load", () => {
   throwsTelos(
@@ -546,7 +420,7 @@ fn entry() { session() given { atm(), test_bank("1234") } }
   throwsTelos(() => load(source), "load", /write the reply itself, not Ok/);
 });
 
-test("a plain reply gets the layers its operation declares (§6.5, §8.3.1)", () => {
+test("a reply that already has its declared layer is rejected (§6.5, §8.3.1)", () => {
   const machine = (answer, body) => `
 error A
 effect Q =
@@ -558,13 +432,7 @@ machine m() for Q {
 }
 fn main() { (Q.Get, Q.Get) given m() }
 `;
-  assert.equal(run(machine("Int", "(n + 1, n)")), "(0, 1)");
-  assert.equal(run(machine("Result<Int, A>", "(n + 1, n)")), "(Ok(0), Ok(1))");
-  assert.equal(run(machine("Int?", "(n + 1, n)")), "(Some(0), Some(1))");
-  assert.equal(run(machine("Result<Int?, A>", "(n + 1, n)")), "(Ok(Some(0)), Ok(Some(1)))");
-  // A payload that is itself an option or result is written whole.
-  assert.equal(run(machine("Int??", "(n + 1, Some(n))")), "(Some(Some(0)), Some(Some(1)))");
-  assert.equal(run(machine("Result<Int, A>?", "(n + 1, Ok(n))")), "(Some(Ok(0)), Some(Ok(1)))");
+  // The layers each plain reply gets are tested in test/lang/machines.telos.
   throwsTelos(() => load(machine("Int?", "(n + 1, Some(n))")), "load", /write the reply itself, not Some/);
 });
 
@@ -613,7 +481,7 @@ fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
 fn own() { Echo.Ask(me) given echo(1) as me }
 `;
   const program = load(source);
-  assert.equal(show(program.call("other")), "1");
+  // `other` (a request to another instance) is tested in test/lang/machines.telos.
   throwsTelos(() => program.call("own"), "runtime", /Defect: machine echo received <op Echo.Value\(\)>/);
 });
 
@@ -658,14 +526,3 @@ test("become and state assignment do not exist", () => {
 });
 
 // --- the failure subset ---------------------------------------------------------------
-
-test("! unwraps Ok and leaves the enclosing function with Err; bare errors do too", () => {
-  const source = `
-error Odd(n: Int)
-
-fn check(n) { n == 3 ? { Odd(n) } ?? { n * 2 } }
-fn twice(n) { check(n)! + check(n + 2)! }
-fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
-`;
-  assert.equal(run(source), "(Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)");
-});

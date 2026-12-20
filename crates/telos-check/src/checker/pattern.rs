@@ -238,6 +238,16 @@ impl Checker<'_> {
                 self.record_pattern(p, fields, rest.as_ref(), ty, bound)
             }
             PatternKind::Ctor { name, args } => {
+                if p.span.start < name.span.start
+                    && matches!(self.store.prune(ty), Ty::Var(_) | Ty::Unknown)
+                {
+                    self.error(
+                        codes::PATTERN,
+                        "A dotted pattern needs a known subject type",
+                        p.span,
+                    );
+                    return false;
+                }
                 let union = matches!(
                     find_ctor(&self.ctors, &name.name),
                     Some(s) if matches!(s.kind, CtorKind::Union { .. })

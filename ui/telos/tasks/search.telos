@@ -49,7 +49,9 @@ fn scalars(text: String) -> List<String> {
 fn matches_at(haystack: List<String>, needle: List<String>, start: Int) -> Bool {
     mut i = 0
     while i < List.length(needle) {
-        haystack[start + i] != needle[i] ? { return false }
+        haystack[start + i] != needle[i] ? {
+            return false
+        }
         i += 1
     }
     true
@@ -63,7 +65,9 @@ pub fn matches(title: String, query: String) -> Bool {
     let last = List.length(haystack) - List.length(needle)
     mut start = 0
     while start <= last {
-        matches_at(haystack, needle, start) ? { return true }
+        matches_at(haystack, needle, start) ? {
+            return true
+        }
         start += 1
     }
     false
@@ -72,7 +76,9 @@ pub fn matches(title: String, query: String) -> Bool {
 // Whether `text` holds anything but spaces.
 pub fn is_blank(text: String) -> Bool {
     for s in String.scalars(text) {
-        is_space(s) == false ? { return false }
+        is_space(s) == false ? {
+            return false
+        }
     }
     true
 }

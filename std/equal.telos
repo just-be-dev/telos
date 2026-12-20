@@ -7,11 +7,21 @@ pub fn equal<T>(a: T, b: T) -> Bool requires eq: Equal<T> {
     eq.equal(a, b)
 }
 
-impl Equal<Int> { equal(a, b) => a == b }
-impl Equal<Float> { equal(a, b) => a == b }
-impl Equal<String> { equal(a, b) => a == b }
-impl Equal<Bool> { equal(a, b) => a == b }
-impl Equal<Unit> { equal(a, b) => true }
+impl Equal<Int> {
+    equal(a, b) => a == b
+}
+impl Equal<Float> {
+    equal(a, b) => a == b
+}
+impl Equal<String> {
+    equal(a, b) => a == b
+}
+impl Equal<Bool> {
+    equal(a, b) => a == b
+}
+impl Equal<Unit> {
+    equal(a, b) => true
+}
 
 impl<T> Equal<T?> requires item: Equal<T> {
     equal(a, b) => match (a, b) {
@@ -45,7 +55,9 @@ impl<A, B, C> Equal<(A, B, C)> requires { first: Equal<A>, second: Equal<B>, thi
     }
 }
 
-impl Equal<{}> { equal(a, b) => true }
+impl Equal<{}> {
+    equal(a, b) => true
+}
 
 impl<k, T, R> Equal<{ [k]: T, ..R }> requires { field: Equal<T>, rest: Equal<{ ..R }> } {
     equal(a, b) => {
@@ -55,7 +67,9 @@ impl<k, T, R> Equal<{ [k]: T, ..R }> requires { field: Equal<T>, rest: Equal<{ .
     }
 }
 
-impl Equal<Never> { equal(a, b) => true }
+impl Equal<Never> {
+    equal(a, b) => true
+}
 
 impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R> } {
     equal(a, b) => match a {

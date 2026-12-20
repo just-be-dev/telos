@@ -17,7 +17,7 @@ The canonical implementations a `std/` module declares (for example `std/iterate
 is imported, like any module's; its opaque types are owned by the module, so no other
 module can implement their interfaces.
 
-```text
+```telos
 // counters.telos
 pub effect Counter =
     | Next -> Int
@@ -27,7 +27,7 @@ pub fn pair() {
 }
 ```
 
-```text
+```telos
 // counters/local.telos
 import counters.{Counter}
 
@@ -42,7 +42,7 @@ pub impl counting_from(start: Int) for Counter {
 }
 ```
 
-```text
+```telos
 // main.telos
 import counters
 import counters/local as local_counter
@@ -62,10 +62,10 @@ A qualified import binds the final segment unless renamed with `as`. A selective
 binds only the listed public names. The following alternatives each bring the same
 installer into reach.
 
-```text
-import counters/local                         // local.counting_from
-import counters/local as provider             // provider.counting_from
-import counters/local.{counting_from}         // counting_from
+```telos
+import counters/local // local.counting_from
+import counters/local as provider // provider.counting_from
+import counters/local.{counting_from} // counting_from
 ```
 
 Declarations and imports are private by default. Prefix a declaration with `pub` to
@@ -113,14 +113,14 @@ it will supply. A scoped implementation can instead supply a fixture.
 
 **Proposed library interface** in `std/module`:
 
-```text
+```telos
 pub error LoadError(path: String, reason: String)
 
 pub effect Module<T> =
     | Load(path: String) -> Result<T, LoadError>
 ```
 
-```text
+```telos
 import std/module.{Module, LoadError}
 
 type Plugin = {
@@ -146,7 +146,7 @@ types or canonical candidates into its caller.
 exports by name. Ignore additional exports. For a direct installer contract, use
 the public value named `install`. A record can select other names or several installers.
 
-```text
+```telos
 import std/module.{Module, LoadError}
 import counters.{Counter, pair}
 

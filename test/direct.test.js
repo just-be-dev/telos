@@ -1,6 +1,9 @@
+// The values these programs produce are tested in Telos: test/lang/calls.telos
+// (`mise run std:test calls`). This file keeps requirement signatures, the host
+// boundary (start, capabilities, suspension) and rejections.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { load, formatValue, UNIT } from "telos-js";
+import { load, UNIT } from "telos-js";
 
 const counter = `
 effect Counter = | Next -> Int
@@ -28,7 +31,6 @@ fn main() {
   assert.deepEqual(p.signature("save").requirements, []);
   assert.deepEqual(p.signature("draw").requirements, ["Counter"]);
   assert.deepEqual(p.start("main"), { status: "done", value: p.call("main") });
-  assert.equal(formatValue(p.call("main")), "(1, (8, 9), 2)");
 });
 
 test("two explicit arguments may select distinct instances or alias one", () => {
@@ -43,24 +45,6 @@ fn main() {
 }
 `);
   assert.deepEqual(p.signature("migrate").requirements, []);
-  assert.equal(formatValue(p.call("main")), "((1, 10, 2), (11, 12, 13), 3)");
-});
-
-test("configuration runs once, setup per installation, rebinding does not reinitialize", () => {
-  const p = load(`${counter}
-impl wrapped(n) for Counter {
-    let seed = Counter.Next
-    Next => n + seed + Counter.Next
-}
-fn main() {
-    {
-        let c = wrapped(next())
-        let f = pair
-        (f() given c, (next() given a, next()) given c as a, next())
-    } given count(1)
-}
-`);
-  assert.equal(formatValue(p.call("main")), "((6, 7), (12, 13), 8)");
 });
 
 test("host prerequisites include configuration, setup and clauses, even before the first action", () => {
@@ -102,16 +86,10 @@ fn main() {
 }
 fn unhandled() { read()(1) }
 `);
-  assert.equal(formatValue(p.call("main")), "(6, 11)");
   assert.deepEqual(p.signature("unhandled").requirements, ["Store"]);
 });
 
-test("rebound operations still transfer to their original owner", () => {
-  const p = load(`${counter}
-impl stop() for Counter { Next, resume => 42 }
-fn main() { (1 + (next() given c)) given stop as c }
-`);
-  assert.equal(p.call("main"), 42n);
+test("given takes a configured implementation, not a closure", () => {
   assert.throws(() => load(`fn f() { 1 given fn() { 2 } }`).call("f"), /configured implementation/);
 });
 
@@ -132,7 +110,6 @@ fn main() {
     (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
 }
 `);
-  assert.equal(formatValue(p.call("main")), "(8, 7, -1, 8, 8)");
   const s = p.start("flow", [], { capabilities: ["Counter"] });
   assert.equal(s.resume(2n).resume(6n).resume(10n).value, 8n);
   // Piping into a call of the wrong arity is rejected when the program loads.
@@ -157,6 +134,4 @@ fn main() {
 `);
   assert.deepEqual(p.signature("flow").requirements, ["Counter"]);
   assert.deepEqual(p.signature("nested").requirements, ["Counter"]);
-  assert.equal(p.call("ignored"), 5n);
-  assert.equal(formatValue(p.call("main")), "((4, 6), (2, 2), (1, 2))");
 });

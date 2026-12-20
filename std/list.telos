@@ -1,14 +1,22 @@
 // std/list builds, indexes and materializes lists. Only these three functions
 // need the representation-specific operations in the prelude.
-pub fn length<T>(items: List<T>) -> Int { List.length(items) }
+pub fn length<T>(items: List<T>) -> Int {
+    List.length(items)
+}
 
-pub fn get<T>(items: List<T>, index: Int) -> T? { List.get(items, index) }
+pub fn get<T>(items: List<T>, index: Int) -> T? {
+    List.get(items, index)
+}
 
-pub fn filled<T>(count: Int, item: T) -> List<T> { List.filled(count, item) }
+pub fn filled<T>(count: Int, item: T) -> List<T> {
+    List.filled(count, item)
+}
 
 // Read the source once, including when its length is unknown or traversal has effects.
 pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
-    map(source) { item => item }
+    map(source) {
+        item => item
+    }
 }
 
 // Transform and materialize in traversal order. Grow geometrically so each
@@ -90,7 +98,9 @@ pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
 
 // `numbers` in ascending order.
 pub fn sort(numbers: List<Int>) -> List<Int> {
-    sort_by(numbers, fn(a: Int, b: Int) { a < b })
+    sort_by(numbers, fn(a: Int, b: Int) {
+        a < b
+    })
 }
 
 // `items` ordered by `less`, which says whether its first argument goes before its

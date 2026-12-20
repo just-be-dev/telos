@@ -42,7 +42,9 @@ fn session() {
 }
 
 // Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given atm() }
+fn main() {
+    session() given atm()
+}
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
 fn wrong_pin() {
@@ -51,11 +53,15 @@ fn wrong_pin() {
     (first, second)
 }
 
-fn attempt() { wrong_pin() given atm() }
+fn attempt() {
+    wrong_pin() given atm()
+}
 
 impl test_bank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? 7 ?? BankError
     Withdraw(account, amount) => (account, amount)
 }
 
-fn offline() { (session() given atm(), attempt()) given test_bank("1234") }
+fn offline() {
+    (session() given atm(), attempt()) given test_bank("1234")
+}

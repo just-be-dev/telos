@@ -959,7 +959,7 @@ pub struct ImplDecl {
     /// The operation clauses.
     pub clauses: Vec<Clause>,
     /// `return(pattern) => body`, the completion clause (provisional syntax, §7,
-    /// §10.8.2, §13.1): maps the handled expression's normal result to the
+    /// §13.1): maps the handled expression's normal result to the
     /// installation's answer. `None` is the identity.
     pub completion: Option<Completion>,
     /// From `impl` to `}`.

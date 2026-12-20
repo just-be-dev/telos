@@ -1,0 +1,301 @@
+// Core language behaviour: blocks, installations, resumption, closures, partial
+// application, clause matching, named requirements and member labels. Moved from
+// test/interpreter.test.js; the host boundary (tokens, capabilities, signatures) and
+// load-time rejections stay there.
+//
+// Run with `mise run std:test core`: `main` runs every case with std/test, through
+// the native CLI and the Wasm module.
+
+import std/list.{prepend}
+import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Logger =
+    | Info(message: String) -> Unit
+
+// Answers Logger and returns the messages with the value: the body must end in
+// `(value, [])`, and each message is put in front as the request returns.
+impl recorder() for Logger {
+    Info(message), resume => {
+        let (value, rest) = resume(())
+        (value, prepend(rest, message))
+    }
+}
+
+// --- blocks and installations (§2.1, §6.1) ------------------------------------------
+
+fn block_with_installation() -> Int {
+    let result = {
+        let start = 10
+        {
+            let first = Counter.Next
+            first + Counter.Next
+        } given counting_from(start)
+    }
+    result
+}
+
+fn nested_installations() -> (Int, (Int, Int, Int), Int) {
+    {
+        let a = Counter.Next
+        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        (a, middle, Counter.Next)
+    } given counting_from(10) as first
+}
+
+// --- resumption (§7) -----------------------------------------------------------------
+
+effect Choose =
+    | Value -> Int
+
+impl add_one() for Choose {
+    Value, resume => {
+        let answer = resume(10)
+        answer + 1
+    }
+}
+
+impl fixed(value: Int) for Counter {
+    Next, resume => {
+        resume(value)
+    }
+}
+
+impl stop() for Counter {
+    Next, resume => {
+        0
+    }
+}
+
+fn discarded() -> Int requires Logger {
+    {
+        Logger.Info("before")
+        let n = Counter.Next
+        Logger.Info("after")
+        n + 100
+    } given stop
+}
+
+// --- direct calls and delayed work ---------------------------------------------------
+
+fn step(label: String) {
+    Logger.Info(label)
+}
+
+fn flow() -> Int {
+    step("now")
+    let work = fn() {
+        step("work")
+    }
+    Logger.Info("constructed")
+    work()
+    work()
+    1
+}
+
+fn tag(n, offset) {
+    (n, Counter.Next + offset)
+}
+
+fn partial() {
+    {
+        let work = tag(Counter.Next, _)
+        (work(0), work(0))
+    } given counting_from(0)
+}
+
+fn draw() -> Int requires Counter {
+    Counter.Next
+}
+
+fn later() requires {} {
+    fn() {
+        draw()
+    }
+}
+
+fn invocation_default() {
+    let work = later() given counting_from(1)
+    (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
+}
+
+fn stored_answer() {
+    {
+        let once = Counter.Next
+        (once, once, Counter.Next)
+    } given counting_from(5)
+}
+
+fn shared_location() -> Int {
+    mut total = 1
+    let bump = fn() {
+        total = total * 3
+    }
+    bump()
+    bump()
+    total
+}
+
+// --- clauses and requirements --------------------------------------------------------
+
+effect Directory =
+    | Find(id: Int) -> String
+
+impl mock_directory() for Directory {
+    Find(42) => "alice"
+    Find(_) => "nobody"
+}
+
+fn sample() requires c: Counter {
+    (c.Next, Counter.Next, c.Next) given counting_from(10)
+}
+
+// --- labels and structural rows ------------------------------------------------------
+
+fn first<k, T, R>(r: { [k]: T, ..R }) {
+    let { [k]: value, ..rest } = r
+    (k, value, r[k], rest)
+}
+
+type Change = | Created | Renamed(String)
+
+effect Storage = | read(key: String) -> String | clear -> Unit
+
+fn change_tag(change: Change) {
+    match change {
+        [k] => k
+    }
+}
+
+fn operation(description: Effect<Storage>) requires {} {
+    match description {
+        [k] as request => k
+    }
+}
+
+effect Codec<T> =
+    | encode(value: T) -> (String, String)
+    | decode(tag: String, body: String) -> T?
+
+impl Codec<Never> {
+    encode(x) => ("", "")
+    decode(tag, body) => None
+}
+
+impl Codec<Unit> {
+    encode(x) => ("", "")
+    decode(tag, body) => Some(())
+}
+
+impl Codec<String> {
+    encode(x) => ("", x)
+    decode(tag, body) => Some(body)
+}
+
+impl<k, T, R> Codec<{ [k](T), ..R }> requires { payload: Codec<T>, rest: Codec<R> } {
+    encode(x) => match x {
+        [k](v) => match payload.encode(v) {
+            (_, body) => (k, body)
+        }
+        ..other => rest.encode(other)
+    }
+    decode(tag, body) => tag == k ? {
+        match payload.decode("", body) {
+            Some(v) => Some([k](v))
+            None => None
+        }
+    } ?? {
+        rest.decode(tag, body)
+    }
+}
+
+fn roundtrip(x: Change) -> Change? requires codec: Codec<Change> {
+    match codec.encode(x) {
+        (tag, body) => codec.decode(tag, body)
+    }
+}
+
+// expect: Ok("15 passed, 0 failed, 0 skipped, 15 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("installations", [
+            test("§2.1 a block with let bindings inside and outside an installation") {
+                expect_equal(block_with_installation(), 21)
+            },
+            test("§6.1 nested installations and scoped references") {
+                expect_equal(nested_installations(), (10, (50, 11, 51), 12))
+            },
+            test("stored answers never repeat an operation") {
+                expect_equal(stored_answer(), (5, 5, 6))
+            },
+        ]),
+        suite("resumption", [
+            test("§7 explicit resume returns to the handler") {
+                expect_equal(Choose.Value * 2 given add_one, 21)
+            },
+            test("§7 fixed(value) resumes once per request") {
+                expect_equal((Counter.Next, Counter.Next) given fixed(7), (7, 7))
+            },
+            test("a clause that does not resume discards the rest of the body") {
+                let (value, log) = {
+                    (discarded(), [])
+                } given recorder
+                expect_equal(log, ["before"])
+                expect_equal(value, 0)
+            },
+        ]),
+        suite("calls and closures", [
+            test("a call runs now; a callback can repeat it") {
+                let (value, log) = {
+                    (flow(), [])
+                } given recorder
+                expect_equal(log, ["now", "constructed", "work", "work"])
+                expect_equal(value, 1)
+            },
+            test("partial application stores supplied arguments; invocation runs the body") {
+                expect_equal(partial(), ((0, 1), (0, 2)))
+            },
+            test("a returned closure uses the invocation site's default") {
+                expect_equal(invocation_default(), (10, 20, 1))
+            },
+            test("closures share a mutable location") {
+                expect_equal(shared_location(), 9)
+            },
+        ]),
+        suite("clauses and requirements", [
+            test("clauses match arguments in source order") {
+                expect_equal((Directory.Find(42), Directory.Find(7)) given mock_directory, ("alice", "nobody"))
+            },
+            test("a named requirement retains its caller's instance under a nested given") {
+                expect_equal(sample() given counting_from(1), (1, 10, 2))
+            },
+        ]),
+        suite("labels", [
+            test("record labels select the same field for a pattern, projection and spelling") {
+                let (label, value, projected, rest) = first({ name: "Justin", age: 32 })
+                expect_equal(label, "age")
+                expect_equal((value, projected), (32, 32))
+                expect_equal(rest, { name: "Justin" })
+            },
+            test("member labels inspect tags and operations without a host capability") {
+                expect_equal((change_tag(Renamed("new")), operation(Effect<Storage>.read("x"))), ("Renamed", "read"))
+            },
+            test("structural rows derive a union codec and reconstruct typed tags") {
+                let both = (roundtrip(Created), roundtrip(Renamed("new")))
+                expect(both == (Some(Created), Some(Renamed("new"))), "expected (Some(Created), Some(Renamed(\"new\")))")
+            },
+        ]),
+    ])
+}

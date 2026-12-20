@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12. Acceptance examples: base cases](12a-acceptance-basic.md) · Next: [12.4–12.6 Continuation IR, prompt lowering, capture tracking](12c-acceptance-lowering-and-capture.md)
+[Index](README.md) · Previous: [12. Acceptance examples: base cases](12a-acceptance-basic.md) · Next: [12.4–12.6 Continuation IR, handler environments, capture tracking](12c-acceptance-lowering-and-capture.md)
 <!-- spec-nav:end -->
 
 ### 12.1 Durable profile acceptance examples
@@ -46,5 +46,5 @@ Run the same artifact and inputs with ample memory, once collecting at every saf
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12. Acceptance examples: base cases](12a-acceptance-basic.md) · Next: [12.4–12.6 Continuation IR, prompt lowering, capture tracking](12c-acceptance-lowering-and-capture.md)
+[Index](README.md) · Previous: [12. Acceptance examples: base cases](12a-acceptance-basic.md) · Next: [12.4–12.6 Continuation IR, handler environments, capture tracking](12c-acceptance-lowering-and-capture.md)
 <!-- spec-nav:end -->

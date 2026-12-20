@@ -7,7 +7,9 @@ The checker can infer the requirements of a structural traversal while its famil
 Consider a function that calls a member-polymorphic helper twice.
 
 ```telos
-fn pair<A, B>(a: A, b: B) { (display(a), display(b)) }
+fn pair<A, B>(a: A, b: B) {
+    (display(a), display(b))
+}
 ```
 
 Its body never inspects a member. Each call to `display` needs just one family. The current compiler specializes the whole function for each distinct ordered pair used by the program.
@@ -15,7 +17,9 @@ Its body never inspects a member. Each call to `display` needs just one family. 
 The existing callback machinery can express a shared version.
 
 ```telos
-fn pair(f, g, a, b) { (f(a), g(b)) }
+fn pair(f, g, a, b) {
+    (f(a), g(b))
+}
 ```
 
 Pass `display` in both callback positions. Each argument independently determines which body to call and which implementations to use. An automatic transformation could insert those arguments during lowering and leave the source signature unchanged.

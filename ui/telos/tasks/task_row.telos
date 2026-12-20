@@ -78,7 +78,9 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                     ui.attr("type", "text")
                     ui.attr("autocomplete", "off")
                     ui.value(model.draft)
-                    ui.on_input(fn(text: String) -> M { send(UpdatedDraft(text)) })
+                    ui.on_input(fn(text: String) -> M {
+                        send(UpdatedDraft(text))
+                    })
                     ui.on_key(fn(key: String) -> M? {
                         send(PressedDraftKey(key)) ?> key == "Escape"
                     })
@@ -97,7 +99,9 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                 ui.id(element_id(task, "done"))
                 ui.attr("type", "checkbox")
                 ui.checked(task.done)
-                ui.on_toggle(fn(done: Bool) -> M { send(ToggledDone(done)) })
+                ui.on_toggle(fn(done: Bool) -> M {
+                    send(ToggledDone(done))
+                })
             })
             ui.label(fn() {
                 ui.class("title")

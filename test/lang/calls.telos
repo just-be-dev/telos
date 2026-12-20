@@ -1,0 +1,169 @@
+// Direct calls, saved functions, explicit receivers, configuration and setup, and
+// value and closure pipes: the values they produce. Moved from test/direct.test.js;
+// requirement signatures, host prerequisites and suspension stay there.
+//
+// Run with `mise run std:test calls`.
+
+import std/test.{TestsFailed, expect_equal, run, suite, test}
+
+effect Counter = | Next -> Int
+
+impl count(n) for Counter {
+    mut i = n
+    Next => {
+        let value = i
+        i = i + 1
+        value
+    }
+}
+
+fn next() -> Int {
+    Counter.Next
+}
+
+fn pair() {
+    (next(), next())
+}
+
+// --- rows follow invocation ----------------------------------------------------------
+
+fn save() -> _ requires _ {
+    pair
+}
+
+fn saved_then_invoked() {
+    let f = save()
+    (next(), f() given count(8), next()) given count(1)
+}
+
+fn migrate(source: Counter, dest: Counter) {
+    (next() given source, next() given dest, source.Next)
+}
+
+fn explicit_receivers() {
+    ((migrate(a, b), migrate(b, b), next())
+        given count(1) as a)
+    given count(10) as b
+}
+
+impl wrapped(n) for Counter {
+    let seed = Counter.Next
+    Next => n + seed + Counter.Next
+}
+
+fn configured_once() {
+    {
+        let c = wrapped(next())
+        let f = pair
+        (f() given c, (next() given a, next()) given c as a, next())
+    } given count(1)
+}
+
+effect Store = | Read(Int) -> Int
+
+impl store(n) for Store {
+    Read(x) => n + x
+}
+
+fn read() {
+    Store.Read
+}
+
+fn selections() {
+    {
+        let bound = a.Read(_)
+        let current = read()
+        (bound(1), current(1)) given store(10)
+    } given store(5) as a
+}
+
+impl stop() for Counter {
+    Next, resume => 42
+}
+
+fn rebound() {
+    (1 + (next() given c)) given stop as c
+}
+
+// --- pipes ---------------------------------------------------------------------------
+
+fn sub(a, b) {
+    a - b
+}
+
+fn apply(f, n) {
+    f(n)
+}
+
+fn value_pipes() {
+    mut n = 0
+    n = 1 + 2
+        |> sub(1)
+        <| sub(10)
+    (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
+}
+
+fn twice(body) {
+    (body(), body())
+}
+
+fn double(n) {
+    n * 2
+}
+
+fn skip(body, n) {
+    n
+}
+
+fn wrap(n, body) {
+    (n, body())
+}
+
+fn piped_flow() {
+    next() |> double <- twice()
+}
+
+fn ignored() requires {} {
+    next() -> skip(5)
+}
+
+fn closure_pipes() {
+    (piped_flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+}
+
+// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("calls", [
+            test("the row follows invoked functions, not saved functions") {
+                expect_equal(saved_then_invoked(), (1, (8, 9), 2))
+            },
+            test("two explicit arguments may select distinct instances or alias one") {
+                expect_equal(explicit_receivers(), ((1, 10, 2), (11, 12, 13), 3))
+            },
+            test("configuration runs once, setup per installation, rebinding does not reinitialize") {
+                expect_equal(configured_once(), ((6, 7), (12, 13), 8))
+            },
+            test("payload selections and partial applications retain only explicit receivers") {
+                expect_equal(selections(), (6, 11))
+            },
+            test("rebound operations still transfer to their original owner") {
+                expect_equal(rebound(), 42)
+            },
+        ]),
+        suite("pipes", [
+            test("value pipes: grouping, holes and nested partials") {
+                let (n, a, b, c, d) = value_pipes()
+                expect_equal(n, 8)
+                expect_equal((a, b), (7, -1))
+                expect_equal((c, d), (8, 8))
+            },
+            test("closure pipes wrap the accumulated input only, with inside or outside the retry") {
+                expect_equal(closure_pipes(), ((4, 6), (2, 2), (1, 2)))
+            },
+            test("a closure pipe into a function that ignores the body does not run it") {
+                expect_equal(ignored(), 5)
+            },
+        ]),
+    ])
+}

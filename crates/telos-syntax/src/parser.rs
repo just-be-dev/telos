@@ -1030,7 +1030,7 @@ impl Parser<'_> {
         let state = if self.is_sym(Symbol::Bar) {
             let mut cases: Vec<StateCase> = Vec::new();
             while self.is_sym(Symbol::Bar) {
-                self.next();
+                self.next_as(LayoutRole::Variant);
                 let case = self.expect_upper()?;
                 if cases.iter().any(|c| c.name.name == case.name) {
                     return Err(syntax_error(format!("Duplicate state {}", case.name), case.span));
@@ -1623,8 +1623,18 @@ impl Parser<'_> {
         Ok(Pattern { kind, span: self.span_from(start) })
     }
 
+    #[inline(never)]
+    fn contextual_base_pattern(&mut self) -> PResult<Pattern> {
+        let start = self.next_as(LayoutRole::ConstructorDot).span.start;
+        let name = self.expect_upper()?;
+        let args =
+            if self.at_same_line_paren() { self.comma_list(Self::pattern)? } else { Vec::new() };
+        Ok(Pattern { kind: PatternKind::Ctor { name, args }, span: self.span_from(start) })
+    }
+
     fn base_pattern(&mut self) -> PResult<Pattern> {
         match self.peek().kind {
+            TokenKind::Symbol(Symbol::Dot) => self.contextual_base_pattern(),
             TokenKind::Upper => self.ctor_pattern(),
             TokenKind::Ident if self.at_qualified() => self.ctor_pattern(),
             TokenKind::Symbol(Symbol::LParen) => self.tuple_pattern(),
@@ -2830,6 +2840,11 @@ impl Parser<'_> {
             let op_span = self
                 .next_as(if op == BinaryOp::Range { LayoutRole::Range } else { LayoutRole::Plain })
                 .span;
+            // A complete type qualifier was consumed by atom(). Do not
+            // reinterpret a malformed path like Effect<c>.Next as comparisons.
+            if op == BinaryOp::Gt && self.is_sym(Symbol::Dot) && self.start() == op_span.end {
+                return Err(self.error_here("Expected a type qualifier before the dot"));
+            }
             let right = self.binary(op.precedence())?;
             let kind =
                 ExprKind::Binary { op, op_span, left: Box::new(left), right: Box::new(right) };
@@ -3139,8 +3154,16 @@ impl Parser<'_> {
         })
     }
 
+    #[inline(never)]
+    fn contextual_primary(&mut self) -> PResult<Expr> {
+        let start = self.next_as(LayoutRole::ConstructorDot).span.start;
+        let name = self.expect_upper()?;
+        Ok(Expr { kind: ExprKind::Var(format!(".{}", name.name)), span: self.span_from(start) })
+    }
+
     fn primary(&mut self) -> PResult<Expr> {
         match self.peek().kind {
+            TokenKind::Symbol(Symbol::Dot) => self.contextual_primary(),
             TokenKind::Symbol(Symbol::LParen) => self.parenthesized(),
             TokenKind::Symbol(Symbol::LBrace) if self.at_record() => self.record_expr(),
             TokenKind::Symbol(Symbol::LBrace) => self.block_expr(),

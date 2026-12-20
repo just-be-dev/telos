@@ -20,10 +20,10 @@ The name after the comma is local to the clause body. `resume` is an ordinary
 identifier. Calling `k(value)` consumes the continuation, supplies a `T` at the
 operation site and returns the resumed computation's answer `A` with its remaining
 effects. Neither explicit form inserts a resumption on any path. A named continuation
-still owned on exit is discarded (§10.8.2). The wildcard gives up the right to resume
+still owned on exit is discarded. The wildcard gives up the right to resume
 on entry. Both forms obey the same cleanup and borrowing rules.
 
-```text
+```telos
 impl fixed(value: Int) for Counter {
     Next => value
 }
@@ -48,7 +48,9 @@ The last two implementations require an integer answer (§6.1.8).
 
 A handler that changes the answer type also needs a rule for normal body completion. The surface syntax for this rule is open.
 
-Discarding a continuation must unwind its suspended scopes and run pending cleanup once. A scheduler may own a suspended computation while waiting for the host. Cancellation and completion must compete for the same one-shot right. A late completion cannot resume cancelled work. The API for transferring ownership out of a clause remains open.
+**Core.** Write `B` for the handled body's type and `A` for the handler's answer. The normal completion clause maps `B` to `A`. For a result-preserving handler it is the identity. It runs in the environment immediately outside the installation. The answer of an operation clause goes directly to the installation's destination and bypasses that conversion. Calling `k(value)` is not a tail call: the resumed computation's answer returns to the clause, which continues from there. Resumption reinstalls the handler and the intervening context, so a later operation in the resumed body captures a new continuation. A handler's answer type stays private to its installation. The same `fn roll() -> Int requires Random` can run under a handler whose answer is `Int` or one whose answer is `String`.
+
+Discarding a continuation must unwind its suspended scopes and run pending cleanup once. A resumed or transferred continuation is no longer owned by the clause. Closing a resumed path keeps the installation's outer resource owner alive until the original handler invocation finishes. Cleanup belongs to one owner at a time, including during cancellation. A scheduler may own a suspended computation while waiting for the host. Cancellation and completion must compete for the same one-shot right. A late completion cannot resume cancelled work. The API for transferring ownership out of a clause remains open.
 
 ### 7.1 Scoped control transfers
 
@@ -58,7 +60,7 @@ A `return` inside a callback finishes that invocation. It cannot return from the
 
 The library exposes an explicit scoped exit through `boundary`. The callback's normal result and the argument to `exit` must agree.
 
-```text
+```telos
 fn first_negative(numbers) {
     boundary(fn(exit) {
         List.each(numbers, fn(n) {
@@ -86,12 +88,14 @@ Targets are fiber-local. A callback that can transfer to an enclosing target mus
 
 The payload type `T` may differ from the enclosing success type `U`. Absence uses the nearest function’s return target (§2.2). The compiler constructs the required absence value directly, independently of any implicit wrapping of ordinary returns. An explicit nested `fn` creates a fresh return target. The failure branch of `!` and a bare error target the same nearest failure boundary (§§8.1–8.4), including callback boundaries and local block `catch` recovery. Both paths honor cleanup, task draining and fiber ownership. Neither path creates a resumable continuation.
 
-```text
+```telos
 fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {
-    let attempt = fn() { scoped(fn() {
-        let user = Users.Find(id)!?
-        Ok(Some(user))
-    }) }
+    let attempt = fn() {
+        scoped(fn() {
+            let user = Users.Find(id)!?
+            Ok(Some(user))
+        })
+    }
     retry(3, attempt)!
 }
 ```

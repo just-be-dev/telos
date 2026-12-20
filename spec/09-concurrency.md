@@ -6,12 +6,16 @@
 
 **Core.** Each child task belongs to a scope. A scope cannot finish while its children are still running. Cancellation propagates to descendants. Task handles and borrowed resources must stay within their owning lifetimes.
 
-```text
+```telos
 fn dashboard(id) {
     file_logger("dashboard.log", fn() {
         Task.scope(fn() {
-            let user = Task.Fork(fn() { fetch_user(id) })
-            let posts = Task.Fork(fn() { fetch_posts(id) })
+            let user = Task.Fork(fn() {
+                fetch_user(id)
+            })
+            let posts = Task.Fork(fn() {
+                fetch_posts(id)
+            })
 
             (user.Join!, posts.Join!)
         })!
@@ -29,13 +33,17 @@ fn dashboard(id) {
 
 **Core.** `Task.scope(fn(tasks) { ... })` exposes the same scope selected by `Task.Fork`. A child may capture a capability only if it permits sharing and remains valid for the entire owning task scope. Apply this check to explicit references and inherited defaults. A short-lived default required by a child causes rejection rather than silent fallback to an outer implementation.
 
+A child may receive a permitted shareable implementation, but it cannot resume through its parent's control target. An implementation whose clauses capture or control the continuation needs a distinct child-local installation or a validated forwarding protocol such as the scoped actor (§9.4). Otherwise reject the fork.
+
 `Task.Fork` starts a child with a zero-argument callback. The caller creates the closure and the child invokes it. Evaluating `handle.Join` waits for the child and delivers its answer. `Task.scope` is an ordinary scoped wrapper.
 
-```text
+```telos
 Task.scope(fn(tasks) {
     {
         {
-            tasks.Fork(fn() { db.Query("SELECT 1") })
+            tasks.Fork(fn() {
+                db.Query("SELECT 1")
+            })
             ()
         } given postgres(url) as db
     }
@@ -58,29 +66,37 @@ For coincident failures, preserve all occurrences in a structured cause with sep
 
 Read a shareable snapshot before forking when the child needs only a value.
 
-```text
+```telos
 mut factor = 2
 let snapshot = factor
-fn multiply(a: Int, b: Int) -> Int requires _ { a * b }
+fn multiply(a: Int, b: Int) -> Int requires _ {
+    a * b
+}
 Task.scope(fn(tasks) {
-    let child = tasks.Fork(fn() { multiply(snapshot, 10) })
+    let child = tasks.Fork(fn() {
+        multiply(snapshot, 10)
+    })
     factor = 3
-    child.Join  // 20
+    child.Join // 20
 })!
 ```
 
 For shared mutation, use explicit synchronized operations. The following example assumes a library atomic integer whose operations execute directly. Its increment is indivisible. The inner block waits for both tasks before the final read.
 
-```text
+```telos
 let count = Atomic.int(0)
 {
     Task.scope(fn() {
-        Task.Fork(fn() { count.increment() })
-        Task.Fork(fn() { count.increment() })
+        Task.Fork(fn() {
+            count.increment()
+        })
+        Task.Fork(fn() {
+            count.increment()
+        })
         ()
     })!
 }
-count.get()  // 2 after successful completion
+count.get() // 2 after successful completion
 ```
 
 A synchronized reference remains effectful. Shareability and lifetime are separate checks. Merely storing an ordinary mutable reference in an immutable binding never authorizes concurrent access.
@@ -97,7 +113,7 @@ For example, if two children each append a label to a shared deterministic test 
 
 **Core.** `actor` is a standard library wrapper for a scoped installer. One owner fiber runs the implementation. Callers share a scoped capability and use ordinary operation calls. The implementation's mutable state stays private to the owner.
 
-```text
+```telos
 effect Counter =
     | Increment -> Unit
     | Get -> Int
@@ -115,11 +131,15 @@ impl counter(initial: Int) for Counter {
 fn example() {
     actor(counter(0), fn() {
         Task.scope(fn() {
-            let a = Task.Fork(fn() { Counter.Increment })
-            let b = Task.Fork(fn() { Counter.Increment })
+            let a = Task.Fork(fn() {
+                Counter.Increment
+            })
+            let b = Task.Fork(fn() {
+                Counter.Increment
+            })
             a.Join
             b.Join
-            Counter.Get  // 2
+            Counter.Get // 2
         })!
     })
 }
@@ -140,7 +160,7 @@ The unit of serialization is **one operation**. Two callers can interleave a `Ge
 
 #### 9.4.2 Safety and lifetime
 
-**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (§10.9.5). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
+**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (implicit-resumption clauses, §7). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
 
 Check the installer captures and setup dependencies for use on the owner fiber. A private `mut` created during setup is legal. A captured parent `mut` is illegal. Check every argument and reply, including errors and nested captures, for safe transfer and retention in the destination fiber (§6.4). Reject references that could outlive their owners. Resolve implementation dependencies in the owner's installation environment. Callers supply no implicit access to their private handlers. The forwarding capability remains scoped under §9. Never export the owner's private implementation.
 
@@ -156,7 +176,7 @@ To choose between task completion and a timeout, observe a forked call through �
 
 **Core.** `Effect<Wait, A>` describes one synchronization request with answer `A`. Constructing it registers no wait (§5.9). `Effect.perform(request)` waits under the selected provider. An ordinary callback requiring `Wait` can make multiple calls and cannot stand in for a selectable request.
 
-```text
+```telos
 let short = Effect<Wait>.Sleep(seconds(1))
 let long = Effect<Wait>.Sleep(seconds(5))
 let either = Effect<Wait>.Choose([short, long])
@@ -169,7 +189,7 @@ Construction starts no timers and acquires no scheduler registrations. Each invo
 
 **Core contract.** The following signatures are schematic. Type parameters quantify over each operation. `Source<A>` denotes an opaque synchronization source internal to the provider. The notation introduces no general source-language facility for declaring generic methods or constructing sources.
 
-```text
+```telos nofmt (not parseable yet)
 effect Wait =
     | Offer<A>(source: Source<A>) -> A
     | Sleep(duration: Duration) -> Unit
@@ -181,7 +201,7 @@ A primitive offer describes a possible transition, such as receiving one item or
 
 `Choose` offers all alternatives as one decision. Exactly one alternative commits on success. The empty choice has no winner and waits until cancelled. `Map` offers its underlying request, then applies its pure transform in the waiting fiber only if that branch wins. The transform receives the entire answer, including any option or error layers. A post-commit defect cannot reopen the choice. A losing transform never runs. Check retained values, captures and multiplicity throughout the request tree. Reject duplicate use of an affine endpoint even in distinct alternatives.
 
-```text
+```telos
 type Next =
     | Received(String)
     | TimedOut
@@ -189,7 +209,9 @@ type Next =
 fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     let message = Effect<Wait>.Map(incoming, Received)
     let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
     Effect<Wait>.Choose([message, timeout])
 }
 ```
@@ -212,7 +234,7 @@ Selecting a completion observation neither starts nor cancels the observed task.
 
 The following signature describes the internal contract. Backends may specialize it while preserving the observable ordering and atomicity of §§9.3–9.5.2. `Coordination` authorizes restricted access to synchronization state for one serialized transition. Keep decisions and registration callbacks internal. The authority to stage changes expires at the end of the transition. Only a subsequent transition can settle a decision that remains pending.
 
-```text
+```telos nofmt (not parseable yet)
 coordinate<A>(register: fn(Decision<A>) -> Unit requires Coordination)
     -> A requires Scheduler
 ```

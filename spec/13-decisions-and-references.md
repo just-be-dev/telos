@@ -13,7 +13,7 @@
 7. **Durability.** Specify the optional host journal, operation registration contracts, recovery tests and history compatibility policy in §§10.1–10.5.
 8. **Determinism and memory.** Fix portable numeric semantics, collection traversal rules, logical scheduling points, native root APIs and memory accounting.
 9. **Backends.** Prototype the shared suspension protocol on native bytecode and direct Wasm (§10.6). Direct ahead-of-time native machine code generation remains open.
-10. **Semantic core.** Formalize the prompt typing rules in §10.9. Test scoped operation arguments, closure capture and row polymorphism in a static checker. Extend the sequential probe to suspension during cleanup and fiber-local prompts.
+10. **Semantic core.** Formalize the typing rules for handler control and continuations (§§6–7). Test scoped operation arguments, closure capture and row polymorphism in a static checker. Test suspension during cleanup and fiber-local control targets.
 11. **Capture inference.** Specify recursive summary inference, generalization, native retention contracts and module encoding. Defer capture annotations, general lifetime syntax, explicit boxes and flow-sensitive mutation analysis.
 12. **Optimization and portability.** Specify how transformations preserve diagnostic occurrences and logical metering. Explore explicit library memoization and host validation of portable snapshots. Automatic memoization remains deferred.
 13. **Foundational operations.** Decide which built-in arithmetic, equality, ordering and hashing operations admit local overrides. Specify how library APIs enforce pure, reusable strategies and document laws that the checker cannot prove.
@@ -34,7 +34,7 @@ The [Effect UI testing guide](https://github.com/Effect-TS/ui/blob/main/ai-docs/
 
 Richard Kelsey’s [A Correspondence between Continuation Passing Style and Static Single Assignment Form](https://bernsteinbear.com/assets/img/kelsey-ssa-cps.pdf) provides background on restricted CPS and SSA. The delimited capture and ownership rules above are language-specific proposals.
 
-Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf), provides background on separating capability selection from multi-prompt control. The affine and resource rules in §10.9 are specific to this design.
+Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf), provides background on separating capability selection from multi-prompt control. The affine and resource rules in §§6–7 are specific to this design.
 
 Indexed lists (§5.3.1) draw on [OCaml's `Array`](https://ocaml.org/manual/5.2/api/Array.html) (zero-based, `Invalid_argument` out of range, and the aliasing warning on `Array.make` that value semantics avoids), [OCaml's `List.nth_opt`](https://ocaml.org/manual/5.2/api/List.html), [Gleam's `list` module](https://hexdocs.pm/gleam_stdlib/gleam/list.html) (immutable lists, `repeat`, no indexing operator), [Rust slices](https://doc.rust-lang.org/std/primitive.slice.html) (panicking `[]` beside `get` returning an option), [Swift arrays](https://developer.apple.com/documentation/swift/array) (value semantics with copy-on-write) and [Python's assignment statement](https://docs.python.org/3/reference/simple_stmts.html#assignment-statements) (evaluation order for subscription targets). [docs/indexed-lists.md](../docs/indexed-lists.md) records the rationale.
 

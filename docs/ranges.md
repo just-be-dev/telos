@@ -7,7 +7,7 @@ as its two bounds.
 ```telos
 fn sum(r: Range) -> Int {
     mut total = 0
-    for n in r {              // 1, 2, 3, 4: no list is built
+    for n in r { // 1, 2, 3, 4: no list is built
         total = total + n
     }
     total

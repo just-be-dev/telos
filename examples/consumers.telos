@@ -34,7 +34,13 @@ impl Iterate<Naturals, Int, Int> {
 // A generic function of your own forwards the evidence to the consumers it calls.
 fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
     let n = count(source)
-    n == 0 ? { 0 } ?? { fold(source, 0) { total, x => total + x } / n }
+    n == 0 ? {
+        0
+    } ?? {
+        fold(source, 0) {
+            total, x => total + x
+        } / n
+    }
 }
 
 // Callbacks keep their effects: a price lookup the caller decides how to answer.
@@ -43,11 +49,12 @@ fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
 effect Prices = Of(item: String) -> Int?
 
 fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
-    all(items) { item =>
-        match Prices.Of(item) {
-            Some(price) => price <= budget
-            None => false
-        }
+    all(items) {
+        item =>
+            match Prices.Of(item) {
+                Some(price) => price <= budget
+                None => false
+            }
     }
 }
 
@@ -62,16 +69,28 @@ fn priced(item: String) -> Int? {
 fn main() -> String {
     let board = DarkSquares(4)
     let dark = count(board)
-    let third_col = find(board, fn(sq) { sq.row == 2 })?.col ?? -1
-    let root = find(Naturals, fn(n) { n * n >= 50 }) ?? -1
+    let third_col = find(board, fn(sq) {
+        sq.row == 2
+    })?.col ?? -1
+    let root = find(Naturals, fn(n) {
+        n * n >= 50
+    }) ?? -1
     let letters = list.length(list.collect(String.scalars("añb")))
     let average = mean([2, 4, 9])
-    let digits = fold(reversed(1..5), 0) { acc, d => acc * 10 + d }
-    let gap = any([Some(1), None, Some(3)]) { x => x == None }
+    let digits = fold(reversed(1..5), 0) {
+        acc, d => acc * 10 + d
+    }
+    let gap = any([Some(1), None, Some(3)]) {
+        x => x == None
+    }
     let prices = impl Prices {
         Of(item) => priced(item)
     }
-    let fits = { affordable(["tea", "cake"], 5) } given prices
-    let unknown = { affordable(["tea", "bread"], 5) } given prices
+    let fits = {
+        affordable(["tea", "cake"], 5)
+    } given prices
+    let unknown = {
+        affordable(["tea", "bread"], 5)
+    } given prices
     "dark={dark} third-row-col={third_col} root={root} letters={letters} mean={average} digits={digits} gap={gap} fits={fits} unknown={unknown}"
 }
