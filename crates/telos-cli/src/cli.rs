@@ -4,12 +4,13 @@ use std::io::{self, Read, Write};
 
 use crate::exit::Exit;
 use crate::input::STDIN;
-use crate::{bind, check, inspect, run};
+use crate::{bind, check, format, inspect, run};
 
 pub(crate) const USAGE: &str = "\
 usage: telos check [--types] [--allow-incomplete] FILE...
        telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
        telos inspect [--entry NAME]... FILE
+       telos fmt [--check | --write] FILE...
        telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
                   [--force | --check] FILE
        telos bind --list-targets
@@ -38,6 +39,10 @@ inspect
        entries (every function of FILE, or each --entry NAME) with their
        parameter and result types and required effects, and the effects, types
        and errors they reach, by module. Nothing runs.
+fmt    Format syntax using the bundled formatter written in Telos. Print one
+       FILE to stdout by default (including -); --check reports unformatted files
+       and exits 1, --write formats files in place. Imports need not resolve.
+       Formatting never evaluates the input program.
 bind   Load FILE as inspect does and write host bindings for its entries (every
        function of FILE a host can call, or each --entry NAME) into DIR, with
        the generator of TARGET (docs/telos-bind.md). DIR keeps a manifest,
@@ -48,7 +53,7 @@ bind   Load FILE as inspect does and write host bindings for its entries (every
 
 exit status:
    0  verified (check) or a value returned (run)
-   1  a FILE was rejected or could not be read; bind --check: stale bindings
+   1  a FILE was rejected or could not be read; bind --check: stale bindings; fmt --check: needs formatting
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run: the entry returned Err(...)
    4  run: a defect ended the run
@@ -78,7 +83,22 @@ pub(crate) enum Command {
     Run(RunOptions),
     Inspect(InspectOptions),
     Bind(BindOptions),
+    Format(FormatOptions),
     BindTargets,
+}
+
+/// `telos fmt`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FormatOptions {
+    pub(crate) mode: FormatMode,
+    pub(crate) files: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FormatMode {
+    Print,
+    Check,
+    Write,
 }
 
 /// `telos bind`.
@@ -137,6 +157,7 @@ pub(crate) fn main(argv: &[String], io: &mut Io<'_>) -> Exit {
         Ok(Command::Check(options)) => check::check(&options, io),
         Ok(Command::Run(options)) => run::run(&options, io),
         Ok(Command::Inspect(options)) => inspect::inspect(&options, io),
+        Ok(Command::Format(options)) => format::format(&options, io),
         Ok(Command::Bind(options)) => bind::bind(&bind::registry(), &options, io),
         Ok(Command::BindTargets) => bind::list_targets(&bind::registry(), io),
         Err(message) => usage(io.err, &message),
@@ -172,8 +193,44 @@ pub(crate) fn parse(argv: &[String]) -> Result<Command, String> {
         "run" => parse_run(rest).map(Command::Run),
         "inspect" => parse_inspect(rest).map(Command::Inspect),
         "bind" => parse_bind(rest),
+        "fmt" => parse_format(rest).map(Command::Format),
         other => Err(format!("unknown command `{other}`")),
     }
+}
+
+fn parse_format(rest: &[String]) -> Result<FormatOptions, String> {
+    let mut mode = FormatMode::Print;
+    let mut files = Vec::new();
+    let mut flags = true;
+    for arg in rest {
+        match arg.as_str() {
+            "--" if flags => flags = false,
+            "--check" | "--write" if flags => {
+                let next = if arg == "--check" { FormatMode::Check } else { FormatMode::Write };
+                if mode != FormatMode::Print && mode != next {
+                    return Err("--check and --write do not go together".into());
+                }
+                mode = next;
+            }
+            flag if flags && flag.starts_with('-') && flag != STDIN => {
+                return Err(format!("unknown flag `{flag}` for fmt"));
+            }
+            file => files.push(file.to_owned()),
+        }
+    }
+    if files.is_empty() {
+        return Err("fmt needs at least one FILE".into());
+    }
+    if mode == FormatMode::Print && files.len() != 1 {
+        return Err("fmt prints one FILE; use --check or --write for multiple files".into());
+    }
+    if mode == FormatMode::Write && files.iter().any(|f| f == STDIN) {
+        return Err("fmt --write cannot write standard input".into());
+    }
+    if files.iter().filter(|f| *f == STDIN).count() > 1 {
+        return Err("standard input (-) can be read only once".into());
+    }
+    Ok(FormatOptions { mode, files })
 }
 
 /// Flags may come anywhere, as in `telos-check`; `--` ends them.
