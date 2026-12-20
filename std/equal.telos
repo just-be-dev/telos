@@ -1,0 +1,69 @@
+// Compare values of the same type using the equality in scope.
+pub effect Equal<T> = | equal(a: T, b: T) -> Bool
+
+pub fn equal<T>(a: T, b: T) -> Bool requires eq: Equal<T> {
+    eq.equal(a, b)
+}
+
+impl Equal<Int> { equal(a, b) => a == b }
+impl Equal<Float> { equal(a, b) => a == b }
+impl Equal<String> { equal(a, b) => a == b }
+impl Equal<Bool> { equal(a, b) => a == b }
+impl Equal<Unit> { equal(a, b) => true }
+
+impl<T> Equal<T?> requires item: Equal<T> {
+    equal(a, b) => match (a, b) {
+        (None, None) => true
+        (Some(x), Some(y)) => item.equal(x, y)
+        _ => false
+    }
+}
+
+impl<T> Equal<List<T>> requires item: Equal<T> {
+    equal(a, b) => {
+        mut same = List.length(a) == List.length(b)
+        mut i = 0
+        while same && i < List.length(a) {
+            same = item.equal(a[i], b[i])
+            i += 1
+        }
+        same
+    }
+}
+
+impl<A, B> Equal<(A, B)> requires { first: Equal<A>, second: Equal<B> } {
+    equal(a, b) => match (a, b) {
+        ((x, y), (u, v)) => first.equal(x, u) && second.equal(y, v)
+    }
+}
+
+impl<A, B, C> Equal<(A, B, C)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C> } {
+    equal(a, b) => match (a, b) {
+        ((x, y, z), (u, v, w)) => first.equal(x, u) && second.equal(y, v) && third.equal(z, w)
+    }
+}
+
+impl Equal<{}> { equal(a, b) => true }
+
+impl<k, T, R> Equal<{ [k]: T, ..R }> requires { field: Equal<T>, rest: Equal<{ ..R }> } {
+    equal(a, b) => {
+        let { [k]: x, ..xs } = a
+        let { [k]: y, ..ys } = b
+        field.equal(x, y) && rest.equal(xs, ys)
+    }
+}
+
+impl Equal<Never> { equal(a, b) => true }
+
+impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R> } {
+    equal(a, b) => match a {
+        [k](x) => match b {
+            [k](y) => payload.equal(x, y)
+            ..other => false
+        }
+        ..xs => match b {
+            [k](y) => false
+            ..ys => rest.equal(xs, ys)
+        }
+    }
+}

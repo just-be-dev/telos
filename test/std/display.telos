@@ -1,0 +1,43 @@
+import std/display.{Display, display}
+
+// expect: ("-1", "1.5", "猫", "false", "()")
+fn test_primitives() requires {} {
+    (display(-1), display(1.5), display("猫"), display(false), display(()))
+}
+
+// expect: ("[]", "[Some(1), None]", "(one, 2)", "(1, 2, true)")
+fn test_collections() requires {} {
+    let empty: List<Int> = []
+    (display(empty), display([Some(1), None]), display(("one", 2)), display((1, 2, true)))
+}
+
+// expect: true
+fn test_records() requires {} {
+    display({ z: "", b: [Some(1)], a: { x: true } }) == "\{a: \{x: true}, b: [Some(1)], z: }"
+}
+
+type Event<T> = | Data(T) | Move(Int, String) | End
+
+// expect: ["Data(1)", "Move((2, hi))", "End(())"]
+fn test_variants() requires {} {
+    List.map([Data(1), Move(2, "hi"), End], display)
+}
+
+impl hide() for Display<Int> { display(n) => "x" }
+
+// expect: (true, "1")
+fn test_scoped() requires {} {
+    ((display({ x: [1, 2] }) given hide()) == "\{x: [x, x]}", display(1))
+}
+
+impl event_name() for Display<Event<Int>> {
+    display(value) => "event"
+}
+
+// expect: ("[event]", "Data(1)")
+fn test_replace_union_display() requires {} {
+    (display([Data(1)]) given event_name(), display(Data(1)))
+}
+
+// An unrelated union with an unsupported payload must not block the import.
+type Choice = | Number(Int) | Callback(fn(Int) -> Int)

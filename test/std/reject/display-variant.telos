@@ -1,0 +1,9 @@
+// Every possible payload needs a display, even when the value uses another tag.
+// expect-rejected: requirements
+import std/display.{display}
+
+type Choice = | Number(Int) | Callback(fn(Int) -> Int)
+
+fn main() requires {} {
+    display(Number(1))
+}
