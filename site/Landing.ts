@@ -74,13 +74,13 @@ export const Landing = LandingDef.make({
           .children(
             h.h2.attr("id", "language-h").children("The language"),
             h.p.children(
-              "Telos is for small scripts that run inside your app. Take a refund rule: the script decides when a refund needs approval, say for anything over $100. Then it asks for approval with what looks like an ordinary function call. It has no idea who answers, or how.",
+              "Say a Telos script decides that refunds over $100 need approval. It asks for approval with an ordinary function call, without knowing how approval works.",
             ),
             h.p.children(
-              "Your app decides that. In production it might send the request to a manager and pause the script until they reply. In a test it can just say yes. The script stays the same.",
+              "Your app decides that. It can ask a manager and pause the script until they reply. A test can just say yes. Same script.",
             ),
             h.p.children(
-              "Telos calls a request like this an effect, and the code that answers it a handler. Telos also works out which effects a script might ask for before it runs. If the refund rule needs approval and your app has nothing set up to answer, you find out before any refund starts.",
+              "The request is an effect, and what answers it is a handler. Telos knows every request a script can make, so a missing handler shows up before anything runs.",
             ),
           ),
         h.section
