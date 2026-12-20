@@ -23,7 +23,7 @@ the language and the existing prelude (`List.get`, `List.filled`, `List.map`, `f
 `telos check` from any directory, the Wasm module through `loadModules` and
 `loadModulesSync`, and the REPL. A host is never asked for a `std/` path and cannot
 replace one; a `std/` path that is not here is `unresolved-module`. `telos --version`
-names the library version (`std 0.2.0`), and the Wasm module lists the bundled sources
+names the library version (`std 0.3.0`), and the Wasm module lists the bundled sources
 (`standardLibrary()` in JS, the `std` operation in the ABI). `mise run std:test`
 checks every module and runs the tests in `test/std` and the examples in
 `examples/std` through both the native CLI and the Wasm module.
@@ -115,6 +115,96 @@ fn main() requires {} {
 no default equality or display. Derivation rejects growing type arguments
 such as `type Grow<T> = | End(T) | More(Grow<List<T>>)` when the instance
 is requested. An unused definition does not prevent importing either module.
+
+### `std/json` and `std/codec`
+
+`Json` represents a parsed value. The host supplies parsing and printing.
+`Object` holds a list of name/value pairs so duplicate names remain visible
+to the decoder. Preserve them when converting from JSON text.
+
+```text
+import std/json.{Object, Text, Integer}
+import std/codec.{Codec, DecodeError, decode, encode}
+
+type User = { id: Int, name: String }
+
+fn main() requires {} {
+    let wire = Object([("name", Text("Ada")), ("id", Integer(7))])
+    let user: Result<User, DecodeError> = decode(wire)
+    (user, encode({ name: "Ada", id: 7 }))
+}
+```
+
+`encode(value)` selects `Codec<T>` from the input. For `decode(wire)`, the
+expected result type determines `T`. Each codec provides three operations.
+
+```text
+pub effect Codec<T> =
+    | encode(value: T) -> Json
+    | decode(value: Json) -> Result<T, DecodeError>
+    | schema(depth: Int) -> Schema
+```
+
+| Telos value | JSON value | Schema |
+| --- | --- | --- |
+| `()` | `Null` | `SNull` |
+| `Bool`, `String` | `Boolean(b)`, `Text(s)` | `SBool`, `SString` |
+| `Int`, `Float` | `Integer(i)`, `Real(f)` | `SInt`, `SFloat` |
+| `None`, `Some(x)` | Empty or single-element array | `SOption(item)` |
+| `List<T>` | Array in list order | `SList(item)` |
+| Pair or triple | Fixed-length array | `STuple(items)` |
+| Record | Object with exactly the declared fields | `SObject(fields)` |
+| Tagged union | One property named for the tag, containing its encoded payload | `SUnion(tags)` |
+
+The current runtime supports arbitrary-precision integers and finite binary64
+floats. The decoder keeps the two numeric cases distinct. A host using JS
+numbers for integers risks losing precision outside ±9,007,199,254,740,991.
+Preserve the numeric kind and exact integer value at the boundary.
+
+Records encode in label order and accept any input order. Missing, duplicate
+and extra properties fail. An optional field is still required, with `[]`
+for absence. This keeps `None`, `Some(())` and `Some(None)` distinct.
+A nullary tag carries null, and a multi-argument tag carries a tuple.
+Unknown tags and invalid payloads return `Err(DecodeError(...))`.
+
+Ask a named requirement `c: Codec<T>` for `c.schema(4)` to expand four
+container levels. The limit applies only to the schema. A remaining container
+becomes `Truncated`, which means more detail is needed. Treat it as incomplete
+when exporting a contract. The schema is a Telos description, independent of
+any provider's schema dialect. For a custom wire format use a scoped
+implementation with matching encode, decode and schema operations. See the
+[recursive and scoped codec tests](../test/std/codec.telos).
+
+There are no default codecs for functions, live capabilities, or tuples
+larger than triples. A module can supply an explicit implementation for an
+opaque type without exposing its constructors.
+
+### `std/protocol`
+
+The base case `impl Protocol<{}>` describes an interface with no operations. In `Codec<{}>`, the same braces describe a record with no fields.
+
+A requirement `p: Protocol<Workspace>` exposes two operations.
+
+- `p.catalog(depth)` returns an ordered list of operation names, argument
+  object schemas and answer schemas. Positional arguments use `arg0`,
+  `arg1` and so on. An operation without arguments takes an empty object.
+- `p.request(name, arguments)` validates the name and arguments, then returns
+  a `Result<Effect<Workspace>, DecodeError>`. The caller can inspect the
+  request without an installed workspace.
+
+The interface scopes the names. A shared inherited operation occurs once.
+Conflicting wire names are rejected during interface inclusion. Public
+interfaces cannot include private parents. Every operation must have codecs
+for its arguments and answer.
+
+`perform_encoded(request)` dispatches under the original interface requirement
+and encodes the selected operation's answer. Keep custom codec installations
+in scope for discovery, construction and execution. A request does not carry
+a live handler or capture the codecs that decoded it.
+
+Run `telos run examples/std/provider.telos` for a [scripted provider
+exchange](../examples/std/provider.telos) that installs the workspace only
+around dispatch.
 
 ### `std/option`
 
@@ -259,7 +349,8 @@ implementation and keep separate traversal states.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
   selective (`import std/list.{sort_by}`) imports; functions passed as values across
   modules (`List.map(pairs, pair.swap)`).
-- One std module imports none of the others today; the layout allows it (no cycles).
+- Standard modules can import one another without cycles. For example,
+  `std/protocol` uses `std/codec`, `std/json` and `std/list`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers (`list.size`, `option.item_count`) are unreachable from importers

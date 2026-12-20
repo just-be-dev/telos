@@ -1,0 +1,35 @@
+import std/json.{Json}
+import std/codec.{Codec, DecodeError, Schema}
+import std/list
+
+pub type Operation = { name: String, arguments: Schema, answer: Schema }
+
+pub effect Protocol<F> =
+    | catalog(depth: Int) -> List<Operation>
+    | request(name: String, arguments: Json) -> Result<Effect<F>, DecodeError>
+
+impl Protocol<{}> {
+    catalog(depth) => []
+    request(name, arguments) => Err(DecodeError("unknown operation {name}"))
+}
+
+impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
+    requires { params: Codec<P>, answer: Codec<A>, rest: Protocol<R> } {
+    catalog(depth) => {
+        let entry = { name: k, arguments: params.schema(depth), answer: answer.schema(depth) }
+        list.prepend(entry, rest.catalog(depth))
+    }
+    request(name, arguments) => if name == k {
+        let args = params.decode(arguments)!
+        Ok(Effect<F>.[k](args))
+    } else {
+        rest.request(name, arguments)
+    }
+}
+
+// Construction and discovery never dispatch. Only this step requires F.
+pub fn perform_encoded<F>(request: Effect<F>) -> Json {
+    match request {
+        [k] as selected => Codec.encode(Effect.perform(selected))
+    }
+}

@@ -317,7 +317,7 @@ fn main() {
         run(MemoryHost::new().with("main", main)).as_deref(),
         Ok("(Some(4), Ok(18), 0, -1, Err(NegativeExponent(-3)))")
     );
-    assert_eq!(telos_modules::STD_VERSION, "0.2.0");
+    assert_eq!(telos_modules::STD_VERSION, "0.3.0");
     assert!(telos_modules::std_module("std/option").is_some_and(|m| !m.language));
 }
 
@@ -332,7 +332,7 @@ fn std_paths_are_reserved() {
         MemoryHost::new()
             .with("std/extra", "pub fn x() { 1 }")
             .with("main", "import std/extra\nfn main() { extra.x() }"),
-        "std/extra is not a standard module (std/ is reserved for the standard library 0.2.0",
+        "std/extra is not a standard module (std/ is reserved for the standard library 0.3.0",
     );
     // A host that resolves a specifier of its own to a std/ id gets the bundled
     // module, or a refusal for an id the library does not have.
@@ -809,4 +809,30 @@ fn main() -> String requires {} { Name.name(users.make()) }
     );
     let opaque = users.replace("pub type", "pub opaque type");
     rejects(MemoryHost::new().with("users", &opaque).with("main", main), "Name");
+}
+
+#[test]
+fn imported_codec_cannot_reveal_an_opaque_constructor() {
+    let users = "pub opaque type User = | Secret(Int)\npub fn make() -> User { Secret(1) }";
+    let main = r#"import users
+import std/codec.{encode}
+fn main() requires {} { encode(users.make()) }
+"#;
+    rejects(MemoryHost::new().with("users", users).with("main", main), "Codec");
+    assert_eq!(
+        run(MemoryHost::new().with("users", users.replace("opaque ", "")).with("main", main))
+            .as_deref(),
+        Ok(r#"Object([("Secret", Integer(1))])"#)
+    );
+}
+
+#[test]
+fn a_public_catalog_cannot_inherit_private_operations() {
+    let api = "effect Private = | secret -> Int\npub effect Public = | ..Private | hello -> Bool";
+    let main = r#"import api.{Public}
+import std/protocol.{Protocol}
+fn catalog() requires p: Protocol<Public> { p.catalog(3) }
+fn main() requires {} { catalog() }
+"#;
+    rejects(MemoryHost::new().with("api", api).with("main", main), "private effect Private");
 }

@@ -153,10 +153,8 @@ impl Family {
 
 pub(super) fn expand(out: &mut Lifted) {
     let mut templates = vec![];
-    let mut empty = false;
     out.program.decls.retain_mut(|d| {
         let Decl::Impl(i) = d else { return true };
-        empty |= i.effect_args.iter().any(|t| ty_name(t) == Some("#empty_effect"));
         let Some(head) = i.effect_args.first().cloned() else { return true };
         let TypeKind::Record { fields, rest } = &head.kind else { return true };
         if !fields.iter().any(|f| f.name.label().is_some()) {
@@ -179,14 +177,13 @@ pub(super) fn expand(out: &mut Lifted) {
         apply(i, &map);
         true
     });
-    if templates.is_empty() && !empty {
+    if templates.is_empty() {
         return;
     }
     let mut generated = vec![];
-    if empty
-        || templates
-            .iter()
-            .any(|t| t.row.as_ref().is_some_and(|r| matches!(r.member, RowMember::Operation(_))))
+    if templates
+        .iter()
+        .any(|t| t.row.as_ref().is_some_and(|r| matches!(r.member, RowMember::Operation(_))))
     {
         let span = Span::new(0, 0);
         generated.push(Decl::Effect(EffectDecl {

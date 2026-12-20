@@ -124,6 +124,48 @@ fn expand_inclusions(out: &mut Lifted) {
     }
 }
 
+// Both paths must start at the same declaration. Substituted arguments
+// can be written at different include sites, so their spans need not agree.
+fn same_operation(left: &OpCase, right: &OpCase) -> bool {
+    fn types(a: &[Type], b: &[Type]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y))
+    }
+    fn same(a: &Type, b: &Type) -> bool {
+        match (&a.kind, &b.kind) {
+            (TypeKind::Name { name: x, args: xs }, TypeKind::Name { name: y, args: ys }) => {
+                x.name == y.name && types(xs, ys)
+            }
+            (TypeKind::Tuple(xs), TypeKind::Tuple(ys))
+            | (TypeKind::Union(xs), TypeKind::Union(ys)) => types(xs, ys),
+            (
+                TypeKind::Record { fields: xs, rest: x },
+                TypeKind::Record { fields: ys, rest: y },
+            ) => {
+                x.as_ref().map(Ident::as_str) == y.as_ref().map(Ident::as_str)
+                    && xs.len() == ys.len()
+                    && xs
+                        .iter()
+                        .zip(ys)
+                        .all(|(f, g)| f.name.name == g.name.name && same(&f.ty, &g.ty))
+            }
+            // Keep unresolved holes and computation rows distinct.
+            _ => a == b,
+        }
+    }
+    left.name == right.name
+        && left.params.len() == right.params.len()
+        && left
+            .params
+            .iter()
+            .zip(&right.params)
+            .all(|(x, y)| x.name == y.name && same(&x.ty, &y.ty))
+        && match (&left.answer, &right.answer) {
+            (Some(x), Some(y)) => same(x, y),
+            (None, None) => true,
+            _ => false,
+        }
+}
+
 fn expand_effect(
     name: &str,
     effects: &HashMap<String, EffectDecl>,
@@ -195,7 +237,7 @@ fn expand_effect(
             };
             match ops.iter().find(|(c, _)| c.name.name == case.name.name) {
                 // A diamond: the same nominal operation along two paths.
-                Some((c, o)) if *o == origin && *c == case => {}
+                Some((c, o)) if *o == origin && same_operation(c, &case) => {}
                 Some((_, o)) => {
                     diags.push(error(
                         codes::INCLUSION,

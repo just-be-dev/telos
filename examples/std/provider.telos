@@ -1,0 +1,38 @@
+// A scripted provider sees a catalog, chooses a tool, and receives its answer.
+// Only the dispatch step runs inside the workspace implementation.
+import std/json.{Json, Object, Text, Integer}
+import std/codec.{DecodeError}
+import std/protocol.{Protocol, Operation, perform_encoded}
+
+effect Workspace = | lines(path: String) -> Int | exists(path: String) -> Bool
+impl workspace() for Workspace {
+    lines(path) => 42
+    exists(path) => path == "README.md"
+}
+
+type Call = { name: String, arguments: Json }
+
+effect Provider =
+    | choose(tools: List<Operation>) -> Call
+    | finish(answer: Json) -> String
+
+impl scripted() for Provider {
+    choose(tools) => {
+        let tool = tools[1]
+        { name: tool.name, arguments: Object([("path", Text("README.md"))]) }
+    }
+    finish(answer) => match answer {
+        Integer(n) => "README.md has {n} lines"
+        _ => "unexpected reply"
+    }
+}
+
+fn exchange() -> Result<String, DecodeError> requires { provider: Provider, tools: Protocol<Workspace> } {
+    let call = provider.choose(tools.catalog(3))
+    let pending = tools.request(call.name, call.arguments)!
+    let reply = perform_encoded(pending) given workspace()
+    Ok(provider.finish(reply))
+}
+
+// expect: Ok("README.md has 42 lines")
+fn main() requires {} { exchange() given scripted() }

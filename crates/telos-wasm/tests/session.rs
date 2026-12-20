@@ -541,15 +541,18 @@ fn error_set_misuse_is_located_by_the_checker() {
 fn std_lists_the_bundled_library() {
     let mut s = Session::new();
     let std = ask(&mut s, "std", "{}");
-    assert!(std.starts_with(r#"{"ok":{"version":"0.2.0","modules":[{"path":"std/display","origin":"std/display.telos","source":"#), "{std}");
+    assert!(std.starts_with(r#"{"ok":{"version":"0.3.0","modules":[{"path":"std/codec","origin":"std/codec.telos","source":"#), "{std}");
     for path in [
+        "std/display",
         "std/equal",
         "std/int",
         "std/iterate",
+        "std/json",
         "std/list",
         "std/module",
         "std/option",
         "std/pair",
+        "std/protocol",
         "std/result",
         "std/string",
     ] {

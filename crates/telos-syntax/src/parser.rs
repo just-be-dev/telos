@@ -1932,19 +1932,7 @@ impl Parser<'_> {
     fn ty(&mut self) -> PResult<Type> {
         self.enter()?;
         let start = self.start();
-        let ty = if self.is_kw(Keyword::Effect) && self.is_sym_at(Symbol::LBrace, 1) {
-            self.next();
-            self.expect_sym(Symbol::LBrace)?;
-            self.expect_sym(Symbol::RBrace)?;
-            let span = self.span_from(start);
-            Type {
-                kind: TypeKind::Name {
-                    name: Ident { name: "#empty_effect".into(), span },
-                    args: vec![],
-                },
-                span,
-            }
-        } else if self.is_sym(Symbol::LParen) {
+        let ty = if self.is_sym(Symbol::LParen) {
             self.tuple_type()?
         } else if self.is_sym(Symbol::LBrace) {
             self.record_type()?

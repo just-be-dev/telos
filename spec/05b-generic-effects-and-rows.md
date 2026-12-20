@@ -139,7 +139,9 @@ The ordinary overlap rule still applies. For example, the implementation above o
 |---|---|---|---|
 | `{ [k]: T, ..R }` | Record field | `T` is the field type | `{}` |
 | `{ [k](T), ..R }` | Constructor | `T` is the normalized payload (§2.3.3) | `Never` |
-| `{ [k](P) -> A, ..R }` | Operation | `P` is the argument record and `A` is the answer | `effect {}` |
+| `{ [k](P) -> A, ..R }` | Operation | `P` is the argument record and `A` is the answer | `{}` |
+
+In an interface position, such as the argument of `Effect<F>` or the parameter of `Protocol<F>` constrained by an operation row, `{}` denotes the empty interface. In a value type position it denotes the empty record. The empty tagged union is always written `Never`.
 
 Select the first spelling in ascending byte order after expanding spreads or inclusions and substituting type arguments. Bind `k` to that spelling and preserve the member's nominal identity. A pattern without a tail matches a singleton. An empty family has no such member. An optional `as U` after the closing brace binds the whole matched type for this step. The alias is fresh and is omitted from the generic parameter list. The remaining binders must be declared.
 
@@ -172,7 +174,7 @@ For operations the bound argument record uses the declared parameter names. Posi
 
 ```text
 effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
-impl Rebuild<effect {}> { rebuild(value) => value }
+impl Rebuild<{}> { rebuild(value) => value }
 impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
     requires rest: Rebuild<R> {
     rebuild(value) => match value {

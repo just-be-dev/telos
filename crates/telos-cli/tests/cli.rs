@@ -324,7 +324,7 @@ fn usage_and_help() {
     expect(
         &telos(&["--version"]),
         0,
-        &format!("telos {} (std 0.2.0)\n", env!("CARGO_PKG_VERSION")),
+        &format!("telos {} (std 0.3.0)\n", env!("CARGO_PKG_VERSION")),
         "",
     );
 }

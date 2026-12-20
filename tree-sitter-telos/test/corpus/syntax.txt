@@ -3127,7 +3127,7 @@ impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
         ..other => rest.copy(other)
     }
 }
-impl Names<effect {}> { names => "" }
+impl Names<{}> { names => "" }
 impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
     build(x) => Effect<F>.[k](x)
 }
@@ -3209,7 +3209,8 @@ impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
   (impl_declaration
     (generic_type
       (type_identifier)
-      (type_arguments))
+      (type_arguments
+        (record_type)))
     (impl_body
       (operation_clause
         (identifier)

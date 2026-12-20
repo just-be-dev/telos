@@ -1,0 +1,6 @@
+// expect-rejected: inclusion
+import std/protocol.{Protocol}
+effect A = | read -> Int
+effect B = | read -> Int
+effect Ambiguous = | ..A | ..B
+fn catalog() requires p: Protocol<Ambiguous> { p.catalog(3) }

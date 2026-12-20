@@ -1,0 +1,89 @@
+import std/codec.{Codec, DecodeError, decode, encode, SStringEnum}
+import std/json.{Json, Object, Integer, Array, Text, Null}
+
+fn inspect<T>(value: T) requires c: Codec<T> {
+    let wire = c.encode(value)
+    (wire, c.decode(wire), c.schema(4))
+}
+
+// expect: (Array([Integer(9007199254740993), Real(1.5), Boolean(false)]), Ok((9007199254740993, 1.5, false)), STuple([SInt, SFloat, SBool]))
+fn test_numbers() requires {} {
+    inspect((9007199254740993, 1.5, false))
+}
+
+// expect: (Array([Array([]), Array([Array([])]), Array([Array([Null])])]), Ok([None, Some(None), Some(Some(()))]), SList(SOption(SOption(SNull))))
+fn test_nested_options() requires {} {
+    inspect([None, Some(None), Some(Some(()))])
+}
+
+type Row = { a: Int, b: String }
+
+fn row(v: Json) -> Result<Row, DecodeError> { decode(v) }
+
+// expect: (Ok({ a: 1, b: "ok" }), Object([("a", Integer(1)), ("b", Text("ok"))]))
+fn test_object_order() requires {} {
+    (row(Object([("b", Text("ok")), ("a", Integer(1))])), encode({ b: "ok", a: 1 }))
+}
+
+// expect: (Err(DecodeError("missing field b")), Err(DecodeError("duplicate field a")), Err(DecodeError("unexpected field")), Err(DecodeError("expected integer")))
+fn test_invalid_records() requires {} {
+    (row(Object([("a", Integer(1))])),
+     row(Object([("a", Integer(2)), ("a", Integer(1)), ("b", Text("ok"))])),
+     row(Object([("a", Integer(1)), ("b", Text("ok")), ("extra", Null)])),
+     row(Object([("a", Text("1")), ("b", Text("ok"))])))
+}
+
+type Event = | Count(Int) | Stop | Move(Int, String)
+
+fn event(v: Json) -> Result<Event, DecodeError> { decode(v) }
+
+// expect: (Array([Object([("Count", Integer(1))]), Object([("Stop", Null)]), Object([("Move", Array([Integer(2), Text("b")]))])]), Ok([Count(1), Stop, Move(2, "b")]), SList(SUnion([("Count", SInt), ("Move", STuple([SInt, SString])), ("Stop", SNull)])))
+fn test_tags() requires {} {
+    inspect([Count(1), Stop, Move(2, "b")])
+}
+
+// expect: (Err(DecodeError("unknown tag")), Err(DecodeError("expected null")), Err(DecodeError("expected an array of length 2")), Err(DecodeError("expected a single tagged property")))
+fn test_invalid_tags() requires {} {
+    (event(Object([("Missing", Null)])), event(Object([("Stop", Text("bad"))])),
+     event(Object([("Move", Array([]))])), event(Object([("Count", Integer(1)), ("Stop", Null)])))
+}
+
+impl yes_no() for Codec<Bool> {
+    encode(b) => if b { Text("yes") } else { Text("no") }
+    decode(v) => match v {
+        Text("yes") => Ok(true)
+        Text("no") => Ok(false)
+        _ => Err(DecodeError("expected yes or no"))
+    }
+    schema(depth) => SStringEnum(["yes", "no"])
+}
+
+// expect: ((Object([("flags", Array([Text("yes"), Text("no")]))]), Ok({ flags: [true, false] }), SObject([("flags", SList(SStringEnum(["yes", "no"])))])), Boolean(true))
+fn test_scoped_codec() requires {} {
+    (inspect({ flags: [true, false] }) given yes_no(), encode(true))
+}
+
+type Tree<T> = | Leaf(T) | Branch(List<Tree<T>>)
+
+// expect: (Ok(Branch([Leaf(1), Branch([Leaf(2)])])), SUnion([("Branch", SList(Truncated)), ("Leaf", SInt)]))
+fn test_recursion() requires {} {
+    tree(Branch([Leaf(1), Branch([Leaf(2)])]))
+}
+
+fn tree(value: Tree<Int>) requires c: Codec<Tree<Int>> {
+    (c.decode(c.encode(value)), c.schema(2))
+}
+
+fn ints(input: Json) -> Result<List<Int>, DecodeError> { decode(input) }
+fn optional(input: Json) -> Result<Int?, DecodeError> { decode(input) }
+
+// expect: (Ok([]), Err(DecodeError("expected integer")), Err(DecodeError("expected a zero- or one-element array")))
+fn test_invalid_elements() requires {} {
+    (ints(Array([])), ints(Array([Integer(1), Text("bad")])), optional(Array([Integer(1), Integer(2)])))
+}
+
+// expect: (Array([Text("α"), Array([])]), Ok(("α", None)), STuple([SString, SOption(SInt)]))
+fn test_pair() requires {} {
+    let n: Int? = None
+    inspect(("α", n))
+}

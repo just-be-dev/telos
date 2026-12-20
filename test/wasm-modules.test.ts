@@ -689,17 +689,20 @@ describe("the bundled standard library", () => {
   it("lists the bundled sources, the same text as std/ in the repository", async () => {
     const telos = await fresh();
     const library = telos.standardLibrary();
-    assert.strictEqual(library.version, "0.2.0");
+    assert.strictEqual(library.version, "0.3.0");
     const paths = library.modules.map((m) => m.path);
     assert.deepStrictEqual(paths, [
+      "std/codec",
       "std/display",
       "std/equal",
       "std/int",
       "std/iterate",
+      "std/json",
       "std/list",
       "std/module",
       "std/option",
       "std/pair",
+      "std/protocol",
       "std/result",
       "std/string",
     ]);
