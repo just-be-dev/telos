@@ -19,7 +19,7 @@ fn filter_button<M>(filter: Filter, current: Filter, counts: Counts, picked: fn(
     let name = domain.filter_name(filter)
     let count = count_of(counts, filter)
     ui.button(fn() {
-        ui.aria("pressed", if filter == current { "true" } else { "false" })
+        ui.aria("pressed", filter == current ? "true" ?? "false")
         ui.on_click(picked(filter))
         ui.text(name)
         ui.span(fn() {

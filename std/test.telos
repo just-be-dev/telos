@@ -63,7 +63,7 @@ pub fn suite(name: String, tests: List<Test>) -> Suite {
 
 // Records a pass, or a failure with `message` when `ok` is false. Goes on either way.
 pub fn expect(ok: Bool, message: String) requires Assert {
-    if ok { Assert.Pass } else { Assert.Fail(message) }
+    ok ? Assert.Pass ?? Assert.Fail(message)
 }
 
 // Records a failure with `message` and goes on.
@@ -78,34 +78,34 @@ pub fn stop(message: String) -> Never requires Assert {
 
 // Like `expect`, but a failure ends the case.
 pub fn require(ok: Bool, message: String) requires Assert {
-    if ok { Assert.Pass } else { Assert.Stop(message) }
+    ok ? Assert.Pass ?? Assert.Stop(message)
 }
 
 // `actual` equals `expected` under the `Equal<T>` in scope; a failure shows both
 // through the `Display<T>` in scope.
 pub fn expect_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    if eq.equal(actual, expected) {
+    eq.equal(actual, expected) ? {
         Assert.Pass
-    } else {
+    } ?? {
         Assert.Fail(differs(show.display(expected), show.display(actual)))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
 pub fn require_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    if eq.equal(actual, expected) {
+    eq.equal(actual, expected) ? {
         Assert.Pass
-    } else {
+    } ?? {
         Assert.Stop(differs(show.display(expected), show.display(actual)))
     }
 }
 
 // `actual` differs from `unexpected` under the `Equal<T>` in scope.
 pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    if eq.equal(actual, unexpected) {
+    eq.equal(actual, unexpected) ? {
         let text = show.display(actual)
         Assert.Fail("expected a value other than {text}")
-    } else {
+    } ?? {
         Assert.Pass
     }
 }
@@ -210,12 +210,12 @@ fn numbered(t: Trace) -> List<Failure> {
 
 // Runs one case of `suite`.
 pub fn run_test(suite: String, case: Test) -> Outcome {
-    if case.skip {
+    case.skip ? {
         { suite: suite, name: case.name, status: Skipped, checks: 0, failures: [] }
-    } else {
+    } ?? {
         let t = trace(case.body)
         let failures = numbered(t)
-        let status = if List.length(failures) == 0 { Passed } else { Failed }
+        let status = List.length(failures) == 0 ? Passed ?? Failed
         { suite: suite, name: case.name, status: status, checks: t.checks, failures: failures }
     }
 }
@@ -260,7 +260,7 @@ pub fn report(results: List<Outcome>) -> List<String> {
             Some(name) => name == o.suite
             None => false
         }
-        if same == false {
+        same == false ? {
             lines = append(lines, "suite {o.suite}")
             current = Some(o.suite)
         }
@@ -293,7 +293,7 @@ pub fn run(suites: List<Suite>) -> Result<String, TestsFailed> {
     let results = outcomes(suites)
     let summary = summarize(results)
     let counts = count_line(summary.passed, summary.failed, summary.skipped, summary.total)
-    if summary.failed == 0 { counts } else { TestsFailed(counts, failure_lines(results)) }
+    summary.failed == 0 ? counts ?? TestsFailed(counts, failure_lines(results))
 }
 
 // One line per failure of `results`, in order: `SUITE > CASE: check N: MESSAGE`.

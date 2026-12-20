@@ -9,13 +9,13 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        if n <= 0 { None } else { (n, n - 1) }
+        n <= 0 ? { None } ?? { (n, n - 1) }
     }
 }
 
 fn first_small(limit: Int) -> Int? {
     for n in Countdown(5) {
-        if n <= limit {
+        n <= limit ? {
             return Some(n)
         }
     }
@@ -40,7 +40,7 @@ impl Iterate<Naturals, Int, Int> {
 fn root(limit: Int) -> Int {
     mut last = 0
     for n in Naturals {
-        if n * n > limit {
+        n * n > limit ? {
             break
         }
         last = n
@@ -51,10 +51,10 @@ fn root(limit: Int) -> Int {
 fn even_sum(limit: Int) -> Int {
     mut sum = 0
     for n in Naturals {
-        if n > limit {
+        n > limit ? {
             break
         }
-        if n % 2 == 1 {
+        n % 2 == 1 ? {
             continue
         }
         sum = sum + n
@@ -96,11 +96,11 @@ type Evens = | Evens(List<Int>)
 impl Iterate<Evens, Int, Int> {
     Start(_) => 0
     Next(Evens(xs), i) => {
-        if i >= List.length(xs) {
+        i >= List.length(xs) ? {
             None
-        } else if xs[i] % 2 == 0 {
+        } ?? xs[i] % 2 == 0 ? {
             (xs[i], i + 1)
-        } else {
+        } ?? {
             Iterate.Next(Evens(xs), i + 1)
         }
     }
@@ -135,7 +135,7 @@ type Indexed = | Indexed(List<String>)
 impl Iterate<Indexed, (Int, String), Int> {
     Start(_) => 0
     Next(Indexed(xs), i) => {
-        if i >= List.length(xs) { None } else { ((i, xs[i]), i + 1) }
+        i >= List.length(xs) ? { None } ?? { ((i, xs[i]), i + 1) }
     }
 }
 

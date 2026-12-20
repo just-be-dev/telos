@@ -54,7 +54,7 @@ fn wrong_pin() {
 fn attempt() { wrong_pin() given atm() }
 
 impl test_bank(pin: String) for Bank {
-    Authenticate(provided) => if provided == pin { 7 } else { BankError }
+    Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
@@ -68,11 +68,11 @@ impl audited_bank(limit: Int) for Bank {
 
     Authenticate(pin) => {
         calls = calls + 1
-        if pin == "1234" { Ok(7) } else { Err(BankError) }
+        pin == "1234" ? { Ok(7) } ?? { Err(BankError) }
     }
     Withdraw(account, amount) => {
         calls = calls + 1
-        if amount > limit { Err(BankError) } else { Ok((account, amount)) }
+        amount > limit ? { Err(BankError) } ?? { Ok((account, amount)) }
     }
 }
 

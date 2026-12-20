@@ -126,10 +126,10 @@ fn keep() { make() }
 fn recursion_reaches_a_fixed_point() {
     let r = verified(&with_effects(
         "
-fn even(n: Int) -> Bool { if n == 0 { true } else { odd(n - 1) } }
-fn odd(n: Int) -> Bool { if n == 0 { false } else { Log.Say(\"odd\")
+fn even(n: Int) -> Bool { n == 0 ? { true } ?? { odd(n - 1) } }
+fn odd(n: Int) -> Bool { n == 0 ? { false } ?? { Log.Say(\"odd\")
     even(n - 1) } }
-fn loop_(n: Int) -> Int { if n == 0 { Counter.Next } else { loop_(n - 1) } }
+fn loop_(n: Int) -> Int { n == 0 ? { Counter.Next } ?? { loop_(n - 1) } }
 ",
     ));
     rows(&r, &[("even", &["Log"]), ("odd", &["Log"]), ("loop_", &["Counter"])]);
@@ -298,7 +298,7 @@ fn main() {
     let work = later() given counting(1)
     (work() given counting(10), work() given counting(20), draw() given counting(1))
 }
-fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
+fn a(n) { n == 0 ? { Counter.Next } ?? { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires { Log, Counter } { b(3) }
 fn main2() requires {} { b(3) given counting(4) }

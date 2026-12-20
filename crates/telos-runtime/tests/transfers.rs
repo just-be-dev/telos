@@ -77,7 +77,7 @@ fn break_and_continue_leave_an_installation_and_restore_the_outer_handler() {
             {
                 mut seen = 0
                 for x in [1, 2, 3] {
-                    seen = { if Counter.Next == 2 { break }
+                    seen = { Counter.Next == 2 ? { break }
                              Counter.Next } given counting_from(1)
                 }
                 (seen, Counter.Next)
@@ -87,7 +87,7 @@ fn break_and_continue_leave_an_installation_and_restore_the_outer_handler() {
             {
                 mut total = 0
                 for x in [1, 2, 3] {
-                    { if x == 2 { continue }
+                    { x == 2 ? { continue }
                       total = total + Counter.Next } given counting_from(10 * x)
                 }
                 (total, Counter.Next)
@@ -98,7 +98,7 @@ fn break_and_continue_leave_an_installation_and_restore_the_outer_handler() {
                 mut i = 0
                 while true {
                     i = i + 1
-                    { if Counter.Next > 1 { break } } given counting_from(i)
+                    { Counter.Next > 1 ? { break } } given counting_from(i)
                 }
                 (i, Counter.Next)
             } given counting_from(100)
@@ -116,14 +116,14 @@ fn return_leaves_nested_installations_and_clause_bodies() {
     let p = program(
         "fn early(n) {
             {
-                { if Counter.Next + n > 5 { return Counter.Next * 1000 }
+                { Counter.Next + n > 5 ? { return Counter.Next * 1000 }
                   Counter.Next } given counting_from(n)
             } given counting_from(50)
          }
          fn outer() { ((early(1), early(9)), Counter.Next) given counting_from(7) }
          fn found() {
             {
-                for x in [5, 6, 7] { if Counter.Next == 2 { return x } }
+                for x in [5, 6, 7] { Counter.Next == 2 ? { return x } }
                 0
             } given counting_from(1)
          }",
@@ -140,14 +140,14 @@ fn a_transfer_inside_a_clause_stays_inside_the_clause() {
         "impl first_even() for Counter {
             Next, resume => {
                 mut found = 0
-                for x in [1, 3, 4, 6] { if x % 2 == 0 { found = x\n break } }
+                for x in [1, 3, 4, 6] { x % 2 == 0 ? { found = x\n break } }
                 resume(found)
             }
          }
          impl looping() for Counter {
             Next => {
                 mut n = 0
-                loop { n = n + 1\n if n == 3 { break } }
+                loop { n = n + 1\n n == 3 ? { break } }
                 n
             }
          }
@@ -174,7 +174,7 @@ fn a_boundary_exit_from_a_clause_abandons_the_request() {
          fn implicit() {
             {
                 let inner = boundary(fn(exit) {
-                    { List.each([1, 2, 3], fn(x) { if Counter.Next == 11 { exit(x) } })
+                    { List.each([1, 2, 3], fn(x) { Counter.Next == 11 ? { exit(x) } })
                       0 } given counting_from(10)
                 })
                 (inner, Counter.Next)
@@ -194,14 +194,14 @@ fn a_machine_keeps_committed_transitions_when_a_loop_breaks_out() {
                 mut last = 0
                 loop {
                     last = Tick.Tick
-                    if last == 3 { break }
+                    last == 3 ? { break }
                 }
                 (last, Tick.Tick)
             } given ticks()
          }
          fn returned() -> Int {
             {
-                for x in [1, 2, 3, 4] { if Tick.Tick == 2 { return x * 10 } }
+                for x in [1, 2, 3, 4] { Tick.Tick == 2 ? { return x * 10 } }
                 0
             } given ticks()
          }",
@@ -217,7 +217,7 @@ fn a_transfer_after_a_host_answer_unwinds_to_its_target() {
             {
                 mut approved = 0
                 for x in [1, 2, 3, 4] {
-                    if Approval.Wait(Counter.Next) == false { break }
+                    Approval.Wait(Counter.Next) == false ? { break }
                     approved = approved + x
                 }
                 (approved, Counter.Next)
@@ -225,7 +225,7 @@ fn a_transfer_after_a_host_answer_unwinds_to_its_target() {
          }
          fn first() -> Int {
             boundary(fn(exit) {
-                { List.each([7, 8, 9], fn(x) { if Approval.Wait(x) { exit(x) } })
+                { List.each([7, 8, 9], fn(x) { Approval.Wait(x) ? { exit(x) } })
                   0 } given counting_from(0)
             })
          }",

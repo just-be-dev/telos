@@ -23,7 +23,7 @@ fn main() -> Int {
         let n = total + 1
         n
     }
-    if ready() { 1 } else { 0 }
+    ready() ? { 1 } ?? { 0 }
     for x in items() { apply(x) { y => y } }
     let found = match apply(2) { n => n } {
         2 => true
@@ -31,5 +31,5 @@ fn main() -> Int {
     }
     let block = items()
     { 0 }
-    if (apply(1) { n => n } > 0) { total } else { piped + nested + ignored }
+    apply(1) { n => n } > 0 ? { total } ?? { piped + nested + ignored }
 }

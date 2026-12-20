@@ -58,7 +58,7 @@ impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B
 // Only the outer record adds braces. Even an empty field value has a label,
 // so an empty suffix always means there are no more fields.
 fn join_field(label: String, value: String, more: String) -> String {
-    if more == "" { "{label}: {value}" } else { "{label}: {value}, {more}" }
+    more == "" ? { "{label}: {value}" } ?? { "{label}: {value}, {more}" }
 }
 
 effect Fields<T> = | fields(value: T) -> String

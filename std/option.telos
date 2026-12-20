@@ -49,7 +49,7 @@ pub fn and_then<A, B, R>(o: A?, f: fn(A) -> B? requires R) -> B? requires R {
 
 // `o` when its value satisfies `keep`, otherwise `None`. `keep` runs only for `Some`.
 pub fn filter<A, R>(o: A?, keep: fn(A) -> Bool requires R) -> A? requires R {
-    if keep(o?) { o } else { None }
+    keep(o?) ? o ?? None
 }
 
 // `o` if it holds a value, otherwise `other`.
@@ -95,9 +95,9 @@ pub fn values<A>(items: List<A?>) -> List<A> {
         match item {
             Some(value) => {
                 count += 1
-                if is_none(seed) {
+                is_none(seed) ? {
                     seed = Some(value)
-                }
+                } ?? ()
             }
             None => ()
         }
@@ -128,9 +128,9 @@ pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? 
     mut i = 0
     for item in items {
         let value = f(item)?
-        if i == 0 {
+        i == 0 ? {
             out = list.filled(list.length(items), value)
-        } else {
+        } ?? {
             out[i] = value
         }
         i += 1

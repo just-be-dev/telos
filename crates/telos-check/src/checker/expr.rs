@@ -65,7 +65,7 @@ impl Checker<'_> {
         }
     }
 
-    /// An expression in return position (§8.3.2): blocks and the arms of `if` and
+    /// An expression in return position (§8.3.2): blocks and the arms of paired conditionals and
     /// `match` pass it on; anything else is a tail.
     pub(super) fn tail(&mut self, e: &Expr) {
         match &e.kind {
@@ -91,6 +91,15 @@ impl Checker<'_> {
                 self.push_tail(e.span, t);
             }
         }
+    }
+
+    /// Conditional construction can hide a result under any number of options.
+    pub(super) fn discards_result(&mut self, ty: &Ty) -> bool {
+        let mut t = self.store.prune(ty);
+        while let Ty::Option(inner) = t {
+            t = self.store.prune(&inner);
+        }
+        matches!(t, Ty::Result(..))
     }
 
     /// One statement; returns its value type (`()` for bindings, `Never` when it cannot
@@ -206,7 +215,7 @@ impl Checker<'_> {
             }
             StmtKind::Expr(e) => {
                 let t = self.expr(e);
-                if discarded && matches!(self.store.prune(&t), Ty::Result(..)) {
+                if discarded && self.discards_result(&t) {
                     let message = format!(
                         "This {} is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)",
                         self.fmt(&t)
@@ -479,7 +488,7 @@ impl Checker<'_> {
         let carries_value = matches!(l.kind, LoopKind::Loop);
         self.loops.push(LoopCtx { carries_value, ty: Ty::Never });
         let body = self.block(&l.body, false);
-        if matches!(self.store.prune(&body), Ty::Result(..)) {
+        if self.discards_result(&body) {
             let message = format!(
                 "This {} is discarded at the end of the loop body; handle it, propagate it with !, or write let _ = ... (§8.2)",
                 self.fmt(&body)
@@ -708,11 +717,13 @@ impl Checker<'_> {
     }
 
     fn lambda(&mut self, l: &Lambda, span: Span) -> Ty {
-        let hint = self.lambda_hint.take();
+        let hint = self.lambda_hint.take().map(|h| self.store.prune(&h));
+        let mut unit_context = false;
         let params = self.at_site(span, |c| c.param_types(&l.params));
-        if let Some(Ty::Fn(expected, ..)) = hint.map(|h| self.store.prune(&h))
+        if let Some(Ty::Fn(expected, result, _)) = hint
             && expected.len() == params.len()
         {
+            unit_context = matches!(self.store.prune(&result), Ty::Unit);
             for ((p, ty), e) in l.params.iter().zip(&params).zip(&expected) {
                 if p.ty.is_none() {
                     self.unify(codes::TYPE_MISMATCH, p.name.span, "", ty, e);
@@ -755,7 +766,11 @@ impl Checker<'_> {
             let needs = param_needs.get(i).cloned().flatten();
             self.define_value(&p.name.name, ty.clone(), needs.map(super::canonical::Needs::Fixed));
         }
-        let declared = l.ret.as_ref().map(|t| self.at_site(span, |c| c.resolve(t)));
+        let declared = l
+            .ret
+            .as_ref()
+            .map(|t| self.at_site(span, |c| c.resolve(t)))
+            .or_else(|| unit_context.then_some(Ty::Unit));
         let opts = self.fn_boundary_opts("This closure", declared.as_ref());
         self.push_boundary(BoundaryOpts { returns: true, ..opts });
         // A transfer does not cross a function (§2.2).
@@ -782,17 +797,10 @@ impl Checker<'_> {
 
     fn if_(&mut self, i: &If, tail: bool) -> Ty {
         let cond = self.expr(&i.cond);
-        self.flow(codes::TYPE_MISMATCH, i.cond.anchor(), "if condition", &cond, &Ty::Bool);
+        self.flow(codes::TYPE_MISMATCH, i.cond.anchor(), "conditional predicate", &cond, &Ty::Bool);
         let Some(otherwise) = &i.otherwise else {
-            let then = self.block(&i.then, false);
-            self.flow(
-                codes::IF_WITHOUT_ELSE,
-                i.span,
-                "An if without else yields () when the condition is false, so its branch must be ()",
-                &then,
-                &Ty::Unit,
-            );
-            return Ty::Unit;
+            let value = self.block(&i.then, false);
+            return Ty::option(value);
         };
         if tail {
             self.tail_sites.push(TailSite { key: i.span, at: i.span, kind: SiteKind::If });
@@ -823,7 +831,7 @@ impl Checker<'_> {
                 self.check(
                     codes::TYPE_MISMATCH,
                     i.span,
-                    "The branches of this if disagree",
+                    "The conditional branches disagree",
                     Err(m),
                 );
                 Ty::Unknown

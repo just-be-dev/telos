@@ -8,12 +8,12 @@ type Countdown = | Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
-    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+    Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
 impl evens() for Iterate<Range, Int, Int> {
     Start(_) => 0
-    Next(_, n) => if n > 4 { None } else { Some((n, n + 2)) }
+    Next(_, n) => n > 4 ? { None } ?? { Some((n, n + 2)) }
 }
 
 fn user_first() -> List<(Int, Int)> {

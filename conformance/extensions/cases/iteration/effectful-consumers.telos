@@ -60,7 +60,7 @@ fn size(box: String) -> Int requires Mail {
 impl backwards<T>() for Iterate<List<T>, T, Int> {
     Start(xs) => list.length(xs) - 1
     Next(xs, i) => {
-        if i < 0 { None } else { (xs[i], i - 1) }
+        i < 0 ? { None } ?? { (xs[i], i - 1) }
     }
 }
 

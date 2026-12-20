@@ -1,5 +1,5 @@
-// The program behind tests/fixtures/v1.telosc, the pinned artifact of format
-// version 1 (tests/artifacts.rs). It touches each part of the format: errors,
+// The program behind tests/fixtures/v2.telosc, the pinned artifact of format
+// version 2 (tests/artifacts.rs). It touches each part of the format: errors,
 // unions, records, effects, a machine, handlers, patterns, ranges, lists and an
 // inferred completion.
 
@@ -29,8 +29,10 @@ fn area(side: Int) -> Int {
 }
 
 fn find(key: String) -> Result<Int, NotFound> {
-    if key == "a" { Ok(1) } else { Err(NotFound(key)) }
+    key == "a" ? Ok(1) ?? Err(NotFound(key))
 }
+
+fn discard(enabled: Bool) -> Unit { 1 ?> enabled }
 
 fn total(xs: List<Int>) -> Int {
     mut sum = 0

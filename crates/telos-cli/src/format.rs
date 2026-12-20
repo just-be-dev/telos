@@ -175,6 +175,10 @@ mod tests {
     fn formatter_golden_cases() {
         let program = formatter();
         assert_eq!(
+            format_one(&program, "fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}"),
+            "fn f(x: Int?) {\n    (x? > 0 ? -1 ?? x?, 7 ?> x? > 1)\n}\n"
+        );
+        assert_eq!(
             format_one(&program, "\n\tfn main ( ) { 1+2 }\n\n"),
             "fn main() {\n    1 + 2\n}\n"
         );
@@ -189,8 +193,8 @@ effect E<T> =
             "import missing/module.{a, B}\neffect E<T> =\n    | get(x: T) -> Int\n"
         );
         assert_eq!(
-            format_one(&program, "fn main(){\nmut n= - 5\nn+=2\nif n<0 { n..-1 } else {1..n}\n}"),
-            "fn main() {\n    mut n = -5\n    n += 2\n    if n < 0 {\n        n..-1\n    } else {\n        1..n\n    }\n}\n"
+            format_one(&program, "fn main(){\nmut n= - 5\nn+=2\nn<0 ? { n..-1 } ?? {1..n}\n}"),
+            "fn main() {\n    mut n = -5\n    n += 2\n    n < 0 ? {\n        n..-1\n    } ?? {\n        1..n\n    }\n}\n"
         );
         assert_eq!(
             format_one(
@@ -198,7 +202,7 @@ effect E<T> =
                 r#"fn f(x:List<List<Int>>) -> Int
 requires E< Int >{
 let y={a: [1,2],b: x [0]}
-Protocol<Int>.request("a")??x?.a
+Protocol<Int>.request("a") ?? x?.a
 }"#
             ),
             "fn f(x: List<List<Int>>) -> Int\n    requires E<Int> {\n    let y = { a: [1, 2], b: x[0] }\n    Protocol<Int>.request(\"a\") ?? x?.a\n}\n"

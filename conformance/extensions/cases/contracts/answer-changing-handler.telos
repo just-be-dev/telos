@@ -21,7 +21,7 @@ effect Ask =
 // Discards: an answer of the installation's type, the continuation dropped.
 impl refuse(limit: Int) for Ask {
     Question(n), resume => {
-        if n > limit { None } else { resume(n * 2) }
+        n > limit ? { None } ?? { resume(n * 2) }
     }
     return(v) => Some(v)
 }

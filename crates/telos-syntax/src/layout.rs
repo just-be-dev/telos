@@ -5,7 +5,7 @@
 use telos_core::{Diagnostic, Source};
 
 use crate::{
-    lexer::{Symbol, Token, TokenKind, tokenize},
+    lexer::{Symbol, Token, TokenKind},
     parser,
 };
 
@@ -34,7 +34,7 @@ pub enum LayoutRole {
     Range,
     /// Postfix forwarding.
     Postfix,
-    /// First character of a multi-token infix operator.
+    /// A conditional operator or the first character of a multi-token infix operator.
     Infix,
     /// Second character of a multi-token operator.
     Joined,
@@ -156,29 +156,29 @@ pub fn preserves(original: &Source, candidate: &Source) -> bool {
     let Ok((module, mut before, roles)) = parser::parse_layout(original) else {
         return false;
     };
-    let Ok(after) = tokenize(candidate) else {
+    let Ok((_, after, new_roles)) = parser::parse_layout(candidate) else {
         return false;
     };
+    // Compare roles with the real whitespace before replaying the original
+    // spans. In particular, `x?>0` and `x? > 0` both compare after propagation,
+    // whereas `x ?> 0` is a reversed conditional.
+    if roles != new_roles {
+        return false;
+    }
     let original_pieces = lossless(original, &before, roles);
-    let candidate_pieces = lossless(candidate, &after, vec![LayoutRole::Plain; after.len()]);
+    let candidate_pieces = lossless(candidate, &after, new_roles);
     if !original_pieces.iter().map(|t| t.text).eq(candidate_pieces.iter().map(|t| t.text))
         || before.len() != after.len()
     {
         return false;
     }
-    // The parser additionally looks at physical adjacency for compound
-    // assignments, ?? and ?.; the usual lexer already recognizes all other
-    // multi-character punctuation. Keep these pairs' original adjacency.
+    // Optional access and propagation followed by a field read have the
+    // same layout roles. Preserve adjacency for that pair explicitly.
     for (a, b) in before.windows(2).zip(after.windows(2)) {
-        let sensitive = matches!(a[0].kind, TokenKind::Symbol(Symbol::Question))
-            && matches!(a[1].kind, TokenKind::Symbol(Symbol::Question | Symbol::Dot))
-            || matches!(
-                a[0].kind,
-                TokenKind::Symbol(
-                    Symbol::Plus | Symbol::Minus | Symbol::Star | Symbol::Slash | Symbol::Percent
-                )
-            ) && matches!(a[1].kind, TokenKind::Symbol(Symbol::Eq));
-        if sensitive && (a[0].span.end == a[1].span.start) != (b[0].span.end == b[1].span.start) {
+        if matches!(a[0].kind, TokenKind::Symbol(Symbol::Question))
+            && matches!(a[1].kind, TokenKind::Symbol(Symbol::Dot))
+            && (a[0].span.end == a[1].span.start) != (b[0].span.end == b[1].span.start)
+        {
             return false;
         }
     }
@@ -212,7 +212,7 @@ fn f<T>(x:List<T>) { // after brace
     let z = Protocol<T>.request
     mut n = - 3
     n += 2
-    x??y
+    x ?? y
 }
 // end"#,
         );
@@ -255,7 +255,10 @@ fn f<T>(x:List<T>) { // after brace
         assert!(preserves(&source("fn f(){1+2}"), &source("fn f() {\n    1 + 2\n}\n")));
         assert!(!preserves(&source("fn f(){ x\n(1) }"), &source("fn f(){ x(1) }")));
         assert!(!preserves(&source("fn f(){ x? .y }"), &source("fn f(){ x?.y }")));
-        assert!(!preserves(&source("fn f(){ x??y }"), &source("fn f(){ x? ?y }")));
+        assert!(!preserves(&source("fn f(){ x ?? y }"), &source("fn f(){ x? ?y }")));
+        assert!(preserves(&source("fn f(){ x?>0 }"), &source("fn f(){ x? > 0 }")));
+        assert!(!preserves(&source("fn f(){ x? > 0 }"), &source("fn f(){ x ?> 0 }")));
+        assert!(!preserves(&source("fn f(){ x ? -1 }"), &source("fn f(){ x? - 1 }")));
         assert!(!preserves(&source("fn f(){ //keep\n1 }"), &source("fn f(){ 1 }")));
         assert!(!preserves(&source("fn f(){ 01 }"), &source("fn f(){ 1 }")));
         assert!(preserves(

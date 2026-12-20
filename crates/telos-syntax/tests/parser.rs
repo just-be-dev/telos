@@ -239,12 +239,12 @@ fn trailing_closures_need_the_same_line() {
 #[test]
 fn headers_end_before_a_block() {
     for text in [
-        "fn main() { if ready(x) { 1 } else { 2 } }",
+        "fn main() { ready(x) ? { 1 } ?? { 2 } }",
         "fn main() { while more(it) { step(it) } }",
         "fn main() { for x in items(xs) { use(x) } }",
         "fn main() { match find(x) { Some(v) => v\n None => 0\n } }",
-        "fn main() { if a |> ready() { 1 } }",
-        "fn main() { if ready(x) { 1 } else if ready(y) { 2 } }",
+        "fn main() { (a |> ready()) ? { 1 } }",
+        "fn main() { ready(x) ? { 1 } ?? ready(y) ? { 2 } }",
     ] {
         let (_, program) = ok(text);
         let e = last_expr(&program);
@@ -282,12 +282,12 @@ fn headers_end_before_a_block() {
         }
     }
     // Inside brackets of a header, and in the body, trailing closures are back.
-    let (_, program) = ok("fn main() { if (any(xs) { x => x }) { all(xs) { x => x } } }");
+    let (_, program) = ok("fn main() { any(xs) { x => x } ? { all(xs) { x => x } } }");
     let ExprKind::If(i) = &last_expr(&program).kind else { panic!("if") };
     trailing(&i.cond);
     let StmtKind::Expr(e) = &i.then.stmts[0].kind else { panic!("expr") };
     trailing(e);
-    let (_, program) = ok("fn main() { if any(xs, fn(x) { f(x) { y => y } }) { 1 } }");
+    let (_, program) = ok("fn main() { any(xs, fn(x) { f(x) { y => y } }) ? { 1 } }");
     let ExprKind::If(i) = &last_expr(&program).kind else { panic!("if") };
     let ExprKind::Call { args, .. } = &i.cond.kind else { panic!("call") };
     assert_eq!(args.len(), 2);
@@ -326,7 +326,7 @@ fn trailing_closure_errors() {
     // Bindings need `=>`; a bare list is not a statement.
     assert!(rendered("fn main() { f() { a, b } }").contains("new line"));
     // In a header a `{` after a call starts the body; bindings there are a mistake.
-    let header = rendered("fn main() { if ready() { n => n } { 1 } }");
+    let header = rendered("fn main() { while ready() { n => n } { 1 } }");
     assert!(header.contains("parenthesize the call"), "{header}");
     let header = rendered("fn main() { for x in items() { n => n } {} }");
     assert!(header.contains("parenthesize the call"), "{header}");
@@ -462,8 +462,8 @@ fn control_flow_lists_floats_and_interpolation() {
         "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (loop @1:10 (block @1:15 (expr @1:17 (break @1:17 (binary + @1:25 (int 1 @1:23) (int 2 @1:27)))))))))"
     );
     assert_eq!(
-        dumped("fn f() { if c { break } else { continue } }"),
-        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (if @1:10 (var c @1:13) (block @1:15 (expr @1:17 (break @1:17 -))) (block @1:30 (expr @1:32 (continue @1:32)))))))"
+        dumped("fn f() { c ? { break } ?? { continue } }"),
+        "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (if @1:10 (var c @1:10) (block @1:14 (expr @1:16 (break @1:16 -))) (block @1:27 (expr @1:29 (continue @1:29)))))))"
     );
     assert_eq!(
         dumped("fn f() { while i < 3 { i += 1 } }"),
@@ -500,7 +500,7 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
             (2, 24),
         ),
         (
-            "impl h() for E {\n  A if true => 1\n}",
+            "impl h() for E {\n  A when true => 1\n}",
             "Guards are allowed on match and catch arms only, not on operation clauses",
             (2, 5),
         ),
@@ -552,12 +552,12 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
 
 #[test]
 fn match_and_catch_arms_take_guards() {
-    let (s, program) = ok("fn main() { match x { y if y > 0 => 1\n _ => 0 } }");
+    let (s, program) = ok("fn main() { match x { y when y > 0 => 1\n _ => 0 } }");
     let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
     let guard = m.arms[0].guard.as_ref().expect("a guard");
     assert_eq!(slice(&s, guard.span), "y > 0");
     assert!(m.arms[1].guard.is_none());
-    let (s, program) = ok("fn main() { (f()) catch { E(n) if n == 0 => 1\n E(_) => 2 } }");
+    let (s, program) = ok("fn main() { (f()) catch { E(n) when n == 0 => 1\n E(_) => 2 } }");
     let ExprKind::Catch { operand, arms, .. } = &last_expr(&program).kind else { panic!("catch") };
     assert_eq!(slice(&s, operand.span), "f()");
     assert_eq!(arms.len(), 2);
@@ -586,7 +586,7 @@ fn deep_cases(n: usize) -> Vec<(&'static str, String)> {
         ("pipes", around("", "x", " |> f")),
         ("given", around("(", "x", " given h)")),
         ("lambdas", around("fn() { ", "1", " }")),
-        ("ifs", around("if a { ", "1", " }")),
+        ("conditionals", around("a ? { ", "1", " }")),
         ("matches", around("match x { _ => ", "1", " }")),
         ("types", format!("fn f(x: {}Int{}) {{ 1 }}", "List<".repeat(n), ">".repeat(n))),
         ("options", format!("fn f(x: Int{}) {{ 1 }}", "?".repeat(n))),

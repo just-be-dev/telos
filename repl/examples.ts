@@ -14,14 +14,14 @@ export const EXAMPLES: ReadonlyArray<Example> = [
   {
     id: "basics",
     title: "Expressions",
-    blurb: "Bare expressions, let, tuples, if.",
+    blurb: "Expressions, bindings, tuples and conditional values.",
     steps: [
       "1 + 2 * 3",
       `let width = 6
 let height = 7
 (width * height, width == height)`,
       `let n = 15
-if n > 10 { "big" } else { "small" }`,
+n > 10 ? "big" ?? "small"`,
     ],
   },
   {
@@ -45,7 +45,7 @@ if n > 10 { "big" } else { "small" }`,
       `fn sign(n) {
     match n {
         0 => "zero"
-        n => if n > 0 { "positive" } else { "negative" }
+        n => n > 0 ? { "positive" } ?? { "negative" }
     }
 }
 
@@ -90,7 +90,7 @@ fn describe(d: Drawing) -> String {
       `let ada = { name: "Ada", langs: ["Telos", "Rust"] }
 { ..ada, name: "Grace" }`,
       `fn positive(n: Int) -> Int? {
-    if n > 0 { Some(n) } else { None }
+    n > 0 ? { Some(n) } ?? { None }
 }`,
       `(positive(3), positive(-1), positive(0) ?? 7)`,
       `effect Canvas =
@@ -196,7 +196,7 @@ fn pair() -> (Int, Int) {
 
 fn review(text: String) {
     let approved = Approval.Wait(text)
-    if approved { (text, "shipped") } else { (text, "held") }
+    approved ? { (text, "shipped") } ?? { (text, "held") }
 }`,
       `review("v1.2")`,
     ],
@@ -239,7 +239,7 @@ machine atm() for ATM {
 }
 
 impl test_bank(pin: String) for Bank {
-    Authenticate(provided) => if provided == pin { 7 } else { BankError }
+    Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }`,
       `fn session() {
@@ -281,7 +281,7 @@ fn safe(n: Int) -> Result<Int, Gone> {
         let v = open(n)!
         v * 10
     } catch {
-        Missing(p) if p == "notes.txt" => -1
+        Missing(p) when p == "notes.txt" => -1
         Missing(_) => -2
         Denied as e => Gone caused_by e
     }
@@ -305,7 +305,7 @@ fn safe(n: Int) -> Result<Int, Gone> {
     blurb: "Exponential fib: press Stop, or wait for the timeout.",
     steps: [
       `fn fib(n) {
-    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+    n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) }
 }`,
       "fib(10)",
       "fib(45)",

@@ -1146,7 +1146,10 @@ impl Machine {
                     other => {
                         return Err(defect(
                             codes::TYPE_MISMATCH,
-                            format!("if condition must be a Bool, got {}", format_value(&other)),
+                            format!(
+                                "conditional predicate must be a Bool, got {}",
+                                format_value(&other)
+                            ),
                             Some(code.span(node)),
                         ));
                     }
@@ -1617,7 +1620,8 @@ impl Machine {
                 Some(Frame::RowComplete { wrap: None }) => {}
                 Some(Frame::Leave { is_break: false }) => returning = true,
                 // An explicit return skips the remaining statements and loops.
-                Some(Frame::Block { .. } | Frame::Loop { .. }) if returning => {}
+                Some(Frame::Block { .. } | Frame::Loop { .. } | Frame::Complete { .. })
+                    if returning => {}
                 Some(Frame::Return { closure, .. }) => {
                     // Checked programs express wrapping with separate frames. In
                     // unchecked programs a caller may still owe an implicit Ok.
@@ -1868,6 +1872,7 @@ fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Val
     }
     match wrap {
         None => Ok(Ok(value)),
+        Some(Wrap::Discard) => Err(value),
         Some(Wrap::Ok) => layer(value, &Family::Result, "Ok"),
         Some(Wrap::Some) => layer(value, &Family::Option, "Some"),
         Some(Wrap::OkSome) => match layer(value.clone(), &Family::Result, "Ok")? {

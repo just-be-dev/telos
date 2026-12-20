@@ -10,7 +10,7 @@ type Countdown = | Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        if n <= 0 { None } else { (n, n - 1) }
+        n <= 0 ? { None } ?? { (n, n - 1) }
     }
 }
 
@@ -27,7 +27,7 @@ type DarkSquares = | DarkSquares
 impl Iterate<DarkSquares, Square, Int> {
     Start(_) => 0
     Next(_, i) => {
-        if i >= 16 { None } else { ({ row: i / 4, col: i % 4 }, i + 1) }
+        i >= 16 ? { None } ?? { ({ row: i / 4, col: i % 4 }, i + 1) }
     }
 }
 
@@ -90,7 +90,7 @@ fn optional_items() -> (Int??, Int??, Int, List<Int?>, Bool) {
 // Evidence forwarded through two generic functions.
 fn average<S>(source: S) -> Int requires Iterate<S, Int> {
     let n = count(source)
-    if n == 0 { 0 } else { total(source) / n }
+    n == 0 ? { 0 } ?? { total(source) / n }
 }
 
 fn total<S>(source: S) -> Int requires Iterate<S, Int> {

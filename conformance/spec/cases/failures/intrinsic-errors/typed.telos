@@ -7,7 +7,7 @@ error Unavailable(reason: String)
 error Odd(n: Int)
 error Missing
 
-fn check(n) { if n == 3 { Odd(n) } else { n * 2 } }
+fn check(n) { n == 3 ? { Odd(n) } ?? { n * 2 } }
 fn twice(n) { check(n)! + check(n + 2)! }
 fn propagation() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
 
@@ -17,10 +17,10 @@ fn stop() {
     42
 }
 fn nested() { Err(NotFound(Unavailable("down"))) }
-fn forward(flag) { if flag { NotFound(2) } else { Ok(3) } }
+fn forward(flag) { flag ? { NotFound(2) } ?? { Ok(3) } }
 fn capture_and_raise() { (stop(), nested(), forward(false), forward(true), Err(NotFound(4))) }
 
-fn find(id) { if id > 0 { Ok(id * 10) } else { Err(Unavailable("offline")) } }
+fn find(id) { id > 0 ? { Ok(id * 10) } ?? { Err(Unavailable("offline")) } }
 fn require(id) {
     match (find(id)!) {
         10 => NotFound(id)

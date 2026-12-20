@@ -64,11 +64,11 @@ const FULL_ROWS: &str = r#"
 error Zero
 
 fn check(n: Int) -> Result<Int, Zero> {
-    if n == 0 { Zero } else { n }
+    n == 0 ? { Zero } ?? { n }
 }
 
 fn half(n: Int) -> Int? {
-    if n == 1 { None } else { Some(n / 2) }
+    n == 1 ? { None } ?? { Some(n / 2) }
 }
 
 fn call_through<A, R>(work: fn() -> A ..R) -> A ..R {
@@ -125,7 +125,7 @@ impl counting_from(start: Int) for Counter {
 error Zero
 
 fn check(n: Int) -> Result<Int, Zero> {
-    if n == 0 { Zero } else { n }
+    n == 0 ? { Zero } ?? { n }
 }
 
 fn logged<A, R>(work: fn() -> A ..R, message: String) -> A ..R requires Logger {
@@ -179,7 +179,7 @@ fn star_consumes_exactly_the_callers_projection() {
 #[test]
 fn star_needs_a_symbolic_full_row() {
     rejected(
-        "error Zero\nfn check(n: Int) -> Result<Int, Zero> { if n == 0 { Zero } else { n } }\n\
+        "error Zero\nfn check(n: Int) -> Result<Int, Zero> { n == 0 ? { Zero } ?? { n } }\n\
          fn concrete() -> Int { check(1)* }",
         "use !, ? or !?",
     );
@@ -995,10 +995,10 @@ fn calls_within_a_recursion_group_route_by_the_callees_keys() {
     let written = format!(
         r#"{INSTANCES}
 fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
-    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
 }}
 fn g(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
-    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
 }}
 fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
 "#
@@ -1008,10 +1008,10 @@ fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
     let inferred = format!(
         r#"{INSTANCES}
 fn f(n: Int) -> String {{
-    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
 }}
 fn g(n: Int) -> String {{
-    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
 }}
 fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
 "#
@@ -1021,10 +1021,10 @@ fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
     let mixed = format!(
         r#"{INSTANCES}
 fn f(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
-    if n == 0 {{ Display.Show("s") }} else {{ g(n) }}
+    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
 }}
 fn g(n: Int) -> String {{
-    if n < 5 {{ Display.Show(n) }} else {{ f(0) }}
+    n < 5 ? {{ Display.Show(n) }} ?? {{ f(0) }}
 }}
 fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
 "#
@@ -1146,10 +1146,10 @@ impl boold() for Display<Bool> {{ Show(value) => "bool" }}
 impl intd2() for Display<Int> {{ Show(value) => "INT" }}
 fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
     let k = {closure}
-    if n == 0 {{ Display.Show("s") }} else {{ k(n) given boold }}
+    n == 0 ? {{ Display.Show("s") }} ?? {{ k(n) given boold }}
 }}
 fn g(n: Int) -> String {{
-    if n > 5 {{ f(0) }} else {{ Display.Show(n) }}
+    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
 }}
 fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
 "#
@@ -1356,7 +1356,7 @@ effect Codec<T> =
     | decode(input: String) -> T?
 
 impl Codec<Bool> {
-    encode(value) => if value { "true" } else { "false" }
+    encode(value) => value ? { "true" } ?? { "false" }
     decode(input) => match input {
         "true" => Some(true)
         "false" => Some(false)
@@ -1365,7 +1365,7 @@ impl Codec<Bool> {
 }
 
 impl digits() for Codec<Bool> {
-    encode(value) => if value { "1" } else { "0" }
+    encode(value) => value ? { "1" } ?? { "0" }
     decode(input) => match input {
         "1" => Some(true)
         "0" => Some(false)
@@ -1578,7 +1578,7 @@ impl<k,T,R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Codec<{ ..R
         Field(k, field.encode(x), rest.encode(xs))
     }
     decode(wire) => match wire {
-        Field(key, x, xs) if key == k => {
+        Field(key, x, xs) when key == k => {
             let first = field.decode(x)!
             let others = rest.decode(xs)!
             Ok({ [k]: first, ..others })
@@ -1625,7 +1625,7 @@ type Event = | Start | Stop(Int) | Move(Int)
 fn inspect(e: Event) {
     match e {
         Start => 0
-        [tag](n) if tag == "Stop" => n + 1
+        [tag](n) when tag == "Stop" => n + 1
         [tag](n) => n
     }
 }
@@ -1801,7 +1801,7 @@ impl Gen<{ path: String, value: Int }> { gen => { path: "ok", value: 42 } }
 effect Build<F> = | build(name:String) -> Effect<F>?
 impl Build<{}> { build(name) => None }
 impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> requires { params: Gen<P>, rest: Build<R> } {
-    build(name) => if name == k { Some(Effect<F>.[k](params.gen)) } else { rest.build(name) }
+    build(name) => name == k ? { Some(Effect<F>.[k](params.gen)) } ?? { rest.build(name) }
 }
 fn build(n: String) -> Effect<Store>? requires b: Build<Store> { b.build(n) }
 fn check(n: String) -> String requires {} {
@@ -1850,7 +1850,7 @@ fn main() { Copy.copy(Text("ok")) }
     rejected(&src.replace("as U", "as T"), "alias must be fresh");
     rejected(&src.replace("..R", "..T"), "distinct declared");
     rejected(&src.replace("=> [k](x)", "=> [k](42)"), "expected");
-    rejected(&src.replace("[k](x) =>", "[k](x) if false =>"), "unguarded selected member");
+    rejected(&src.replace("[k](x) =>", "[k](x) when false =>"), "unguarded selected member");
     rejected(&src.replace("=> [k](x)", "=> [k](x,x)"), "one payload");
 }
 
@@ -1961,7 +1961,7 @@ fn main() { (display(Foo(2)),display(Foo("hey")),display(Foo(3)) given special()
     assert_eq!(run(text), r#"("2", "hey", "override")"#);
     rejected(&text.replace("display(Foo(2))", "display(2)"), "Expected a tagged union");
     rejected("fn leak<T>(x:T) { match x { [k](p) => p } }", "cannot escape");
-    rejected("fn name<T>(x:T) { match x { [k] if false => k } }", "unguarded");
+    rejected("fn name<T>(x:T) { match x { [k] when false => k } }", "unguarded");
     rejected("fn name<T>(x:T) { match x { [k] => k } }\nfn bad() { name }", "directly");
 }
 

@@ -10,7 +10,7 @@ import std/test.{Assert, Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
 error Missing(key: String)
 
 fn lookup(key: String) -> Result<Int, Missing> {
-    if key == "one" { Ok(1) } else { Err(Missing(key)) }
+    key == "one" ? { Ok(1) } ?? { Err(Missing(key)) }
 }
 
 fn green() -> Suite {
@@ -183,7 +183,7 @@ impl memory() for Store {
     Get(key) => {
         mut found = None
         for (k, v) in saved {
-            if k == key { found = Some(v) }
+            k == key ? { found = Some(v) }
         }
         found
     }

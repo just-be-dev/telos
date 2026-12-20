@@ -44,13 +44,13 @@ pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<
         ToggledDone(done) => ui.set(model) |> ui.emit(Toggled(done))
         ClickedEdit => ui.set({ editing: true, draft: task.title }) |> ui.focus(element_id(task, "title"))
         UpdatedDraft(text) => ui.set({ ..model, draft: text })
-        PressedDraftKey(key) => if key == "Escape" { stop_editing(model, task) } else { ui.set(model) }
+        PressedDraftKey(key) => key == "Escape" ? stop_editing(model, task) ?? ui.set(model)
         ClickedCancelEdit => stop_editing(model, task)
         SubmittedDraft => {
             let title = search.trim(model.draft)
-            if search.is_blank(title) {
+            search.is_blank(title) ? {
                 ui.set(model) |> ui.focus(element_id(task, "title"))
-            } else {
+            } ?? {
                 stop_editing(model, task) |> ui.emit(RequestedRename(title))
             }
         }
@@ -62,8 +62,8 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
     let title = task.title
     ui.li(fn() {
         ui.key(domain.key_of(task))
-        ui.class(if task.done { "task done" } else { "task" })
-        if model.editing {
+        ui.class(task.done ? "task done" ?? "task")
+        model.editing ? {
             ui.form(fn() {
                 ui.class("edit")
                 ui.aria("label", "Edit task")
@@ -80,7 +80,7 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                     ui.value(model.draft)
                     ui.on_input(fn(text: String) -> M { send(UpdatedDraft(text)) })
                     ui.on_key(fn(key: String) -> M? {
-                        if key == "Escape" { Some(send(PressedDraftKey(key))) } else { None }
+                        send(PressedDraftKey(key)) ?> key == "Escape"
                     })
                 })
                 ui.button(fn() {
@@ -92,7 +92,7 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                     ui.text("Cancel")
                 })
             })
-        } else {
+        } ?? {
             ui.input(fn() {
                 ui.id(element_id(task, "done"))
                 ui.attr("type", "checkbox")

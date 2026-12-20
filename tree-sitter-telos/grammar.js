@@ -70,7 +70,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $.compound_assignment_operator, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -99,7 +99,7 @@ module.exports = grammar({
     // the parser sees whether `=` follows (spec 5.3.1).
     [$._place_member, $._indexable_expression],
     [$._place_index, $._indexable_expression],
-    // `if ready() {` / `for x in xs() {` / `match find() {`: the `{` after a
+    // `while ready() {` / `for x in xs() {` / `match find() {`: the `{` after a
     // header call starts the body, not a trailing closure (spec 3.1.1). Both
     // readings are explored; the trailing one has lower dynamic precedence.
     [$.call_expression],
@@ -617,10 +617,28 @@ module.exports = grammar({
     // pipes. So `1..2..3` is a syntax error, `1 + 2..3` is `(1 + 2)..3` and
     // `x < 1..3` is `x < (1..3)`.
     _unhandled_expression: ($) => choice(
+      $._selection, $.pipe_expression,
+    ),
+
+    _selection: ($) => choice($._construction, $.fallback_expression),
+    _construction: ($) => choice($._predicate, $.conditional_expression),
+
+    conditional_expression: ($) => seq(
+      field('left', $._predicate),
+      field('operator', choice(alias($._conditional, '?'), alias($._reverse_conditional, '?>'))),
+      field('right', $._predicate),
+    ),
+
+    fallback_expression: ($) => prec.right(PREC.coalesce, seq(
+      field('left', $._construction),
+      field('operator', alias($._fallback, '??')),
+      field('right', $._selection),
+    )),
+
+    _predicate: ($) => choice(
       $._tight_expression,
       $.range_expression,
       alias($._loose_binary_expression, $.binary_expression),
-      $.pipe_expression,
     ),
 
     _tight_expression: ($) => choice(
@@ -643,7 +661,6 @@ module.exports = grammar({
       $.record_expression,
       $.list_expression,
       $.block,
-      $.if_expression,
       $.match_expression,
       $.for_expression,
       $.lambda_expression,
@@ -683,13 +700,6 @@ module.exports = grammar({
 
     list_expression: ($) => seq('[', commaSep($._expression), optional(','), ']'),
 
-    if_expression: ($) => prec.right(seq(
-      'if',
-      field('condition', $._expression),
-      field('consequence', alias($._header_block, $.block)),
-      optional(seq('else', field('alternative', choice($.block, $.if_expression)))),
-    )),
-
     match_expression: ($) => seq(
       'match',
       choice(
@@ -710,7 +720,7 @@ module.exports = grammar({
 
     match_arm: ($) => seq(
       field('pattern', choice($._pattern, $.member_pattern, seq('..', $.identifier))),
-      optional(seq('if', field('guard', $._expression))),
+      optional(seq('when', field('guard', $._expression))),
       '=>',
       field('value', $._expression),
     ),
@@ -767,7 +777,7 @@ module.exports = grammar({
       $._non_name_pattern,
     )),
 
-    // The body of an `if` or `for` and the arms of a `match`: the scanner lexes
+    // The body of a `while` or `for` and the arms of a `match`: the scanner lexes
     // a same-line `{` after a call as _brace_same_line, which may open either.
     _header_brace: ($) => choice('{', alias($._brace_same_line, '{')),
     _header_block: ($) => seq($._header_brace, repeat($._statement), '}'),
@@ -798,7 +808,7 @@ module.exports = grammar({
 
     _optional_postfix_expression: ($) => prec(PREC.postfix, seq(
       field('operand', $._tight_expression),
-      field('operator', choice('?', '!?')),
+      field('operator', choice(token.immediate('?'), token.immediate('!?'))),
     )),
 
     unary_expression: ($) => prec(PREC.unary, seq(
@@ -813,8 +823,7 @@ module.exports = grammar({
     ]),
 
     // Comparison and the logical operators bind looser than `..`.
-    _loose_binary_expression: ($) => binaryTable($._unhandled_expression, [
-      [PREC.coalesce, '??'],
+    _loose_binary_expression: ($) => binaryTable($._predicate, [
       [PREC.or, '||'],
       [PREC.and, '&&'],
       [PREC.equality, choice('==', '!=')],

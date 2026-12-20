@@ -51,8 +51,8 @@ fn infers_and_generalizes_top_level_functions() {
         "
 fn id(x) { x }
 fn pair() { (id(1), id(\"a\")) }
-fn even(n) { if n == 0 { true } else { odd(n - 1) } }
-fn odd(n) { if n == 0 { false } else { even(n - 1) } }
+fn even(n) { n == 0 ? { true } ?? { odd(n - 1) } }
+fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
 fn apply(f, x) { f(x) }
 fn inc() { apply(fn(n) { n + 1 }, 2) }
 fn add(a: Int, b: Int) { a + b }
@@ -78,13 +78,13 @@ fn infers_error_rows_and_checks_them_against_result_declarations() {
 error A
 error B
 error NotFound(id: Int)
-fn pick(n: Int) { if n == 0 { A } else { if n == 1 { B } else { n } } }
+fn pick(n: Int) { n == 0 ? { A } ?? { n == 1 ? { B } ?? { n } } }
 fn handled() { match pick(3) {
     Ok(n) => n
     Err(A) => 0
     Err(B) => 1
 } }
-fn find(n: Int) -> Result<Int, NotFound> { if n > 0 { n } else { NotFound(n) } }
+fn find(n: Int) -> Result<Int, NotFound> { n > 0 ? { n } ?? { NotFound(n) } }
 fn propagate() -> Result<Int, NotFound> { find(1)! + 1 }
 fn id_of() { match find(1) { Ok(n) => n
     Err(NotFound(id)) => id } }
@@ -185,16 +185,16 @@ fn insertions(text: &str) -> Vec<(String, Wrap, Target)> {
 #[test]
 fn declared_results_complete_each_tail() {
     let got = insertions(
-        "error A\nfn f(n: Int) -> Result<Int, A> { if n == 0 { A } else { match n { 1 => 10\n _ => n } } }",
+        "error A\nfn f(n: Int) -> Result<Int, A> { n == 0 ? { A } ?? { match n { 1 => 10\n _ => n } } }",
     );
     assert_eq!(
         got,
         [("10".into(), Wrap::Ok, Target::Value), ("n".into(), Wrap::Ok, Target::Value)]
     );
-    let got = insertions("fn f(n: Int) -> Option<Int> { if n == 0 { None } else { n } }");
+    let got = insertions("fn f(n: Int) -> Option<Int> { n == 0 ? { None } ?? { n } }");
     assert_eq!(got, [("n".into(), Wrap::Some, Target::Value)]);
     let got = insertions(
-        "error A\nfn f(n: Int) -> Result<Option<Int>, A> { if n == 0 { None } else { n } }",
+        "error A\nfn f(n: Int) -> Result<Option<Int>, A> { n == 0 ? { None } ?? { n } }",
     );
     assert_eq!(
         got,
@@ -283,13 +283,7 @@ fn a_unit_transition_returns_the_state_whatever_its_shape() {
         ("Unit", "Pair<Int>", "(0, 0)", "(1, 2)", "(s, 0)"),
         // A `Unit` payload behind an alias, a result or an option.
         ("Done", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
-        (
-            "Result<Unit, Full>",
-            "(Int, Int)",
-            "(0, 0)",
-            "if true { Full } else { (1, 2) }",
-            "(s, 0)",
-        ),
+        ("Result<Unit, Full>", "(Int, Int)", "(0, 0)", "true ? { Full } ?? { (1, 2) }", "(s, 0)"),
         ("Unit?", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
         ("Result<Unit?, Full>", "(Int, Int)", "(0, 0)", "(1, 2)", "(s, 0)"),
         // The state itself, and a tuple the body builds before returning it.
@@ -403,18 +397,18 @@ fn a_reply_transition_from_a_tuple_state_needs_the_pair() {
 
 #[test]
 fn inferred_returns_take_the_least_outer_shape() {
-    let r = verified("error A\nfn f(n: Int) { if n == 0 { A } else { n } }");
+    let r = verified("error A\nfn f(n: Int) { n == 0 ? { A } ?? { n } }");
     assert_eq!(r.types["f"], "fn(Int) -> Result<Int, A>");
-    let r = verified("fn f(n: Int) { if n == 0 { None } else { n } }");
+    let r = verified("fn f(n: Int) { n == 0 ? { None } ?? { n } }");
     assert_eq!(r.types["f"], "fn(Int) -> Int?");
-    let r = verified("fn f(n: Int) { if n == 0 { None } else { Some(n) } }");
+    let r = verified("fn f(n: Int) { n == 0 ? { None } ?? { Some(n) } }");
     assert_eq!(r.types["f"], "fn(Int) -> Int?");
     assert!(r.elaboration.insertions.is_empty());
 }
 
 #[test]
 fn closures_are_destinations() {
-    let r = verified("error A\nfn f() { let g = fn(n: Int) { if n == 0 { A } else { n } }\n g }");
+    let r = verified("error A\nfn f() { let g = fn(n: Int) { n == 0 ? { A } ?? { n } }\n g }");
     assert_eq!(r.types["f"], "fn() -> fn(Int) -> Result<Int, A>");
 }
 
@@ -440,9 +434,9 @@ fn operators_conditionals_and_calls() {
     rejects("fn f() { f == f }", &["error[not-comparable]@1"]);
     // The operand type is only known to be a function after the comparison.
     rejects("fn f(a, b) { let r = a == b\n a(1) }", &["error[not-comparable]@1"]);
-    rejects("fn f(b: Bool) { if b { 1 } }", &["error[if-without-else]@1"]);
-    rejects("fn f(b: Bool) { if b { 1 } else { \"a\" } }", &["error[type-mismatch]@1"]);
-    rejects("fn f() { if 1 { 1 } else { 2 } }", &["error[type-mismatch]@1"]);
+    verified("fn f(b: Bool) -> Int? { b ? 1 }");
+    rejects("fn f(b: Bool) { b ? { 1 } ?? { \"a\" } }", &["error[type-mismatch]@1"]);
+    rejects("fn f() { 1 ? { 1 } ?? { 2 } }", &["error[type-mismatch]@1"]);
     rejects("fn g(a, b) { a }\nfn f() { g(1) }", &["error[arity]@2"]);
     rejects("fn f() { 1(2) }", &["error[not-callable]@1"]);
     rejects(
@@ -455,7 +449,7 @@ fn operators_conditionals_and_calls() {
 fn errors_results_and_propagation() {
     rejects("error Boom\nfn f() -> Int { Boom }", &["error[no-error-layer]@2"]);
     rejects(
-        "error Boom\nerror Bang\nfn f(b: Bool) -> Result<Int, Boom> { if b { 1 } else { Bang } }",
+        "error Boom\nerror Bang\nfn f(b: Bool) -> Result<Int, Boom> { b ? { 1 } ?? { Bang } }",
         &["error[undeclared-error]@3"],
     );
     rejects("fn g() { 1! }", &["error[propagate-non-result]@1"]);
@@ -470,7 +464,7 @@ fn errors_results_and_propagation() {
 #[test]
 fn patterns_and_coverage() {
     rejects(
-        "error A\nerror B\nfn f(n: Int) { if n == 0 { A } else { if n == 1 { B } else { n } } }\nfn g() { match f(3) { Ok(n) => n\n Err(A) => 0 } }",
+        "error A\nerror B\nfn f(n: Int) { n == 0 ? { A } ?? { n == 1 ? { B } ?? { n } } }\nfn g() { match f(3) { Ok(n) => n\n Err(A) => 0 } }",
         &["error[non-exhaustive]@4"],
     );
     rejects("fn g(n: Int) { match n { _ => 0\n 1 => 1 } }", &["error[unreachable]@2"]);

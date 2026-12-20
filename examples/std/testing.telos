@@ -20,7 +20,7 @@ fn reorder(items: List<String>, target: Int) -> List<Order> requires Stock {
     mut orders: List<Order> = []
     for item in items {
         let level = Stock.Level(item)
-        if level < target {
+        level < target ? {
             orders = append(orders, { item: item, quantity: target - level })
         }
     }
@@ -49,7 +49,7 @@ fn main() -> Result<String, TestsFailed> {
                 let orders = reorder(["tea", "milk"], 5) given impl Stock {
                     Level(item) => {
                         expect(item == "tea" || item == "milk", "unexpected item {item}")
-                        if item == "tea" { 1 } else { 9 }
+                        item == "tea" ? 1 ?? 9
                     }
                 }
                 let only = require_some(List.get(orders, 0))

@@ -46,5 +46,5 @@ fn twice(f: fn(Int) -> Int, x: Int) -> Int {
 }
 
 fn charge(amount: Int) -> Result<Int, Overdrawn> {
-    if amount > 100 { Err(Overdrawn(amount)) } else { Ok(amount) }
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
 }

@@ -19,7 +19,7 @@ pub fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U>
     mut buffer = []
     for input in source {
         let item = transform(input)
-        if n == length(buffer) {
+        n == length(buffer) ? {
             mut grown = filled(2 * n + 1, item)
             mut i = 0
             while i < n {
@@ -66,7 +66,7 @@ pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
     mut seed = None
     for inner in lists {
         for item in inner {
-            if total == 0 {
+            total == 0 ? {
                 seed = Some(item)
             }
             total += 1
@@ -114,13 +114,13 @@ pub fn sort_by<T, R>(items: List<T>, less: fn(T, T) -> Bool requires R) -> List<
                 // Take from the right run only when its head goes strictly before
                 // the left run's head: that keeps equal items in order.
                 mut take_left = i < middle
-                if take_left && j < high {
+                take_left && j < high ? {
                     take_left = less(source[j], source[i]) == false
                 }
-                if take_left {
+                take_left ? {
                     target[k] = source[i]
                     i += 1
-                } else {
+                } ?? {
                     target[k] = source[j]
                     j += 1
                 }
@@ -140,7 +140,7 @@ pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<
     let verdicts = map(items, keep)
     mut kept = 0
     for verdict in verdicts {
-        if verdict {
+        verdict ? {
             kept += 1
         }
     }
@@ -152,10 +152,10 @@ pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<
             mut y = 0
             mut i = 0
             for item in items {
-                if verdicts[i] {
+                verdicts[i] ? {
                     yes[y] = item
                     y += 1
-                } else {
+                } ?? {
                     no[i - y] = item
                 }
                 i += 1
@@ -166,9 +166,9 @@ pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<
 }
 
 fn smaller(a: Int, b: Int) -> Int {
-    if a < b {
+    a < b ? {
         a
-    } else {
+    } ?? {
         b
     }
 }

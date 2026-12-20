@@ -17,7 +17,7 @@ pub fn count<S>(source: S) -> Int requires Iterate<S> {
 
 pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
-        if test(item) {
+        test(item) ? {
             return true
         }
     }
@@ -26,7 +26,7 @@ pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
 
 pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
-        if test(item) == false {
+        test(item) == false ? {
             return false
         }
     }
@@ -35,7 +35,7 @@ pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
 
 pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
-        if wanted(item) {
+        wanted(item) ? {
             return item
         }
     }
@@ -91,7 +91,7 @@ pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
 pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
-            Some(b) if b < n => best
+            Some(b) when b < n => best
             _ => n
         }
     }
@@ -100,7 +100,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
 pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
-            Some(b) if b > n => best
+            Some(b) when b > n => best
             _ => n
         }
     }
@@ -141,9 +141,9 @@ pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
 impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
     Start(Taken(inner, count)) => (count, Iterate.Start(inner))
     Next(Taken(inner, _), (left, state)) => {
-        if left <= 0 {
+        left <= 0 ? {
             None
-        } else {
+        } ?? {
             match Iterate.Next(inner, state) {
                 Some((item, next)) => (item, (left - 1, next))
                 None => None
@@ -170,10 +170,10 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    if skip > 0 {
+                    skip > 0 ? {
                         skip -= 1
                         current = next
-                    } else {
+                    } ?? {
                         answer = Some((item, (0, next)))
                         searching = false
                     }
@@ -244,10 +244,10 @@ impl<S, T, St, R> Iterate<Filtered<S, fn(T) -> Bool requires R>, T, St>
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    if keep(item) {
+                    keep(item) ? {
                         answer = Some((item, next))
                         searching = false
-                    } else {
+                    } ?? {
                         current = next
                     }
                 }

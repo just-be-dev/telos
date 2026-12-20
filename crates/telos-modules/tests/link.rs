@@ -132,7 +132,7 @@ pub machine meter(start: Int) for Meter {
 }
 
 pub fn mode(on: Bool) -> Mode {
-    if on { On } else { Off }
+    on ? { On } ?? { Off }
 }
 ";
 
@@ -344,7 +344,7 @@ pub error Wider = ..base.Bounds | Empty
 pub error Empty
 
 pub fn checked(n: Int) -> Result<Int, Wider> {
-    if n > 10 { Err(base.TooBig(n)) } else if n < 0 { Err(base.Negative) } else { Ok(n) }
+    n > 10 ? { Err(base.TooBig(n)) } ?? n < 0 ? { Err(base.Negative) } ?? { Ok(n) }
 }
 
 pub fn asked() -> Int requires base.Reader<Int> {

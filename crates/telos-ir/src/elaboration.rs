@@ -26,6 +26,8 @@ pub enum Wrap {
     Some,
     /// `Ok(Some(x))`.
     OkSome,
+    /// Evaluate the selected tail and return Unit.
+    Discard,
 }
 
 /// Which part of the value at an [`Insertion`]'s span is wrapped.

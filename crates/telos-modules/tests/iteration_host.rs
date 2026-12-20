@@ -33,7 +33,7 @@ fn logged(body) {
 }
 
 fn check(message: String) -> Result<Int, Bad> {
-    if message == "bad" { Err(Bad(message)) } else { Ok(1) }
+    message == "bad" ? { Err(Bad(message)) } ?? { Ok(1) }
 }
 
 // The body logs each item: the body waits at the host between two Next requests.
@@ -52,7 +52,7 @@ fn until_stop(box: String) -> Int requires { Mail, Log } {
     logged(fn(_) {
         mut n = 0
         for message in Inbox(box) {
-            if message == "stop" { break }
+            message == "stop" ? { break }
             n += 1
         }
         n
@@ -62,7 +62,7 @@ fn until_stop(box: String) -> Int requires { Mail, Log } {
 fn first_long(box: String) -> String? requires { Mail, Log } {
     logged(fn(_) {
         for message in Inbox(box) {
-            if message != "a" { return Some(message) }
+            message != "a" ? { return Some(message) }
         }
         None
     })

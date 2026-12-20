@@ -22,7 +22,7 @@
 | Compare `fold(xs, 0) { s, n => s + n }` with `fold(xs, 0, fn(s, n) { s + n })` | Check, evaluate and report both identically. A block without `=>` is a zero-parameter closure. |
 | Write `return`, `break` or an operation inside a trailing closure | Treat each as inside the explicit `fn`: `return` leaves the closure, `break` cannot reach an outer loop and the operation is handled where the closure runs. |
 | Write `f() { a: 1 }`, `f() { 1 } { 2 }` or `x <\| f() { y => y }` | Reject each. A trailing closure is never a record, a call takes one and `<\|` or `<-` cannot add an argument after it. |
-| Write `if ready() { body }` and `if ready() { n => n } { body }` | Run `body` when `ready()` holds. Reject the second; a header call takes its closure inside parentheses. |
+| Write `while ready() { body }` and `while ready() { n => n } { body }` | Run `body` when `ready()` holds. Reject the second; a header call takes its closure inside parentheses. |
 | Configure `seeded_random(42)` and use it with `given` | Check only the declared configuration argument. |
 
 ### 12.22 Pipelines

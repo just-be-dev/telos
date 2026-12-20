@@ -38,7 +38,7 @@ test("match yields the first matching arm's value; literals, tuples, Bool and ()
 fn sign(n) {
     match n {
         0 => "zero"
-        n => if n > 0 { "positive" } else { "negative" }
+        n => n > 0 ? { "positive" } ?? { "negative" }
     }
 }
 fn both(pair) {
@@ -57,7 +57,7 @@ fn main() { (sign(0), sign(5), sign(-2), both((true, false)), both((false, false
 test("§8.2: matching a captured Result, with nested error patterns", () => {
   const source = `${ERRORS}
 fn lookup(id) {
-    if id == 1 { Ok("Ada") } else if id == 2 { Err(NotFound(id)) } else { Err(Unavailable("down")) }
+    id == 1 ? { Ok("Ada") } ?? id == 2 ? { Err(NotFound(id)) } ?? { Err(Unavailable("down")) }
 }
 fn label(id) {
     match lookup(id) {
@@ -101,7 +101,7 @@ fn main() {
 
 test("! and bare errors inside a match leave the enclosing function, which completes with a Result", () => {
   const source = `${ERRORS}
-fn find(id) { if id > 0 { Ok(id * 10) } else { Err(Unavailable("offline")) } }
+fn find(id) { id > 0 ? { Ok(id * 10) } ?? { Err(Unavailable("offline")) } }
 // The spec's shape: propagate first, then match the success value.
 fn require(id) {
     match (find(id)!) {
@@ -163,7 +163,7 @@ fn stop() {
     42
 }
 fn nested() { Err(NotFound(Unavailable("down"))) }
-fn forward(flag) { if flag { NotFound(2) } else { Ok(3) } }
+fn forward(flag) { flag ? { NotFound(2) } ?? { Ok(3) } }
 fn main() { (stop(), nested(), forward(false), Err(NotFound(4))) }
 `;
   assert.equal(run(source), '(Err(NotFound(1)), Err(Unavailable("down")), Ok(3), Err(NotFound(4)))');
@@ -325,7 +325,7 @@ test("unknown constructors and machine-private states are rejected in a function
 test("match syntax: arms on their own lines, at least one arm, optional guards", () => {
   throwsTelos(() => load(`fn f(x) { match x {} }`), "syntax", /at least one arm/);
   // Guards (§2.3.4) were outside the prototype's subset; the runtime implements them.
-  const guarded = load(`fn f(x: Int) -> Int {\n    match x {\n        n if n > 0 => 1\n        _ => 0\n    }\n}`);
+  const guarded = load(`fn f(x: Int) -> Int {\n    match x {\n        n when n > 0 => 1\n        _ => 0\n    }\n}`);
   assert.deepEqual([guarded.call("f", 5n), guarded.call("f", -1n)], [1n, 0n]);
   throwsTelos(() => load(`fn f(x) { match x { 1 => 1 _ => 0 } }`), "syntax", /new line/);
 });

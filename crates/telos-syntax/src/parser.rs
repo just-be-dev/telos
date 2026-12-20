@@ -194,7 +194,7 @@ struct Parser<'s> {
     max_depth: u32,
     /// Spans of parenthesized calls, which a pipe calls as a whole.
     grouped: HashSet<Span>,
-    /// Parsing the header of an `if`, `while`, `for` or `match`, outside any
+    /// Parsing the header of a `while`, `for` or `match`, outside any
     /// bracket: a `{` after a call ends the header instead of starting a
     /// trailing closure (spec §3.1.1).
     header: Header,
@@ -208,7 +208,7 @@ struct Parser<'s> {
 enum Header {
     /// Anywhere a trailing closure may follow a call.
     None,
-    /// The header of an `if`, `while` or `for`: a `{` after a call starts the body.
+    /// The header of a `while` or `for`: a `{` after a call starts the body.
     Block,
     /// The scrutinee of a `match`: a `{` after a call starts the arms.
     Match,
@@ -507,7 +507,7 @@ impl Parser<'_> {
         result
     }
 
-    /// The expression in the header of an `if`, `while`, `for` or `match`.
+    /// The expression in the header of a `while`, `for` or `match`.
     fn header_expression(&mut self, header: Header) -> PResult<Expr> {
         self.with_header(header, Self::expression)
     }
@@ -1478,7 +1478,7 @@ impl Parser<'_> {
                 let span = self.span_from(clause_start);
                 clauses.push(Clause { op, patterns, resume, body, span });
             } else {
-                if (self.is_upper_at(0) || self.is_ident()) && self.is_kw_at(Keyword::If, 1) {
+                if (self.is_upper_at(0) || self.is_ident()) && self.is_word_at("when", 1) {
                     return Err(syntax_error(
                         "Guards are allowed on match and catch arms only, not on operation clauses",
                         self.peek_at(1).span,
@@ -2402,21 +2402,89 @@ impl Parser<'_> {
             && !a.newline_before
     }
 
-    /// `left ?? right ?? ...`, associating to the right.
+    /// The two construction operators share a non-associative precedence
+    /// between ordinary binary expressions and right-associative fallback.
+    fn at_conditional(&self) -> bool {
+        self.is_sym(Symbol::Question)
+            && !self.peek().newline_before
+            && self.prev_end < self.start()
+            && !self.at_coalesce()
+    }
+
+    #[inline(never)]
+    fn conditional_tail(&mut self, start: u32, left: Expr) -> PResult<Expr> {
+        self.nested(|p| {
+            let q = p.next_as(LayoutRole::Infix).span;
+            let joined = p.start() == q.end;
+            let reverse = joined && p.is_sym(Symbol::Gt);
+            if reverse {
+                p.next_as(LayoutRole::Joined);
+            } else if joined {
+                return Err(syntax_error("Separate both sides of infix `?` with whitespace", q));
+            }
+            if p.start() == p.prev_end || p.is_eof() {
+                return Err(p.error_here(
+                    "Expected whitespace and an operand after the conditional operator",
+                ));
+            }
+            let right = p.binary(0)?;
+            if p.at_conditional() {
+                return Err(p.error_here("Parenthesize nested `?` or `?>` expressions"));
+            }
+            let (cond, value) = if reverse { (right, left) } else { (left, right) };
+            // Fuse a directly paired fallback into a branch. Both arms then
+            // retain tail calls and the enclosing return conversions.
+            let otherwise = if p.at_coalesce() {
+                p.fallback_operator()?;
+                Some(Else::Block(Self::branch(p.selection()?)))
+            } else {
+                None
+            };
+            let span = p.span_from(start);
+            let branch = If { cond, then: Self::branch(value), otherwise, span };
+            Ok(Expr { kind: ExprKind::If(Box::new(branch)), span })
+        })
+    }
+
+    fn branch(expr: Expr) -> Block {
+        let span = expr.span;
+        match expr.kind {
+            ExprKind::Block(block) => block,
+            _ => Block { stmts: vec![Stmt { kind: StmtKind::Expr(expr), span }], span },
+        }
+    }
+
+    fn fallback_operator(&mut self) -> PResult<Span> {
+        let left = self.prev_end;
+        let first = self.next_as(LayoutRole::Infix).span;
+        let last = self.next_as(LayoutRole::Joined).span;
+        let span = Span::new(first.start, last.end);
+        if first.start == left || last.end == self.start() {
+            return Err(syntax_error("Separate both sides of `??` with whitespace", span));
+        }
+        Ok(span)
+    }
+
+    fn selection(&mut self) -> PResult<Expr> {
+        let start = self.start();
+        let left = self.binary(0)?;
+        if self.at_conditional() {
+            self.conditional_tail(start, left)
+        } else if self.at_coalesce() {
+            self.coalesce_tail(start, left)
+        } else {
+            Ok(left)
+        }
+    }
+
     #[inline(never)]
     fn coalesce_tail(&mut self, start: u32, left: Expr) -> PResult<Expr> {
-        self.enter()?;
-        let first = self.next_as(LayoutRole::Infix).span;
-        let second = self.next_as(LayoutRole::Joined).span;
-        let op_span = Span::new(first.start, second.end);
-        let right_start = self.start();
-        let mut right = self.binary(0)?;
-        if self.at_coalesce() {
-            right = self.coalesce_tail(right_start, right)?;
-        }
-        self.depth -= 1;
-        let kind = ExprKind::Coalesce { value: Box::new(left), fallback: Box::new(right), op_span };
-        Ok(Expr { kind, span: self.span_from(start) })
+        self.nested(|p| {
+            let op_span = p.fallback_operator()?;
+            let fallback = Box::new(p.selection()?);
+            let kind = ExprKind::Coalesce { value: Box::new(left), fallback, op_span };
+            Ok(Expr { kind, span: p.span_from(start) })
+        })
     }
 
     // --- statements and blocks -----------------------------------------------
@@ -2572,10 +2640,7 @@ impl Parser<'_> {
     fn expression(&mut self) -> PResult<Expr> {
         self.enter()?;
         let start = self.start();
-        let mut left = self.binary(0)?;
-        if self.at_coalesce() {
-            left = self.coalesce_tail(start, left)?;
-        }
+        let mut left = self.selection()?;
         if self.pipe_operator().is_some() || self.is_kw(Keyword::Given) {
             left = self.expression_tail(start, left)?;
         }
@@ -2859,7 +2924,7 @@ impl Parser<'_> {
                         && self.has_top_level_arrow()
                     {
                         return Err(self.error_here(
-                            "A `{` after a call in the header of an `if`, `while` or `for` \
+                            "A `{` after a call in the header of a `while` or `for` \
                              starts its body, not a trailing closure: parenthesize the call",
                         ));
                     }
@@ -2893,6 +2958,7 @@ impl Parser<'_> {
                     self.next_as(LayoutRole::Postfix);
                     ExprKind::Forward { operand: Box::new(expr), star: span }
                 }
+                Symbol::Question if span.start != self.prev_end => break,
                 Symbol::Question => {
                     let next = self.peek_at(1);
                     let adjacent = next.span.start == span.end;
@@ -2945,7 +3011,7 @@ impl Parser<'_> {
         }
     }
 
-    /// A `{` on the line of a call's `)`, outside the header of an `if`, `while`,
+    /// A `{` on the line of a call's `)`, outside the header of a `while`,
     /// `for` or `match`: a trailing closure (spec §3.1.1).
     fn at_trailing_closure(&self) -> bool {
         self.header == Header::None && self.is_sym(Symbol::LBrace) && !self.peek().newline_before
@@ -3041,7 +3107,6 @@ impl Parser<'_> {
             TokenKind::Symbol(Symbol::LParen) => self.parenthesized(),
             TokenKind::Symbol(Symbol::LBrace) if self.at_record() => self.record_expr(),
             TokenKind::Symbol(Symbol::LBrace) => self.block_expr(),
-            TokenKind::Keyword(Keyword::If) => self.if_expr_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),
             TokenKind::Keyword(Keyword::Fn) => self.lambda(),
             TokenKind::Keyword(Keyword::Impl) => {
@@ -3102,15 +3167,13 @@ impl Parser<'_> {
     }
 
     /// Whether a value follows `break` or `return`: it must start on the keyword's
-    /// line (provisional: audit decision P2), and a closing bracket, a comma or
-    /// `else` ends a bare transfer.
+    /// line (provisional: audit decision P2), and a closing bracket, or a comma ends a bare transfer.
     fn starts_transfer_value(&self) -> bool {
         let token = self.peek();
         !token.newline_before
             && !matches!(
                 token.kind,
                 TokenKind::Eof
-                    | TokenKind::Keyword(Keyword::Else)
                     | TokenKind::Symbol(
                         Symbol::RBrace | Symbol::RParen | Symbol::RBracket | Symbol::Comma
                     )
@@ -3185,12 +3248,6 @@ impl Parser<'_> {
         Ok(Expr { kind: ExprKind::Block(block), span })
     }
 
-    fn if_expr_expr(&mut self) -> PResult<Expr> {
-        let if_expr = self.if_expr()?;
-        let span = if_expr.span;
-        Ok(Expr { kind: ExprKind::If(Box::new(if_expr)), span })
-    }
-
     fn parenthesized(&mut self) -> PResult<Expr> {
         self.with_header(Header::None, Self::parenthesized_inner)
     }
@@ -3221,25 +3278,6 @@ impl Parser<'_> {
         }
         self.expect_sym(Symbol::RParen)?;
         Ok(Expr { kind: ExprKind::Tuple(items), span: self.span_from(open.start) })
-    }
-
-    fn if_expr(&mut self) -> PResult<If> {
-        self.nested(|p| {
-            let start = p.expect_kw(Keyword::If)?.start;
-            let cond = p.header_expression(Header::Block)?;
-            let then = p.block()?;
-            let otherwise = if p.is_kw(Keyword::Else) {
-                p.next();
-                Some(if p.is_kw(Keyword::If) {
-                    Else::If(Box::new(p.if_expr()?))
-                } else {
-                    Else::Block(p.block()?)
-                })
-            } else {
-                None
-            };
-            Ok(If { cond, then, otherwise, span: p.span_from(start) })
-        })
     }
 
     // Pattern guards must be pure. Predicates may perform effects, so
@@ -3312,7 +3350,7 @@ impl Parser<'_> {
         self.is_word("catch") && !self.peek().newline_before && self.is_sym_at(Symbol::LBrace, 1)
     }
 
-    /// `{ pattern [if guard] => body ... }`, one arm per line: the arms of a `match` or
+    /// `{ pattern [when guard] => body ... }`, one arm per line: the arms of a `match` or
     /// a `catch` (`what`). Guards are provisional (audit decision P1).
     fn arms(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
         self.with_header(Header::None, |p| p.arm_list(what))
@@ -3358,7 +3396,7 @@ impl Parser<'_> {
             } else {
                 self.pattern()?
             };
-            let guard = if self.is_kw(Keyword::If) {
+            let guard = if self.is_word("when") {
                 self.next();
                 Some(self.expression()?)
             } else {

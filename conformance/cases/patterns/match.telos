@@ -7,7 +7,7 @@ error Unavailable(reason: String)
 fn sign(n) {
     match n {
         0 => "zero"
-        n => if n > 0 { "positive" } else { "negative" }
+        n => n > 0 ? { "positive" } ?? { "negative" }
     }
 }
 fn both(pair) {
@@ -30,7 +30,7 @@ fn literals() {
 }
 
 fn lookup(id) {
-    if id == 1 { Ok("Ada") } else if id == 2 { Err(NotFound(id)) } else { Err(Unavailable("down")) }
+    id == 1 ? { Ok("Ada") } ?? id == 2 ? { Err(NotFound(id)) } ?? { Err(Unavailable("down")) }
 }
 fn label(id) {
     match lookup(id) {

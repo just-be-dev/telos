@@ -77,6 +77,7 @@ const fn wrap(w: Wrap) -> ir::Wrap {
         Wrap::Ok => ir::Wrap::Ok,
         Wrap::Some => ir::Wrap::Some,
         Wrap::OkSome => ir::Wrap::OkSome,
+        Wrap::Discard => ir::Wrap::Discard,
     }
 }
 
@@ -133,7 +134,7 @@ mod tests {
         let source = telos_core::Source::new(
             "t.telos",
             "effect Log =\n    | Info(m: String) -> Unit\nerror Zero\n\
-             fn div(a: Int, b: Int) -> Result<Int, Zero> {\n  if b == 0 { Zero } else { a }\n}\n\
+             fn div(a: Int, b: Int) -> Result<Int, Zero> {\n  b == 0 ? Zero ?? a\n}\n\
              fn note() { Log.Info(\"x\") }\n",
         )
         .expect("small source");

@@ -32,7 +32,7 @@
 //! compiler of the runtime that runs it. The version changes whenever the bytes of
 //! some checked program would change meaning: the tree or a decision gains, loses
 //! or reorders a field or a variant, or the runtime starts reading a decision
-//! differently. `crates/telos/tests/artifacts.rs` pins version 1 with a committed artifact that
+//! differently. `crates/telos/tests/artifacts.rs` pins version 2 with a committed artifact that
 //! must decode and re-encode byte for byte.
 //!
 //! # Trust and bounds
@@ -60,7 +60,7 @@ use crate::elaboration::{Completion, Insertion, RowArg, Rows, Target, Wrap};
 pub const MAGIC: [u8; 8] = *b"\x89TELOS\r\n";
 
 /// The format version this crate writes and the only one it reads.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: usize = 24;
@@ -820,7 +820,7 @@ sum!(ast::Decl {
 
 sum!(ast::RowMember { Field, Constructor, Operation(op) });
 
-sum!(Wrap { Ok, Some, OkSome });
+sum!(Wrap { Ok, Some, OkSome, Discard });
 sum!(Target { Value, Reply, Recovery, Absence });
 sum!(RowArg { Known(w), Inherited });
 

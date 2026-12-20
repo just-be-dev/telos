@@ -336,25 +336,25 @@ pub struct Lambda {
     pub body: Block,
 }
 
-/// `if cond { ... } else ...`.
+/// Shared lowering of conditional operators and subjectless matches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct If {
     /// The condition.
     pub cond: Expr,
-    /// The `then` branch.
+    /// The value when the predicate holds.
     pub then: Block,
-    /// The `else` branch, if any.
+    /// With no fallback, construct an option around the selected value.
     pub otherwise: Option<Else>,
-    /// From `if` to the end of the last branch.
+    /// The complete expression, including the predicate in either order.
     pub span: Span,
 }
 
-/// The `else` branch of an [`If`].
+/// The fallback of an [`If`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Else {
-    /// `else { ... }`.
+    /// The fallback value.
     Block(Block),
-    /// `else if ...`.
+    /// Another predicate in a subjectless match.
     If(Box<If>),
 }
 
@@ -363,7 +363,7 @@ pub enum Else {
 pub struct MatchArm {
     /// The pattern.
     pub pattern: Pattern,
-    /// `if cond` after the pattern (provisional: audit decision P1): a pure,
+    /// `when cond` after the pattern (provisional: audit decision P1): a pure,
     /// infallible `Bool` run after the pattern matched, with its names bound. A
     /// guarded arm never counts toward coverage (§2.3.4).
     pub guard: Option<Expr>,
@@ -481,7 +481,7 @@ pub enum ExprKind {
     Block(Block),
     /// `fn(...) { ... }`.
     Lambda(Box<Lambda>),
-    /// `if ... { ... } else ...`.
+    /// Conditional construction, paired selection or subjectless match.
     If(Box<If>),
     /// `-e`.
     Negate(Box<Expr>),

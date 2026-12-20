@@ -83,10 +83,10 @@ fn draw(f: fn() -> Int requires Clock) -> Int requires { Random, Logger } {
 //                 ^ variable.special
     let p = Directory.Find(id)!?
 //                            ^ operator
-    if first == 1 { first } else { -2 }
-//  ^ keyword.control
-//                          ^ keyword.control
-//                                 ^ operator
+    first == 1 ? { first } ?? { -2 }
+//             ^ operator
+//                          ^ operator
+//                              ^ operator
     (first, first)
 //  ^ punctuation.bracket
 }

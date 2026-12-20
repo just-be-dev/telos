@@ -4,10 +4,10 @@ error NotFound(key: String)
 
 fn main() -> Int { 40 + 2 }
 fn add(a: Int, b: Int) -> Int { a + b }
-fn negate(flag: Bool) -> Bool { if flag { false } else { true } }
+fn negate(flag: Bool) -> Bool { flag ? { false } ?? { true } }
 fn echo(text: String) -> String { text }
 fn swap(a, b) { (b, a) }
 fn find(key: String) -> Result<Int, NotFound> {
-    if key == "a" { Ok(1) } else { Err(NotFound(key)) }
+    key == "a" ? { Ok(1) } ?? { Err(NotFound(key)) }
 }
 fn deep(n: Int) -> Int { deep(n + 1) + 1 }

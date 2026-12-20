@@ -22,14 +22,14 @@ pub fn agent<F, R>(prompt: String, turns: Int,
     mut messages: List<Message> = [User(prompt)]
     mut remaining = turns
     loop {
-        if remaining <= 0 { TurnLimit }
+        remaining <= 0 ? { TurnLimit }
         remaining -= 1
         match Model.Generate(messages, catalog) {
             Answer(text) => return text
             Call(id, name, args) => {
                 for message in messages {
                     match message {
-                        Observation(previous, _) if previous == id => DuplicateCall
+                        Observation(previous, _) when previous == id => DuplicateCall
                         _ => ()
                     }
                 }

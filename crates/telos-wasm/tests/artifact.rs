@@ -202,7 +202,7 @@ fn values_and_limits(r: &mut Recorder) {
     let p = r.program(
         "values.telos",
         "fn double(n: Int) -> Int { n * 2 }\n\
-         fn deep(n: Int) -> Int { if n == 0 { 0 } else { 1 + deep(n - 1) } }\n\
+         fn deep(n: Int) -> Int { n == 0 ? 0 ?? 1 + deep(n - 1) }\n\
          fn divide(a: Int, b: Int) -> Int { a / b }\n\
          fn filled(n: Int) -> Int { List.length(List.filled(n, 0)) }\n\
          fn shapes() -> (List<Float>, Option<String>, Range) { ([1.5, -0.0], Some(\"x\"), 1..3) }\n",
@@ -297,7 +297,7 @@ fn refused_and_deep(r: &mut Recorder) {
     r.artifact(&bytes[..5]);
     r.artifact(&bytes[..bytes.len() - 1]);
     let mut version = bytes.clone();
-    version[8] = 2;
+    version[8] = 1;
     r.artifact(&version);
     let mut damaged = bytes.clone();
     let last = damaged.len() - 1;

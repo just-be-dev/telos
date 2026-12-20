@@ -39,7 +39,7 @@ pub fn count(shape: Shape) -> Int {
 }
 
 pub fn check(n: Int, ok: Bool) -> Result<Int, TooBig | Invalid> {
-    if ok == false { Err(Invalid) } else if n > 10 { Err(TooBig(10, n)) } else { Ok(n) }
+    ok == false ? { Err(Invalid) } ?? n > 10 ? { Err(TooBig(10, n)) } ?? { Ok(n) }
 }
 
 pub fn tick() -> Int requires Clock {

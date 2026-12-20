@@ -20,6 +20,6 @@ fn review(text: String) -> (Int, Bool) requires Approval {
     {
         let n = Counter.Next
         let ok = Approval.Wait(text)
-        if ok { (n, true) } else { (0 - n, false) }
+        ok ? { (n, true) } ?? { (0 - n, false) }
     } given counting_from(1)
 }

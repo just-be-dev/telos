@@ -1087,7 +1087,7 @@ fn compile_writes_next_to_the_script_and_refuses_what_would_not_run() {
     std::fs::copy(fixtures().join("pure.telos"), dir.join("pure.telos")).unwrap();
     expect(&telos_in(&dir, &["compile", "pure.telos"], ""), 0, "", "");
     let bytes = std::fs::read(dir.join("pure.telosc")).unwrap();
-    assert!(bytes.starts_with(b"\x89TELOS\r\n\x01\x00\x00\x00"), "{:?}", &bytes[..12]);
+    assert!(bytes.starts_with(b"\x89TELOS\r\n\x02\x00\x00\x00"), "{:?}", &bytes[..12]);
     // Compiling is deterministic.
     expect(&telos_in(&dir, &["compile", "-o", "again.telosc", "pure.telos"], ""), 0, "", "");
     assert_eq!(std::fs::read(dir.join("again.telosc")).unwrap(), bytes);
@@ -1119,14 +1119,14 @@ fn damaged_and_foreign_artifacts_are_refused() {
         path.to_str().unwrap().to_owned()
     };
     let mut version = bytes.clone();
-    version[8] = 2;
+    version[8] = 1;
     let mut flipped = bytes.clone();
     *flipped.last_mut().unwrap() ^= 0xff;
     for (path, reason) in [
         (write("truncated.telosc", &bytes[..40]), "the artifact is truncated"),
         (
             write("version.telosc", &version),
-            "artifact format version 2 is not supported (this runtime reads version 1); \
+            "artifact format version 1 is not supported (this runtime reads version 2); \
              recompile it from source",
         ),
         (

@@ -42,6 +42,6 @@ fn fallback() -> String requires Log {
 }
 
 fn either(present: Bool) -> String requires Log {
-    let o = if present { Some("x") } else { None }
+    let o = present ? { Some("x") } ?? { None }
     o ?? fallback()
 }

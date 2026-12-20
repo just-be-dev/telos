@@ -252,7 +252,7 @@ fn review(text: String) -> (Int, Bool) requires Approval {
     {
         let n = Counter.Next
         let ok = Approval.Wait(text)
-        if ok { (n, true) } else { (0 - n, false) }
+        ok ? { (n, true) } ?? { (0 - n, false) }
     } given counting_from(1)
 }
 `;
@@ -316,7 +316,7 @@ test("run() drives the workflow with async host functions", async () => {
 
 test("explicit rows bound inferred dependencies, including recursive calls", () => {
   const p=load(`${COUNTER}${LOGGER}
-fn a(n) { if n == 0 { Counter.Next } else { b(n - 1) } }
+fn a(n) { n == 0 ? { Counter.Next } ?? { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires { Logger, Counter } { b(3) }
 fn main() requires {} { b(3) given counting_from(4) }
@@ -482,12 +482,12 @@ impl<k,T,R> Codec<{ [k](T), ..R }> requires { payload: Codec<T>, rest: Codec<R> 
         [k](v) => match payload.encode(v) { (_, body) => (k, body) }
         ..other => rest.encode(other)
     }
-    decode(tag, body) => if tag == k {
+    decode(tag, body) => tag == k ? {
         match payload.decode("", body) {
             Some(v) => Some([k](v))
             None => None
         }
-    } else { rest.decode(tag, body) }
+    } ?? { rest.decode(tag, body) }
 }
 fn roundtrip(x: Event) -> Event? requires codec: Codec<Event> {
     match codec.encode(x) { (tag, body) => codec.decode(tag, body) }

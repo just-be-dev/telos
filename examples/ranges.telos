@@ -22,7 +22,7 @@ fn sum(r: Range) -> Int {
 
 fn first_square_over(limit: Int) -> Int {
     for n in 1..1000000000000 {
-        if n * n > limit {
+        n * n > limit ? {
             return n
         }
     }
@@ -34,7 +34,7 @@ fn describe(n: Int) -> String {
     match n {
         -9..-1 => "negative digit"
         0 => "zero"
-        1..9 if n % 2 == 0 => "even digit"
+        1..9 when n % 2 == 0 => "even digit"
         1..9 => "odd digit"
         10..99 | 100..999 => "small"
         _ => "large"

@@ -335,7 +335,7 @@ type Countdown = | Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
-    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+    Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
 fn count<S>(source: S) -> Int requires Iterate<S> {

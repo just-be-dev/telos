@@ -25,7 +25,7 @@ fn review(text: String) -> (Int, Bool) {
     {
         let n = Counter.Next
         let ok = Approval.Wait(text)
-        if ok { (n, true) } else { (0 - n, false) }
+        ok ? { (n, true) } ?? { (0 - n, false) }
     } given counting_from(1)
 }
 ";
@@ -195,7 +195,7 @@ fn a_host_request_from_deep_inside_handlers_and_recursion() {
          impl pong() for Other {
             Ping => 0
          }
-         fn nest(n) { if n == 0 { Ask.Get + Counter.Next } else { nest(n - 1) given pong() } }
+         fn nest(n) { n == 0 ? { Ask.Get + Counter.Next } ?? { nest(n - 1) given pong() } }
          fn main() { nest(10000) given counting_from(5) }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
@@ -210,7 +210,7 @@ fn a_host_request_from_deep_inside_handlers_and_recursion() {
 #[test]
 fn a_hundred_thousand_requests_to_an_implicit_clause() {
     let p = program(
-        "fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
+        "fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
          fn main() { sum(100000) given counting_from(1) }",
     );
     assert_eq!(call(&p, "main", vec![]), "5000050000");
@@ -223,7 +223,7 @@ fn a_hundred_thousand_nested_explicit_resumes() {
         "impl fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
-         fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
+         fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
          fn main() { sum(100000) given fixed(2) }",
     );
     assert_eq!(call(&p, "main", vec![]), "200000");
@@ -232,7 +232,7 @@ fn a_hundred_thousand_nested_explicit_resumes() {
 #[test]
 fn a_hundred_thousand_nested_installations() {
     let p = program(
-        "fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) given counting_from(n) } }
+        "fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given counting_from(n) } }
          fn main() { nest(100000) }",
     );
     assert_eq!(call(&p, "main", vec![]), "1");
@@ -249,7 +249,7 @@ fn discarding_deeply_nested_continuations() {
          impl stop() for Counter {
             Next, resume => 0
          }
-         fn nest(n) { if n == 0 { Counter.Next } else { nest(n - 1) given relay() } }
+         fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given relay() } }
          fn main() { (nest(100000) given stop, nest(1000) given counting_from(0)) }",
     );
     assert_eq!(call(&p, "main", vec![]), "(0, 1000)");
@@ -279,7 +279,7 @@ fn the_frame_limit_holds_for_captured_continuations() {
         "impl fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
-         fn sum(n) { if n == 0 { 0 } else { Counter.Next + sum(n - 1) } }
+         fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
          fn main() { sum(1000000) given fixed(2) }",
     );
     let limits = Limits { max_frames: 20_000, ..Limits::default() };
@@ -291,7 +291,7 @@ fn the_frame_limit_holds_for_captured_continuations() {
 // --- the collector ------------------------------------------------------------------------
 
 const CHURN: &str = "
-fn churn(n) { if n == 0 { 0 } else { let f = fn() { n }
+fn churn(n) { n == 0 ? { 0 } ?? { let f = fn() { n }
  churn(n - 1) } }
 ";
 
@@ -358,7 +358,7 @@ fn a_suspended_run_keeps_its_scopes_across_collections() {
 #[test]
 fn many_short_installations_leave_no_garbage() {
     let p = program(
-        "fn repeat(n, acc) { if n == 0 { acc } else { repeat(n - 1, acc + (Counter.Next given counting_from(n))) } }
+        "fn repeat(n, acc) { n == 0 ? { acc } ?? { repeat(n - 1, acc + (Counter.Next given counting_from(n))) } }
          fn main() { repeat(100000, 0) }",
     );
     let mut run = p.start("main", vec![]).expect("starts");
@@ -377,7 +377,7 @@ fn many_short_installations_leave_no_garbage() {
 #[test]
 fn tail_calls_inside_one_handler_keep_its_state() {
     let p = program(
-        "fn count(n) { if n == 0 { Counter.Next } else {
+        "fn count(n) { n == 0 ? { Counter.Next } ?? {
             let _ = Counter.Next
             count(n - 1)
         } }

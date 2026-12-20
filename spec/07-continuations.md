@@ -62,7 +62,7 @@ The library exposes an explicit scoped exit through `boundary`. The callback's n
 fn first_negative(numbers) {
     boundary(fn(exit) {
         List.each(numbers, fn(n) {
-            if n < 0 {
+            n < 0 ? {
                 exit(Some(n))
             }
         })

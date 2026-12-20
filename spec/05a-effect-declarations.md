@@ -74,7 +74,7 @@ effect Codec<T> =
     | decode(input: String) -> T?
 
 impl Codec<Bool> {
-    encode(value) => if value { "true" } else { "false" }
+    encode(value) => value ? "true" ?? "false"
     decode(input) => match input {
         "true" => Some(true)
         "false" => Some(false)
@@ -83,7 +83,7 @@ impl Codec<Bool> {
 }
 
 impl digits() for Codec<Bool> {
-    encode(value) => if value { "1" } else { "0" }
+    encode(value) => value ? "1" ?? "0"
     decode(input) => match input {
         "1" => Some(true)
         "0" => Some(false)
@@ -331,7 +331,7 @@ For the same inputs, including the closure environment, a pure invocation cannot
 error DivisionByZero
 
 fn divide(a: Int, b: Int) -> Result<Int, DivisionByZero> {
-    if b == 0 {
+    b == 0 ? {
         DivisionByZero
     }
     a / b

@@ -55,7 +55,7 @@ impl counting_from(start: Int) for Counter {
 
 impl branchy(flag: Bool) for Counter {
     Next, resume => {
-        if flag { resume(1) } else { resume(2) }
+        flag ? { resume(1) } ?? { resume(2) }
     }
 }
 
@@ -179,7 +179,7 @@ impl counting_from(start: Int) for Counter {
 
 impl after_branch(flag: Bool) for Counter {
     Next, resume => {
-        let a = if flag { resume(1) } else { 0 }
+        let a = flag ? { resume(1) } ?? { 0 }
         a + resume(2)
     }
 }

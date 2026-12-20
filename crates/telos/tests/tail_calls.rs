@@ -8,10 +8,10 @@ fn checked_tail_calls_preserve_optional_completion() {
         "tail.telos",
         r#"
 fn down(n: Int) -> Int {
-    if n == 0 { 7 } else { down(n - 1) }
+    n == 0 ? { 7 } ?? { down(n - 1) }
 }
 fn maybe(n: Int) -> Int? {
-    if n < 0 { None } else { down(n) }
+    n < 0 ? { None } ?? { down(n) }
 }
 fn main() { (maybe(10000), maybe(-1)) }
 "#,
@@ -31,7 +31,7 @@ fn checked_calls_through_captured_closures_use_bounded_stack() {
         r#"
 fn apply(f: fn() -> Int) -> Int { f() }
 fn walk(n: Int) -> Int {
-    if n == 0 { 42 } else { apply(fn() { walk(n - 1) }) }
+    n == 0 ? { 42 } ?? { apply(fn() { walk(n - 1) }) }
 }
 fn main() { walk(10000) }
 "#,

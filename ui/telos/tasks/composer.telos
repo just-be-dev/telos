@@ -30,9 +30,9 @@ pub fn update(model: ComposerModel, message: ComposerMessage) -> Step<ComposerMo
         UpdatedNewTitle(text) => ui.set({ draft: text, invalid: false })
         SubmittedNewTask => {
             let title = search.trim(model.draft)
-            if search.is_blank(title) {
+            search.is_blank(title) ? {
                 ui.set({ ..model, invalid: true }) |> ui.focus(field_id())
-            } else {
+            } ?? {
                 ui.set(init()) |> ui.emit(Submitted(title)) |> ui.focus(field_id())
             }
         }
@@ -55,7 +55,7 @@ pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit req
                 ui.attr("type", "text")
                 ui.attr("autocomplete", "off")
                 ui.attr("placeholder", "e.g. Write the handler")
-                if model.invalid {
+                model.invalid ? {
                     ui.aria("invalid", "true")
                     ui.aria("describedby", "new-task-error")
                 }
@@ -67,12 +67,10 @@ pub fn view<M>(model: ComposerModel, send: fn(ComposerMessage) -> M) -> Unit req
                 ui.text("Add")
             })
         })
-        if model.invalid {
-            ui.p(fn() {
-                ui.id("new-task-error")
-                ui.class("error")
-                ui.text("Write a title first.")
-            })
-        }
+        ui.p() {
+            ui.id("new-task-error")
+            ui.class("error")
+            ui.text("Write a title first.")
+        } ?> model.invalid
     })
 }

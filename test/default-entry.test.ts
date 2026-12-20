@@ -121,7 +121,7 @@ describe("telos-js/check (default entry)", () => {
     Effect.gen(function* () {
       const syntax = yield* Effect.flip(Check.check("fn main( {"));
       assert.strictEqual(syntax._tag, "TelosSyntaxError");
-      assert.deepStrictEqual(syntax.loc, { line: 1, col: 10 });
+      assert.deepStrictEqual(syntax.loc, { line: 1, col: 11 });
       const typeError = yield* Effect.flip(Check.loadChecked(ILL_TYPED));
       assert.strictEqual(typeError._tag, "TelosTypeError");
       const program = yield* Check.loadChecked(APPROVAL);

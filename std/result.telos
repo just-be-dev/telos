@@ -71,7 +71,7 @@ pub fn values(results) {
     for r in results {
         match r {
             Ok(value) => {
-                if count == 0 {
+                count == 0 ? {
                     seed = Some(value)
                 }
                 count += 1
@@ -106,9 +106,9 @@ pub fn traverse(items, f) {
     mut i = 0
     for item in items {
         let value = f(item)!
-        if i == 0 {
+        i == 0 ? {
             out = list.filled(list.length(items), value)
-        } else {
+        } ?? {
             out[i] = value
         }
         i += 1

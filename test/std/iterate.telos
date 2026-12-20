@@ -81,12 +81,12 @@ fn test_map_filter() {
 // share the selected handler but advance their own states.
 impl short_naturals() for Iterate<Naturals, Int, Int> {
     Start(_) => 7
-    Next(_, n) => if n > 8 { None } else { Some((n, n + 1)) }
+    Next(_, n) => n > 8 ? { None } ?? { Some((n, n + 1)) }
 }
 
 impl short_range() for Iterate<Range, Int, Int> {
     Start(_) => 1
-    Next(_, n) => if n > 3 { None } else { Some((n, n + 1)) }
+    Next(_, n) => n > 3 ? { None } ?? { Some((n, n + 1)) }
 }
 
 // expect: [(1, (7, 7)), (2, (8, 8))]
@@ -139,7 +139,7 @@ fn test_eager_callbacks() requires {} {
 
 impl backwards<T>() for Iterate<List<T>, T, Int> {
     Start(xs) => list.length(xs) - 1
-    Next(xs, i) => if i < 0 { None } else { (xs[i], i - 1) }
+    Next(xs, i) => i < 0 ? { None } ?? { (xs[i], i - 1) }
 }
 
 // expect: ([6, 4, 2], [3, 2, 1], Some(1), Some(3))

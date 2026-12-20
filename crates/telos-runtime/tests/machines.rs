@@ -91,7 +91,7 @@ fn a_transition_pauses_and_resumes_under_a_small_budget() {
     let p = program(
         "effect Tick =
             | Tick -> Int
-         fn spin(n) { if n == 0 { 0 } else { spin(n - 1) } }
+         fn spin(n) { n == 0 ? { 0 } ?? { spin(n - 1) } }
          machine ticks() for Tick {
             state = Int
             initial 0
@@ -183,7 +183,7 @@ fn the_state_survives_collections() {
     let p = program(
         "effect Keep =
             | Peek -> Int
-         fn churn(n) { if n == 0 { 0 } else { let f = fn() { n }
+         fn churn(n) { n == 0 ? { 0 } ?? { let f = fn() { n }
           churn(n - 1) } }
          fn make(k) { let base = k * 2
           fn() { base + 1 } }
@@ -285,7 +285,7 @@ fn a_unit_transition_from_a_tuple_state_keeps_the_whole_tuple() {
             state = Pair<Int>
             initial (0, 0)
             (a, b), Bump => (a + 1, b)
-            (a, b), Try => if a > 1 { Full } else { (a + 1, b + 1) }
+            (a, b), Try => a > 1 ? { Full } ?? { (a + 1, b + 1) }
             (a, b), Maybe => (a, b + 10)
             s, Read => (s, s)
          }

@@ -163,7 +163,7 @@ describe("REPL engine", () => {
 
   it("turns runaway recursion into an error instead of crashing", () => {
     const repl = newEngine();
-    repl.submit("fn spin(n) { spin(n + 1) }");
+    repl.submit("fn spin(n: Int) -> Int { 1 + spin(n + 1) }");
     expect(errorOf(repl.submit("spin(0)")).message).toMatch(
       /^Recursion too deep: the run exceeded its limit of 100000 frames/,
     );
@@ -183,7 +183,7 @@ describe("REPL engine", () => {
   it("asks the host to answer unhandled effects, then continues", () => {
     const repl = newEngine();
     repl.submit(
-      'effect Approval =\n    | Wait(text: String) -> Bool\nfn review(t: String) { if Approval.Wait(t) { (t, "yes") } else { (t, "no") } }',
+      'effect Approval =\n    | Wait(text: String) -> Bool\nfn review(t: String) { Approval.Wait(t) ? { (t, "yes") } ?? { (t, "no") } }',
     );
     const ask = repl.submit('review("v1")');
     expect(ask).toEqual({
@@ -230,7 +230,7 @@ describe("REPL engine", () => {
     expect(text(repl.submit("[1, 2, 3]"))).toBe("[1, 2, 3]");
     expect(text(repl.submit("List.map([1.0, 2.5], fn(x) { x * 2.0 })"))).toBe("[2.0, 5.0]");
     repl.submit(
-      "fn total(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        if n > 3 {\n            break\n        }\n        t = t + n\n    }\n    t\n}",
+      "fn total(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        n > 3 ? {\n            break\n        }\n        t = t + n\n    }\n    t\n}",
     );
     expect(text(repl.submit("total([1, 2, 3, 4, 5])"))).toBe("6");
     repl.submit(
@@ -542,7 +542,7 @@ describe("answers", () => {
       'fn open(n: Int) -> Result<Int, Lookup> {\n    match n {\n        0 => Missing("x")\n        1 => Denied\n        2 => Gone\n        _ => n\n    }\n}',
     );
     repl.submit(
-      'fn safe(n: Int) -> Result<Int, Gone> {\n    {\n        let v = open(n)!\n        v * 10\n    } catch {\n        Missing(p) if p == "x" => -1\n        Missing(_) => -2\n        Denied as e => Gone caused_by e\n    }\n}',
+      'fn safe(n: Int) -> Result<Int, Gone> {\n    {\n        let v = open(n)!\n        v * 10\n    } catch {\n        Missing(p) when p == "x" => -1\n        Missing(_) => -2\n        Denied as e => Gone caused_by e\n    }\n}',
     );
     expect(text(repl.submit("safe(4)"))).toBe("Ok(40)");
     expect(text(repl.submit("safe(0)"))).toBe("Ok(-1)");

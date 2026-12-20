@@ -102,7 +102,7 @@ test("a grouped Bank failure reaches the caller and leaves the state unchanged",
   const source = `${atmWith(GROUPED)}
 impl picky_bank() for Bank {
     Authenticate(_) => Ok(7)
-    Withdraw(account, amount) => if amount > 10 { Err(BankError) } else { Ok((account, amount)) }
+    Withdraw(account, amount) => amount > 10 ? { Err(BankError) } ?? { Ok((account, amount)) }
 }
 fn flow() {
     ATM.Authenticate("1")!
@@ -263,7 +263,7 @@ test("the head and an operation pattern binding one name is a duplicate", () => 
 test("argument components take aliases; the operation pattern as a whole does not", () => {
   const aliased = load(
     atmWith(
-      EXPANDED.replace("Locked, Withdraw(_) => NotAuthenticated", "Locked, Withdraw(_ as m) => if m > 0 { NotAuthenticated } else { NotAuthenticated }"),
+      EXPANDED.replace("Locked, Withdraw(_) => NotAuthenticated", "Locked, Withdraw(_ as m) => m > 0 ? { NotAuthenticated } ?? { NotAuthenticated }"),
     ),
   );
   assert.equal(show(aliased.call("offline")), "(Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))");

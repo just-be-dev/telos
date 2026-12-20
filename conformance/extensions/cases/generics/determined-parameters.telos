@@ -11,7 +11,7 @@ type Backwards<S> = | Backwards(S)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
-    Next(_, n) => if n <= 0 { None } else { Some((n, n - 1)) }
+    Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
 impl<T> Iterate<List<T>, T, Int> {
@@ -37,7 +37,7 @@ impl<S, T, St> Iterate<Backwards<S>, T, St> requires Backward<S, T, St> {
 
 impl evens() for Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n * 2
-    Next(_, n) => if n <= 0 { None } else { Some((n, n - 2)) }
+    Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 2)) }
 }
 
 fn count<S>(source: S) -> Int requires Iterate<S> {

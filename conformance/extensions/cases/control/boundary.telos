@@ -1,7 +1,7 @@
 fn first_negative(numbers: List<Int>) -> Int? {
     boundary(fn(exit) {
         List.each(numbers, fn(n) {
-            if n < 0 {
+            n < 0 ? {
                 exit(Some(n))
             }
         })
@@ -20,7 +20,7 @@ fn traced() -> Int? requires Log {
     boundary(fn(exit) {
         List.each([2, -3, -4], fn(n) {
             Log.Visit(n)
-            if n < 0 {
+            n < 0 ? {
                 exit(Some(n))
             }
         })

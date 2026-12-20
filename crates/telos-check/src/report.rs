@@ -51,6 +51,8 @@ impl fmt::Display for Status {
 /// The constructors the checker decided to add around a completing value (§8.3.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Wrap {
+    /// Discard a normal value at a Unit destination.
+    Discard,
     /// `Ok(x)`.
     Ok,
     /// `Some(x)`.
@@ -66,6 +68,7 @@ impl Wrap {
         match self {
             Self::Ok => &["Ok"],
             Self::Some => &["Some"],
+            Self::Discard => &[],
             Self::OkSome => &["Ok", "Some"],
         }
     }

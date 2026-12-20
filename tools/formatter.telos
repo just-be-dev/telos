@@ -39,38 +39,38 @@ fn closing(t: Token) -> Bool {
 // Whether there should be no space between two tokens on the same line.
 // String literals and comments are never inspected or rewritten.
 fn tight(left: Token, right: Token) -> Bool {
-    if right.role == Comment || left.role == Comment {
+    right.role == Comment || left.role == Comment ? {
         return false
     }
     // Never accidentally turn two separate postfix operators into one.
-    if left.text == "?" && (right.text == "?" || right.text == ".") {
+    left.text == "?" && (right.text == "?" || right.text == ".") ? {
         return right.adjacent
     }
-    if right.role == Joined {
+    right.role == Joined ? {
         return true
     }
-    if right.role == Infix || left.role == Joined {
+    right.role == Infix || left.role == Joined ? {
         return false
     }
-    if right.role == PathSeparator || left.role == PathSeparator || right.role == RangeOp || left.role == RangeOp {
+    right.role == PathSeparator || left.role == PathSeparator || right.role == RangeOp || left.role == RangeOp ? {
         return true
     }
-    if right.role == GenericOpen || right.role == GenericClose {
+    right.role == GenericOpen || right.role == GenericClose ? {
         return true
     }
-    if left.role == GenericOpen || left.role == PrefixMinus || left.text == ".." {
+    left.role == GenericOpen || left.role == PrefixMinus || left.text == ".." ? {
         return true
     }
-    if right.role == CallOpen || right.role == IndexOpen || right.role == PostfixForward {
+    right.role == CallOpen || right.role == IndexOpen || right.role == PostfixForward ? {
         return true
     }
-    if right.text == "." || right.text == "," || right.text == ":" || right.text == "!" || right.text == "?" {
+    right.text == "." || right.text == "," || right.text == ":" || right.text == "!" || right.text == "?" ? {
         return true
     }
-    if left.text == "." || left.text == "(" || left.text == "[" || right.text == ")" || right.text == "]" {
+    left.text == "." || left.text == "(" || left.text == "[" || right.text == ")" || right.text == "]" ? {
         return true
     }
-    if left.role == ImportOpen || right.role == ImportClose {
+    left.role == ImportOpen || right.role == ImportClose ? {
         return true
     }
     left.text == "\{" && right.text == "}"
@@ -86,10 +86,10 @@ fn indent(level: Int) -> String {
 
 // Joining balanced halves avoids copying the entire output for each token.
 fn join(parts: List<String>, start: Int, end: Int) -> String {
-    if start >= end {
+    start >= end ? {
         return ""
     }
-    if end - start == 1 {
+    end - start == 1 ? {
         return parts[start]
     }
     let mid = start + (end - start) / 2
@@ -104,7 +104,7 @@ fn join(parts: List<String>, start: Int, end: Int) -> String {
 // the number of opening delimiters on that line.
 pub fn format(tokens: List<Token>) -> String {
     let count = List.length(tokens)
-    if count == 0 {
+    count == 0 ? {
         return ""
     }
     mut parts = List.filled(count, "")
@@ -116,59 +116,59 @@ pub fn format(tokens: List<Token>) -> String {
     mut i = 0
     for token in tokens {
         mut separator = ""
-        if i > 0 {
+        i > 0 ? {
             let previous = tokens[i - 1]
             let empty = previous.role == BlockOpen && token.role == BlockClose
             let body_break = (previous.role == BlockOpen && token.role != Comment || token.role == BlockClose) && empty == false
             let line_break = token.breaks > 0 || body_break
-            if closing(token) && depth > 0 {
+            closing(token) && depth > 0 ? {
                 depth -= 1
             }
-            if line_break {
-                let base = if depth == 0 {
+            line_break ? {
+                let base = depth == 0 ? {
                     0
-                } else {
+                } ?? {
                     anchors[depth - 1] + 1
                 }
-                let closing_level = if closing(token) {
+                let closing_level = closing(token) ? {
                     anchors[depth]
-                } else {
+                } ?? {
                     base
                 }
                 let continuation = token.role == Variant || token.text == "requires" || token.text == "|>" || token.text == "<|" || previous.text == "=" || previous.text == "=>" || previous.text == "->"
-                line_level = if continuation && closing(token) == false {
+                line_level = continuation && closing(token) == false ? {
                     closing_level + 1
-                } else {
+                } ?? {
                     closing_level
                 }
                 // A body following a wrapped requires clause belongs to
                 // the declaration, not to the continuation indentation.
-                body_level = if closing(token) {
+                body_level = closing(token) ? {
                     bases[depth]
-                } else if token.text == "requires" {
+                } ?? token.text == "requires" ? {
                     base
-                } else {
+                } ?? {
                     line_level
                 }
                 let padding = indent(line_level)
-                separator = if token.breaks > 1 {
+                separator = token.breaks > 1 ? {
                     "\n\n{padding}"
-                } else {
+                } ?? {
                     "\n{padding}"
                 }
-            } else {
-                if closing(token) {
+            } ?? {
+                closing(token) ? {
                     body_level = bases[depth]
                 }
-                if tight(previous, token) == false {
+                tight(previous, token) == false ? {
                     separator = " "
-                }
+                } ?? ()
             }
         }
-        if opening(token) {
-            anchors[depth] = if token.role == BlockOpen {
+        opening(token) ? {
+            anchors[depth] = token.role == BlockOpen ? {
                 body_level
-            } else {
+            } ?? {
                 line_level
             }
             bases[depth] = body_level
