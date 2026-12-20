@@ -10,6 +10,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
+mkdir -p out
 scenario_of() { case "$1" in m4*|m5*|prefix) echo open ;; *) echo closed ;; esac; }
 # What each wrong build must produce. m3 (ranges compared by their lower bound only)
 # cannot make the checker accept an uncovered value, because integer columns are split
@@ -24,9 +25,14 @@ fi
 failed=0
 for n in "${names[@]}"; do
   if [ "$n" = prefix ]; then
-    bin="$(scripts/build-rev.sh d7baa17)"
+    build=(scripts/build-rev.sh d7baa17)
   else
-    bin="$(scripts/build-rev.sh HEAD mutations/"$n"-*.patch)"
+    build=(scripts/build-rev.sh HEAD mutations/"$n"-*.patch)
+  fi
+  if ! bin="$("${build[@]}")"; then
+    echo "$n: BUILD FAILED (not tested)"
+    failed=1
+    continue
   fi
   if uv run python -m telos_formal run --telos "$bin" --scenario "$(scenario_of "$n")" \
       --max-arms 2 --samples 300 --quiet --expect-findings "$(kind_of "$n")" --label "$n" --out "out/sens-$n" \

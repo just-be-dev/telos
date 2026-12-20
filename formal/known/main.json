@@ -7,7 +7,27 @@
  {
   "scenario": "open",
   "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A ; A] :: Ok(true) ;; Ok(false) ;; Err(A) ;; _"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A ; A|B|C] :: Ok(true) ;; Ok(false) ;; Err(A) ;; Err(B(_)) ;; Err(C(true, _)) ;; Err(C(false, _)) ;; _"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A ; A|C] :: Ok(false) | Ok(true) ;; Err(A) ;; Err(_)"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
   "key": "join [A ; A|C] :: Ok(true) ;; Err(A) ;; Err(C(true, \"\")) ;; Err(C(true, _)) ;; Err(C(false, \"\")) ;; Err(C(false, _)) ;; Err(_) ;; Ok(false)"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A ; A|C] :: Ok(true) ;; Ok(false) ;; Err(A) ;; _"
  },
  {
   "scenario": "open",
@@ -22,7 +42,17 @@
  {
   "scenario": "open",
   "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A] :: Ok(_ as w) ;; Err(A) ;; _"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
   "key": "join [A] :: Ok(_) ;; Err(A) ;; Err(B(_)) ;; Err(C(_, \"é\")) ;; Err(C(_, \"\")) ;; Err(C(_, _)) ;; _"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A|B ; A|B] :: Err(A) ;; Ok(true) ;; Ok(false) ;; Err(B(_)) ;; _"
  },
  {
   "scenario": "open",
@@ -57,6 +87,11 @@
  {
   "scenario": "open",
   "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [A|C ; A] :: Ok(_) ;; Err(A) ;; Err(_)"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
   "key": "join [A|C ; C] :: Ok(false) ;; Ok(true) ;; Err(A) ;; Err(_)"
  },
  {
@@ -73,6 +108,11 @@
   "scenario": "open",
   "kind": "precision: rejected although every caller value is covered and the match covers its row",
   "key": "join [A|C] :: Ok(true) ;; Ok(false) ;; Err(A) | Err(C(true, _)) ;; Err(C(false, _)) ;; Err(_)"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [B ; A] :: Err(A) ;; Err(_) ;; Ok(_)"
  },
  {
   "scenario": "open",
@@ -118,6 +158,11 @@
   "scenario": "open",
   "kind": "precision: rejected although every caller value is covered and the match covers its row",
   "key": "join [C ; A] :: Ok(true) ;; Ok(false) ;; Err(A) ;; Err(B(_)) ;; Err(C(_, \"a\")) ;; Err(C(_, \"é\")) ;; Err(C(_, _)) ;; _"
+ },
+ {
+  "scenario": "open",
+  "kind": "precision: rejected although every caller value is covered and the match covers its row",
+  "key": "join [C] :: Err(A) ;; Err(C(_, _)) ;; Ok(true) ;; Ok(false) ;; _"
  },
  {
   "scenario": "open",
