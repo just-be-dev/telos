@@ -1698,12 +1698,15 @@ impl Checker<'_> {
     /// rejected, never run.
     fn route(&mut self, env: &SiteEnv, span: Span, plan: &mut Plan) {
         // The fast path below handles one slot per interface. When a boundary
-        // repeats an interface, materialize an explicit frame for each callee.
+        // repeats an interface, or a sibling subtree would intercept a later
+        // prerequisite, materialize an explicit frame for each callee.
         let mut seen = HashSet::new();
         if plan.requests.iter().any(|r| {
             r.destination.is_some()
                 || matches!(r.target,Target::Incoming(i) if i>0)
                 || !seen.insert((r.start, &r.effect))
+                || matches!(r.target, Target::Layer(i) if plan.provides[r.start..i]
+                    .iter().any(|p| self.offers(p, &r.effect)))
         }) {
             match keyed_layers(plan, env, span, 0) {
                 Ok(layers) => plan.layers = layers,
