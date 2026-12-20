@@ -269,3 +269,40 @@ fn a_for_loop_keeps_the_environments_of_its_remaining_items() {
         assert_eq!(format_value(&v), "60");
     }
 }
+
+#[test]
+fn tail_calls_share_a_small_stack() {
+    let p = program(
+        r#"
+        fn sum(n, acc) {
+            if n > 0 { return sum(n - 1, acc + n) }
+            acc
+        }
+        fn even(n) { match n { 0 => true
+                               k => odd(k - 1) } }
+        fn odd(n) { if n == 0 { false } else { even(n - 1) } }
+        fn bounce(f, n) { if n == 0 { 42 } else { f(f, n - 1) } }
+        fn main() { (sum(10000, 0), even(10001), bounce(fn(f, n) { bounce(f, n) }, 10000)) }
+    "#,
+    );
+    let limits = Limits { max_frames: 16, ..Limits::default() };
+    let mut run = p.start_with("main", vec![], limits).expect("starts");
+    let (step, pauses) = finish(&mut run, 500);
+    let Step::Done(value) = step else { panic!("{step:?}") };
+    assert!(pauses > 0);
+    assert_eq!(format_value(&value), "(50005000, false, 42)");
+}
+
+#[test]
+fn tail_calls_keep_unchecked_completion_boundaries() {
+    let p = program(
+        r#"
+        error Denied
+        fn down(n) { if n == 0 { 7 } else { down(n - 1) } }
+        fn guarded(b) { if b { Denied } else { down(1000) } }
+        fn relay(b) { guarded(b) }
+        fn main() { (relay(false), relay(true)) }
+    "#,
+    );
+    assert_eq!(call(&p, "main", vec![]), "(Ok(7), Err(Denied))");
+}
