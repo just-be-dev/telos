@@ -70,7 +70,7 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._range_operator, $.compound_assignment_operator, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -555,8 +555,10 @@ module.exports = grammar({
     // on both sides of `=`. A target that is not rooted at a name, such as
     // `f()[0] = v`, is a syntax error.
     assignment: ($) => seq(
-      field('left', choice($.identifier, $._place)),
-      '=',
+      choice(
+        seq(field('left', choice($.identifier, $._place)), '='),
+        seq(field('left', $.identifier), field('operator', $.compound_assignment_operator)),
+      ),
       field('right', $._expression),
     ),
 
