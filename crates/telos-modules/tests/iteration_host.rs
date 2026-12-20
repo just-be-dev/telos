@@ -6,7 +6,8 @@ use telos::{Execution, HostValue, Program, State};
 use telos_modules::{MemoryHost, load_graph};
 
 const SOURCE: &str = r#"
-import std/iterate.{take, collect}
+import std/iterate.{take}
+import std/list.{collect}
 
 effect Mail =
     | Receive(box: String) -> String?

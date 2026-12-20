@@ -8,6 +8,8 @@
 // whatever the callback requires (`requires R`). A callback's whole answer is the
 // payload: `map(Some(1), f)` where `f` fails yields `Some(Err(...))`.
 
+import std/list
+
 // Whether `o` holds a value.
 pub fn is_some<A>(o: A?) -> Bool {
     match o {
@@ -124,7 +126,7 @@ pub fn values<A>(items: List<A?>) -> List<A> {
     match seed {
         None => []
         Some(first) => {
-            mut out = List.filled(count, first)
+            mut out = list.filled(count, first)
             mut i = 0
             for item in items {
                 match item {
@@ -150,7 +152,7 @@ pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? 
             None => return None
             Some(value) => {
                 if i == 0 {
-                    out = List.filled(item_count(items), value)
+                    out = list.filled(list.length(items), value)
                 } else {
                     out[i] = value
                 }
@@ -159,13 +161,4 @@ pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? 
         }
     }
     Some(out)
-}
-
-// The number of items (until `List.length` lands with the iteration work).
-fn item_count<A>(items: List<A>) -> Int {
-    mut n = 0
-    for _ in items {
-        n += 1
-    }
-    n
 }

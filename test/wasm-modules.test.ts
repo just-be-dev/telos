@@ -622,7 +622,7 @@ describe("the bundled standard library", () => {
   const MAIN = [
     "import std/option",
     "import std/result",
-    "import std/list.{first}",
+    "import std/iterate.{first}",
     "import std/int.{pow, NegativeExponent}",
     "",
     "fn map() -> Int { 0 }",
@@ -689,7 +689,7 @@ describe("the bundled standard library", () => {
   it("lists the bundled sources, the same text as std/ in the repository", async () => {
     const telos = await fresh();
     const library = telos.standardLibrary();
-    assert.strictEqual(library.version, "0.3.0");
+    assert.strictEqual(library.version, "0.4.0");
     const paths = library.modules.map((m) => m.path);
     assert.deepStrictEqual(paths, [
       "std/codec",

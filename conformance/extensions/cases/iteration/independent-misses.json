@@ -1,11 +1,11 @@
 {
   "format": "telos-conformance/1",
-  "title": "independent sites missing the same traversal evidence are each reported; a view's miss nested in its constructing call is reported once",
+  "title": "report each traversal missing evidence, including separate traversals of stored views",
   "source": "independent-misses.telos",
   "modules": {},
   "tier": "normative",
   "spec": ["§2.2", "§5.6.3"],
-  "note": "§2.2 (proposed, iteration design phase 5): a request whose key is a known type with no Iterate evidence is rejected at its site. A view's own Iterate needs its source's; that prerequisite miss is not repeated at a site that contains the call which built the view and already reported it (count(enumerate(7))). Every other site is reported, including two with the same message in one declaration and a view stored in a variable and traversed later.",
+  "note": "Each consumer or loop needs evidence. Storing a view or constructing it inside a consumer requires none.",
   "load": {
     "failure": {
       "kind": "runtime",
@@ -39,7 +39,7 @@
         "severity": "error",
         "loc": {
           "line": 7,
-          "col": 44
+          "col": 34
         },
         "message": "No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)"
       },
@@ -58,15 +58,6 @@
         "loc": {
           "line": 12,
           "col": 5
-        },
-        "message": "No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)"
-      },
-      {
-        "code": "type-mismatch",
-        "severity": "error",
-        "loc": {
-          "line": 19,
-          "col": 25
         },
         "message": "No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)"
       },

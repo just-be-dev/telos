@@ -1,5 +1,6 @@
 // Tests for std/result: `mise run std:test result`.
 
+import std/list
 import std/result
 
 effect Counter =
@@ -86,7 +87,7 @@ fn test_and_then() {
 // Recovering exhaustively from the combined set leaves a plain value.
 // expect: ["ok 5", "negative -5", "too big 50"]
 fn test_and_then_then_catch() {
-    List.map([5, -5, 50], fn(n: Int) {
+    list.map([5, -5, 50], fn(n: Int) {
         let v = (bounded(n)) catch {
             Negative(v) => return "negative {v}"
             TooBig(v) => return "too big {v}"

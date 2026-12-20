@@ -14,7 +14,7 @@
 //! Any other `std/` path does not resolve, and the host is not asked.
 
 /// The version of the bundled standard library. Change it with the sources in `std/`.
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 /// `std/module`: dynamic loading as an ordinary generic effect (spec §11.6).
 const MODULE: &str =

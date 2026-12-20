@@ -205,7 +205,7 @@ mod tests {
     fn lossless_trivia_and_parser_roles() {
         let src = source(
             r#"// 한글
-import std/list.{first}
+import std/iterate.{first}
 fn f<T>(x:List<T>) { // after brace
     let s = "// a \{literal} {x}"
     let y = A < B

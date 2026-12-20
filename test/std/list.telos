@@ -1,5 +1,6 @@
 // Tests for std/list: `mise run std:test list`.
 
+import std/iterate
 import std/list
 
 effect Counter =
@@ -18,19 +19,19 @@ impl counting(start: Int) for Counter {
 // expect: (true, false, false)
 fn test_is_empty() {
     let empty: List<String> = []
-    (list.is_empty(empty), list.is_empty([0]), list.is_empty([None, None]))
+    (iterate.is_empty(empty), iterate.is_empty([0]), iterate.is_empty([None, None]))
 }
 
 // expect: (Some(1), None, Some(3), None, Some("ß"))
 fn test_first_last() {
     let empty: List<Int> = []
-    (list.first([1, 2, 3]), list.first(empty), list.last([1, 2, 3]), list.last(empty), list.last(["ß"]))
+    (iterate.first([1, 2, 3]), iterate.first(empty), iterate.last([1, 2, 3]), iterate.last(empty), iterate.last(["ß"]))
 }
 
 // expect: ([1, 2, 3], ["a"], [0, 1, 2], [[1], [2, 3]])
 fn test_append_prepend() {
     let empty: List<String> = []
-    (list.append([1, 2], 3), list.append(empty, "a"), list.prepend(0, [1, 2]), list.append([[1]], [2, 3]))
+    (list.append([1, 2], 3), list.append(empty, "a"), list.prepend([1, 2], 0), list.append([[1]], [2, 3]))
 }
 
 // expect: ([1, 2, 3, 4], [1, 2], [3, 4], [], ["日本", "語"])
@@ -58,12 +59,12 @@ fn test_inputs_unchanged() {
 
 // expect: (10, 0, -6, 24, 1, 0, 1267650600228229401496703205376)
 fn test_sum_product() {
-    (list.sum([1, 2, 3, 4]), list.sum([]), list.sum([-1, -2, -3]), list.product([1, 2, 3, 4]), list.product([]), list.product([5, 0, 7]), list.product(List.filled(100, 2)))
+    (iterate.sum([1, 2, 3, 4]), iterate.sum([]), iterate.sum([-1, -2, -3]), iterate.product([1, 2, 3, 4]), iterate.product([]), iterate.product([5, 0, 7]), iterate.product(list.filled(100, 2)))
 }
 
 // expect: (Some(9), Some(-4), None, None, Some(-1), Some(-1))
 fn test_maximum_minimum() {
-    (list.maximum([3, 9, -4, 9]), list.minimum([3, 9, -4, 9]), list.maximum([]), list.minimum([]), list.maximum([-1]), list.minimum([-1]))
+    (iterate.maximum([3, 9, -4, 9]), iterate.minimum([3, 9, -4, 9]), iterate.maximum([]), iterate.minimum([]), iterate.maximum([-1]), iterate.minimum([-1]))
 }
 
 // expect: ([-5, -1, 0, 2, 2, 3, 10], [], [1], [1, 2])

@@ -3,6 +3,7 @@
 //
 // Run it with `telos run examples/std/leaderboard.telos`.
 
+import std/iterate
 import std/int
 import std/list
 import std/option
@@ -24,12 +25,12 @@ fn ranked(entries: List<(String, Int)>) -> List<(String, Int)> {
 fn report(entries: List<(String, Int)>, cutoff: Int) -> String {
     let order = ranked(entries)
     let (passed, missed) = list.partition(order) { (_, score) => score >= cutoff }
-    let qualified = string.join(List.map(passed, line), ", ")
-    let others = string.join(List.map(missed, line), ", ")
-    let top = option.unwrap_or(option.map(list.first(order), line), "nobody")
-    let scores = List.map(entries, score_of)
-    let total = list.sum(scores)
-    let spread = option.unwrap_or(list.maximum(scores), 0) - option.unwrap_or(list.minimum(scores), 0)
+    let qualified = string.join(list.map(passed, line), ", ")
+    let others = string.join(list.map(missed, line), ", ")
+    let top = option.map(iterate.first(order), line) ?? "nobody"
+    let scores = iterate.map(entries, score_of)
+    let total = iterate.sum(scores)
+    let spread = (iterate.maximum(scores) ?? 0) - (iterate.minimum(scores) ?? 0)
     let label = if int.is_even(total) { "even" } else { "odd" }
     string.join(["top: {top}", "qualified: {qualified}", "others: {others}", "total: {total} ({label}), spread: {spread}"], "\n")
 }

@@ -1531,7 +1531,7 @@ impl Iterate<Countdown, Int, Int> {
 | e-return      | `return None` inside a clause                                                                                                      | `error[control]: return outside a function`                                                                                                              |
 | e-own         | `impl Iterate<Board, ...>` for a record alias and `impl<T> Iterate<List<T>, ...>` in the module declaring the effect               | `verified` (the module owns the effect; no modules exist to test the other case)                                                                         |
 | y-early       | Example 10b                                                                                                                        | `(Some(5), None)`                                                                                                                                        |
-| y-each        | `fn each<T, R>(produce: fn() -> Unit requires { Yield<T>, ..R }, body: fn(T) -> Unit requires R)`, body mutating a captured `mut`    | `15`                                                                                                                                                     |
+| y-each        | `fn each<T, R>(produce: fn() -> Unit requires { Yield<T>, ..R }, body: fn(T) -> Unit requires R)`, body mutating a captured `mut`  | `15`                                                                                                                                                     |
 | y-exit        | `boundary(fn(exit) { ... given impl Yield<Int> { Emit(v) => { if v > limit { exit(Some(v)) } } } })` over a `for` producer         | `Some(4)`; the producer's code after the loop does not run                                                                                               |
 | y-bracket     | Producer emitting inside `bracket`; handler stops resuming at the second item                                                      | host sees `Log.Say("open")`, `Log.Say("close")`; answer `Some(2)`                                                                                        |
 | y-canonical   | `impl Traverse<Countdown> requires Yield<Int>`; `Traverse.Each(Countdown(n)) given impl Yield<Int> { ... }`                        | Works; with `Traverse<Source, Item>` the request is unresolvable (host-call error), as in e-start                                                        |
@@ -1547,3 +1547,69 @@ Two limits of the implementation shaped the experiments and are not design
 findings: an implementation expression cannot capture a `mut` binding
 (y-impl-mut; a closure can), and a closure that requests a generic effect is
 rejected where its calls are not followed (`canonical.rs` `Pending::Escape`).
+
+## Follow-up on effectful views in std 0.4
+
+The six library view constructors now store their arguments without requesting
+traversal evidence. A view over a source that needs a handler can escape the
+function that builds it. The same view can run under different handlers in
+separate traversals. See `test_deferred` in [the iteration tests](../test/std/iterate.telos).
+For immediate effectful work, use `list.map`, `iterate.each`, or `iterate.fold`.
+
+### What the checker still needs for N6
+
+The following smaller experiment isolates storage from implementation selection.
+The type parameter `F` carries the entire function type. The requirement row
+occurs inside that type.
+
+```telos
+effect Counter = | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut n = start
+    Next => {
+        n += 1
+        n
+    }
+}
+
+type Saved<F> = | Saved(F)
+
+fn store<R>(f: fn(Int) -> Int requires R) -> Saved<fn(Int) -> Int requires R> requires {} {
+    Saved(f)
+}
+
+fn apply<R>(Saved(f): Saved<fn(Int) -> Int requires R>) -> Int requires R {
+    f(1)
+}
+
+fn main() requires {} {
+    let saved = store(fn(i: Int) { i + Counter.Next })
+    (apply(saved) given counting(10), apply(saved) given counting(20))
+}
+```
+
+This returns `(12, 22)`. Removing either installation leaves an unhandled
+`Counter`. A specialized mapped view with a concrete `Counter` requirement
+also works. Mapping `n + Counter.Next` over `1..100`, taking two items and
+collecting under `counting(0)` and `counting(10)` yields `([2, 4], [12, 14])`.
+
+The generic version has three distinct obstacles.
+
+1. Writing `Mapped<S, A, B, R>` directly makes the checker classify `R` as a
+   value argument. Passing the whole function type as `F` avoids this conflict.
+2. For `Iterate<Mapped<S, fn(A) -> B requires R>, B, St>`, one-way matching
+   in `checker/canonical.rs` falls back to equality for function types.
+   It cannot bind the head’s variables inside that function. Matching must
+   substitute the callback’s argument, result and requirements, then resolve
+   the latter alongside `Iterate<S, A, St>` at traversal. Preserve the rule
+   that a candidate cannot specialize the request to force a match.
+3. Replacing `Counter` in the storage experiment with a keyed effect
+   `Counter<Int>` exposes a separate evidence routing limitation. The checker
+   loses track of the closure’s requests through the wrapper. Test this with
+   two distinct keys and a missing handler before enabling arbitrary callbacks.
+
+Try the full-function representation first. It may suffice without introducing
+row arguments on nominal types. Keep the checks for escaping scoped instances.
+For lazy effects, test that constructing the view and taking zero items invoke
+no callbacks, and that traversal invokes each callback only for items demanded.

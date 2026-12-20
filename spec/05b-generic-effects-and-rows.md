@@ -100,7 +100,7 @@ Check the body once. Each operation selects its slot by key, independently of re
 
 Substitute the caller's types before merging equal keys. A call to `pair(1, "a")` needs both `Display<Int>` and `Display<String>`. A call to `pair(1, 2)` needs one `Display<Int>`. Supply that same evidence to both body slots, preserving the installation's identity and state. Unify the determined arguments of equal keys and reject a conflict. Repeating a requirement cannot request two independent installations of the same key.
 
-The same rule gives `std/iterate.zip` its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
+The same rule gives traversal of a `std/iterate.zip` view its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
 
 #### 5.6.2 Conditional implementations
 

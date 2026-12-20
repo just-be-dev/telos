@@ -51,32 +51,57 @@ pub fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -
     acc
 }
 
-pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
-    mut n = 0
-    mut buffer = []
+pub fn each<S, T, R>(source: S, visit: fn(T) -> Unit requires R) -> Unit
+    requires { Iterate<S, T>, R } {
     for item in source {
-        if n == List.length(buffer) {
-            mut grown = List.filled(2 * n + 1, item)
-            mut i = 0
-            while i < n {
-                grown[i] = buffer[i]
-                i += 1
-            }
-            buffer = grown
-        }
-        buffer[n] = item
-        n += 1
+        visit(item)
     }
-    match List.get(buffer, 0) {
-        None => []
-        Some(first) => {
-            mut out = List.filled(n, first)
-            mut i = 0
-            while i < n {
-                out[i] = buffer[i]
-                i += 1
-            }
-            out
+}
+
+pub fn is_empty<S>(source: S) -> Bool requires Iterate<S> {
+    for _ in source {
+        return false
+    }
+    true
+}
+
+pub fn first<S, T>(source: S) -> T? requires Iterate<S, T> {
+    for item in source {
+        return Some(item)
+    }
+    None
+}
+
+pub fn last<S, T>(source: S) -> T? requires Iterate<S, T> {
+    mut result = None
+    for item in source {
+        result = Some(item)
+    }
+    result
+}
+
+pub fn sum<S>(source: S) -> Int requires Iterate<S, Int> {
+    fold(source, 0) { total, n => total + n }
+}
+
+pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
+    fold(source, 1) { total, n => total * n }
+}
+
+pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
+    fold(source, None) { best, n =>
+        match best {
+            Some(b) if b < n => best
+            _ => Some(n)
+        }
+    }
+}
+
+pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
+    fold(source, None) { best, n =>
+        match best {
+            Some(b) if b > n => best
+            _ => Some(n)
         }
     }
 }
@@ -87,13 +112,13 @@ pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
 // once, each traversal starting afresh. Its `Iterate` implementation requests
 // `Iterate` of the source it wraps, so a view of a view is traversed in one pass.
 // The functions given to `map` and `filter` are pure (`requires {}`): effectful work
-// belongs in a consumer (`fold`, `any`, a `for` loop) or `List.map`, which run it
+// belongs in a consumer (`fold`, `any`, a `for` loop) or `list.map`, which run it
 // immediately.
 
 // Each item of `source` paired with its position from 0: `(0, a), (1, b), ...`.
 pub opaque type Enumerated<S> = | Enumerated(S)
 
-pub fn enumerate<S>(source: S) -> Enumerated<S> requires Iterate<S> {
+pub fn enumerate<S>(source: S) -> Enumerated<S> requires {} {
     Enumerated(source)
 }
 
@@ -110,7 +135,7 @@ impl<S, T, St> Iterate<Enumerated<S>, (Int, T), (Int, St)> requires Iterate<S, T
 // one taken, so `take(naturals, 3)` ends.
 pub opaque type Taken<S> = | Taken(S, Int)
 
-pub fn take<S>(source: S, count: Int) -> Taken<S> requires Iterate<S> {
+pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
     Taken(source, count)
 }
 
@@ -132,7 +157,7 @@ impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // when the traversal asks for its first item. A count of 0 or less skips nothing.
 pub opaque type Dropped<S> = | Dropped(S, Int)
 
-pub fn drop<S>(source: S, count: Int) -> Dropped<S> requires Iterate<S> {
+pub fn drop<S>(source: S, count: Int) -> Dropped<S> requires {} {
     Dropped(source, count)
 }
 
@@ -168,7 +193,7 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // `second`; once `first` has ended, `second` is not asked again.
 pub opaque type Zipped<A, B> = | Zipped(A, B)
 
-pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires { Iterate<A>, Iterate<B> } {
+pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires {} {
     Zipped(first, second)
 }
 
@@ -187,8 +212,7 @@ impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
 // `transform` applied to each item of `source`, when the traversal reaches it.
 pub opaque type Mapped<S, A, B> = | Mapped(S, fn(A) -> B requires {})
 
-pub fn map<S, A, B>(source: S, transform: fn(A) -> B requires {}) -> Mapped<S, A, B>
-    requires Iterate<S, A> {
+pub fn map<S, A, B>(source: S, transform: fn(A) -> B requires {}) -> Mapped<S, A, B> requires {} {
     Mapped(source, transform)
 }
 
@@ -204,7 +228,7 @@ impl<S, A, B, St> Iterate<Mapped<S, A, B>, B, St> requires Iterate<S, A, St> {
 // once per item the traversal visits.
 pub opaque type Filtered<S, T> = | Filtered(S, fn(T) -> Bool requires {})
 
-pub fn filter<S, T>(source: S, keep: fn(T) -> Bool requires {}) -> Filtered<S, T> requires Iterate<S, T> {
+pub fn filter<S, T>(source: S, keep: fn(T) -> Bool requires {}) -> Filtered<S, T> requires {} {
     Filtered(source, keep)
 }
 

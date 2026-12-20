@@ -17,7 +17,7 @@ impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
     requires { params: Codec<P>, answer: Codec<A>, rest: Protocol<R> } {
     catalog(depth) => {
         let entry = { name: k, arguments: params.schema(depth), answer: answer.schema(depth) }
-        list.prepend(entry, rest.catalog(depth))
+        list.prepend(rest.catalog(depth), entry)
     }
     request(name, arguments) => if name == k {
         let args = params.decode(arguments)!
