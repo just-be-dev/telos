@@ -37,24 +37,23 @@ fn mean<S>(source: S) -> Int requires Iterate<S, Int> {
     n == 0 ? {
         0
     } ?? {
-        fold(source, 0) {
-            total, x => total + x
+        fold(source, 0) fn(total, x) {
+            total + x
         } / n
     }
 }
 
 // Callbacks keep their effects: a price lookup the caller decides how to answer.
-// A trailing closure (`all(items) { item => ... }`) is the last argument, an
+// A trailing closure (`all(items) fn(item) { ... }`) is the last argument, an
 // ordinary `fn(item) { ... }`.
 effect Prices = Of(item: String) -> Int?
 
 fn affordable(items: List<String>, budget: Int) -> Bool requires Prices {
-    all(items) {
-        item =>
-            match Prices.Of(item) {
-                Some(price) => price <= budget
-                None => false
-            }
+    all(items) fn(item) {
+        match Prices.Of(item) {
+            Some(price) => price <= budget
+            None => false
+        }
     }
 }
 
@@ -77,11 +76,11 @@ fn main() -> String {
     }) ?? -1
     let letters = list.length(list.collect(String.scalars("añb")))
     let average = mean([2, 4, 9])
-    let digits = fold(reversed(1..5), 0) {
-        acc, d => acc * 10 + d
+    let digits = fold(reversed(1..5), 0) fn(acc, d) {
+        acc * 10 + d
     }
-    let gap = any([Some(1), None, Some(3)]) {
-        x => x == None
+    let gap = any([Some(1), None, Some(3)]) fn(x) {
+        x == None
     }
     let prices = impl Prices {
         Of(item) => priced(item)

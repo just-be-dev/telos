@@ -183,8 +183,8 @@ mod tests {
     fn closure_only_calls() {
         let program = formatter();
         assert_eq!(
-            format_one(&program, "fn f(){ui.h1() { ui.text(1) }\non(\n) { x => x }}"),
-            "fn f() {\n    ui.h1 {\n        ui.text(1)\n    }\n    on {\n        x => x\n    }\n}\n"
+            format_one(&program, "fn f(){ui.h1() { ui.text(1) }\non(\n) fn(x) { x }}"),
+            "fn f() {\n    ui.h1 {\n        ui.text(1)\n    }\n    on fn(x) {\n        x\n    }\n}\n"
         );
         let keep =
             "fn f() {\n    while ready() {}\n    factory()() {}\n    g(1) {}\n    g()\n    {}\n}\n";
@@ -195,6 +195,10 @@ mod tests {
     #[test]
     fn formatter_golden_cases() {
         let program = formatter();
+        assert_eq!(
+            format_one(&program, "fn f(){let g=fn{1}\napply() fn(x){x+g()}}"),
+            "fn f() {\n    let g = fn {\n        1\n    }\n    apply fn(x) {\n        x + g()\n    }\n}\n"
+        );
         assert_eq!(
             format_one(&program, "fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}"),
             "fn f(x: Int?) {\n    (x? > 0 ? -1 ?? x?, 7 ?> x? > 1)\n}\n"

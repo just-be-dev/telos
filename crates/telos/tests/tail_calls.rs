@@ -31,7 +31,7 @@ fn checked_calls_through_captured_closures_use_bounded_stack() {
         r#"
 fn apply(f: fn() -> Int) -> Int { f() }
 fn walk(n: Int) -> Int {
-    n == 0 ? { 42 } ?? { apply(fn() { walk(n - 1) }) }
+    n == 0 ? { 42 } ?? { apply(fn { walk(n - 1) }) }
 }
 fn main() { walk(10000) }
 "#,

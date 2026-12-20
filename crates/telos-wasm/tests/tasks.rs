@@ -93,9 +93,9 @@ effect Log =
     | Ev(label: String) -> Unit
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { Log.Ev("a") })
-        let b = Task.Fork(fn() { Log.Ev("b") })
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Log.Ev("b") })
         (a.Join, b.Join)
     })!
 }
@@ -236,11 +236,11 @@ effect Log =
 error Boom
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let b = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev("b released") }, fn(_) { Log.Ev("b") })
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("b released") }, fn(_) { Log.Ev("b") })
         })
-        let a = Task.Fork(fn() { Boom })
+        let a = Task.Fork(fn { Boom })
         (a.Join!, b.Join)
     })!
 }
@@ -276,11 +276,11 @@ effect Log =
     | Ev(label: String) -> Unit
 
 fn main() requires Log {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() {
-            bracket(fn() { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
         })
-        bracket(fn() { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
+        bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
         a.Join
     })
 }

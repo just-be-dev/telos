@@ -8,12 +8,12 @@
 
 ```telos
 fn dashboard(id) {
-    file_logger("dashboard.log", fn() {
-        Task.scope(fn() {
-            let user = Task.Fork(fn() {
+    file_logger("dashboard.log", fn {
+        Task.scope(fn {
+            let user = Task.Fork(fn {
                 fetch_user(id)
             })
-            let posts = Task.Fork(fn() {
+            let posts = Task.Fork(fn {
                 fetch_posts(id)
             })
 
@@ -41,7 +41,7 @@ A child may receive a permitted shareable implementation, but it cannot resume t
 Task.scope(fn(tasks) {
     {
         {
-            tasks.Fork(fn() {
+            tasks.Fork(fn {
                 db.Query("SELECT 1")
             })
             ()
@@ -54,7 +54,7 @@ Reject the fork even though the handle is discarded. The database could close fi
 
 ### 9.1 Expected child failures
 
-**Core.** Starting a task and observing its outcome are separate operations. A fallible child exposes a result when `handle.Join` executes. Use `handle.Join!` to propagate that result. A scope accounts for unhandled child failures even when a handle is discarded. Writing `Task.scope(fn() { ... })!` propagates the scope's outer result. Recover inside the child to prevent fail-fast sibling cancellation. Catching a join result cannot reverse cancellation already requested.
+**Core.** Starting a task and observing its outcome are separate operations. A fallible child exposes a result when `handle.Join` executes. Use `handle.Join!` to propagate that result. A scope accounts for unhandled child failures even when a handle is discarded. Writing `Task.scope(fn { ... })!` propagates the scope's outer result. Recover inside the child to prevent fail-fast sibling cancellation. Catching a join result cannot reverse cancellation already requested.
 
 **Proposed.** A normal fork treats the outer `Err` returned by a child as a failed task. To keep an error as successful task data, add an explicit success layer. For example, a child returning `Ok((require_user(id)))` with declared outcome `Result<Result<User, LookupError>, Never>` succeeds with the inner lookup result. The task API for expressing a successful result-valued child ergonomically remains open.
 
@@ -73,7 +73,7 @@ fn multiply(a: Int, b: Int) -> Int requires _ {
     a * b
 }
 Task.scope(fn(tasks) {
-    let child = tasks.Fork(fn() {
+    let child = tasks.Fork(fn {
         multiply(snapshot, 10)
     })
     factor = 3
@@ -86,11 +86,11 @@ For shared mutation, use explicit synchronized operations. The following example
 ```telos
 let count = Atomic.int(0)
 {
-    Task.scope(fn() {
-        Task.Fork(fn() {
+    Task.scope(fn {
+        Task.Fork(fn {
             count.increment()
         })
-        Task.Fork(fn() {
+        Task.Fork(fn {
             count.increment()
         })
         ()
@@ -129,12 +129,12 @@ impl counter(initial: Int) for Counter {
 }
 
 fn example() {
-    actor(counter(0), fn() {
-        Task.scope(fn() {
-            let a = Task.Fork(fn() {
+    actor(counter(0), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn {
                 Counter.Increment
             })
-            let b = Task.Fork(fn() {
+            let b = Task.Fork(fn {
                 Counter.Increment
             })
             a.Join

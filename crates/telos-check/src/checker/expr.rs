@@ -726,7 +726,7 @@ impl Checker<'_> {
             // Provisional (§9.5): a duration in whole seconds of the host's time.
             "seconds" => self.store.pure_fn(vec![Ty::Int], Ty::Int),
             "actor" => {
-                let message = "actor must be called directly: actor(implementation, fn() { ... })";
+                let message = "actor must be called directly: actor(implementation, fn { ... })";
                 self.error(codes::NOT_CALLABLE, message, span);
                 Ty::Unknown
             }

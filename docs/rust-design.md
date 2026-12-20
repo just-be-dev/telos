@@ -144,12 +144,12 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
   explicit continuation clauses or completion clauses. Example:
 
   ```telos
-  actor(counter(0), fn() {
-      Task.scope(fn() {
-          let a = Task.Fork(fn() {
+  actor(counter(0), fn {
+      Task.scope(fn {
+          let a = Task.Fork(fn {
               Counter.Increment
           })
-          let b = Task.Fork(fn() {
+          let b = Task.Fork(fn {
               Counter.Increment
           })
           a.Join

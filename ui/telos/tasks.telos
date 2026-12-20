@@ -203,8 +203,8 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
             for t in shown {
                 let key = domain.key_of(t)
                 match ui.child(model.rows, key) {
-                    Some(row) => task_row.view(row, t) {
-                        m => SentRow(key, m)
+                    Some(row) => task_row.view(row, t) fn(m) {
+                        SentRow(key, m)
                     }
                     None => {}
                 }

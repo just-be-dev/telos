@@ -108,7 +108,7 @@ fn bracket(acquire, release, body) {
 }
 
 fn main() requires Log {
-    bracket(fn() { Log.Ev(\"acq\") }, fn(r) { Log.Ev(\"rel\") }, fn(r) { Log.Ev(\"use\") })
+    bracket(fn { Log.Ev(\"acq\") }, fn(r) { Log.Ev(\"rel\") }, fn(r) { Log.Ev(\"use\") })
 }
 ";
 
@@ -188,8 +188,8 @@ const GARBAGE: &str = "effect Log =
 fn main() requires Log {
     mut items = 0
     for label in [\"a\", \"b\", \"c\"] {
-        let f = fn() { label }
-        let g = fn() { f() }
+        let f = fn { label }
+        let g = fn { f() }
         Log.Ev(g())
         items += 1
     }
@@ -347,7 +347,7 @@ fn scenarios_reject_mutated_programs() {
         "let alias = counter()",
     );
     // Both children asking the same thing; a result of the wrong shape.
-    let (a, b) = ("fn() { Log.Ev(\"a\") }", "fn() { Log.Ev(\"b\") }");
+    let (a, b) = ("fn { Log.Ev(\"a\") }", "fn { Log.Ev(\"b\") }");
     mutant_fails("concurrency/scheduling-order", "fork-order", a, b);
     mutant_fails(
         "concurrency/scheduling-order",
@@ -357,8 +357,8 @@ fn scenarios_reject_mutated_programs() {
     );
     mutant_fails("concurrency/scheduling-order", "journaled", b, a);
     // No failing child: nothing is withdrawn.
-    mutant_fails("concurrency/fail-fast", "runtime-cancel", "fn() { Boom }", "fn() { 1 }");
-    mutant_fails("concurrency/fail-fast", "journaled", "fn() { Boom }", "fn() { 1 }");
+    mutant_fails("concurrency/fail-fast", "runtime-cancel", "fn { Boom }", "fn { 1 }");
+    mutant_fails("concurrency/fail-fast", "journaled", "fn { Boom }", "fn { 1 }");
     // The timer listed first.
     mutant_fails(
         "concurrency/selective-waiting",

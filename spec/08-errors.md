@@ -242,7 +242,7 @@ Recovering `FileNotFound` exhaustively from `FileError` leaves `PermissionDenied
 Use a nested function to retain the outcome of a sequence. Its execution boundary reifies failures. A standalone block would propagate them to the surrounding boundary.
 
 ```telos
-let load_name = fn() {
+let load_name = fn {
     let user = require_user(id)!
     user.name
 }

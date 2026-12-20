@@ -172,7 +172,7 @@ A callback may access the location repeatedly within its lifetime. Each executio
 ```telos
 fn counter() -> (fn() -> Int requires Heap) requires Heap {
     mut count = 0
-    let step = fn() -> Int requires Heap {
+    let step = fn -> Int requires Heap {
         count += 1
         count
     }
@@ -386,7 +386,7 @@ A handler removes the requests it implements. Its implementation must account fo
 | Can children invoke a closure repeatedly? | Check reusability, actual arguments, captured roots, resolved defaults and the return path. A one-time transfer does not establish permission to duplicate. |
 | Can a host run it in isolation? | The host grants every dependency used or conveyed across its boundary, including explicit arguments, retained capabilities and invocation-time evidence. Check returned capabilities against export policy. |
 
-For example, `fn() { db }` can be pure while retaining a restricted database capability. A host granting no access to that database must reject importing this closure. Conversely, `Clock.Now` can be capture-free while requiring a clock at execution. Static summaries assist authorization. The host enforces its permissions and native binding contracts.
+For example, `fn { db }` can be pure while retaining a restricted database capability. A host granting no access to that database must reject importing this closure. Conversely, `Clock.Now` can be capture-free while requiring a clock at execution. Static summaries assist authorization. The host enforces its permissions and native binding contracts.
 
 Sharing permission does not imply that overlapping operations commute. Neither purity nor sharing licenses parallel reordering that changes the observable trace (§2.4).
 

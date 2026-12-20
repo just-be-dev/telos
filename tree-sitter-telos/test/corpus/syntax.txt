@@ -78,7 +78,7 @@ Direct call chain with delayed work
 
 fn later() {
     let again = die_roll
-    let delayed = fn() { die_roll() }
+    let delayed = fn { die_roll() }
     delayed()
 }
 
@@ -95,7 +95,6 @@ fn later() {
       (let_declaration
         (identifier)
         (lambda_expression
-          (parameters)
           (block
             (expression_statement
               (call_expression
@@ -2853,9 +2852,15 @@ Trailing closures
 ============================================================
 
 fn f() {
-    fold(xs, 0) { sum, _ => sum }
+    fold(xs, 0) fn(sum, _) { sum }
     twice() { 1 }
-    xs |> fold(0) { s, n => s }
+    twice(fn { 1 })
+    twice(fn -> Int { 1 })
+    twice(fn requires Clock { Clock.Now })
+    apply(2) fn(x: Int) { x }
+    f()
+    fn { 2 }
+    xs |> fold(0) fn(s, n) { s }
 }
 
 ------------------------------------------------------------
@@ -2871,17 +2876,72 @@ fn f() {
           (arguments
             (identifier)
             (integer))
-          (trailing_closure
-            (closure_parameters
-              (closure_parameter)
-              (wildcard_pattern))
-            (expression_statement
-              (identifier)))))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier))
+              (parameter
+                (wildcard_pattern)))
+            (block
+              (expression_statement
+                (identifier))))))
       (expression_statement
         (call_expression
           (identifier)
           (arguments)
           (trailing_closure
+            (expression_statement
+              (integer)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (lambda_expression
+              (block
+                (expression_statement
+                  (integer)))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (lambda_expression
+              (type_identifier)
+              (block
+                (expression_statement
+                  (integer)))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (lambda_expression
+              (requires_clause
+                (requirement
+                  (type_identifier)))
+              (block
+                (expression_statement
+                  (member_expression
+                    (type_identifier)
+                    (type_identifier))))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (integer))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier)
+                (type_identifier)))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments)))
+      (expression_statement
+        (lambda_expression
+          (block
             (expression_statement
               (integer)))))
       (expression_statement
@@ -2891,12 +2951,15 @@ fn f() {
             (identifier)
             (arguments
               (integer))
-            (trailing_closure
-              (closure_parameters
-                (closure_parameter)
-                (closure_parameter))
-              (expression_statement
-                (identifier)))))))))
+            (lambda_expression
+              (parameters
+                (parameter
+                  (identifier))
+                (parameter
+                  (identifier)))
+              (block
+                (expression_statement
+                  (identifier))))))))))
 
 ============================================================
 Lowercase operations and named requirements
@@ -3497,8 +3560,8 @@ Closure-only calls and headers
 
 fn view() {
     ui.main { ui.h1 { text("Title") } }
-    on_key { key => key }
-    xs |> List.map { x => x }
+    on_key fn(key) { key }
+    xs |> List.map fn(x) { x }
     while ready {}
     match selected { _ => 1 }
 }
@@ -3531,11 +3594,13 @@ fn view() {
       (expression_statement
         (call_expression
           (identifier)
-          (trailing_closure
-            (closure_parameters
-              (closure_parameter))
-            (expression_statement
-              (identifier)))))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier)))
+            (block
+              (expression_statement
+                (identifier))))))
       (expression_statement
         (pipe_expression
           (identifier)
@@ -3543,11 +3608,13 @@ fn view() {
             (member_expression
               (type_identifier)
               (identifier))
-            (trailing_closure
-              (closure_parameters
-                (closure_parameter))
-              (expression_statement
-                (identifier))))))
+            (lambda_expression
+              (parameters
+                (parameter
+                  (identifier)))
+              (block
+                (expression_statement
+                  (identifier)))))))
       (expression_statement
         (while_expression
           (identifier)

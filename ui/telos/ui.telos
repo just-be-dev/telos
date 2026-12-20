@@ -32,7 +32,7 @@ import std/list
 // is still a value, `Node<M>`, which `render` lowers for the host.
 //
 // The body is a trailing closure (spec §3.1.1): `ui.li { ... }` is
-// `ui.li(fn() { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
+// `ui.li(fn { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
 // which the current runtime can run without the `View` handler inside `for` or
 // `if`: see "Language notes" in ui/README.md.
 
@@ -182,7 +182,7 @@ pub fn strong<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
 
 // A button that does not submit its form unless the body sets `type` to "submit".
 pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
-    el("button", fn() -> Unit requires View<M> {
+    el("button", fn -> Unit requires View<M> {
         attr("type", "button")
         body()
     })
@@ -459,7 +459,7 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
     mut commands = first.commands
     loop {
         let current = model
-        let drawn = render(build(fn() -> Unit requires View<M> {
+        let drawn = render(build(fn -> Unit requires View<M> {
             draw(current)
         }))
         Dom.Render(drawn.nodes)

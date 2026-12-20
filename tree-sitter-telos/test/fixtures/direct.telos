@@ -13,13 +13,13 @@ fn die_roll() -> Int { Random.Int(1, 6) }
 fn delayed() {
     let n = die_roll()
     let again = die_roll
-    let later = fn() { die_roll() }
+    let later = fn { die_roll() }
     let a = again()
     let b = later()
     (n, a, b)
 }
 
-fn later() { fn() { die_roll() } }
+fn later() { fn { die_roll() } }
 
 fn twice<A, E, R>(work: fn() -> Result<A, E> requires R)
     -> Result<(A, A), E> requires R {
@@ -69,5 +69,5 @@ fn main() {
 }
 
 fn typed_rows() -> Int requires { Counter, Logger } {
-    Task.Fork(fn() { fetch() })
+    Task.Fork(fn { fetch() })
 }

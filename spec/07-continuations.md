@@ -90,8 +90,8 @@ The payload type `T` may differ from the enclosing success type `U`. Absence use
 
 ```telos
 fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {
-    let attempt = fn() {
-        scoped(fn() {
+    let attempt = fn {
+        scoped(fn {
             let user = Users.Find(id)!?
             Ok(Some(user))
         })

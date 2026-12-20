@@ -1,4 +1,4 @@
-// Trailing closures (spec §3.1.1): `f(a) { x => body }` is `f(a, fn(x) { body })`.
+// Trailing closures (spec §3.1.1): `f(a) fn(x) { body }` is `f(a, fn(x) { body })`.
 
 effect Counter = | Next -> Int
 impl count(n: Int) for Counter {
@@ -26,19 +26,19 @@ fn skip(n: Int, body: fn() -> Int) -> Int { n }
 fn values() -> (Int, Int, Int, Int, Int, Int, Int) {
     let k = 10
     (
-        fold([1, 2, 3], 0) { sum, n => sum + n },
+        fold([1, 2, 3], 0) fn(sum, n) { sum + n },
         fold([1, 2, 3], 0, fn(sum, n) { sum + n }),
-        apply(4) { n => n * k },
-        pair(1, 2) { _, b => b },
-        [1, 2, 3] |> fold(100) { sum, n => sum - n },
-        apply(apply(1) { a => a + 1 }) { b => b * 3 },
+        apply(4) fn(n) { n * k },
+        pair(1, 2) fn(_, b) { b },
+        [1, 2, 3] |> fold(100) fn(sum, n) { sum - n },
+        apply(apply(1) fn(a) { a + 1 }) fn(b) { b * 3 },
         skip(7) { k }
     )
 }
 
 // `return` leaves the closure, as in `fn`, not the enclosing function.
 fn early(n: Int) -> Int {
-    let r = apply(n) { m =>
+    let r = apply(n) fn(m) {
         m > 0 ? { return m * 2 }
         0
     }

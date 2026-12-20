@@ -183,10 +183,10 @@ fn the_state_survives_collections() {
     let p = program(
         "effect Keep =
             | Peek -> Int
-         fn churn(n) { n == 0 ? { 0 } ?? { let f = fn() { n }
+         fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
           churn(n - 1) } }
          fn make(k) { let base = k * 2
-          fn() { base + 1 } }
+          fn { base + 1 } }
          machine keep() for Keep {
             state = _
             initial make(20)

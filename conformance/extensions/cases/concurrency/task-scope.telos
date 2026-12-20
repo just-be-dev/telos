@@ -6,25 +6,25 @@ fn snapshot() -> Int {
     mut factor = 2
     let snap = factor
     Task.scope(fn(tasks) {
-        let child = tasks.Fork(fn() { multiply(snap, 10) })
+        let child = tasks.Fork(fn { multiply(snap, 10) })
         factor = 3
         child.Join
     })!
 }
 
 fn default_scope() -> (Int, Int) {
-    Task.scope(fn() {
-        let a = Task.Fork(fn() { 1 })
-        let b = Task.Fork(fn() { 2 })
+    Task.scope(fn {
+        let a = Task.Fork(fn { 1 })
+        let b = Task.Fork(fn { 2 })
         (a.Join, b.Join)
     })!
 }
 
 fn sibling_join() -> (Int, Int) {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn() { 1 })
-        let b = tasks.Fork(fn() { a.Join + 1 })
-        let both = fn() { (a.Join, b.Join) }
+        let a = tasks.Fork(fn { 1 })
+        let b = tasks.Fork(fn { a.Join + 1 })
+        let both = fn { (a.Join, b.Join) }
         both()
     })!
 }

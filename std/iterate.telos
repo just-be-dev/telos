@@ -81,34 +81,32 @@ pub fn last<S, T>(source: S) -> T? requires Iterate<S, T> {
 }
 
 pub fn sum<S>(source: S) -> Int requires Iterate<S, Int> {
-    fold(source, 0) {
-        total, n => total + n
+    fold(source, 0) fn(total, n) {
+        total + n
     }
 }
 
 pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
-    fold(source, 1) {
-        total, n => total * n
+    fold(source, 1) fn(total, n) {
+        total * n
     }
 }
 
 pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
-    fold(source, None) {
-        best, n =>
-            match best {
-                Some(b) ?> b < n => best
-                _ => n
-            }
+    fold(source, None) fn(best, n) {
+        match best {
+            Some(b) ?> b < n => best
+            _ => n
+        }
     }
 }
 
 pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
-    fold(source, None) {
-        best, n =>
-            match best {
-                Some(b) ?> b > n => best
-                _ => n
-            }
+    fold(source, None) fn(best, n) {
+        match best {
+            Some(b) ?> b > n => best
+            _ => n
+        }
     }
 }
 

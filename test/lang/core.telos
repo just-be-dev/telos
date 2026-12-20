@@ -96,7 +96,7 @@ fn step(label: String) {
 
 fn flow() -> Int {
     step("now")
-    let work = fn() {
+    let work = fn {
         step("work")
     }
     Logger.Info("constructed")
@@ -121,7 +121,7 @@ fn draw() -> Int requires Counter {
 }
 
 fn later() requires {} {
-    fn() {
+    fn {
         draw()
     }
 }
@@ -140,7 +140,7 @@ fn stored_answer() {
 
 fn shared_location() -> Int {
     mut total = 1
-    let bump = fn() {
+    let bump = fn {
         total = total * 3
     }
     bump()

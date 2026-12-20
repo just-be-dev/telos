@@ -291,7 +291,7 @@ fn the_frame_limit_holds_for_captured_continuations() {
 // --- the collector ------------------------------------------------------------------------
 
 const CHURN: &str = "
-fn churn(n) { n == 0 ? { 0 } ?? { let f = fn() { n }
+fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
  churn(n - 1) } }
 ";
 
@@ -321,7 +321,7 @@ fn captured_continuations_keep_their_scopes_across_collections() {
          fn main() {{
             {{
                 let a = 5
-                let g = fn() {{ a }}
+                let g = fn {{ a }}
                 Counter.Next + g()
             }} given churny
          }}"

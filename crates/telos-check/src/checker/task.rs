@@ -2,7 +2,7 @@
 //!
 //! The task API is not final (§9.1). This checker types it as follows:
 //!
-//! - `Task.scope(fn() { ... })` and `Task.scope(fn(tasks) { ... })` run the callback in
+//! - `Task.scope(fn { ... })` and `Task.scope(fn(tasks) { ... })` run the callback in
 //!   a new scope. The scope's outcome is a result: `Result<A, E>` where `A` is the
 //!   callback's payload and `E` joins the callback's own errors with the outer errors
 //!   of every child forked into the scope. A scope whose children cannot fail and
@@ -14,7 +14,7 @@
 //! - `handle.Join` waits for the child and gives `T`, including its outer result
 //!   layer when the child is fallible (§9.1: `handle.Join!` propagates it).
 //!
-//! `actor(implementation, fn() { ... })` (§9.4) runs the callback under the
+//! `actor(implementation, fn { ... })` (§9.4) runs the callback under the
 //! implementation, served by an owner task: it is typed as `f() given implementation`
 //! is. The implementation must return its answers: one with explicit continuation clauses
 //! or a completion clause is rejected (§9.4.2), as is a live reference.
@@ -172,7 +172,7 @@ impl Checker<'_> {
     pub(super) fn actor(&mut self, args: &[Arg], at: Span) -> Ty {
         let [Arg::Expr(config), Arg::Expr(body)] = args else {
             let message =
-                "actor takes an implementation and a callback: actor(implementation, fn() { ... })";
+                "actor takes an implementation and a callback: actor(implementation, fn { ... })";
             self.error(codes::ARITY, message, at);
             for a in args {
                 if let Arg::Expr(x) = a {

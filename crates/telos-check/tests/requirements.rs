@@ -97,9 +97,9 @@ fn callbacks_make_a_row_polymorphic() {
 fn apply(f) { f() }
 fn twice(f) { f()
     f() }
-fn uses() { apply(fn() { Counter.Next }) }
-fn pure() { apply(fn() { 1 }) }
-fn logs() { twice(fn() { Log.Say(\"x\") }) }
+fn uses() { apply(fn { Counter.Next }) }
+fn pure() { apply(fn { 1 }) }
+fn logs() { twice(fn { Log.Say(\"x\") }) }
 ",
     ));
     rows(&r, &[("apply", &[]), ("uses", &["Counter"]), ("pure", &[]), ("logs", &["Log"])]);
@@ -113,7 +113,7 @@ fn logs() { twice(fn() { Log.Say(\"x\") }) }
 fn a_returned_closure_carries_its_row_to_its_callers() {
     let r = verified(&with_effects(
         "
-fn make() { fn() { Counter.Next } }
+fn make() { fn { Counter.Next } }
 fn run() { let f = make()
     f() }
 fn keep() { make() }
@@ -143,19 +143,19 @@ fn local() { mut n = 0
     n = n + 1
     n }
 fn callback_finishes_locally() { mut n = 0
-    let bump = fn() { n = n + 1 }
+    let bump = fn { n = n + 1 }
     bump()
     bump()
     n }
 fn counter() { mut count = 0
-    fn() { count = count + 1
+    fn { count = count + 1
         count } }
 fn uses_counter() { let c = counter()
     c() }
 fn snapshot() { mut count = 0
     count = 5
     let s = count
-    fn() { s } }
+    fn { s } }
 ",
     );
     rows(
@@ -174,9 +174,9 @@ fn snapshot() { mut count = 0
 fn a_closure_stored_in_an_outer_cell_escapes() {
     let r = verified(
         "
-fn stash() { mut keep = fn() { 0 }
-    let inner = fn() { mut n = 0
-        keep = fn() { n }
+fn stash() { mut keep = fn { 0 }
+    let inner = fn { mut n = 0
+        keep = fn { n }
         n }
     inner()
     keep() }
@@ -211,9 +211,9 @@ fn a_declared_row_bounds_the_inferred_one() {
     Counter.Next }",
     ));
     assert_eq!(errs, ["requirements: bad requires Log outside its declared requirements"]);
-    let errs = errors(&with_effects("fn f() { let g = fn() requires {} { Counter.Next }\n g() }"));
+    let errs = errors(&with_effects("fn f() { let g = fn requires {} { Counter.Next }\n g() }"));
     assert_eq!(errs, ["requirements: closure requires Counter outside its declared requirements"]);
-    let errs = errors("fn leak() requires {} { mut n = 0\n fn() { n } }");
+    let errs = errors("fn leak() requires {} { mut n = 0\n fn { n } }");
     assert_eq!(errs, ["requirements: leak requires Heap outside its declared requirements"]);
 }
 
@@ -224,7 +224,7 @@ fn a_declared_row_is_what_callers_see() {
 fn wide() -> Int requires { Counter, Log } { Counter.Next }
 fn caller() { wide() }
 fn heap() requires Heap { mut n = 0
-    fn() { n } }
+    fn { n } }
 ",
     ));
     rows(
@@ -293,7 +293,7 @@ fn agrees_with_the_prototype_signatures() {
     let r = verified(&with_effects(
         "
 fn draw() -> Int requires Counter { Counter.Next }
-fn later() requires {} { fn() { draw() } }
+fn later() requires {} { fn { draw() } }
 fn main() {
     let work = later() given counting(1)
     (work() given counting(10), work() given counting(20), draw() given counting(1))
@@ -328,13 +328,13 @@ fn local_sum() -> Int requires {} { mut count = 0
     List.each(xs, fn(x) { count = count + x })
     count }
 fn makers() -> List<fn() -> Int> { mut count = 0
-    List.map([1, 2], fn(x) { fn() { count + x } }) }
+    List.map([1, 2], fn(x) { fn { count + x } }) }
 ",
     );
     rows(&r, &[("local_sum", &[]), ("makers", &["Heap"])]);
     let errs = errors(
         "fn makers() -> List<fn() -> Int> requires {} { mut count = 0
-    List.map([1, 2], fn(x) { fn() { count + x } }) }",
+    List.map([1, 2], fn(x) { fn { count + x } }) }",
     );
     assert_eq!(errs, ["requirements: makers requires Heap outside its declared requirements"]);
 }
@@ -345,7 +345,7 @@ fn a_captured_cell_is_reported_where_the_closure_captures_it() {
     // at the declaration whose callable type excludes Heap.
     let text = "fn reader() -> (fn() -> Int requires {}) requires Heap {
     mut count = 0
-    let g = fn() { count }
+    let g = fn { count }
     g
 }";
     let (s, r) = report(text);
@@ -353,7 +353,7 @@ fn a_captured_cell_is_reported_where_the_closure_captures_it() {
     assert_eq!(
         rendered,
         [
-            "test.telos:3:20: error[requirements]: This closure captures `count`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of the callable type"
+            "test.telos:3:18: error[requirements]: This closure captures `count`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of the callable type"
         ]
     );
 }

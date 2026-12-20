@@ -13,7 +13,7 @@
 //!     let #file_path = path
 //!     let #file_use = use              // a `fn(file)` gets `file: OpenFile`
 //!     bracket(
-//!         fn() { File.Open(#file_path) },
+//!         fn { File.Open(#file_path) },
 //!         fn(#file) { File.Close(#file) },
 //!         fn(#file) { #file_use(#file_capability) with #opened(#file) as #file_capability },
 //!     )

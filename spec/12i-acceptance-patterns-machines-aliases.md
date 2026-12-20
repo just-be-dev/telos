@@ -27,7 +27,7 @@
 | Export an unannotated wrapper around `now()` | Include `Clock` in its public interface. |
 | Add logging to an inferred public helper | Recheck callers with the expanded row. Preserve direct application. |
 | Two mutually recursive helpers call each other and one reads the clock | Infer `Clock` for both absent local handling. |
-| Return `fn() { Clock.Now }` from an otherwise pure factory | Only invoking the returned closure needs a clock. |
+| Return `fn { Clock.Now }` from an otherwise pure factory | Only invoking the returned closure needs a clock. |
 | Supply both pure and effectful callbacks to generic map | Instantiate the row independently at each call. |
 | Install a logger requiring a console around a logging callback | Replace the handled logger requirement with the console dependency. |
 | Close an entry point with no provider for an outstanding capability | Report the missing capability and a call path. |

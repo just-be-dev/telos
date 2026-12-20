@@ -83,7 +83,7 @@ const EXTENSIONS: &[(&str, &str)] = &[
         "Use a direct result type and requires instead of Effect<...>",
     ),
     ("hand-written:20", "Use a direct result type and requires instead of Effect<...>"),
-    // Trailing closures (§3.1.1): `g() {}` passes `fn() {}` as the last argument.
+    // Trailing closures (§3.1.1): `g() {}` passes `fn {}` as the last argument.
     ("test/interpreter.test.js:377", "Expected a new line but found '{'"),
 ];
 

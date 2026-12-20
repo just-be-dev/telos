@@ -26,7 +26,7 @@
 //! - **Pipes** (`|>`, `<|`, `->`, `<-`) are lowered to calls. A value pipe
 //!   `x |> f(a)` becomes the block `{ let #input = x; f(#input, a) }` ([`PIPE_INPUT`]
 //!   is a name no program can write); a closure pipe `x -> f(a)` becomes
-//!   `f(fn() { x }, a)`. A hole `_` in the stage receives the input instead of the
+//!   `f(fn { x }, a)`. A hole `_` in the stage receives the input instead of the
 //!   first (`|>`, `->`) or last (`<|`, `<-`) argument. A parenthesized stage is called
 //!   as a whole. Every node built this way has the operator's span.
 //! - **`T?`** is the type `Option<T>`; its `Option` name has the span of the `?`.
