@@ -1,0 +1,73 @@
+import std/display.{Display, display}
+import std/equal.{Equal, equal}
+
+type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
+
+impl hidden() for Display<Int> { display(n) => "x" }
+impl parity() for Equal<Int> { equal(a, b) => a % 2 == b % 2 }
+
+// expect: ("Node([Leaf(1), Node([Leaf(2)])])", "Node([Leaf(x), Node([Leaf(x)])])", true, false, true)
+fn test_recursive_lists() requires {} {
+    let a = Node([Leaf(1), Node([Leaf(2)])])
+    let b = Node([Leaf(1), Node([Leaf(4)])])
+    (display(a), display(a) given hidden(), equal(a, a), equal(a, b), equal(a, b) given parity())
+}
+
+// expect: ("Node([Leaf(1)])", "Node([Leaf(hello)])")
+fn test_independent_instances() requires {} {
+    (display(Node([Leaf(1)])), display(Node([Leaf("hello")])))
+}
+
+type Binary<T> = | Item(T) | Pair(Binary<T>, Binary<T>)
+
+// expect: ("Pair((Item(1), Pair((Item(2), Item(3)))))", true, false)
+fn test_recursive_tuples() requires {} {
+    let x = Pair(Item(1), Pair(Item(2), Item(3)))
+    (display(x), equal(x, x), equal(x, Pair(Item(1), Item(2))))
+}
+
+type Nat = | Next(Nat) | Zero
+
+// expect: ("Next(Next(Zero(())))", true, false)
+fn test_direct_recursion() requires {} {
+    let n = Next(Next(Zero))
+    (display(n), equal(n, n), equal(n, Next(Zero)))
+}
+
+type Expr = | Num(Int) | Sum(Terms)
+type Terms = | Done | More(Expr, Terms)
+
+// expect: ("Sum(More((Num(1), More((Sum(Done(())), Done(()))))))", true, false)
+fn test_mutual_recursion() requires {} {
+    let v = Sum(More(Num(1), More(Sum(Done), Done)))
+    (display(v), equal(v, v), equal(v, Sum(Done)))
+}
+
+// The checker bounds the search for implementations, not the depth of values.
+// expect: (true, false)
+fn test_beyond_resolution_depth() requires {} {
+    mut n = Zero
+    mut i = 0
+    while i < 128 {
+        n = Next(n)
+        i += 1
+    }
+    (equal(n, n), equal(n, Zero))
+}
+
+// Expanding this instance would fail. Importing the defaults is safe.
+type Grow<T> = | End(T) | Wrap(Grow<List<T>>)
+
+fn show_tree<T>(tree: Tree<T>) -> String requires leaf: Display<T> {
+    display(tree)
+}
+
+fn same_tree<T>(a: Tree<T>, b: Tree<T>) {
+    equal(a, b)
+}
+
+// expect: ("Node([Leaf(x)])", true, ["Node([Leaf(1)])", "Leaf(3)"])
+fn test_forwarding() requires {} {
+    let a = Node([Leaf(1)])
+    (show_tree(a) given hidden(), same_tree(a, a), List.map([a, Leaf(3)], display))
+}

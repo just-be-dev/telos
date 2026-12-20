@@ -67,6 +67,7 @@ impl Store {
             Ty::Var(v) => map.get(&v).cloned().unwrap_or(Ty::Var(v)),
             Ty::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.subst(i, map)).collect()),
             Ty::Option(item) => Ty::option(self.subst(&item, map)),
+            Ty::List(item) => Ty::list(self.subst(&item, map)),
             Ty::Result(ok, row) => Ty::result(self.subst(&ok, map), row),
             Ty::Fn(params, ret, req) => Ty::func(
                 params.iter().map(|p| self.subst(p, map)).collect(),

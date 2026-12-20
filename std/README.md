@@ -95,11 +95,26 @@ as a tuple. Display text can be ambiguous and is intended for people.
 Every alternative needs an implementation for its payload, even when the
 current value has a different tag. See [the example](../examples/std/equal-display.telos).
 
+**Recursive values.** Both modules work on recursive and mutually recursive
+unions. For example, the list in this tree uses the same display implementation
+for every level, including any scoped choices for its leaves.
+
+```text
+import std/display.{display}
+import std/equal.{equal}
+
+type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
+
+fn main() requires {} {
+    let tree = Node([Leaf(1), Node([Leaf(2)])])
+    (display(tree), equal(tree, tree))
+}
+```
+
 **Limits.** Tuple arities need individual implementations. Functions have
-no default equality or display. Recursive union derivation is also limited.
-The checker specializes structural implementations eagerly, so a declaration
-such as `type Tree = | Leaf(Int) | Fork(Tree, Tree)` can fail the structural
-decrease check on import even if no tree is compared or displayed.
+no default equality or display. Derivation rejects growing type arguments
+such as `type Grow<T> = | End(T) | More(Grow<List<T>>)` when the instance
+is requested. An unused definition does not prevent importing either module.
 
 ### `std/option`
 

@@ -62,9 +62,9 @@
 //!   and the host boundary are shared with impls. A request to a machine from inside
 //!   its own clause finds no prompt and is a defect, the reference's `busy` check.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use telos_core::{Diagnostic, Phase, Span};
 use telos_syntax::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
@@ -260,6 +260,7 @@ pub(crate) struct HandlerDef {
     /// Whether the checker decided completions (§8.3.2): answers are then wrapped
     /// only where it recorded an insertion, never by looking at a value.
     elaborated: bool,
+    canonical: bool,
 }
 
 /// What selects the response to a request.
@@ -392,11 +393,16 @@ impl Drop for Installation {
 /// `None` is the root: a default request with no installation goes to the host.
 pub(crate) type Ctx = Option<Rc<CtxLink>>;
 
+type RecursiveTarget = Rc<OnceCell<Weak<Installation>>>;
+
 /// One installation in a [`Ctx`].
 #[derive(Debug)]
 pub(crate) struct CtxLink {
-    /// `None` only for an elaborated rebinding of evidence that was absent: requests
-    /// of its effect find nothing here.
+    // A recursive prerequisite is installed before its enclosing canonical
+    // binding. The owner frame keeps that binding alive. A weak edge avoids
+    // retaining the installation through its own outer context.
+    recursive: Option<(Name, RecursiveTarget)>,
+    /// Absent for host evidence and recursive prerequisites.
     inst: Option<Rc<Installation>>,
     /// For an elaborated rebinding (spec §5.6.1): the one effect it answers.
     only: Option<Name>,
@@ -432,14 +438,36 @@ fn drop_ctx(ctx: Ctx) {
     drain_ctx(ctx.into_iter().collect());
 }
 
-fn resolve_default(mut ctx: &Ctx, effect: &str) -> Option<Rc<Installation>> {
+impl CtxLink {
+    fn installation(&self) -> Option<Rc<Installation>> {
+        match &self.recursive {
+            Some((_, target)) => target.get()?.upgrade(),
+            None => self.inst.clone(),
+        }
+    }
+}
+
+fn resolve_default(ctx: &Ctx, effect: &str) -> Option<Rc<Installation>> {
+    resolve_link(ctx, effect)?.installation()
+}
+
+fn capture_evidence(ctx: &Ctx, effect: &str) -> Option<Repr> {
+    let link = resolve_link(ctx, effect)?;
+    if let Some((_, target)) = &link.recursive {
+        Some(Repr::Deferred(Rc::clone(target)))
+    } else {
+        link.installation().map(Repr::Installation)
+    }
+}
+
+fn resolve_link<'a>(mut ctx: &'a Ctx, effect: &str) -> Option<&'a Rc<CtxLink>> {
     while let Some(link) = ctx {
         let offered = match &link.only {
             Some(only) => **only == *effect,
             None => link.inst.as_ref().is_some_and(|i| i.def.effect.provides(effect)),
         };
         if offered {
-            return link.inst.clone();
+            return Some(link);
         }
         ctx = &link.parent;
     }
@@ -638,12 +666,24 @@ enum Repr {
     Config(Rc<Config>),
     /// The reference `as name` binds.
     Installation(Rc<Installation>),
+    /// A prerequisite captured before the enclosing binding exists.
+    Deferred(RecursiveTarget),
     /// `Random.Int`.
     Op(Rc<OpRef>),
     /// `resume` in an explicit clause.
     Resume(Rc<Resumption>),
     /// `Effect<Random>.Int(1, 6)`.
     Described(Rc<Described>),
+}
+
+fn resolve_deferred(v: Value) -> Result<Value, Diagnostic> {
+    if let Value::Handler(HandlerValue(Repr::Deferred(link))) = v {
+        let inst = link.get().and_then(Weak::upgrade).ok_or_else(|| {
+            defect(codes::INACTIVE_INSTALLATION, "Recursive evidence is no longer active", None)
+        })?;
+        return Ok(handler_value(Repr::Installation(inst)));
+    }
+    Ok(v)
 }
 
 fn handler_value(repr: Repr) -> Value {
@@ -1026,6 +1066,7 @@ fn impl_def(
         params: d.params.iter().map(|p| Name::from(p.name.as_str())).collect(),
         setup,
         kind: HandlerKind::Impl { clauses: clauses.into(), completion },
+        canonical: d.kind == ast::ImplKind::Canonical,
         elaborated: lw.is_elaborated(),
     }))
 }
@@ -1092,6 +1133,7 @@ fn machine_def(
                 initial_at: d.initial.anchor(),
                 transitions,
             }),
+            canonical: false,
             elaborated: lw.is_elaborated(),
         }))
     })
@@ -1369,17 +1411,13 @@ pub(crate) fn eval(
             m.eval_next(*implementation, env, false);
         }
         HandlerNode::Incoming { effect, slot } => {
-            let receiver = match resolve_default(&m.handlers.ctx, slot) {
-                Some(inst) => Repr::Installation(inst),
-                None => Repr::Effect(Rc::clone(effect)),
-            };
+            let receiver = capture_evidence(&m.handlers.ctx, slot)
+                .unwrap_or_else(|| Repr::Effect(Rc::clone(effect)));
             m.give(handler_value(receiver));
         }
         HandlerNode::Evidence { effect } => {
-            let value = match resolve_default(&m.handlers.ctx, effect) {
-                Some(inst) => handler_value(Repr::Installation(inst)),
-                None => Value::Unit,
-            };
+            let value =
+                capture_evidence(&m.handlers.ctx, effect).map_or(Value::Unit, handler_value);
             m.give(value);
         }
         HandlerNode::Installed => {
@@ -1424,8 +1462,12 @@ fn activate(
     m.push(Frame::Handler(HandlerFrame::Owner(Owner(Rc::clone(&inst)))));
     let ctx = m.handlers.ctx.take();
     push_prompt(m, Rc::clone(&inst), ctx.clone(), true);
-    m.handlers.ctx =
-        Some(Rc::new(CtxLink { inst: Some(Rc::clone(&inst)), only: None, parent: ctx }));
+    m.handlers.ctx = Some(Rc::new(CtxLink {
+        recursive: None,
+        inst: Some(Rc::clone(&inst)),
+        only: None,
+        parent: ctx,
+    }));
     enter_body(m, body, caller, inst)
 }
 
@@ -1479,6 +1521,18 @@ fn enter_body(
     };
     let env = match alias {
         Some(name) => {
+            if inst.def.canonical {
+                let mut ctx = &inst.outer;
+                while let Some(link) = ctx {
+                    if let Some((target, cell)) = &link.recursive
+                        && target == name
+                        && cell.get().is_none()
+                    {
+                        let _ = cell.set(Rc::downgrade(&inst));
+                    }
+                    ctx = &link.parent;
+                }
+            }
             let value = handler_value(Repr::Installation(inst));
             Some(m.heap.alloc(env, vec![Binding { name: name.clone(), value, mutable: false }]))
         }
@@ -1729,6 +1783,7 @@ pub(crate) fn select_member(
     {
         return done;
     }
+    let object = resolve_deferred(object)?;
     let (effect, target) = match &object {
         Value::Handler(HandlerValue(Repr::Effect(e))) => (Rc::clone(e), None),
         Value::Handler(HandlerValue(Repr::Installation(inst))) => {
@@ -1774,6 +1829,7 @@ pub(crate) fn select_member(
 
 /// The implementation of `given` `node` is known.
 fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), Diagnostic> {
+    let operand = resolve_deferred(operand)?;
     let span = match body {
         Body::With(node) => Some(m.code.span(node)),
         Body::Actor(_) => None,
@@ -1789,6 +1845,7 @@ fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), 
         let ctx = m.handlers.ctx.take();
         m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
         m.handlers.ctx = Some(Rc::new(CtxLink {
+            recursive: None,
             inst: None,
             only: Some(only.clone().unwrap_or_else(|| e.name.clone())),
             parent: ctx,
@@ -1823,16 +1880,20 @@ fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), 
             };
             let ctx = m.handlers.ctx.take();
             m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
-            m.handlers.ctx =
-                Some(Rc::new(CtxLink { inst: Some(Rc::clone(inst)), only, parent: ctx }));
+            m.handlers.ctx = Some(Rc::new(CtxLink {
+                recursive: None,
+                inst: Some(Rc::clone(inst)),
+                only,
+                parent: ctx,
+            }));
             return enter_body(m, body, env, Rc::clone(inst));
         }
         Value::Handler(HandlerValue(Repr::Handler(def))) if def.params.is_empty() => {
             (Rc::clone(def), Vec::new())
         }
         Value::Handler(HandlerValue(Repr::Config(c))) => (Rc::clone(&c.def), c.args.to_vec()),
-        // An elaborated rebinding of evidence that was absent where it was captured:
-        // requests of its effect find nothing nearer than the host.
+        // Unit masks a missing host binding. With a compiler-generated
+        // alias it reserves a recursive slot for a later canonical binding.
         Value::Unit
             if matches!(body, Body::With(node) if matches!(
                 m.code.node(node),
@@ -1841,12 +1902,17 @@ fn install(m: &mut Machine, body: Body, env: Env, operand: Value) -> Result<(), 
         {
             let Body::With(node) = body else { unreachable!() };
             let code = Rc::clone(&m.code);
-            let Node::Handler(HandlerNode::With { body, only, .. }) = code.node(node) else {
+            let Node::Handler(HandlerNode::With { body, only, alias, .. }) = code.node(node) else {
                 unreachable!()
             };
             let ctx = m.handlers.ctx.take();
             m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
-            m.handlers.ctx = Some(Rc::new(CtxLink { inst: None, only: only.clone(), parent: ctx }));
+            m.handlers.ctx = Some(Rc::new(CtxLink {
+                recursive: alias.clone().map(|name| (name, RecursiveTarget::default())),
+                inst: None,
+                only: only.clone(),
+                parent: ctx,
+            }));
             m.eval_next(*body, env, false);
             return Ok(());
         }
@@ -1956,7 +2022,10 @@ fn dispatch_at(
     let Some(prompt) = prompt else {
         // A forked task's stack holds no prompt of the installations it inherited
         // (§9 rule 2): their clauses run on the requesting task's stack, in place.
-        if m.tasks.is_some() && !in_own_clause(m, &inst) {
+        // Canonical evidence has neither explicit continuations nor
+        // completion clauses. A recursive dependency runs in place,
+        // retaining the original lexical prerequisite bindings.
+        if inst.def.canonical || (m.tasks.is_some() && !in_own_clause(m, &inst)) {
             return handle(m, inst, None, req, site, capture);
         }
         // Its prompt is not on the stack: the request comes from inside one of its
@@ -2288,13 +2357,15 @@ pub(crate) fn apply(
             m.give_checked(answer, at_request);
             Ok(())
         }
-        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) | Repr::Described(_) => {
-            Err(defect(
-                codes::NOT_CALLABLE,
-                format!("{} is not callable", show(&Value::Handler(callee.clone()))),
-                site,
-            ))
-        }
+        Repr::Effect(_)
+        | Repr::Config(_)
+        | Repr::Deferred(_)
+        | Repr::Installation(_)
+        | Repr::Described(_) => Err(defect(
+            codes::NOT_CALLABLE,
+            format!("{} is not callable", show(&Value::Handler(callee.clone()))),
+            site,
+        )),
     }
 }
 
@@ -2350,7 +2421,11 @@ pub(crate) fn arity(value: &HandlerValue) -> Option<usize> {
         Repr::Op(o) => Some(o.effect.ops[o.op].arity),
         Repr::Handler(def) => Some(def.params.len()),
         Repr::Resume(_) => Some(1),
-        Repr::Effect(_) | Repr::Config(_) | Repr::Installation(_) | Repr::Described(_) => None,
+        Repr::Effect(_)
+        | Repr::Config(_)
+        | Repr::Deferred(_)
+        | Repr::Installation(_)
+        | Repr::Described(_) => None,
     }
 }
 
@@ -2423,7 +2498,8 @@ pub(crate) fn actor_proxy(
 pub(crate) fn enter_proxy(m: &mut Machine, proxy: Rc<Installation>) {
     let ctx = m.handlers.ctx.take();
     m.push(Frame::Handler(HandlerFrame::Rebind { ctx: ctx.clone() }));
-    m.handlers.ctx = Some(Rc::new(CtxLink { inst: Some(proxy), only: None, parent: ctx }));
+    m.handlers.ctx =
+        Some(Rc::new(CtxLink { recursive: None, inst: Some(proxy), only: None, parent: ctx }));
 }
 
 /// The actor shut down: its forwarding capability no longer accepts requests.
@@ -2599,6 +2675,7 @@ pub(crate) fn format_value(value: &HandlerValue) -> String {
         Repr::Effect(e) => format!("<effect {}>", e.name),
         Repr::Handler(d) => format!("<impl {}>", d.name),
         Repr::Config(c) => format!("<impl {}(...)>", c.def.name),
+        Repr::Deferred(_) => "<recursive evidence>".into(),
         Repr::Installation(i) => format!("<installation {}>", i.def.name),
         Repr::Op(o) => format!("<op constructor {}.{}>", o.effect.name, o.effect.ops[o.op].name),
         Repr::Resume(_) => "<resume>".into(),
@@ -2623,6 +2700,7 @@ pub(crate) fn trace_value(value: &HandlerValue, t: &mut Tracer) {
                 c.args.iter().for_each(|v| t.value(v));
             }
         }
+        Repr::Deferred(_) => {}
         Repr::Installation(inst) => trace_installations(vec![Rc::clone(inst)], t),
         Repr::Op(o) => {
             if let Some(inst) = &o.target {

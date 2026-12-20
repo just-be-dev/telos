@@ -932,6 +932,22 @@ pub(crate) fn install_canonical(
                     alias = Some(Ident { name: binding.clone(), span: at });
                     (name.clone(), None)
                 }
+                EvidenceLayer::Recursive { alias: target, slot } => {
+                    // Only compiler-generated recursive links carry both
+                    // an alias and a restricted slot with a unit operand.
+                    let body = std::mem::replace(e, Expr { kind: ExprKind::Unit, span });
+                    *e = Expr {
+                        kind: ExprKind::With(Box::new(telos_syntax::ast::With {
+                            body,
+                            implementation: Expr { kind: ExprKind::Unit, span: at },
+                            alias: Some(Ident { name: target.clone(), span: at }),
+                            only: Some(slot.clone()),
+                            with_span: at,
+                        })),
+                        span,
+                    };
+                    continue;
+                }
                 EvidenceLayer::Forward { alias, slot } => (alias.clone(), Some(slot.clone())),
                 EvidenceLayer::Canonical(name) => (name.clone(), None),
                 EvidenceLayer::Rebind { source, effect } => {

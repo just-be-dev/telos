@@ -85,6 +85,7 @@ pub(super) type ParamNeeds = Vec<(usize, Tracked)>;
 /// A canonical implementation: `impl<Ts> Effect<Args> requires Prereqs { ... }`.
 pub(super) struct Canonical {
     structural: bool,
+    payloads: Vec<usize>,
     /// Its (made-up) declaration name, which the runtime installs.
     name: String,
     effect: String,
@@ -245,6 +246,10 @@ struct Plan {
     // Equal keys at one call share a canonical installation, even if the
     // generic callee has separate slots for them.
     selected: Vec<(usize, String, Vec<Ty>, usize)>,
+    // Active canonical layers and the number of constructor payloads
+    // crossed on the way to each. Siblings are never recursive targets.
+    active: Vec<(usize, usize)>,
+    guards: usize,
     failed: bool,
 }
 
@@ -269,6 +274,7 @@ impl Checker<'_> {
             });
             let mut parts = vec![Ty::Tuple(head.clone())];
             let mut prereqs = Vec::new();
+            let mut payloads = Vec::new();
             if let Some(r) = &d.requires {
                 for (i, e) in r.effects.iter().flatten().enumerate() {
                     let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
@@ -289,6 +295,9 @@ impl Checker<'_> {
                         self.improve(&e.name, &args, earlier, "An earlier prerequisite", e.span);
                         continue;
                     }
+                    if d.row.as_ref().is_some_and(|r| r.payload_requirements.contains(&i)) {
+                        payloads.push(prereqs.len());
+                    }
                     parts.push(Ty::Tuple(args));
                     prereqs.push(e.name.clone());
                 }
@@ -298,6 +307,7 @@ impl Checker<'_> {
             self.store.level = 0;
             self.canonicals.push(Canonical {
                 structural: d.row.is_some(),
+                payloads,
                 name: d.name.name.clone(),
                 effect: d.effect.name.clone(),
                 scheme: Scheme { level: 0, ty: Ty::Tuple(parts) },
@@ -536,19 +546,31 @@ impl Checker<'_> {
             let head = self.key_part(&c.effect, head);
             let structural = c.structural;
             let (head_size, head_occ) = measure(&trial, &head, structural);
-            for (prereq, args) in c.prereqs.iter().zip(parts.iter().skip(1)) {
+            for (index, (prereq, args)) in c.prereqs.iter().zip(parts.iter().skip(1)).enumerate() {
+                // Constructor payloads are subvalues even when their type
+                // expands back to the enclosing union. Resolution checks
+                // regularity and closes these edges at the use site.
+                if c.payloads.contains(&index) {
+                    continue;
+                }
                 if !reaches(&graph, prereq, &c.effect) {
                     continue;
                 }
                 let args = self.key_part(prereq, args);
                 let (size, occ) = measure(&trial, &args, structural);
-                // Interface suffixes retain the same type arguments. Their
-                // ordering is given by the number of consumed operations.
+                // Family suffixes retain the same type arguments. Their
+                // ordering is given by the number of consumed members.
                 if structural
                     && let (Ty::Tuple(h), Ty::Tuple(a)) = (&head, &args)
-                    && let ([Ty::Interface(from, _)], [Ty::Interface(to, _)]) =
-                        (h.as_slice(), a.as_slice())
-                    && (to == "#empty_effect" || crate::lift::proper_suffix(to, from))
+                    && match (h.as_slice(), a.as_slice()) {
+                        ([Ty::Interface(from, _)], [Ty::Interface(to, _)]) => {
+                            to == "#empty_effect" || crate::lift::proper_suffix(to, from)
+                        }
+                        ([Ty::Union(from, _)], [Ty::Union(to, _)]) => {
+                            crate::lift::proper_suffix(to, from)
+                        }
+                        _ => false,
+                    }
                 {
                     continue;
                 }
@@ -1498,6 +1520,34 @@ impl Checker<'_> {
         match found.as_slice() {
             [] => {}
             [only] => {
+                for &(layer, guards) in plan.active.iter().rev() {
+                    let (_, prior_effect, prior, _) = &plan.selected[layer];
+                    if guards == plan.guards || prior_effect != effect || prior.len() != args.len()
+                    {
+                        continue;
+                    }
+                    if prior.iter().zip(args).all(|(x, y)| same(&self.store, x, y)) {
+                        plan.requests.push(Request {
+                            start,
+                            effect: effect.to_owned(),
+                            destination: None,
+                            target: Target::Layer(layer),
+                            rebind: None,
+                        });
+                        return;
+                    }
+                    // A non-regular family such as Grow<T> containing
+                    // Grow<(T,T)> can expand exponentially before MAX_DEPTH.
+                    if let ([old], [new]) = (prior.as_slice(), args)
+                        && let (Ty::Union(a, _), Ty::Union(b, _)) =
+                            (self.store.prune(old), self.store.prune(new))
+                        && a == b
+                        && measure(&self.store, new, false).0 > measure(&self.store, old, false).0
+                    {
+                        self.unroutable(format!("Resolving {effect} for {a} does not terminate structurally: recursive type arguments grow (spec §5.6.3)"),span,plan);
+                        return;
+                    }
+                }
                 if depth >= MAX_DEPTH {
                     let message = format!(
                         "Resolving {effect} through canonical implementations does not terminate within {MAX_DEPTH} prerequisites (spec §5.6.3)"
@@ -1547,7 +1597,12 @@ impl Checker<'_> {
                     target: Target::Layer(layer),
                     rebind: None,
                 });
-                for (prereq, args) in prereqs.iter().zip(parts.into_iter().skip(1)) {
+                plan.active.push((layer, plan.guards));
+                for (index, (prereq, args)) in
+                    prereqs.iter().zip(parts.into_iter().skip(1)).enumerate()
+                {
+                    let guard = usize::from(self.canonicals[only].payloads.contains(&index));
+                    plan.guards += guard;
                     let args: Vec<Ty> =
                         tuple_items(args).iter().map(|a| self.store.prune(a)).collect();
                     self.resolve_site(
@@ -1560,7 +1615,12 @@ impl Checker<'_> {
                         plan,
                         leftover,
                     );
+                    plan.guards -= guard;
+                    if plan.failed {
+                        break;
+                    }
                 }
+                plan.active.pop();
                 // Improvement, once the prerequisites have fixed what they determine.
                 self.improve(effect, args, &head, "The canonical implementation", span);
                 return;
@@ -1705,7 +1765,7 @@ impl Checker<'_> {
             r.destination.is_some()
                 || matches!(r.target,Target::Incoming(i) if i>0)
                 || !seen.insert((r.start, &r.effect))
-                || matches!(r.target, Target::Layer(i) if plan.provides[r.start..i]
+                || matches!(r.target, Target::Layer(i) if i < r.start || plan.provides[r.start..i]
                     .iter().any(|p| self.offers(p, &r.effect)))
         }) {
             match keyed_layers(plan, env, span, 0) {
@@ -1806,6 +1866,10 @@ fn keyed_layers(
         let source = match request.target {
             Target::Layer(i) => {
                 let alias = format!("#canonical{}_{}", span.start, i);
+                if i < start {
+                    layers.push(EvidenceLayer::Recursive { alias, slot });
+                    continue;
+                }
                 if bound.insert(i) {
                     let EvidenceLayer::Canonical(name) = &plan.layers[i] else { unreachable!() };
                     outer.push(EvidenceLayer::Bind { name: name.clone(), alias: alias.clone() });

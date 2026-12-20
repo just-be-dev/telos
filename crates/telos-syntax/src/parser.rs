@@ -1136,7 +1136,7 @@ impl Parser<'_> {
         let kind = TypeKind::Record { fields: vec![FieldType { name, ty }], rest };
         Ok((
             vec![Type { kind, span: self.span_from(start) }],
-            RowPattern { hidden: Default::default(), member, alias },
+            RowPattern { payload_requirements: vec![], hidden: Default::default(), member, alias },
         ))
     }
 
@@ -1174,6 +1174,7 @@ impl Parser<'_> {
                     args,
                     alias.map(|a| {
                         Box::new(RowPattern {
+                            payload_requirements: vec![],
                             hidden: Default::default(),
                             member: RowMember::Field,
                             alias: Some(a),

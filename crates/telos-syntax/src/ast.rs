@@ -1270,6 +1270,8 @@ pub enum RowMember {
 /// A single labeled member in an implementation key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowPattern {
+    /// Written prerequisites keyed by the selected constructor payload, before substitution.
+    pub payload_requirements: Vec<usize>,
     /// Families inaccessible at the template's definition site after linking.
     pub hidden: std::collections::BTreeSet<String>,
     /// Member form. The label, payload and tail are in the key's record skeleton.
