@@ -692,11 +692,15 @@ module.exports = grammar({
 
     match_expression: ($) => seq(
       'match',
-      field('scrutinee', $._expression),
-      $._header_brace,
-      repeat($.match_arm),
+      choice(
+        seq(field('scrutinee', $._expression), $._header_brace, repeat($.match_arm)),
+        seq('{', repeat1($.predicate_arm), $.fallback_arm),
+      ),
       '}',
     ),
+
+    predicate_arm: ($) => seq(field('condition', $._expression), '=>', field('value', $._expression)),
+    fallback_arm: ($) => prec(1, seq('_', '=>', field('value', $._expression))),
 
     member_pattern: ($) => seq(
       '[', field('label', $.identifier), ']',

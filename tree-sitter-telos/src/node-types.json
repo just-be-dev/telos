@@ -990,6 +990,22 @@
     }
   },
   {
+    "type": "fallback_arm",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "field_label",
     "named": true,
     "fields": {},
@@ -2165,7 +2181,7 @@
     "fields": {
       "scrutinee": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",
@@ -2179,7 +2195,15 @@
       "required": false,
       "types": [
         {
+          "type": "fallback_arm",
+          "named": true
+        },
+        {
           "type": "match_arm",
+          "named": true
+        },
+        {
+          "type": "predicate_arm",
           "named": true
         }
       ]
@@ -2956,6 +2980,32 @@
           {
             "type": "?",
             "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "predicate_arm",
+    "named": true,
+    "fields": {
+      "condition": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
           }
         ]
       }

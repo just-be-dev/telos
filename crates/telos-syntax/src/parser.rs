@@ -2856,7 +2856,7 @@ impl Parser<'_> {
                     if self.header == Header::Block
                         && self.is_sym(Symbol::LBrace)
                         && !self.peek().newline_before
-                        && self.at_closure_bindings()
+                        && self.has_top_level_arrow()
                     {
                         return Err(self.error_here(
                             "A `{` after a call in the header of an `if`, `while` or `for` \
@@ -2953,7 +2953,7 @@ impl Parser<'_> {
 
     // Only a top-level arrow starts the body. Arrows inside a match, a
     // record or another closure belong to that nested expression.
-    fn at_closure_bindings(&self) -> bool {
+    fn has_top_level_arrow(&self) -> bool {
         let mut depth = 0;
         for token in &self.tokens[self.pos + 1..] {
             match token.kind {
@@ -2976,7 +2976,7 @@ impl Parser<'_> {
     /// the span of the braces, distinct from the call's `(` and from every other site.
     #[inline(never)]
     fn trailing_closure(&mut self) -> PResult<Expr> {
-        let bound = self.at_closure_bindings();
+        let bound = self.has_top_level_arrow();
         if self.at_record() && (!self.is_sym_at(Symbol::Comma, 2) || !bound) {
             return Err(self.error_here(
                 "A `{` after a call's arguments starts a trailing closure, not a record: pass \
@@ -3242,10 +3242,59 @@ impl Parser<'_> {
         })
     }
 
+    // Pattern guards must be pure. Predicates may perform effects, so
+    // lower them to ordinary if/else branches with the original source spans.
+    #[inline(never)]
+    fn predicate_match(&mut self, start: u32) -> PResult<Expr> {
+        fn branch(expr: Expr) -> Block {
+            let span = expr.span;
+            Block { stmts: vec![Stmt { kind: StmtKind::Expr(expr), span }], span }
+        }
+
+        self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
+        let mut cases = Vec::new();
+        let depth = self.depth;
+        while !self.is_sym(Symbol::Underscore) {
+            if self.is_sym(Symbol::RBrace) || self.is_eof() {
+                return Err(self.error_here("A subjectless match needs a final `_ => ...` arm"));
+            }
+            // Charge the synthetic else-if nodes against the parser depth limit.
+            self.enter()?;
+            let cond = self.expression()?;
+            self.expect_sym(Symbol::FatArrow)?;
+            cases.push((cond, branch(self.expression()?)));
+            self.expect_new_line()?;
+        }
+        if cases.is_empty() {
+            return Err(self.error_here("Expected a condition before the fallback arm"));
+        }
+        self.next();
+        self.expect_sym(Symbol::FatArrow)?;
+        let fallback = branch(self.expression()?);
+        if !self.is_sym(Symbol::RBrace) {
+            return Err(self.error_here("The fallback arm must be last"));
+        }
+        self.expect_as(Symbol::RBrace, LayoutRole::BlockClose)?;
+        self.depth = depth;
+        let mut otherwise = Else::Block(fallback);
+        for (cond, then) in cases.into_iter().rev() {
+            let span = self.span_from(cond.span.start);
+            otherwise = Else::If(Box::new(If { cond, then, otherwise: Some(otherwise), span }));
+        }
+        let Else::If(mut root) = otherwise else { unreachable!() };
+        let span = self.span_from(start);
+        root.span = span;
+        Ok(Expr { kind: ExprKind::If(root), span })
+    }
+
     /// `match scrutinee { pattern => body ... }`, one arm per line.
     fn match_expr(&mut self) -> PResult<Expr> {
         self.nested(|p| {
             let start = p.expect_kw(Keyword::Match)?.start;
+            // A block or record can still be the subject of a pattern match.
+            if p.is_sym(Symbol::LBrace) && p.has_top_level_arrow() {
+                return p.with_header(Header::None, |p| p.predicate_match(start));
+            }
             let scrutinee = p.header_expression(Header::Match)?;
             let arms = p.arms("match")?;
             let kind = ExprKind::Match(Box::new(Match {
