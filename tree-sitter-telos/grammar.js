@@ -103,6 +103,7 @@ module.exports = grammar({
     // header call starts the body, not a trailing closure (spec 3.1.1). Both
     // readings are explored; the trailing one has lower dynamic precedence.
     [$.call_expression],
+    [$._indexable_expression, $.call_expression],
   ],
 
   rules: {
@@ -664,6 +665,7 @@ module.exports = grammar({
       $.match_expression,
       $.catch_expression,
       $.for_expression,
+      $.while_expression,
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
@@ -736,6 +738,12 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    while_expression: ($) => seq(
+      'while',
+      field('condition', $._expression),
+      field('body', alias($._header_block, $.block)),
+    ),
+
     // for n in 1..3 { ... }   for _ in xs { ... }
     for_expression: ($) => seq(
       'for',
@@ -761,12 +769,16 @@ module.exports = grammar({
     )),
 
     // Direct call (spec 3): evaluating it performs the work. A block on the
-    // line of the `)` is a trailing closure, the last argument (spec 3.1.1):
+    // line of a name, member or `)` is a trailing closure, the last argument (spec 3.1.1):
     // `fold(xs, 0) { sum, n => sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
     call_expression: ($) => choice(
       prec(PREC.call, seq(
         field('function', $._tight_expression),
         field('arguments', $.arguments),
+      )),
+      prec.dynamic(-1, seq(
+        field('function', choice($.identifier, $.type_identifier, $.member_expression)),
+        field('closure', $.trailing_closure),
       )),
       prec.dynamic(-1, prec(PREC.call, seq(
         field('function', $._tight_expression),

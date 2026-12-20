@@ -13,7 +13,7 @@
 // leave out its `|` (spec 5). A case on its own line needs the `|`.
 //
 // BRACE_SAME_LINE is a `{` on the line of the preceding token where a trailing
-// closure may start (after a call's `)`, spec 3.1.1). The body of a `while` or
+// closure may start (after a name, member or `)`, spec 3.1.1). The body of a `while` or
 // `for` and the arms of a `match` accept it too, so a header call followed by
 // its body stays ambiguous for the grammar to resolve.
 

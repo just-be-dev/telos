@@ -3490,3 +3490,71 @@ fn recover() {
               (type_identifier)
               (wildcard_pattern))
             (integer)))))))
+
+===============================
+Closure-only calls and headers
+===============================
+
+fn view() {
+    ui.main { ui.h1 { text("Title") } }
+    on_key { key => key }
+    xs |> List.map { x => x }
+    while ready {}
+    match selected { _ => 1 }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (trailing_closure
+            (expression_statement
+              (call_expression
+                (member_expression
+                  (identifier)
+                  (identifier))
+                (trailing_closure
+                  (expression_statement
+                    (call_expression
+                      (identifier)
+                      (arguments
+                        (string
+                          (string_content)))))))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (trailing_closure
+            (closure_parameters
+              (closure_parameter))
+            (expression_statement
+              (identifier)))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (call_expression
+            (member_expression
+              (type_identifier)
+              (identifier))
+            (trailing_closure
+              (closure_parameters
+                (closure_parameter))
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (while_expression
+          (identifier)
+          (block)))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (wildcard_pattern)
+            (integer)))))))

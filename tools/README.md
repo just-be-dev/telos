@@ -19,6 +19,8 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
   lines. Keep empty inline bodies compact. Record types and values, grouped
   requirements and selective imports are different syntactic constructs and
   need not expand.
+- Omit empty parentheses before a trailing closure on a name or member.
+  Keep them when they contain comments or when removing them changes the call.
 - Normalize horizontal spaces around operators, arrows, colons and commas.
   Keep calls, indexing, type arguments, paths, range operators, prefix minus
   and postfix propagation tight.
@@ -51,7 +53,8 @@ this contract; we do not yet expose a browser or editor formatter API.
 
 The CLI validates the result before emitting or writing it:
 
-1. Re-lex and compare the ordered raw token and comment text.
+1. Normalize parser-marked optional closure parentheses, then re-lex and compare
+   the ordered raw token and comment text.
 2. Verify the physical adjacency used by compound assignments, `??` and `?.`.
 3. Reparse the candidate's newline flags with the original tokens and spans,
    and compare the full AST for equality (including imports and visibility).

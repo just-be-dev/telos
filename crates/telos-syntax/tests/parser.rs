@@ -332,8 +332,25 @@ fn trailing_closure_errors() {
     assert!(header.contains("parenthesize the call"), "{header}");
     // ...but a `match` scrutinee's `{` starts arms, whose patterns may be names.
     ok("fn main() { match find() { v => v\n } }");
-    // There is no closure without an argument list.
-    assert!(rendered("fn main() { f { 1 } }").contains("new line"));
+    assert!(rendered("fn main() { f { 1 } { 2 } }").contains("one trailing closure"));
+    assert!(rendered("fn main() { f { a: 1 } }").contains("not a record"));
+    assert!(rendered("fn main() { x <| f { 1 } }").contains("last argument"));
+}
+
+#[test]
+fn closure_only_calls() {
+    for name in ["f", "ui.on_key"] {
+        let (s, program) = ok(&format!("fn main() {{ {name} {{ key => key }} }}"));
+        let call = last_expr(&program);
+        let (lambda, rest) = trailing(call);
+        assert!(rest.is_empty());
+        assert_eq!(lambda.params.len(), 1);
+        assert_eq!(slice(&s, call.anchor()), "{");
+    }
+    ok("fn main() { ui.main_ { ui.h1 { ui.text(1) } } }");
+    ok("fn main() { while ready {}\nfor x in xs {}\nmatch x { _ => 1 } }");
+    ok("fn main() { while (ready { true }) {} }");
+    ok("fn main() { xs |> List.map { x => x } }");
 }
 
 #[test]

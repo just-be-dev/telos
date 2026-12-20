@@ -55,7 +55,7 @@ fn ignored() -> Int { skip(5) { next() } }
 // An implementation supplied around the call reaches the body each time it runs.
 fn handled() -> (Int, Int) { twice() { next() } given count(1) }
 
-// Nested trailing closures under a generic effect, inside `if` and `for`.
+// Nested trailing closures under a generic effect, inside a conditional and `for`.
 // A group records each node as a decimal digit; an element adds its child count.
 effect Build<M> =
     | Add(node: Int) -> Unit
@@ -77,19 +77,19 @@ fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
 fn digits(n: Int) -> Int { n < 10 ? { 1 } ?? { 1 + digits(n / 10) } }
 fn add<M>(n: Int) -> Unit requires Build<M> { Build.Add(n) }
 fn views() -> Int {
-    group() {
+    group {
         Build.Add(0)
         true ? {
-            el() {
+            el {
                 add(1)
                 add(2)
                 add(3)
             }
         }
         for i in [1, 2] {
-            el() {
+            el {
                 add(i)
-                i > 1 ? { el() { add(9) } }
+                i > 1 ? { el { add(9) } }
             }
         }
     }

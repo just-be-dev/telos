@@ -18,6 +18,7 @@ pub type Role =
     | Joined
     | Variant
     | CallOpen
+    | ClosureParen
     | IndexOpen
     | Comment
 
@@ -114,10 +115,13 @@ pub fn format(tokens: List<Token>) -> String {
     mut line_level = 0
     mut body_level = 0
     mut i = 0
+    mut previous = tokens[0]
     for token in tokens {
+        token.role == ClosureParen ? {
+            continue
+        }
         mut separator = ""
         i > 0 ? {
-            let previous = tokens[i - 1]
             let empty = previous.role == BlockOpen && token.role == BlockClose
             let body_break = (previous.role == BlockOpen && token.role != Comment || token.role == BlockClose) && empty == false
             let line_break = token.breaks > 0 || body_break
@@ -174,9 +178,10 @@ pub fn format(tokens: List<Token>) -> String {
             bases[depth] = body_level
             depth += 1
         }
+        previous = token
         parts[i] = "{separator}{token.text}"
         i += 1
     }
-    let body = join(parts, 0, count)
+    let body = join(parts, 0, i)
     "{body}\n"
 }

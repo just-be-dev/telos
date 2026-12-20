@@ -49,23 +49,23 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   or a child to the nearest enclosing element:
 
   ```telos
-  ui.li() {
+  ui.li {
       ui.key(domain.key_of(task))
-      ui.class(if task.done { "task done" } else { "task" })
-      ui.input() {
+      ui.class(task.done ? "task done" ?? "task")
+      ui.input {
           ui.attr("type", "checkbox")
           ui.checked(task.done)
-          ui.on_toggle() { done => send(ToggledDone(done)) }
+          ui.on_toggle { done => send(ToggledDone(done)) }
       }
-      ui.button() {
+      ui.button {
           ui.on_click(send(ClickedRemove))
           ui.text("Delete")
       }
   }
   ```
 
-  The bodies are trailing closures (spec §3.1.1): `ui.li() { ... }` is
-  `ui.li(fn() { ... })`, and `ui.on_toggle() { done => ... }` is
+  The bodies are trailing closures (spec §3.1.1): `ui.li { ... }` is
+  `ui.li(fn() { ... })`, and `ui.on_toggle { done => ... }` is
   `ui.on_toggle(fn(done) { ... })`. The root view (`tasks.telos`) is written this
   way; the child components still spell out `fn() { ... }`, which means the same.
 
@@ -164,7 +164,7 @@ and nothing about reduced motion (there is no motion).
 | `Component.define({ props, model, message, events })`  | A module with a Model, message and event type; props are `update`/`view` arguments    |
 | `init`, `update`, `view` (pure)                        | The same, as plain Telos functions                                                   |
 | `$.set`, `$.emit`, `$.run(command)`                    | `ui.set`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
-| `h.el("li").on("click", Msg()).children(...)`          | `ui.li() { ui.on_click(Msg) ... }`: statements answered by the `View<M>` effect      |
+| `h.el("li").on("click", Msg()).children(...)`          | `ui.li { ui.on_click(Msg) ... }`: statements answered by the `View<M>` effect      |
 | Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and calls the child's `view` |
 | `events` reported to the parent                        | `Step.events`, folded by `ui.adopt`                                                  |
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
@@ -267,7 +267,7 @@ Capabilities that would make the library closer to Effect UI:
   runtime, not the parent, hold heterogeneous child instances. Effect UI's
   `Editor(h, { key, props })` call depends on this.
 - **`ui.map` over `Node<M>`** needs (3) fixed.
-- **Closure pipes in views** need (6) fixed. Trailing closures (`ui.li() { ... }`)
+- **Closure pipes in views** need (6) fixed. Trailing closures (`ui.li { ... }`)
   already give views that shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
 - **Host commands with answers.** A `Command` today returns nothing to `update`. A

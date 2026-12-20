@@ -172,6 +172,19 @@ mod tests {
     }
 
     #[test]
+    fn closure_only_calls() {
+        let program = formatter();
+        assert_eq!(
+            format_one(&program, "fn f(){ui.h1() { ui.text(1) }\non(\n) { x => x }}"),
+            "fn f() {\n    ui.h1 {\n        ui.text(1)\n    }\n    on {\n        x => x\n    }\n}\n"
+        );
+        let keep =
+            "fn f() {\n    while ready() {}\n    factory()() {}\n    g(1) {}\n    g()\n    {}\n}\n";
+        assert_eq!(format_one(&program, keep), keep);
+        assert!(format_one(&program, "fn f(){ g( // retain\n) {} }").contains("// retain"));
+    }
+
+    #[test]
     fn formatter_golden_cases() {
         let program = formatter();
         assert_eq!(

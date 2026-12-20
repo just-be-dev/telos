@@ -20,10 +20,10 @@ import std/list
 // element function takes a body, and each statement in the body adds an
 // attribute, a handler or a child to the nearest enclosing element:
 //
-//     ui.li() {
+//     ui.li {
 //         ui.class("task")
 //         ui.on_click(send(ClickedEdit))
-//         ui.span() { ui.text("Edit") }
+//         ui.span { ui.text("Edit") }
 //     }
 //
 // The statements are requests of the `View<M>` effect; each element answers
@@ -31,7 +31,7 @@ import std/list
 // and function calls (a child component's view) work inside a view. The result
 // is still a value, `Node<M>`, which `render` lowers for the host.
 //
-// The body is a trailing closure (spec §3.1.1): `ui.li() { ... }` is
+// The body is a trailing closure (spec §3.1.1): `ui.li { ... }` is
 // `ui.li(fn() { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
 // which the current runtime can run without the `View` handler inside `for` or
 // `if`: see "Language notes" in ui/README.md.
