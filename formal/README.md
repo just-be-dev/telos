@@ -11,7 +11,7 @@ runs locally) are installed by `uv` into `formal/.venv` from `uv.lock`.
 ## Run it
 
     mise run formal:quick         # ~2 minutes: at most 2 arms, 500 samples per scenario
-    mise run formal:check         # the full bounds below (about 15 minutes on 8 cores)
+    mise run formal:check         # the full bounds below, 4,000 samples per scenario (3 to 5 minutes on 10 cores)
     mise run formal:replay        # run the minimized findings in formal/findings again
     mise run formal:sensitivity   # seeded mutations and the pre-fix revision (slow: builds each)
 
@@ -125,9 +125,16 @@ program hit a diagnostic the model does not cover: fix the generator or the mode
 
 `mutations/*.patch` are one-line bugs seeded into the checker or runtime;
 `scripts/build-rev.sh REV [PATCH]` builds a patched copy under `target/formal/rev/`
-without touching the working tree, and `scripts/sensitivity.sh` requires a confirmed
-finding for each. The revision `d7baa17` (before the open-error-set fix in `7ace049`)
-serves as a real, non-seeded bug.
+without touching the working tree, and `scripts/sensitivity.sh` requires each to be
+detected: a confirmed `soundness:` finding for m1, m2, m4, m5 and the pre-fix revision
+`d7baa17` (before the open-error-set fix in `7ace049`, a real, non-seeded bug), a
+`runtime:` finding for m6, and a `precision:` finding for m3, which cannot be made
+unsound by its one line.
+
+Revision builds share one cargo target directory and take a lock
+(`target/formal/build.lock`): a second build at the same time fails at once with exit
+75 instead of racing. Remove the lock directory if a build was killed. `BUILD_TIMEOUT`
+(seconds, default 900) bounds each build where `timeout` is installed.
 
 ## Extending
 
