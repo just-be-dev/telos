@@ -26,6 +26,7 @@ enum TokenType {
   SAME_LINE,
   BRACE_SAME_LINE,
   RANGE_OPERATOR,
+  COMPOUND_ASSIGNMENT_OPERATOR,
   ERROR_SENTINEL,
 };
 
@@ -50,7 +51,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
   if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
-      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[RANGE_OPERATOR]) {
+      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[RANGE_OPERATOR] &&
+      !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR]) {
     return false;
   }
 
@@ -103,11 +105,21 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return true;
   }
 
-  if (valid_symbols[BINARY_MINUS] && lexer->lookahead == '-') {
+  // Compound assignment must start on the variable's line. Scan it here
+  // so the binary minus token cannot consume the first character of -=.
+  const int32_t op = lexer->lookahead;
+  const bool compound = valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR];
+  if ((compound && (op == '+' || op == '-' || op == '*' || op == '/' || op == '%')) ||
+      (valid_symbols[BINARY_MINUS] && op == '-')) {
     lexer->advance(lexer, false);
+    if (compound && lexer->lookahead == '=') {
+      lexer->advance(lexer, false);
+      lexer->mark_end(lexer);
+      lexer->result_symbol = COMPOUND_ASSIGNMENT_OPERATOR;
+      return true;
+    }
+    if (op != '-' || !valid_symbols[BINARY_MINUS] || lexer->lookahead == '>') return false;
     lexer->mark_end(lexer);
-    // `->` is an arrow, not a minus.
-    if (lexer->lookahead == '>') return false;
     lexer->result_symbol = BINARY_MINUS;
     return true;
   }

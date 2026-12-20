@@ -187,6 +187,7 @@
 ; --- operators and punctuation -------------------------------------------
 
 [
+  (compound_assignment_operator)
   "="
   "->"
   "=>"

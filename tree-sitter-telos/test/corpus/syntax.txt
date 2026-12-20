@@ -3246,3 +3246,106 @@ impl<k,P,A,R> Build<{ [k](P) -> A, ..R } as F> {
               (identifier)))
           (arguments
             (identifier)))))))
+
+============================================================
+Compound assignment to variables
+============================================================
+
+fn main() {
+    mut x = 1
+    x += 2 * 3
+    x-=1
+    x *= 2
+    x /= 3
+    x %= 4
+    x - 1
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (mutable_specifier)
+        (identifier)
+        (integer))
+      (assignment
+        (identifier)
+        (compound_assignment_operator)
+        (binary_expression
+          (integer)
+          (integer)))
+      (assignment
+        (identifier)
+        (compound_assignment_operator)
+        (integer))
+      (assignment
+        (identifier)
+        (compound_assignment_operator)
+        (integer))
+      (assignment
+        (identifier)
+        (compound_assignment_operator)
+        (integer))
+      (assignment
+        (identifier)
+        (compound_assignment_operator)
+        (integer))
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (integer))))))
+
+============================================================
+Rejected: compound assignment with field
+:error
+============================================================
+
+fn main() {
+    a.x += 1
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: compound assignment with index
+:error
+============================================================
+
+fn main() {
+    xs[i] += 1
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: compound assignment with split operator
+:error
+============================================================
+
+fn main() {
+    x + = 1
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: compound assignment with line break
+:error
+============================================================
+
+fn main() {
+    x
+    += 1
+}
+
+------------------------------------------------------------
