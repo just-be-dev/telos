@@ -30,7 +30,7 @@ A reference to a function retains its invocation contract. Creating a closure ch
 
 To return delayed work, return a function. For example, `fn later() { fn() { die_roll() } }` returns a closure. Calling `later()` needs no random source. Calling `later()()` does.
 
-Pass callbacks inside the argument list, through a pipe, or as a trailing closure after the argument list (§3.1.1). A block never supplies an argument by itself. For example, `Task.Fork(fn() { fetch() })` gives the child the work. In `Task.Fork(fetch())`, the parent calls `fetch` first and the call type-checks only if the result is itself a suitable callback.
+Pass callbacks inside the argument list, through a pipe, or as a trailing closure (§3.1.1). For example, `Task.Fork(fn() { fetch() })` gives the child the work. In `Task.Fork(fetch())`, the parent calls `fetch` first and the call type-checks only if the result is itself a suitable callback.
 
 ### 3.1 Partial application and closures
 
@@ -66,7 +66,7 @@ A closure that captures a one-shot continuation by ownership is itself usable at
 
 #### 3.1.1 Trailing closures
 
-**Core.** A call's last argument may follow its parentheses as a trailing closure: a block, optionally starting with comma-separated parameter patterns and `=>`. The parentheses are required, even when empty. `f(a) { x, y => body }` means `f(a, fn(x, y) { body })` and `f(a) { body }` means `f(a, fn() { body })`.
+**Core.** A call's last argument may be a trailing closure: a block, optionally starting with comma-separated parameter patterns and `=>`. When the closure is the only written argument to a name or member, the empty parentheses are optional. `ui.h1 { body }` and `ui.h1() { body }` both mean `ui.h1(fn() { body })`. The formatter omits empty parentheses unless they contain comments. `f(a) { x, y => body }` means `f(a, fn(x, y) { body })` and `f(a) { body }` means `f(a, fn() { body })`.
 
 ```telos
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
@@ -81,9 +81,9 @@ let same = fold(numbers, 0, fn(sum, n) { sum + n })
 
 The closure is an ordinary `fn` written in that position, with nothing implicit. Its parameters are irrefutable patterns (§2.1) without annotations. They take their types from the callee's parameter as an unannotated `fn` would. For example, `List.map(pairs) { (x, y) => x + y }` takes one pair per call. Write `fn(name: Type) { ... }` inside the parentheses to annotate. There is no `it` or other implicit parameter, and a block with no `=>` takes zero parameters. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
 
-A trailing closure is always the last argument of the call it follows. A call takes at most one. The `{` must be on the line of the `)`; a `{` on a later line starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) { x => x }` is `f(_, fn(x) { x })`. A trailing closure follows a full argument list; it does not follow a bare name, a member selection without parentheses or a pipe stage without parentheses.
+A trailing closure is always the last argument of the call it follows. A call takes at most one. The `{` must be on the same line as the callee or closing `)`; a `{` on a later line starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) { x => x }` is `f(_, fn(x) { x })`. A pipe may supply an earlier argument, as in `xs |> List.map { x => x + 1 }`. Keep parentheses on other callees, such as `factory()() { body }`, where dropping a pair would change the call.
 
-In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) { x => x > 0 }) { ... }`. Reject a `{` that begins with bindings and `=>` after a call in a `while` or `for` header.
+In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a name, member or call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) { x => x > 0 }) { ... }`. Reject a `{` that begins with bindings and `=>` after a call in a `while` or `for` header.
 
 Value pipes and `->` insert their input before a trailing closure, which stays last: `xs |> fold(0) { s, n => s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `<|` and `<-` add the last argument, reject them on a stage that has a trailing closure.
 

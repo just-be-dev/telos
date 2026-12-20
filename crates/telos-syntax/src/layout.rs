@@ -42,6 +42,8 @@ pub enum LayoutRole {
     Variant,
     /// Opening parenthesis of arguments or parameters.
     CallOpen,
+    /// Redundant delimiter of an empty argument list before a trailing closure.
+    ClosureParen,
     /// Opening bracket of an index.
     IndexOpen,
     /// A line comment.
@@ -68,6 +70,7 @@ impl LayoutRole {
             Self::Joined => "Joined",
             Self::Variant => "Variant",
             Self::CallOpen => "CallOpen",
+            Self::ClosureParen => "ClosureParen",
             Self::IndexOpen => "IndexOpen",
             Self::Comment => "Comment",
         }
@@ -143,7 +146,8 @@ fn push<'a>(
     });
 }
 
-/// Verify a whitespace-only rewrite. Both lexemes and comments must survive
+/// Verify a rewrite of whitespace and optional closure parentheses.
+/// All other lexemes and comments must survive
 /// verbatim, including adjacency at the grammar's multi-token operators.
 /// Reparse with the candidate's newline flags and the original spans, then
 /// compare the *entire* AST (including imports, visibility and desugarings).
@@ -159,6 +163,21 @@ pub fn preserves(original: &Source, candidate: &Source) -> bool {
     let Ok((_, after, new_roles)) = parser::parse_layout(candidate) else {
         return false;
     };
+    // Normalize only parser-designated empty argument lists. Reparse the
+    // shortened text so call anchors and all following offsets match before
+    // applying the ordinary full-tree and trivia checks.
+    if roles != new_roles && roles.contains(&LayoutRole::ClosureParen) {
+        let mut text = String::with_capacity(original.text().len());
+        let mut start = 0;
+        for (pair, marks) in before.windows(2).zip(roles.windows(2)) {
+            if marks == [LayoutRole::ClosureParen; 2] {
+                text.push_str(&original.text()[start..pair[0].span.start as usize]);
+                start = pair[1].span.end as usize;
+            }
+        }
+        text.push_str(&original.text()[start..]);
+        return Source::new(original.name(), text).is_ok_and(|short| preserves(&short, candidate));
+    }
     // Compare roles with the real whitespace before replaying the original
     // spans. In particular, `x?>0` and `x? > 0` both compare after propagation,
     // whereas `x ?> 0` is a reversed conditional.
@@ -253,6 +272,10 @@ fn f<T>(x:List<T>) { // after brace
     #[test]
     fn replay_detects_tree_changes_even_when_lexemes_are_identical() {
         assert!(preserves(&source("fn f(){1+2}"), &source("fn f() {\n    1 + 2\n}\n")));
+        assert!(preserves(&source("fn f(){ g() {} }"), &source("fn f(){ g {} }")));
+        assert!(!preserves(&source("fn f(){ g() {} }"), &source("fn f(){ g\n{} }")));
+        assert!(!preserves(&source("fn f(){ while g() {} }"), &source("fn f(){ while g {} }")));
+        assert!(!preserves(&source("fn f(){ g()() {} }"), &source("fn f(){ g() {} }")));
         assert!(!preserves(&source("fn f(){ x\n(1) }"), &source("fn f(){ x(1) }")));
         assert!(!preserves(&source("fn f(){ x? .y }"), &source("fn f(){ x?.y }")));
         assert!(!preserves(&source("fn f(){ x ?? y }"), &source("fn f(){ x? ?y }")));

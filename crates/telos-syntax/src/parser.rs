@@ -2877,6 +2877,9 @@ impl Parser<'_> {
             TokenKind::Symbol(
                 Symbol::Dot | Symbol::LParen | Symbol::LBracket | Symbol::Bang | Symbol::Question,
             ) => self.postfix_tail(start, expr),
+            TokenKind::Symbol(Symbol::LBrace) if self.at_trailing_closure() => {
+                self.postfix_tail(start, expr)
+            }
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
             _ if self.at_catch() || self.is_word("caused_by") => self.postfix_tail(start, expr),
             _ => Ok(expr),
@@ -2924,8 +2927,16 @@ impl Parser<'_> {
                     };
                     ExprKind::Member { object: Box::new(expr), name }
                 }
+                Symbol::LBrace if self.at_trailing_closure() && self.named_callee(&expr) => {
+                    self.enter()?;
+                    let args = vec![Arg::Expr(self.trailing_closure()?)];
+                    self.trailing.insert(self.span_from(start));
+                    ExprKind::Call { callee: Box::new(expr), args, open: span }
+                }
                 Symbol::LParen => {
                     self.enter()?;
+                    let open = self.pos;
+                    let named = self.named_callee(&expr);
                     let mut args = self.call_args()?;
                     if self.header == Header::Block
                         && self.is_sym(Symbol::LBrace)
@@ -2938,6 +2949,18 @@ impl Parser<'_> {
                         ));
                     }
                     if self.at_trailing_closure() {
+                        // Preserve comments between the delimiters and keep the
+                        // second call explicit in expressions like factory()() {}.
+                        if named
+                            && args.is_empty()
+                            && !self.roles.is_empty()
+                            && self
+                                .source
+                                .slice(Span::new(span.end, self.prev_end - 1))
+                                .is_some_and(|gap| gap.trim().is_empty())
+                        {
+                            self.roles[open..self.pos].fill(LayoutRole::ClosureParen);
+                        }
                         args.push(Arg::Expr(self.trailing_closure()?));
                         self.trailing.insert(self.span_from(start));
                     }
@@ -3020,7 +3043,12 @@ impl Parser<'_> {
         }
     }
 
-    /// A `{` on the line of a call's `)`, outside the header of a `while`,
+    fn named_callee(&self, expr: &Expr) -> bool {
+        matches!(expr.kind, ExprKind::Var(_) | ExprKind::Member { .. })
+            && expr.span.end == self.prev_end
+    }
+
+    /// A `{` on the line of a name, member or call's `)`, outside the header of a `while`,
     /// `for` or `match`: a trailing closure (spec §3.1.1).
     fn at_trailing_closure(&self) -> bool {
         self.header == Header::None && self.is_sym(Symbol::LBrace) && !self.peek().newline_before
@@ -3054,7 +3082,7 @@ impl Parser<'_> {
         let bound = self.has_top_level_arrow();
         if self.at_record() && (!self.is_sym_at(Symbol::Comma, 2) || !bound) {
             return Err(self.error_here(
-                "A `{` after a call's arguments starts a trailing closure, not a record: pass \
+                "A `{` after a callee or argument list starts a trailing closure, not a record: pass \
                  the record inside the parentheses or on a new line inside the closure. Trailing closure bindings take no \
                  annotations: write `fn(name: Type) { ... }` for those",
             ));
