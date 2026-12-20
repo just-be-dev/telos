@@ -84,6 +84,8 @@ pub enum Target {
     /// success value and recovery values are wrapped in `Ok`, an uncovered occurrence
     /// becomes `Err`. Always [`Wrap::Ok`].
     Recovery,
+    /// The early None exit of `?`, independent of completion of its present payload.
+    Absence,
 }
 
 /// One completion decided by the checker. The runtime must apply exactly these and no

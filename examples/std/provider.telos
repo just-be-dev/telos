@@ -31,7 +31,7 @@ fn exchange() -> Result<String, DecodeError> requires { provider: Provider, tool
     let call = provider.choose(tools.catalog(3))
     let pending = tools.request(call.name, call.arguments)!
     let reply = perform_encoded(pending) given workspace()
-    Ok(provider.finish(reply))
+    provider.finish(reply)
 }
 
 // expect: Ok("README.md has 42 lines")

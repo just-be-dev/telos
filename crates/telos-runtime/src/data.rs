@@ -214,7 +214,7 @@ pub(crate) fn lower_record(lw: &mut Lowerer, entries: &[RecordEntry]) -> Node {
 
 /// Lower `operand?`, the expression spanning `span`.
 pub(crate) fn lower_absent(lw: &mut Lowerer, operand: &ast::Expr, span: Span) -> Node {
-    let wrap = lw.completion_at(span, Target::Value);
+    let wrap = lw.completion_at(span, Target::Absence);
     Node::Data(DataNode::Absent { operand: lw.expr(operand), wrap })
 }
 

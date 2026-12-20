@@ -108,22 +108,39 @@ impl Checker<'_> {
             boundary.tails.iter().map(|t| (t.span, self.store.prune(&t.ty))).collect();
         // The sites of the last tail that contributed to `payload`.
         let mut previous: Option<&[TailSite]> = None;
-        let concrete = |t: &Ty| !matches!(t, Ty::Never | Ty::Unknown | Ty::Var(_));
+        let normal = |t: &Ty| !matches!(t, Ty::Never | Ty::Unknown);
+        let absent = !boundary.absence_sites.is_empty();
         let any_result = tails.iter().any(|(_, t)| matches!(t, Ty::Result(..)));
-        let any_plain = tails.iter().any(|(_, t)| concrete(t) && !matches!(t, Ty::Result(..)));
-        let result_layer = boundary.fallible || (any_result && any_plain);
-        let payload_tails: Vec<&(Span, Ty)> =
-            tails.iter().filter(|(_, t)| !(result_layer && matches!(t, Ty::Result(..)))).collect();
-        let any_option = payload_tails.iter().any(|(_, t)| matches!(t, Ty::Option(_)));
+        let any_plain = tails.iter().any(|(_, t)| normal(t) && !matches!(t, Ty::Result(..)));
+        let result_layer = boundary.fallible || (any_result && (any_plain || absent));
+        // A forwarded Result<T?, E> supplies the option layer for plain siblings.
+        // Its own payload must stay intact, even when another path exits via `?`.
+        let any_option = tails.iter().any(|(_, t)| match t {
+            Ty::Option(_) => true,
+            Ty::Result(ok, _) if result_layer => matches!(self.store.prune(ok), Ty::Option(_)),
+            _ => false,
+        });
         let any_bare =
-            payload_tails.iter().any(|(_, t)| concrete(t) && !matches!(t, Ty::Option(_)));
-        let option_layer = any_option && any_bare;
+            tails.iter().any(|(_, t)| normal(t) && !matches!(t, Ty::Option(_) | Ty::Result(..)));
+        let option_layer = absent || (any_option && any_bare);
+        if result_layer {
+            for &span in &boundary.absence_sites {
+                self.insert(span, Wrap::Ok, Target::Absence);
+            }
+        }
         let mut payload = Ty::Never;
         for ((span, t), tail) in tails.iter().zip(&boundary.tails) {
             let (span, t) = (*span, t.clone());
             let contributes = match &t {
                 Ty::Never | Ty::Unknown => continue,
                 Ty::Result(ok, row) if result_layer => {
+                    if absent && !matches!(self.store.prune(ok), Ty::Option(_) | Ty::Unknown) {
+                        self.error(
+                            codes::ABSENCE,
+                            "This result needs an optional success type because `?` can exit with None. Use `!` to propagate the error and return the payload.",
+                            span,
+                        );
+                    }
                     let context = format!("{what} forwards");
                     let r = self.store.flow_row(*row, boundary.row);
                     self.check(codes::UNDECLARED_ERROR, span, &context, r);
@@ -189,14 +206,10 @@ impl Checker<'_> {
             }
             previous = Some(&tail.sites);
         }
-        if result_layer {
-            if option_layer && matches!(self.store.prune(&payload), Ty::Never) {
-                payload = Ty::option(self.store.fresh());
-            }
-            Ty::result(payload, boundary.row)
-        } else {
-            payload
+        if option_layer && matches!(self.store.prune(&payload), Ty::Never) {
+            payload = Ty::option(self.store.fresh());
         }
+        if result_layer { Ty::result(payload, boundary.row) } else { payload }
     }
 }
 

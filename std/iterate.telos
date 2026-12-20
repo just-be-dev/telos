@@ -36,7 +36,7 @@ pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
 pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
         if wanted(item) {
-            return Some(item)
+            return item
         }
     }
     None
@@ -67,7 +67,7 @@ pub fn is_empty<S>(source: S) -> Bool requires Iterate<S> {
 
 pub fn first<S, T>(source: S) -> T? requires Iterate<S, T> {
     for item in source {
-        return Some(item)
+        return item
     }
     None
 }
@@ -92,7 +92,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
             Some(b) if b < n => best
-            _ => Some(n)
+            _ => n
         }
     }
 }
@@ -101,7 +101,7 @@ pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) { best, n =>
         match best {
             Some(b) if b > n => best
-            _ => Some(n)
+            _ => n
         }
     }
 }

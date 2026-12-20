@@ -17,12 +17,17 @@
 //! let insertions = loaded.elaboration().insertions.iter().map(|i| Insertion {
 //!     span: i.span,
 //!     wrap: match i.wrap { check::Wrap::Ok => Wrap::Ok, check::Wrap::Some => Wrap::Some, check::Wrap::OkSome => Wrap::OkSome },
-//!     target: match i.target { check::Target::Value => Target::Value, check::Target::Reply => Target::Reply },
+//!     target: match i.target {
+//!         check::Target::Value => Target::Value,
+//!         check::Target::Reply => Target::Reply,
+//!         check::Target::Recovery => Target::Recovery,
+//!         check::Target::Absence => Target::Absence,
+//!     },
 //! });
 //! let program = Program::load_elaborated(loaded.program(), insertions)?;
 //! ```
 //!
-//! An insertion is identified by the span of the tail expression
+//! An insertion is identified by its target and the span of the tail expression
 //! ([`telos_syntax::ast::Expr::span`], not its anchor), as the checker records it: the
 //! final expression of a block, each arm of a tail `if` or `match`, a final `let` or
 //! assignment statement (its statement span; the value is `()`), an empty block (its
@@ -70,7 +75,7 @@ impl Insertion {
                 items.push(wrap.apply(reply));
                 Ok(Value::tuple(items))
             }
-            (Target::Reply | Target::Recovery, other) => Err(other),
+            (Target::Reply | Target::Recovery | Target::Absence, other) => Err(other),
         }
     }
 }
@@ -87,6 +92,8 @@ pub enum Target {
     /// success value and recovery arm values are wrapped in `Ok` and an uncovered
     /// occurrence becomes `Err`. The wrap is always [`Wrap::Ok`].
     Recovery,
+    /// The early None exit of `?`, independent of completion of its present payload.
+    Absence,
 }
 
 /// One completion decided by the checker.

@@ -10,7 +10,7 @@ pub effect Protocol<F> =
 
 impl Protocol<{}> {
     catalog(depth) => []
-    request(name, arguments) => Err(DecodeError("unknown operation {name}"))
+    request(name, arguments) => DecodeError("unknown operation {name}")
 }
 
 impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
@@ -21,7 +21,7 @@ impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
     }
     request(name, arguments) => if name == k {
         let args = params.decode(arguments)!
-        Ok(Effect<F>.[k](args))
+        Effect<F>.[k](args)
     } else {
         rest.request(name, arguments)
     }

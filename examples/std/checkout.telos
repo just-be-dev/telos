@@ -19,26 +19,18 @@ effect Catalog =
 
 impl shop() for Catalog {
     Price(name) => match name {
-        "apple" => Some(40)
-        "bread" => Some(250)
-        "tea" => Some(475)
+        "apple" => 40
+        "bread" => 250
+        "tea" => 475
         _ => None
     }
 }
 
 // The cost of one cart line, in cents.
-fn line_cost(line: (String, Int)) -> Result<Int, UnknownItem | BadQuantity> requires Catalog {
-    match line {
-        (name, quantity) => {
-            if quantity <= 0 {
-                return Err(BadQuantity(name, quantity))
-            }
-            match Catalog.Price(name) {
-                Some(price) => Ok(price * quantity)
-                None => Err(UnknownItem(name))
-            }
-        }
-    }
+fn line_cost((name, quantity): (String, Int)) -> Result<Int, UnknownItem | BadQuantity> requires Catalog {
+    if quantity <= 0 { BadQuantity(name, quantity) }
+    let price = Catalog.Price(name) ?? UnknownItem(name)
+    price * quantity
 }
 
 // "12.34" for 1234 cents.
@@ -57,7 +49,7 @@ fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
         BadQuantity(name, quantity) => return "cannot buy {quantity} of {name}"
     }
     let largest = option.map(iterate.maximum(costs), money)
-    let summary = option.unwrap_or(largest, "nothing")
+    let summary = largest ?? "nothing"
     let total = money(iterate.sum(costs))
     string.join(["total {total}", "largest line {summary}"], "; ")
 }

@@ -332,6 +332,7 @@ fn insertion(i: &telos_check::Insertion) -> Insertion {
             telos_check::Wrap::OkSome => Wrap::OkSome,
         },
         target: match i.target {
+            telos_check::Target::Absence => Target::Absence,
             telos_check::Target::Value => Target::Value,
             telos_check::Target::Reply => Target::Reply,
             telos_check::Target::Recovery => Target::Recovery,
