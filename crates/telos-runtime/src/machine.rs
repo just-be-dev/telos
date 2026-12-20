@@ -243,6 +243,9 @@ pub(crate) enum Frame {
     Leave { is_break: bool },
     /// Owned by [`builtins`].
     Builtin(Box<BuiltinFrame>),
+    /// A compiled function running on the fast path ([`crate::fast`]): a completion
+    /// boundary like [`Frame::Return`].
+    Fast(crate::fast::FastFrame),
 }
 
 /// The state of one run.
@@ -273,6 +276,13 @@ pub struct Machine {
     /// The run's tasks, once it forked (§9); the registers above are the current
     /// task's.
     pub(crate) tasks: Option<Box<crate::tasks::Tasks>>,
+    /// The program's compiled functions ([`crate::fast`]); empty for the reference
+    /// engine alone.
+    pub(crate) fast: Rc<crate::fast::Table>,
+    /// Steps left in the current [`Machine::run`]; the fast path spends them too.
+    pub(crate) fuel: u64,
+    /// Register vectors of finished fast frames, for reuse.
+    pub(crate) fast_pool: Vec<Vec<Value>>,
 }
 
 /// The outcome of [`Machine::run`].
@@ -302,12 +312,17 @@ pub(crate) fn defect_cause(d: &Diagnostic) -> Value {
     Value::Str(format!("{}: {}", d.code, d.message).into())
 }
 
-fn internal(message: &str) -> Diagnostic {
+pub(crate) fn internal(message: &str) -> Diagnostic {
     defect(codes::INTERNAL, format!("Internal error: {message}"), None)
 }
 
 impl Machine {
-    pub(crate) fn new(code: Rc<Code>, globals: Rc<Globals>, limits: Limits) -> Self {
+    pub(crate) fn new(
+        code: Rc<Code>,
+        globals: Rc<Globals>,
+        fast: Rc<crate::fast::Table>,
+        limits: Limits,
+    ) -> Self {
         Self {
             code,
             globals,
@@ -322,6 +337,9 @@ impl Machine {
             failing: None,
             causes: Vec::new(),
             tasks: None,
+            fast,
+            fuel: 0,
+            fast_pool: Vec::new(),
         }
     }
 
@@ -432,7 +450,9 @@ impl Machine {
     /// ([`Machine::stop`]) once this returns anything but `Paused` or `Suspended` (a
     /// defect is returned as `Err`).
     pub(crate) fn run(&mut self, budget: u64) -> Result<Outcome, Diagnostic> {
-        for _ in 0..budget {
+        self.fuel = budget;
+        while self.fuel > 0 {
+            self.fuel -= 1;
             match self.transition() {
                 Ok(None) => {}
                 Ok(Some(outcome)) => return Ok(outcome),
@@ -927,7 +947,17 @@ impl Machine {
                         _ => {}
                     }
                 }
-                (Transfer::Break(_) | Transfer::Continue, Frame::Return { .. }) => break,
+                (
+                    Transfer::Break(_) | Transfer::Continue,
+                    Frame::Return { .. } | Frame::Fast(_),
+                ) => {
+                    break;
+                }
+                (Transfer::Return(_), Frame::Fast(mut f)) => {
+                    let Transfer::Return(value) = t else { unreachable!() };
+                    f.then = crate::fast::Then::Return;
+                    return crate::fast::resume(self, f, value);
+                }
                 (Transfer::Break(_), Frame::Loop { phase, .. }) if phase.in_body() => {
                     let Transfer::Break(value) = t else { unreachable!() };
                     self.give(value);
@@ -977,7 +1007,7 @@ impl Machine {
         })
     }
 
-    fn unknown(&self, name: &str, what: &str, span: Option<Span>) -> Diagnostic {
+    pub(crate) fn unknown(&self, name: &str, what: &str, span: Option<Span>) -> Diagnostic {
         if let Some(Global::Unsupported { feature }) = self.globals.get(name) {
             return defect(
                 codes::UNSUPPORTED,
@@ -1293,6 +1323,7 @@ impl Machine {
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
             Frame::Data(frame) => data::resume(self, frame, value)?,
             Frame::Builtin(frame) => builtins::resume(self, *frame, value)?,
+            Frame::Fast(frame) => crate::fast::resume(self, frame, value)?,
             Frame::Interp { node, env, index, mut text } => {
                 display(&mut text, &value);
                 self.interp(node, env, index, text)?;
@@ -1420,6 +1451,10 @@ impl Machine {
             if let Frame::Return { .. } = frame {
                 return self.resume(frame, value);
             }
+            if let Frame::Fast(mut f) = frame {
+                f.then = crate::fast::Then::Return;
+                return crate::fast::resume(self, f, value);
+            }
         }
         Err(internal("? exited outside a function"))
     }
@@ -1430,7 +1465,7 @@ impl Machine {
         // the failing code (the callback's own frame), so neither is reached here.
         while let Some(frame) = self.frames.pop() {
             match frame {
-                Frame::Return { .. } => {
+                Frame::Return { .. } | Frame::Fast(_) => {
                     self.give(Value::err(error));
                     return Ok(());
                 }
@@ -1461,7 +1496,7 @@ impl Machine {
     }
 
     /// Whether `closure` wraps a normal completion in `Ok` (`usesFailure`).
-    fn fallible(&self, closure: &Closure) -> Result<bool, Diagnostic> {
+    pub(crate) fn fallible(&self, closure: &Closure) -> Result<bool, Diagnostic> {
         if let Some(known) = closure.fallible.get() {
             return Ok(known);
         }
@@ -1640,6 +1675,13 @@ impl Machine {
                     }
                     return Ok(true);
                 }
+                // A compiled caller whose delegated tail is running.
+                Some(Frame::Fast(f)) if f.in_tail() => {
+                    while self.frames.len() > index {
+                        self.frames.pop();
+                    }
+                    return Ok(true);
+                }
                 // Includes prompts, cleanup, wrapping and ordinary non-tail work.
                 _ => break,
             }
@@ -1655,6 +1697,35 @@ impl Machine {
         site: Option<Span>,
         capture: bool,
     ) -> Result<(), Diagnostic> {
+        self.check_arity(&closure, &args, site)?;
+        let mode = if capture {
+            ReturnMode::Capture
+        } else if self.forward_tail_call(&closure)? {
+            ReturnMode::Forward
+        } else {
+            ReturnMode::Propagate
+        };
+        self.enter(closure, args, mode)
+    }
+
+    /// Call `closure` in place of a compiled caller that already left the stack (its
+    /// tail call): an `error` result is forwarded as `Err`.
+    pub(crate) fn call_closure_tail(
+        &mut self,
+        closure: Rc<Closure>,
+        args: Vec<Value>,
+        site: Option<Span>,
+    ) -> Result<(), Diagnostic> {
+        self.check_arity(&closure, &args, site)?;
+        self.enter(closure, args, ReturnMode::Forward)
+    }
+
+    fn check_arity(
+        &self,
+        closure: &Closure,
+        args: &[Value],
+        site: Option<Span>,
+    ) -> Result<(), Diagnostic> {
         if args.len() != closure.arity {
             return Err(defect(
                 codes::ARITY_MISMATCH,
@@ -1667,6 +1738,25 @@ impl Machine {
                 site,
             ));
         }
+        Ok(())
+    }
+
+    /// Start `closure`'s body on `args`: on the fast path when it is compiled,
+    /// otherwise in a scope binding its parameters.
+    fn enter(
+        &mut self,
+        closure: Rc<Closure>,
+        args: Vec<Value>,
+        mode: ReturnMode,
+    ) -> Result<(), Diagnostic> {
+        let (args, mode) = match crate::fast::frame(self, &closure, args, mode) {
+            Ok(frame) => {
+                self.push(Frame::Fast(frame));
+                self.give(Value::Unit);
+                return Ok(());
+            }
+            Err(back) => back,
+        };
         let code = Rc::clone(&self.code);
         let fun = code.fun(closure.fun);
         let (env, owned) = if args.is_empty() {
@@ -1680,13 +1770,6 @@ impl Machine {
                 .collect();
             (Some(self.heap.alloc(closure.env, bindings)), true)
         };
-        let mode = if capture {
-            ReturnMode::Capture
-        } else if self.forward_tail_call(&closure)? {
-            ReturnMode::Forward
-        } else {
-            ReturnMode::Propagate
-        };
         self.push(Frame::Return { closure, mode });
         if matches!(code.node(fun.body), Node::Block(_)) {
             self.start_block(fun.body, env, owned)
@@ -1698,12 +1781,17 @@ impl Machine {
     }
 }
 
-fn bool_operands(op: BinaryOp, span: Span) -> Diagnostic {
+pub(crate) fn bool_operands(op: BinaryOp, span: Span) -> Diagnostic {
     defect(codes::TYPE_MISMATCH, format!("{} expects Bool operands", op.as_str()), Some(span))
 }
 
 /// `evalBinary` once both operands are known.
-fn binary(op: BinaryOp, left: Value, right: Value, span: Span) -> Result<Value, Diagnostic> {
+pub(crate) fn binary(
+    op: BinaryOp,
+    left: Value,
+    right: Value,
+    span: Span,
+) -> Result<Value, Diagnostic> {
     match op {
         BinaryOp::And | BinaryOp::Or => match right {
             Value::Bool(_) => Ok(right),
@@ -1798,7 +1886,7 @@ fn float_binary(op: BinaryOp, a: f64, b: f64, span: Span) -> Result<Value, Diagn
 
 /// How an interpolated value displays (provisional: audit decision P7): a string as
 /// its text, a number or `Bool` as written; anything else as it prints.
-fn display(out: &mut String, value: &Value) {
+pub(crate) fn display(out: &mut String, value: &Value) {
     match value {
         Value::Str(s) => out.push_str(s),
         Value::Float(x) => out.push_str(&format_float(*x)),
@@ -1830,6 +1918,7 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
             values.iter().for_each(|v| t.value(v));
         }
         Frame::Return { closure, .. } => t.env(closure.env),
+        Frame::Fast(f) => crate::fast::trace(f, t),
         Frame::Negate { .. }
         | Frame::Propagate { .. }
         | Frame::Forward { .. }
@@ -1857,7 +1946,7 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
 /// `*` on `value` under the row projection `wrap` (§5.8.2): `Ok(Ok(payload))` to
 /// continue, `Ok(Err(value))` to return a failure or absence unchanged, `Err(value)`
 /// when the value does not have the shape.
-fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Value> {
+pub(crate) fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Value> {
     fn layer(value: Value, family: &Family, good: &str) -> Result<Result<Value, Value>, Value> {
         match &value {
             Value::Variant(v) if v.family() == family => {
@@ -1887,7 +1976,7 @@ fn forward(wrap: Option<Wrap>, value: Value) -> Result<Result<Value, Value>, Val
 
 /// The defect message for a `for` operand that cannot be traversed (spec §2.2,
 /// §2.3.8). A `String` has no default traversal: the message names the view.
-fn for_operand_message(value: &Value) -> String {
+pub(crate) fn for_operand_message(value: &Value) -> String {
     match value {
         Value::Str(_) => format!(
             "for cannot traverse the String {}: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values",

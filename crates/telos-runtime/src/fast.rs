@@ -1,0 +1,2368 @@
+//! The fast path: functions compiled from [`Code`] to register bytecode, run by a
+//! flat dispatch loop inside the explicit-frame machine.
+//!
+//! A function body the compiler accepts runs as one [`Frame::Fast`]: its locals live
+//! in a register vector instead of heap scopes, names are resolved at load time
+//! (locals to registers, globals to constants), control flow is jumps, and calls
+//! between compiled functions push and pop frames without going through the
+//! machine's transition loop. Everything else stays with the tree walker:
+//!
+//! - A function the compiler rejects runs as before (the tree walker is the
+//!   reference and the fallback).
+//! - Inside a compiled function, a sub-expression the compiler does not handle
+//!   natively (records, `match`, effect operations, lambdas, ...) is *delegated*: the
+//!   fast frame parks on the stack and the tree walker evaluates the node in a scope
+//!   binding the locals the node names. Its value comes back as a return to the fast
+//!   frame. Delegation is only allowed where a snapshot of the locals is
+//!   indistinguishable from the live bindings: the node may not assign a local, a
+//!   lambda in it may not see a `mut` local or a name bound again later, and
+//!   `break`/`continue` may not leave it.
+//!
+//! The fast frame keeps the tree walker's protocol: it is a completion boundary like
+//! [`Frame::Return`] (with the same [`ReturnMode`]), an expected error completes it
+//! with `Err(e)`, a `return` transfer completes it, tail calls replace it, and its
+//! state (registers, pc) lives in the frame, so a step budget can pause it, a
+//! continuation capture moves it and the collector traces it. One bytecode
+//! instruction is one step of the budget.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use telos_core::{Diagnostic, Span};
+use telos_ir::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
+
+use crate::builtins::Builtin;
+use crate::codes;
+use crate::completion::{Apply as _, ROW_PARAM};
+use crate::heap::{Binding, Tracer};
+use crate::int::Int;
+use crate::ir::{Code, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, StmtKind};
+use crate::lower::{Global, Globals};
+use crate::machine::{self, Frame, Machine, ReturnMode, defect, internal};
+use crate::patterns::Pat;
+use crate::value::{Family, Name, Partial, Tuple, Value, Variant, format_value};
+
+/// A register index.
+type Reg = u16;
+
+/// A capture position (`Control::Eval`'s `capture`): never, always, or when the
+/// callee in a register is `Err` or `caused_by`.
+type Cap = u16;
+const CAP_NO: Cap = u16::MAX;
+const CAP_YES: Cap = u16::MAX - 1;
+
+/// The most registers a frame may use.
+const MAX_REGS: usize = (u16::MAX - 2) as usize;
+
+/// The compiled functions of a program, by [`FnId`].
+#[derive(Debug, Default)]
+pub(crate) struct Table {
+    fns: Vec<Option<FastFn>>,
+    /// Why each function was not compiled, for coverage reports.
+    rejected: Vec<(FnId, &'static str)>,
+}
+
+impl Table {
+    fn get(&self, id: FnId) -> Option<&FastFn> {
+        self.fns.get(id as usize).and_then(Option::as_ref)
+    }
+
+    /// `(compiled, total)` functions, and the reasons for the rest.
+    pub(crate) fn coverage(&self) -> (usize, usize, &[(FnId, &'static str)]) {
+        (self.fns.iter().filter(|f| f.is_some()).count(), self.fns.len(), &self.rejected)
+    }
+}
+
+/// One compiled function.
+#[derive(Debug)]
+struct FastFn {
+    ops: Box<[Op]>,
+    consts: Box<[Value]>,
+    aux: Box<[Aux]>,
+    /// Registers per frame.
+    regs: usize,
+    /// Parameters (registers `0..params`).
+    params: usize,
+}
+
+/// Rarely used operands, out of line so [`Op`] stays small.
+#[derive(Debug)]
+enum Aux {
+    /// A free name: its global (for a closure without environment) and the `Var`.
+    Free { name: Name, global: Option<u32>, node: NodeId },
+    /// The locals a delegated node sees.
+    Snapshot(Box<[(Name, Reg)]>),
+    /// The registers of a pattern's names, and where the pattern is.
+    Bind { names: Box<[(Name, Reg)]>, at: PatAt },
+    /// A place statement: block `node`, statement `index`, with `indices` operands.
+    Place { node: NodeId, index: u32 },
+    /// An assignment to a binding outside the function.
+    Assign { name: Name, span: Span },
+    /// A defect found while compiling, raised when reached.
+    Defect(Diagnostic),
+}
+
+/// Where the pattern of [`Aux::Bind`] is.
+#[derive(Debug, Clone, Copy)]
+enum PatAt {
+    /// `let pattern = ...`: statement `index` of block `node`.
+    Let { node: NodeId, index: u32 },
+    /// The binder of `for` loop `node`.
+    For { node: NodeId },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cmp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arith {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CondKind {
+    If,
+    While,
+}
+
+/// One instruction. `node` operands give the spans of defects, as the tree walker
+/// reports them.
+#[derive(Debug, Clone, Copy)]
+enum Op {
+    Const {
+        dst: Reg,
+        k: u32,
+    },
+    Int {
+        dst: Reg,
+        n: i32,
+    },
+    Move {
+        dst: Reg,
+        src: Reg,
+    },
+    /// A free name ([`Aux::Free`]); fails on an `error` value unless `cap`.
+    Free {
+        dst: Reg,
+        aux: u32,
+        cap: Cap,
+    },
+    /// Fail on an `error` value unless `cap`.
+    CheckErr {
+        reg: Reg,
+        cap: Cap,
+    },
+    Arith {
+        op: Arith,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+        node: NodeId,
+    },
+    ArithI {
+        op: Arith,
+        dst: Reg,
+        a: Reg,
+        n: i32,
+        node: NodeId,
+    },
+    Cmp {
+        op: Cmp,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+        node: NodeId,
+    },
+    CmpI {
+        op: Cmp,
+        dst: Reg,
+        a: Reg,
+        n: i32,
+        node: NodeId,
+    },
+    /// Jump to `to` unless `a op b`.
+    BrCmp {
+        op: Cmp,
+        a: Reg,
+        b: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    BrCmpI {
+        op: Cmp,
+        a: Reg,
+        n: i32,
+        to: u32,
+        node: NodeId,
+    },
+    /// Any other binary operator.
+    Binary {
+        op: BinaryOp,
+        dst: Reg,
+        a: Reg,
+        b: Reg,
+        node: NodeId,
+    },
+    Negate {
+        dst: Reg,
+        a: Reg,
+        node: NodeId,
+    },
+    Jump {
+        to: u32,
+    },
+    /// Jump to `to` if `cond` is false; a defect if it is no `Bool`.
+    JumpIfNot {
+        cond: Reg,
+        to: u32,
+        node: NodeId,
+        kind: CondKind,
+    },
+    /// The left operand of `&&` (`or` false) or `||`: must be a `Bool`; jump to `to`
+    /// (keeping it as the result) if it decides.
+    Short {
+        reg: Reg,
+        or: bool,
+        to: u32,
+        node: NodeId,
+    },
+    /// The right operand of `&&` or `||`: must be a `Bool`.
+    BoolCheck {
+        reg: Reg,
+        or: bool,
+        node: NodeId,
+    },
+    Tuple {
+        dst: Reg,
+        start: Reg,
+        n: u16,
+    },
+    List {
+        dst: Reg,
+        start: Reg,
+        n: u16,
+    },
+    Index {
+        dst: Reg,
+        obj: Reg,
+        idx: Reg,
+        node: NodeId,
+    },
+    /// `callee(args)`, the arguments in `start..start + n`.
+    Call {
+        dst: Reg,
+        callee: Reg,
+        start: Reg,
+        n: u16,
+        node: NodeId,
+        cap: Cap,
+        tail: bool,
+    },
+    /// A call with holes: the present arguments in `start..`.
+    Partial {
+        dst: Reg,
+        callee: Reg,
+        start: Reg,
+        node: NodeId,
+    },
+    Ret {
+        src: Reg,
+    },
+    /// Delegate `node` to the tree walker, seeing the locals of [`Aux::Snapshot`].
+    Eval {
+        dst: Reg,
+        node: NodeId,
+        cap: Cap,
+        aux: u32,
+        tail: bool,
+    },
+    Propagate {
+        dst: Reg,
+        src: Reg,
+        node: NodeId,
+    },
+    /// `operand*` with the row evidence in `row`.
+    Forward {
+        dst: Reg,
+        src: Reg,
+        row: Reg,
+        node: NodeId,
+    },
+    RowComplete {
+        dst: Reg,
+        src: Reg,
+        row: Reg,
+        node: NodeId,
+    },
+    Complete {
+        dst: Reg,
+        src: Reg,
+        node: NodeId,
+    },
+    Interp {
+        dst: Reg,
+        start: Reg,
+        node: NodeId,
+    },
+    /// Start a built-in `for` over the value in `src`: three registers from `slot`.
+    ForStart {
+        slot: Reg,
+        src: Reg,
+        node: NodeId,
+    },
+    /// The next item of the `for` in `slot` into `dst`, or jump to `to`.
+    ForNext {
+        slot: Reg,
+        dst: Reg,
+        to: u32,
+    },
+    /// The answer of `Iterate.Next` in `src`: item and state, or jump to `to`.
+    Stepped {
+        src: Reg,
+        item: Reg,
+        state: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    /// Bind the names of a pattern ([`Aux::Bind`]) to parts of `src`.
+    Bind {
+        src: Reg,
+        aux: u32,
+    },
+    /// Commit place statement [`Aux::Place`] to `root`, the index operands and then
+    /// the value in `start..`.
+    Place {
+        root: Reg,
+        start: Reg,
+        aux: u32,
+    },
+    /// Check, then make, an assignment to an outer binding ([`Aux::Assign`]).
+    CheckAssign {
+        aux: u32,
+    },
+    Assign {
+        src: Reg,
+        aux: u32,
+    },
+    Defect {
+        aux: u32,
+    },
+}
+
+// --- frames --------------------------------------------------------------------------
+
+/// What a parked fast frame does with the value delivered to it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Then {
+    /// Continue at `pc` (it was paused, or not started).
+    Ignore,
+    /// Store it in a register and continue.
+    Store(Reg),
+    /// Complete the function with it (a delegated tail).
+    Return,
+}
+
+/// A running compiled function: a completion boundary like [`Frame::Return`].
+#[derive(Debug)]
+pub(crate) struct FastFrame {
+    pub(crate) closure: Rc<crate::value::Closure>,
+    regs: Vec<Value>,
+    pc: u32,
+    pub(crate) then: Then,
+    pub(crate) mode: ReturnMode,
+}
+
+impl FastFrame {
+    /// Whether the function's only remaining work is returning the value it waits
+    /// for, so a tail call may replace it.
+    pub(crate) fn in_tail(&self) -> bool {
+        matches!(self.then, Then::Return)
+    }
+}
+
+/// Report the values a fast frame keeps alive.
+pub(crate) fn trace(f: &FastFrame, t: &mut Tracer) {
+    t.env(f.closure.env);
+    for v in &f.regs {
+        t.value(v);
+    }
+}
+
+/// Whether `closure` may run on the fast path: the compiled code assumes it never
+/// wraps a completion in `Ok`. Its fallibility is decided without resolving a
+/// captured binding early (as the tree walker's `forward_tail_call` avoids too): it
+/// is `No` statically, or the closure has no environment, so its free names are
+/// immutable globals.
+fn eligible(m: &Machine, closure: &crate::value::Closure) -> Result<bool, Diagnostic> {
+    if matches!(m.code.fun(closure.fun).fallible, crate::fallible::Fallible::No) {
+        return Ok(true);
+    }
+    Ok(closure.env.is_none() && !m.fallible(closure)?)
+}
+
+/// The compiled code of `closure` for a direct call with `n` arguments, if it may
+/// take the fast path.
+fn direct<'t>(
+    m: &Machine,
+    table: &'t Table,
+    closure: &crate::value::Closure,
+    n: usize,
+) -> Result<Option<&'t FastFn>, Diagnostic> {
+    if closure.arity != n {
+        return Ok(None);
+    }
+    match table.get(closure.fun) {
+        Some(f) if f.params == n && eligible(m, closure)? => Ok(Some(f)),
+        _ => Ok(None),
+    }
+}
+
+/// The frame for calling compiled `closure` with `args`, if it is compiled and the
+/// call may take the fast path; otherwise the arguments come back.
+pub(crate) fn frame(
+    m: &mut Machine,
+    closure: &Rc<crate::value::Closure>,
+    args: Vec<Value>,
+    mode: ReturnMode,
+) -> Result<FastFrame, (Vec<Value>, ReturnMode)> {
+    let Some(f) = m.fast.get(closure.fun) else { return Err((args, mode)) };
+    // Values from a capture position (a host's arguments) may be `error` values,
+    // which the compiled code assumes parameters are not.
+    if args.len() != f.params
+        || args.iter().any(Value::is_error)
+        || !eligible(m, closure).unwrap_or(false)
+    {
+        return Err((args, mode));
+    }
+    let n = f.regs;
+    let mut regs = take_regs(m, n);
+    for (slot, a) in regs.iter_mut().zip(args) {
+        *slot = a;
+    }
+    Ok(FastFrame { closure: Rc::clone(closure), regs, pc: 0, then: Then::Ignore, mode })
+}
+
+fn take_regs(m: &mut Machine, n: usize) -> Vec<Value> {
+    let mut regs = m.fast_pool.pop().unwrap_or_default();
+    regs.resize(n, Value::Unit);
+    regs
+}
+
+fn recycle(m: &mut Machine, mut regs: Vec<Value>) {
+    if m.fast_pool.len() < 256 && regs.capacity() <= 1024 {
+        regs.clear();
+        m.fast_pool.push(regs);
+    }
+}
+
+/// Deliver `value` to the parked fast frame `f` and run it.
+pub(crate) fn resume(m: &mut Machine, mut f: FastFrame, value: Value) -> Result<(), Diagnostic> {
+    match f.then {
+        Then::Ignore => {}
+        Then::Store(r) => f.regs[r as usize] = value,
+        Then::Return => match complete(m, f, value) {
+            Some(next) => f = next,
+            None => return Ok(()),
+        },
+    }
+    let mut fuel = m.fuel.saturating_add(1);
+    let result = exec(m, f, &mut fuel);
+    m.fuel = fuel;
+    result
+}
+
+/// Apply `mode` to a normal completion: `Ok` to deliver, `Err` to fail.
+fn returned(mode: &ReturnMode, value: Value) -> Result<Value, Value> {
+    match mode {
+        ReturnMode::Forward if value.is_error() => Ok(Value::err(value)),
+        ReturnMode::Propagate if value.is_error() => Err(value),
+        _ => Ok(value),
+    }
+}
+
+/// Complete `f` normally with `value`. Returns the fast frame to continue with, or
+/// `None` once the machine's control register holds what happens next.
+fn complete(m: &mut Machine, f: FastFrame, value: Value) -> Option<FastFrame> {
+    let outcome = returned(&f.mode, value);
+    recycle(m, f.regs);
+    deliver(m, outcome)
+}
+
+/// Deliver a completion (`Ok` a value, `Err` an expected error) to the frame below.
+fn deliver(m: &mut Machine, mut outcome: Result<Value, Value>) -> Option<FastFrame> {
+    loop {
+        match m.frames.pop() {
+            Some(Frame::Fast(mut caller)) => match outcome {
+                // An expected error completes the caller with `Err(e)`.
+                Err(e) => {
+                    recycle(m, std::mem::take(&mut caller.regs));
+                    outcome = Ok(Value::err(e));
+                }
+                Ok(v) => match caller.then {
+                    Then::Store(r) => {
+                        caller.regs[r as usize] = v;
+                        return Some(caller);
+                    }
+                    Then::Ignore => return Some(caller),
+                    Then::Return => {
+                        outcome = returned(&caller.mode, v);
+                        recycle(m, std::mem::take(&mut caller.regs));
+                    }
+                },
+            },
+            Some(other) => {
+                m.frames.push(other);
+                return finish(m, outcome);
+            }
+            None => return finish(m, outcome),
+        }
+    }
+}
+
+fn finish(m: &mut Machine, outcome: Result<Value, Value>) -> Option<FastFrame> {
+    match outcome {
+        Ok(v) => m.give(v),
+        Err(e) => m.fail(e),
+    }
+    None
+}
+
+fn capturing(regs: &[Value], cap: Cap) -> bool {
+    match cap {
+        CAP_NO => false,
+        CAP_YES => true,
+        r => match &regs[r as usize] {
+            v @ Value::Constructor(_) => v.is_err_constructor(),
+            Value::Builtin(Builtin::CausedBy) => true,
+            _ => false,
+        },
+    }
+}
+
+#[inline]
+fn small(v: &Value) -> Option<i64> {
+    match v {
+        Value::Int(x) => x.to_i64(),
+        _ => None,
+    }
+}
+
+#[inline]
+fn small_pair(a: &Value, b: &Value) -> Option<(i64, i64)> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Some((x.to_i64()?, y.to_i64()?)),
+        _ => None,
+    }
+}
+
+#[inline]
+fn arith_small(op: Arith, a: i64, b: i64) -> Option<i64> {
+    match op {
+        Arith::Add => a.checked_add(b),
+        Arith::Sub => a.checked_sub(b),
+        Arith::Mul => a.checked_mul(b),
+        Arith::Div if b != 0 => a.checked_div(b),
+        Arith::Rem if b != 0 => a.checked_rem(b),
+        Arith::Div | Arith::Rem => None,
+    }
+}
+
+#[inline]
+fn cmp_small(op: Cmp, a: i64, b: i64) -> bool {
+    match op {
+        Cmp::Lt => a < b,
+        Cmp::Le => a <= b,
+        Cmp::Gt => a > b,
+        Cmp::Ge => a >= b,
+        Cmp::Eq => a == b,
+        Cmp::Ne => a != b,
+    }
+}
+
+fn arith_op(op: Arith) -> BinaryOp {
+    match op {
+        Arith::Add => BinaryOp::Add,
+        Arith::Sub => BinaryOp::Sub,
+        Arith::Mul => BinaryOp::Mul,
+        Arith::Div => BinaryOp::Div,
+        Arith::Rem => BinaryOp::Rem,
+    }
+}
+
+fn cmp_op(op: Cmp) -> BinaryOp {
+    match op {
+        Cmp::Lt => BinaryOp::Lt,
+        Cmp::Le => BinaryOp::LtEq,
+        Cmp::Gt => BinaryOp::Gt,
+        Cmp::Ge => BinaryOp::GtEq,
+        Cmp::Eq => BinaryOp::Eq,
+        Cmp::Ne => BinaryOp::NotEq,
+    }
+}
+
+/// `a op b` for any operands, as the tree walker computes it.
+fn compare(code: &Code, op: Cmp, a: &Value, b: &Value, node: NodeId) -> Result<bool, Diagnostic> {
+    if let Some((x, y)) = small_pair(a, b) {
+        return Ok(cmp_small(op, x, y));
+    }
+    match machine::binary(cmp_op(op), a.clone(), b.clone(), code.span(node))? {
+        Value::Bool(b) => Ok(b),
+        _ => Err(internal("a comparison without a Bool")),
+    }
+}
+
+fn arith(code: &Code, op: Arith, a: &Value, b: &Value, node: NodeId) -> Result<Value, Diagnostic> {
+    if let Some((x, y)) = small_pair(a, b)
+        && let Some(n) = arith_small(op, x, y)
+    {
+        return Ok(Value::Int(Int::from(n)));
+    }
+    machine::binary(arith_op(op), a.clone(), b.clone(), code.span(node))
+}
+
+fn take(v: &mut Value) -> Value {
+    std::mem::replace(v, Value::Unit)
+}
+
+/// Run `f` until the tree walker takes over, the budget runs out or the run's entry
+/// completes.
+#[allow(clippy::too_many_lines, reason = "one dispatch loop")]
+fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnostic> {
+    let table = Rc::clone(&m.fast);
+    let code = Rc::clone(&m.code);
+    let mut fun = table.get(f.closure.fun).ok_or_else(|| internal("not a compiled function"))?;
+
+    // Complete the running frame with a value or an expected error, continuing with
+    // the fast frame below it, if any.
+    macro_rules! complete_with {
+        ($outcome:expr) => {{
+            let outcome = $outcome;
+            recycle(m, std::mem::take(&mut f.regs));
+            match deliver(m, outcome) {
+                Some(next) => {
+                    f = next;
+                    fun = table.get(f.closure.fun).ok_or_else(|| internal("not compiled"))?;
+                    continue;
+                }
+                None => return Ok(()),
+            }
+        }};
+    }
+    // An expected error completes the function with `Err(e)`.
+    macro_rules! fail {
+        ($e:expr) => {
+            complete_with!(Ok(Value::err($e)))
+        };
+    }
+
+    loop {
+        if *fuel == 0 {
+            f.then = Then::Ignore;
+            m.push(Frame::Fast(f));
+            m.give(Value::Unit);
+            return Ok(());
+        }
+        *fuel -= 1;
+        let op = fun.ops[f.pc as usize];
+        f.pc += 1;
+        let regs = &mut f.regs;
+        match op {
+            Op::Const { dst, k } => regs[dst as usize] = fun.consts[k as usize].clone(),
+            Op::Int { dst, n } => regs[dst as usize] = Value::Int(Int::from(i64::from(n))),
+            Op::Move { dst, src } => regs[dst as usize] = regs[src as usize].clone(),
+            Op::Free { dst, aux, cap } => {
+                let Aux::Free { name, global, node } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad free name"));
+                };
+                let found = match (f.closure.env, global) {
+                    (None, Some(k)) => Some(fun.consts[*k as usize].clone()),
+                    (None, None) => None,
+                    (env @ Some(_), _) => m.lookup(env, name)?,
+                };
+                let Some(value) = found else {
+                    return Err(m.unknown(name, "name", Some(code.span(*node))));
+                };
+                let value = match &value {
+                    Value::Constructor(c) if c.family == Family::Error && c.arity == 0 => {
+                        Value::Variant(Rc::new(Variant::new(Family::Error, c.tag.clone(), vec![])))
+                    }
+                    _ => value,
+                };
+                if value.is_error() && !capturing(regs, cap) {
+                    fail!(value);
+                }
+                regs[dst as usize] = value;
+            }
+            Op::CheckErr { reg, cap } => {
+                if regs[reg as usize].is_error() && !capturing(regs, cap) {
+                    let e = regs[reg as usize].clone();
+                    fail!(e);
+                }
+            }
+            Op::Arith { op, dst, a, b, node } => {
+                let v = arith(&code, op, &regs[a as usize], &regs[b as usize], node)?;
+                regs[dst as usize] = v;
+            }
+            Op::ArithI { op, dst, a, n, node } => {
+                let fast = small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n)));
+                let v = match (fast, &regs[a as usize]) {
+                    (Some(r), _) => Value::Int(Int::from(r)),
+                    (None, other) => machine::binary(
+                        arith_op(op),
+                        other.clone(),
+                        Value::Int(Int::from(i64::from(n))),
+                        code.span(node),
+                    )?,
+                };
+                regs[dst as usize] = v;
+            }
+            Op::Cmp { op, dst, a, b, node } => {
+                let v = compare(&code, op, &regs[a as usize], &regs[b as usize], node)?;
+                regs[dst as usize] = Value::Bool(v);
+            }
+            Op::CmpI { op, dst, a, n, node } => {
+                let v = match (small(&regs[a as usize]), &regs[a as usize]) {
+                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
+                    (None, other) => {
+                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
+                    }
+                };
+                regs[dst as usize] = Value::Bool(v);
+            }
+            Op::BrCmp { op, a, b, to, node } => {
+                if !compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
+                    f.pc = to;
+                }
+            }
+            Op::BrCmpI { op, a, n, to, node } => {
+                let holds = match (small(&regs[a as usize]), &regs[a as usize]) {
+                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
+                    (None, other) => {
+                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
+                    }
+                };
+                if !holds {
+                    f.pc = to;
+                }
+            }
+            Op::Binary { op, dst, a, b, node } => {
+                let v = machine::binary(
+                    op,
+                    regs[a as usize].clone(),
+                    regs[b as usize].clone(),
+                    code.span(node),
+                )?;
+                regs[dst as usize] = v;
+            }
+            Op::Negate { dst, a, node } => {
+                let v = match &regs[a as usize] {
+                    Value::Int(n) => Value::Int(n.neg()),
+                    Value::Float(x) => Value::Float(-x),
+                    other => {
+                        return Err(defect(
+                            codes::TYPE_MISMATCH,
+                            format!("Cannot negate {}", format_value(other)),
+                            Some(code.span(node)),
+                        ));
+                    }
+                };
+                regs[dst as usize] = v;
+            }
+            Op::Jump { to } => f.pc = to,
+            Op::JumpIfNot { cond, to, node, kind } => match &regs[cond as usize] {
+                Value::Bool(true) => {}
+                Value::Bool(false) => f.pc = to,
+                other => {
+                    let what = match kind {
+                        CondKind::If => "conditional predicate must be a Bool",
+                        CondKind::While => "while condition must be a Bool",
+                    };
+                    return Err(defect(
+                        codes::TYPE_MISMATCH,
+                        format!("{what}, got {}", format_value(other)),
+                        Some(code.span(node)),
+                    ));
+                }
+            },
+            Op::Short { reg, or, to, node } => match &regs[reg as usize] {
+                Value::Bool(b) if *b == or => f.pc = to,
+                Value::Bool(_) => {}
+                _ => {
+                    let op = if or { BinaryOp::Or } else { BinaryOp::And };
+                    return Err(machine::bool_operands(op, code.span(node)));
+                }
+            },
+            Op::BoolCheck { reg, or, node } => {
+                if !matches!(regs[reg as usize], Value::Bool(_)) {
+                    let op = if or { BinaryOp::Or } else { BinaryOp::And };
+                    return Err(machine::bool_operands(op, code.span(node)));
+                }
+            }
+            Op::Tuple { dst, start, n } | Op::List { dst, start, n } => {
+                let s = start as usize;
+                let items: Vec<Value> = regs[s..s + n as usize].iter_mut().map(take).collect();
+                regs[dst as usize] = if matches!(op, Op::List { .. }) {
+                    Value::list(items)
+                } else {
+                    Value::Tuple(Rc::new(Tuple::new(items)))
+                };
+            }
+            Op::Index { dst, obj, idx, node } => {
+                let v =
+                    crate::lists::read(&regs[obj as usize], &regs[idx as usize], code.span(node))?;
+                regs[dst as usize] = v;
+            }
+            Op::Call { dst, callee, start, n, node, cap, tail } => {
+                let s = start as usize;
+                let n = n as usize;
+                let direct = match &regs[callee as usize] {
+                    Value::Closure(c) => direct(m, &table, c, n)?,
+                    _ => None,
+                };
+                if let Some(next) = direct {
+                    let Value::Closure(c) = &regs[callee as usize] else {
+                        return Err(internal("not a closure"));
+                    };
+                    {
+                        let c = Rc::clone(c);
+                        let mut fresh = take_regs(m, next.regs);
+                        for (slot, a) in fresh.iter_mut().zip(f.regs[s..s + n].iter_mut()) {
+                            *slot = take(a);
+                        }
+                        if tail {
+                            // The tree walker's `forward_tail_call`: the callee replaces
+                            // this frame and forwards an `error` result as `Err`.
+                            let old = std::mem::replace(&mut f.regs, fresh);
+                            recycle(m, old);
+                            f.closure = c;
+                            f.mode = ReturnMode::Forward;
+                        } else {
+                            // The machine's check after a transition, counting the
+                            // running frame, which is not on the stack.
+                            if m.frames.len() + 2 > m.limits.max_frames {
+                                return Err(frame_limit(m));
+                            }
+                            let mode = if capturing(&f.regs, cap) {
+                                ReturnMode::Capture
+                            } else {
+                                ReturnMode::Propagate
+                            };
+                            f.then = Then::Store(dst);
+                            let caller = std::mem::replace(
+                                &mut f,
+                                FastFrame {
+                                    closure: c,
+                                    regs: fresh,
+                                    pc: 0,
+                                    then: Then::Ignore,
+                                    mode,
+                                },
+                            );
+                            m.push(Frame::Fast(caller));
+                        }
+                        f.pc = 0;
+                        fun = next;
+                    }
+                    continue;
+                }
+                match &regs[callee as usize] {
+                    Value::Constructor(ctor) => {
+                        let site = code.span(node);
+                        if n != ctor.arity {
+                            return Err(defect(
+                                codes::ARITY_MISMATCH,
+                                format!("{} expects {} field(s), got {}", ctor.tag, ctor.arity, n),
+                                Some(site),
+                            ));
+                        }
+                        let is_err = regs[callee as usize].is_err_constructor();
+                        if is_err && !regs[s..s + n].first().is_some_and(Value::is_error) {
+                            return Err(defect(
+                                codes::ERR_OPERAND,
+                                "Err expects a declared error",
+                                Some(site),
+                            ));
+                        }
+                        let ctor = Rc::clone(ctor);
+                        let fields = regs[s..s + n].iter_mut().map(take).collect();
+                        let v = Value::Variant(Rc::new(Variant::new(
+                            ctor.family.clone(),
+                            ctor.tag.clone(),
+                            fields,
+                        )));
+                        if v.is_error() && !capturing(regs, cap) {
+                            fail!(v);
+                        }
+                        if tail {
+                            complete_with!(returned(&f.mode, v));
+                        }
+                        regs[dst as usize] = v;
+                    }
+                    _ => {
+                        // The callee may be a local's own register.
+                        let callee_value = regs[callee as usize].clone();
+                        let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
+                        let capture = capturing(regs, cap) || cap_of(&callee_value, cap);
+                        let site = Some(code.span(node));
+                        m.fuel = *fuel;
+                        if tail && let Value::Closure(c) = &callee_value {
+                            let c = Rc::clone(c);
+                            recycle(m, std::mem::take(&mut f.regs));
+                            return m.call_closure_tail(c, args, site);
+                        }
+                        f.then = if tail { Then::Return } else { Then::Store(dst) };
+                        m.push(Frame::Fast(f));
+                        return m.apply(callee_value, args, site, capture);
+                    }
+                }
+            }
+            Op::Partial { dst, callee, start, node } => {
+                let Node::Call { args: slots, .. } = code.node(node) else {
+                    return Err(internal("not a call"));
+                };
+                let mut next = start as usize;
+                let mut args = Vec::with_capacity(slots.len());
+                for slot in slots.iter() {
+                    args.push(slot.map(|_| {
+                        next += 1;
+                        take(&mut regs[next - 1])
+                    }));
+                }
+                let callee = regs[callee as usize].clone();
+                let arity = match &callee {
+                    Value::Closure(c) => Some(c.arity),
+                    Value::Partial(p) => Some(p.holes()),
+                    Value::Constructor(c) => Some(c.arity),
+                    Value::Handler(h) => crate::handlers::arity(h),
+                    Value::Builtin(b) => Some(b.arity()),
+                    _ => None,
+                };
+                if arity != Some(args.len()) {
+                    return Err(defect(
+                        codes::ARITY_MISMATCH,
+                        "Invalid partial application: account for every parameter",
+                        Some(code.span(node)),
+                    ));
+                }
+                regs[dst as usize] = Value::Partial(Rc::new(Partial::new(callee, args)));
+            }
+            Op::Ret { src } => {
+                let v = take(&mut regs[src as usize]);
+                complete_with!(returned(&f.mode, v));
+            }
+            Op::Eval { dst, node, cap, aux, tail } => {
+                let Aux::Snapshot(names) = &fun.aux[aux as usize] else {
+                    return Err(internal("bad snapshot"));
+                };
+                let capture = capturing(regs, cap);
+                let env = if names.is_empty() {
+                    f.closure.env
+                } else {
+                    let bindings = names
+                        .iter()
+                        .map(|(name, r)| Binding {
+                            name: Rc::clone(name),
+                            value: regs[*r as usize].clone(),
+                            mutable: false,
+                        })
+                        .collect();
+                    Some(m.heap.alloc(f.closure.env, bindings))
+                };
+                f.then = if tail { Then::Return } else { Then::Store(dst) };
+                m.fuel = *fuel;
+                m.push(Frame::Fast(f));
+                m.eval_next(node, env, capture);
+                return Ok(());
+            }
+            Op::Propagate { dst, src, node } => match &regs[src as usize] {
+                Value::Variant(v) if v.family() == &Family::Result => {
+                    let inner = v.fields().first().cloned().unwrap_or(Value::Unit);
+                    if v.tag() == "Err" {
+                        fail!(inner);
+                    }
+                    regs[dst as usize] = inner;
+                }
+                other => {
+                    return Err(defect(
+                        codes::PROPAGATE_NON_RESULT,
+                        format!("! expects a Result, got {}", format_value(other)),
+                        Some(code.span(node)),
+                    ));
+                }
+            },
+            Op::Forward { dst, src, row, node } => {
+                let wrap = evidence(regs, row, node)?;
+                match machine::forward(wrap, take(&mut regs[src as usize])) {
+                    Ok(Ok(payload)) => regs[dst as usize] = payload,
+                    Ok(Err(early)) => complete_with!(returned(&f.mode, early)),
+                    Err(other) => {
+                        return Err(defect(
+                            codes::PROPAGATE_NON_RESULT,
+                            format!("* expects the shape of its row, got {}", format_value(&other)),
+                            Some(code.span(node)),
+                        ));
+                    }
+                }
+            }
+            Op::RowComplete { dst, src, row, node } => {
+                let wrap = evidence(regs, row, node)?;
+                let v = take(&mut regs[src as usize]);
+                regs[dst as usize] = match wrap {
+                    Some(wrap) => wrap.apply(v),
+                    None => v,
+                };
+            }
+            Op::Complete { dst, src, node } => {
+                let Node::Complete { wrap, target, .. } = code.node(node) else {
+                    return Err(internal("not a completion"));
+                };
+                let v = take(&mut regs[src as usize]);
+                let v = crate::completion::complete(*wrap, *target, v).map_err(|other| {
+                    defect(
+                        codes::TYPE_MISMATCH,
+                        format!(
+                            "A transition must return (next state, reply), got {}",
+                            format_value(&other)
+                        ),
+                        Some(code.span(node)),
+                    )
+                })?;
+                regs[dst as usize] = v;
+            }
+            Op::Interp { dst, start, node } => {
+                let Node::Interp(parts) = code.node(node) else {
+                    return Err(internal("not a string"));
+                };
+                let mut text = String::new();
+                let mut next = start as usize;
+                for part in parts.iter() {
+                    match part {
+                        InterpNode::Text(t) => text.push_str(t),
+                        InterpNode::Expr(_) => {
+                            machine::display(&mut text, &regs[next]);
+                            regs[next] = Value::Unit;
+                            next += 1;
+                        }
+                    }
+                }
+                regs[dst as usize] = Value::str(&text);
+            }
+            Op::ForStart { slot, src, node } => {
+                let s = slot as usize;
+                let value = take(&mut regs[src as usize]);
+                let (a, b, c) = match value {
+                    Value::List(list) => (Value::List(list), Value::Int(Int::ZERO), Value::Unit),
+                    Value::Range(r) => (
+                        Value::Int(r.first.clone()),
+                        Value::Int(r.last.clone()),
+                        Value::Int(Int::from(1)),
+                    ),
+                    Value::Variant(v) if v.tag() == telos_ir::library::REVERSED_VIEW => {
+                        let Some((start, bound, step)) =
+                            v.fields().first().and_then(crate::views::descending)
+                        else {
+                            return Err(internal("a reversed view of an unknown source"));
+                        };
+                        (Value::Int(start), Value::Int(bound), Value::Int(step))
+                    }
+                    Value::View(view) => match view.progression() {
+                        Some((start, bound, step)) => {
+                            (Value::Int(start), Value::Int(bound), Value::Int(step))
+                        }
+                        None => {
+                            let crate::value::View::Scalars(text) = &*view else {
+                                return Err(internal("a view without a progression"));
+                            };
+                            (Value::Str(Rc::clone(text)), Value::Int(Int::ZERO), Value::Bool(true))
+                        }
+                    },
+                    other => {
+                        return Err(defect(
+                            codes::TYPE_MISMATCH,
+                            machine::for_operand_message(&other),
+                            Some(code.span(node)),
+                        ));
+                    }
+                };
+                regs[s] = a;
+                regs[s + 1] = b;
+                regs[s + 2] = c;
+            }
+            Op::ForNext { slot, dst, to } => {
+                let s = slot as usize;
+                let item = match (&regs[s], &regs[s + 1], &regs[s + 2]) {
+                    (Value::List(list), Value::Int(i), Value::Unit) => {
+                        let i = i.to_i64().unwrap_or(i64::MAX);
+                        match usize::try_from(i).ok().and_then(|i| list.items().get(i)) {
+                            Some(item) => {
+                                let item = item.clone();
+                                regs[s + 1] = Value::Int(Int::from(i + 1));
+                                Some(item)
+                            }
+                            None => None,
+                        }
+                    }
+                    (Value::Int(next), Value::Int(bound), Value::Int(step)) => {
+                        let past = if step.is_negative() { next < bound } else { next > bound };
+                        if past {
+                            None
+                        } else {
+                            let after = next.add(step);
+                            Some(std::mem::replace(&mut regs[s], Value::Int(after)))
+                        }
+                    }
+                    (Value::Str(text), Value::Int(at), Value::Bool(_)) => {
+                        let at = usize::try_from(at.to_i64().unwrap_or(-1)).unwrap_or(usize::MAX);
+                        match text.get(at..).and_then(|rest| rest.chars().next()) {
+                            Some(ch) => {
+                                let end = at + ch.len_utf8();
+                                let item = Value::str(&text[at..end]);
+                                let end = i64::try_from(end).unwrap_or(i64::MAX);
+                                regs[s + 1] = Value::Int(Int::from(end));
+                                Some(item)
+                            }
+                            None => None,
+                        }
+                    }
+                    _ => return Err(internal("a for loop without its state")),
+                };
+                match item {
+                    Some(item) => regs[dst as usize] = item,
+                    None => {
+                        regs[s] = Value::Unit;
+                        f.pc = to;
+                    }
+                }
+            }
+            Op::Stepped { src, item, state, to, node } => {
+                let answer = take(&mut regs[src as usize]);
+                let step = match &answer {
+                    Value::Variant(v) if v.tag() == "None" => None,
+                    Value::Variant(v) if v.tag() == "Some" => match v.fields().first() {
+                        Some(Value::Tuple(pair)) if pair.items().len() == 2 => {
+                            Some((pair.items()[0].clone(), pair.items()[1].clone()))
+                        }
+                        _ => return Err(bad_step(&code, node, &answer)),
+                    },
+                    _ => return Err(bad_step(&code, node, &answer)),
+                };
+                match step {
+                    None => f.pc = to,
+                    Some((i, s)) => {
+                        regs[item as usize] = i;
+                        regs[state as usize] = s;
+                    }
+                }
+            }
+            Op::Bind { src, aux } => {
+                let Aux::Bind { names, at } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad binder"));
+                };
+                let (pattern, what, span) = match *at {
+                    PatAt::Let { node, index } => {
+                        let Node::Block(b) = code.node(node) else {
+                            return Err(internal("not a block"));
+                        };
+                        let stmt = &b.stmts[index as usize];
+                        let StmtKind::LetPattern { pattern, .. } = &stmt.kind else {
+                            return Err(internal("not a let pattern"));
+                        };
+                        (pattern, "let", stmt.span)
+                    }
+                    PatAt::For { node } => {
+                        let Node::Loop { kind: LoopNode::For { binder, .. }, .. } = code.node(node)
+                        else {
+                            return Err(internal("not a for loop"));
+                        };
+                        (binder, "for", code.span(node))
+                    }
+                };
+                let mut out = Vec::new();
+                if !crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
+                    return Err(defect(
+                        codes::NON_EXHAUSTIVE,
+                        format!(
+                            "Defect: the {what} pattern does not match {}",
+                            format_value(&regs[src as usize])
+                        ),
+                        Some(span),
+                    ));
+                }
+                for b in out {
+                    if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
+                        regs[*r as usize] = b.value;
+                    }
+                }
+            }
+            Op::Place { root, start, aux } => {
+                let Aux::Place { node, index } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad place"));
+                };
+                let Node::Block(b) = code.node(*node) else { return Err(internal("not a block")) };
+                let stmt = &b.stmts[*index as usize];
+                let StmtKind::SetField { path, .. } = &stmt.kind else {
+                    return Err(internal("not a place"));
+                };
+                let n = path.iter().filter_map(PlaceStep::index).count();
+                let s = start as usize;
+                let mut values: Vec<Value> = regs[s..=s + n].iter_mut().map(take).collect();
+                let value = values.pop().unwrap_or(Value::Unit);
+                let root_value = take(&mut regs[root as usize]);
+                let positions =
+                    match crate::data::check_place(&root_value, path, &values, Some(stmt.span)) {
+                        Ok(p) => p,
+                        Err(d) => {
+                            regs[root as usize] = root_value;
+                            return Err(d);
+                        }
+                    };
+                drop(values);
+                regs[root as usize] = crate::data::build_place(root_value, path, &positions, value);
+            }
+            Op::CheckAssign { aux } => {
+                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad assignment"));
+                };
+                outer_binding(m, f.closure.env, name, *span)?;
+            }
+            Op::Assign { src, aux } => {
+                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad assignment"));
+                };
+                let at = outer_binding(m, f.closure.env, name, *span)?;
+                let v = take(&mut f.regs[src as usize]);
+                if !m.heap.set(at, v) {
+                    return Err(internal("stale environment"));
+                }
+            }
+            Op::Defect { aux } => {
+                let Aux::Defect(d) = &fun.aux[aux as usize] else {
+                    return Err(internal("bad defect"));
+                };
+                return Err(d.clone());
+            }
+        }
+    }
+}
+
+/// Whether a callee value itself makes its arguments a capture position; only for
+/// the dynamic case, where `cap` named the callee's register (taken by now).
+fn cap_of(callee: &Value, cap: Cap) -> bool {
+    cap != CAP_NO
+        && cap != CAP_YES
+        && (callee.is_err_constructor() || matches!(callee, Value::Builtin(Builtin::CausedBy)))
+}
+
+fn frame_limit(m: &Machine) -> Diagnostic {
+    defect(
+        codes::FRAME_LIMIT,
+        format!("Recursion too deep: the run exceeded its limit of {} frames", m.limits.max_frames),
+        None,
+    )
+}
+
+fn evidence(
+    regs: &[Value],
+    row: Reg,
+    node: NodeId,
+) -> Result<Option<crate::completion::Wrap>, Diagnostic> {
+    crate::completion::decode(&regs[row as usize])
+        .ok_or_else(|| internal(&format!("no row evidence at node {node}")))
+}
+
+fn bad_step(code: &Code, node: NodeId, answer: &Value) -> Diagnostic {
+    defect(
+        codes::TYPE_MISMATCH,
+        format!("Iterate.Next must answer (item, state)? but answered {}", format_value(answer)),
+        Some(code.span(node)),
+    )
+}
+
+/// The `mut` binding outside the function that an assignment targets, checked as
+/// the tree walker's `assign_target` checks it.
+fn outer_binding(
+    m: &Machine,
+    env: machine::Env,
+    name: &str,
+    span: Span,
+) -> Result<crate::heap::Location, Diagnostic> {
+    let at = match m.heap.lookup(env, name).map_err(|()| internal("stale environment"))? {
+        Some(at) => at,
+        None if m.globals.contains_key(name) => {
+            return Err(defect(
+                codes::IMMUTABLE_ASSIGN,
+                format!("Cannot assign to immutable binding {name}"),
+                Some(span),
+            ));
+        }
+        None => return Err(m.unknown(name, "variable", Some(span))),
+    };
+    if !m.heap.binding(at).is_some_and(|b| b.mutable) {
+        return Err(defect(
+            codes::IMMUTABLE_ASSIGN,
+            format!("Cannot assign to immutable binding {name}"),
+            Some(span),
+        ));
+    }
+    Ok(at)
+}
+
+// --- compiling -----------------------------------------------------------------------
+
+/// Compile every function of `code` the fast path can run.
+pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
+    let mut table = Table::default();
+    let mut global_ids: HashMap<&str, ()> = HashMap::new();
+    for name in globals.keys() {
+        global_ids.insert(name, ());
+    }
+    for (id, fun) in code.fns.iter().enumerate() {
+        let id = FnId::try_from(id).unwrap_or(FnId::MAX);
+        let result = Compiler::new(code, globals).function(fun);
+        match result {
+            Ok(f) => table.fns.push(Some(f)),
+            Err(why) => {
+                table.fns.push(None);
+                table.rejected.push((id, why));
+            }
+        }
+    }
+    table
+}
+
+type Reject = &'static str;
+
+#[derive(Debug, Clone)]
+struct Local {
+    name: Name,
+    reg: Reg,
+    mutable: bool,
+    /// May hold an `error` value (bound by a pattern), so reads check.
+    may_err: bool,
+}
+
+struct LoopCtx {
+    /// Where the loop's value goes.
+    res: Reg,
+    /// Jumps to patch to the loop's end (`break`).
+    breaks: Vec<usize>,
+    /// Where `continue` goes; `None` while unknown, with jumps to patch.
+    cont: Option<u32>,
+    conts: Vec<usize>,
+}
+
+struct Compiler<'a> {
+    code: &'a Code,
+    globals: &'a Globals,
+    ops: Vec<Op>,
+    consts: Vec<Value>,
+    global_consts: HashMap<Name, u32>,
+    aux: Vec<Aux>,
+    locals: Vec<Local>,
+    next: usize,
+    max: usize,
+    loops: Vec<LoopCtx>,
+    /// How many times each name is bound in this function (outside lambdas).
+    bound: HashMap<Name, usize>,
+}
+
+impl<'a> Compiler<'a> {
+    fn new(code: &'a Code, globals: &'a Globals) -> Self {
+        Self {
+            code,
+            globals,
+            ops: Vec::new(),
+            consts: Vec::new(),
+            global_consts: HashMap::new(),
+            aux: Vec::new(),
+            locals: Vec::new(),
+            next: 0,
+            max: 0,
+            loops: Vec::new(),
+            bound: HashMap::new(),
+        }
+    }
+
+    fn function(mut self, fun: &crate::ir::FnCode) -> Result<FastFn, Reject> {
+        for p in fun.params.iter() {
+            *self.bound.entry(Rc::clone(p)).or_default() += 1;
+        }
+        self.count_bindings(fun.body);
+        for p in fun.params.iter() {
+            let reg = self.alloc()?;
+            self.locals.push(Local { name: Rc::clone(p), reg, mutable: false, may_err: false });
+        }
+        self.tail(fun.body)?;
+        Ok(FastFn {
+            ops: self.ops.into_boxed_slice(),
+            consts: self.consts.into_boxed_slice(),
+            aux: self.aux.into_boxed_slice(),
+            regs: self.max.max(1),
+            params: fun.params.len(),
+        })
+    }
+
+    /// Count the names bound by statements and loops of the function (not lambdas).
+    fn count_bindings(&mut self, root: NodeId) {
+        let mut stack = vec![root];
+        let mut kids = Vec::new();
+        while let Some(id) = stack.pop() {
+            match self.code.node(id) {
+                Node::Block(b) => {
+                    for s in b.stmts.iter() {
+                        match &s.kind {
+                            StmtKind::Let { name: Some(name), .. } => {
+                                *self.bound.entry(Rc::clone(name)).or_default() += 1;
+                            }
+                            StmtKind::LetPattern { pattern, .. } => {
+                                let mut names = Vec::new();
+                                pattern.names(&mut names);
+                                for n in names {
+                                    *self.bound.entry(n).or_default() += 1;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Node::Loop { kind: LoopNode::For { binder, .. }, .. } => {
+                    let mut names = Vec::new();
+                    binder.names(&mut names);
+                    names.push(TRAVERSAL_SOURCE.into());
+                    names.push(TRAVERSAL_STATE.into());
+                    for n in names {
+                        *self.bound.entry(n).or_default() += 1;
+                    }
+                }
+                _ => {}
+            }
+            kids.clear();
+            children(self.code, id, &mut kids, false);
+            stack.extend(kids.iter().copied());
+        }
+    }
+
+    fn here(&self) -> u32 {
+        u32::try_from(self.ops.len()).unwrap_or(u32::MAX)
+    }
+
+    fn emit(&mut self, op: Op) -> usize {
+        self.ops.push(op);
+        self.ops.len() - 1
+    }
+
+    fn patch(&mut self, at: usize, target: u32) {
+        match &mut self.ops[at] {
+            Op::Jump { to }
+            | Op::JumpIfNot { to, .. }
+            | Op::Short { to, .. }
+            | Op::BrCmp { to, .. }
+            | Op::BrCmpI { to, .. }
+            | Op::ForNext { to, .. }
+            | Op::Stepped { to, .. } => *to = target,
+            _ => {}
+        }
+    }
+
+    fn alloc(&mut self) -> Result<Reg, Reject> {
+        if self.next >= MAX_REGS {
+            return Err("too many registers");
+        }
+        let r = self.next;
+        self.next += 1;
+        self.max = self.max.max(self.next);
+        Ok(Reg::try_from(r).unwrap_or(0))
+    }
+
+    fn alloc_n(&mut self, n: usize) -> Result<Reg, Reject> {
+        let start = self.alloc()?;
+        for _ in 1..n {
+            self.alloc()?;
+        }
+        Ok(start)
+    }
+
+    fn konst(&mut self, v: Value) -> u32 {
+        self.consts.push(v);
+        u32::try_from(self.consts.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    fn aux(&mut self, a: Aux) -> u32 {
+        self.aux.push(a);
+        u32::try_from(self.aux.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    fn local(&self, name: &str) -> Option<&Local> {
+        self.locals.iter().rev().find(|l| &*l.name == name)
+    }
+
+    fn load_const(&mut self, dst: Reg, v: &Value) {
+        if let Value::Int(n) = v
+            && let Some(n) = n.to_i64().and_then(|n| i32::try_from(n).ok())
+        {
+            self.emit(Op::Int { dst, n });
+            return;
+        }
+        let k = self.konst(v.clone());
+        self.emit(Op::Const { dst, k });
+    }
+
+    /// The global `name` as a constant, if it is a value.
+    fn global(&mut self, name: &Name) -> Option<u32> {
+        if let Some(k) = self.global_consts.get(name) {
+            return Some(*k);
+        }
+        let Some(Global::Value(v)) = self.globals.get(name) else { return None };
+        let k = self.konst(v.clone());
+        self.global_consts.insert(Rc::clone(name), k);
+        Some(k)
+    }
+
+    /// A register holding the value of `node`: a local's own register when reading
+    /// it needs no check and nothing in `later` can assign it; otherwise a temporary.
+    fn operand(&mut self, node: NodeId, later: &[NodeId]) -> Result<Reg, Reject> {
+        if let Node::Var(name) = self.code.node(node)
+            && let Some(l) = self.local(name)
+            && !l.may_err
+            && (!l.mutable || later.iter().all(|n| !assigns(self.code, *n)))
+        {
+            return Ok(l.reg);
+        }
+        let r = self.alloc()?;
+        self.expr(node, r, CAP_NO)?;
+        Ok(r)
+    }
+
+    /// A small Int constant operand.
+    fn small(&self, node: NodeId) -> Option<i32> {
+        match self.code.node(node) {
+            Node::Const(Value::Int(n)) => n.to_i64().and_then(|n| i32::try_from(n).ok()),
+            _ => None,
+        }
+    }
+
+    /// Compile `node` in tail position: its value completes the function.
+    fn tail(&mut self, node: NodeId) -> Result<(), Reject> {
+        let code = self.code;
+        match code.node(node) {
+            Node::Block(b) => {
+                let mark = (self.locals.len(), self.next);
+                let n = b.stmts.len();
+                for i in 0..n {
+                    let last = i + 1 == n;
+                    match &b.stmts[i].kind {
+                        StmtKind::Expr(e) if last => {
+                            self.tail(*e)?;
+                            self.restore(mark);
+                            return Ok(());
+                        }
+                        _ => self.stmt(node, i)?,
+                    }
+                }
+                self.restore(mark);
+                let r = self.alloc()?;
+                let k = self.konst_unit();
+                self.emit(Op::Const { dst: r, k });
+                self.emit(Op::Ret { src: r });
+                Ok(())
+            }
+            Node::If { cond, then, otherwise } => {
+                let jump = self.cond(*cond, node)?;
+                self.tail(*then)?;
+                let here = self.here();
+                self.patch(jump, here);
+                match otherwise {
+                    Some(e) => self.tail(*e),
+                    None => {
+                        let r = self.alloc()?;
+                        let k = self.konst_unit();
+                        self.emit(Op::Const { dst: r, k });
+                        self.emit(Op::Ret { src: r });
+                        Ok(())
+                    }
+                }
+            }
+            Node::Call { .. } => {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.call(node, r, CAP_NO, true)?;
+                self.next = mark;
+                Ok(())
+            }
+            n if !natively(n) => {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.delegate(node, r, CAP_NO, true)?;
+                self.next = mark;
+                Ok(())
+            }
+            _ => {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.expr(node, r, CAP_NO)?;
+                self.emit(Op::Ret { src: r });
+                self.next = mark;
+                Ok(())
+            }
+        }
+    }
+
+    fn konst_unit(&mut self) -> u32 {
+        self.konst(Value::Unit)
+    }
+
+    fn restore(&mut self, (locals, next): (usize, usize)) {
+        self.locals.truncate(locals);
+        self.next = next;
+    }
+
+    /// Compile a condition; returns the jump to patch to the false branch.
+    fn cond(&mut self, cond: NodeId, at: NodeId) -> Result<usize, Reject> {
+        let mark = self.next;
+        if let Node::Binary { op, left, right } = self.code.node(cond)
+            && let Some(c) = cmp_of(*op)
+        {
+            let a = self.operand(*left, &[*right])?;
+            let j = match self.small(*right) {
+                Some(n) => self.emit(Op::BrCmpI { op: c, a, n, to: 0, node: cond }),
+                None => {
+                    let b = self.operand(*right, &[])?;
+                    self.emit(Op::BrCmp { op: c, a, b, to: 0, node: cond })
+                }
+            };
+            self.next = mark;
+            return Ok(j);
+        }
+        let r = self.operand(cond, &[])?;
+        let kind = if matches!(self.code.node(at), Node::Loop { .. }) {
+            CondKind::While
+        } else {
+            CondKind::If
+        };
+        let j = self.emit(Op::JumpIfNot { cond: r, to: 0, node: at, kind });
+        self.next = mark;
+        Ok(j)
+    }
+
+    /// Statement `index` of block `node`, not in tail position.
+    fn stmt(&mut self, node: NodeId, index: usize) -> Result<(), Reject> {
+        let Node::Block(b) = self.code.node(node) else { return Err("not a block") };
+        let stmt = &b.stmts[index];
+        let mark = self.next;
+        match &stmt.kind {
+            StmtKind::Let { name: Some(name), mutable, init } => {
+                let r = self.alloc()?;
+                self.expr(*init, r, CAP_NO)?;
+                self.locals.push(Local {
+                    name: Rc::clone(name),
+                    reg: r,
+                    mutable: *mutable,
+                    may_err: false,
+                });
+                // The local keeps its register; temporaries above it are free.
+                return Ok(());
+            }
+            StmtKind::Let { name: None, init, .. } | StmtKind::Expr(init) => {
+                let r = self.alloc()?;
+                self.expr(*init, r, CAP_NO)?;
+            }
+            StmtKind::LetPattern { pattern, init } => {
+                let src = self.alloc()?;
+                self.expr(*init, src, CAP_NO)?;
+                let mut names = Vec::new();
+                pattern.names(&mut names);
+                let mut binds = Vec::new();
+                let mut fresh = Vec::new();
+                for n in names {
+                    let r = self.alloc()?;
+                    binds.push((Rc::clone(&n), r));
+                    fresh.push(Local { name: n, reg: r, mutable: false, may_err: true });
+                }
+                let at = PatAt::Let { node, index: u32::try_from(index).unwrap_or(0) };
+                let aux = self.aux(Aux::Bind { names: binds.into_boxed_slice(), at });
+                self.emit(Op::Bind { src, aux });
+                self.locals.extend(fresh);
+                return Ok(());
+            }
+            StmtKind::Assign { name, value } => match self.local(name).cloned() {
+                Some(l) if l.mutable => {
+                    let direct =
+                        matches!(
+                            self.code.node(*value),
+                            Node::Binary { op, .. } if !matches!(op, BinaryOp::And | BinaryOp::Or)
+                        ) || matches!(self.code.node(*value), Node::Const(_) | Node::Call { .. });
+                    if direct {
+                        self.expr(*value, l.reg, CAP_NO)?;
+                    } else {
+                        let r = self.alloc()?;
+                        self.expr(*value, r, CAP_NO)?;
+                        self.emit(Op::Move { dst: l.reg, src: r });
+                    }
+                    // A pattern-bound local is never `mut`; the value checked.
+                }
+                Some(_) => {
+                    let d = defect(
+                        codes::IMMUTABLE_ASSIGN,
+                        format!("Cannot assign to immutable binding {name}"),
+                        Some(stmt.span),
+                    );
+                    let aux = self.aux(Aux::Defect(d));
+                    self.emit(Op::Defect { aux });
+                }
+                None => {
+                    let aux = self.aux(Aux::Assign { name: Rc::clone(name), span: stmt.span });
+                    self.emit(Op::CheckAssign { aux });
+                    let r = self.alloc()?;
+                    self.expr(*value, r, CAP_NO)?;
+                    self.emit(Op::Assign { src: r, aux });
+                }
+            },
+            StmtKind::SetField { root, path, value } => {
+                let Some(l) = self.local(root).cloned() else { return Err("place outside") };
+                if !l.mutable {
+                    let d = defect(
+                        codes::IMMUTABLE_ASSIGN,
+                        format!("Cannot assign to immutable binding {root}"),
+                        Some(stmt.span),
+                    );
+                    let aux = self.aux(Aux::Defect(d));
+                    self.emit(Op::Defect { aux });
+                    self.next = mark;
+                    return Ok(());
+                }
+                let indices: Vec<NodeId> = path.iter().filter_map(PlaceStep::index).collect();
+                let start = self.alloc_n(indices.len() + 1)?;
+                for (i, idx) in indices.iter().enumerate() {
+                    self.expr(*idx, start + Reg::try_from(i).unwrap_or(0), CAP_NO)?;
+                }
+                let vr = start + Reg::try_from(indices.len()).unwrap_or(0);
+                self.expr(*value, vr, CAP_NO)?;
+                let aux = self.aux(Aux::Place { node, index: u32::try_from(index).unwrap_or(0) });
+                self.emit(Op::Place { root: l.reg, start, aux });
+            }
+        }
+        self.next = mark;
+        Ok(())
+    }
+
+    /// Compile `node`'s value into `dst`. `cap` as `Control::Eval`'s `capture`.
+    #[allow(clippy::too_many_lines, reason = "one case per node")]
+    fn expr(&mut self, node: NodeId, dst: Reg, cap: Cap) -> Result<(), Reject> {
+        let code = self.code;
+        let mark = self.next;
+        match code.node(node) {
+            Node::Const(v) => self.load_const(dst, v),
+            Node::Var(name) => match self.local(name).cloned() {
+                Some(l) => {
+                    if l.reg != dst {
+                        self.emit(Op::Move { dst, src: l.reg });
+                    }
+                    if l.may_err && cap != CAP_YES {
+                        self.emit(Op::CheckErr { reg: dst, cap });
+                    }
+                }
+                None => {
+                    let global = self.global(name);
+                    let aux = self.aux(Aux::Free { name: Rc::clone(name), global, node });
+                    self.emit(Op::Free { dst, aux, cap });
+                }
+            },
+            Node::Tuple(items) | Node::List(items) => {
+                let list = matches!(code.node(node), Node::List(_));
+                if items.is_empty() {
+                    let v = if list { Value::list(Vec::new()) } else { Value::Unit };
+                    let k = self.konst(v);
+                    self.emit(Op::Const { dst, k });
+                } else {
+                    let start = self.alloc_n(items.len())?;
+                    for (i, item) in items.iter().enumerate() {
+                        self.expr(*item, start + Reg::try_from(i).unwrap_or(0), CAP_NO)?;
+                    }
+                    let n = u16::try_from(items.len()).map_err(|_| "too many items")?;
+                    self.emit(if list {
+                        Op::List { dst, start, n }
+                    } else {
+                        Op::Tuple { dst, start, n }
+                    });
+                }
+            }
+            Node::Block(b) => {
+                let saved = (self.locals.len(), self.next);
+                let n = b.stmts.len();
+                let mut valued = false;
+                for i in 0..n {
+                    match &b.stmts[i].kind {
+                        StmtKind::Expr(e) if i + 1 == n => {
+                            self.expr(*e, dst, CAP_NO)?;
+                            valued = true;
+                        }
+                        _ => self.stmt(node, i)?,
+                    }
+                }
+                if !valued {
+                    let k = self.konst_unit();
+                    self.emit(Op::Const { dst, k });
+                }
+                self.restore(saved);
+            }
+            Node::If { cond, then, otherwise } => {
+                let jump = self.cond(*cond, node)?;
+                self.expr(*then, dst, CAP_NO)?;
+                let end = self.emit(Op::Jump { to: 0 });
+                let here = self.here();
+                self.patch(jump, here);
+                match otherwise {
+                    Some(e) => self.expr(*e, dst, CAP_NO)?,
+                    None => {
+                        let k = self.konst_unit();
+                        self.emit(Op::Const { dst, k });
+                    }
+                }
+                let here = self.here();
+                self.patch(end, here);
+            }
+            Node::Negate(operand) => {
+                let a = self.operand(*operand, &[])?;
+                self.emit(Op::Negate { dst, a, node });
+            }
+            Node::Binary { op, left, right } => match op {
+                BinaryOp::And | BinaryOp::Or => {
+                    let or = *op == BinaryOp::Or;
+                    let t = self.alloc()?;
+                    self.expr(*left, t, CAP_NO)?;
+                    let j = self.emit(Op::Short { reg: t, or, to: 0, node });
+                    self.expr(*right, t, CAP_NO)?;
+                    self.emit(Op::BoolCheck { reg: t, or, node });
+                    let here = self.here();
+                    self.patch(j, here);
+                    self.emit(Op::Move { dst, src: t });
+                }
+                _ => {
+                    let a = self.operand(*left, &[*right])?;
+                    let imm = self.small(*right);
+                    if let Some(c) = cmp_of(*op) {
+                        match imm {
+                            Some(n) => self.emit(Op::CmpI { op: c, dst, a, n, node }),
+                            None => {
+                                let b = self.operand(*right, &[])?;
+                                self.emit(Op::Cmp { op: c, dst, a, b, node })
+                            }
+                        };
+                    } else if let Some(x) = arith_of(*op) {
+                        match imm {
+                            Some(n) => self.emit(Op::ArithI { op: x, dst, a, n, node }),
+                            None => {
+                                let b = self.operand(*right, &[])?;
+                                self.emit(Op::Arith { op: x, dst, a, b, node })
+                            }
+                        };
+                    } else {
+                        let b = self.operand(*right, &[])?;
+                        self.emit(Op::Binary { op: *op, dst, a, b, node });
+                    }
+                }
+            },
+            Node::Index { object, index } => {
+                let obj = self.operand(*object, &[*index])?;
+                let idx = self.operand(*index, &[])?;
+                self.emit(Op::Index { dst, obj, idx, node });
+            }
+            Node::Propagate(operand) => {
+                let src = self.operand(*operand, &[])?;
+                self.emit(Op::Propagate { dst, src, node });
+            }
+            Node::Forward(operand) => {
+                let row = self.alloc()?;
+                self.row(row, node)?;
+                let src = self.alloc()?;
+                self.expr(*operand, src, CAP_NO)?;
+                self.emit(Op::Forward { dst, src, row, node });
+            }
+            Node::RowComplete(inner) => {
+                let row = self.alloc()?;
+                self.row(row, node)?;
+                let src = self.alloc()?;
+                self.expr(*inner, src, CAP_NO)?;
+                self.emit(Op::RowComplete { dst, src, row, node });
+            }
+            Node::Complete { inner, .. } => {
+                let src = self.alloc()?;
+                self.expr(*inner, src, CAP_NO)?;
+                self.emit(Op::Complete { dst, src, node });
+            }
+            Node::Call { .. } => self.call(node, dst, cap, false)?,
+            Node::Interp(parts) => {
+                let exprs: Vec<NodeId> = parts
+                    .iter()
+                    .filter_map(|p| match p {
+                        InterpNode::Expr(e) => Some(*e),
+                        InterpNode::Text(_) => None,
+                    })
+                    .collect();
+                let start = self.alloc_n(exprs.len().max(1))?;
+                for (i, e) in exprs.iter().enumerate() {
+                    self.expr(*e, start + Reg::try_from(i).unwrap_or(0), CAP_NO)?;
+                }
+                self.emit(Op::Interp { dst, start, node });
+            }
+            Node::Loop { kind, body } => self.loop_(node, kind, *body, dst)?,
+            Node::Break(value) => {
+                let Some(res) = self.loops.last().map(|l| l.res) else {
+                    return Err("break outside a loop");
+                };
+                match value {
+                    Some(v) => self.expr(*v, res, CAP_NO)?,
+                    None => {
+                        let k = self.konst_unit();
+                        self.emit(Op::Const { dst: res, k });
+                    }
+                }
+                let j = self.emit(Op::Jump { to: 0 });
+                if let Some(l) = self.loops.last_mut() {
+                    l.breaks.push(j);
+                }
+            }
+            Node::Continue => {
+                let Some(l) = self.loops.last() else { return Err("continue outside a loop") };
+                match l.cont {
+                    Some(to) => {
+                        self.emit(Op::Jump { to });
+                    }
+                    None => {
+                        let j = self.emit(Op::Jump { to: 0 });
+                        if let Some(l) = self.loops.last_mut() {
+                            l.conts.push(j);
+                        }
+                    }
+                }
+            }
+            Node::Return(value) => match value {
+                Some(v) => {
+                    if matches!(code.node(*v), Node::Call { .. }) {
+                        let r = self.alloc()?;
+                        self.call(*v, r, CAP_NO, true)?;
+                    } else {
+                        self.tail(*v)?;
+                    }
+                }
+                None => {
+                    let r = self.alloc()?;
+                    let k = self.konst_unit();
+                    self.emit(Op::Const { dst: r, k });
+                    self.emit(Op::Ret { src: r });
+                }
+            },
+            Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
+                self.delegate(node, dst, cap, false)?;
+            }
+        }
+        self.next = mark.max(self.next.min(mark));
+        self.next = mark;
+        Ok(())
+    }
+
+    /// The row evidence of the function, into `dst`.
+    fn row(&mut self, dst: Reg, node: NodeId) -> Result<(), Reject> {
+        match self.local(ROW_PARAM).cloned() {
+            Some(l) => {
+                self.emit(Op::Move { dst, src: l.reg });
+            }
+            None => {
+                let name: Name = ROW_PARAM.into();
+                let aux = self.aux(Aux::Free { name, global: None, node });
+                self.emit(Op::Free { dst, aux, cap: CAP_YES });
+            }
+        }
+        Ok(())
+    }
+
+    fn call(&mut self, node: NodeId, dst: Reg, cap: Cap, tail: bool) -> Result<(), Reject> {
+        let Node::Call { callee, args } = self.code.node(node) else { return Err("not a call") };
+        let present: Vec<NodeId> = args.iter().flatten().copied().collect();
+        let callee_reg = self.operand(*callee, &present)?;
+        // Whether the arguments are capture positions: statically when the callee
+        // is a global of a function without environment, otherwise at run time.
+        let arg_cap = match self.code.node(*callee) {
+            Node::Var(name) if self.local(name).is_none() => CAP_DYNAMIC,
+            _ => CAP_DYNAMIC,
+        };
+        let arg_cap = if arg_cap == CAP_DYNAMIC { callee_reg } else { arg_cap };
+        let start = self.alloc_n(present.len().max(1))?;
+        for (i, a) in present.iter().enumerate() {
+            self.expr(*a, start + Reg::try_from(i).unwrap_or(0), arg_cap)?;
+        }
+        if present.len() != args.len() {
+            self.emit(Op::Partial { dst, callee: callee_reg, start, node });
+            if tail {
+                self.emit(Op::Ret { src: dst });
+            }
+            return Ok(());
+        }
+        let n = u16::try_from(present.len()).map_err(|_| "too many arguments")?;
+        self.emit(Op::Call { dst, callee: callee_reg, start, n, node, cap, tail });
+        Ok(())
+    }
+
+    /// Delegate `node` to the tree walker.
+    fn delegate(&mut self, node: NodeId, dst: Reg, cap: Cap, tail: bool) -> Result<(), Reject> {
+        let mut scan = Scan::default();
+        scan.walk(self.code, node);
+        if scan.escapes {
+            return Err("break or continue leaves a delegated node");
+        }
+        let mut names: Vec<(Name, Reg)> = Vec::new();
+        for name in &scan.assigned {
+            if self.local(name).is_some() {
+                return Err("a delegated node assigns a local");
+            }
+        }
+        for name in &scan.lambda_names {
+            let count = self.bound.get(name).copied().unwrap_or(0);
+            match self.local(name) {
+                Some(l) if l.mutable => return Err("a lambda sees a mut local"),
+                Some(_) if count > 1 => return Err("a lambda sees a name bound twice"),
+                None if count > 0 => return Err("a lambda sees a name bound later"),
+                _ => {}
+            }
+        }
+        for name in scan.names.iter().chain(&scan.lambda_names) {
+            if names.iter().any(|(n, _)| n == name) {
+                continue;
+            }
+            if let Some(l) = self.local(name) {
+                names.push((Rc::clone(&l.name), l.reg));
+            }
+        }
+        let aux = self.aux(Aux::Snapshot(names.into_boxed_slice()));
+        self.emit(Op::Eval { dst, node, cap, aux, tail });
+        Ok(())
+    }
+
+    fn loop_(
+        &mut self,
+        node: NodeId,
+        kind: &LoopNode,
+        body: NodeId,
+        dst: Reg,
+    ) -> Result<(), Reject> {
+        let res = self.alloc()?;
+        let saved = (self.locals.len(), self.next);
+        match kind {
+            LoopNode::Loop => {
+                let top = self.here();
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                let t = self.alloc()?;
+                self.expr(body, t, CAP_NO)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(None)?;
+            }
+            LoopNode::While(cond) => {
+                let top = self.here();
+                let exit = self.cond(*cond, node)?;
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                let t = self.alloc()?;
+                self.expr(body, t, CAP_NO)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+            LoopNode::For { binder, items, traversal: None } => {
+                let src = self.alloc()?;
+                self.expr(*items, src, CAP_NO)?;
+                let slot = self.alloc_n(3)?;
+                self.emit(Op::ForStart { slot, src, node });
+                let top = self.here();
+                let item = self.alloc()?;
+                let exit = self.emit(Op::ForNext { slot, dst: item, to: 0 });
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.binder(binder, item, node)?;
+                let t = self.alloc()?;
+                self.expr(body, t, CAP_NO)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+            LoopNode::For { binder, items, traversal: Some((start, next)) } => {
+                let source = self.alloc()?;
+                self.expr(*items, source, CAP_NO)?;
+                self.locals.push(Local {
+                    name: TRAVERSAL_SOURCE.into(),
+                    reg: source,
+                    mutable: false,
+                    may_err: false,
+                });
+                let state = self.alloc()?;
+                self.expr(*start, state, CAP_NO)?;
+                self.locals.push(Local {
+                    name: TRAVERSAL_STATE.into(),
+                    reg: state,
+                    mutable: false,
+                    may_err: false,
+                });
+                let top = self.here();
+                let answer = self.alloc()?;
+                self.expr(*next, answer, CAP_NO)?;
+                let item = self.alloc()?;
+                let exit = self.emit(Op::Stepped { src: answer, item, state, to: 0, node });
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.binder(binder, item, node)?;
+                let t = self.alloc()?;
+                self.expr(body, t, CAP_NO)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+        }
+        self.restore(saved);
+        self.emit(Op::Move { dst, src: res });
+        Ok(())
+    }
+
+    /// Bind a `for` binder to the item in `item`.
+    fn binder(&mut self, binder: &Pat, item: Reg, node: NodeId) -> Result<(), Reject> {
+        match binder {
+            Pat::Wild => {}
+            Pat::Bind(name) => self.locals.push(Local {
+                name: Rc::clone(name),
+                reg: item,
+                mutable: false,
+                may_err: true,
+            }),
+            pattern => {
+                let mut names = Vec::new();
+                pattern.names(&mut names);
+                let mut binds = Vec::new();
+                for n in names {
+                    let r = self.alloc()?;
+                    binds.push((Rc::clone(&n), r));
+                    self.locals.push(Local { name: n, reg: r, mutable: false, may_err: true });
+                }
+                let aux = self
+                    .aux(Aux::Bind { names: binds.into_boxed_slice(), at: PatAt::For { node } });
+                self.emit(Op::Bind { src: item, aux });
+            }
+        }
+        Ok(())
+    }
+
+    /// Close the innermost loop: the normal exit (from `exit`) yields `()`, `break`
+    /// jumps past it with its value.
+    fn end_loop(&mut self, exit: Option<usize>) -> Result<(), Reject> {
+        let l = self.loops.pop().ok_or("no loop")?;
+        if let Some(exit) = exit {
+            let here = self.here();
+            self.patch(exit, here);
+            let k = self.konst_unit();
+            self.emit(Op::Const { dst: l.res, k });
+        }
+        let end = self.here();
+        for b in l.breaks {
+            self.patch(b, end);
+        }
+        if let Some(to) = l.cont {
+            for c in l.conts {
+                self.patch(c, to);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A placeholder: the argument capture is decided by the callee register.
+const CAP_DYNAMIC: Cap = u16::MAX - 2;
+
+fn cmp_of(op: BinaryOp) -> Option<Cmp> {
+    Some(match op {
+        BinaryOp::Lt => Cmp::Lt,
+        BinaryOp::LtEq => Cmp::Le,
+        BinaryOp::Gt => Cmp::Gt,
+        BinaryOp::GtEq => Cmp::Ge,
+        BinaryOp::Eq => Cmp::Eq,
+        BinaryOp::NotEq => Cmp::Ne,
+        _ => return None,
+    })
+}
+
+fn arith_of(op: BinaryOp) -> Option<Arith> {
+    Some(match op {
+        BinaryOp::Add => Arith::Add,
+        BinaryOp::Sub => Arith::Sub,
+        BinaryOp::Mul => Arith::Mul,
+        BinaryOp::Div => Arith::Div,
+        BinaryOp::Rem => Arith::Rem,
+        _ => return None,
+    })
+}
+
+/// Whether the compiler handles `node` itself (rather than delegating it).
+fn natively(node: &Node) -> bool {
+    !matches!(node, Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_))
+}
+
+/// The nodes `id` evaluates directly; with `lambdas`, also lambda bodies.
+fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
+    match code.node(id) {
+        Node::Const(_) | Node::Var(_) | Node::Continue | Node::Break(None) | Node::Return(None) => {
+        }
+        Node::Tuple(items) | Node::List(items) => out.extend(items.iter().copied()),
+        Node::Block(b) => {
+            for s in b.stmts.iter() {
+                match &s.kind {
+                    StmtKind::Let { init, .. }
+                    | StmtKind::LetPattern { init, .. }
+                    | StmtKind::Expr(init) => out.push(*init),
+                    StmtKind::Assign { value, .. } => out.push(*value),
+                    StmtKind::SetField { path, value, .. } => {
+                        out.extend(path.iter().filter_map(PlaceStep::index));
+                        out.push(*value);
+                    }
+                }
+            }
+        }
+        Node::Lambda(f) => {
+            if lambdas {
+                out.push(code.fun(*f).body);
+            }
+        }
+        Node::If { cond, then, otherwise } => {
+            out.extend([*cond, *then]);
+            out.extend(*otherwise);
+        }
+        Node::Negate(n)
+        | Node::Propagate(n)
+        | Node::Forward(n)
+        | Node::RowComplete(n)
+        | Node::Complete { inner: n, .. }
+        | Node::Break(Some(n))
+        | Node::Return(Some(n)) => out.push(*n),
+        Node::Binary { left, right, .. } => out.extend([*left, *right]),
+        Node::Index { object, index } => out.extend([*object, *index]),
+        Node::Call { callee, args } => {
+            out.push(*callee);
+            out.extend(args.iter().flatten().copied());
+        }
+        Node::Handler(h) => h.children(out),
+        Node::Pattern(p) => p.children(out),
+        Node::Data(d) => d.children(out),
+        Node::Interp(parts) => out.extend(parts.iter().filter_map(|p| match p {
+            InterpNode::Expr(e) => Some(*e),
+            InterpNode::Text(_) => None,
+        })),
+        Node::Loop { kind, body } => {
+            match kind {
+                LoopNode::Loop => {}
+                LoopNode::While(c) => out.push(*c),
+                LoopNode::For { items, traversal, .. } => {
+                    out.push(*items);
+                    if let Some((a, b)) = traversal {
+                        out.extend([*a, *b]);
+                    }
+                }
+            }
+            out.push(*body);
+        }
+    }
+}
+
+/// Whether evaluating `node` may assign a binding (outside lambdas).
+fn assigns(code: &Code, node: NodeId) -> bool {
+    let mut stack = vec![node];
+    let mut kids = Vec::new();
+    while let Some(id) = stack.pop() {
+        if let Node::Block(b) = code.node(id)
+            && b.stmts
+                .iter()
+                .any(|s| matches!(s.kind, StmtKind::Assign { .. } | StmtKind::SetField { .. }))
+        {
+            return true;
+        }
+        kids.clear();
+        children(code, id, &mut kids, false);
+        stack.extend(kids.iter().copied());
+    }
+    false
+}
+
+/// What a delegated node does with the names around it.
+#[derive(Default)]
+struct Scan {
+    /// Names it reads (outside lambdas).
+    names: Vec<Name>,
+    /// Names lambdas in it read.
+    lambda_names: Vec<Name>,
+    /// Names it assigns, in lambdas too.
+    assigned: Vec<Name>,
+    /// A `break` or `continue` leaves it.
+    escapes: bool,
+}
+
+impl Scan {
+    fn walk(&mut self, code: &Code, root: NodeId) {
+        // (node, inside a lambda, loops entered inside the node)
+        let mut stack = vec![(root, false, 0u32)];
+        let mut kids = Vec::new();
+        while let Some((id, in_lambda, loops)) = stack.pop() {
+            let names = if in_lambda { &mut self.lambda_names } else { &mut self.names };
+            match code.node(id) {
+                Node::Var(name) => names.push(Rc::clone(name)),
+                Node::Forward(_) | Node::RowComplete(_) => names.push(ROW_PARAM.into()),
+                Node::Break(_) | Node::Continue if !in_lambda && loops == 0 => {
+                    self.escapes = true;
+                }
+                Node::Block(b) => {
+                    for s in b.stmts.iter() {
+                        if let StmtKind::Assign { name, .. }
+                        | StmtKind::SetField { root: name, .. } = &s.kind
+                        {
+                            self.assigned.push(Rc::clone(name));
+                            names.push(Rc::clone(name));
+                        }
+                    }
+                }
+                Node::Lambda(f) => {
+                    stack.push((code.fun(*f).body, true, loops));
+                    continue;
+                }
+                _ => {}
+            }
+            kids.clear();
+            children(code, id, &mut kids, false);
+            let inner = match code.node(id) {
+                Node::Loop { body, .. } => Some(*body),
+                _ => None,
+            };
+            for k in &kids {
+                let l = if Some(*k) == inner { loops + 1 } else { loops };
+                stack.push((*k, in_lambda, l));
+            }
+        }
+    }
+}

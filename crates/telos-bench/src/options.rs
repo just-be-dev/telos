@@ -16,6 +16,8 @@ usage: telos-bench [OPTIONS] SOURCE...
   --no-steps        skip the untimed step-counting run
   --json PATH       write results here instead of OUT/latest.json
   --baseline PATH   compare CPU medians with an earlier results file
+  --reference       time the runtime's reference tree walker instead of its
+                    fast path (the same program and results)
   --profile SECS    no timing: run each selected workload back to back for SECS
                     seconds (attach a sampling profiler)";
 
@@ -34,6 +36,7 @@ pub(crate) struct Options {
     pub(crate) json: Option<PathBuf>,
     pub(crate) baseline: Option<PathBuf>,
     pub(crate) profile: Option<f64>,
+    pub(crate) reference: bool,
 }
 
 impl Options {
@@ -52,6 +55,7 @@ impl Options {
             json: None,
             baseline: None,
             profile: None,
+            reference: false,
         };
         while let Some(arg) = args.next() {
             let mut value = |flag: &str| args.next().ok_or(format!("{flag} needs a value"));
@@ -65,6 +69,7 @@ impl Options {
                 "--max-runs" => o.max_runs = count("--max-runs", &value("--max-runs")?)?,
                 "--run-limit" => o.run_limit = number("--run-limit", &value("--run-limit")?)?,
                 "--no-steps" => o.steps = false,
+                "--reference" => o.reference = true,
                 "--json" => o.json = Some(value("--json")?.into()),
                 "--baseline" => o.baseline = Some(value("--baseline")?.into()),
                 "--profile" => o.profile = Some(number("--profile", &value("--profile")?)?),

@@ -235,6 +235,7 @@ pub(crate) fn json(
         "format": "telos-bench/1",
         "commit": before.commit,
         "dirty": before.dirty,
+        "engine": if options.reference { "reference" } else { "fast" },
         "machine": machine_json(before),
         "load_average_after": after.load.map(|l| l.to_vec()),
         "settings": {

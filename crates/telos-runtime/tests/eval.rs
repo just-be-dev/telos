@@ -154,10 +154,16 @@ fn captured_cells_survive_their_block_and_collections() {
            (a(false, 0), b(false, 0))\n\
          }",
     );
-    let mut run = p.start("main", vec![]).expect("starts");
-    let (Step::Done(v), _) = finish(&mut run, u64::MAX) else { panic!() };
-    assert_eq!(format_value(&v), "(10, 7)");
-    assert!(run.machine().heap().collections() >= 2);
+    // The fast path allocates no scopes for `churn`, so only the reference engine
+    // is sure to collect in between.
+    for (p, collects) in [(p.reference(), true), (p, false)] {
+        let mut run = p.start("main", vec![]).expect("starts");
+        let (Step::Done(v), _) = finish(&mut run, u64::MAX) else { panic!() };
+        assert_eq!(format_value(&v), "(10, 7)");
+        if collects {
+            assert!(run.machine().heap().collections() >= 2);
+        }
+    }
 }
 
 #[test]

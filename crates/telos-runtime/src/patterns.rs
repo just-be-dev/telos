@@ -83,6 +83,40 @@ pub(crate) enum Pat {
     Record { fields: Box<[(Name, Pat)]>, rest: Option<Name> },
 }
 
+impl Pat {
+    /// The names the pattern binds, each once (alternatives bind the same names).
+    pub(crate) fn names(&self, out: &mut Vec<Name>) {
+        match self {
+            Self::Wild | Self::Lit(_) | Self::Range(..) => {}
+            Self::Bind(name) => out.push(Rc::clone(name)),
+            Self::Tuple(items)
+            | Self::Ctor { args: items, .. }
+            | Self::Request { args: items, .. } => {
+                for p in items {
+                    p.names(out);
+                }
+            }
+            Self::Alias(inner, name) => {
+                out.push(Rc::clone(name));
+                inner.names(out);
+            }
+            Self::Or(alts) => {
+                if let Some(first) = alts.first() {
+                    first.names(out);
+                }
+            }
+            Self::Record { fields, rest } => {
+                for (_, p) in fields {
+                    p.names(out);
+                }
+                if let Some(rest) = rest {
+                    out.push(Rc::clone(rest));
+                }
+            }
+        }
+    }
+}
+
 /// One arm of a lowered `match` or `catch`.
 #[derive(Debug)]
 pub(crate) struct Arm {
@@ -99,6 +133,17 @@ pub(crate) struct PatternNode {
     arms: Box<[Arm]>,
     /// Set for a `catch`.
     catch: Option<CatchNode>,
+}
+
+impl PatternNode {
+    /// The nodes this construct evaluates, for the fast path's analyses.
+    pub(crate) fn children(&self, out: &mut Vec<NodeId>) {
+        out.push(self.scrutinee);
+        for arm in &self.arms {
+            out.extend(arm.guard);
+            out.push(arm.body);
+        }
+    }
 }
 
 /// What a `catch` does besides matching.

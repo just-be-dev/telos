@@ -52,6 +52,24 @@ pub(crate) enum DataNode {
     Absent { operand: NodeId, wrap: Option<Wrap> },
 }
 
+impl DataNode {
+    /// The nodes this construct evaluates, for the fast path's analyses.
+    pub(crate) fn children(&self, out: &mut Vec<NodeId>) {
+        match self {
+            Self::Record(entries) => {
+                for e in entries {
+                    match e {
+                        Entry::Field(_, n) | Entry::Spread(n) => out.push(*n),
+                    }
+                }
+            }
+            Self::Field { object, .. } | Self::OptionalField { object, .. } => out.push(*object),
+            Self::Coalesce { value, fallback } => out.extend([*value, *fallback]),
+            Self::Absent { operand, .. } => out.push(*operand),
+        }
+    }
+}
+
 /// One entry of a record expression.
 #[derive(Debug)]
 pub(crate) enum Entry {

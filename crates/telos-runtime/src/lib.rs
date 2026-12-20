@@ -58,6 +58,7 @@ pub mod codes;
 pub mod completion;
 mod data;
 mod fallible;
+mod fast;
 mod handlers;
 mod heap;
 pub mod int;
@@ -102,6 +103,8 @@ use machine::Outcome;
 pub struct Program {
     code: Rc<Code>,
     globals: Rc<Globals>,
+    /// The functions compiled for the fast path ([`fast`]).
+    fast: Rc<fast::Table>,
 }
 
 /// The result of [`Run::step`].
@@ -172,6 +175,25 @@ pub struct Outstanding {
 }
 
 impl Program {
+    fn new(code: Code, globals: Globals) -> Self {
+        let fast = Rc::new(fast::compile(&code, &globals));
+        Self { code: Rc::new(code), globals: Rc::new(globals), fast }
+    }
+
+    /// The same program run by the reference tree walker alone, without the fast
+    /// path (for differential testing and measurement).
+    #[must_use]
+    pub fn reference(&self) -> Self {
+        Self { fast: Rc::new(fast::Table::default()), ..self.clone() }
+    }
+
+    /// How many functions run on the fast path, of how many, and why each other one
+    /// does not.
+    #[must_use]
+    pub fn fast_coverage(&self) -> (usize, usize, Vec<(u32, &'static str)>) {
+        let (compiled, total, rejected) = self.fast.coverage();
+        (compiled, total, rejected.to_vec())
+    }
     /// Load a checked program: lower its tree and build its globals, completing
     /// tails as its [`Completion`] says and passing row evidence as its rows say.
     ///
@@ -182,7 +204,7 @@ impl Program {
     pub fn load_checked(program: &CheckedProgram) -> Result<Self, Diagnostic> {
         let completions = Completions::of(program.completion());
         let (code, globals) = lower::load(program.program(), completions, program.rows().clone())?;
-        Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
+        Ok(Self::new(code, globals))
     }
 
     /// Build the globals of a program the checker accepted, completing its tails with
@@ -211,7 +233,7 @@ impl Program {
         rows: Rows,
     ) -> Result<Self, Diagnostic> {
         let (code, globals) = lower::load(program, Completions::elaborated(insertions), rows)?;
-        Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
+        Ok(Self::new(code, globals))
     }
 
     /// The top-level function `name`, if there is one.
@@ -254,7 +276,12 @@ impl Program {
                 args.len()
             )));
         }
-        let mut machine = Machine::new(Rc::clone(&self.code), Rc::clone(&self.globals), limits);
+        let mut machine = Machine::new(
+            Rc::clone(&self.code),
+            Rc::clone(&self.globals),
+            Rc::clone(&self.fast),
+            limits,
+        );
         // The host receives an `error` result as a value, as `apply` does in `call()`.
         machine.apply(Value::Closure(Rc::clone(entry)), args, None, true)?;
         Ok(Run {

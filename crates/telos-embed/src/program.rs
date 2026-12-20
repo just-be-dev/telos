@@ -83,6 +83,22 @@ impl Program {
         Ok(Self { runtime, entries, declared })
     }
 
+    /// The same program run by the runtime's reference tree walker alone, without its
+    /// fast path: the same results, requests and defects, more slowly (for differential
+    /// testing and measurement).
+    #[must_use]
+    pub fn reference(&self) -> Self {
+        Self { runtime: self.runtime.reference(), ..self.clone() }
+    }
+
+    /// How many of the program's functions (lambdas included) run on the runtime's
+    /// fast path, of how many.
+    #[must_use]
+    pub fn fast_coverage(&self) -> (usize, usize) {
+        let (compiled, total, _) = self.runtime.fast_coverage();
+        (compiled, total)
+    }
+
     /// The effects a host may grant: `effect` declarations and inline machine effects,
     /// sorted.
     pub fn effects(&self) -> impl Iterator<Item = &str> {

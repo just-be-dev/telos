@@ -128,6 +128,7 @@ fn measure(options: &Options, w: &Workload) -> Measured {
     };
     m.artifact_bytes = bytes.len();
     let program = match Program::load(&bytes) {
+        Ok(p) if options.reference => p.reference(),
         Ok(p) => p,
         Err(e) => return m.failed(format!("load: {e:?}")),
     };
@@ -293,6 +294,7 @@ fn profile(options: &Options, workloads: &[Workload], seconds: f64) -> ExitCode 
         let program = match std::fs::read(&artifact)
             .map_err(|e| e.to_string())
             .and_then(|b| Program::load(&b).map_err(|e| format!("load: {e:?}")))
+            .map(|p| if options.reference { p.reference() } else { p })
         {
             Ok(p) => p,
             Err(e) => {

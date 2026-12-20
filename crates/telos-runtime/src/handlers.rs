@@ -723,6 +723,17 @@ pub(crate) enum HandlerNode {
     Installed,
 }
 
+impl HandlerNode {
+    /// The nodes this construct evaluates, for the fast path's analyses.
+    pub(crate) fn children(&self, out: &mut Vec<NodeId>) {
+        match self {
+            Self::Member { object, .. } => out.push(*object),
+            Self::With { body, implementation, .. } => out.extend([*body, *implementation]),
+            Self::Evidence { .. } | Self::Incoming { .. } | Self::Installed => {}
+        }
+    }
+}
+
 /// A frame owned by this module.
 #[derive(Debug)]
 pub(crate) enum HandlerFrame {

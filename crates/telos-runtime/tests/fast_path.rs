@@ -1,0 +1,202 @@
+//! The fast path ([`Program`]'s compiled functions) against the reference tree walker
+//! ([`Program::reference`]): the same results, defects, host requests and
+//! cancellations, for every collection policy and step budget.
+
+use telos_core::Source;
+use telos_runtime::value::{Value, format_value};
+use telos_runtime::{Collection, Limits, Program, Step};
+
+fn try_program(text: &str) -> Result<Program, String> {
+    let source = Source::new("case", text).expect("small");
+    let ast = telos_syntax::parse(&source).map_err(|d| d.message)?;
+    telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).map_err(|d| d.message)
+}
+
+fn program(name: &str, text: &str) -> Program {
+    let source = Source::new(name, text).expect("small");
+    let ast = telos_syntax::parse(&source).expect("parses");
+    telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("loads")
+}
+
+/// Everything a host sees of a run: requests (with arguments), then the outcome.
+/// `cancel_at` cancels the run at that request instead of answering it.
+fn trace(
+    p: &Program,
+    entry: &str,
+    args: &[Value],
+    limits: Limits,
+    budget: u64,
+    cancel_at: Option<usize>,
+) -> Vec<String> {
+    let mut seen = Vec::new();
+    let mut run = match p.start_with(entry, args.to_vec(), limits) {
+        Ok(run) => run,
+        Err(d) => return vec![format!("start: {} {}", d.code, d.message)],
+    };
+    let mut requests = 0;
+    loop {
+        match run.step(budget) {
+            Step::Paused => {}
+            Step::Done(v) => {
+                seen.push(format!("done {}", format_value(&v)));
+                return seen;
+            }
+            Step::Failed(d) => {
+                seen.push(format!("failed {} {} {:?}", d.code, d.message, d.span));
+                return seen;
+            }
+            Step::Cancelled => {
+                seen.push("cancelled".into());
+                return seen;
+            }
+            Step::Suspended { token, request } => {
+                let args: Vec<String> = request.args.iter().map(format_value).collect();
+                seen.push(format!("{}.{}({})", request.effect, request.op, args.join(", ")));
+                if Some(requests) == cancel_at {
+                    run.cancel(token).expect("cancels");
+                    requests += 1;
+                    continue;
+                }
+                requests += 1;
+                let answer = match request.args.first() {
+                    Some(Value::Int(n)) => Value::Int(n.add(&telos_runtime::int::Int::from(1))),
+                    _ => Value::Unit,
+                };
+                if let Err(d) = run.complete(token, answer) {
+                    seen.push(format!("complete: {} {}", d.code, d.message));
+                    return seen;
+                }
+            }
+        }
+    }
+}
+
+fn limits(collection: Collection) -> Limits {
+    Limits { collection, ..Limits::default() }
+}
+
+/// Both engines agree on `entry` under every policy and a few budgets.
+fn agree(p: &Program, entry: &str, args: &[Value], what: &str) {
+    let reference = p.reference();
+    let expected = trace(&reference, entry, args, Limits::default(), 10_000, None);
+    for collection in [Collection::Adaptive, Collection::EverySafePoint, Collection::Never] {
+        for budget in [1, 7, 10_000, u64::MAX] {
+            if budget < 10 && expected.len() > 50 {
+                continue;
+            }
+            let got = trace(p, entry, args, limits(collection), budget, None);
+            assert_eq!(got, expected, "{what}: {collection:?}, budget {budget}");
+        }
+    }
+    // Cancelling at the first and a later request.
+    let requests = expected.len() - 1;
+    for at in [0, requests / 2] {
+        if requests == 0 {
+            break;
+        }
+        let want = trace(&reference, entry, args, Limits::default(), 1000, Some(at));
+        let got = trace(p, entry, args, Limits::default(), 1000, Some(at));
+        assert_eq!(got, want, "{what}: cancelled at request {at}");
+    }
+}
+
+#[test]
+fn small_programs_agree_with_the_reference() {
+    let cases: &[(&str, &str)] = &[
+        // Arithmetic, comparisons, short circuits, defects with spans.
+        ("fn main() { let x = 3\n (x + 4 * 2 - 1) / 2 % 4 }", "main"),
+        ("fn main() { 1 / 0 }", "main"),
+        ("fn main() { let x = 1\n x + true }", "main"),
+        ("fn main() { true && 1 }", "main"),
+        ("fn main() { 1 && true }", "main"),
+        ("fn main() { false || 3 }", "main"),
+        ("fn main() { let b = 2\n b ? { 1 } ?? { 2 } }", "main"),
+        ("fn main() { mut i = 0\n while i { i = i + 1 }\n i }", "main"),
+        ("fn main() { -true }", "main"),
+        ("fn main() { 9223372036854775807 + 1 }", "main"),
+        ("fn main() { (2 < 3, 2 <= 2, 3 > 4, 4 >= 5, 1 == 1, 1 != 2, \"a\" < \"b\") }", "main"),
+        // Loops, break values, continue, return from loops.
+        (
+            "fn main() { mut t = 0\n for x in [1, -2, 3, -4, 5] { x < 0 ? { continue }\n t = t + x }\n t }",
+            "main",
+        ),
+        ("fn main() { mut i = 0\n loop { i = i + 1\n i > 5 ? { break i * 10 } } }", "main"),
+        ("fn f() { for x in 1..10 { x > 3 ? { return x } }\n 0 }\nfn main() { f() }", "main"),
+        ("fn main() { mut s = 0\n for i in 10..1 { s = s + i }\n s }", "main"),
+        ("fn main() { mut s = \"\"\n for c in \"héllo\" { s = \"{c}{s}\" }\n s }", "main"),
+        ("fn main() { for x in 3 { x } }", "main"),
+        // Patterns, tuples, lists, indexing and places.
+        (
+            "fn main() { let (a, b) = (1, 2)\n mut xs = [a, b, 3]\n xs[1] = 20\n (xs, xs[2]) }",
+            "main",
+        ),
+        ("fn main() { let xs = [1, 2]\n xs[5] }", "main"),
+        (
+            "fn main() { mut ps = [(1, 2), (3, 4)]\n mut t = 0\n for (a, b) in ps { t = t + a * b }\n t }",
+            "main",
+        ),
+        // Closures, partial application, recursion and tail calls.
+        (
+            "fn add(a, b) { a + b }\nfn main() { let inc = add(1, _)\n (inc(2), add(_, 5)(1)) }",
+            "main",
+        ),
+        ("fn mk(n) { fn(x) { x + n } }\nfn main() { let f = mk(10)\n f(5) }", "main"),
+        (
+            "fn loop_(n, acc) { n == 0 ? { acc } ?? { loop_(n - 1, acc + n) } }\nfn main() { loop_(100000, 0) }",
+            "main",
+        ),
+        ("fn f(n) { n == 0 ? { 0 } ?? { 1 + f(n - 1) } }\nfn main() { f(1000) }", "main"),
+        ("fn f(x) { x(1) }\nfn main() { f(3) }", "main"),
+        ("fn f(a) { a }\nfn main() { f(1, 2) }", "main"),
+        // Errors and Results.
+        (
+            "error Oops\nfn f(n) { n > 0 ? { Ok(n) } ?? { Err(Oops) } }\nfn main() { (f(1), f(0)) }",
+            "main",
+        ),
+        (
+            "error Oops\nfn g(n) { let x = f(n)!\n x + 1 }\nfn f(n) { n > 0 ? { Ok(n) } ?? { Err(Oops) } }\nfn main() { (g(1), g(0)) }",
+            "main",
+        ),
+        ("error Oops\nfn f() { Oops }\nfn main() { f() }", "main"),
+        // Strings and interpolation.
+        (
+            "fn main() { let n = 3\n let sq = n * n\n let t = (n, [n])\n \"n = {n}, sq = {sq}, t = {t}\" }",
+            "main",
+        ),
+        // Mutation through an outer binding, records and match delegate.
+        ("fn main() { mut n = 0\n let bump = fn() { n = n + 1 }\n bump()\n bump()\n n }", "main"),
+        ("fn main() { let p = { x: 1, y: 2 }\n mut q = p\n q.x = 5\n (p.x + q.x, q.y) }", "main"),
+        (
+            "fn f(o) { match o {\n Some(x) => x\n None => 0\n } }\nfn main() { f(Some(4)) + f(None) }",
+            "main",
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (source, entry) in cases {
+        match try_program(source) {
+            Ok(p) => agree(&p, entry, &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn effects_and_handlers_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        "effect Ask =\n    | Get -> Int\nfn main() -> Int requires Ask { mut t = 0\n for i in 1..5 { t = t + Ask.Get() * i }\n t }",
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn f(n: Int) -> Int requires Ask { n == 0 ? { 0 } ?? { Ask.Get(n) + f(n - 1) } }\nfn main() -> Int requires Ask { f(5) }",
+    ];
+    for source in cases {
+        let p = program("case", source);
+        agree(&p, "main", &[], source);
+    }
+}
+
+#[test]
+fn frame_limit_is_still_a_defect() {
+    let p = program("deep", "fn f(n) { 1 + f(n + 1) }\nfn main() { f(0) }");
+    let limits = Limits { max_frames: 1000, ..Limits::default() };
+    let got = trace(&p, "main", &[], limits, u64::MAX, None);
+    assert!(got[0].starts_with("failed frame-limit"), "{got:?}");
+}
