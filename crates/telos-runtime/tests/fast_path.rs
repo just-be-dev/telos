@@ -253,3 +253,128 @@ fn the_frame_limit_bounds_both_engines() {
     assert!((490..=500).contains(&reference), "reference {reference}");
     assert!(reference <= fast && fast < 1000, "fast {fast}");
 }
+
+#[test]
+fn review_probes_agree_with_the_reference() {
+    // Representative probes of the telos-179 review: closures in loops, `bracket`
+    // with compiled bodies, recursion with requests, multi-shot and one-shot
+    // continuations, nested and aborting handlers, and forked tasks.
+    let cases: &[&str] = &[
+        "fn main() { mut fs = [fn { 0 }, fn { 0 }, fn { 0 }]\n for i in 0..2 { fs[i] = fn { i } }\n (fs[0](), fs[1](), fs[2]()) }",
+        "fn main() { mut n = 0\n mut fs = [fn { 0 }, fn { 0 }]\n for i in 0..1 { n = n + 1\n fs[i] = fn { n } }\n n = 100\n (fs[0](), fs[1]()) }",
+        "fn main() { mut fs = [fn { 0 }, fn { 0 }]\n mut i = 0\n while i < 2 { let j = i\n fs[i] = fn { j }\n i = i + 1 }\n (fs[0](), fs[1]()) }",
+        "fn main() { mut fs = [fn { 0 }, fn { 0 }]\n mut i = 0\n while i < 2 { mut j = i\n fs[i] = fn { j = j + 10\n j }\n i = i + 1 }\n (fs[0](), fs[0](), fs[1]()) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, fn(a) { mut t = a\n for i in 1..3 { t = t + Log.Ev(i * 10) }\n t }) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn body(a: Int) -> Int requires Log { mut t = a\n for i in 1..3 { t = t + Log.Ev(i * 10) }\n t }\nfn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn body(a: Int) -> Int requires Log { mut t = a\n for i in 1..3 { t = t + Log.Ev(i * 10) }\n t / 0 }\nfn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn f(n: Int) -> Int requires Log { n == 0 ? { Log.Ev(0) } ?? { f(n - 1) + Log.Ev(n) } }\nfn main() -> Int requires Log { f(30) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn f(n: Int) -> Int requires Log { n == 0 ? { Log.Ev(0) } ?? { Log.Ev(n)\n f(n - 1) } }\nfn main() -> Int requires Log { f(30) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nimpl twice() for Log {\n    Ev(n), k => k(n) + k(n + 1)\n}\nfn f() -> Int requires Log { mut t = 0\n for i in 1..2 { t = t + Log.Ev(i) }\n t }\nfn main() -> Int { f() given twice() }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nimpl once() for Log {\n    Ev(n), k => { let a = k(n)\n a + k(n) }\n}\nfn f() -> Int requires Log { Log.Ev(1) + 1 }\nfn main() -> Int { f() given once() }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nimpl outer() for Log {\n    Ev(n), k => k(n * 2)\n}\nimpl inner() for Log {\n    Ev(n) => n + 1000\n}\nfn f() -> Int requires Log { mut t = 0\n for i in 1..3 { t = t + Log.Ev(i) }\n t }\nfn main() -> Int { (f() given inner()) given outer() }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nimpl esc() for Log {\n    Ev(n), k => n > 2 ? { n } ?? { k(n) }\n}\nfn f() -> Int requires Log { mut i = 0\n loop { i = i + 1\n Log.Ev(i) } }\nfn main() -> Int { f() given esc() }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nimpl esc() for Log {\n    Ev(n), k => n > 2 ? { n } ?? { k(n) }\n}\nfn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { Log.Ev(100) }, fn(_) { mut i = 0\n loop { i = i + 1\n Log.Ev(i) } }) }\nfn main() -> Int requires Log { f() given esc() }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn g(n: Int) -> Int requires Log { mut t = 0\n mut i = 0\n while i < n { t = t + Log.Ev(i)\n i = i + 1 }\n t }\nfn main() -> Int requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })\n g(2) + a.Join }) }",
+        "effect Log =\n    | Ev(n: Int) -> Int\nfn g(n: Int) -> Int requires Log { mut t = 0\n mut i = 0\n while i < n { t = t + Log.Ev(i)\n i = i + 1 }\n t / 0 }\nfn main() -> Int requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })\n g(5) + a.Join }) }",
+    ];
+    for source in cases {
+        let p = try_program(source).unwrap_or_else(|e| panic!("{source}\n  {e}"));
+        agree(&p, "main", &[], source);
+    }
+}
+
+/// Both engines give the same trace for `main(n)` under `limits` with each
+/// collection policy and a few budgets, and when cancelled at a request.
+fn agree_limited(p: &Program, n: i64, limits: Limits, what: &str) -> Vec<String> {
+    let args = [Value::Int(n.into())];
+    let reference = p.reference();
+    let mut first = None;
+    for collection in [Collection::Adaptive, Collection::EverySafePoint, Collection::Never] {
+        let limits = Limits { collection, ..limits };
+        let want = trace(&reference, "main", &args, limits, u64::MAX, None);
+        for budget in [7, 10_000, u64::MAX] {
+            let got = trace(p, "main", &args, limits, budget, None);
+            assert_eq!(got, want, "{what} n={n}: {collection:?}, budget {budget}");
+        }
+        let requests = want.len() - 1;
+        for at in [0, requests / 2] {
+            if requests == 0 {
+                break;
+            }
+            let want = trace(&reference, "main", &args, limits, 1000, Some(at));
+            let got = trace(p, "main", &args, limits, 1000, Some(at));
+            assert_eq!(got, want, "{what} n={n}: {collection:?}, cancelled at request {at}");
+        }
+        first.get_or_insert(want);
+    }
+    first.unwrap_or_default()
+}
+
+#[test]
+fn dead_registers_keep_no_scopes_alive() {
+    // A register whose value is dead (here a closure called before a non-tail
+    // call) must not keep its scope alive while the frame waits: under a low
+    // `max_scopes` the reference completes these runs, so the fast path must too.
+    // Live values (`g` called after the call, or across a host request) must
+    // survive every collection.
+    let low = Limits { max_scopes: 200, max_frames: 1_000_000, ..Limits::default() };
+    let cases: &[(&str, &str)] = &[
+        (
+            "dead closure before the call",
+            "fn f(n: Int, xs: List<Int>) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n g() + f(n - 1, xs) } }\nfn main(n: Int) -> Int { f(n, [1]) }",
+        ),
+        (
+            "two dead closures and a dead tuple",
+            "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n let h = fn { n + 1 }\n let t = (g, h)\n let a = t.0() + h()\n a + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+        ),
+        (
+            "dead closure in a loop body around a call",
+            "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { mut t = 0\n for i in 0..2 { let g = fn { i + n }\n t = t + g() }\n t + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+        ),
+        (
+            "dead closure before a delegated call (fallback)",
+            "fn slow(n: Int) -> Int { match n { 0 => 0, _ => n } }\nfn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n g() + slow(n) + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+        ),
+    ];
+    for (what, source) in cases {
+        let p = program(what, source);
+        assert!(p.fast_coverage().0 > 0, "{what}: compiled");
+        for n in [50, 500, 2000] {
+            let got = agree_limited(&p, n, low, what);
+            assert!(got[0].starts_with("done"), "{what} n={n}: {got:?}");
+        }
+    }
+}
+
+#[test]
+fn live_registers_survive_suspension_and_collection() {
+    // Closures and values that are still needed after a call or a host request
+    // stay roots of the parked frame, under every policy and a low scope limit.
+    let low = Limits { max_scopes: 400, max_frames: 1_000_000, ..Limits::default() };
+    let cases: &[(&str, &str)] = &[
+        (
+            "closure used after the recursive call",
+            "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n * 2 }\n let r = f(n - 1)\n r + g() } }\nfn main(n: Int) -> Int { f(n) }",
+        ),
+        (
+            "closure used after a host request",
+            "effect Ask =\n    | Get(n: Int) -> Int\nfn f(n: Int) -> Int requires Ask { n == 0 ? { Ask.Get(0) } ?? { let g = fn { n }\n let a = Ask.Get(n)\n let b = f(n - 1)\n a + b + g() } }\nfn main(n: Int) -> Int requires Ask { f(n) }",
+        ),
+        (
+            "dead closure before a request, live one after",
+            "effect Ask =\n    | Get(n: Int) -> Int\nfn f(n: Int) -> Int requires Ask { n == 0 ? { 0 } ?? { let dead = fn { n }\n let live = fn { n + 1 }\n let a = dead() + Ask.Get(n)\n a + f(n - 1) + live() } }\nfn main(n: Int) -> Int requires Ask { f(n) }",
+        ),
+        (
+            "for loop state across calls",
+            "fn id(x: Int) -> Int { x }\nfn main(n: Int) -> Int { mut t = 0\n for i in 0..n { let g = fn { i }\n t = t + id(g()) + id(i) }\n t }",
+        ),
+    ];
+    for (what, source) in cases {
+        let p = program(what, source);
+        assert!(p.fast_coverage().0 > 0, "{what}: compiled");
+        for n in [5, 120] {
+            let got = agree_limited(&p, n, low, what);
+            assert!(got.last().is_some_and(|l| l.starts_with("done")), "{what} n={n}: {got:?}");
+        }
+    }
+}
