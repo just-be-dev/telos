@@ -23,9 +23,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Span};
-use telos_syntax::ast::{self, Decl, ExprKind, RecordEntry, TypeBody};
+use telos_ir::ast::{self, Decl, ExprKind, RecordEntry, TypeBody};
 
 use crate::codes;
+use crate::completion::Apply as _;
 use crate::completion::{Target, Wrap};
 use crate::handlers;
 use crate::heap::Tracer;

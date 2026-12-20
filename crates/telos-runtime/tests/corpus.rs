@@ -100,7 +100,9 @@ fn cases() -> Vec<Case> {
 fn actual(case: &Case) -> Option<String> {
     let source = Source::new(case.name.clone(), case.source.clone()).expect("small");
     let program = parse(&source).expect("the corpus holds programs that parse");
-    let result = Program::load(&program).and_then(|p| p.call("main", vec![]));
+    let result = telos_check::prepare(&program)
+        .and_then(|c| Program::load_checked(&c))
+        .and_then(|p| p.call("main", vec![]));
     match result {
         Ok(value) => Some(format!("value {}", format_value(&value))),
         Err(d) if d.code == codes::UNSUPPORTED => None,

@@ -17,7 +17,7 @@ fn parse(text: &str) -> telos_syntax::ast::Program {
 }
 
 fn program(text: &str) -> Program {
-    Program::load(&parse(text)).expect("loads")
+    telos_check::prepare(&parse(text)).and_then(|c| Program::load_checked(&c)).expect("loads")
 }
 
 fn call(p: &Program, name: &str) -> String {

@@ -365,7 +365,7 @@ pub(crate) fn apply(
             arg(),
             site,
             capture,
-            Some(telos_syntax::prelude::PERFORM_SLOT),
+            Some(telos_ir::prelude::PERFORM_SLOT),
         ),
         Builtin::Bracket => {
             let (acquire, release, body) = (arg(), arg(), arg());

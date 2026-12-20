@@ -1,44 +1,22 @@
 //! Provisional prelude declarations the checker and the runtime add when a program
-//! does not declare the name itself.
-//!
-//! `Wait` (spec §9.5, provisional): the synchronization effect of selective waiting.
-//! Its primitive leaves are host requests (the host owns time and message sources):
-//! `Wait.Sleep(seconds)` answers `()` when the host fires the timer, and
-//! `Wait.Receive(source)` answers the next message of the host source named
-//! `source`. `Wait.Choose(requests)` and `Wait.Map(request, transform)` are generic
-//! combinators, which an effect declaration cannot express; the checker and the
-//! runtime treat them as built in, under `Effect<F>` only.
+//! does not declare the name itself; defined in [`telos_ir::prelude`] so that the
+//! runtime needs no parser, and re-exported here.
 
-use std::sync::LazyLock;
+pub use telos_ir::prelude::{PERFORM_SLOT, WAIT, WAIT_COMBINATORS, wait};
 
-use telos_core::Source;
+#[cfg(test)]
+mod tests {
+    use telos_core::Source;
 
-use crate::ast::EffectDecl;
+    use crate::ast::Decl;
 
-/// The source text of the prelude `Wait` effect.
-pub const WAIT: &str = "effect Wait =
-    | Sleep(seconds: Int) -> Unit
-    | Receive(source: String) -> String
-";
-
-static WAIT_DECL: LazyLock<EffectDecl> = LazyLock::new(|| {
-    let source = Source::new("prelude", WAIT).expect("small");
-    let program = crate::parse(&source).expect("the prelude parses");
-    match program.decls.into_iter().next() {
-        Some(crate::ast::Decl::Effect(d)) => d,
-        _ => unreachable!("the prelude declares Wait"),
+    #[test]
+    fn the_built_wait_declaration_is_what_its_source_parses_to() {
+        let source = Source::new("prelude", super::WAIT).expect("small");
+        let program = crate::parse(&source).expect("the prelude parses");
+        let Some(Decl::Effect(parsed)) = program.decls.into_iter().next() else {
+            panic!("the prelude declares Wait")
+        };
+        assert_eq!(&parsed, super::wait());
     }
-});
-
-/// The prelude `Wait` effect.
-#[must_use]
-pub fn wait() -> &'static EffectDecl {
-    &WAIT_DECL
 }
-
-/// The combinators of `Wait` the prelude provides outside its declaration.
-pub const WAIT_COMBINATORS: [&str; 2] = ["Choose", "Map"];
-
-/// Private evidence slot and intrinsic for performing a request through an
-/// abstract effect parameter. The parser cannot produce this identifier.
-pub const PERFORM_SLOT: &str = "#perform";

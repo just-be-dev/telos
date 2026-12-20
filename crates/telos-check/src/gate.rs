@@ -1,6 +1,7 @@
 //! The load gate: the only way to obtain a [`Loaded`] program, so a host that runs only
 //! `Loaded` programs cannot run one the checker rejected. It does not depend on the
-//! runtime; the `telos` crate runs a `Loaded` program's AST with its elaboration.
+//! runtime; [`Loaded::into_checked`] compiles a `Loaded` program to the
+//! [`telos_ir::CheckedProgram`] the runtime runs.
 
 use std::fmt;
 

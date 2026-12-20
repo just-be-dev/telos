@@ -16,12 +16,12 @@
 use std::rc::Rc;
 
 use telos_core::{Code as DiagCode, Diagnostic, Phase, Span};
-use telos_syntax::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
+use telos_ir::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
 
 use crate::Int;
 use crate::builtins::{self, BuiltinFrame, Next};
 use crate::codes;
-use crate::completion::{Insertion, ROW_PARAM, RowArg, Wrap};
+use crate::completion::{Apply as _, ROW_PARAM, Wrap};
 use crate::data::{self, DataFrame};
 use crate::handlers::{self, HandlerFrame};
 use crate::heap::{Binding, EnvPtr, Heap, Location, Tracer};
@@ -345,7 +345,7 @@ impl Machine {
     fn row_evidence(&self, env: Env, node: NodeId) -> Result<Option<Wrap>, Diagnostic> {
         self.lookup(env, ROW_PARAM)?
             .as_ref()
-            .and_then(RowArg::decode)
+            .and_then(crate::completion::decode)
             .ok_or_else(|| internal(&format!("no row evidence at node {node}")))
     }
 
@@ -1347,7 +1347,7 @@ impl Machine {
                             let (first, last) = (r.first.clone(), r.last.clone());
                             self.count(node, env, first, last, Int::from(1))?;
                         }
-                        Value::Variant(v) if v.tag() == telos_syntax::library::REVERSED_VIEW => {
+                        Value::Variant(v) if v.tag() == telos_ir::library::REVERSED_VIEW => {
                             let Some((start, bound, step)) =
                                 v.fields().first().and_then(crate::views::descending)
                             else {
@@ -1380,16 +1380,17 @@ impl Machine {
                 let Node::Complete { wrap, target, .. } = code.node(node) else {
                     return Err(internal("not a completion"));
                 };
-                let value = Insertion::complete(*wrap, *target, value).map_err(|other| {
-                    defect(
-                        codes::TYPE_MISMATCH,
-                        format!(
-                            "A transition must return (next state, reply), got {}",
-                            format_value(&other)
-                        ),
-                        Some(code.span(node)),
-                    )
-                })?;
+                let value =
+                    crate::completion::complete(*wrap, *target, value).map_err(|other| {
+                        defect(
+                            codes::TYPE_MISMATCH,
+                            format!(
+                                "A transition must return (next state, reply), got {}",
+                                format_value(&other)
+                            ),
+                            Some(code.span(node)),
+                        )
+                    })?;
                 self.give(value);
             }
         }

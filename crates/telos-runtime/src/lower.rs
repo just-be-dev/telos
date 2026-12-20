@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
-use telos_syntax::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
+use telos_ir::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
 
 use crate::builtins::Builtin;
 use crate::codes;
@@ -84,19 +84,19 @@ pub(crate) fn load(
     globals.insert("actor".into(), Global::Value(Value::Builtin(Builtin::Actor)));
     globals.insert("seconds".into(), Global::Value(Value::Builtin(Builtin::Seconds)));
     globals.insert(
-        telos_syntax::library::ITERATE_START.into(),
+        telos_ir::library::ITERATE_START.into(),
         Global::Value(Value::Builtin(Builtin::TraversalStart)),
     );
     globals.insert(
-        telos_syntax::library::ITERATE_STEP.into(),
+        telos_ir::library::ITERATE_STEP.into(),
         Global::Value(Value::Builtin(Builtin::TraversalStep)),
     );
     globals.insert(
-        telos_syntax::library::REVERSE_START.into(),
+        telos_ir::library::REVERSE_START.into(),
         Global::Value(Value::Builtin(Builtin::ReverseStart)),
     );
     globals.insert(
-        telos_syntax::library::REVERSE_STEP.into(),
+        telos_ir::library::REVERSE_STEP.into(),
         Global::Value(Value::Builtin(Builtin::ReverseStep)),
     );
     ctors.push(("None".into(), CtorInfo { family: Family::Option, arity: 0, union: false }));
@@ -420,7 +420,7 @@ impl Lowerer {
             ExprKind::TypePath(_, n) if self.effect(n).is_some() => Node::Var(n.as_str().into()),
             ExprKind::TypePath(..) | ExprKind::Unit => Node::Const(Value::Unit),
             ExprKind::Tuple(items) => Node::Tuple(items.iter().map(|i| self.expr(i)).collect()),
-            ExprKind::Var(name) if name == telos_syntax::prelude::PERFORM_SLOT => {
+            ExprKind::Var(name) if name == telos_ir::prelude::PERFORM_SLOT => {
                 Node::Const(Value::Builtin(Builtin::Perform))
             }
             ExprKind::Var(name) => Node::Var(name.as_str().into()),
@@ -450,7 +450,7 @@ impl Lowerer {
                 // A full-row callee takes the row's evidence last (§5.8.1).
                 if let Some(arg) = self.rows.evidence.get(&span).copied() {
                     let node = match arg {
-                        RowArg::Known(wrap) => Node::Const(RowArg::encode(wrap)),
+                        RowArg::Known(wrap) => Node::Const(crate::completion::encode(wrap)),
                         RowArg::Inherited => Node::Var(ROW_PARAM.into()),
                     };
                     args.push(Some(self.code.add(node, span)));

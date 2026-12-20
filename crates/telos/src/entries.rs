@@ -1,20 +1,18 @@
 //! What the host needs to know about entry functions before running one: parameter
 //! names and annotations, and the effects the entry requires (§10, "Start").
 //!
-//! The requirements come from `telos-check`, which infers every function's requirement
-//! row and checks written bounds ([`telos_check::Signature`]): an entry with a written
-//! row advertises that row in its written order (§5.4, "Declared contract"); an entry
-//! without one advertises its inferred row, sorted. `Heap` is left out: it is a trusted
-//! runtime operation the host does not grant (§5.1), and persistent cells are the
-//! runtime's to provide.
+//! The requirements are the rows the checked program records
+//! ([`telos_ir::CheckedProgram::requirements`]): `telos-check` infers every function's
+//! requirement row and checks written bounds ([`telos_check::Signature`]); an entry
+//! with a written row advertises that row in its written order (§5.4, "Declared
+//! contract"); an entry without one advertises its inferred row, sorted. `Heap` is
+//! left out: it is a trusted runtime operation the host does not grant (§5.1), and
+//! persistent cells are the runtime's to provide.
 
 use std::collections::{BTreeSet, HashMap};
 
-use telos_check::CheckReport;
+use telos_ir::CheckedProgram;
 use telos_syntax::ast::{self, Decl};
-
-/// The runtime operation every runtime provides; never a host capability.
-const HEAP: &str = "Heap";
 
 /// One top-level function as the host sees it.
 #[derive(Clone, Debug)]
@@ -34,8 +32,9 @@ pub(crate) struct Entries {
 }
 
 impl Entries {
-    /// The entries of `program`, verified as `report`.
-    pub(crate) fn of(program: &ast::Program, report: &CheckReport) -> Self {
+    /// The entries of a checked program.
+    pub(crate) fn of(checked: &CheckedProgram) -> Self {
+        let program = checked.program();
         let mut effects = BTreeSet::new();
         let mut functions = HashMap::new();
         for decl in &program.decls {
@@ -55,7 +54,7 @@ impl Entries {
                 }
                 Decl::Fn(f) if f.name.name.starts_with("#members:") => {}
                 Decl::Fn(f) => {
-                    let requirements = requirements(report, f.name.as_str());
+                    let requirements = checked.requirements(f.name.as_str()).to_vec();
                     functions.insert(
                         f.name.name.clone(),
                         Entry { params: f.params.clone(), requirements },
@@ -70,13 +69,4 @@ impl Entries {
         }
         Self { functions, effects }
     }
-}
-
-/// The host-facing requirement row of function `name`.
-fn requirements(report: &CheckReport, name: &str) -> Vec<String> {
-    // A verified report has a signature for every function.
-    let Some(signature) = report.signatures.get(name) else { return Vec::new() };
-    let row = signature.declared.as_ref().unwrap_or(&signature.requires);
-    let mut seen = BTreeSet::new();
-    row.iter().filter(|r| r.as_str() != HEAP && seen.insert(r.as_str())).cloned().collect()
 }

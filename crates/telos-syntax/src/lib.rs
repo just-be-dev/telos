@@ -31,7 +31,8 @@
 
 use telos_core::Code;
 
-pub mod ast;
+/// The syntax tree, defined in [`telos_ir::ast`] so that the runtime needs no parser.
+pub use telos_ir::ast;
 pub mod dump;
 pub mod layout;
 pub mod lexer;

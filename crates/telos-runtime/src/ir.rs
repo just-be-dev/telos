@@ -8,7 +8,7 @@
 //! it is evaluated.
 
 use telos_core::Span;
-use telos_syntax::ast::BinaryOp;
+use telos_ir::ast::BinaryOp;
 
 use crate::completion::{Target, Wrap};
 use crate::data::DataNode;
@@ -27,7 +27,7 @@ pub(crate) type FnId = u32;
 #[derive(Debug, Default)]
 pub(crate) struct Code {
     pub(crate) nodes: Vec<Node>,
-    /// Where the reference reports each node (its `loc`): [`telos_syntax::ast::Expr::anchor`].
+    /// Where the reference reports each node (its `loc`): [`telos_ir::ast::Expr::anchor`].
     pub(crate) spans: Vec<Span>,
     pub(crate) fns: Vec<FnCode>,
 }

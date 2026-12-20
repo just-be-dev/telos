@@ -14,9 +14,10 @@ expectations. Nothing regenerates them.
 | Crate                     | What it holds                                                                     | Targets        |
 | ------------------------- | --------------------------------------------------------------------------------- | -------------- |
 | [`telos-core`](telos-core) | Source text, byte spans, UTF-8/UTF-16 positions, diagnostics, one-shot tokens | native, wasm32 |
-| [`telos-syntax`](telos-syntax) | Lexer, spanned AST and parser, checked against the frozen syntax corpus | native, wasm32 |
-| [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions and the load gate; see its `COVERAGE.md` | native, wasm32 |
-| [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler | native, wasm32 |
+| [`telos-ir`](telos-ir) | The executable checked IR: the spanned AST, the checker's completion and row decisions, and `CheckedProgram`, the runtime's input | native, wasm32 |
+| [`telos-syntax`](telos-syntax) | Lexer and parser (the AST is `telos-ir`'s, re-exported), checked against the frozen syntax corpus | native, wasm32 |
+| [`telos-check`](telos-check) | Name resolution, inference with error rows, §8.3.2 completions, the load gate and compiling to a `CheckedProgram`; see its `COVERAGE.md` | native, wasm32 |
+| [`telos-runtime`](telos-runtime) | Explicit-frame interpreter, handlers, continuations and scheduler over a `CheckedProgram`; depends on neither parser nor checker | native, wasm32 |
 | [`telos`](telos) | Host API for loading programs and driving executions | native, wasm32 |
 | [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
 | [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |

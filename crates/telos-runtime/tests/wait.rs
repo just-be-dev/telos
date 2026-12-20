@@ -32,7 +32,11 @@ fn start(text: &str) -> Run {
     let source = Source::new("test", format!("{PRELUDE}{text}")).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
     let limits = Limits { collection: Collection::EverySafePoint, ..Limits::default() };
-    Program::load(&ast).expect("loads").start_with("main", vec![], limits).expect("starts")
+    telos_check::prepare(&ast)
+        .and_then(|c| Program::load_checked(&c))
+        .expect("loads")
+        .start_with("main", vec![], limits)
+        .expect("starts")
 }
 
 fn advance(run: &mut Run) -> Step {
@@ -233,7 +237,10 @@ fn main() {
 ";
     let source = Source::new("test", format!("{PRELUDE}{src}")).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
-    let out = match Program::load(&ast).and_then(|p| p.call("main", vec![])) {
+    let out = match telos_check::prepare(&ast)
+        .and_then(|c| Program::load_checked(&c))
+        .and_then(|p| p.call("main", vec![]))
+    {
         Ok(v) => format_value(&v),
         Err(d) => d.message.to_string(),
     };

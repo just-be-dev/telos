@@ -37,6 +37,7 @@
 mod capture;
 mod checker;
 pub mod codes;
+mod compile;
 mod gate;
 pub mod interface;
 mod labels;
@@ -49,6 +50,7 @@ mod types;
 use telos_syntax::ast::Program;
 
 pub use capture::{Ownership, Promotion, analyze as analyze_ownership};
+pub use compile::prepare;
 pub use gate::{LoadError, LoadPolicy, Loaded, admit, load};
 pub use report::{
     CanonicalWrap, CheckReport, DeclKind, Elaboration, EvidenceLayer, EvidenceSource, Insertion,

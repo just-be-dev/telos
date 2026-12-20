@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use num_bigint::{BigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
-use telos_syntax::ast::IntLiteral;
+use telos_ir::ast::IntLiteral;
 
 /// An exact integer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -31,7 +31,7 @@ error Boom
 fn program(text: &str) -> Program {
     let source = Source::new("test", format!("{PRELUDE}{text}")).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
-    Program::load(&ast).expect("loads")
+    telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("loads")
 }
 
 fn start(text: &str, every_safe_point: bool) -> Run {
@@ -412,7 +412,7 @@ fn the_actor_case_counts_both_increments() {
     let text = include_str!("../../../conformance/extensions/cases/concurrency/actor.telos");
     let source = Source::new("actor.telos", text).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
-    let p = Program::load(&ast).expect("loads");
+    let p = telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("loads");
     let v = p.call("example", vec![]).expect("runs");
     // Unchecked, the callback (it holds a `!`) completes with `Ok` (§8.3.1); through
     // the checker the scope's empty error set elaborates it to `2` (`telos run`).

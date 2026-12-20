@@ -9,12 +9,17 @@ publish.workspace = true
 
 [dependencies]
 telos-core = { path = "../telos-core" }
-telos-check = { path = "../telos-check" }
-telos-syntax = { path = "../telos-syntax" }
+telos-ir = { path = "../telos-ir" }
 # Exact unbounded Int (spec §2.3, §2.4). Pure Rust, no_std-capable, builds for
 # wasm32-unknown-unknown; a correct in-house multiply/print would be larger and riskier.
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 num-traits = { version = "0.2", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# The compile side, for tests that start from source; never a dependency of the
+# runtime itself (scripts/check-rust.sh checks the closure).
+telos-check = { path = "../telos-check" }
+telos-syntax = { path = "../telos-syntax" }
 
 [lints]
 workspace = true

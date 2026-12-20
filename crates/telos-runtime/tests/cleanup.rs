@@ -86,7 +86,7 @@ fn count_releases(n: Int) {
 fn program() -> Program {
     let source = Source::new("test", PRELUDE.to_owned()).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
-    Program::load(&ast).expect("loads")
+    telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("loads")
 }
 
 fn step(run: &mut Run) -> Step {
@@ -311,7 +311,7 @@ fn main() {
     )
     .expect("source");
     let ast = telos_syntax::parse(&src).expect("parse");
-    let p = Program::load(&ast).expect("load");
+    let p = telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("load");
     let mut run = p.start("main", vec![]).expect("start");
     for label in ["acquire", "release", "clause"] {
         let (token, req) = request(&mut run);

@@ -43,7 +43,7 @@
 
 use telos_core::Span;
 
-pub use crate::lexer::IntLiteral;
+pub use crate::int::IntLiteral;
 
 /// The variable a value pipe binds its input to. `#` cannot start a Telos name,
 /// so no program can refer to or shadow it.
@@ -1171,7 +1171,7 @@ pub struct Program {
 // --- modules -----------------------------------------------------------------
 
 /// One source file as a module (spec §11.5): its imports, its declarations and their
-/// visibility. [`crate::parse_module_with`] returns it; a module graph links modules into
+/// visibility. `telos_syntax::parse_module_with` returns it; a module graph links modules into
 /// one [`Program`] (crate `telos-modules`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {

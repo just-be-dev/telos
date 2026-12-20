@@ -1,12 +1,18 @@
 //! The Telos runtime: values and a stack-safe explicit-frame evaluator, ported from the
 //! TypeScript reference (`src/interpreter.ts`, `src/values.ts`).
 //!
+//! It runs a [`CheckedProgram`] (`telos-ir`) and depends on neither the parser nor
+//! the checker: the compile side (`telos-syntax`, `telos-check`) produces the
+//! program, here through the checker's load gate.
+//!
 //! ```
+//! use telos_check::{LoadPolicy, load};
 //! use telos_core::Source;
-//! use telos_runtime::{Program, Value};
+//! use telos_runtime::Program;
 //!
 //! let source = Source::new("example", "fn add(a, b) { a + b }\nfn main() { 1 |> add(2) }").unwrap();
-//! let program = Program::load(&telos_syntax::parse(&source).unwrap()).unwrap();
+//! let (checked, _report) = load(&source, LoadPolicy::RequireVerified).unwrap().into_checked();
+//! let program = Program::load_checked(&checked).unwrap();
 //! assert_eq!(program.call("main", vec![]).unwrap().to_string(), "3");
 //! ```
 //!
@@ -19,8 +25,7 @@
 //! - `ir`, `lower`: the AST lowered to a node table that frames refer to by index.
 //! - `fallible`: when a function wraps its result in `Ok` without a checker (the
 //!   reference's run-time rule).
-//! - [`completion`]: the checker's completion decisions (spec §8.3.2), applied by
-//!   [`Program::load_elaborated`].
+//! - [`completion`]: applying the checker's completion decisions (spec §8.3.2).
 //! - `machine`: the control register, frames and the transition loop.
 //! - `stack`: the frame stack in segments, one per installation, so a request moves
 //!   and `resume` restores a continuation in O(installations), not O(frames).
@@ -41,8 +46,9 @@
 //! and ends every installation in it. Each token is accepted once; a duplicate, stale
 //! or foreign token is rejected.
 //!
-//! Not here yet: the load-time requirement analysis (`telos-check`) with its
-//! capability check before a run starts, and host value conversion (`telos`).
+//! Not here: the requirement analysis and capability check before a run starts, and
+//! host value conversion (the `telos` crate, from the requirement rows a
+//! [`CheckedProgram`] records).
 
 #![forbid(unsafe_code)]
 
@@ -70,7 +76,9 @@ mod wait;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, TokenTable};
-use telos_syntax::ast;
+use telos_ir::ast;
+
+pub use telos_ir::{CheckedProgram, Completion};
 
 pub use builtins::Builtin;
 pub use handlers::HostRequest;
@@ -164,14 +172,16 @@ pub struct Outstanding {
 }
 
 impl Program {
-    /// Build the globals of `program`. Fails on a duplicate declaration.
+    /// Load a checked program: lower its tree and build its globals, completing
+    /// tails as its [`Completion`] says and passing row evidence as its rows say.
     ///
     /// # Errors
     ///
-    /// A runtime [`Diagnostic`] for a duplicate declaration.
-    pub fn load(program: &ast::Program) -> Result<Self, Diagnostic> {
-        let program = telos_check::prepare_provisions(program)?;
-        let (code, globals) = lower::load(&program, Completions::Inferred, Rows::default())?;
+    /// A runtime [`Diagnostic`] for what the runtime refuses to load: a duplicate
+    /// declaration, an unsupported form or a pattern its load-time checks reject.
+    pub fn load_checked(program: &CheckedProgram) -> Result<Self, Diagnostic> {
+        let completions = Completions::of(program.completion());
+        let (code, globals) = lower::load(program.program(), completions, program.rows().clone())?;
         Ok(Self { code: Rc::new(code), globals: Rc::new(globals) })
     }
 
@@ -181,7 +191,7 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// As [`Program::load`].
+    /// As [`Program::load_checked`].
     pub fn load_elaborated(
         program: &ast::Program,
         insertions: impl IntoIterator<Item = Insertion>,
@@ -194,7 +204,7 @@ impl Program {
     ///
     /// # Errors
     ///
-    /// As [`Program::load`].
+    /// As [`Program::load_checked`].
     pub fn load_elaborated_rows(
         program: &ast::Program,
         insertions: impl IntoIterator<Item = Insertion>,

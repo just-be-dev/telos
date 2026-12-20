@@ -12,7 +12,7 @@ fn parse(text: &str) -> (Source, telos_syntax::ast::Program) {
 }
 
 fn program(text: &str) -> Program {
-    Program::load(&parse(text).1).expect("loads")
+    telos_check::prepare(&parse(text).1).and_then(|c| Program::load_checked(&c)).expect("loads")
 }
 
 fn run(text: &str) -> String {
@@ -29,7 +29,9 @@ fn show(result: Result<Value, telos_core::Diagnostic>) -> String {
 /// The load error of `text`: code, `line:column` and message.
 fn load_error(text: &str) -> String {
     let (source, ast) = parse(text);
-    let d = Program::load(&ast).expect_err("rejected at load");
+    let d = telos_check::prepare(&ast)
+        .and_then(|c| Program::load_checked(&c))
+        .expect_err("rejected at load");
     let (line, col) = d.js_location(&source).expect("located");
     format!("{} {line}:{col} {}", d.code, d.message)
 }

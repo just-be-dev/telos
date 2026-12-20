@@ -10,10 +10,8 @@
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use telos_syntax::ast::{
-    FieldPattern, IntInterval, Literal, Pattern, PatternKind, split_intervals,
-};
-use telos_syntax::lexer::IntLiteral;
+use telos_ir::ast::{FieldPattern, IntInterval, Literal, Pattern, PatternKind, split_intervals};
+use telos_ir::int::IntLiteral;
 
 use super::CtorInfo;
 use crate::value::{Family, Name};

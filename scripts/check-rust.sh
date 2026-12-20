@@ -21,7 +21,21 @@ wasm_excludes=()
 for crate in "${native_only[@]+"${native_only[@]}"}"; do wasm_excludes+=(--exclude "$crate"); done
 
 step() { printf '\n==> %s\n' "$*"; "$@"; }
+# The runtime runs checked programs (telos-ir) and must not link the compile side:
+# its normal dependencies may not reach the parser or the checker.
+runtime_closure() {
+  local deps
+  deps="$(cargo tree -p telos-runtime -e normal --prefix none --format '{p}' --locked)"
+  if grep -Eq '^telos-(syntax|check) ' <<<"$deps"; then
+    echo "telos-runtime depends on the compile side:" >&2
+    grep -E '^telos-(syntax|check) ' <<<"$deps" >&2
+    return 1
+  fi
+  echo "telos-runtime closure: $(grep -Eo '^telos-[a-z-]+' <<<"$deps" | sort -u | tr '\n' ' ')"
+}
+
 step cargo fmt --all --check
+step runtime_closure
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" step cargo doc --workspace --no-deps --locked

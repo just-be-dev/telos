@@ -67,10 +67,11 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use telos_core::{Diagnostic, Phase, Span};
-use telos_syntax::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
+use telos_ir::ast::{self, Decl, ExprKind, PatternKind, TypeKind};
 
 use crate::builtins::{BuiltinFrame, Next};
 use crate::codes;
+use crate::completion::Apply as _;
 use crate::completion::{Target, Wrap};
 use crate::heap::{Binding, Tracer};
 use crate::ir::{Node, NodeId, Stmt, StmtKind};
@@ -881,8 +882,7 @@ pub(crate) fn effects(program: &ast::Program) -> Effects {
     }
     // The provisional prelude `Wait` (§9.5), unless the program declares the name.
     if !program.decls.iter().any(|d| d.name().as_str() == "Wait") {
-        let mut def =
-            EffectDef::new(telos_syntax::prelude::wait(), Box::default(), &Aliases::new());
+        let mut def = EffectDef::new(telos_ir::prelude::wait(), Box::default(), &Aliases::new());
         let mut ops = def.ops.into_vec();
         for (name, arity) in [("Choose", 1), ("Map", 2)] {
             ops.push(OpDef {

@@ -6,10 +6,11 @@ The [Rust workspace](../crates/README.md) implements the language in
 ## Crate graph
 
 ```text
-telos-syntax   -> telos-core
-telos-check    -> telos-syntax, telos-core
-telos-runtime  -> telos-syntax, telos-core
-telos          -> telos-check, telos-runtime, telos-syntax, telos-core
+telos-ir       -> telos-core
+telos-syntax   -> telos-ir, telos-core
+telos-check    -> telos-syntax, telos-ir, telos-core
+telos-runtime  -> telos-ir, telos-core
+telos          -> telos-check, telos-runtime, telos-syntax, telos-ir, telos-core
 telos-cli      -> telos, telos-check, telos-syntax, telos-core (native binary)
 telos-journal  -> telos, telos-core
 telos-wasm     -> telos, telos-check, telos-runtime, telos-syntax, telos-core
@@ -23,8 +24,9 @@ builds for `wasm32-unknown-unknown`.
 | Crate               | Owns                                                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |
 | `telos-core`        | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`            |
-| `telos-syntax`      | Lexer, AST with a `Span` on every node, parser returning the AST and its `Diagnostic`s                   |
-| `telos-check`       | Load-time requirement analysis and type checking                                                         |
+| `telos-ir`          | The executable checked IR: the AST with a `Span` on every node, the checker's decisions, `CheckedProgram` |
+| `telos-syntax`      | Lexer, parser returning the AST (re-exported from `telos-ir`) and its `Diagnostic`s                      |
+| `telos-check`       | Load-time requirement analysis, type checking and elaboration into a `CheckedProgram`                   |
 | `telos-runtime`     | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers |
 | `telos`             | The host API: load, signatures, start, step, complete, cancel                                            |
 | `telos-cli`         | `telos run` and `telos check`                                                                            |
@@ -33,8 +35,12 @@ builds for `wasm32-unknown-unknown`.
 | `telos-wasm`        | A wasm32 module exporting the host API over linear memory                                                |
 | JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`            |
 
-`telos-runtime` does not depend on `telos-check`; the `telos` crate runs the
-checker at load and passes its elaboration to the interpreter.
+The compile side (`telos-syntax`, `telos-check`) and the runtime meet only in
+`telos-ir`: the checker turns an admitted program into a `CheckedProgram`
+(`telos_check::Loaded::into_checked`) and the runtime loads that
+(`telos_runtime::Program::load_checked`). `telos-runtime` depends on neither the
+parser nor the checker (`scripts/check-rust.sh` checks its dependency closure);
+the `telos` crate runs both at load.
 
 ## Seams
 
@@ -43,9 +49,14 @@ checker at load and passes its elaboration to the interpreter.
    the JS adapter builds `TelosError { kind: phase, reason: message, loc: { line, col } }`
    from `Diagnostic::js_location`, so JS callers see UTF-16 columns.
    Spans identify offsets within a single source, not a file.
-2. **AST.** The checker (`telos-check`) and evaluator (`telos-runtime`) both
-   consume the same tree from `telos-syntax`, including its source spans.
-   Agreeing on that tree lets the two crates evolve independently.
+2. **Checked IR.** The parser produces the tree of `telos-ir`; the checker
+   (`telos-check`) elaborates it (library linking, lifting, provision lists,
+   members, canonical evidence, labels) and records its decisions (§8.3.2
+   completions, §5.8.1 rows, each function's requirement row) in a
+   `CheckedProgram`; the evaluator (`telos-runtime`) lowers that tree, spans
+   included, to its node table. Agreeing on that program lets the two sides
+   evolve independently. `telos_check::prepare` builds one without the gate,
+   with the runtime's own completion rule, for runtime tests and the corpus.
 3. **Run protocol (spec §10, §10.6).** A run is heap data, never a live native or Wasm
    call stack. The host drives it with `step(budget)`, which returns done, failed (a
    `Diagnostic` or a declared error), suspended on requests each carrying a
@@ -152,7 +163,7 @@ a per-task fiber `F` and a value type `R`; it does not evaluate anything. The fi
 
 - **Selective waiting (implemented, provisional host provider, §9.5).** A prelude
   effect is in scope unless the program declares its own `Wait`
-  (`telos_syntax::prelude`):
+  (`telos_ir::prelude`, re-exported as `telos_syntax::prelude`):
 
   ```telos
   effect Wait =

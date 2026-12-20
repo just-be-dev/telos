@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use telos_syntax::ast::{self, Arg, Else, ExprKind, PatternKind, StmtKind};
+use telos_ir::ast::{self, Arg, Else, ExprKind, PatternKind, StmtKind};
 
 use crate::value::{Family, Name, Value};
 

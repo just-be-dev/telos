@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use telos_check::{CheckReport, LoadPolicy, Status};
 use telos_core::Source;
-use telos_runtime::completion::{Insertion, Target, Wrap};
 use telos_runtime::{Limits, Value, codes};
 use telos_syntax::ast::{self, Decl};
 
@@ -48,8 +47,9 @@ pub fn load(source: &Source) -> Result<Program, LoadError> {
 impl Program {
     /// Check and load `parsed`, the tree of `source` (for hosts that parse with their
     /// own options). Only a [`Status::Verified`] report (warnings allowed) is admitted;
-    /// the runtime then applies exactly the checker's completions (§8.3.2) through
-    /// `telos_runtime::Program::load_elaborated`.
+    /// the checker compiles it to a [`telos_ir::CheckedProgram`] and the runtime loads
+    /// that through `telos_runtime::Program::load_checked`, applying exactly the
+    /// checker's completions (§8.3.2).
     ///
     /// # Errors
     ///
@@ -58,25 +58,22 @@ impl Program {
         // `AllowIncomplete` keeps the report of an incomplete program for the error.
         let loaded =
             telos_check::admit(parsed, LoadPolicy::AllowIncomplete).map_err(LoadError::Rejected)?;
-        let (program, report) = loaded.into_parts();
+        let (checked, report) = loaded.into_checked();
         if report.status == Status::Incomplete {
             return Err(LoadError::Incomplete {
                 reason: Unestablished::Check,
                 report: Box::new(report),
             });
         }
-        let entries = Entries::of(&program, &report);
-        let insertions: Vec<Insertion> =
-            report.elaboration.insertions.iter().map(insertion).collect();
-        let rows = rows(&report.elaboration);
-        let runtime = telos_runtime::Program::load_elaborated_rows(&program, insertions, rows)
-            .map_err(|d| {
-                if d.code == codes::UNSUPPORTED {
-                    LoadError::Unsupported(d)
-                } else {
-                    LoadError::Runtime(d)
-                }
-            })?;
+        let program = checked.program();
+        let entries = Entries::of(&checked);
+        let runtime = telos_runtime::Program::load_checked(&checked).map_err(|d| {
+            if d.code == codes::UNSUPPORTED {
+                LoadError::Unsupported(d)
+            } else {
+                LoadError::Runtime(d)
+            }
+        })?;
         let errors = program
             .decls
             .iter()
@@ -85,8 +82,8 @@ impl Program {
                 _ => None,
             })
             .collect();
-        let unions = crate::value::declared_unions(&program);
-        let types = crate::conform::Types::of(&program);
+        let unions = crate::value::declared_unions(program);
+        let types = crate::conform::Types::of(program);
         let declared = Rc::new(Declared { errors, unions, types });
         Ok(Self { runtime, report, entries, declared })
     }
@@ -299,60 +296,9 @@ impl Program {
     }
 }
 
-/// The checker's full-row decisions in the runtime's terms (§5.8.1).
-fn rows(e: &telos_check::Elaboration) -> telos_runtime::Rows {
-    let wrap = |w: telos_check::Wrap| match w {
-        telos_check::Wrap::Ok => Wrap::Ok,
-        telos_check::Wrap::Some => Wrap::Some,
-        telos_check::Wrap::OkSome => Wrap::OkSome,
-    };
-    telos_runtime::Rows {
-        functions: e.row_functions.iter().cloned().collect(),
-        evidence: e
-            .evidence
-            .iter()
-            .map(|ev| {
-                let arg = match ev.shape {
-                    telos_check::RowShape::Known(w) => telos_runtime::RowArg::Known(w.map(wrap)),
-                    telos_check::RowShape::Inherited => telos_runtime::RowArg::Inherited,
-                };
-                (ev.span, arg)
-            })
-            .collect(),
-        tails: e.row_tails.iter().copied().collect(),
-    }
-}
-
-fn insertion(i: &telos_check::Insertion) -> Insertion {
-    Insertion {
-        span: i.span,
-        wrap: match i.wrap {
-            telos_check::Wrap::Ok => Wrap::Ok,
-            telos_check::Wrap::Some => Wrap::Some,
-            telos_check::Wrap::OkSome => Wrap::OkSome,
-        },
-        target: match i.target {
-            telos_check::Target::Value => Target::Value,
-            telos_check::Target::Reply => Target::Reply,
-            telos_check::Target::Recovery => Target::Recovery,
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn insertions_convert_field_for_field() {
-        let span = telos_core::Span::new(3, 9);
-        let i = insertion(&telos_check::Insertion {
-            span,
-            wrap: telos_check::Wrap::OkSome,
-            target: telos_check::Target::Reply,
-        });
-        assert_eq!(i, Insertion { span, wrap: Wrap::OkSome, target: Target::Reply });
-    }
 
     #[test]
     fn unannotated_parameters_take_any_value() {

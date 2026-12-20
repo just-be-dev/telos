@@ -6,7 +6,7 @@ use telos_runtime::{Limits, Program, Step, Value, value::format_value};
 fn program(text: &str) -> Program {
     let source = telos_core::Source::new("test", text).expect("small");
     let ast = telos_syntax::parse(&source).expect("parses");
-    Program::load(&ast).expect("loads")
+    telos_check::prepare(&ast).and_then(|c| Program::load_checked(&c)).expect("loads")
 }
 
 fn call(p: &Program, name: &str, args: Vec<Value>) -> String {

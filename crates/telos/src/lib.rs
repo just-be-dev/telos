@@ -24,8 +24,10 @@
 //!    an incomplete report is [`LoadError::Incomplete`], never run with guesses. The checker
 //!    infers every requirement row and checks written bounds, so an admitted
 //!    program's rows are established;
-//! 3. **runtime load**: `telos_runtime::Program::load_elaborated` with exactly the
-//!    checker's completions (§8.3.2), converted one for one, so the runtime never
+//! 3. **runtime load**: the checker compiles the admitted program to a
+//!    [`telos_ir::CheckedProgram`] (its elaborated tree, exactly its completions
+//!    (§8.3.2) and row decisions, each entry's requirement row) and
+//!    `telos_runtime::Program::load_checked` loads that, so the runtime never
 //!    decides an `Ok` by looking at a value.
 //!
 //! # Running

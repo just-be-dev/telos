@@ -33,7 +33,7 @@ pub(crate) mod coverage;
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
-use telos_syntax::ast::{self, Literal, PatternKind};
+use telos_ir::ast::{self, Literal, PatternKind};
 
 use crate::codes;
 use crate::completion::Target;
