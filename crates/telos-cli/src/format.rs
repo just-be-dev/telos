@@ -192,6 +192,112 @@ mod tests {
         assert!(format_one(&program, "fn f(){ g( // retain\n) {} }").contains("// retain"));
     }
 
+    // Regression for the report from the std/cli work (telos-172): a trailing
+    // closure whose body has several lines lost its indentation. Every body
+    // line sits one level below the line that opens the closure, whatever the
+    // context, and the closing brace returns to that line's level.
+    #[test]
+    fn multiline_trailing_closures() {
+        let program = formatter();
+        // Unindented input: the formatter alone decides every level.
+        let flat = r#"fn main() {
+let a = apply() fn(n) {
+let m = n + 1
+m
+}
+let b = twice(1) fn(n: Int) -> Int {
+// kept
+twice(n) fn(k) {
+let j = k + 1
+j
+}
+}
+let c =
+apply fn(n) {
+let m = n
+m
+}
+let d = 1
+|> twice fn(n) {
+let m = n
+m
+}
+let e = [
+twice(1) fn(n) {
+let m = n
+m
+},
+]
+let f = match a {
+1 => apply fn(n) {
+let m = n
+m
+}
+_ => twice(
+1,
+fn(n) {
+let m = n
+m
+},
+)
+}
+let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+let who = cli.text(m, "name") ?? ""
+cli.print(who)
+}
+}
+"#;
+        let expected = r#"fn main() {
+    let a = apply fn(n) {
+        let m = n + 1
+        m
+    }
+    let b = twice(1) fn(n: Int) -> Int {
+        // kept
+        twice(n) fn(k) {
+            let j = k + 1
+            j
+        }
+    }
+    let c =
+        apply fn(n) {
+            let m = n
+            m
+        }
+    let d = 1
+        |> twice fn(n) {
+            let m = n
+            m
+        }
+    let e = [
+        twice(1) fn(n) {
+            let m = n
+            m
+        },
+    ]
+    let f = match a {
+        1 => apply fn(n) {
+            let m = n
+            m
+        }
+        _ => twice(
+            1,
+            fn(n) {
+                let m = n
+                m
+            },
+        )
+    }
+    let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+        let who = cli.text(m, "name") ?? ""
+        cli.print(who)
+    }
+}
+"#;
+        assert_eq!(format_one(&program, flat), expected);
+        assert_eq!(format_one(&program, expected), expected);
+    }
+
     #[test]
     fn formatter_golden_cases() {
         let program = formatter();

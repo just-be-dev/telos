@@ -515,17 +515,17 @@ chosen command's handler, and `run` turns everything into an `Output`
 arguments or writes anywhere: the host passes the strings in and writes the
 `Output`. `mise run telos:app FILE [ARG...]` is that host (below).
 
-```text
+```telos
 import std/cli
 import std/string
 
 fn main(argv: List<String>) -> cli.Output {
     let name = cli.argument("name", "Whom to greet") |> cli.default("world")
     let times = cli.option("times", "How often") |> cli.short("n") |> cli.integer() |> cli.default("1")
-    let hello = cli.command("hello", "Say hello", [name, times], fn(m: cli.Matches) {
+    let hello = cli.command("hello", "Say hello", [name, times]) fn(m: cli.Matches) {
         let who = cli.text(m, "name") ?? ""
         cli.exit(0, string.repeat("Hello, {who}!\n", cli.int(m, "times") ?? 1), "")
-    })
+    }
     cli.run(cli.group("greet", "A greeter", [], [hello]) |> cli.version("1.0.0"), argv)
 }
 ```

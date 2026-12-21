@@ -524,3 +524,38 @@ fn typed_paths_respect_module_visibility_through_aliases() {
     rejects(host("import api\nfn main() { api.Token<Int>.Make(1) }"), "opaque");
     rejects(host("import api\ntype Alias = api.Token<Int>\nfn main() { Alias.Make(1) }"), "opaque");
 }
+
+/// A local in one module named like a function of the importer (`problem`) is not a use
+/// of it: the importer's function does not join the module's generic functions in one
+/// declaration group, so they stay generic for the call made with a `String` payload.
+/// Found in `std/cli`, whose locals had been renamed to avoid it.
+#[test]
+fn locals_named_like_an_importers_functions_keep_generics_generic() {
+    let lib = "pub type Box<A> = { item: A }
+
+fn finish<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    problem == None ? {
+        problem = Some(\"x\")
+    }
+    b
+}
+
+pub fn resolve<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    while problem == None {
+        problem = Some(\"y\")
+    }
+    finish(b)
+}
+";
+    let main = |body: &str| {
+        format!(
+            "import lib\n\nfn problem() -> String {{\n    {body}\n}}\n\nfn main() {{ problem() }}\n"
+        )
+    };
+    let host = |main: String| MemoryHost::new().with("lib", lib).with("main", main);
+    assert_eq!(run(host(main("lib.resolve({ item: \"s\" }).item"))).as_deref(), Ok("\"s\""));
+    // The instantiation is still checked against its use.
+    rejects(host(main("lib.resolve({ item: 1 }).item")), "expected String, found Int");
+}

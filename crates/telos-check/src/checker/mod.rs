@@ -2138,154 +2138,262 @@ impl<'p> Checker<'p> {
 
 // --- dependencies ----------------------------------------------------------------------------------
 
-/// Names a declaration's bodies mention (an over-approximation of its global dependencies).
+/// Global names a declaration's bodies mention (an over-approximation of its global
+/// dependencies). A name is left out only where a local binding certainly shadows it:
+/// a spurious edge would merge the declaration into its callee's group, where the
+/// callee is still monomorphic and its type parameters clash with the caller's.
 fn mentions(decl: Checked<'_>) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut m = Mentions::default();
     match decl {
-        Checked::Fn(d) => mention_stmts(&d.body.stmts, &mut out),
+        Checked::Fn(d) => {
+            m.bind_params(&d.params);
+            m.stmts(&d.body.stmts);
+        }
         Checked::Impl(d) => {
-            mention_stmts(&d.init, &mut out);
+            // Parameters and setup bindings are in scope in every clause (`check_impl`).
+            m.bind_params(&d.params);
+            m.stmts_open(&d.init);
             for c in &d.clauses {
-                mention_expr(&c.body, &mut out);
+                m.scoped(|m| {
+                    c.patterns.iter().for_each(|p| m.bind_pattern(p));
+                    if let Some(k) = &c.resume {
+                        m.bind(&k.name);
+                    }
+                    m.expr(&c.body);
+                });
             }
         }
         Checked::Machine(d) => {
-            mention_stmts(&d.init, &mut out);
-            mention_expr(&d.initial, &mut out);
+            m.bind_params(&d.params);
+            m.stmts_open(&d.init);
+            m.expr(&d.initial);
             for c in &d.clauses {
-                mention_expr(&c.body, &mut out);
+                m.scoped(|m| {
+                    m.bind_pattern(&c.state);
+                    c.patterns.iter().for_each(|p| m.bind_pattern(p));
+                    m.expr(&c.body);
+                });
             }
         }
     }
-    out
+    m.out
 }
 
-fn mention_stmts(stmts: &[Stmt], out: &mut HashSet<String>) {
-    for s in stmts {
-        match &s.kind {
-            StmtKind::Let { init, .. } => mention_expr(init, out),
-            StmtKind::Assign { value, .. } => mention_expr(value, out),
-            StmtKind::SetField { path, value, .. } => {
-                for selector in path {
-                    if let telos_syntax::ast::Selector::Index { index, .. } = selector {
-                        mention_expr(index, out);
+/// The walk behind [`mentions`]: the names mentioned so far, and the local names in
+/// scope at the current point (innermost last; shadowing only needs membership).
+#[derive(Default)]
+struct Mentions {
+    out: HashSet<String>,
+    bound: Vec<String>,
+}
+
+impl Mentions {
+    /// Run `f` in a nested scope: bindings it makes end with it.
+    fn scoped(&mut self, f: impl FnOnce(&mut Self)) {
+        let depth = self.bound.len();
+        f(self);
+        self.bound.truncate(depth);
+    }
+
+    fn bind(&mut self, name: &str) {
+        if name != "_" {
+            self.bound.push(name.to_owned());
+        }
+    }
+
+    fn bind_params(&mut self, params: &[Param]) {
+        params.iter().for_each(|p| self.bind(&p.name.name));
+    }
+
+    fn bind_pattern(&mut self, p: &telos_syntax::ast::Pattern) {
+        use telos_syntax::ast::PatternKind;
+        match &p.kind {
+            PatternKind::Wild | PatternKind::Lit(_) | PatternKind::Range { .. } => {}
+            PatternKind::Bind(name) => self.bind(&name.name),
+            PatternKind::Alias { pattern, name, .. } => {
+                self.bind_pattern(pattern);
+                self.bind(&name.name);
+            }
+            PatternKind::Tuple(items)
+            | PatternKind::Or(items)
+            | PatternKind::Ctor { args: items, .. }
+            | PatternKind::Request { args: items, .. } => {
+                items.iter().for_each(|i| self.bind_pattern(i));
+            }
+            PatternKind::Record { fields, rest } => {
+                for f in fields {
+                    match &f.pattern {
+                        Some(p) => self.bind_pattern(p),
+                        None => self.bind(&f.name.name),
                     }
                 }
-                mention_expr(value, out);
+                if let Some(rest) = rest {
+                    self.bind(&rest.name);
+                }
             }
-            StmtKind::LetPattern { init, .. } => mention_expr(init, out),
-            StmtKind::Expr(e) => mention_expr(e, out),
         }
     }
-}
 
-fn mention_expr(e: &Expr, out: &mut HashSet<String>) {
-    use telos_syntax::ast::{Arg, Else, LoopKind};
-    match &e.kind {
-        ExprKind::Var(name) => {
-            out.insert(name.clone());
+    /// A block: its bindings end with it.
+    fn stmts(&mut self, stmts: &[Stmt]) {
+        self.scoped(|m| m.stmts_open(stmts));
+    }
+
+    /// Statements whose bindings stay in scope after them (a setup).
+    fn stmts_open(&mut self, stmts: &[Stmt]) {
+        for s in stmts {
+            match &s.kind {
+                // The initializer is checked before the name is bound.
+                StmtKind::Let { name, init, .. } => {
+                    self.expr(init);
+                    self.bind(&name.name);
+                }
+                StmtKind::LetPattern { pattern, init } => {
+                    self.expr(init);
+                    self.bind_pattern(pattern);
+                }
+                StmtKind::Assign { value, .. } => self.expr(value),
+                StmtKind::SetField { path, value, .. } => {
+                    for selector in path {
+                        if let telos_syntax::ast::Selector::Index { index, .. } = selector {
+                            self.expr(index);
+                        }
+                    }
+                    self.expr(value);
+                }
+                StmtKind::Expr(e) => self.expr(e),
+            }
         }
-        ExprKind::Tuple(items) | ExprKind::Provision(items) => {
-            items.iter().for_each(|i| mention_expr(i, out))
+    }
+
+    fn arms(&mut self, arms: &[telos_syntax::ast::MatchArm]) {
+        for arm in arms {
+            self.scoped(|m| {
+                m.bind_pattern(&arm.pattern);
+                arm.guard.iter().for_each(|g| m.expr(g));
+                m.expr(&arm.body);
+            });
         }
-        ExprKind::Block(b) => mention_stmts(&b.stmts, out),
-        ExprKind::Lambda(l) => mention_stmts(&l.body.stmts, out),
-        ExprKind::If(i) => {
-            let mut next = Some(&**i);
-            while let Some(i) = next.take() {
-                mention_expr(&i.cond, out);
-                mention_stmts(&i.then.stmts, out);
-                match &i.otherwise {
-                    Some(Else::Block(b)) => mention_stmts(&b.stmts, out),
-                    Some(Else::If(inner)) => next = Some(inner),
-                    None => {}
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        use telos_syntax::ast::{Arg, Else, LoopKind};
+        match &e.kind {
+            ExprKind::Var(name) => {
+                if !self.bound.iter().any(|b| b == name) {
+                    self.out.insert(name.clone());
                 }
             }
-        }
-        ExprKind::Negate(x) => mention_expr(x, out),
-        ExprKind::Propagate { operand, .. } | ExprKind::Forward { operand, .. } => {
-            mention_expr(operand, out);
-        }
-        ExprKind::Binary { left, right, .. }
-        | ExprKind::Index { object: left, index: right, .. } => {
-            mention_expr(left, out);
-            mention_expr(right, out);
-        }
-        ExprKind::Member { object, .. } | ExprKind::Request(object, _) => mention_expr(object, out),
-        // Lifted before checking (see `lift`); added after it.
-        ExprKind::Impl(_) | ExprKind::Incoming { .. } | ExprKind::Evidence(_) => {}
-        ExprKind::Call { callee, args, .. } => {
-            mention_expr(callee, out);
-            for a in args {
-                if let Arg::Expr(a) = a {
-                    mention_expr(a, out);
+            ExprKind::Tuple(items) | ExprKind::Provision(items) | ExprKind::List(items) => {
+                items.iter().for_each(|i| self.expr(i));
+            }
+            ExprKind::Block(b) => self.stmts(&b.stmts),
+            ExprKind::Lambda(l) => self.scoped(|m| {
+                m.bind_params(&l.params);
+                m.stmts(&l.body.stmts);
+            }),
+            ExprKind::If(i) => {
+                let mut next = Some(&**i);
+                while let Some(i) = next.take() {
+                    self.expr(&i.cond);
+                    self.stmts(&i.then.stmts);
+                    match &i.otherwise {
+                        Some(Else::Block(b)) => self.stmts(&b.stmts),
+                        Some(Else::If(inner)) => next = Some(inner),
+                        None => {}
+                    }
                 }
             }
-        }
-        ExprKind::With(w) => {
-            mention_expr(&w.body, out);
-            mention_expr(&w.implementation, out);
-        }
-        ExprKind::Match(m) => {
-            mention_expr(&m.scrutinee, out);
-            for arm in &m.arms {
-                arm.guard.iter().for_each(|g| mention_expr(g, out));
-                mention_expr(&arm.body, out);
+            ExprKind::Negate(x) => self.expr(x),
+            ExprKind::Propagate { operand, .. } | ExprKind::Forward { operand, .. } => {
+                self.expr(operand);
             }
-        }
-        ExprKind::Catch { operand, arms, .. } => {
-            mention_expr(operand, out);
-            for arm in arms {
-                arm.guard.iter().for_each(|g| mention_expr(g, out));
-                mention_expr(&arm.body, out);
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index { object: left, index: right, .. } => {
+                self.expr(left);
+                self.expr(right);
             }
-        }
-        ExprKind::CausedBy { error, cause, .. } => {
-            mention_expr(error, out);
-            mention_expr(cause, out);
-        }
-        ExprKind::Record(entries) => {
-            for entry in entries {
-                match entry {
-                    telos_syntax::ast::RecordEntry::Field { value, .. } => mention_expr(value, out),
-                    telos_syntax::ast::RecordEntry::Spread(e) => mention_expr(e, out),
+            ExprKind::Member { object, .. } | ExprKind::Request(object, _) => self.expr(object),
+            // Lifted before checking (see `lift`); added after it.
+            ExprKind::Impl(_) | ExprKind::Incoming { .. } | ExprKind::Evidence(_) => {}
+            ExprKind::Call { callee, args, .. } => {
+                self.expr(callee);
+                for a in args {
+                    if let Arg::Expr(a) = a {
+                        self.expr(a);
+                    }
                 }
             }
-        }
-        ExprKind::Absent { operand, .. } => mention_expr(operand, out),
-        ExprKind::OptionalMember { object, .. } => mention_expr(object, out),
-        ExprKind::Coalesce { value, fallback, .. } => {
-            mention_expr(value, out);
-            mention_expr(fallback, out);
-        }
-        ExprKind::List(items) => items.iter().for_each(|i| mention_expr(i, out)),
-        ExprKind::Interp(parts) => {
-            for part in parts {
-                if let telos_syntax::ast::InterpPart::Expr(e) = part {
-                    mention_expr(e, out);
+            ExprKind::With(w) => {
+                self.expr(&w.implementation);
+                // `as alias` names the installation inside the handled body.
+                self.scoped(|m| {
+                    if let Some(alias) = &w.alias {
+                        m.bind(&alias.name);
+                    }
+                    m.expr(&w.body);
+                });
+            }
+            ExprKind::Match(m) => {
+                self.expr(&m.scrutinee);
+                self.arms(&m.arms);
+            }
+            ExprKind::Catch { operand, arms, .. } => {
+                self.expr(operand);
+                self.arms(arms);
+            }
+            ExprKind::CausedBy { error, cause, .. } => {
+                self.expr(error);
+                self.expr(cause);
+            }
+            ExprKind::Record(entries) => {
+                for entry in entries {
+                    match entry {
+                        telos_syntax::ast::RecordEntry::Field { value, .. } => self.expr(value),
+                        telos_syntax::ast::RecordEntry::Spread(e) => self.expr(e),
+                    }
                 }
             }
-        }
-        ExprKind::Loop(l) => {
-            match &l.kind {
-                LoopKind::Loop => {}
-                LoopKind::While(cond) => mention_expr(cond, out),
-                LoopKind::For { items, .. } => mention_expr(items, out),
+            ExprKind::Absent { operand, .. } => self.expr(operand),
+            ExprKind::OptionalMember { object, .. } => self.expr(object),
+            ExprKind::Coalesce { value, fallback, .. } => {
+                self.expr(value);
+                self.expr(fallback);
             }
-            mention_stmts(&l.body.stmts, out);
-        }
-        ExprKind::Break(value) | ExprKind::Return(value) => {
-            if let Some(value) = value {
-                mention_expr(value, out);
+            ExprKind::Interp(parts) => {
+                for part in parts {
+                    if let telos_syntax::ast::InterpPart::Expr(e) = part {
+                        self.expr(e);
+                    }
+                }
             }
+            ExprKind::Loop(l) => match &l.kind {
+                LoopKind::Loop => self.stmts(&l.body.stmts),
+                LoopKind::While(cond) => {
+                    self.expr(cond);
+                    self.stmts(&l.body.stmts);
+                }
+                LoopKind::For { binder, items, .. } => {
+                    self.expr(items);
+                    self.scoped(|m| {
+                        m.bind_pattern(binder);
+                        m.stmts(&l.body.stmts);
+                    });
+                }
+            },
+            ExprKind::Break(value) | ExprKind::Return(value) => {
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+            }
+            ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Str(_)
+            | ExprKind::Bool(_)
+            | ExprKind::TypePath(..)
+            | ExprKind::Unit
+            | ExprKind::Continue => {}
         }
-        ExprKind::Int(_)
-        | ExprKind::Float(_)
-        | ExprKind::Str(_)
-        | ExprKind::Bool(_)
-        | ExprKind::TypePath(..)
-        | ExprKind::Unit
-        | ExprKind::Continue => {}
     }
 }
 

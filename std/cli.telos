@@ -41,11 +41,11 @@ pub type Param = {
 
 // A flag, `--name`: present or not. Never required; `repeated` lets it be supplied
 // more than once (`-vvv`, see `count`).
-pub fn flag(name: String, about: String) -> Param {
+pub fn flag(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Named,
         kind: Switch,
         required: false,
@@ -57,11 +57,11 @@ pub fn flag(name: String, about: String) -> Param {
 
 // An option with a value, `--name VALUE` or `--name=VALUE`. Text and optional
 // unless changed with `integer`, `choice`, `required` or `default`.
-pub fn option(name: String, about: String) -> Param {
+pub fn option(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Named,
         kind: Text,
         required: false,
@@ -73,11 +73,11 @@ pub fn option(name: String, about: String) -> Param {
 
 // The next positional argument. Required unless changed with `optional` or
 // `default`.
-pub fn argument(name: String, about: String) -> Param {
+pub fn argument(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Positional,
         kind: Text,
         required: true,
@@ -89,11 +89,11 @@ pub fn argument(name: String, about: String) -> Param {
 
 // Every positional argument after the declared ones, and everything after
 // `--`. May be empty unless `required`.
-pub fn rest(name: String, about: String) -> Param {
+pub fn rest(name: String, help: String) -> Param {
     {
         name: name,
         short: "",
-        help: about,
+        help: help,
         role: Rest,
         kind: Text,
         required: false,
@@ -157,9 +157,9 @@ pub fn repeated(p: Param) -> Param {
 }
 
 // The placeholder shown for the value in help: `--out <file>`.
-pub fn value_name(p: Param, shown: String) -> Param {
+pub fn value_name(p: Param, placeholder: String) -> Param {
     mut updated = p
-    updated.value_name = shown
+    updated.value_name = placeholder
     updated
 }
 
@@ -186,16 +186,16 @@ pub fn group<A>(name: String, about: String, params: List<Param>, commands: List
 }
 
 // `--version` prints `NAME VERSION`. Use it on the root command.
-pub fn version<A>(c: Command<A>, release: String) -> Command<A> {
+pub fn version<A>(c: Command<A>, text: String) -> Command<A> {
     match c {
         Leaf(info, handler) => {
             mut updated = info
-            updated.version = release
+            updated.version = text
             Leaf(updated, handler)
         }
         Group(info, commands) => {
             mut updated = info
-            updated.version = release
+            updated.version = text
             Group(updated, commands)
         }
     }
@@ -316,8 +316,8 @@ pub type Outcome<A> = | Done(A) | Help(String) | Version(String)
 pub type Output = { code: Int, stdout: String, stderr: String }
 
 // `line` and a newline on standard output, status 0.
-pub fn print(line: String) -> Output {
-    { code: 0, stdout: "{line}\n", stderr: "" }
+pub fn print(text: String) -> Output {
+    { code: 0, stdout: "{text}\n", stderr: "" }
 }
 
 // `error: MESSAGE` on standard error, status 1.
@@ -958,11 +958,11 @@ fn suggest_among(name: String, prefix: String, candidates: List<String>) -> Stri
 
 // The candidate nearest to `target` by edit distance, if it is close enough to be
 // a likely typo (at most a third of its length, and at least one edit).
-fn closest(target: String, candidates: List<String>) -> String? {
+fn closest(word: String, candidates: List<String>) -> String? {
     mut best: String? = None
     mut best_distance = 0
     for candidate in candidates {
-        let d = distance(target, candidate)
+        let d = distance(word, candidate)
         let limit = max(1, scalar_count(candidate) / 3)
         d <= limit && (best == None || d < best_distance) ? {
             best = Some(candidate)
@@ -1020,11 +1020,11 @@ fn scalar_count(s: String) -> Int {
     n
 }
 
-fn drop<T>(items: List<T>, n: Int) -> List<T> {
+fn drop<T>(items: List<T>, count: Int) -> List<T> {
     mut out: List<T> = []
     mut i = 0
     for item in items {
-        i >= n ? {
+        i >= count ? {
             out = list.append(out, item)
         }
         i = i + 1
@@ -1045,8 +1045,8 @@ fn starts_with(s: String, prefix: String) -> Bool {
 }
 
 // `s` without its first `n` scalars.
-fn after(s: String, n: Int) -> String {
-    string.concat(drop(scalars(s), n))
+fn after(s: String, count: Int) -> String {
+    string.concat(drop(scalars(s), count))
 }
 
 // The text before and after the first `separator` (one scalar), or all of `s`
@@ -1122,10 +1122,10 @@ fn digit(c: String) -> Int? {
     }
 }
 
-fn list_has(words: List<String>, target: String) -> Bool {
+fn list_has(words: List<String>, word: String) -> Bool {
     mut found = false
     for w in words {
-        found = found || w == target
+        found = found || w == word
     }
     found
 }
