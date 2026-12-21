@@ -117,7 +117,8 @@ mise run bench:lua -- --json target/bench/lua/after.json    # on the optimized o
 The Lua side of the two files should agree within its MAD on a quiet machine; if it
 does not, the machine changed between the runs, and the Telos ratios are not
 comparable either. For Telos alone, `mise run bench:vm -- --baseline FILE` compares
-two VM runs directly.
+two VM runs directly. [docs/vm-performance.md](../../docs/vm-performance.md) records
+such a comparison: the register VM release against 97f23e2 and Lua 5.4.8.
 
 ## Adding a workload
 
