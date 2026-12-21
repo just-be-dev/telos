@@ -72,6 +72,14 @@ features, including [answer contracts](../../docs/answer-contracts.md).
 ## Checker limits
 
 - Local `let` bindings and closures are monomorphic, including their requirement rows.
+- A function that captures nothing can still invoke an argument twice or return
+  a borrowed argument. At a branch or mutable assignment, the capture checker
+  relies on a callable summary only when every reaching value shares it. A
+  nested closure reading a mutable cell cannot assume its initial summary.
+  This can reject safe calls through distinct but equivalent functions or a
+  captured cell that never changes. An immutable snapshot keeps its summary.
+  See [the generated cases](../telos/tests/callable_soundness.rs) for the
+  lifetime and one-shot checks (§6.4.1, §7).
 - `Heap` escape is decided per frame, conservatively: any capture that may leave the
   frame counts, without alias analysis.
 - Impl completeness beyond clause coverage, typed coverage of records and user

@@ -149,10 +149,10 @@ impl Val {
             }
             _ => None,
         };
+        // A callable with no captured roots can still retain its argument or
+        // invoke it twice. Only rely on a contract shared by both alternatives.
         let call = match (&self.call, &other.call) {
             (Some(a), Some(b)) if Rc::ptr_eq(a, b) => Some(a.clone()),
-            (Some(a), None) if other.roots.is_empty() => Some(a.clone()),
-            (None, Some(b)) if self.roots.is_empty() => Some(b.clone()),
             _ => None,
         };
         Self { roots, parts, call }
