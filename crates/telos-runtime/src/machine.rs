@@ -285,6 +285,8 @@ pub struct Machine {
     pub(crate) fuel: u64,
     /// Register vectors of finished fast frames, for reuse.
     pub(crate) fast_pool: Vec<Vec<Value>>,
+    /// An empty vector the fast path matches patterns into, kept for its capacity.
+    pub(crate) fast_bindings: Vec<Binding>,
 }
 
 /// The outcome of [`Machine::run`].
@@ -342,6 +344,7 @@ impl Machine {
             fast,
             fuel: 0,
             fast_pool: Vec::new(),
+            fast_bindings: Vec::new(),
         }
     }
 

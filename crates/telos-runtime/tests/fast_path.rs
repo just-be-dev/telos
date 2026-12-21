@@ -536,3 +536,38 @@ fn live_registers_survive_suspension_and_collection() {
         }
     }
 }
+
+/// Patterns matched without work lists and with them (alternatives, deep nesting),
+/// places updated in place or copied when shared, single-field variants, record
+/// construction with repeated names, and structural equality past its recursion
+/// depth: the shapes the allocation work (phase 3) changed.
+#[test]
+fn value_representations_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        "fn f(v) { match v {\n (1, x) | (x, 1) => x\n (a, b) => a * b\n } }\nfn main() { (f((1, 5)), f((7, 1)), f((3, 4))) }",
+        "fn f(v) { match v {\n Some((a, Some(b))) => a + b\n Some((a, None)) => a\n None => 0\n } }\nfn main() { (f(Some((1, Some(2)))), f(Some((3, None))), f(None)) }",
+        "fn f(v) { match v {\n { x: 1, y } => y\n { x, y: 2 } => x * 10\n _ => -1\n } }\nfn main() { (f({ x: 1, y: 9 }), f({ x: 4, y: 2 }), f({ x: 0, y: 0 }), f(3)) }",
+        "fn f(v) { match v {\n Some(x) as whole => (x, whole)\n None => (0, None)\n } }\nfn main() { (f(Some(2)), f(None)) }",
+        "fn f(v) { match v {\n 1..5 => \"low\"\n 7 => \"seven\"\n _ => \"other\"\n } }\nfn g(v) { match v {\n \"s\" => 1\n _ => 0\n } }\nfn main() { (f(3), f(7), f(9), g(\"s\"), g(\"t\")) }",
+        "fn f(v) { match v {\n DEEPPAT => x\n _ => 0\n } }\nfn wrap(v, n) { n == 0 ? { v } ?? { wrap(Some(v), n - 1) } }\nfn main() { (f(wrap(1, 40)), f(wrap(1, 39)), f(Some(1))) }",
+        "fn main() { let a = DEEPTUP\n let b = DEEPTUP\n (a == b, a != (0, 0), Some(a) == Some(b)) }",
+        "fn main() { let p = { x: [1, 2], y: { z: 3 } }\n mut q = p\n q.x[1] = 20\n q.y.z = 30\n mut r = q\n r.y.z = 300\n (p, q, r) }",
+        "fn main() { mut xs = [[1, 2], [3, 4]]\n let keep = xs[0]\n xs[0][1] = 9\n mut t = 0\n for i in 0..100 { xs[1][0] = i\n t = t + xs[1][0] }\n (xs, keep, t) }",
+        "fn main() { mut r = { f: fn(x) { x + 1 }, n: 1 }\n r.f = fn(x) { x * 2 }\n r.n = r.f(5)\n r.n }",
+        "fn main() { let n = 3\n mut r = { a: fn(u) { u }, b: fn(u) { n } }\n r.b = fn(u) { 2 }\n r.a = fn(u) { n + u }\n (r.b(0), r.a(1)) }",
+        "fn main() { let r = { b: 2, a: 1, ..{ c: 3, a: 0 } }\n (r, { a: 1, a: 2 }) }",
+        "fn main() { (Ok(1), Err(2), Some(3), None, Some(None) == Some(None), Ok(Some(1)) == Ok(Some(1))) }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        // Nested past the depth that pattern matching and equality recurse to.
+        let deep_pat = (0..40).fold("x".to_string(), |p, _| format!("Some({p})"));
+        let deep_tup = (0..20).fold("1".to_string(), |t, _| format!("({t}, 0)"));
+        let source = source.replace("DEEPPAT", &deep_pat).replace("DEEPTUP", &deep_tup);
+        match try_program(&source) {
+            Ok(p) => agree(&p, "main", &[], &source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}

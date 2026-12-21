@@ -2557,6 +2557,11 @@ pub(crate) fn deactivate(inst: &Installation) {
 
 /// Report what an installation keeps alive.
 pub(crate) fn trace_installation(inst: &Rc<Installation>, t: &mut Tracer) {
+    // Most installations a collection meets were traced already: check before
+    // allocating the work list.
+    if t.visited(Rc::as_ptr(inst)) {
+        return;
+    }
     trace_installations(vec![Rc::clone(inst)], t);
 }
 
@@ -2749,10 +2754,10 @@ pub(crate) fn trace_value(value: &HandlerValue, t: &mut Tracer) {
             }
         }
         Repr::Deferred(_) => {}
-        Repr::Installation(inst) => trace_installations(vec![Rc::clone(inst)], t),
+        Repr::Installation(inst) => trace_installation(inst, t),
         Repr::Op(o) => {
             if let Some(inst) = &o.target {
-                trace_installations(vec![Rc::clone(inst)], t);
+                trace_installation(inst, t);
             }
         }
         Repr::Resume(cell) => {
@@ -2829,7 +2834,7 @@ fn trace_continuation(k: &Continuation, t: &mut Tracer) {
 
 /// The parts of a clause frame other than an implicit clause's continuation.
 fn trace_clause(c: &ClauseFrame, t: &mut Tracer) {
-    trace_installations(vec![Rc::clone(&c.inst)], t);
+    trace_installation(&c.inst, t);
     if let ClauseKind::Explicit { cell, ctx, .. } = &c.kind {
         trace_ctx(ctx, t);
         t.value(&handler_value(Repr::Resume(Rc::clone(cell))));
@@ -2846,9 +2851,9 @@ pub(crate) fn trace_frame(frame: &HandlerFrame, t: &mut Tracer) {
             t.env(*env);
         }
         HandlerFrame::Rebind { ctx } => trace_ctx(ctx, t),
-        HandlerFrame::Owner(owner) => trace_installations(vec![Rc::clone(&owner.0)], t),
+        HandlerFrame::Owner(owner) => trace_installation(&owner.0, t),
         HandlerFrame::Prompt { inst, ctx, .. } => {
-            trace_installations(vec![Rc::clone(inst)], t);
+            trace_installation(inst, t);
             trace_ctx(ctx, t);
         }
         HandlerFrame::Clause(c) => {

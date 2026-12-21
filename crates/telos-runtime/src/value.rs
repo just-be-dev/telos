@@ -134,28 +134,35 @@ impl Tuple {
         &self.items
     }
 
-    /// The items of `rc`, moved out when it is the only reference and copied
-    /// otherwise, with whether any of them may hold an environment.
-    pub(crate) fn into_items(rc: Rc<Self>) -> (Vec<Value>, bool) {
-        match Rc::try_unwrap(rc) {
-            Ok(mut t) => (std::mem::take(&mut t.items).into_vec(), t.has_env),
-            Err(rc) => (rc.items.to_vec(), rc.has_env),
-        }
+    /// Change the item at `at` with `f`, keeping `has_env` exact; nothing if there
+    /// is no such item.
+    pub(crate) fn replace_with(&mut self, at: usize, f: impl FnOnce(&mut Value)) {
+        let Some(item) = self.items.get_mut(at) else { return };
+        let old_had = item.may_hold_env();
+        f(item);
+        let new_had = item.may_hold_env();
+        self.has_env =
+            rescan(self.has_env, old_had, new_had, || self.items.iter().any(Value::may_hold_env));
     }
+}
 
-    /// A tuple of `items` that differ from a tuple whose `has_env` was `had_env` only
-    /// at `slot`, whose old item's `may_hold_env` was `old_had`. Scans the items only
-    /// when an environment-holding item was replaced by one without.
-    pub(crate) fn replaced(items: Vec<Value>, had_env: bool, slot: usize, old_had: bool) -> Self {
-        let new_has = items.get(slot).is_some_and(Value::may_hold_env);
-        let has_env = if new_has || !had_env {
-            new_has
-        } else if !old_had {
-            true
-        } else {
-            items.iter().any(Value::may_hold_env)
-        };
-        Self { items: items.into_boxed_slice(), has_env }
+/// Copies only the outer container; the items are shared.
+impl Clone for Tuple {
+    fn clone(&self) -> Self {
+        Self { items: self.items.clone(), has_env: self.has_env }
+    }
+}
+
+/// Whether a container whose `has_env` was `had` may hold an environment after one
+/// item whose `may_hold_env` was `old_had` became one with `new_had`: scans the items
+/// only when an environment-holding item was replaced by one without.
+fn rescan(had: bool, old_had: bool, new_had: bool, scan: impl FnOnce() -> bool) -> bool {
+    if new_had || !had {
+        new_had
+    } else if !old_had {
+        true
+    } else {
+        scan()
     }
 }
 
@@ -170,31 +177,39 @@ pub struct Record {
 impl Record {
     /// A record of `fields`; a later field replaces an earlier one of the same name.
     #[must_use]
-    pub fn new(fields: Vec<(Name, Value)>) -> Self {
-        let mut sorted: Vec<(Name, Value)> = Vec::with_capacity(fields.len());
-        for (name, value) in fields {
-            match sorted.binary_search_by(|(n, _)| n.cmp(&name)) {
-                Ok(i) => sorted[i].1 = value,
-                Err(i) => sorted.insert(i, (name, value)),
-            }
+    pub fn new(mut fields: Vec<(Name, Value)>) -> Self {
+        // Sorted in place (the sort is stable), then each run of one name keeps its
+        // last value in the run's first entry.
+        if !fields.windows(2).all(|w| w[0].0 < w[1].0) {
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            fields.dedup_by(|later, kept| {
+                let same = later.0 == kept.0;
+                if same {
+                    std::mem::swap(&mut later.1, &mut kept.1);
+                }
+                same
+            });
         }
-        let has_env = sorted.iter().any(|(_, v)| v.may_hold_env());
-        Self { fields: sorted.into_boxed_slice(), has_env }
+        let has_env = fields.iter().any(|(_, v)| v.may_hold_env());
+        Self { fields: fields.into_boxed_slice(), has_env }
+    }
+
+    /// Change the value of the field at position `at` with `f`, keeping `has_env`
+    /// exact; nothing if there is no such field.
+    pub(crate) fn replace_with(&mut self, at: usize, f: impl FnOnce(&mut Value)) {
+        let Some((_, value)) = self.fields.get_mut(at) else { return };
+        let old_had = value.may_hold_env();
+        f(value);
+        let new_had = value.may_hold_env();
+        self.has_env = rescan(self.has_env, old_had, new_had, || {
+            self.fields.iter().any(|(_, v)| v.may_hold_env())
+        });
     }
 
     /// The fields, sorted by name.
     #[must_use]
     pub fn fields(&self) -> &[(Name, Value)] {
         &self.fields
-    }
-
-    /// The fields of `rc`, sorted by name, moved out when it is the only reference
-    /// and copied otherwise.
-    pub(crate) fn into_fields(rc: Rc<Self>) -> Vec<(Name, Value)> {
-        match Rc::try_unwrap(rc) {
-            Ok(mut r) => std::mem::take(&mut r.fields).into_vec(),
-            Err(rc) => rc.fields.to_vec(),
-        }
     }
 
     /// The position of field `name` in [`Record::fields`].
@@ -230,6 +245,13 @@ impl Record {
     }
 }
 
+/// Copies only the outer container; the values are shared.
+impl Clone for Record {
+    fn clone(&self) -> Self {
+        Self { fields: self.fields.clone(), has_env: self.has_env }
+    }
+}
+
 /// The nominal family of a [`Variant`] or [`Constructor`]: two families may both
 /// declare a tag without their values being equal.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -249,16 +271,53 @@ pub enum Family {
 pub struct Variant {
     family: Family,
     tag: Name,
-    fields: Box<[Value]>,
+    fields: Fields,
     has_env: bool,
+}
+
+/// A variant's fields: one field (`Ok(v)`, `Some(v)`, most constructors) is stored in
+/// the variant itself, so building it allocates once.
+#[derive(Debug)]
+enum Fields {
+    One(Value),
+    Many(Box<[Value]>),
+}
+
+impl Fields {
+    fn as_slice(&self) -> &[Value] {
+        match self {
+            Self::One(v) => std::slice::from_ref(v),
+            Self::Many(items) => items,
+        }
+    }
+
+    /// Move the fields out, leaving none.
+    fn take(&mut self) -> Vec<Value> {
+        match std::mem::replace(self, Self::Many(Box::default())) {
+            Self::One(v) => vec![v],
+            Self::Many(items) => items.into_vec(),
+        }
+    }
 }
 
 impl Variant {
     /// `tag(fields...)` of `family`.
     #[must_use]
-    pub fn new(family: Family, tag: Name, fields: Vec<Value>) -> Self {
+    pub fn new(family: Family, tag: Name, mut fields: Vec<Value>) -> Self {
+        if fields.len() == 1
+            && let Some(field) = fields.pop()
+        {
+            return Self::one(family, tag, field);
+        }
         let has_env = fields.iter().any(Value::may_hold_env);
-        Self { family, tag, fields: fields.into_boxed_slice(), has_env }
+        Self { family, tag, fields: Fields::Many(fields.into_boxed_slice()), has_env }
+    }
+
+    /// `tag(field)` of `family`.
+    #[must_use]
+    pub(crate) fn one(family: Family, tag: Name, field: Value) -> Self {
+        let has_env = field.may_hold_env();
+        Self { family, tag, fields: Fields::One(field), has_env }
     }
 
     /// The family.
@@ -276,7 +335,7 @@ impl Variant {
     /// The fields, in order.
     #[must_use]
     pub fn fields(&self) -> &[Value] {
-        &self.fields
+        self.fields.as_slice()
     }
 }
 
@@ -342,6 +401,26 @@ impl Partial {
 
 // --- construction helpers -------------------------------------------------------
 
+/// The tags of the prelude's `Ok`, `Err` and `Some`.
+#[derive(Clone, Copy)]
+enum Tag {
+    Ok,
+    Err,
+    Some,
+}
+
+thread_local! {
+    /// The prelude's tags, shared instead of allocated with each value.
+    static TAGS: [Name; 3] = [Rc::from("Ok"), Rc::from("Err"), Rc::from("Some")];
+    /// `None`, which has no fields: one value, shared.
+    static NONE: Value =
+        Value::Variant(Rc::new(Variant::new(Family::Option, Rc::from("None"), vec![])));
+}
+
+fn tag(t: Tag) -> Name {
+    TAGS.with(|tags| Rc::clone(&tags[t as usize]))
+}
+
 impl Value {
     /// A string value.
     #[must_use]
@@ -370,25 +449,25 @@ impl Value {
     /// `Ok(value)`.
     #[must_use]
     pub fn ok(value: Self) -> Self {
-        Self::Variant(Rc::new(Variant::new(Family::Result, "Ok".into(), vec![value])))
+        Self::Variant(Rc::new(Variant::one(Family::Result, tag(Tag::Ok), value)))
     }
 
     /// `Err(error)`.
     #[must_use]
     pub fn err(error: Self) -> Self {
-        Self::Variant(Rc::new(Variant::new(Family::Result, "Err".into(), vec![error])))
+        Self::Variant(Rc::new(Variant::one(Family::Result, tag(Tag::Err), error)))
     }
 
     /// `Some(value)`.
     #[must_use]
     pub fn some(value: Self) -> Self {
-        Self::Variant(Rc::new(Variant::new(Family::Option, "Some".into(), vec![value])))
+        Self::Variant(Rc::new(Variant::one(Family::Option, tag(Tag::Some), value)))
     }
 
     /// `None`.
     #[must_use]
     pub fn none() -> Self {
-        Self::Variant(Rc::new(Variant::new(Family::Option, "None".into(), vec![])))
+        NONE.with(Clone::clone)
     }
 
     /// An `error` value as a host builds it: `Value::error("NotFound", vec![])`.
@@ -452,7 +531,7 @@ fn drain(mut stack: Vec<Value>) {
             }
             Value::Variant(rc) => {
                 if let Ok(mut v) = Rc::try_unwrap(rc) {
-                    stack.extend(std::mem::take(&mut v.fields));
+                    stack.extend(v.fields.take());
                 }
             }
             Value::Record(rc) => {
@@ -473,25 +552,41 @@ fn drain(mut stack: Vec<Value>) {
     }
 }
 
+/// Whether dropping `value` would drop a container's contents: it is the last
+/// reference to a container. Otherwise dropping it only decrements a count, so a
+/// container whose items are all like that drops them in place, without the work list.
+fn owns_contents(value: &Value) -> bool {
+    match value {
+        Value::Tuple(rc) | Value::List(rc) => Rc::strong_count(rc) == 1,
+        Value::Variant(rc) => Rc::strong_count(rc) == 1,
+        Value::Record(rc) => Rc::strong_count(rc) == 1,
+        Value::Partial(rc) => Rc::strong_count(rc) == 1,
+        _ => false,
+    }
+}
+
 impl Drop for Tuple {
+    #[inline(never)]
     fn drop(&mut self) {
-        if !self.items.is_empty() {
+        if self.items.iter().any(owns_contents) {
             drain(std::mem::take(&mut self.items).into_vec());
         }
     }
 }
 
 impl Drop for Variant {
+    #[inline(never)]
     fn drop(&mut self) {
-        if !self.fields.is_empty() {
-            drain(std::mem::take(&mut self.fields).into_vec());
+        if self.fields.as_slice().iter().any(owns_contents) {
+            drain(self.fields.take());
         }
     }
 }
 
 impl Drop for Record {
+    #[inline(never)]
     fn drop(&mut self) {
-        if !self.fields.is_empty() {
+        if self.fields.iter().any(|(_, v)| owns_contents(v)) {
             drain(
                 std::mem::take(&mut self.fields).into_vec().into_iter().map(|(_, v)| v).collect(),
             );
@@ -500,10 +595,13 @@ impl Drop for Record {
 }
 
 impl Drop for Partial {
+    #[inline(never)]
     fn drop(&mut self) {
-        let mut stack = vec![std::mem::replace(&mut self.callee, Value::Unit)];
-        stack.extend(std::mem::take(&mut self.args).into_iter().flatten());
-        drain(stack);
+        if owns_contents(&self.callee) || self.args.iter().flatten().any(owns_contents) {
+            let mut stack = vec![std::mem::replace(&mut self.callee, Value::Unit)];
+            stack.extend(std::mem::take(&mut self.args).into_iter().flatten());
+            drain(stack);
+        }
     }
 }
 
@@ -513,6 +611,44 @@ impl Drop for Partial {
 /// tuples and variants of them.
 #[must_use]
 pub fn is_comparable(value: &Value) -> bool {
+    comparable_within(value, SHALLOW).unwrap_or_else(|| comparable_deep(value))
+}
+
+/// How deep equality and comparability recurse before they use a work list.
+const SHALLOW: u32 = 16;
+
+/// [`is_comparable`] recursing at most `depth` levels; `None` past that.
+fn comparable_within(value: &Value, depth: u32) -> Option<bool> {
+    let items = match value {
+        Value::Unit
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Range(_) => return Some(true),
+        Value::Tuple(t) | Value::List(t) => t.items(),
+        Value::Variant(x) => x.fields(),
+        Value::Record(r) => {
+            let depth = depth.checked_sub(1)?;
+            for (_, v) in r.fields() {
+                if !comparable_within(v, depth)? {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+        _ => return Some(false),
+    };
+    let depth = depth.checked_sub(1)?;
+    for v in items {
+        if !comparable_within(v, depth)? {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+fn comparable_deep(value: &Value) -> bool {
     let mut stack = vec![value];
     while let Some(v) = stack.pop() {
         match v {
@@ -523,7 +659,7 @@ pub fn is_comparable(value: &Value) -> bool {
             | Value::Str(_)
             | Value::Range(_) => {}
             Value::Tuple(t) | Value::List(t) => stack.extend(t.items.iter()),
-            Value::Variant(x) => stack.extend(x.fields.iter()),
+            Value::Variant(x) => stack.extend(x.fields()),
             Value::Record(r) => stack.extend(r.fields.iter().map(|(_, v)| v)),
             _ => return false,
         }
@@ -535,8 +671,57 @@ pub fn is_comparable(value: &Value) -> bool {
 /// only to themselves.
 #[must_use]
 pub fn values_equal(a: &Value, b: &Value) -> bool {
-    let mut stack = vec![(a, b)];
-    while let Some(pair) = stack.pop() {
+    equal_within(a, b, SHALLOW).unwrap_or_else(|| equal_deep(a, b))
+}
+
+/// [`values_equal`] recursing at most `depth` levels; `None` past that.
+fn equal_within(a: &Value, b: &Value, depth: u32) -> Option<bool> {
+    let pairs = |xs: &[Value], ys: &[Value]| {
+        let depth = depth.checked_sub(1)?;
+        for (x, y) in xs.iter().zip(ys) {
+            if !equal_within(x, y, depth)? {
+                return Some(false);
+            }
+        }
+        Some(true)
+    };
+    match (a, b) {
+        (Value::List(x), Value::List(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
+            if x.items.len() != y.items.len() {
+                return Some(false);
+            }
+            pairs(&x.items, &y.items)
+        }
+        (Value::Variant(x), Value::Variant(y)) => {
+            if x.family != y.family || x.tag != y.tag || x.fields().len() != y.fields().len() {
+                return Some(false);
+            }
+            pairs(x.fields(), y.fields())
+        }
+        (Value::Record(x), Value::Record(y)) => {
+            if x.fields.len() != y.fields.len()
+                || !x.fields.iter().zip(y.fields.iter()).all(|((a, _), (b, _))| a == b)
+            {
+                return Some(false);
+            }
+            let depth = depth.checked_sub(1)?;
+            for ((_, x), (_, y)) in x.fields.iter().zip(y.fields.iter()) {
+                if !equal_within(x, y, depth)? {
+                    return Some(false);
+                }
+            }
+            Some(true)
+        }
+        (Value::List(_) | Value::Tuple(_) | Value::Variant(_) | Value::Record(_), _) => Some(false),
+        _ => Some(equal_deep(a, b)),
+    }
+}
+
+fn equal_deep(a: &Value, b: &Value) -> bool {
+    // A pair of leaves needs no work list.
+    let mut stack = Vec::new();
+    let mut next = Some((a, b));
+    while let Some(pair) = next.take().or_else(|| stack.pop()) {
         match pair {
             (Value::Unit, Value::Unit) => {}
             (Value::Bool(x), Value::Bool(y)) if x == y => {}
@@ -553,9 +738,11 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
                 stack.extend(x.items.iter().zip(y.items.iter()));
             }
             (Value::Variant(x), Value::Variant(y))
-                if x.family == y.family && x.tag == y.tag && x.fields.len() == y.fields.len() =>
+                if x.family == y.family
+                    && x.tag == y.tag
+                    && x.fields().len() == y.fields().len() =>
             {
-                stack.extend(x.fields.iter().zip(y.fields.iter()));
+                stack.extend(x.fields().iter().zip(y.fields()));
             }
             (Value::Record(x), Value::Record(y))
                 if x.fields.len() == y.fields.len()
@@ -655,9 +842,9 @@ pub fn format_value(value: &Value) -> String {
             }
             Value::Variant(x) => {
                 out.push_str(source_name(&x.tag));
-                if !x.fields.is_empty() {
+                if !x.fields().is_empty() {
                     out.push('(');
-                    push_list(&mut stack, &x.fields);
+                    push_list(&mut stack, x.fields());
                 }
             }
             Value::Record(r) if r.fields.is_empty() => out.push_str("{}"),

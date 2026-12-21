@@ -220,6 +220,9 @@ pub(crate) struct Tracer {
     seen: HashSet<usize>,
     /// Handler values still to trace.
     deferred: Vec<Value>,
+    /// The work list of [`Tracer::value`], kept between calls so that tracing a
+    /// value allocates only when the list must grow.
+    work: Vec<Value>,
     /// The compiled code, for the live registers of fast frames.
     pub(crate) fast: Option<std::rc::Rc<crate::fast::Table>>,
 }
@@ -237,12 +240,22 @@ impl Tracer {
         self.seen.insert(ptr as usize)
     }
 
+    /// Whether the object at `ptr` was visited in this collection already.
+    pub(crate) fn visited<T>(&self, ptr: *const T) -> bool {
+        self.seen.contains(&(ptr as usize))
+    }
+
     /// Report a value as live.
     pub(crate) fn value(&mut self, value: &Value) {
         if !value.may_hold_env() {
             return;
         }
-        let mut stack = vec![value.clone()];
+        if let Value::Closure(c) = value {
+            self.env(c.env);
+            return;
+        }
+        let mut stack = std::mem::take(&mut self.work);
+        stack.push(value.clone());
         while let Some(v) = stack.pop() {
             if !v.may_hold_env() {
                 continue;
@@ -286,6 +299,7 @@ impl Tracer {
                 | Value::Builtin(_) => {}
             }
         }
+        self.work = stack;
     }
 }
 

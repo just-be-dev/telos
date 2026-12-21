@@ -2043,8 +2043,9 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         (binder, "for", code.span(node))
                     }
                 };
-                let mut out = Vec::new();
+                let mut out = std::mem::take(&mut m.fast_bindings);
                 if !crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
+                    m.fast_bindings = out;
                     return Err(defect(
                         codes::NON_EXHAUSTIVE,
                         format!(
@@ -2054,11 +2055,12 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         Some(span),
                     ));
                 }
-                for b in out {
+                for b in out.drain(..) {
                     if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
                         regs[*r as usize] = b.value;
                     }
                 }
+                m.fast_bindings = out;
             }
             Op::Place { root, start, aux } => {
                 let Aux::Place { node, index } = &fun.aux[aux as usize] else {
@@ -2239,10 +2241,10 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 let Node::Pattern(p) = code.node(*node) else {
                     return Err(internal("not a match"));
                 };
-                let mut out = Vec::new();
+                let mut out = std::mem::take(&mut m.fast_bindings);
                 let pattern = p.arms()[*arm as usize].pattern();
                 if crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
-                    for b in out {
+                    for b in out.drain(..) {
                         if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
                             regs[*r as usize] = b.value;
                         }
@@ -2250,6 +2252,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 } else {
                     pc = to;
                 }
+                m.fast_bindings = out;
             }
             Op::NoMatch { src, node } => {
                 return Err(defect(

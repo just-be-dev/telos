@@ -35,7 +35,7 @@ use crate::lists;
 use crate::lower::{Global, Lowerer};
 use crate::machine::{Env, Frame, Machine, defect};
 use crate::patterns::CtorInfo;
-use crate::value::{Constructor, Family, Name, Record, Tuple, Value, Variant, format_value};
+use crate::value::{Constructor, Family, Name, Record, Value, Variant, format_value};
 
 /// A lowered data expression.
 #[derive(Debug)]
@@ -415,8 +415,8 @@ pub(crate) fn check_place(
     path: &[PlaceStep],
     indices: &[Value],
     span: Option<Span>,
-) -> Result<Vec<usize>, Diagnostic> {
-    let mut positions = Vec::with_capacity(path.len());
+) -> Result<Positions, Diagnostic> {
+    let mut positions = Positions::default();
     let mut current = root;
     let mut indices = indices.iter();
     for step in path {
@@ -453,58 +453,70 @@ pub(crate) fn check_place(
     Ok(positions)
 }
 
+/// The positions [`check_place`] found, one per selector: inline for the short
+/// paths programs write, so checking a place does not allocate.
+#[derive(Debug, Default)]
+pub(crate) struct Positions {
+    inline: [usize; 4],
+    len: usize,
+    more: Vec<usize>,
+}
+
+impl Positions {
+    fn push(&mut self, at: usize) {
+        if let Some(slot) = self.inline.get_mut(self.len) {
+            *slot = at;
+        } else {
+            if self.more.is_empty() {
+                self.more.extend_from_slice(&self.inline);
+            }
+            self.more.push(at);
+        }
+        self.len += 1;
+    }
+}
+
+impl std::ops::Deref for Positions {
+    type Target = [usize];
+
+    fn deref(&self) -> &[usize] {
+        if self.more.is_empty() { &self.inline[..self.len] } else { &self.more }
+    }
+}
+
 /// The commit's second half: `root` with the value at `positions` (from
 /// [`check_place`] on the same `root` and `path`) replaced by `value`. Every record
-/// and list on the path is rebuilt, reusing its storage when nothing else refers to
+/// and list on the path is rebuilt, or updated in place when nothing else refers to
 /// it; everything off the path is shared. Runs no code and cannot fail.
 pub(crate) fn build_place(
-    root: Value,
+    mut root: Value,
     path: &[PlaceStep],
     positions: &[usize],
     value: Value,
 ) -> Value {
-    enum Hole {
-        Record(Vec<(Name, Value)>, usize),
-        List { items: Vec<Value>, at: usize, had_env: bool, old_had: bool },
+    replace_at(&mut root, path, positions, value);
+    root
+}
+
+/// Replace the value at `positions` under `slot`, one container per level (a path is
+/// as long as the program wrote it). `check_place` vetted the shape; a step that finds
+/// another leaves `slot` as it is.
+fn replace_at(slot: &mut Value, path: &[PlaceStep], positions: &[usize], value: Value) {
+    let (Some((step, path)), Some((&at, positions))) =
+        (path.split_first(), positions.split_first())
+    else {
+        *slot = value;
+        return;
+    };
+    match (step, slot) {
+        (PlaceStep::Field(_), Value::Record(r)) => {
+            Rc::make_mut(r).replace_with(at, |child| replace_at(child, path, positions, value));
+        }
+        (PlaceStep::Index { .. }, Value::List(t)) => {
+            Rc::make_mut(t).replace_with(at, |child| replace_at(child, path, positions, value));
+        }
+        _ => {}
     }
-    let mut holes = Vec::with_capacity(path.len());
-    let mut current = root;
-    for (step, &at) in path.iter().zip(positions) {
-        // `check_place` vetted the shape; anything else keeps the old value.
-        current = match (step, current) {
-            (PlaceStep::Field(_), Value::Record(r)) => {
-                let mut fields = Record::into_fields(r);
-                let Some(slot) = fields.get_mut(at) else { return Value::Unit };
-                let child = std::mem::replace(&mut slot.1, Value::Unit);
-                holes.push(Hole::Record(fields, at));
-                child
-            }
-            (PlaceStep::Index { .. }, Value::List(t)) => {
-                let (mut items, had_env) = Tuple::into_items(t);
-                let Some(slot) = items.get_mut(at) else { return Value::Unit };
-                let child = std::mem::replace(slot, Value::Unit);
-                let old_had = child.may_hold_env();
-                holes.push(Hole::List { items, at, had_env, old_had });
-                child
-            }
-            (_, other) => return other,
-        };
-    }
-    drop(current);
-    let mut out = value;
-    while let Some(hole) = holes.pop() {
-        out = match hole {
-            Hole::Record(mut fields, at) => {
-                fields[at].1 = out;
-                Value::Record(Rc::new(Record::new(fields)))
-            }
-            Hole::List { mut items, at, had_env, old_had } => {
-                items[at] = out;
-                Value::List(Rc::new(Tuple::replaced(items, had_env, at, old_had)))
-            }
-        };
-    }
-    out
 }
 
 /// Report the scopes and values `frame` keeps alive.
