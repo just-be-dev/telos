@@ -1,0 +1,84 @@
+// Independently mounted children. The parent sees a view and a lifetime,
+// never the child's model or message type.
+import ui
+import ui.{Command, Step, View, Node}
+
+// Applying a local message can change a cell and request post-render work.
+pub type Action = | Run(fn() -> List<Command> requires Heap)
+
+pub type Instance = {
+    snapshot: fn() -> Node<Action> requires Heap,
+    disconnect: fn() -> Unit requires Heap,
+}
+
+// Each instance shares its cells between snapshot, delivery and teardown.
+// The action captures the message at draw time and reads the model at delivery.
+pub fn create<S, M, E>(
+    initial: S,
+    transition: fn(S, M) -> Step<S, E>,
+    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    report: fn(E) -> Unit requires Heap,
+    cancel: fn() -> Unit requires Heap,
+) -> Instance requires Heap {
+    mut model = initial
+    mut connected = true
+
+    let deliver = fn(message: M) -> List<Command> requires Heap {
+        connected == false ? {
+            return []
+        }
+        let step = transition(model, message)
+        model = step.model
+        // A report can remove this very child before the next report.
+        for event in step.events {
+            connected ? report(event)
+        }
+        connected ? step.commands ?? []
+    }
+
+    let send = fn(message: M) -> Action {
+        Run(fn -> List<Command> requires Heap {
+            deliver(message)
+        })
+    }
+    let snapshot = fn -> Node<Action> requires Heap {
+        let current = model
+        let active = connected
+        ui.build(fn -> Unit requires View<Action> {
+            active ? paint(current, send)
+        })
+    }
+    let disconnect = fn -> Unit requires Heap {
+        connected ? {
+            connected = false
+            cancel()
+        }
+    }
+    { snapshot: snapshot, disconnect: disconnect }
+}
+
+pub fn run(action: Action) -> List<Command> requires Heap {
+    match action {
+        Run(apply) => apply()
+    }
+}
+
+// Release the live children on every exit, including a cancelled Dom.Next.
+pub fn mount(
+    release: fn() -> Unit requires { Heap, ui.Dom },
+    draw: fn() -> Node<Action> requires Heap,
+) -> Unit requires { ui.Dom, Heap } {
+    bracket(fn {}, fn(_) {
+        release()
+    }) fn(_) {
+        mut commands: List<Command> = []
+        mut first = 0
+        loop {
+            // Start a fresh range of listeners so a queued event cannot
+            // reach a different component in the same position.
+            let input = ui.frame(draw(), commands, first)
+            first = input.next_id
+            commands = run(input.message)
+        }
+    }
+}

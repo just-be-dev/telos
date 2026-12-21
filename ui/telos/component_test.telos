@@ -1,0 +1,61 @@
+// A saved handler can outlive the tree that produced it. Cancel tries to
+// deliver that same handler again while the first report is still running.
+import ui
+import ui.{Command, Step, View}
+import component
+import component.{Action, Run}
+
+fn update(model: Int, delta: Int) -> Step<Int, Int> {
+    ui.set(model + delta) |> ui.emit(1) |> ui.emit(2) |> ui.focus("removed")
+}
+
+fn view(model: Int, send: fn(Int) -> Action) -> Unit requires View<Action> {
+    ui.button {
+        ui.on_click(send(1))
+    }
+}
+
+pub fn disconnect_during_delivery() -> Bool requires Heap {
+    mut reports = 0
+    mut cancellations = 0
+    mut late: Action = Run(fn -> List<Command> requires Heap {
+        []
+    })
+    mut close: fn() -> Unit requires Heap = fn -> Unit requires Heap {}
+    let child = component.create(0, update, view, fn(n: Int) -> Unit requires Heap {
+        reports += n
+        close()
+    }) {
+        cancellations += 1
+        component.run(late)
+        ()
+    }
+    close = child.disconnect
+    let tree = ui.render(child.snapshot())
+    match ui.dispatch(tree.handlers, { handler: 0, value: "", key: "", checked: false }) {
+        Some(action) => {
+            late = action
+            let pending = component.run(action)
+            child.disconnect()
+            let stale = component.run(action)
+            let empty = ui.render(child.snapshot())
+            reports == 1 && cancellations == 1 && List.length(pending) == 0 &&
+            List.length(stale) == 0 && List.length(empty.nodes) == 0
+        }
+        None => false
+    }
+}
+
+// Make release observable through the test port after it interrupts Dom.Next.
+pub fn until_cancelled() -> Unit requires { Heap, ui.Dom } {
+    mut cancelled = false
+    let child = component.create(0, update, view, fn(_) {}) {
+        cancelled = true
+    }
+    component.mount(fn {
+        child.disconnect()
+        cancelled ? ui.Dom.Perform(.Focus("released"))
+    }) {
+        child.snapshot()
+    }
+}

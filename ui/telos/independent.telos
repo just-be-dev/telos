@@ -1,0 +1,85 @@
+import ui
+import ui.{Command, Step, View}
+import component
+import component.{Instance, Action, Run}
+import tasks/composer
+import tasks/composer.{Submitted, ComposerEvent}
+
+type Message = | Add | Publish
+type Event = | Published(Int)
+
+fn update(count: Int, message: Message) -> Step<Int, Event> {
+    match message {
+        Add => ui.set(count + 1)
+        Publish => ui.set(count) |> ui.emit(Published(count))
+    }
+}
+
+fn counter(label: String, report: fn(Event) -> Unit requires Heap) -> Instance requires Heap {
+    component.create(0, update, fn(count: Int, send: fn(Message) -> Action) -> Unit requires View<Action> {
+        ui.section {
+            ui.key(label)
+            ui.button {
+                ui.text("Add to {label}")
+                ui.on_click(send(Add))
+            }
+            ui.span {
+                ui.text("{label} = {count}")
+            }
+            ui.button {
+                ui.text("Publish {label}")
+                ui.on_click(send(Publish))
+            }
+        }
+    }, report, fn {})
+}
+
+pub fn main() -> Unit requires { ui.Dom, Heap } {
+    mut status = ""
+    let publish = fn(event: Event) -> Unit requires Heap {
+        match event {
+            Published(n) => {
+                status = "Published {n}"
+            }
+        }
+    }
+    mut left = counter("Left", publish)
+    let right = counter("Right", publish)
+    let form = component.create(composer.init(), composer.update, composer.view, fn(event: ComposerEvent) -> Unit requires Heap {
+        match event {
+            Submitted(title) => {
+                status = "Submitted {title}"
+            }
+        }
+    }, fn {})
+    let replace = Run(fn -> List<Command> requires Heap {
+        left.disconnect()
+        left = counter("Left", publish)
+        []
+    })
+    component.mount(fn {
+        form.disconnect()
+        right.disconnect()
+        left.disconnect()
+    }) {
+        let left_view = left.snapshot()
+        let right_view = right.snapshot()
+        let form_view = form.snapshot()
+        let announcement = status
+        ui.build(fn -> Unit requires View<Action> {
+            ui.main {
+                ui.node(left_view)
+                ui.node(right_view)
+                ui.node(form_view)
+                ui.button {
+                    ui.text("Replace left")
+                    ui.on_click(replace)
+                }
+                ui.p {
+                    ui.attr("role", "status")
+                    ui.text(announcement)
+                }
+            }
+        })
+    }
+}
