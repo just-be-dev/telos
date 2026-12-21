@@ -89,7 +89,7 @@ fn bench_workloads_agree_with_the_reference_engine() {
         .filter(|p| p.extension().is_some_and(|e| e == "telos"))
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 10, "the ten bench/vm workloads");
+    assert_eq!(paths.len(), 15, "the fifteen bench/vm workloads");
     for path in &paths {
         let name = path.file_stem().and_then(|s| s.to_str()).expect("name");
         let text = std::fs::read_to_string(path).expect("reads");

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::alloc::Traffic;
 use crate::options::Options;
 use crate::system::Machine;
+use crate::wasm::Wasm;
 use crate::workload::Workload;
 
 /// Summary of one set of samples.
@@ -66,6 +67,7 @@ pub(crate) struct Measured {
     pub(crate) warmup_runs: usize,
     pub(crate) cpu: Option<Stats>,
     pub(crate) wall: Option<Stats>,
+    pub(crate) wasm: Option<Wasm>,
 }
 
 impl Measured {
@@ -85,6 +87,7 @@ impl Measured {
             warmup_runs: 0,
             cpu: None,
             wall: None,
+            wasm: None,
         }
     }
 
@@ -104,7 +107,7 @@ fn ms(d: Duration) -> String {
     format!("{:.3}", d.as_secs_f64() * 1e3)
 }
 
-pub(crate) fn header(compare: bool) -> String {
+pub(crate) fn header(compare: bool, wasm: bool) -> String {
     let mut h = format!(
         "{:<15}{:<10}{:>5}{:>12}{:>7}{:>12}{:>12}{:>10}{:>10}{:>13}{:>9}{:>6}{:>11}{:>10}",
         "workload",
@@ -122,6 +125,9 @@ pub(crate) fn header(compare: bool) -> String {
         "allocs",
         "peak KB"
     );
+    if wasm {
+        h.push_str(&format!("{:>8}{:>12}{:>7}{:>12}", "W runs", "Wasm ms", "±mad", "Wasm/native"));
+    }
     if compare {
         h.push_str(&format!("{:>11}", "vs base"));
     }
@@ -158,6 +164,20 @@ pub(crate) fn row(m: &Measured, baseline: Option<&Baseline>) -> String {
         m.traffic.map_or("-".to_owned(), |t| t.allocs.to_string()),
         m.traffic.map_or("-".to_owned(), |t| format!("{:.0}", t.peak as f64 / 1024.0)),
     );
+    if let Some(wasm) = &m.wasm {
+        let ratio = match m.wall {
+            Some(native) if !native.median.is_zero() => {
+                format!("{:.2}×", wasm.wall.median.as_secs_f64() / native.median.as_secs_f64())
+            }
+            _ => "-".to_owned(),
+        };
+        r.push_str(&format!(
+            "{:>8}{:>12}{:>6.1}%{ratio:>12}",
+            wasm.wall.runs,
+            ms(wasm.wall.median),
+            wasm.wall.mad * 100.0
+        ));
+    }
     if let Some(b) = baseline {
         r.push_str(&match (b.figures.get(&m.name), m.figure()) {
             (Some(base), Some(now)) if !now.is_zero() => {
@@ -222,7 +242,7 @@ pub(crate) fn json(
     let workloads: Vec<Value> = results
         .iter()
         .map(|m| {
-            json!({
+            let mut entry = json!({
                 "name": m.name,
                 "kind": m.kind,
                 "error": m.error,
@@ -241,7 +261,12 @@ pub(crate) fn json(
                 "warmup_runs": m.warmup_runs,
                 "cpu": stats_json(m.cpu),
                 "wall": stats_json(m.wall),
-            })
+            });
+            if let Some(wasm) = &m.wasm {
+                entry["wasm"] = wasm.details.clone();
+                entry["wasm"]["wall"] = stats_json(Some(wasm.wall));
+            }
+            entry
         })
         .collect();
     let doc = json!({

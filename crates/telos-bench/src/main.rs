@@ -23,6 +23,7 @@ mod cpu;
 mod options;
 mod report;
 mod system;
+mod wasm;
 mod workload;
 
 use std::path::Path;
@@ -89,7 +90,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    println!("{}", report::header(baseline.is_some()));
+    println!("{}", report::header(baseline.is_some(), options.wasm));
     let mut results = Vec::new();
     let mut failed = false;
     for w in &workloads {
@@ -194,6 +195,12 @@ fn measure(options: &Options, w: &Workload) -> Measured {
         wall.push(elapsed);
         if let (Some(a), Some(b)) = (c0, c1) {
             cpu.push(b.saturating_sub(a));
+        }
+    }
+    if options.wasm {
+        match wasm::measure(options, w, &artifact, m.requests) {
+            Ok(measured) => m.wasm = Some(measured),
+            Err(e) => return m.failed(e),
         }
     }
     m.wall = Stats::of(&wall);
