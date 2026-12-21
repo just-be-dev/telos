@@ -559,3 +559,27 @@ pub fn resolve<A>(b: Box<A>) -> Box<A> {
     // The instantiation is still checked against its use.
     rejects(host(main("lib.resolve({ item: 1 }).item")), "expected String, found Int");
 }
+
+#[test]
+fn reference_observer_sees_the_resolved_value_at_the_written_name() {
+    let mut host = MemoryHost::new()
+        .with("lib", "pub fn increment(n: Int) { n + 1 }")
+        .with("main", "import lib\nimport lib.{increment as inc}\nfn shadow(inc: Int) { inc }\nfn main() { inc(lib.increment(2)) }");
+    let mut uses = Vec::new();
+    let linked = telos_modules::load_graph_with_references(
+        &mut host,
+        "main",
+        telos_modules::Limits::default(),
+        &mut |span, name| uses.push((span, name.to_owned())),
+    )
+    .expect("links");
+    let written: Vec<_> = uses
+        .iter()
+        .map(|(span, target)| {
+            let (source, local) = linked.sources.local(*span).expect("location");
+            (source.slice(local).expect("written name"), target.as_str())
+        })
+        .collect();
+    assert_eq!(written, [("inc", "increment@lib"), ("increment", "increment@lib")]);
+    assert_eq!(linked.program, load_graph(&mut host, "main").expect("links").program);
+}
