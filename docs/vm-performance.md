@@ -8,8 +8,9 @@ PUC Lua 5.4.8.
 
 ## Summary
 
-- Telos CPU time per execution fell on 9 of 10 workloads: geometric mean **1.42×
-  faster** than 97f23e2 (1.11× to 2.53×). `host_calls` is unchanged (0.98×).
+- Telos CPU time per execution: geometric mean **1.42× faster** than 97f23e2 over
+  all 10 workloads (range 0.98× to 2.53×). 9 of 10 improved, by 1.11× to 2.53×;
+  `host_calls` is unchanged (0.98×, within 2% of the baseline).
 - Stock Lua 5.4.8 is still faster on every workload. Against Lua, by match class
   (never pooled): **same** 4.07× → **3.17×** slower, **ported** 18.69× → **10.13×**
   slower, **approx** 4.41× → **3.13×** slower.
