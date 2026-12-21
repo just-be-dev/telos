@@ -336,6 +336,22 @@ enum Op {
         to: u32,
         node: NodeId,
     },
+    /// Jump to `to` if `a op b`: the test at the bottom of a rotated `while` loop,
+    /// so an iteration ends in one instruction instead of a jump and a test.
+    LoopCmp {
+        op: Cmp,
+        a: Reg,
+        b: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    LoopCmpI {
+        op: Cmp,
+        a: Reg,
+        n: i32,
+        to: u32,
+        node: NodeId,
+    },
     /// Any other binary operator.
     Binary {
         op: BinaryOp,
@@ -404,6 +420,18 @@ enum Op {
     CallGlobal {
         dst: Reg,
         aux: u32,
+        start: Reg,
+        n: u16,
+        cap: Cap,
+        tail: bool,
+    },
+    /// [`Op::CallGlobal`] once [`link`] has found that it always takes the fast
+    /// path: the callee is compiled function `fun` (with no environment, as a
+    /// global's), takes `n` arguments and is statically infallible, so the call
+    /// skips the closure and [`direct`]'s checks.
+    CallDirect {
+        dst: Reg,
+        fun: FnId,
         start: Reg,
         n: u16,
         cap: Cap,
@@ -698,11 +726,11 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
             e.uses.push(a as usize);
             e.kills.push(dst as usize);
         }
-        Op::BrCmp { a, b, to, .. } => {
+        Op::BrCmp { a, b, to, .. } | Op::LoopCmp { a, b, to, .. } => {
             e.uses.extend([a as usize, b as usize]);
             e.to = Some(to);
         }
-        Op::BrCmpI { a, to, .. } => {
+        Op::BrCmpI { a, to, .. } | Op::LoopCmpI { a, to, .. } => {
             e.uses.push(a as usize);
             e.to = Some(to);
         }
@@ -730,7 +758,8 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
                 e.parks = true;
             }
         }
-        Op::CallGlobal { dst, start, n, cap: k, tail, .. } => {
+        Op::CallGlobal { dst, start, n, cap: k, tail, .. }
+        | Op::CallDirect { dst, start, n, cap: k, tail, .. } => {
             range(&mut e, start, n as usize);
             cap(&mut e, k);
             if tail {
@@ -1008,13 +1037,25 @@ pub(crate) fn frame(
 
 fn take_regs(m: &mut Machine, n: usize) -> Vec<Value> {
     let mut regs = m.fast_pool.pop().unwrap_or_default();
-    regs.resize(n, Value::Unit);
+    fill(&mut regs, n);
     regs
+}
+
+/// Grow `regs` to `n` registers of `()`: written out, as `Vec::resize` clones its
+/// value through `Value::clone`, a call per register.
+#[inline(always)]
+fn fill(regs: &mut Vec<Value>, n: usize) {
+    regs.extend(std::iter::repeat_with(|| Value::Unit).take(n.saturating_sub(regs.len())));
 }
 
 fn recycle(m: &mut Machine, mut regs: Vec<Value>) {
     if m.fast_pool.len() < 256 && regs.capacity() <= 1024 {
-        regs.clear();
+        // Popped one by one, so a scalar register costs no call to `Value`'s drop.
+        while let Some(v) = regs.pop() {
+            if scalar(&v) {
+                std::mem::forget(v);
+            }
+        }
         m.fast_pool.push(regs);
     }
 }
@@ -1168,23 +1209,66 @@ fn cmp_op(op: Cmp) -> BinaryOp {
     }
 }
 
+// The arithmetic and comparison instructions are guarded fast paths: two `Int`s
+// that fit an `i64` (and a result that does) are computed inline; anything else
+// (a big `Int`, an overflow to promote, a `Float`, a type error with its span)
+// goes to the tree walker's `machine::binary` out of line, so the dispatch loop
+// keeps only the inline case.
+
 /// `a op b` for any operands, as the tree walker computes it.
+#[inline(always)]
 fn compare(code: &Code, op: Cmp, a: &Value, b: &Value, node: NodeId) -> Result<bool, Diagnostic> {
-    if let Some((x, y)) = small_pair(a, b) {
-        return Ok(cmp_small(op, x, y));
+    match small_pair(a, b) {
+        Some((x, y)) => Ok(cmp_small(op, x, y)),
+        None => compare_slow(code, op, a, b, node),
     }
+}
+
+/// `a op n` for a small `Int` constant `n`.
+#[inline(always)]
+fn compare_imm(code: &Code, op: Cmp, a: &Value, n: i32, node: NodeId) -> Result<bool, Diagnostic> {
+    match small(a) {
+        Some(x) => Ok(cmp_small(op, x, i64::from(n))),
+        None => compare_slow(code, op, a, &Value::Int(Int::from(i64::from(n))), node),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn compare_slow(
+    code: &Code,
+    op: Cmp,
+    a: &Value,
+    b: &Value,
+    node: NodeId,
+) -> Result<bool, Diagnostic> {
     match machine::binary(cmp_op(op), a.clone(), b.clone(), code.span(node))? {
         Value::Bool(b) => Ok(b),
         _ => Err(internal("a comparison without a Bool")),
     }
 }
 
-fn arith(code: &Code, op: Arith, a: &Value, b: &Value, node: NodeId) -> Result<Value, Diagnostic> {
-    if let Some((x, y)) = small_pair(a, b)
-        && let Some(n) = arith_small(op, x, y)
-    {
-        return Ok(Value::Int(Int::from(n)));
-    }
+#[cold]
+#[inline(never)]
+fn arith_imm_slow(
+    code: &Code,
+    op: Arith,
+    a: &Value,
+    n: i32,
+    node: NodeId,
+) -> Result<Value, Diagnostic> {
+    arith_slow(code, op, a, &Value::Int(Int::from(i64::from(n))), node)
+}
+
+#[cold]
+#[inline(never)]
+fn arith_slow(
+    code: &Code,
+    op: Arith,
+    a: &Value,
+    b: &Value,
+    node: NodeId,
+) -> Result<Value, Diagnostic> {
     machine::binary(arith_op(op), a.clone(), b.clone(), code.span(node))
 }
 
@@ -1235,13 +1319,44 @@ fn collection_due(m: &Machine) -> bool {
     }
 }
 
+/// The budget left while [`exec`] runs: a copy the dispatch loop keeps in a
+/// register, written back to the caller's counter however `exec` returns (a
+/// decrement through the `&mut` itself was a load and a store per instruction).
+struct Fuel<'a> {
+    left: u64,
+    out: &'a mut u64,
+}
+
+impl std::ops::Deref for Fuel<'_> {
+    type Target = u64;
+    fn deref(&self) -> &u64 {
+        &self.left
+    }
+}
+
+impl std::ops::DerefMut for Fuel<'_> {
+    fn deref_mut(&mut self) -> &mut u64 {
+        &mut self.left
+    }
+}
+
+impl Drop for Fuel<'_> {
+    fn drop(&mut self) {
+        *self.out = self.left;
+    }
+}
+
 /// Run `f` until the tree walker takes over, the budget runs out or the run's entry
 /// completes.
 #[allow(clippy::too_many_lines, reason = "one dispatch loop")]
 fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnostic> {
+    let mut fuel = Fuel { left: *fuel, out: fuel };
     let table = Rc::clone(&m.fast);
     let code = Rc::clone(&m.code);
     let mut fun = table.get(f.fun).ok_or_else(|| internal("not a compiled function"))?;
+    // The running frame's `pc`, kept out of `f` while it runs; written back before
+    // `f` is parked.
+    let mut pc = f.pc;
 
     // Complete the running frame with a value or an expected error, continuing with
     // the fast frame below it, if any.
@@ -1252,6 +1367,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
             match deliver(m, outcome) {
                 Some(next) => {
                     f = next;
+                    pc = f.pc;
                     fun = table.get(f.fun).ok_or_else(|| internal("not compiled"))?;
                     continue;
                 }
@@ -1293,7 +1409,11 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 for r in &mut regs[n..] {
                     set(r, Value::Unit);
                 }
-                regs.resize(next.regs, Value::Unit);
+                if regs.len() < next.regs {
+                    fill(regs, next.regs);
+                } else {
+                    regs.truncate(next.regs);
+                }
                 f.fun = callee_fun;
                 f.env = callee_env;
                 f.mode = ReturnMode::Forward;
@@ -1313,6 +1433,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     *slot = take(a);
                 }
                 f.then = Then::Store($dst);
+                f.pc = pc;
                 let caller = std::mem::replace(
                     &mut f,
                     FastFrame {
@@ -1327,7 +1448,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 );
                 m.push(Frame::Fast(caller));
             }
-            f.pc = 0;
+            pc = 0;
             fun = next;
             continue;
         }};
@@ -1336,13 +1457,14 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
     loop {
         if *fuel == 0 {
             f.then = Then::Ignore;
+            f.pc = pc;
             m.push(Frame::Fast(f));
             m.give(Value::Unit);
             return Ok(());
         }
         *fuel -= 1;
-        let op = fun.ops[f.pc as usize];
-        f.pc += 1;
+        let op = fun.ops[pc as usize];
+        pc += 1;
         let regs = &mut f.regs;
         match op {
             Op::Const { dst, k } => set(&mut regs[dst as usize], dup(&fun.consts[k as usize])),
@@ -1381,20 +1503,19 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 }
             }
             Op::Arith { op, dst, a, b, node } => {
-                let v = arith(&code, op, &regs[a as usize], &regs[b as usize], node)?;
+                let (x, y) = (&regs[a as usize], &regs[b as usize]);
+                let v = match small_pair(x, y).and_then(|(x, y)| arith_small(op, x, y)) {
+                    Some(r) => Value::Int(Int::from(r)),
+                    None => arith_slow(&code, op, x, y, node)?,
+                };
                 set(&mut regs[dst as usize], v);
             }
             Op::ArithI { op, dst, a, n, node } => {
-                let fast = small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n)));
-                let v = match (fast, &regs[a as usize]) {
-                    (Some(r), _) => Value::Int(Int::from(r)),
-                    (None, other) => machine::binary(
-                        arith_op(op),
-                        other.clone(),
-                        Value::Int(Int::from(i64::from(n))),
-                        code.span(node),
-                    )?,
-                };
+                let v =
+                    match small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n))) {
+                        Some(r) => Value::Int(Int::from(r)),
+                        None => arith_imm_slow(&code, op, &regs[a as usize], n, node)?,
+                    };
                 set(&mut regs[dst as usize], v);
             }
             Op::Cmp { op, dst, a, b, node } => {
@@ -1402,28 +1523,29 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::CmpI { op, dst, a, n, node } => {
-                let v = match (small(&regs[a as usize]), &regs[a as usize]) {
-                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
-                    (None, other) => {
-                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
-                    }
-                };
+                let v = compare_imm(&code, op, &regs[a as usize], n, node)?;
                 set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::BrCmp { op, a, b, to, node } => {
                 if !compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
-                    f.pc = to;
+                    pc = to;
                 }
             }
             Op::BrCmpI { op, a, n, to, node } => {
-                let holds = match (small(&regs[a as usize]), &regs[a as usize]) {
-                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
-                    (None, other) => {
-                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
-                    }
-                };
+                let holds = compare_imm(&code, op, &regs[a as usize], n, node)?;
                 if !holds {
-                    f.pc = to;
+                    pc = to;
+                }
+            }
+            Op::LoopCmp { op, a, b, to, node } => {
+                if compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
+                    pc = to;
+                }
+            }
+            Op::LoopCmpI { op, a, n, to, node } => {
+                let holds = compare_imm(&code, op, &regs[a as usize], n, node)?;
+                if holds {
+                    pc = to;
                 }
             }
             Op::Binary { op, dst, a, b, node } => {
@@ -1449,10 +1571,10 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 };
                 set(&mut regs[dst as usize], v);
             }
-            Op::Jump { to } => f.pc = to,
+            Op::Jump { to } => pc = to,
             Op::JumpIfNot { cond, to, node, kind } => match &regs[cond as usize] {
                 Value::Bool(true) => {}
-                Value::Bool(false) => f.pc = to,
+                Value::Bool(false) => pc = to,
                 other => {
                     let what = match kind {
                         CondKind::If => "conditional predicate must be a Bool",
@@ -1467,7 +1589,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 }
             },
             Op::Short { reg, or, to, node } => match &regs[reg as usize] {
-                Value::Bool(b) if *b == or => f.pc = to,
+                Value::Bool(b) if *b == or => pc = to,
                 Value::Bool(_) => {}
                 _ => {
                     let op = if or { BinaryOp::Or } else { BinaryOp::And };
@@ -1585,10 +1707,15 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                             return m.call_closure_tail(c, args, site);
                         }
                         f.then = if tail { Then::Return } else { Then::Store(dst) };
+                        f.pc = pc;
                         m.push(Frame::Fast(f));
                         return m.apply(callee_value, args, site, capture);
                     }
                 }
+            }
+            Op::CallDirect { dst, fun: callee, start, n, cap, tail } => {
+                let next = table.get(callee).ok_or_else(|| internal("not compiled"))?;
+                enter!((callee, None), next, start as usize, n as usize, dst, cap, tail);
             }
             Op::CallGlobal { dst, aux, start, n, cap, tail } => {
                 let Aux::Global { k, node } = &fun.aux[aux as usize] else {
@@ -1613,6 +1740,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     return m.call_closure_tail(c, args, site);
                 }
                 f.then = Then::Store(dst);
+                f.pc = pc;
                 m.push(Frame::Fast(f));
                 return m.apply(callee_value, args, site, false);
             }
@@ -1631,6 +1759,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     let object = regs[obj as usize].clone();
                     f.then = Then::Store(dst);
                     m.fuel = *fuel;
+                    f.pc = pc;
                     m.push(Frame::Fast(f));
                     return crate::handlers::select_member(m, object, name, *construct, span);
                 }
@@ -1694,6 +1823,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     recycle(m, std::mem::take(&mut f.regs));
                 } else {
                     f.then = if tail { Then::Return } else { Then::Store(dst) };
+                    f.pc = pc;
                     m.push(Frame::Fast(f));
                 }
                 m.eval_next(node, env, capture);
@@ -1855,7 +1985,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     Some(item) => regs[dst as usize] = item,
                     None => {
                         regs[s] = Value::Unit;
-                        f.pc = to;
+                        pc = to;
                     }
                 }
             }
@@ -1872,7 +2002,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     _ => return Err(bad_step(&code, node, &answer)),
                 };
                 match step {
-                    None => f.pc = to,
+                    None => pc = to,
                     Some((i, s)) => {
                         regs[item as usize] = i;
                         regs[state as usize] = s;
@@ -1997,6 +2127,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     // limit) before the frame continues, as after a delegation.
                     f.then = Then::Ignore;
                     m.fuel = *fuel;
+                    f.pc = pc;
                     m.push(Frame::Fast(f));
                     m.give(Value::Unit);
                     return Ok(());
@@ -2037,6 +2168,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                             let object = regs[obj as usize].clone();
                             f.then = Then::Store(dst);
                             m.fuel = *fuel;
+                            f.pc = pc;
                             m.push(Frame::Fast(f));
                             return crate::handlers::select_member(m, object, name, false, span);
                         }
@@ -2060,7 +2192,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     crate::data::option(&regs[src as usize], "??", Some(code.span(node)))?
                 {
                     set(&mut regs[dst as usize], v);
-                    f.pc = to;
+                    pc = to;
                 }
             }
             Op::Match { src, aux, to } => {
@@ -2079,7 +2211,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         }
                     }
                 } else {
-                    f.pc = to;
+                    pc = to;
                 }
             }
             Op::NoMatch { src, node } => {
@@ -2176,19 +2308,7 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         let id = FnId::try_from(id).unwrap_or(FnId::MAX);
         let mut compiler = Compiler::new(code, globals);
         compiler.top_level = top.contains(&id);
-        let result = compiler.function(fun);
-        if std::env::var_os("TELOS_FAST_DUMP").is_some() {
-            match &result {
-                Ok(f) => {
-                    eprintln!("fn {id} ({} regs):", f.regs);
-                    for (i, op) in f.ops.iter().enumerate() {
-                        eprintln!("  {i:3} {op:?}");
-                    }
-                }
-                Err(why) => eprintln!("fn {id}: rejected: {why}"),
-            }
-        }
-        match result {
+        match compiler.function(fun) {
             Ok(f) => table.fns.push(Some(f)),
             Err(why) => {
                 table.fns.push(None);
@@ -2197,6 +2317,20 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         }
     }
     table.functions = table.fns.len();
+    link(code, &mut table);
+    if std::env::var_os("TELOS_FAST_DUMP").is_some() {
+        for (id, f) in table.fns.iter().enumerate() {
+            match f {
+                Some(f) => {
+                    eprintln!("fn {id} ({} regs):", f.regs);
+                    for (i, op) in f.ops.iter().enumerate() {
+                        eprintln!("  {i:3} {op:?}");
+                    }
+                }
+                None => eprintln!("fn {id}: rejected: {}", table.why(id as FnId).unwrap_or("?")),
+            }
+        }
+    }
     for body in crate::handlers::clause_bodies(globals) {
         if table.bodies.contains_key(&body) {
             continue;
@@ -2215,6 +2349,30 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         }
     }
     table
+}
+
+/// Turn each [`Op::CallGlobal`] whose callee [`direct`] would always accept into
+/// an [`Op::CallDirect`]: a compiled function with no environment, taking that
+/// many arguments, that is statically
+/// [`Fallible::No`](crate::fallible::Fallible::No), so [`eligible`] holds whatever
+/// the machine's state. Clause bodies are compiled later and call nothing directly.
+fn link(code: &Code, table: &mut Table) {
+    let params: Vec<Option<usize>> =
+        table.fns.iter().map(|f| f.as_ref().map(|f| f.params)).collect();
+    for f in table.fns.iter_mut().flatten() {
+        for i in 0..f.ops.len() {
+            if let Op::CallGlobal { dst, aux, start, n, cap, tail } = f.ops[i]
+                && let Aux::Global { k, .. } = &f.aux[aux as usize]
+                && let Value::Closure(c) = &f.consts[*k as usize]
+                && c.env.is_none()
+                && c.arity == usize::from(n)
+                && params.get(c.fun as usize).copied().flatten() == Some(usize::from(n))
+                && matches!(code.fun(c.fun).fallible, crate::fallible::Fallible::No)
+            {
+                f.ops[i] = Op::CallDirect { dst, fun: c.fun, start, n, cap, tail };
+            }
+        }
+    }
 }
 
 /// Run clause body `node` in `env` on the fast path, if it is compiled: the frame
@@ -2376,6 +2534,8 @@ impl<'a> Compiler<'a> {
             | Op::Short { to, .. }
             | Op::BrCmp { to, .. }
             | Op::BrCmpI { to, .. }
+            | Op::LoopCmp { to, .. }
+            | Op::LoopCmpI { to, .. }
             | Op::ForNext { to, .. }
             | Op::Stepped { to, .. }
             | Op::Coalesce { to, .. }
@@ -2585,6 +2745,50 @@ impl<'a> Compiler<'a> {
         let j = self.emit(Op::JumpIfNot { cond: r, to: 0, node: at, kind });
         self.next = mark;
         Ok(j)
+    }
+
+    /// Whether `cond` compiles to a compare-and-branch, so a `while` loop testing it
+    /// can be rotated (see [`Op::LoopCmp`]).
+    fn compares(&self, cond: NodeId) -> bool {
+        matches!(self.code.node(cond), Node::Binary { op, .. } if cmp_of(*op).is_some())
+    }
+
+    /// The bottom test of a rotated `while` loop: compare as [`Compiler::cond`]
+    /// does, jumping back to `body` while the comparison holds.
+    fn loop_test(&mut self, cond: NodeId, body: u32) -> Result<(), Reject> {
+        let Node::Binary { op, left, right } = self.code.node(cond) else {
+            return Err("not a comparison");
+        };
+        let c = cmp_of(*op).ok_or("not a comparison")?;
+        let mark = self.next;
+        let a = self.operand(*left, &[*right])?;
+        match self.small(*right) {
+            Some(n) => self.emit(Op::LoopCmpI { op: c, a, n, to: body, node: cond }),
+            None => {
+                let b = self.operand(*right, &[])?;
+                self.emit(Op::LoopCmp { op: c, a, b, to: body, node: cond })
+            }
+        };
+        self.next = mark;
+        Ok(())
+    }
+
+    /// Compile `node` for its effects only: a block's statements without the `()`
+    /// it would yield, anything else into a temporary.
+    fn discard(&mut self, node: NodeId) -> Result<(), Reject> {
+        if let Node::Block(b) = self.code.node(node) {
+            let saved = (self.locals.len(), self.next);
+            for i in 0..b.stmts.len() {
+                self.stmt(node, i)?;
+            }
+            self.restore(saved);
+            return Ok(());
+        }
+        let mark = self.next;
+        let t = self.alloc()?;
+        self.expr(node, t, CAP_NO)?;
+        self.next = mark;
+        Ok(())
     }
 
     /// Statement `index` of block `node`, not in tail position.
@@ -3137,10 +3341,23 @@ impl<'a> Compiler<'a> {
                     cont: Some(top),
                     conts: Vec::new(),
                 });
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(None)?;
+            }
+            // Rotated: the test once before the first iteration and then at the
+            // bottom of each, as often and in the same order as at the top.
+            LoopNode::While(cond) if self.compares(*cond) => {
+                let exit = self.cond(*cond, node)?;
+                let top = self.here();
+                self.loops.push(LoopCtx { res, breaks: Vec::new(), cont: None, conts: Vec::new() });
+                self.discard(body)?;
+                let test = self.here();
+                if let Some(l) = self.loops.last_mut() {
+                    l.cont = Some(test);
+                }
+                self.loop_test(*cond, top)?;
+                self.end_loop(Some(exit))?;
             }
             LoopNode::While(cond) => {
                 let top = self.here();
@@ -3151,8 +3368,7 @@ impl<'a> Compiler<'a> {
                     cont: Some(top),
                     conts: Vec::new(),
                 });
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
@@ -3171,8 +3387,7 @@ impl<'a> Compiler<'a> {
                     conts: Vec::new(),
                 });
                 self.binder(binder, item, node)?;
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
@@ -3205,8 +3420,7 @@ impl<'a> Compiler<'a> {
                     conts: Vec::new(),
                 });
                 self.binder(binder, item, node)?;
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
