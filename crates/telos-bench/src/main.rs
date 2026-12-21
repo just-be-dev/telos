@@ -18,6 +18,7 @@
 //! Sampling stops after `--time` seconds per workload once `--min-runs` samples exist,
 //! or at `--max-runs`; a run longer than `--run-limit` aborts its workload.
 
+mod alloc;
 mod cpu;
 mod options;
 mod report;
@@ -33,6 +34,10 @@ use telos_embed::{CallError, Execution, HostValue, Program, Progress};
 use crate::options::Options;
 use crate::report::{Measured, Stats};
 use crate::workload::Workload;
+
+/// Counts the heap traffic of each workload's untimed verification run.
+#[global_allocator]
+static ALLOCATOR: alloc::Counted = alloc::Counted;
 
 /// Evaluation steps per [`Execution::step`] in a timed run, as the CLI's slice; the
 /// slice only bounds how long the run goes between time-limit checks.
@@ -137,10 +142,13 @@ fn measure(options: &Options, w: &Workload) -> Measured {
     };
     m.load = Some(sample_load(&bytes));
 
-    // Verify the result, then count steps, before any timing.
+    // Verify the result and count its heap traffic, then count steps, before any
+    // timing.
     let limit = Duration::from_secs_f64(options.run_limit);
-    match run(&program, w, SLICE, limit) {
+    let (outcome, traffic) = alloc::count(|| run(&program, w, SLICE, limit));
+    match outcome {
         Ok(outcome) => {
+            m.traffic = Some(traffic);
             let got = outcome.value.to_string();
             if got != w.expect {
                 return m.failed(format!("expected {} but got {got}", w.expect));
