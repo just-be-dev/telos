@@ -14,13 +14,13 @@ type Decision =
     | Timeout
 
 fn review(artifact: String) -> Result<Unit, Denied | Expired> requires Wait {
-    let inbox = Effect<Wait>.Receive(artifact)
-    let reply = Effect<Wait>.Map(inbox, Reply)
-    let timer = Effect<Wait>.Sleep(seconds(300))
-    let timeout = Effect<Wait>.Map(timer, fn(unit) {
-        Timeout
-    })
-    match (Effect.perform(Effect<Wait>.Choose([reply, timeout]))) {
+    let reply = Effect<Wait>.Receive(artifact)
+        |> Effect<Wait>.Map(Reply)
+    let timeout = Effect<Wait>.Sleep(seconds(300))
+        |> Effect<Wait>.Map fn(unit) {
+            Timeout
+        }
+    match (Effect<Wait>.Choose([reply, timeout]) |> Effect.perform) {
         Reply(answer) => answer == "approve" ? () ?? Denied
         Timeout => Expired
     }
@@ -34,13 +34,13 @@ fn release(artifact: String)
     -> Result<String, UnsafeArtifact | Denied | Expired> requires { Scanner, Wait, Registry }
 {
     // Scope exit waits for both tasks. A failed child cancels its sibling.
-    Task.scope(fn {
-        Task.Fork(fn {
+    (Task.scope {
+        Task.Fork {
             scan(artifact)
-        })
-        Task.Fork(fn {
+        }
+        Task.Fork {
             review(artifact)
-        })
+        }
         ()
     })!
     Registry.Publish(artifact)
