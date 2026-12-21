@@ -322,6 +322,16 @@ fn a_reply_insertion_on_a_non_pair_is_a_defect() {
 // --- checkers, end to end ------------------------------------------------------------
 
 const CHECKERS: &str = include_str!("../../../examples/checkers/checkers.telos");
+
+/// The example loaded as a host loads it: through the checker, which links the
+/// traversal prelude (`reversed`) and elaborates what the example leaves implicit
+/// (a `Piece` where a `Piece?` is expected).
+fn checked_program(text: &str) -> Program {
+    let source = Source::new("checkers", text).expect("small");
+    let loaded = telos_check::load(&source, telos_check::LoadPolicy::RequireVerified)
+        .unwrap_or_else(|e| panic!("checkers loads: {:?}", e.diagnostics));
+    Program::load_checked(&loaded.into_checked().0).expect("loads")
+}
 const BLACK: &str = "Man(Black)";
 const WHITE: &str = "Man(White)";
 
@@ -335,7 +345,7 @@ fn scenario(first: &str, pieces: &[(&str, &str)]) -> Program {
             format!("board = put(board, {{ row: {row}, col: {col} }}, Some({piece}))\n")
         })
         .collect();
-    program(&format!(
+    checked_program(&format!(
         "{CHECKERS}
         fn scenario() requires Terminal {{
             mut board = empty_board()
@@ -407,7 +417,7 @@ const AGAIN: &str = "Black, jump again from e5: ";
 #[test]
 fn checkers_scripted_play_refuses_bad_input_and_asks_the_same_player_again() {
     let mut host = Host::new(&["f6-e5", "nonsense", "c3-c4", "f6-e5", "c3-d4", "g7-f6", "q"]);
-    let (outcome, _) = host.play(&program(CHECKERS), "play", vec![]);
+    let (outcome, _) = host.play(&checked_program(CHECKERS), "play", vec![]);
     assert_eq!(outcome, "Won(White, Resignation)");
     assert!(host.lines.is_empty());
     assert_eq!(
