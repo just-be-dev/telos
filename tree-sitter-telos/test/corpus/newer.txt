@@ -241,3 +241,70 @@ fn f() { work()* }
           (call_expression
             (identifier)
             (arguments)))))))
+
+================================================================================
+Guarded transfers
+================================================================================
+
+fn f(x: Int) -> Int {
+    x > 3 ? return 1
+    x < 0 ? return
+    x
+}
+
+fn g() {
+    for i in 0..3 {
+        i == 1 ? continue
+        i == 2 ? break
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (conditional_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (return_expression
+            (integer))))
+      (expression_statement
+        (conditional_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (return_expression)))
+      (expression_statement
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (for_expression
+          (identifier)
+          (range_expression
+            (integer)
+            (integer))
+          (block
+            (expression_statement
+              (conditional_expression
+                (binary_expression
+                  (identifier)
+                  (integer))
+                (continue_expression)))
+            (expression_statement
+              (conditional_expression
+                (binary_expression
+                  (identifier)
+                  (integer))
+                (break_expression)))))))))

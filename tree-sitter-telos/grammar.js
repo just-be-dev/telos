@@ -701,7 +701,8 @@ module.exports = grammar({
     conditional_expression: ($) => seq(
       field('left', $._predicate),
       field('operator', choice(alias($._conditional, '?'), alias($._reverse_conditional, '?>'))),
-      field('right', $._predicate),
+      // `done ? return x` and `skip ? continue`: a transfer is an operand too.
+      field('right', choice($._predicate, $.return_expression, $.break_expression, $.continue_expression)),
     ),
 
     fallback_expression: ($) => prec.right(PREC.coalesce, seq(
