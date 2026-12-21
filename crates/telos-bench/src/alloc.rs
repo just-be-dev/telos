@@ -9,7 +9,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-/// The system allocator, counted while [`Counting`] is on.
+/// The system allocator, counted inside [`count`].
 pub(crate) struct Counted;
 
 static ON: AtomicBool = AtomicBool::new(false);
