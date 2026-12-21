@@ -208,6 +208,19 @@ impl Record {
         self.fields.binary_search_by(|(n, _)| (**n).cmp(name)).ok().map(|i| &self.fields[i].1)
     }
 
+    /// Field `name` and its position, checked first at position `hint` (where a
+    /// read of records of one shape finds it every time), else searched for.
+    #[inline]
+    pub(crate) fn find(&self, name: &Name, hint: usize) -> Option<(usize, &Value)> {
+        if let Some((n, v)) = self.fields.get(hint)
+            && (Rc::ptr_eq(n, name) || **n == **name)
+        {
+            return Some((hint, v));
+        }
+        let i = self.fields.binary_search_by(|(n, _)| (**n).cmp(name)).ok()?;
+        Some((i, &self.fields[i].1))
+    }
+
     /// This record with field `name` set to `value`.
     #[must_use]
     pub fn with(&self, name: &str, value: Value) -> Self {

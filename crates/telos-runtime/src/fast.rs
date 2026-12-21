@@ -208,6 +208,9 @@ impl Roots<'_> {
 /// Rarely used operands, out of line so [`Op`] stays small.
 #[derive(Debug)]
 enum Aux {
+    /// The field of [`Op::GetField`], its read `node`, and the position in a
+    /// record's (sorted) fields where the read last found it.
+    Field { name: Name, node: NodeId, hint: std::cell::Cell<u32> },
     /// A free name: its global (for a closure without environment) and the `Var`.
     Free { name: Name, global: Option<u32>, node: NodeId },
     /// The locals a delegated node sees.
@@ -548,6 +551,14 @@ enum Op {
         reg: Reg,
         node: NodeId,
     },
+    /// Field read `obj.name` ([`Aux::Field`]): a record's field found at the
+    /// position the read found it last (a check of one name), else by search;
+    /// anything else (a handler's member, a defect) as [`Op::Field`].
+    GetField {
+        dst: Reg,
+        obj: Reg,
+        aux: u32,
+    },
     /// Field read (or optional field read) `node` of the object in `obj`.
     Field {
         dst: Reg,
@@ -871,7 +882,7 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
             e.kills.push(dst as usize);
         }
         Op::Spread { reg, .. } => e.uses.push(reg as usize),
-        Op::Field { dst, obj, .. } => {
+        Op::Field { dst, obj, .. } | Op::GetField { dst, obj, .. } => {
             e.uses.push(obj as usize);
             e.kills.push(dst as usize);
             // Selecting a handler's member runs something.
@@ -2159,6 +2170,32 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     return Err(defect(codes::TYPE_MISMATCH, message, Some(code.span(node))));
                 }
             }
+            Op::GetField { dst, obj, aux } => {
+                let Aux::Field { name, node, hint } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad field read"));
+                };
+                if let Value::Record(r) = &regs[obj as usize]
+                    && let Some((i, v)) = r.find(name, hint.get() as usize)
+                {
+                    let v = dup(v);
+                    hint.set(u32::try_from(i).unwrap_or(0));
+                    set(&mut regs[dst as usize], v);
+                    continue;
+                }
+                let span = Some(code.span(*node));
+                if matches!(regs[obj as usize], Value::Handler(_)) {
+                    // As the tree walker's field frame: select the member.
+                    let object = regs[obj as usize].clone();
+                    f.then = Then::Store(dst);
+                    m.fuel = *fuel;
+                    f.pc = pc;
+                    m.push(Frame::Fast(f));
+                    return crate::handlers::select_member(m, object, name, false, span);
+                }
+                // A defect, as the tree walker reports it.
+                let v = crate::data::field(&regs[obj as usize], name, span)?;
+                set(&mut regs[dst as usize], v);
+            }
             Op::Field { dst, obj, node } => {
                 let span = Some(code.span(node));
                 let v = match code.node(node) {
@@ -3151,7 +3188,13 @@ impl<'a> Compiler<'a> {
                 }
                 self.emit(Op::Record { dst, start, node });
             }
-            Node::Data(DataNode::Field { object, .. } | DataNode::OptionalField { object, .. }) => {
+            Node::Data(DataNode::Field { object, name }) => {
+                let obj = self.operand(*object, &[])?;
+                let hint = std::cell::Cell::new(0);
+                let aux = self.aux(Aux::Field { name: Rc::clone(name), node, hint });
+                self.emit(Op::GetField { dst, obj, aux });
+            }
+            Node::Data(DataNode::OptionalField { object, .. }) => {
                 let obj = self.operand(*object, &[])?;
                 self.emit(Op::Field { dst, obj, node });
             }

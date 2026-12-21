@@ -285,6 +285,71 @@ fn structured_effects_agree_with_the_reference() {
 }
 
 #[test]
+fn specialized_instructions_agree_with_the_reference() {
+    // Rotated `while` loops (a test before the first iteration, then at the
+    // bottom), the inline small-`Int` arithmetic and comparisons with their
+    // out-of-line promotion and defects, linked direct calls and field reads
+    // checked at a remembered position.
+    let cases: &[&str] = &[
+        // Rotated loops: no iteration, `continue` to the bottom test, `break`
+        // values, nested loops, and an operand that changes type or size mid-loop.
+        "fn main() { mut i = 5\n while i < 3 { i = i + 1 }\n i }",
+        "fn main() { mut i = 0\n mut t = 0\n while i < 10 { i = i + 1\n i % 3 == 0 ? { continue }\n t = t + i }\n (i, t) }",
+        "fn main() { mut i = 0\n while i < 10 { i = i + 1\n i == 4 ? { break } }\n i }",
+        "fn main() { mut i = 0\n mut t = 0\n while i < 4 { mut j = i\n while j > 0 { t = t + j\n j = j - 1 }\n i = i + 1 }\n t }",
+        "fn main() { mut i = 0\n mut x = 1\n while i < 3 { i = i + 1\n i == 2 ? { x = \"s\" } }\n x }",
+        "fn main() { mut i = 0\n while i < 3 { i = i == 1 ? { \"one\" } ?? { i + 1 } }\n i }",
+        "fn main() { mut i = 9223372036854775805\n mut n = 0\n while i < 9223372036854775809 { i = i + 1\n n = n + 1 }\n (i, n) }",
+        "fn main() { mut i = 0.5\n while i < 3 { i = i + 1 }\n i }",
+        "fn main() { mut i = 0\n while i != 3 { i = i + 1 }\n mut j = 10\n while j >= 3 { j = j - 2 }\n (i, j) }",
+        "fn main() { mut i = 0\n while i < true { i = i + 1 }\n i }",
+        "fn main() { mut fs = [fn { 0 }, fn { 0 }, fn { 0 }]\n mut i = 0\n while i < 3 { let k = i * 2\n fs[i] = fn { k }\n i = i + 1 }\n (fs[0](), fs[1](), fs[2]()) }",
+        // Arithmetic at the edges of the inline case: promotion, `i64::MIN`,
+        // division and remainder by zero and of negatives, floats and type errors.
+        "fn main() { mut x = 9223372036854775800\n mut i = 0\n while i < 20 { x = x + 1\n i = i + 1 }\n (x, x - 30, x * 2) }",
+        "fn main() { let m = -9223372036854775807 - 1\n (m - 1, m * -1, m / -1, m % -1, -m) }",
+        "fn main() { let a = 3037000500\n (a * a, a * -a, 4611686018427387904 * 2) }",
+        "fn main() { let x = 7\n (x / 2, -x / 2, x % -3, -x % 3, x / -2) }",
+        "fn main() { let x = 7\n x % 0 }",
+        "fn main() { let x = 7\n let z = 0\n x / z }",
+        "fn main() { let x = 7\n x + 1.5 }",
+        "fn main() { let x = 2.5\n (x + 1.0, x * 2.0, x - 1.0, x < 3.0, x == 2.5) }",
+        "fn main() { let x = \"a\"\n x - 1 }",
+        "fn main() { let x = \"a\"\n x < 1 }",
+        "fn main() { let big = 99999999999999999999\n (big + 1, big - big, big < 1, big > 1, big == big, big % 7) }",
+        // Known calls: recursion, mutual tail recursion, arity defects, a local
+        // shadowing a global, error results and fallible callees, deep tails.
+        "fn fib(n: Int) -> Int { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }\nfn main() -> Int { fib(15) }",
+        "fn ev(n: Int) -> Bool { n == 0 ? { true } ?? { od(n - 1) } }\nfn od(n: Int) -> Bool { n == 0 ? { false } ?? { ev(n - 1) } }\nfn main() -> (Bool, Bool) { (ev(30001), od(30001)) }",
+        "fn s(n: Int, a: Int) -> Int { n == 0 ? { a } ?? { s(n - 1, a + n) } }\nfn main() -> Int { s(200000, 9223372036854775000) }",
+        "fn g(a, b) { a + b }\nfn main() { g(1) }",
+        "fn g(a) { a }\nfn main() { g(1, 2, 3) }",
+        "fn g() { 1 }\nfn main() { let g = fn { 2 }\n g() }",
+        "fn g() { 1 }\nfn main() { mut t = 0\n for g in [fn { 3 }] { t = g() }\n t }",
+        "error Oops\nfn f(n: Int) -> Result<Int, Oops> { n > 0 ? { Ok(n) } ?? { Oops } }\nfn g(n: Int) -> Result<Int, Oops> { let a = f(n)!\n Ok(a + f(n - 1)!) }\nfn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (g(2), g(1)) }",
+        "error Oops\nfn f(n: Int) -> Int { n }\nfn g() { f(Oops) }\nfn main() { g() }",
+        "fn f(n: Int) -> Int { n / 0 }\nfn g(n: Int) -> Int { 1 + f(n) }\nfn main() -> Int { g(3) }",
+        // Field reads: one shape, shapes that move the field, a missing field, a
+        // non-record, a nested read and an update between reads.
+        "fn n(p) { p.x + p.y }\nfn main() { mut t = 0\n mut i = 0\n while i < 5 { t = t + n({ x: i, y: 1 })\n i = i + 1 }\n t }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x({ a: 0, x: 2 }), x({ a: 0, b: 0, x: 3, z: 9 }), x({ x: 4, y: 5 })) }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x({ y: 2 })) }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x(3)) }",
+        "fn main() { let p = { a: { b: { c: 7 } } }\n p.a.b.c }",
+        "fn main() { mut p = { x: 1, y: 2 }\n let a = p.y\n p.y = 20\n (a, p.y, p.x) }",
+        "fn main() { let p = { x: [1, 2], y: \"s\" }\n (p.x, p.y, p.x[1]) }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => agree(&p, "main", &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+#[test]
 fn frame_limit_is_still_a_defect() {
     let p = program("deep", "fn f(n) { 1 + f(n + 1) }\nfn main() { f(0) }");
     let limits = Limits { max_frames: 1000, ..Limits::default() };
