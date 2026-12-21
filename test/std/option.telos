@@ -35,6 +35,20 @@ fn test_unwrap_or() {
     (option.unwrap_or(Some(3), 7), option.unwrap_or(None, 7), option.unwrap_or(None, "λ"))
 }
 
+// Ordinary arguments run even for Some. Neither deferred fallback runs here.
+// expect: (5, Some(5), 5, 5, 12)
+fn test_fallback_evaluation() {
+    {
+        let eager = option.unwrap_or(Some(5), Counter.Next)
+        let other = option.or(Some(5), Some(Counter.Next))
+        let lazy = option.unwrap_or_else(Some(5), fn {
+            Counter.Next
+        })
+        let present = Some(5) ?? Counter.Next
+        (eager, other, lazy, present, Counter.Next)
+    } given counting(10)
+}
+
 // The fallback runs only for None: one Counter request, not two.
 // expect: (5, 10, 11)
 fn test_unwrap_or_else_runs_only_for_none() {
