@@ -439,7 +439,7 @@ description = "Show what a deploy would change (alchemy plan; needs a Cloudflare
 depends = ["deps"]
 run = "alchemy plan --stage check --no-input"
 
-# --- editor support (tree-sitter-telos, syntaxes, editors/zed) ------------------------------
+# --- editor support (tree-sitter-telos, syntaxes, editors/zed, editors/github) -------------
 
 [tasks."grammar:generate"]
 description = "Regenerate tree-sitter-telos/src/parser.c from grammar.js (commit the result)"
@@ -483,6 +483,33 @@ run = "npm run --silent check"
 description = "Print the TextMate tokens and scopes of a Telos file, e.g. `mise run syntax:tokens examples/atm.telos`"
 depends = ["deps:syntax"]
 run = "node syntaxes/src/tokens.ts"
+
+[tasks."deps:github"]
+description = "Install the GitHub extension's packages (editors/github/package-lock.json)"
+hide = true
+dir = "editors/github"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --silent --no-audit --no-fund"
+
+[tasks."editor:github"]
+description = "Build the Telos for GitHub browser extension into editors/github/dist (then 'Load unpacked' on chrome://extensions)"
+depends = ["deps:github"]
+dir = "editors/github"
+run = "npm run --silent build"
+
+[tasks."editor:github:check"]
+description = "GitHub extension checks: typecheck, engine against vscode-textmate on every Telos sample, and the built extension in Chromium on captured GitHub pages"
+depends = ["deps:github", "deps:syntax"]
+dir = "editors/github"
+run = ["npx --no-install playwright-core install chromium", "npm run --silent check"]
+
+[tasks."editor:github:live"]
+description = "Run the GitHub extension's browser checks against live github.com (network)"
+depends = ["deps:github", "deps:syntax"]
+dir = "editors/github"
+env = { TELOS_LIVE = "1" }
+run = ["npx --no-install playwright-core install chromium", "npm run --silent test:browser"]
 
 [tasks."editor:zed"]
 description = "Write editors/zed/extension.toml for this checkout (then in Zed: 'zed: install dev extension')"

@@ -1,0 +1,163 @@
+<!doctype html>
+<!-- Captured from https://github.com/just-be-dev/telos/blob/6ef18b3/examples/atm.telos by scripts/capture-fixtures.ts; served at https://github.com/just-be-dev/telos/blob/6ef18b3/examples/atm.telos. -->
+<html lang="en" data-color-mode="auto" data-light-theme="light" data-dark-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>fixture: blob</title>
+<style>
+:root { --color-prettylights-syntax-comment: #59636e; --color-prettylights-syntax-constant: #0550ae; --color-prettylights-syntax-entity: #6639ba; --color-prettylights-syntax-storage-modifier-import: #1f2328; --color-prettylights-syntax-entity-tag: #0550ae; --color-prettylights-syntax-keyword: #cf222e; --color-prettylights-syntax-string: #0a3069; --color-prettylights-syntax-variable: #953800; --color-prettylights-syntax-string-regexp: #116329; --color-prettylights-syntax-invalid-illegal-text: #d1242f; --color-prettylights-syntax-invalid-illegal-bg: #ffebe9; --fixture-fg: rgb(31, 35, 40); --fixture-bg: rgb(255, 255, 255); }
+@media (prefers-color-scheme: dark) { :root { --color-prettylights-syntax-comment: #9198a1; --color-prettylights-syntax-constant: #79c0ff; --color-prettylights-syntax-entity: #d2a8ff; --color-prettylights-syntax-storage-modifier-import: #f0f6fc; --color-prettylights-syntax-entity-tag: #7ee787; --color-prettylights-syntax-keyword: #ff7b72; --color-prettylights-syntax-string: #a5d6ff; --color-prettylights-syntax-variable: #ffa657; --color-prettylights-syntax-string-regexp: #7ee787; --color-prettylights-syntax-invalid-illegal-text: #f85149; --color-prettylights-syntax-invalid-illegal-bg: #f851491a; --fixture-fg: rgb(240, 246, 252); --fixture-bg: rgb(13, 17, 23); } }
+body { color: var(--fixture-fg); background: var(--fixture-bg); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.react-file-line, .blob-code-inner, .diff-text-inner, pre { white-space: pre; }
+td { padding: 0 6px; }
+</style>
+</head>
+<body>
+<textarea id="read-only-cursor-text-area" data-testid="read-only-cursor-text-area" data-telemetry-action="code_view.blob.select_code_text" aria-label="file content" aria-readonly="true" inputmode="none" tabindex="0" aria-multiline="true" aria-haspopup="false" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-ms-editor="false" class="reactBlobTextarea__2GCtbB react-blob-print-hide" style="resize: none; margin-top: -2px; padding-left: 92px; padding-right: 70px; width: 100%; background-color: unset; box-sizing: border-box; color: transparent; position: absolute; border-width: medium; border-style: none; border-color: currentcolor; border-image: none; tab-size: 4; outline: none; overflow: auto hidden; height: 1360px; font-size: 12px; line-height: 20px; overflow-wrap: normal; overscroll-behavior-x: none; white-space: pre; z-index: 1;">// The ATM machine from spec §6.5: receipts are
+// (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
+// effect: `test_bank` implements it in Telos, or the host answers it.
+
+error BankError
+error NotAuthenticated
+
+effect Bank =
+    | Authenticate(pin: String) -&gt; Result&lt;Int, BankError&gt;
+    | Withdraw(account: Int, amount: Int) -&gt; Result&lt;(Int, Int), BankError&gt;
+
+effect ATM =
+    | Authenticate(pin: String) -&gt; Result&lt;Unit, BankError&gt;
+    | Withdraw(amount: Int) -&gt; Result&lt;(Int, Int), BankError | NotAuthenticated&gt;
+    | Logout -&gt; Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Int)
+
+    initial Locked
+
+    Locked, Authenticate(pin) =&gt; {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) =&gt; {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) =&gt; NotAuthenticated
+    Authenticated(account), Authenticate(_) =&gt; Authenticated(account)
+    _, Logout =&gt; Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+// Requires Bank: the machine needs it and discharges ATM.
+fn main() {
+    session() given atm()
+}
+
+// A wrong PIN leaves the machine Locked, so the withdrawal is refused.
+fn wrong_pin() {
+    let first = ATM.Authenticate("0000")
+    let second = ATM.Withdraw(50)
+    (first, second)
+}
+
+fn attempt() {
+    wrong_pin() given atm()
+}
+
+impl test_bank(pin: String) for Bank {
+    Authenticate(provided) =&gt; provided == pin ? 7 ?? BankError
+    Withdraw(account, amount) =&gt; (account, amount)
+}
+
+fn offline() {
+    (session() given atm(), attempt()) given test_bank("1234")
+}</textarea>
+<div class="react-code-lines codeLines__kMKxeW" data-isolate-layers="true"><div inert=""><div class="react-no-virtualization-wrapper"><div id="LC1" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">// The ATM machine from spec §6.5: receipts are</div>
+<div id="LC2" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">// (account, amount) tuples and accounts are Ints. `Bank` is an ordinary</div>
+<div id="LC3" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">// effect: `test_bank` implements it in Telos, or the host answers it.</div>
+<div id="LC4" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC5" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">error BankError</div>
+<div id="LC6" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">error NotAuthenticated</div>
+<div id="LC7" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC8" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">effect Bank =</div>
+<div id="LC9" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    | Authenticate(pin: String) -&gt; Result&lt;Int, BankError&gt;</div>
+<div id="LC10" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    | Withdraw(account: Int, amount: Int) -&gt; Result&lt;(Int, Int), BankError&gt;</div>
+<div id="LC11" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC12" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">effect ATM =</div>
+<div id="LC13" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    | Authenticate(pin: String) -&gt; Result&lt;Unit, BankError&gt;</div>
+<div id="LC14" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    | Withdraw(amount: Int) -&gt; Result&lt;(Int, Int), BankError | NotAuthenticated&gt;</div>
+<div id="LC15" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    | Logout -&gt; Unit</div>
+<div id="LC16" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC17" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">machine atm() for ATM {</div>
+<div id="LC18" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    state =</div>
+<div id="LC19" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        | Locked</div>
+<div id="LC20" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        | Authenticated(account: Int)</div>
+<div id="LC21" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC22" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    initial Locked</div>
+<div id="LC23" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC24" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Locked, Authenticate(pin) =&gt; {</div>
+<div id="LC25" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        let account = Bank.Authenticate(pin)!</div>
+<div id="LC26" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        Authenticated(account)</div>
+<div id="LC27" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    }</div>
+<div id="LC28" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Authenticated(account), Withdraw(amount) =&gt; {</div>
+<div id="LC29" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        let receipt = Bank.Withdraw(account, amount)!</div>
+<div id="LC30" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">        (Authenticated(account), receipt)</div>
+<div id="LC31" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    }</div>
+<div id="LC32" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Locked, Withdraw(_) =&gt; NotAuthenticated</div>
+<div id="LC33" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Authenticated(account), Authenticate(_) =&gt; Authenticated(account)</div>
+<div id="LC34" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    _, Logout =&gt; Locked</div>
+<div id="LC35" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC36" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC37" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">fn session() {</div>
+<div id="LC38" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    ATM.Authenticate("1234")!</div>
+<div id="LC39" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    let receipt = ATM.Withdraw(50)!</div>
+<div id="LC40" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    ATM.Logout</div>
+<div id="LC41" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    receipt</div>
+<div id="LC42" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC43" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC44" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">// Requires Bank: the machine needs it and discharges ATM.</div>
+<div id="LC45" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">fn main() {</div>
+<div id="LC46" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    session() given atm()</div>
+<div id="LC47" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC48" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC49" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">// A wrong PIN leaves the machine Locked, so the withdrawal is refused.</div>
+<div id="LC50" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">fn wrong_pin() {</div>
+<div id="LC51" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    let first = ATM.Authenticate("0000")</div>
+<div id="LC52" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    let second = ATM.Withdraw(50)</div>
+<div id="LC53" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    (first, second)</div>
+<div id="LC54" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC55" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC56" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">fn attempt() {</div>
+<div id="LC57" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    wrong_pin() given atm()</div>
+<div id="LC58" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC59" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC60" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">impl test_bank(pin: String) for Bank {</div></div>
+<div class="react-no-virtualization-wrapper"><div id="LC61" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Authenticate(provided) =&gt; provided == pin ? 7 ?? BankError</div>
+<div id="LC62" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    Withdraw(account, amount) =&gt; (account, amount)</div>
+<div id="LC63" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div>
+<div id="LC64" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">
+</div>
+<div id="LC65" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">fn offline() {</div>
+<div id="LC66" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">    (session() given atm(), attempt()) given test_bank("1234")</div>
+<div id="LC67" class="react-code-text react-code-line-contents-no-virtualization react-file-line html-div ">}</div></div></div></div>
+</body>
+</html>
