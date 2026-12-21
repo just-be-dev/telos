@@ -31,8 +31,7 @@ const Nav = <M>(h: Html.H<M>) =>
           .class("brand")
           .attr("href", "/")
           .children(h.img.attr("src", "/lockup.svg").attr("alt", "Telos")),
-        h.a.class("link").attr("href", "#language").children("Why"),
-        h.a.class("link").attr("href", "#example").children("Try it"),
+        h.a.class("link").attr("href", "/tour/").children("Tour"),
         h.a.class("link").attr("href", REPL_PATH).children("REPL"),
         h.a.class("link").attr("href", GITHUB_URL).children("GitHub"),
       ),
