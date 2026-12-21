@@ -27,6 +27,14 @@
 (impl_declaration
   effect: (type_identifier) @type)
 
+; let counter = impl(start: Int) for Counter { ... }    body() given impl Assert { ... }
+(impl_expression
+  effect: (type_identifier) @type)
+
+; ..base forwards to a parameter, ..Kv to the outer implementation.
+(impl_spread
+  name: (identifier) @variable.parameter)
+
 ; Next, resume => ...
 (operation_clause
   operation: [(type_identifier) (identifier)] @function.definition)
@@ -37,6 +45,14 @@
 ; error IllegalMove(reason: String)
 (error_declaration
   name: (type_identifier) @type.definition)
+
+; error Io { Denied  Missing(path: String) }
+(error_variant
+  name: (type_identifier) @type.definition)
+
+; error RequestError = ..LookupError | Timeout
+(error_set_member
+  name: (type_identifier) @type)
 
 ; machine atm() for ATM { state = ... initial ... Locked, Op(x) => ... }
 (machine_declaration
@@ -117,6 +133,10 @@
 ; `_` in an argument slot leaves a parameter open: add(1, _).
 (hole) @variable.special
 
+; .Red   .Some(x): a constructor of the expected type.
+(contextual_constructor
+  name: (type_identifier) @constructor)
+
 ; two_pairs() given counting_from(10) as counter
 (given_expression
   alias: (identifier) @variable.definition)
@@ -132,11 +152,20 @@
 
 (integer) @number
 
+(float) @number
+
 (negative_integer) @number
 
 (string) @string
 
 (escape_sequence) @string.escape
+
+; "Hello, {user.name}": the path is code inside the string.
+(interpolation
+  variable: (identifier) @variable)
+
+(interpolation
+  field: (identifier) @property)
 
 (boolean) @boolean
 
@@ -165,6 +194,7 @@
   "import"
   "pub"
   "opaque"
+  "caused_by"
 ] @keyword
 
 "for" @keyword
@@ -173,6 +203,11 @@
   "catch"
   "match"
   "in"
+  "while"
+  "loop"
+  "return"
+  "break"
+  (continue_expression)
 ] @keyword.control
 
 ; for n in 1..3 { ... }: the loop's `for` (an impl's `for` stays @keyword).
@@ -260,3 +295,10 @@
 (unit
   "(" @constant.builtin
   ")" @constant.builtin)
+
+; The braces of an interpolation, after the general bracket rule.
+(interpolation
+  [
+    "{"
+    "}"
+  ] @punctuation.special)

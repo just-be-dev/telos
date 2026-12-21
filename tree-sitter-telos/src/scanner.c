@@ -31,6 +31,8 @@ enum TokenType {
   CONDITIONAL,
   REVERSE_CONDITIONAL,
   FALLBACK,
+  TRANSFER_VALUE,
+  FORWARD_STAR,
   ERROR_SENTINEL,
 };
 
@@ -58,7 +60,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[FN_SAME_LINE] &&
       !valid_symbols[RANGE_OPERATOR] &&
       !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
-      !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK]) {
+      !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK] &&
+      !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR]) {
     return false;
   }
 
@@ -68,6 +71,42 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
     spaced = true;
     lexer->advance(lexer, true);
+  }
+
+  // A value after `return` or `break` starts on the keyword's line, and a
+  // closing bracket or a comma ends a bare transfer (parser.rs,
+  // starts_transfer_value). A comment runs to the end of the line.
+  if (valid_symbols[TRANSFER_VALUE]) {
+    const int32_t c = lexer->lookahead;
+    if (c != '\n' && c != '}' && c != ')' && c != ']' && c != ',' && c != '/' && !lexer->eof(lexer)) {
+      lexer->mark_end(lexer);
+      lexer->result_symbol = TRANSFER_VALUE;
+      return true;
+    }
+  }
+
+  // `e*` forwards failures and effects (spec 5.8.2) unless an operand can start
+  // on the same line, which makes the `*` a multiplication (parser.rs,
+  // at_forward): a name, a literal, `(`, `[`, `{` or `-`.
+  if (valid_symbols[FORWARD_STAR] && lexer->lookahead == '*') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead == '=') {
+      if (!valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR]) return false;
+      lexer->advance(lexer, false);
+      lexer->mark_end(lexer);
+      lexer->result_symbol = COMPOUND_ASSIGNMENT_OPERATOR;
+      return true;
+    }
+    lexer->mark_end(lexer);
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
+      lexer->advance(lexer, false);
+    }
+    const int32_t c = lexer->lookahead;
+    const bool operand = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                         c == '"' || c == '(' || c == '[' || c == '{' || c == '-';
+    if (operand && !lexer->eof(lexer)) return false;
+    lexer->result_symbol = FORWARD_STAR;
+    return true;
   }
 
   // Attached question marks are postfix operators. Do not consume a

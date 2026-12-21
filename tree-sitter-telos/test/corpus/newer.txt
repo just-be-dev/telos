@@ -1,0 +1,243 @@
+================================================================================
+Error sets and spreads
+================================================================================
+
+error LookupError { NotFound  Unavailable(service: String) }
+error RequestError = ..LookupError | Timeout
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (error_declaration
+    (type_identifier)
+    (error_group
+      (error_variant
+        (type_identifier))
+      (error_variant
+        (type_identifier)
+        (fields
+          (parameter
+            (identifier)
+            (type_identifier))))))
+  (error_declaration
+    (type_identifier)
+    (error_set_member
+      (type_identifier))
+    (error_set_member
+      (type_identifier))))
+
+================================================================================
+Float literals and ranges
+================================================================================
+
+fn f() { 1.5 + 0.0..2.5 }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (range_expression
+          (binary_expression
+            (float)
+            (float))
+          (float))))))
+
+================================================================================
+Cause chains
+================================================================================
+
+fn f() { lookup() catch { err => Timeout caused_by err } }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (catch_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (catch_arm
+            (identifier)
+            (caused_by_expression
+              (type_identifier)
+              (identifier))))))))
+
+================================================================================
+Loops and transfers
+================================================================================
+
+fn f() -> Int {
+    let n = loop {
+        n > 3 ? {
+            break n
+        }
+        continue
+    }
+    while n > 0 { n -= 1 }
+    return n
+}
+
+fn g() {
+    return
+    print("unreachable")
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (let_declaration
+        (identifier)
+        (loop_expression
+          (block
+            (expression_statement
+              (conditional_expression
+                (binary_expression
+                  (identifier)
+                  (integer))
+                (block
+                  (expression_statement
+                    (break_expression
+                      (identifier))))))
+            (expression_statement
+              (continue_expression)))))
+      (expression_statement
+        (while_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (block
+            (assignment
+              (identifier)
+              (compound_assignment_operator)
+              (integer)))))
+      (expression_statement
+        (return_expression
+          (identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (return_expression))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (string
+              (string_content))))))))
+
+================================================================================
+Impl expressions, spreads and completion clauses
+================================================================================
+
+impl logged(base: Counter) for Counter {
+    ..base
+}
+
+fn f() -> Option<Int> {
+    let counter = impl Counter {
+        Next, resume => resume(1)
+        return(v) => Some(v)
+    }
+    0
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (impl_body
+      (impl_spread
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (block
+      (let_declaration
+        (identifier)
+        (impl_expression
+          (type_identifier)
+          (impl_body
+            (operation_clause
+              (type_identifier)
+              (identifier)
+              (call_expression
+                (identifier)
+                (arguments
+                  (integer))))
+            (completion_clause
+              (parenthesized_expression
+                (identifier))
+              (call_expression
+                (type_identifier)
+                (arguments
+                  (identifier)))))))
+      (expression_statement
+        (integer)))))
+
+================================================================================
+Contextual constructors and interpolation
+================================================================================
+
+fn f() { paint(.Red, "hi {user.name}") }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (contextual_constructor
+              (type_identifier))
+            (string
+              (string_content)
+              (interpolation
+                (identifier)
+                (identifier)))))))))
+
+================================================================================
+Forwarding star
+================================================================================
+
+fn f() { work()* }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (postfix_expression
+          (call_expression
+            (identifier)
+            (arguments)))))))

@@ -184,7 +184,9 @@ const STATEMENTS = new Set(["let_declaration", "assignment", "expression_stateme
 function tsBlocks(root) {
   const out = [];
   const walk = (node) => {
-    if (node.type === "block") {
+    // A bare-block trailing closure (`twice() { ... }`) is a zero-argument
+    // lambda whose body block the Rust parser reports at the `{`.
+    if (node.type === "block" || node.type === "trailing_closure") {
       const count = node.namedChildren.filter((c) => STATEMENTS.has(c.type)).length;
       out.push(`${node.startPosition.row + 1}:${node.startPosition.column + 1}=${count}`);
     }

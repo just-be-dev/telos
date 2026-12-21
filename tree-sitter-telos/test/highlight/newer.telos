@@ -1,0 +1,83 @@
+// Syntax added to the language after the first Zed queries: floats, error
+// sets, `caused_by`, loops and their transfers, impl expressions and
+// spreads, completion clauses, contextual constructors, interpolation.
+
+effect Counter =
+    | Next -> Int
+
+error LookupError {
+    NotFound
+//  ^ type.definition
+    Unavailable(service: String)
+//  ^ type.definition
+//              ^ property
+}
+
+error RequestError = ..LookupError | Timeout
+//                     ^ type
+//                                   ^ type
+
+fn half() -> Float {
+    1.5
+//  ^ number
+}
+
+fn wrap() -> Int {
+    lookup() catch {
+        err => Timeout caused_by err
+//                     ^ keyword
+    }
+}
+
+fn spin(limit: Int) -> Int {
+    mut n = 0
+    loop {
+//  ^ keyword.control
+        n == limit ? {
+            break n
+//          ^ keyword.control
+        }
+        n += 1
+        continue
+//      ^ keyword.control
+    }
+}
+
+fn countdown(n: Int) {
+    mut i = n
+    while i > 0 {
+//  ^ keyword.control
+        i -= 1
+    }
+    return
+//  ^ keyword.control
+}
+
+fn counting(start: Int) -> Int {
+    let counter = impl Counter {
+//                ^ keyword
+//                     ^ type
+        Next, resume => resume(start)
+        return(v) => v + 1
+//      ^ keyword.control
+    }
+    0
+}
+
+impl logged(base: Counter) for Counter {
+    ..base
+//    ^ variable.parameter
+}
+
+fn greet(user: User) -> String {
+    "Hello, {user.name}!"
+//          ^ punctuation.special
+//           ^ variable
+//                ^ property
+//                    ^ punctuation.special
+}
+
+fn pick() -> Color {
+    .Red
+//   ^ constructor
+}

@@ -70,12 +70,14 @@ const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
   word: ($) => $.identifier,
-  reserved: { global: ($) => ['given'] },
+  // `return`, `break`, `continue`, `loop`, `while` and `in` are hard-reserved
+  // (lexer.rs, audit decision P2): they are never names.
+  reserved: { global: ($) => ['given', 'return', 'break', 'continue', 'loop', 'while', 'in'] },
 
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],
 
@@ -114,6 +116,9 @@ module.exports = grammar({
       $.machine_declaration,
       $.function_declaration,
       $.type_declaration,
+      // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6): the
+      // parser accepts only an implementation expression as the value.
+      $.let_declaration,
     ),
 
     // --- modules (spec 11.5) ------------------------------------------------
@@ -236,29 +241,79 @@ module.exports = grammar({
     ),
 
     // error IllegalMove(reason: String)
+    // error LookupError = NotFound | Unavailable      (a named error set)
+    // error RequestError = ..LookupError | Timeout    (spreading another set)
+    // error Io { Denied \n Missing(path: String) }   (a group: declares each)
     error_declaration: ($) => seq(
       'error',
       field('name', $.type_identifier),
-      optional(field('fields', $.fields)),
+      optional(choice(
+        field('fields', $.fields),
+        seq('=', optional('|'), commaSepBar(field('member', $.error_set_member))),
+        field('body', $.error_group),
+      )),
+    ),
+
+    error_set_member: ($) => seq(
+      optional('..'),
+      field('name', choice($.type_identifier, $.qualified_type)),
+    ),
+
+    error_group: ($) => seq('{', repeat1($.error_variant), '}'),
+
+    error_variant: ($) => seq(
+      field('name', $.type_identifier),
+      optional(field('fields', alias($._state_fields, $.fields))),
     ),
 
     fields: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
 
     // --- impl declarations --------------------------------------------------
 
+    // impl<T> Show<List<T>> { ... }   impl counting_from<T>(start: T) for Counter { ... }
     impl_declaration: ($) => seq(
       'impl',
       optional(field('type_parameters', $.type_parameters)),
-      optional(seq(field('name', $.identifier), field('parameters', $.parameters), 'for')),
+      optional(seq(
+        field('name', $.identifier),
+        optional(field('type_parameters', $.type_parameters)),
+        field('parameters', $.parameters),
+        'for',
+      )),
       field('effect', $._effect_type),
       optional(field('requires', $.requires_clause)),
       field('body', $.impl_body),
     ),
 
+    // An implementation in expression position (spec 6.1.5, 6.1.7):
+    // impl Counter { ... }   impl<T>(start: T) for Counter { ... }
+    impl_expression: ($) => seq(
+      'impl',
+      optional(field('type_parameters', $.type_parameters)),
+      optional(seq(field('parameters', $.parameters), 'for')),
+      field('effect', $._effect_type),
+      field('body', $.impl_body),
+    ),
+
     impl_body: ($) => seq(
       '{',
-      repeat(choice($._statement, $.operation_clause)),
+      repeat(choice($.impl_spread, $._statement, $.operation_clause, $.completion_clause)),
       '}',
+    ),
+
+    // ..base forwards to a parameter, ..Kv to the outer implementation (6.1.2).
+    impl_spread: ($) => prec(-1, seq('..', field('name', choice($.identifier, $.type_identifier, $.qualified_type)))),
+
+    // return(v) => Some(v): the completion clause (provisional, spec 13.1). It
+    // reads like a `return` statement up to the `=>`, so its pattern is parsed
+    // as the parenthesized expression it looks like (an editor grammar need
+    // not tell the two apart).
+    completion_clause: ($) => seq(
+      'return',
+      $._transfer_value,
+      field('pattern', $.parenthesized_expression),
+      '=>',
+      field('body', $._expression),
     ),
 
     operation_clause: ($) => seq(
@@ -394,8 +449,13 @@ module.exports = grammar({
       field('end', choice($.integer, $.negative_integer)),
     ),
 
+    // Some(x)   Game.Over   .Red(x): a leading `.` takes the constructor from
+    // the expected type (spec 2.3).
     constructor_pattern: ($) => seq(
-      field('name', choice($.type_identifier, $.qualified_type)),
+      choice(
+        field('name', choice($.type_identifier, $.qualified_type)),
+        seq('.', field('name', $.type_identifier)),
+      ),
       optional(seq('.', field('operation', choice($.type_identifier, $.identifier)))),
       optional(seq('(', commaSep($._pattern), optional(','), ')')),
     ),
@@ -427,10 +487,19 @@ module.exports = grammar({
       field('name', $.identifier),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
-      optional(seq('->', field('return_type', $._type))),
+      optional($._return_type),
       optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
+
+    // -> Int   -> A ..R ..S: the payload, then full computation rows (5.8.1).
+    _return_type: ($) => prec.right(seq(
+      '->',
+      field('return_type', $._type),
+      repeat(field('row', $.row_spread)),
+    )),
+
+    row_spread: ($) => seq('..', choice($.type_identifier, $.qualified_type)),
 
     type_parameters: ($) => seq('<', commaSep1(choice($.identifier, $.type_identifier)), optional(','), '>'),
 
@@ -490,7 +559,7 @@ module.exports = grammar({
 
     type_arguments: ($) => seq(
       '<',
-      commaSep1(choice($._type, $.union_type, $.row_pattern,
+      commaSep1(choice($._type, $.identifier, $.union_type, $.row_pattern,
         seq($.record_type, 'as', $.type_identifier))),
       optional(','),
       '>',
@@ -540,7 +609,7 @@ module.exports = grammar({
       commaSep(choice($.parameter, $._type)),
       optional(','),
       ')',
-      optional(seq('->', field('return_type', $._type))),
+      optional($._return_type),
       optional(field('requires', $.requires_clause)),
     )),
 
@@ -600,7 +669,20 @@ module.exports = grammar({
 
     // --- expressions --------------------------------------------------------
 
-    _expression: ($) => choice($._unhandled_expression, $.given_expression),
+    _expression: ($) => choice(
+      $._unhandled_expression,
+      $.given_expression,
+      $.return_expression,
+      $.break_expression,
+      $.continue_expression,
+    ),
+
+    // return   return value   break   break value   continue. A value must
+    // start on the keyword's line (audit decision P2): the scanner emits the
+    // zero-width _transfer_value only then, and not before `}`, `)`, `]` or `,`.
+    return_expression: ($) => seq('return', optional(seq($._transfer_value, field('value', $._expression)))),
+    break_expression: ($) => seq('break', optional(seq($._transfer_value, field('value', $._expression)))),
+    continue_expression: (_) => 'continue',
 
     // Operands are split by binding strength so that an inclusive range
     // `a..b` (arithmetic binds tighter, comparison looser, no chaining)
@@ -646,7 +728,9 @@ module.exports = grammar({
       $.type_identifier,
       $.hole,
       $.integer,
+      $.float,
       $.string,
+      $.contextual_constructor,
       $.boolean,
       $.unit,
       $.parenthesized_expression,
@@ -658,6 +742,9 @@ module.exports = grammar({
       $.catch_expression,
       $.for_expression,
       $.while_expression,
+      $.loop_expression,
+      $.impl_expression,
+      $.caused_by_expression,
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
@@ -672,13 +759,28 @@ module.exports = grammar({
 
     integer: (_) => /[0-9]+/,
 
+    // 1.5: digits on both sides of one `.`, so `1..2` stays a range.
+    float: (_) => /[0-9]+\.[0-9]+/,
+
+    // .Red   .Some(x): a constructor of the expected type (spec 2.3).
+    contextual_constructor: ($) => seq('.', field('name', $.type_identifier)),
+
     string: ($) => seq(
       '"',
-      repeat(choice($.string_content, $.escape_sequence)),
+      repeat(choice($.string_content, $.escape_sequence, $.interpolation)),
       token.immediate('"'),
     ),
-    string_content: (_) => token.immediate(prec(1, /[^"\\\n]+/)),
-    escape_sequence: (_) => token.immediate(/\\[nt"\\]/),
+    string_content: (_) => token.immediate(prec(1, /[^"\\\n{]+/)),
+    escape_sequence: (_) => token.immediate(/\\[nt"\\{]/),
+
+    // "{name}"   "{user.name}": a variable or field path (provisional P7);
+    // write \{ for a literal brace.
+    interpolation: ($) => seq(
+      token.immediate('{'),
+      field('variable', $.identifier),
+      repeat(seq('.', field('field', $.identifier))),
+      '}',
+    ),
 
     boolean: (_) => choice('true', 'false'),
 
@@ -730,6 +832,15 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
+    loop_expression: ($) => seq('loop', field('body', $.block)),
+
+    // NotFound(path) caused_by err: attach a cause to an error value (spec 8).
+    caused_by_expression: ($) => prec.right(PREC.postfix, seq(
+      field('error', $._tight_expression),
+      'caused_by',
+      field('cause', $._tight_expression),
+    )),
+
     while_expression: ($) => seq(
       'while',
       field('condition', $._expression),
@@ -756,7 +867,7 @@ module.exports = grammar({
 
     _lambda_body: ($) => seq(
       optional(field('parameters', alias($._lambda_parameters, $.parameters))),
-      optional(seq('->', field('return_type', $._type))),
+      optional($._return_type),
       optional(field('requires', $.requires_clause)),
       field('body', $.block),
     ),
@@ -818,9 +929,11 @@ module.exports = grammar({
     )),
 
     // x!  x?  x!?  propagate failure, absence or both (spec 8).
+    // work()* forwards every failure and effect (spec 5.8.2): the scanner emits
+    // _forward_star for a `*` that no operand follows on its line.
     postfix_expression: ($) => prec(PREC.postfix, seq(
       field('operand', $._tight_expression),
-      field('operator', '!'),
+      field('operator', choice('!', alias($._forward_star, '*'))),
     )),
 
     _optional_postfix_expression: ($) => prec(PREC.postfix, seq(
@@ -890,9 +1003,14 @@ module.exports = grammar({
       $.identifier,
       $.type_identifier,
       $.parenthesized_expression,
-      // Not a valid implementation, but the prototype parses (and then
-      // rejects) any primary here.
+      // Not valid implementations, but the parser accepts (and the checker
+      // then rejects) any primary here.
       $.lambda_expression,
+      $.impl_expression,
+      $.integer,
+      $.float,
+      $.string,
+      $.boolean,
       alias($._operand_member, $.member_expression),
       alias($._operand_call, $.call_expression),
     ),
