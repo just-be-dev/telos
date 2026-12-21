@@ -362,6 +362,11 @@ run = "node scripts/wasm-size.ts"
 description = "Time native VM execution of the bench/vm workloads apart from compile and load (release build, warm repeated runs, CPU and wall medians); extra arguments go to telos-bench, e.g. `--only fib --baseline bench/vm/baseline.json`"
 run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm"
 
+[tasks."bench:wasm"]
+description = "Compare native and runtime-only Wasm wall times for identical checked artifacts, including Wasm linear memory capacity"
+depends = ["build:wasm:runtime"]
+run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm --out target/bench/wasm --wasm"
+
 [tasks."bench:vm:profile"]
 description = "Profile one bench/vm workload (macOS Time Profiler) and attribute its time by cost bucket, function and source line: `mise run bench:vm:profile fib [SECONDS]`"
 depends = ["deps"]

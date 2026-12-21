@@ -9,7 +9,7 @@
 //    module, which loads artifacts the same way.
 // 2. The JS adapter (`TelosWasm#loadArtifact`) and the Effect API (`loadArtifact`).
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assert, describe, it } from "@effect/vitest";
@@ -169,6 +169,50 @@ describe("the full module loads artifacts too", () => {
     assert.throws(() => artifact.contract(), /no host contract/);
     source.dispose();
     artifact.dispose();
+  });
+});
+
+describe("runtime-only benchmark", () => {
+  const run = (expect: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "scripts/bench-wasm.ts",
+        JSON.stringify({
+          artifact: "target/artifacts/test-approval.telosc",
+          entry: "main",
+          grants: [],
+          expect,
+          requests: 0,
+          slice: 1 << 20,
+          limit: 60,
+          warmup: 0,
+          time: 0,
+          minRuns: 2,
+          maxRuns: 2,
+        }),
+      ],
+      { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" },
+    );
+
+  it("separates warm-up and checked samples and reports memory capacity", () => {
+    const child = run("((10, 11), (12, 13))");
+    assert.strictEqual(child.status, 0, child.stderr);
+    const report = JSON.parse(child.stdout);
+    assert.strictEqual(report.warmup_runs, 1);
+    assert.lengthOf(report.wall_ns, 2);
+    const memory = report.linear_memory_bytes;
+    assert.isAbove(memory.initial, 0);
+    assert.isAtLeast(memory.loaded, memory.initial);
+    assert.isAtLeast(memory.first_run, memory.loaded);
+    assert.isAtLeast(memory.final, memory.first_run);
+  });
+
+  it("rejects an incorrect workload result before reporting timings", () => {
+    const child = run("wrong");
+    assert.strictEqual(child.status, 1);
+    assert.match(child.stderr, /expected wrong/);
+    assert.strictEqual(child.stdout, "");
   });
 });
 

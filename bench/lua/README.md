@@ -71,6 +71,7 @@ what differs.
 | workload         | match    | notes |
 |------------------|----------|-------|
 | `arith_loop`     | same     | |
+| `calls`          | same     | ordinary integer increment calls |
 | `fib`            | same     | |
 | `tail_rec`       | same     | Lua's `return f(x)` is a proper tail call, as in Telos |
 | `closures`       | same     | |
@@ -95,7 +96,10 @@ what differs.
   would write the tail-resumptive `effects_state` handler as a plain closure call,
   which `closures` measures.
 
-No workload is excluded. If one cannot be ported honestly, leave out its `.lua` file:
+The paired `dispatch`, `install` and `resume` workloads distinguish Telos
+handler operations with no direct Lua counterpart. `fork_join` uses structured
+task scopes. These four workloads are skipped. If a new workload cannot be
+ported honestly, leave out its `.lua` file:
 the script then lists it as skipped with the reason.
 
 Integers: Telos `Int` is arbitrary precision and its `%` takes the dividend's sign;

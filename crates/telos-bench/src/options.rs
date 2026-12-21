@@ -16,6 +16,8 @@ usage: telos-bench [OPTIONS] SOURCE...
   --no-steps        skip the untimed step-counting run
   --json PATH       write results here instead of OUT/latest.json
   --baseline PATH   compare CPU medians with an earlier results file
+  --wasm            also time each artifact in Node using the runtime-only
+                    Wasm build (run from repository root, see mise run bench:wasm)
   --reference       time the runtime's reference tree walker instead of its
                     fast path (the same program and results)
   --profile SECS    no timing: run each selected workload back to back for SECS
@@ -41,6 +43,7 @@ pub(crate) struct Options {
     pub(crate) profile: Option<f64>,
     pub(crate) reference: bool,
     pub(crate) fallbacks: bool,
+    pub(crate) wasm: bool,
 }
 
 impl Options {
@@ -61,6 +64,7 @@ impl Options {
             profile: None,
             reference: false,
             fallbacks: false,
+            wasm: false,
         };
         while let Some(arg) = args.next() {
             let mut value = |flag: &str| args.next().ok_or(format!("{flag} needs a value"));
@@ -76,6 +80,7 @@ impl Options {
                 "--no-steps" => o.steps = false,
                 "--reference" => o.reference = true,
                 "--fallbacks" => o.fallbacks = true,
+                "--wasm" => o.wasm = true,
                 "--json" => o.json = Some(value("--json")?.into()),
                 "--baseline" => o.baseline = Some(value("--baseline")?.into()),
                 "--profile" => o.profile = Some(number("--profile", &value("--profile")?)?),
@@ -83,6 +88,14 @@ impl Options {
                 flag if flag.starts_with('-') => return Err(format!("unknown flag {flag}")),
                 _ => o.sources.push(arg.into()),
             }
+        }
+        if o.wasm && (o.reference || o.fallbacks || o.profile.is_some()) {
+            return Err("--wasm cannot be used with --reference, --fallbacks or --profile".into());
+        }
+        if o.wasm && o.min_runs == 0 {
+            return Err(
+                "--wasm requires at least one sample per side (--min-runs 1 or more)".into()
+            );
         }
         if o.sources.is_empty() {
             return Err("no workload sources given".to_owned());

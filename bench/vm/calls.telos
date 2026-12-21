@@ -1,0 +1,16 @@
+// One ordinary function call per iteration.
+// kind: stress
+// expect: 50005000
+fn inc(n: Int) -> Int {
+    n + 1
+}
+
+fn main() -> Int {
+    mut total = 0
+    mut i = 0
+    while i < 10000 {
+        total = total + inc(i)
+        i = i + 1
+    }
+    total
+}

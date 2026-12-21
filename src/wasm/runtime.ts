@@ -806,6 +806,11 @@ export class TelosWasm {
     return new Program(this, id, info);
   }
 
+  /** Current linear memory capacity in bytes, including free space in the allocator. */
+  get linearMemoryBytes(): number {
+    return this.#exports.memory.buffer.byteLength;
+  }
+
   /** Live programs, executions and module graphs in this instance (for leak checks). */
   stats(): {
     readonly programs: number;

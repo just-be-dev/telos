@@ -1,0 +1,23 @@
+// One handler installation for the entire loop.
+// kind: stress
+// expect: 50005000
+effect Step =
+    | Inc(n: Int) -> Int
+
+impl increment() for Step {
+    Inc(n) => n + 1
+}
+
+fn sum() -> Int requires Step {
+    mut total = 0
+    mut i = 0
+    while i < 10000 {
+        total = total + Step.Inc(i)
+        i = i + 1
+    }
+    total
+}
+
+fn main() -> Int {
+    sum() given increment()
+}

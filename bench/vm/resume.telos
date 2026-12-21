@@ -1,0 +1,19 @@
+// Resume once and use the answer in the clause, preventing a tail resume.
+// kind: stress
+// expect: 50005000
+effect Step =
+    | Inc(n: Int) -> Int
+
+impl increment() for Step {
+    Inc(n), k => k(n) + 1
+}
+
+fn main() -> Int {
+    mut total = 0
+    mut i = 0
+    while i < 10000 {
+        total = total + (Step.Inc(i) given increment())
+        i = i + 1
+    }
+    total
+}
