@@ -79,10 +79,8 @@ export const Landing = LandingDef.make({
               .children(
                 Point(
                   h,
-                  "Requests are function calls.",
-                  "A script asks your app for what it needs with an ordinary call. Telos calls these requests ",
-                  h.em.children("effects"),
-                  ".",
+                  "Effects connect scripts to the host.",
+                  "A script calls an effect like an ordinary function. The host decides how to handle it.",
                 ),
                 Point(
                   h,
