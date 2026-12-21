@@ -189,6 +189,13 @@ impl Program {
         Self { fast: Rc::new(fast::Table::default()), ..self.clone() }
     }
 
+    /// The same program with its fast path compiled without the bytecode optimizer
+    /// (for differential testing and measurement).
+    #[must_use]
+    pub fn unoptimized(&self) -> Self {
+        Self { fast: Rc::new(fast::compile_with(&self.code, &self.globals, false)), ..self.clone() }
+    }
+
     /// How many functions run on the fast path, of how many, and why each other one
     /// does not.
     #[must_use]

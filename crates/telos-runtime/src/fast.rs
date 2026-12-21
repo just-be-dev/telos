@@ -52,6 +52,8 @@ use crate::machine::{self, Frame, Machine, ReturnMode, defect, internal};
 use crate::patterns::Pat;
 use crate::value::{Closure, Family, Name, Partial, Record, Tuple, Value, Variant, format_value};
 
+mod opt;
+
 /// Counters of what leaves the fast path, for measurement (`telos-bench
 /// --fallbacks`). Off unless [`stats::begin`] turned them on for this thread; the
 /// counted places are already slow paths, so the check costs nothing measurable.
@@ -620,6 +622,18 @@ enum Op {
         src: Reg,
         node: NodeId,
     },
+    /// A function's tail call of itself, from the optimizer ([`opt`]): what
+    /// [`Op::CallDirect`] in tail position does when the callee is the running
+    /// function (its arguments in `start..` move down, the other registers are
+    /// cleared, the frame forwards an `error` result), then it starts over at `pc`
+    /// 0, without looking the code up again.
+    Restart {
+        start: Reg,
+        n: u16,
+    },
+    /// The frame-limit check of a non-tail call whose callee the optimizer inlined
+    /// ([`opt`]), so the inlined call fails where the call would have.
+    FrameCheck,
 }
 
 // --- frames --------------------------------------------------------------------------
@@ -654,9 +668,9 @@ pub(crate) struct FastFrame {
 
 impl FastFrame {
     fn code(c: Compiler<'_>, params: usize) -> FastFn {
-        let live = liveness(&c);
         FastFn {
-            live,
+            // Set by [`compile_with`] once the code is final.
+            live: Live::default(),
             ops: c.ops.into_boxed_slice(),
             consts: c.consts.into_boxed_slice(),
             aux: c.aux.into_boxed_slice(),
@@ -718,14 +732,52 @@ pub(crate) fn prune(table: &Table, f: &mut FastFrame) {
     }
 }
 
+/// A few registers, inline (most instructions name at most four), on the heap past
+/// that: [`effect`] runs once per instruction per analysis, at load.
+#[derive(Default)]
+struct Regs {
+    len: usize,
+    inline: [usize; 4],
+    heap: Vec<usize>,
+}
+
+impl Regs {
+    fn push(&mut self, r: usize) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = r;
+            self.len += 1;
+        } else {
+            if self.heap.is_empty() {
+                self.heap.extend_from_slice(&self.inline);
+            }
+            self.heap.push(r);
+        }
+    }
+}
+
+impl Extend<usize> for Regs {
+    fn extend<I: IntoIterator<Item = usize>>(&mut self, items: I) {
+        for r in items {
+            self.push(r);
+        }
+    }
+}
+
+impl std::ops::Deref for Regs {
+    type Target = [usize];
+    fn deref(&self) -> &[usize] {
+        if self.heap.is_empty() { &self.inline[..self.len] } else { &self.heap }
+    }
+}
+
 /// What one instruction does to registers, for [`liveness`].
 #[derive(Default)]
 struct Effect {
-    uses: Vec<usize>,
+    uses: Regs,
     /// Written on every edge out.
-    kills: Vec<usize>,
+    kills: Regs,
     /// Written on the fall-through edge only.
-    kills_next: Vec<usize>,
+    kills_next: Regs,
     falls: bool,
     to: Option<u32>,
     /// Parks the frame for a value delivered at `pc + 1`.
@@ -736,7 +788,7 @@ struct Effect {
 /// are listed only where they always happen: a mistake keeps a value alive longer,
 /// never shorter.
 #[allow(clippy::too_many_lines, reason = "one arm per instruction")]
-fn effect(c: &Compiler<'_>, op: Op) -> Effect {
+fn effect(c: &Shape<'_>, op: Op) -> Effect {
     fn cap(e: &mut Effect, cap: Cap) {
         if cap != CAP_NO && cap != CAP_YES {
             e.uses.push(cap as usize);
@@ -937,6 +989,13 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
             e.uses.push(src as usize);
             e.falls = false;
         }
+        // Every register is written (the arguments) or cleared: nothing else is live
+        // into the restart.
+        Op::Restart { start, n } => {
+            range(&mut e, start, n as usize);
+            e.falls = false;
+        }
+        Op::FrameCheck => {}
     }
     e
 }
@@ -944,14 +1003,48 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
 /// The live registers of the compiled code at its resumption points, by a backward
 /// dataflow over the instructions. Code too large to analyse cheaply gets none
 /// (every register is traced).
-fn liveness(c: &Compiler<'_>) -> Live {
-    let n = c.ops.len();
+fn liveness(c: &Shape<'_>, ops: &[Op]) -> Live {
+    let effects: Vec<Effect> = ops.iter().map(|op| effect(c, *op)).collect();
+    parks(&effects, live_in(c, &effects))
+}
+
+/// The [`Live`] sets of the code `effects` describe, from its live-in sets
+/// ([`live_in`]; `None`: every register is a root).
+fn parks(effects: &[Effect], analysis: Option<(usize, Vec<u64>)>) -> Live {
+    let Some((words, live)) = analysis else {
+        return Live::default();
+    };
+    let mut at = Vec::new();
+    let mut bits = Vec::new();
+    for (pc, e) in effects.iter().enumerate() {
+        if e.parks {
+            let resume = pc + 1;
+            let index = u32::try_from(at.len()).unwrap_or(u32::MAX);
+            at.push((u32::try_from(resume).unwrap_or(u32::MAX), index));
+            bits.extend_from_slice(&live[resume * words..(resume + 1) * words]);
+        }
+    }
+    Live { words, at: at.into_boxed_slice(), bits: bits.into_boxed_slice() }
+}
+
+/// What [`effect`] and [`liveness`] need of a function besides its instructions.
+struct Shape<'a> {
+    code: &'a Code,
+    aux: &'a [Aux],
+    /// Registers per frame.
+    max: usize,
+}
+
+/// The registers live into each instruction of the code `effects` describe (and an
+/// empty set past its end), `words` `u64`s per instruction: a backward dataflow.
+/// `None` for code too large to analyse cheaply.
+fn live_in(c: &Shape<'_>, effects: &[Effect]) -> Option<(usize, Vec<u64>)> {
+    let n = effects.len();
     let regs = c.max.max(1);
     let words = regs.div_ceil(64);
     if n.saturating_mul(words) > 1 << 20 {
-        return Live::default();
+        return None;
     }
-    let effects: Vec<Effect> = c.ops.iter().map(|op| effect(c, *op)).collect();
     let bit = |r: usize| (r / 64, 1u64 << (r % 64));
     // Live-in sets, one per instruction, and an empty one past the end.
     let mut live = vec![0u64; (n + 1) * words];
@@ -990,17 +1083,7 @@ fn liveness(c: &Compiler<'_>) -> Live {
             }
         }
     }
-    let mut at = Vec::new();
-    let mut bits = Vec::new();
-    for (pc, e) in effects.iter().enumerate() {
-        if e.parks {
-            let resume = pc + 1;
-            let index = u32::try_from(at.len()).unwrap_or(u32::MAX);
-            at.push((u32::try_from(resume).unwrap_or(u32::MAX), index));
-            bits.extend_from_slice(&live[resume * words..(resume + 1) * words]);
-        }
-    }
-    Live { words, at: at.into_boxed_slice(), bits: bits.into_boxed_slice() }
+    Some((words, live))
 }
 
 /// Whether `closure` may run on the fast path: the compiled code assumes it never
@@ -2294,6 +2377,25 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 }
                 m.fast_bindings = out;
             }
+            Op::Restart { start, n } => {
+                // As `enter!` for a tail call of this function.
+                let (s, n) = (start as usize, n as usize);
+                for i in 0..n {
+                    regs.swap(i, s + i);
+                }
+                for r in &mut regs[n..] {
+                    set(r, Value::Unit);
+                }
+                f.env = None;
+                f.mode = ReturnMode::Forward;
+                pc = 0;
+            }
+            Op::FrameCheck => {
+                // As `enter!` before a non-tail call.
+                if m.frames.len() + 2 > m.limits.max_frames {
+                    return Err(frame_limit(m));
+                }
+            }
             Op::NoMatch { src, node } => {
                 return Err(defect(
                     codes::NON_EXHAUSTIVE,
@@ -2376,6 +2478,13 @@ fn outer_binding(
 
 /// Compile every function of `code` the fast path can run.
 pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
+    // `TELOS_FAST_NO_OPT` skips the optimizer, to compare (as `TELOS_FAST_DUMP`, a
+    // diagnostic).
+    compile_with(code, globals, std::env::var_os("TELOS_FAST_NO_OPT").is_none())
+}
+
+/// [`compile`], with or without the bytecode optimizer ([`opt`]).
+pub(crate) fn compile_with(code: &Code, globals: &Globals, optimize: bool) -> Table {
     let mut table = Table { shortcuts: true, ..Table::default() };
     let mut global_ids: HashMap<&str, ()> = HashMap::new();
     for name in globals.keys() {
@@ -2403,19 +2512,7 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
     }
     table.functions = table.fns.len();
     link(code, &mut table);
-    if std::env::var_os("TELOS_FAST_DUMP").is_some() {
-        for (id, f) in table.fns.iter().enumerate() {
-            match f {
-                Some(f) => {
-                    eprintln!("fn {id} ({} regs):", f.regs);
-                    for (i, op) in f.ops.iter().enumerate() {
-                        eprintln!("  {i:3} {op:?}");
-                    }
-                }
-                None => eprintln!("fn {id}: rejected: {}", table.why(id as FnId).unwrap_or("?")),
-            }
-        }
-    }
+    let dump = std::env::var_os("TELOS_FAST_DUMP").is_some();
     for body in crate::handlers::clause_bodies(globals) {
         if table.bodies.contains_key(&body) {
             continue;
@@ -2427,9 +2524,29 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
                 table.bodies.insert(body, id);
             }
             Err(why) => {
-                if std::env::var_os("TELOS_FAST_DUMP").is_some() {
+                if dump {
                     eprintln!("clause body {body:?}: rejected: {why}");
                 }
+            }
+        }
+    }
+    if optimize {
+        opt::optimize(code, &mut table);
+    } else {
+        for f in table.fns.iter_mut().flatten() {
+            f.live = liveness(&Shape { code, aux: &f.aux, max: f.regs }, &f.ops);
+        }
+    }
+    if dump {
+        for (id, f) in table.fns.iter().enumerate() {
+            match f {
+                Some(f) => {
+                    eprintln!("fn {id} ({} regs):", f.regs);
+                    for (i, op) in f.ops.iter().enumerate() {
+                        eprintln!("  {i:3} {op:?}");
+                    }
+                }
+                None => eprintln!("fn {id}: rejected: {}", table.why(id as FnId).unwrap_or("?")),
             }
         }
     }
