@@ -149,4 +149,6 @@ fixture checks on a module built from that checkout.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
   expression), or a braced provision list such as `given { a(), b() }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
-- No language server: no diagnostics, go-to-definition or completion.
+- The Zed extension provides syntax support only. The separate
+  [Telos language server](../../crates/telos-lsp/README.md) has a Neovim setup.
+  This extension does not launch it.

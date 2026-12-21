@@ -293,6 +293,10 @@ impl ModuleGraph {
     /// [`Rejected`] with every graph and link diagnostic: unanswered requests,
     /// unresolved or unloadable modules, syntax errors, cycles, and name errors.
     pub fn link(self) -> Result<Linked, Rejected> {
+        self.link_recording(&mut |_, _| {})
+    }
+
+    fn link_recording(self, reference: &mut dyn FnMut(Span, &str)) -> Result<Linked, Rejected> {
         let mut rejected = Rejected { diagnostics: Vec::new(), sources: SourceMap::new() };
         if !self.is_complete() {
             rejected.diagnostics.push(Diagnostic::error(
@@ -400,7 +404,7 @@ impl ModuleGraph {
                 p
             })
             .collect();
-        link::link(modules, rejected.sources)
+        link::link(modules, rejected.sources, reference)
     }
 
     // --- internals --------------------------------------------------------------
@@ -637,6 +641,23 @@ pub fn load_graph_with(
     entry: &str,
     limits: Limits,
 ) -> Result<Linked, Rejected> {
+    load_graph_with_references(host, entry, limits, &mut |_, _| {})
+}
+
+/// Like [`load_graph_with`], reporting references to top-level values as the
+/// linker resolves them. Each callback gets a span in the graph's source map
+/// and the linked name. Local bindings, types and constructors are excluded.
+/// Discard any partial results if linking fails.
+///
+/// # Errors
+///
+/// As [`ModuleGraph::link`].
+pub fn load_graph_with_references(
+    host: &mut dyn ModuleHost,
+    entry: &str,
+    limits: Limits,
+    reference: &mut dyn FnMut(Span, &str),
+) -> Result<Linked, Rejected> {
     let mut graph = ModuleGraph::with_limits(entry, limits);
     loop {
         let requests = graph.pending();
@@ -659,7 +680,7 @@ pub fn load_graph_with(
             answered.expect("each pending request is answered once");
         }
     }
-    graph.link()
+    graph.link_recording(reference)
 }
 
 /// A host with every module in memory, keyed by logical path (`counters/local`).
