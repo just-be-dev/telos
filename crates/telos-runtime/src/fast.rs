@@ -44,7 +44,7 @@ use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Apply as _, ROW_PARAM};
 use crate::data::{DataNode, Entry};
-use crate::heap::{Binding, EnvPtr, Location, Tracer};
+use crate::heap::{Binding, Tracer};
 use crate::int::Int;
 use crate::ir::{Code, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, StmtKind};
 use crate::lower::{Global, Globals};
@@ -213,43 +213,19 @@ impl Roots<'_> {
     }
 }
 
-/// Where a free name was last found, and from which environment: an inline cache for
-/// [`resolve`].
-type Hint = std::cell::Cell<Option<(EnvPtr, Location)>>;
-
-/// The binding of `name` in view of `env` ([`Heap::lookup`](crate::heap::Heap::lookup)),
-/// answered from `hint` when the last lookup started from the same view. What a view
-/// sees never changes: an `EnvPtr` names a scope (with its generation), how many of its
-/// bindings are in view, and through its parent pointer the rest of the chain, and a
-/// binding in view is never removed. So the same view finds the same binding while its
-/// scope lives, which the generation check of [`Heap::binding`] confirms.
-fn resolve(
-    heap: &crate::heap::Heap,
-    hint: &Hint,
-    env: EnvPtr,
-    name: &str,
-) -> Result<Option<Location>, ()> {
-    if let Some((seen, at)) = hint.get()
-        && seen == env
-        && heap.binding(at).is_some()
-    {
-        return Ok(Some(at));
-    }
-    let found = heap.lookup(Some(env), name)?;
-    if let Some(at) = found {
-        hint.set(Some((env, at)));
-    }
-    Ok(found)
-}
-
 /// Rarely used operands, out of line so [`Op`] stays small.
+///
+/// The compiled [`Table`] is shared by every run of a program, one after another and
+/// interleaved, and every run has its own heap. So nothing here may cache what a run's
+/// heap holds (an `EnvPtr` or a `Location` means another binding in another run's
+/// heap): `Aux::Field`'s hint is only where a search by name starts.
 #[derive(Debug)]
 enum Aux {
     /// The field of [`Op::GetField`], its read `node`, and the position in a
     /// record's (sorted) fields where the read last found it.
     Field { name: Name, node: NodeId, hint: std::cell::Cell<u32> },
     /// A free name: its global (for a closure without environment) and the `Var`.
-    Free { name: Name, global: Option<u32>, node: NodeId, hint: Hint },
+    Free { name: Name, global: Option<u32>, node: NodeId },
     /// The locals a delegated node sees.
     Snapshot(Box<[(Name, Reg)]>),
     /// The registers of a pattern's names, and where the pattern is.
@@ -257,7 +233,7 @@ enum Aux {
     /// A place statement: block `node`, statement `index`, with `indices` operands.
     Place { node: NodeId, index: u32 },
     /// An assignment to a binding outside the function.
-    Assign { name: Name, span: Span, hint: Hint },
+    Assign { name: Name, span: Span },
     /// A defect found while compiling, raised when reached.
     Defect(Diagnostic),
     /// The callee of [`Op::CallGlobal`]: constant `k`, and the call.
@@ -1603,13 +1579,15 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 set(&mut regs[dst as usize], v);
             }
             Op::Free { dst, aux, cap } => {
-                let Aux::Free { name, global, node, hint } = &fun.aux[aux as usize] else {
+                let Aux::Free { name, global, node } = &fun.aux[aux as usize] else {
                     return Err(internal("bad free name"));
                 };
                 let found = match (f.env, global) {
                     (None, Some(k)) => Some(fun.consts[*k as usize].clone()),
                     (None, None) => None,
-                    (Some(env), _) => match resolve(&m.heap, hint, env, name)
+                    (Some(env), _) => match m
+                        .heap
+                        .lookup(Some(env), name)
                         .map_err(|()| internal("stale environment"))?
                     {
                         Some(at) => m.heap.binding(at).map(|b| b.value.clone()),
@@ -2211,16 +2189,16 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 regs[root as usize] = crate::data::build_place(root_value, path, &positions, value);
             }
             Op::CheckAssign { aux } => {
-                let Aux::Assign { name, span, hint } = &fun.aux[aux as usize] else {
+                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                outer_binding(m, f.env, name, *span, hint)?;
+                outer_binding(m, f.env, name, *span)?;
             }
             Op::Assign { src, aux } => {
-                let Aux::Assign { name, span, hint } = &fun.aux[aux as usize] else {
+                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                let at = outer_binding(m, f.env, name, *span, hint)?;
+                let at = outer_binding(m, f.env, name, *span)?;
                 let v = take(&mut f.regs[src as usize]);
                 if !m.heap.set(at, v) {
                     return Err(internal("stale environment"));
@@ -2447,10 +2425,9 @@ fn outer_binding(
     env: machine::Env,
     name: &str,
     span: Span,
-    hint: &Hint,
 ) -> Result<crate::heap::Location, Diagnostic> {
     let found = match env {
-        Some(env) => resolve(&m.heap, hint, env, name),
+        Some(env) => m.heap.lookup(Some(env), name),
         None => Ok(None),
     };
     let at = match found.map_err(|()| internal("stale environment"))? {
@@ -3059,11 +3036,7 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Defect { aux });
                 }
                 None => {
-                    let aux = self.aux(Aux::Assign {
-                        name: Rc::clone(name),
-                        span: stmt.span,
-                        hint: Hint::default(),
-                    });
+                    let aux = self.aux(Aux::Assign { name: Rc::clone(name), span: stmt.span });
                     self.emit(Op::CheckAssign { aux });
                     let r = self.alloc()?;
                     self.expr(*value, r, CAP_NO)?;
@@ -3116,12 +3089,7 @@ impl<'a> Compiler<'a> {
                 }
                 None => {
                     let global = self.global(name);
-                    let aux = self.aux(Aux::Free {
-                        name: Rc::clone(name),
-                        global,
-                        node,
-                        hint: Hint::default(),
-                    });
+                    let aux = self.aux(Aux::Free { name: Rc::clone(name), global, node });
                     self.emit(Op::Free { dst, aux, cap });
                 }
             },
@@ -3398,7 +3366,7 @@ impl<'a> Compiler<'a> {
             }
             None => {
                 let name: Name = ROW_PARAM.into();
-                let aux = self.aux(Aux::Free { name, global: None, node, hint: Hint::default() });
+                let aux = self.aux(Aux::Free { name, global: None, node });
                 self.emit(Op::Free { dst, aux, cap: CAP_YES });
             }
         }
