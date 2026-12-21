@@ -121,15 +121,16 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 
 ## Editor support
 
-| Task                  | What it does                                                                             |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| `grammar:generate`    | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
-| `grammar:wasm`        | Build the grammar as Wasm                                                                |
-| `grammar:check`       | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
-| `editor:zed`          | Write `editors/zed/extension.toml` for this checkout                                     |
-| `editor:verify`       | Build the grammar the way Zed does, without Zed                                          |
-| `editor:github`       | Build the Telos for GitHub browser extension into `editors/github/dist`                  |
-| `editor:github:check` | Engine tests and the built extension in Chromium on captured GitHub pages                |
+| Task                    | What it does                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
+| `grammar:wasm`          | Build the grammar as Wasm                                                                |
+| `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
+| `editor:zed`            | Write `editors/zed/extension.toml` for this checkout                                     |
+| `editor:verify`         | Build the grammar the way Zed does, without Zed                                          |
+| `editor:github`         | Build the Telos for GitHub browser extension into `editors/github/dist`                  |
+| `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages                |
+| `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`        |
 
 See the [Zed guide](../editors/zed/README.md) and the
 [GitHub extension guide](../editors/github/README.md).
