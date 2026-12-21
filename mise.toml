@@ -439,7 +439,7 @@ description = "Show what a deploy would change (alchemy plan; needs a Cloudflare
 depends = ["deps"]
 run = "alchemy plan --stage check --no-input"
 
-# --- editor support (tree-sitter-telos, editors/zed) ------------------------------
+# --- editor support (tree-sitter-telos, syntaxes, editors/zed) ------------------------------
 
 [tasks."grammar:generate"]
 description = "Regenerate tree-sitter-telos/src/parser.c from grammar.js (commit the result)"
@@ -458,6 +458,31 @@ description = "Grammar checks: generate, corpus and highlight tests, Wasm build,
 depends = ["deps:grammar"]
 dir = "tree-sitter-telos"
 run = "npm run --silent check"
+
+[tasks."deps:syntax"]
+description = "Install the TextMate grammar's test packages (syntaxes/package-lock.json)"
+hide = true
+dir = "syntaxes"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --silent --no-audit --no-fund"
+
+[tasks."syntax:generate"]
+description = "Regenerate syntaxes/telos.tmLanguage.json from syntaxes/src/grammar.ts (commit the result)"
+depends = ["deps:syntax"]
+dir = "syntaxes"
+run = "npm run --silent generate"
+
+[tasks."syntax:check"]
+description = "TextMate grammar checks: typecheck, token scopes, and every Telos sample in the repository on the vscode-textmate engine"
+depends = ["deps:syntax"]
+dir = "syntaxes"
+run = "npm run --silent check"
+
+[tasks."syntax:tokens"]
+description = "Print the TextMate tokens and scopes of a Telos file, e.g. `mise run syntax:tokens examples/atm.telos`"
+depends = ["deps:syntax"]
+run = "node syntaxes/src/tokens.ts"
 
 [tasks."editor:zed"]
 description = "Write editors/zed/extension.toml for this checkout (then in Zed: 'zed: install dev extension')"

@@ -1,0 +1,30 @@
+{
+  "name": "telos-textmate",
+  "version": "0.0.1",
+  "private": true,
+  "description": "TextMate grammar for Telos (source.telos). telos.tmLanguage.json has no runtime dependencies; src/grammar.ts is its source and the packages below only generate and test it.",
+  "license": "MIT",
+  "files": [
+    "telos.tmLanguage.json"
+  ],
+  "type": "module",
+  "scripts": {
+    "generate": "node src/generate.ts",
+    "tokens": "node src/tokens.ts",
+    "test": "vitest run",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
+    "check": "npm run --silent typecheck && npm run --silent test"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.1.6",
+    "@types/node": "24.10.1",
+    "effect": "4.1.6",
+    "tsrs": "0.22.0-ts7.1.0-beta",
+    "vitest": "5.0.4",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
