@@ -44,7 +44,7 @@ describe("independent components", () => {
       import component
       import tasks/composer
       fn bad() {
-          component.create(composer.init(), composer.update, composer.view, fn(n: Int) {}, fn {})
+          component.create("form", composer.init(), composer.update, composer.view, fn(n: Int) {})
       }
     `;
     expect(() => telos.loadModulesSync("invalid", memoryModules({ ...files, invalid }))).toThrow(
@@ -101,6 +101,10 @@ describe("independent components", () => {
     const released = page.commands;
     page = undefined;
     expect(released).toEqual([{ _tag: "Focus", value: "released" }]);
+  });
+
+  it("ignores saved actions from superseded revisions and generations", () => {
+    expect(lifecycle.call("stale_actions")).toBe(true);
   });
 
   it("disconnects before cancellation and drops pending reports, commands and saved actions", () => {

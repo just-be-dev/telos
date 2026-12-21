@@ -1,9 +1,9 @@
-// A saved handler can outlive the tree that produced it. Cancel tries to
-// deliver that same handler again while the first report is still running.
+// A saved handler can outlive the tree that produced it. Cancellation tries
+// to deliver that same handler again while the first report is still running.
 import ui
 import ui.{Command, Step, View}
 import component
-import component.{Action, Run}
+import component.{Action, Registry}
 
 fn update(model: Int, delta: Int) -> Step<Int, Int> {
     ui.set(model + delta) |> ui.emit(1) |> ui.emit(2) |> ui.focus("removed")
@@ -15,47 +15,105 @@ fn view(model: Int, send: fn(Int) -> Action) -> Unit requires View<Action> {
     }
 }
 
-pub fn disconnect_during_delivery() -> Bool requires Heap {
-    mut reports = 0
-    mut cancellations = 0
-    mut late: Action = Run(fn -> List<Command> requires Heap {
-        []
-    })
-    mut close: fn() -> Unit requires Heap = fn -> Unit requires Heap {}
-    let child = component.create(0, update, view, fn(n: Int) -> Unit requires Heap {
-        reports += n
-        close()
-    }) {
-        cancellations += 1
-        component.run(late)
-        ()
+fn mark(slot: String) -> Unit requires Registry {
+    component.content(slot) {
+        ui.build {
+            ui.text(slot)
+        }
     }
-    close = child.disconnect
-    let tree = ui.render(child.snapshot())
-    match ui.dispatch(tree.handlers, { handler: 0, value: "", key: "", checked: false }) {
+}
+
+fn marked(slot: String) -> Bool requires Registry {
+    List.length(ui.render(component.snapshot(slot)).nodes) != 0
+}
+
+fn action_from(slot: String) -> Action? requires Registry {
+    let tree = ui.render(component.snapshot(slot))
+    ui.dispatch(tree.handlers, { handler: 0, value: "", key: "", checked: false })
+}
+
+fn report(n: Int) -> Unit requires Registry {
+    mark("report-{n}")
+    component.disconnect("child")
+}
+
+fn cancel() -> Unit requires Registry {
+    marked("cancelled") ? mark("double-cancel")
+    mark("cancelled")
+    match action_from("saved") {
+        Some(late) => {
+            component.run(late)
+            ()
+        }
+        None => ()
+    }
+    ()
+}
+
+fn disconnect_check() -> Bool requires Registry {
+    component.create_with_cleanup("child", 0, update, view, report, cancel)
+    match action_from("child") {
         Some(action) => {
-            late = action
+            component.content("saved") {
+                ui.build {
+                    ui.button {
+                        ui.on_click(action)
+                    }
+                }
+            }
             let pending = component.run(action)
-            child.disconnect()
+            component.disconnect("child")
             let stale = component.run(action)
-            let empty = ui.render(child.snapshot())
-            reports == 1 && cancellations == 1 && List.length(pending) == 0 &&
-            List.length(stale) == 0 && List.length(empty.nodes) == 0
+            marked("report-1") && (marked("report-2") == false) &&
+            marked("cancelled") && (marked("double-cancel") == false) &&
+            List.length(pending) == 0 && List.length(stale) == 0 && (marked("child") == false)
         }
         None => false
     }
 }
 
-// Make release observable through the test port after it interrupts Dom.Next.
-pub fn until_cancelled() -> Unit requires { Heap, ui.Dom } {
-    mut cancelled = false
-    let child = component.create(0, update, view, fn(_) {}) {
-        cancelled = true
+pub fn disconnect_during_delivery() -> Bool {
+    disconnect_check() given component.registry
+}
+
+fn silent(_: Int) -> Unit {}
+
+fn cleanup() -> Unit requires { Registry, ui.Dom } {
+    component.disconnect("child")
+    marked("released") ? ui.Dom.Perform(.Focus("released"))
+}
+
+pub fn until_cancelled() -> Unit requires ui.Dom {
+    {
+        component.create_with_cleanup("child", 0, update, view, silent) {
+            mark("released")
+        }
+        component.mount(cleanup) {
+            component.snapshot("child")
+        }
+    } given component.registry
+}
+
+fn stale_check() -> Bool requires Registry {
+    component.create("child", 0, update, view, silent)
+    match action_from("child") {
+        Some(first) => {
+            let initial = component.run(first)
+            let stale_revision = component.run(first)
+            match action_from("child") {
+                Some(second) => {
+                    component.create("child", 0, update, view, silent)
+                    let stale_generation = component.run(second)
+                    List.length(initial) == 1 && List.length(stale_revision) == 0 &&
+                    List.length(stale_generation) == 0
+                }
+                None => false
+            }
+        }
+        None => false
     }
-    component.mount(fn {
-        child.disconnect()
-        cancelled ? ui.Dom.Perform(.Focus("released"))
-    }) {
-        child.snapshot()
-    }
+}
+
+pub fn stale_actions() -> Bool {
+    stale_check() given component.registry
 }

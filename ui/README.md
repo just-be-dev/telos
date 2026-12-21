@@ -119,22 +119,28 @@ protocol with a different ownership model. Try the headless test above or run
 `target/debug/telos check ui/telos/independent.telos`. The browser still serves
 the task list.
 
-`component.create(initial, update, view, report, cancel)` returns an `Instance`.
-Each call allocates a separate model cell (§5.2). Its `snapshot()` reads the
-current value and builds a `Node<Action>`. A handler constructs a delayed
-`Run` closure. Running it applies the child's typed message to the latest
-model and delivers only the resulting events to `report`, in order. The parent
-sees a published count or a submitted title. It never handles a counter click
-or a draft edit. Both counters and the composer share one instance type.
-The runtime discharges `Heap`, so the only host capability is still `Dom@ui`.
+The root installs an ordinary `component.registry` implementation with
+`given`. The `Registry` effect declares operations to allocate a generation
+and look up, store, or remove entries by slot. Its implementation owns the
+mutable registry; no handler implicitly intercepts variable access.
 
-Call `disconnect()` on removal. It closes delivery before calling `cancel` once.
-A disconnected instance draws nothing. Saved actions do nothing, even during
-cleanup. If a report disconnects the instance, the remaining reports and
-commands from that step are dropped. `component.mount(release, draw)` runs
-`release` through the provisional `bracket` primitive when the loop exits,
-including host cancellation. The example explicitly disconnects its live
-instances there.
+`component.create(slot, initial, update, view, report)` registers a child.
+`component.create_with_cleanup` additionally takes a cleanup callback.
+`component.snapshot(slot)` builds the current `Node<Action>`. A handler
+constructs a delayed `Run` closure holding an immutable model snapshot.
+Running it checks the slot's generation and revision, applies the child's
+typed message, explicitly stores the next snapshot, and delivers the
+resulting events to `report` in order. The parent sees a published count or
+submitted title, not counter clicks or draft edits. The only host capability
+is still `Dom@ui`.
+
+Call `component.disconnect(slot)` on removal. It removes the entry before
+calling cleanup once. A disconnected slot draws nothing; saved actions from
+a removed, replaced, or superseded revision do nothing. If a report removes
+or replaces the instance, remaining reports and commands are dropped.
+`component.mount(release, draw)` runs `release` through `bracket` when the
+loop exits, including host cancellation. The example explicitly disconnects
+its live slots there.
 
 This prototype redraws the whole tree. Each frame in `component.mount` gets
 fresh listener numbers, so queued events from *any* earlier frame are ignored,
@@ -300,7 +306,7 @@ The prototype needed no runtime or language changes. It ran into the following
    The parser gives the generated closure and its call the same span, the `<-`
    operator's (`lower_pipe` in `crates/telos-syntax/src/parser.rs`). That may be
    the cause, but I have not confirmed it.
-7. **A view's closures cannot capture a `mut`** (that needs `Heap`, §5.2). Copy it
+7. **A view's escaping closures cannot capture a `mut`** (§5.2). Copy it
    into a `let` first, as `task_list` does with the filtered tasks.
 
 Capabilities that would make the library closer to Effect UI:

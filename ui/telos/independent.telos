@@ -1,12 +1,16 @@
 import ui
 import ui.{Command, Step, View}
 import component
-import component.{Instance, Action, Run}
+import component.{Action, Run, Registry}
 import tasks/composer
 import tasks/composer.{Submitted, ComposerEvent}
 
-type Message = | Add | Publish
-type Event = | Published(Int)
+type Message =
+    | Add
+    | Publish
+
+type Event =
+    | Published(Int)
 
 fn update(count: Int, message: Message) -> Step<Int, Event> {
     match message {
@@ -15,8 +19,31 @@ fn update(count: Int, message: Message) -> Step<Int, Event> {
     }
 }
 
-fn counter(label: String, report: fn(Event) -> Unit requires Heap) -> Instance requires Heap {
-    component.create(0, update, fn(count: Int, send: fn(Message) -> Action) -> Unit requires View<Action> {
+fn announce(text: String) -> Unit requires Registry {
+    component.content("announcement") {
+        ui.build {
+            ui.p {
+                ui.attr("role", "status")
+                ui.text(text)
+            }
+        }
+    }
+}
+
+fn publish(event: Event) -> Unit requires Registry {
+    match event {
+        Published(n) => announce("Published {n}")
+    }
+}
+
+fn submitted(event: ComposerEvent) -> Unit requires Registry {
+    match event {
+        Submitted(title) => announce("Submitted {title}")
+    }
+}
+
+fn counter(slot: String, label: String) -> Unit requires Registry {
+    let paint = fn(count: Int, send: fn(Message) -> Action) -> Unit requires View<Action> {
         ui.section {
             ui.key(label)
             ui.button {
@@ -31,55 +58,48 @@ fn counter(label: String, report: fn(Event) -> Unit requires Heap) -> Instance r
                 ui.on_click(send(Publish))
             }
         }
-    }, report, fn {})
+    }
+    component.create(slot, 0, update, paint, publish)
+    ()
 }
 
-pub fn main() -> Unit requires { ui.Dom, Heap } {
-    mut status = ""
-    let publish = fn(event: Event) -> Unit requires Heap {
-        match event {
-            Published(n) => {
-                status = "Published {n}"
+fn replace_left() -> List<Command> requires Registry {
+    counter("left", "Left")
+    []
+}
+
+fn release() -> Unit requires Registry {
+    component.disconnect("form")
+    component.disconnect("right")
+    component.disconnect("left")
+    component.disconnect("announcement")
+}
+
+fn draw() -> ui.Node<Action> requires Registry {
+    let left = component.snapshot("left")
+    let right = component.snapshot("right")
+    let form = component.snapshot("form")
+    let announcement = component.snapshot("announcement")
+    ui.build {
+        ui.main {
+            ui.node(left)
+            ui.node(right)
+            ui.node(form)
+            ui.button {
+                ui.text("Replace left")
+                ui.on_click(Run(replace_left))
             }
+            ui.node(announcement)
         }
     }
-    mut left = counter("Left", publish)
-    let right = counter("Right", publish)
-    let form = component.create(composer.init(), composer.update, composer.view, fn(event: ComposerEvent) -> Unit requires Heap {
-        match event {
-            Submitted(title) => {
-                status = "Submitted {title}"
-            }
-        }
-    }, fn {})
-    let replace = Run(fn -> List<Command> requires Heap {
-        left.disconnect()
-        left = counter("Left", publish)
-        []
-    })
-    component.mount(fn {
-        form.disconnect()
-        right.disconnect()
-        left.disconnect()
-    }) {
-        let left_view = left.snapshot()
-        let right_view = right.snapshot()
-        let form_view = form.snapshot()
-        let announcement = status
-        ui.build(fn -> Unit requires View<Action> {
-            ui.main {
-                ui.node(left_view)
-                ui.node(right_view)
-                ui.node(form_view)
-                ui.button {
-                    ui.text("Replace left")
-                    ui.on_click(replace)
-                }
-                ui.p {
-                    ui.attr("role", "status")
-                    ui.text(announcement)
-                }
-            }
-        })
-    }
+}
+
+pub fn main() -> Unit requires ui.Dom {
+    {
+        counter("left", "Left")
+        counter("right", "Right")
+        component.create("form", composer.init(), composer.update, composer.view, submitted)
+        announce("")
+        component.mount(release, draw)
+    } given component.registry
 }
