@@ -10,8 +10,7 @@ import { highlighted } from "./highlight.ts";
 import { GITHUB_URL, LANDING_RESULT, LANDING_SOURCE, REPL_PATH } from "./source.ts";
 
 const TITLE = "Telos · a small language with direct effects";
-const LEAD =
-  "A small, typed, functional scripting language for embedding in apps. Scripts express the logic. Your app controls what they can do.";
+const LEAD = "A small, typed, functional, embedded scripting language with a first class effects system.";
 const DESCRIPTION =
   "Telos is a small, typed, functional scripting language for embedding in apps. Scripts express the logic. Your app controls what they can do.";
 
