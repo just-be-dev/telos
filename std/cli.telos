@@ -201,6 +201,103 @@ pub fn version<A>(c: Command<A>, text: String) -> Command<A> {
     }
 }
 
+// --- command blocks ----------------------------------------------------------
+
+// Each block collects its own parameters. Only groups can contain commands.
+pub effect Parameters =
+    | Add(param: Param) -> Unit
+    | All -> List<Param>
+
+impl collecting_params() for Parameters {
+    mut params: List<Param> = []
+    Add(p) => {
+        params = list.append(params, p)
+    }
+    All => params
+}
+
+pub effect Commands =
+    | Add(child: Command<Output>) -> Unit
+    | All -> List<Command<Output>>
+
+impl collecting_commands() for Commands {
+    mut children: List<Command<Output>> = []
+    Add(child) => {
+        children = list.append(children, child)
+    }
+    All => children
+}
+
+pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) -> Command<Output> {
+    {
+        body()
+        group(name, about, Parameters.All, Commands.All)
+    } given { collecting_params(), collecting_commands() }
+}
+
+pub fn branch(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) requires Commands {
+    Commands.Add(app(name, about, body))
+}
+
+pub type Handler = fn(Matches) -> Output
+
+pub fn leaf(name: String, about: String, body: fn() -> Handler requires Parameters) -> Command<Output> {
+    {
+        let handler = body()
+        command(name, about, Parameters.All, handler)
+    } given collecting_params()
+}
+
+pub fn on(name: String, about: String, body: fn() -> Handler requires Parameters) requires Commands {
+    Commands.Add(leaf(name, about, body))
+}
+
+// Readers capture the declared name. Only the selected action supplies values.
+pub effect Inputs =
+    | ParsedValues -> Matches
+    | Missing(name: String) -> Never
+
+pub type Reader<A> = fn() -> A requires Inputs
+
+pub fn action(body: fn() -> Output requires Inputs) -> Handler {
+    fn(m: Matches) {
+        body() given impl Inputs {
+            ParsedValues => m
+            Missing(name), _ => failure("missing value for '{name}'")
+        }
+    }
+}
+
+// Bind any existing Matches accessor, including optional and repeated values.
+pub fn bind<A>(p: Param, get: fn(Matches, String) -> A) -> Reader<A> requires Parameters {
+    Parameters.Add(p)
+    let read = fn {
+        get(Inputs.ParsedValues, p.name)
+    }
+    read
+}
+
+pub fn numbers(p: Param) -> Reader<List<Int>> requires Parameters {
+    bind(integer(p), ints)
+}
+
+// A scalar reader promises a value. Require it unless a default supplies it.
+fn scalar<A>(p: Param, get: fn(Matches, String) -> A?) -> Reader<A> requires Parameters {
+    let read = bind(p.fallback == None ? required(p) ?? p, get)
+    let value = fn {
+        read() ?? Inputs.Missing(p.name)
+    }
+    value
+}
+
+pub fn number(p: Param) -> Reader<Int> requires Parameters {
+    scalar(integer(p), int)
+}
+
+pub fn word(p: Param) -> Reader<String> requires Parameters {
+    scalar(p, text)
+}
+
 // --- parsing -----------------------------------------------------------------
 
 // A converted value. Flags are `Present`; `Integer` options hold their number.
@@ -593,7 +690,7 @@ fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
         starts_with(arg, "--") ? long_option(state, after(arg, 2), next) ?? {
             starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
                 short_options(state, after(arg, 1), next)
-            } ?? word(state, arg)
+            } ?? read_word(state, arg)
         }
     }
 }
@@ -693,7 +790,7 @@ fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
 }
 
 // A word that is not an option: a subcommand's name, or a positional argument.
-fn word<A>(state: State<A>, arg: String) -> Step<A> {
+fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
     match state.current {
         Group(_, commands) => match child_named(state.current, arg) {
             Some(child) => {

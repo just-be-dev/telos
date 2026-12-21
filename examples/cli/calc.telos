@@ -10,7 +10,9 @@
 // arithmetic the calculator refuses (a zero step, a negative exponent) exits 1.
 
 import std/cli
+import std/cli.{argument, bind, default, flag, is_set, number, numbers, option, rest, short, value_name, word}
 import std/int
+import std/iterate
 import std/list
 import std/string
 
@@ -18,70 +20,62 @@ fn main(argv: List<String>) -> cli.Output {
     cli.run(app(), argv)
 }
 
-// --- the command tree --------------------------------------------------------
-
 fn app() -> cli.Command<cli.Output> {
-    let verbose = cli.flag("verbose", "Show the working") |> cli.short("v")
-    let commands = [
-        cli.command("sum", "Add numbers", [cli.rest("numbers", "The numbers to add") |> cli.integer()], sum),
-        cli.command("range", "Count from <first> to <last>", range_params(), range),
-        cli.command("pow", "Raise <base> to the power <exponent>", pow_params(), pow),
-    ]
-    cli.group("calc", "Whole-number arithmetic on the command line", [verbose], commands) |> cli.version("1.0.0")
-}
+    let calc = cli.app("calc", "Whole-number arithmetic on the command line") {
+        let verbose = flag("verbose", "Show the working") |> short("v") |> bind(is_set)
 
-fn range_params() -> List<cli.Param> {
-    [
-        cli.argument("first", "The first number") |> cli.integer(),
-        cli.argument("last", "The last number") |> cli.integer(),
-        cli.option("step", "The distance between numbers") |> cli.integer() |> cli.short("s") |> cli.default("1"),
-        cli.option("separator", "Text between numbers") |> cli.value_name("text") |> cli.default(" "),
-    ]
-}
+        cli.on("sum", "Add numbers") {
+            let values = rest("numbers", "The numbers to add") |> numbers()
+            cli.action {
+                sum(values(), verbose())
+            }
+        }
 
-fn pow_params() -> List<cli.Param> {
-    [
-        cli.argument("base", "The number to raise") |> cli.integer(),
-        cli.argument("exponent", "How many times to multiply") |> cli.integer(),
-    ]
-}
+        cli.on("range", "Count from <first> to <last>") {
+            let first = argument("first", "The first number") |> number()
+            let last = argument("last", "The last number") |> number()
+            let step = option("step", "The distance between numbers") |> short("s") |> default("1") |> number()
+            let separator = option("separator", "Text between numbers") |> value_name("text") |> default(" ") |> word()
+            cli.action {
+                range(first(), last(), step(), separator())
+            }
+        }
 
-// --- the handlers ------------------------------------------------------------
-
-// Required and defaulted values are always present after a successful parse, so
-// the `??` fallbacks below are never taken.
-
-fn sum(m: cli.Matches) -> cli.Output {
-    let values = cli.ints(m, "numbers")
-    mut total = 0
-    for n in values {
-        total = total + n
+        cli.on("pow", "Raise <base> to the power <exponent>") {
+            let base = argument("base", "The number to raise") |> number()
+            let exponent = argument("exponent", "How many times to multiply") |> number()
+            cli.action {
+                pow(base(), exponent(), verbose())
+            }
+        }
     }
-    let working = string.join(texts(values), " + ")
-    cli.print(cli.is_set(m, "verbose") ? "{working} = {total}" ?? "{total}")
+    cli.version(calc, "1.0.0")
 }
 
-fn range(m: cli.Matches) -> cli.Output {
-    let from = cli.int(m, "first") ?? 0
-    let to = cli.int(m, "last") ?? 0
-    let by = cli.int(m, "step") ?? 1
+fn sum(values: List<Int>, verbose: Bool) -> cli.Output {
+    let total = iterate.sum(values)
+    verbose ? {
+        let working = string.join(texts(values), " + ")
+        cli.print("{working} = {total}")
+    } ?? cli.print("{total}")
+}
+
+fn range(from: Int, to: Int, by: Int, separator: String) -> cli.Output {
     by < 1 ? cli.failure("--step must be at least 1, got {by}") ?? {
         let numbers = from <= to ? texts(list.collect(Range.by(from..to, by))) ?? []
-        cli.print(string.join(numbers, cli.text(m, "separator") ?? " "))
+        cli.print(string.join(numbers, separator))
     }
 }
 
-fn pow(m: cli.Matches) -> cli.Output {
-    let base = cli.int(m, "base") ?? 0
-    let exponent = cli.int(m, "exponent") ?? 0
+fn pow(base: Int, exponent: Int, verbose: Bool) -> cli.Output {
     match int.pow(base, exponent) {
-        Ok(n) => cli.print(cli.is_set(m, "verbose") ? "{base}^{exponent} = {n}" ?? "{n}")
+        Ok(n) => cli.print(verbose ? "{base}^{exponent} = {n}" ?? "{n}")
         Err(int.NegativeExponent(_)) => cli.failure("the exponent must not be negative, got {exponent}")
     }
 }
 
 fn texts(numbers: List<Int>) -> List<String> {
-    list.map(numbers, fn(n: Int) {
+    list.map(numbers) fn(n: Int) {
         "{n}"
-    })
+    }
 }

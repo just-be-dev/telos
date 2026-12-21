@@ -108,9 +108,59 @@ fn has_line(text: String, line: String) -> Bool {
 
 // --- the tests ---------------------------------------------------------------
 
-// expect: Ok("33 passed, 0 failed, 0 skipped, 33 total")
+// expect: Ok("36 passed, 0 failed, 0 skipped, 36 total")
 fn test_cli() -> Result<String, TestsFailed> {
     run([
+        suite("command blocks", [
+            test("a nested command captures a global and reads fresh values on each run") {
+                let root = cli.app("tool", "Tools") {
+                    let loud = cli.flag("loud", "Louder") |> cli.bind(cli.is_set)
+                    cli.branch("remote", "Remotes") {
+                        cli.on("add", "Add") {
+                            let name = cli.argument("name", "Name") |> cli.word()
+                            cli.action {
+                                let value = name()
+                                cli.print(loud() ? "{value}!" ?? value)
+                            }
+                        }
+                    }
+                    cli.on("list", "List") {
+                        cli.action {
+                            cli.print("all")
+                        }
+                    }
+                }
+                expect_equal(cli.run(root, ["remote", "add", "a", "--loud"]), cli.print("a!"))
+                expect_equal(cli.run(root, ["remote", "add", "b"]), cli.print("b"))
+                expect_equal(cli.run(root, ["list"]), cli.print("all"))
+            },
+            test("scalar options require a value unless defaulted, and bind preserves optionality") {
+                let root = cli.leaf("times", "Multiply") {
+                    let n = cli.option("n", "Number") |> cli.number()
+                    let by = cli.option("by", "Factor") |> cli.default("2") |> cli.number()
+                    let label = cli.option("label", "Label") |> cli.bind(cli.text)
+                    cli.action {
+                        let product = n() * by()
+                        let prefix = label() ?? ""
+                        cli.print("{prefix}{product}")
+                    }
+                }
+                expect_equal(cli.run(root, []).code, 2)
+                expect_equal(cli.run(root, ["--n=4"]), cli.print("8"))
+                expect_equal(cli.run(root, ["--n=3", "--by=5", "--label=x"]), cli.print("x15"))
+            },
+            test("help and usage errors skip the action") {
+                let root = cli.leaf("divide", "Divide") {
+                    let n = cli.argument("n", "Number") |> cli.number()
+                    cli.action {
+                        let result = n() / 0
+                        cli.print("{result}")
+                    }
+                }
+                expect_equal(cli.run(root, ["--help"]).code, 0)
+                expect_equal(cli.run(root, ["bad"]).code, 2)
+            },
+        ]),
         suite("parse", [
             test("a positional argument and a defaulted choice") {
                 expect_equal(handled(["add", "milk"]), "add milk low tags=0 v=0")

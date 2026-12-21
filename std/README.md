@@ -520,15 +520,36 @@ import std/cli
 import std/string
 
 fn main(argv: List<String>) -> cli.Output {
-    let name = cli.argument("name", "Whom to greet") |> cli.default("world")
-    let times = cli.option("times", "How often") |> cli.short("n") |> cli.integer() |> cli.default("1")
-    let hello = cli.command("hello", "Say hello", [name, times]) fn(m: cli.Matches) {
-        let who = cli.text(m, "name") ?? ""
-        cli.exit(0, string.repeat("Hello, {who}!\n", cli.int(m, "times") ?? 1), "")
+    let greet = cli.app("greet", "A greeter") {
+        cli.on("hello", "Say hello") {
+            let name = cli.argument("name", "Whom to greet") |> cli.default("world") |> cli.word()
+            let times = cli.option("times", "How often") |> cli.short("n") |> cli.default("1") |> cli.number()
+            cli.action {
+                let who = name()
+                cli.exit(0, string.repeat("Hello, {who}!\n", times()), "")
+            }
+        }
     }
-    cli.run(cli.group("greet", "A greeter", [], [hello]) |> cli.version("1.0.0"), argv)
+    cli.run(cli.version(greet, "1.0.0"), argv)
 }
 ```
+
+**Command blocks** build the same `Command<Output>` tree as the constructors below.
+Use `app` for a group, `branch` for a nested group and `on` for a command inside
+either. For a single command without subcommands, use `leaf` in place of `app`
+and put the parameters and action directly in its block.
+
+Each block runs once when building the tree. Finish each parameter with a reader
+to register it in the current block. Call the reader inside `action`, which runs
+only after successful parsing of that command. A child can capture a parent's
+reader, so a global flag needs only one declaration.
+
+- `number()` and `word()` read an `Int` or a `String`. They require a value unless
+  the parameter has a default. Use `word()` for text or a choice.
+- `numbers()` reads all integers from a rest argument or repeated option.
+- `bind(accessor)` pairs a parameter with a matching accessor, such as
+  `flag("verbose", "Show details") |> bind(is_set)`. For optional values use
+  `bind(text)` or `integer() |> bind(int)` to keep the optional result.
 
 **Parameters** are `Param` records built by `flag(name, help)` (`--name`, no
 value), `option(name, help)` (`--name VALUE`, `--name=VALUE`), `argument(name,
