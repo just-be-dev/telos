@@ -23,6 +23,11 @@ Then open `chrome://extensions`, turn on **Developer mode**, choose **Load unpac
 select `editors/github/dist`. After pulling changes, rebuild and press the reload button
 on the extension's card.
 
+To hand the extension to someone else, `mise run editor:github:package` runs the checks and
+zips the tested build to `editors/github/telos-for-github.zip` (`manifest.json` at the
+archive root). Unzip it into a folder and load that folder the same way; Chromium does
+not install a `.zip` directly.
+
 ## What it may do
 
 The manifest asks for no permissions. It has one content script (`content.js` and

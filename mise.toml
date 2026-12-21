@@ -504,6 +504,12 @@ depends = ["deps:github", "deps:syntax"]
 dir = "editors/github"
 run = ["npx --no-install playwright-core install chromium", "npm run --silent check"]
 
+[tasks."editor:github:package"]
+description = "Run the GitHub extension checks, then zip the tested build to editors/github/telos-for-github.zip"
+depends = ["editor:github:check"]
+dir = "editors/github"
+run = "npm run --silent package"
+
 [tasks."editor:github:live"]
 description = "Run the GitHub extension's browser checks against live github.com (network)"
 depends = ["deps:github", "deps:syntax"]
