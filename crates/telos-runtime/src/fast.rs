@@ -42,13 +42,76 @@ use telos_ir::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
 use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Apply as _, ROW_PARAM};
+use crate::data::{DataNode, Entry};
 use crate::heap::{Binding, Tracer};
 use crate::int::Int;
 use crate::ir::{Code, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, StmtKind};
 use crate::lower::{Global, Globals};
 use crate::machine::{self, Frame, Machine, ReturnMode, defect, internal};
 use crate::patterns::Pat;
-use crate::value::{Family, Name, Partial, Tuple, Value, Variant, format_value};
+use crate::value::{Closure, Family, Name, Partial, Record, Tuple, Value, Variant, format_value};
+
+/// Counters of what leaves the fast path, for measurement (`telos-bench
+/// --fallbacks`). Off unless [`stats::begin`] turned them on for this thread; the
+/// counted places are already slow paths, so the check costs nothing measurable.
+pub mod stats {
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+
+    thread_local! {
+        static ON: Cell<bool> = const { Cell::new(false) };
+        static COUNTS: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
+    }
+
+    /// Start counting on this thread, from zero.
+    pub fn begin() {
+        COUNTS.with(|c| c.borrow_mut().clear());
+        ON.with(|on| on.set(true));
+    }
+
+    /// Stop counting and return the counts, by kind.
+    #[must_use]
+    pub fn end() -> Vec<(String, u64)> {
+        ON.with(|on| on.set(false));
+        COUNTS.with(|c| std::mem::take(&mut *c.borrow_mut())).into_iter().collect()
+    }
+
+    #[inline]
+    pub(crate) fn on() -> bool {
+        ON.with(Cell::get)
+    }
+
+    /// Count one event of the kind `key` gives, when counting.
+    #[inline]
+    pub(crate) fn count(key: impl FnOnce() -> String) {
+        if on() {
+            let key = key();
+            COUNTS.with(|c| *c.borrow_mut().entry(key).or_default() += 1);
+        }
+    }
+}
+
+/// A short name of a node's kind, for [`stats`].
+pub(crate) fn kind(code: &Code, node: NodeId) -> String {
+    use crate::data::DataNode;
+    use crate::handlers::HandlerNode;
+    match code.node(node) {
+        Node::Lambda(_) => "lambda".into(),
+        Node::Pattern(p) if p.is_catch() => "catch".into(),
+        Node::Pattern(_) => "match".into(),
+        Node::Data(DataNode::Record(_)) => "record".into(),
+        Node::Data(DataNode::Field { .. }) => "field".into(),
+        Node::Data(DataNode::OptionalField { .. }) => "optional field".into(),
+        Node::Data(DataNode::Coalesce { .. }) => "??".into(),
+        Node::Data(DataNode::Absent { .. }) => "absent ?".into(),
+        Node::Handler(HandlerNode::Member { .. }) => "member".into(),
+        Node::Handler(HandlerNode::With { .. }) => "given".into(),
+        Node::Handler(HandlerNode::Evidence { .. }) => "evidence".into(),
+        Node::Handler(HandlerNode::Incoming { .. }) => "incoming".into(),
+        Node::Handler(HandlerNode::Installed) => "installed".into(),
+        other => format!("{other:?}").split([' ', '(', '{']).next().unwrap_or("?").to_owned(),
+    }
+}
 
 /// A register index.
 type Reg = u16;
@@ -78,6 +141,11 @@ pub(crate) struct Table {
 impl Table {
     fn get(&self, id: FnId) -> Option<&FastFn> {
         self.fns.get(id as usize).and_then(Option::as_ref)
+    }
+
+    /// Why function `id` was not compiled.
+    fn why(&self, id: FnId) -> Option<&'static str> {
+        self.rejected.iter().find(|(f, _)| *f == id).map(|(_, why)| *why)
     }
 
     /// `(compiled, total)` functions, and the reasons for the rest.
@@ -156,6 +224,10 @@ enum Aux {
     Global { k: u32, node: NodeId },
     /// The member of [`Op::Member`].
     Member { name: Name, construct: bool, node: NodeId },
+    /// The function of [`Op::Lambda`] and the locals its closure sees.
+    Lambda { fun: FnId, names: Box<[(Name, Reg)]> },
+    /// Arm `arm` of `match` `node` ([`Op::Match`]): the registers of its names.
+    Arm { node: NodeId, arm: u32, names: Box<[(Name, Reg)]> },
 }
 
 /// Where the pattern of [`Aux::Bind`] is.
@@ -190,6 +262,8 @@ enum Arith {
 enum CondKind {
     If,
     While,
+    /// A `match` arm's guard.
+    Guard,
 }
 
 /// One instruction. `node` operands give the spans of defects, as the tree walker
@@ -429,6 +503,48 @@ enum Op {
     },
     Defect {
         aux: u32,
+    },
+    /// A closure of [`Aux::Lambda`], as the tree walker's `Node::Lambda` makes it.
+    Lambda {
+        dst: Reg,
+        aux: u32,
+    },
+    /// Record `node` from its entries' values in `start..`.
+    Record {
+        dst: Reg,
+        start: Reg,
+        node: NodeId,
+    },
+    /// A defect unless `reg` holds a record: spread entry `node` of a record.
+    Spread {
+        reg: Reg,
+        node: NodeId,
+    },
+    /// Field read (or optional field read) `node` of the object in `obj`.
+    Field {
+        dst: Reg,
+        obj: Reg,
+        node: NodeId,
+    },
+    /// The value of `??` `node` in `src`: its payload into `dst` and jump to `to` if
+    /// `Some`; fall through (to the fallback) if `None`.
+    Coalesce {
+        dst: Reg,
+        src: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    /// Match `src` against an arm's pattern ([`Aux::Arm`]), binding its names; jump
+    /// to `to` if it does not match.
+    Match {
+        src: Reg,
+        aux: u32,
+        to: u32,
+    },
+    /// No arm of `match` `node` covers `src`.
+    NoMatch {
+        src: Reg,
+        node: NodeId,
     },
 }
 
@@ -708,6 +824,44 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
         Op::CheckAssign { .. } => {}
         Op::Assign { src, .. } => e.uses.push(src as usize),
         Op::Defect { .. } => e.falls = false,
+        Op::Lambda { dst, aux } => {
+            match &c.aux[aux as usize] {
+                Aux::Lambda { names, .. } => e.uses.extend(names.iter().map(|(_, r)| *r as usize)),
+                _ => e.uses.extend(0..c.max),
+            }
+            e.kills.push(dst as usize);
+            // It may yield to the machine for a collection.
+            e.parks = true;
+        }
+        Op::Record { dst, start, node } => {
+            let n = match c.code.node(node) {
+                Node::Data(DataNode::Record(entries)) => entries.len(),
+                _ => c.max,
+            };
+            range(&mut e, start, n);
+            e.kills.push(dst as usize);
+        }
+        Op::Spread { reg, .. } => e.uses.push(reg as usize),
+        Op::Field { dst, obj, .. } => {
+            e.uses.push(obj as usize);
+            e.kills.push(dst as usize);
+            // Selecting a handler's member runs something.
+            e.parks = true;
+        }
+        // `dst` is written on the jump only: not counted.
+        Op::Coalesce { src, to, .. } => {
+            e.uses.push(src as usize);
+            e.to = Some(to);
+        }
+        // The names it binds are not counted as written (conservative).
+        Op::Match { src, to, .. } => {
+            e.uses.push(src as usize);
+            e.to = Some(to);
+        }
+        Op::NoMatch { src, .. } => {
+            e.uses.push(src as usize);
+            e.falls = false;
+        }
     }
     e
 }
@@ -811,13 +965,29 @@ pub(crate) fn frame(
     args: Vec<Value>,
     mode: ReturnMode,
 ) -> Result<FastFrame, (Vec<Value>, ReturnMode)> {
-    let Some(f) = m.fast.get(closure.fun) else { return Err((args, mode)) };
+    let Some(f) = m.fast.get(closure.fun) else {
+        stats::count(|| {
+            let why = m.fast.why(closure.fun).unwrap_or("reference engine");
+            format!("tree-walker call: not compiled ({why})")
+        });
+        return Err((args, mode));
+    };
     // Values from a capture position (a host's arguments) may be `error` values,
     // which the compiled code assumes parameters are not.
     if args.len() != f.params
         || args.iter().any(Value::is_error)
         || !eligible(m, closure).unwrap_or(false)
     {
+        stats::count(|| {
+            let why = if args.len() != f.params {
+                "arity"
+            } else if args.iter().any(Value::is_error) {
+                "an error argument"
+            } else {
+                "may wrap its completion"
+            };
+            format!("tree-walker call: compiled but {why}")
+        });
         return Err((args, mode));
     }
     let n = f.regs;
@@ -1054,6 +1224,17 @@ fn take(v: &mut Value) -> Value {
     std::mem::replace(v, Value::Unit)
 }
 
+/// Whether the machine's next safe point would collect the heap or fail on its scope
+/// limit, so code that allocates scopes yields to it.
+fn collection_due(m: &Machine) -> bool {
+    let over = m.heap.live() > m.limits.max_scopes;
+    match m.limits.collection {
+        machine::Collection::Adaptive => over || m.heap.wants_collection(),
+        machine::Collection::EverySafePoint => true,
+        machine::Collection::Never => over,
+    }
+}
+
 /// Run `f` until the tree walker takes over, the budget runs out or the run's entry
 /// completes.
 #[allow(clippy::too_many_lines, reason = "one dispatch loop")]
@@ -1276,6 +1457,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     let what = match kind {
                         CondKind::If => "conditional predicate must be a Bool",
                         CondKind::While => "while condition must be a Bool",
+                        CondKind::Guard => "A guard must be a Bool",
                     };
                     return Err(defect(
                         codes::TYPE_MISMATCH,
@@ -1328,6 +1510,24 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     let callee = (c.fun, c.env);
                     enter!(callee, next, s, n, dst, cap, tail);
                 }
+                let pure = match &regs[callee as usize] {
+                    Value::Builtin(b) => crate::builtins::pure(
+                        b,
+                        &regs[s..s + n],
+                        m.limits.max_list_items,
+                        Some(code.span(node)),
+                    ),
+                    _ => None,
+                };
+                if let Some(result) = pure {
+                    // As `builtins::apply` would give it, without a transition.
+                    let v = result?;
+                    if tail {
+                        complete_with!(returned(&f.mode, v));
+                    }
+                    set(&mut regs[dst as usize], v);
+                    continue;
+                }
                 match &regs[callee as usize] {
                     Value::Constructor(ctor) => {
                         let site = code.span(node);
@@ -1364,6 +1564,13 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     _ => {
                         // The callee may be a local's own register.
                         let callee_value = regs[callee as usize].clone();
+                        stats::count(|| match &callee_value {
+                            Value::Builtin(b) => format!("machine call: builtin {b:?}"),
+                            Value::Closure(_) => "machine call: closure".into(),
+                            Value::Partial(_) => "machine call: partial".into(),
+                            Value::Handler(_) => "machine call: handler".into(),
+                            _ => "machine call: other".into(),
+                        });
                         let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
                         let capture = capturing(regs, cap) || cap_of(&callee_value, cap);
                         let site = Some(code.span(node));
@@ -1396,6 +1603,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     enter!(callee, next, s, n, dst, cap, tail);
                 }
                 let callee_value = Value::Closure(Rc::clone(c));
+                stats::count(|| "machine call: global closure".into());
                 let site = Some(code.span(*node));
                 let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
                 m.fuel = *fuel;
@@ -1465,6 +1673,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 let Aux::Snapshot(names) = &fun.aux[aux as usize] else {
                     return Err(internal("bad snapshot"));
                 };
+                stats::count(|| format!("delegated {}", kind(&code, node)));
                 let capture = capturing(regs, cap);
                 let env = if names.is_empty() {
                     f.env
@@ -1757,6 +1966,129 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 };
                 return Err(d.clone());
             }
+            Op::Lambda { dst, aux } => {
+                let Aux::Lambda { fun: id, names } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad lambda"));
+                };
+                // The scope the tree walker's lambda would close over, as `Op::Eval`
+                // builds it.
+                let env = if names.is_empty() {
+                    f.env
+                } else {
+                    let bindings = names
+                        .iter()
+                        .map(|(name, r)| Binding {
+                            name: Rc::clone(name),
+                            value: regs[*r as usize].clone(),
+                            mutable: false,
+                        })
+                        .collect();
+                    Some(m.heap.alloc(f.env, bindings))
+                };
+                regs[dst as usize] = Value::Closure(Rc::new(Closure {
+                    fun: *id,
+                    name: None,
+                    arity: code.fun(*id).params.len(),
+                    env,
+                    fallible: std::cell::Cell::new(None),
+                }));
+                if !names.is_empty() && collection_due(m) {
+                    // A safe point: the machine collects (or enforces the scope
+                    // limit) before the frame continues, as after a delegation.
+                    f.then = Then::Ignore;
+                    m.fuel = *fuel;
+                    m.push(Frame::Fast(f));
+                    m.give(Value::Unit);
+                    return Ok(());
+                }
+            }
+            Op::Record { dst, start, node } => {
+                let Node::Data(DataNode::Record(entries)) = code.node(node) else {
+                    return Err(internal("not a record"));
+                };
+                let s = start as usize;
+                let mut fields = Vec::with_capacity(entries.len());
+                for (entry, slot) in entries.iter().zip(&mut regs[s..s + entries.len()]) {
+                    match (entry, take(slot)) {
+                        (Entry::Field(name, _), v) => fields.push((Rc::clone(name), v)),
+                        (Entry::Spread(_), Value::Record(r)) => {
+                            fields.extend(r.fields().iter().cloned());
+                        }
+                        _ => return Err(internal("spread of no record")),
+                    }
+                }
+                regs[dst as usize] = Value::Record(Rc::new(Record::new(fields)));
+            }
+            Op::Spread { reg, node } => {
+                if !matches!(regs[reg as usize], Value::Record(_)) {
+                    let message = format!(
+                        "Only a record can be spread, got {}",
+                        format_value(&regs[reg as usize])
+                    );
+                    return Err(defect(codes::TYPE_MISMATCH, message, Some(code.span(node))));
+                }
+            }
+            Op::Field { dst, obj, node } => {
+                let span = Some(code.span(node));
+                let v = match code.node(node) {
+                    Node::Data(DataNode::Field { name, .. }) => {
+                        if matches!(regs[obj as usize], Value::Handler(_)) {
+                            // As the tree walker's field frame: select the member.
+                            let object = regs[obj as usize].clone();
+                            f.then = Then::Store(dst);
+                            m.fuel = *fuel;
+                            m.push(Frame::Fast(f));
+                            return crate::handlers::select_member(m, object, name, false, span);
+                        }
+                        crate::data::field(&regs[obj as usize], name, span)?
+                    }
+                    Node::Data(DataNode::OptionalField { name, .. }) => {
+                        match crate::data::option(&regs[obj as usize], "?.", span)? {
+                            None => Value::none(),
+                            Some(object) => {
+                                let v = crate::data::field(&object, name, span)?;
+                                if crate::data::is_option(&v) { v } else { Value::some(v) }
+                            }
+                        }
+                    }
+                    _ => return Err(internal("not a field read")),
+                };
+                set(&mut regs[dst as usize], v);
+            }
+            Op::Coalesce { dst, src, to, node } => {
+                if let Some(v) =
+                    crate::data::option(&regs[src as usize], "??", Some(code.span(node)))?
+                {
+                    set(&mut regs[dst as usize], v);
+                    f.pc = to;
+                }
+            }
+            Op::Match { src, aux, to } => {
+                let Aux::Arm { node, arm, names } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad arm"));
+                };
+                let Node::Pattern(p) = code.node(*node) else {
+                    return Err(internal("not a match"));
+                };
+                let mut out = Vec::new();
+                let pattern = p.arms()[*arm as usize].pattern();
+                if crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
+                    for b in out {
+                        if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
+                            regs[*r as usize] = b.value;
+                        }
+                    }
+                } else {
+                    f.pc = to;
+                }
+            }
+            Op::NoMatch { src, node } => {
+                return Err(defect(
+                    codes::NON_EXHAUSTIVE,
+                    format!("Defect: no match arm covers {}", format_value(&regs[src as usize])),
+                    Some(code.span(node)),
+                ));
+            }
         }
     }
 }
@@ -1869,10 +2201,17 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         if table.bodies.contains_key(&body) {
             continue;
         }
-        if let Ok(f) = Compiler::new(code, globals).clause_body(body) {
-            let id = FnId::try_from(table.fns.len()).unwrap_or(FnId::MAX);
-            table.fns.push(Some(f));
-            table.bodies.insert(body, id);
+        match Compiler::new(code, globals).clause_body(body) {
+            Ok(f) => {
+                let id = FnId::try_from(table.fns.len()).unwrap_or(FnId::MAX);
+                table.fns.push(Some(f));
+                table.bodies.insert(body, id);
+            }
+            Err(why) => {
+                if std::env::var_os("TELOS_FAST_DUMP").is_some() {
+                    eprintln!("clause body {body:?}: rejected: {why}");
+                }
+            }
         }
     }
     table
@@ -1881,7 +2220,10 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
 /// Run clause body `node` in `env` on the fast path, if it is compiled: the frame
 /// starts once the machine delivers the `()` given here.
 pub(crate) fn enter_clause(m: &mut Machine, node: NodeId, env: machine::Env) -> bool {
-    let Some(&fun) = m.fast.bodies.get(&node) else { return false };
+    let Some(&fun) = m.fast.bodies.get(&node) else {
+        stats::count(|| "tree-walker clause body".into());
+        return false;
+    };
     let Some(code) = m.fast.get(fun) else { return false };
     let regs = take_regs(m, code.regs);
     m.push(Frame::Fast(FastFrame {
@@ -2035,7 +2377,9 @@ impl<'a> Compiler<'a> {
             | Op::BrCmp { to, .. }
             | Op::BrCmpI { to, .. }
             | Op::ForNext { to, .. }
-            | Op::Stepped { to, .. } => *to = target,
+            | Op::Stepped { to, .. }
+            | Op::Coalesce { to, .. }
+            | Op::Match { to, .. } => *to = target,
             _ => {}
         }
     }
@@ -2166,7 +2510,29 @@ impl<'a> Compiler<'a> {
                 self.next = mark;
                 Ok(())
             }
-            n if !natively(n) => {
+            Node::Pattern(p) if !(p.is_catch() || self.clause && leaves(code, node)) => {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.match_(node, r, true)?;
+                self.next = mark;
+                Ok(())
+            }
+            // The fallback is in tail position, as in the tree walker.
+            Node::Data(DataNode::Coalesce { value, fallback })
+                if !(self.clause && leaves(code, node)) =>
+            {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.expr(*value, r, CAP_NO)?;
+                let j = self.emit(Op::Coalesce { dst: r, src: r, to: 0, node });
+                self.tail(*fallback)?;
+                let here = self.here();
+                self.patch(j, here);
+                self.emit(Op::Ret { src: r });
+                self.next = mark;
+                Ok(())
+            }
+            n if !natively(n) || (self.clause && leaves(code, node)) => {
                 let mark = self.next;
                 let r = self.alloc()?;
                 self.delegate(node, r, CAP_NO, true)?;
@@ -2211,10 +2577,10 @@ impl<'a> Compiler<'a> {
             return Ok(j);
         }
         let r = self.operand(cond, &[])?;
-        let kind = if matches!(self.code.node(at), Node::Loop { .. }) {
-            CondKind::While
-        } else {
-            CondKind::If
+        let kind = match self.code.node(at) {
+            Node::Loop { .. } => CondKind::While,
+            Node::Pattern(_) => CondKind::Guard,
+            _ => CondKind::If,
         };
         let j = self.emit(Op::JumpIfNot { cond: r, to: 0, node: at, kind });
         self.next = mark;
@@ -2557,7 +2923,43 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Member { dst, obj, aux });
                 }
             }
-            Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
+            Node::Lambda(fun) => {
+                let names = self.snapshot(node)?;
+                let aux = self.aux(Aux::Lambda { fun: *fun, names });
+                self.emit(Op::Lambda { dst, aux });
+            }
+            // In a clause body, one that leaves through its function stays delegated.
+            Node::Pattern(_) | Node::Data(_) if self.clause && leaves(code, node) => {
+                self.delegate(node, dst, cap, false)?;
+            }
+            Node::Pattern(p) if !p.is_catch() => self.match_(node, dst, false)?,
+            Node::Data(DataNode::Record(entries)) => {
+                let start = self.alloc_n(entries.len().max(1))?;
+                for (i, entry) in entries.iter().enumerate() {
+                    let r = start + Reg::try_from(i).unwrap_or(0);
+                    match entry {
+                        Entry::Field(_, value) => self.expr(*value, r, CAP_NO)?,
+                        Entry::Spread(value) => {
+                            self.expr(*value, r, CAP_NO)?;
+                            self.emit(Op::Spread { reg: r, node: *value });
+                        }
+                    }
+                }
+                self.emit(Op::Record { dst, start, node });
+            }
+            Node::Data(DataNode::Field { object, .. } | DataNode::OptionalField { object, .. }) => {
+                let obj = self.operand(*object, &[])?;
+                self.emit(Op::Field { dst, obj, node });
+            }
+            Node::Data(DataNode::Coalesce { value, fallback }) => {
+                let src = self.alloc()?;
+                self.expr(*value, src, CAP_NO)?;
+                let j = self.emit(Op::Coalesce { dst, src, to: 0, node });
+                self.expr(*fallback, dst, CAP_NO)?;
+                let here = self.here();
+                self.patch(j, here);
+            }
+            Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
                 self.delegate(node, dst, cap, false)?;
             }
         }
@@ -2627,6 +3029,65 @@ impl<'a> Compiler<'a> {
 
     /// Delegate `node` to the tree walker.
     fn delegate(&mut self, node: NodeId, dst: Reg, cap: Cap, tail: bool) -> Result<(), Reject> {
+        let names = self.snapshot(node)?;
+        let aux = self.aux(Aux::Snapshot(names));
+        self.emit(Op::Eval { dst, node, cap, aux, tail });
+        Ok(())
+    }
+
+    /// Compile `match` `node` (no `catch`) into `dst`, or completing the function
+    /// with `tail`: as `patterns::select` and `run_arm` evaluate it. The scrutinee
+    /// first; then each arm in order: its pattern, binding its names, then its
+    /// guard with them, the first that holds running its body.
+    fn match_(&mut self, node: NodeId, dst: Reg, tail: bool) -> Result<(), Reject> {
+        let Node::Pattern(p) = self.code.node(node) else { return Err("not a match") };
+        let mark = self.next;
+        let src = self.alloc()?;
+        self.expr(p.scrutinee(), src, CAP_NO)?;
+        let mut ends = Vec::new();
+        for (i, arm) in p.arms().iter().enumerate() {
+            let saved = (self.locals.len(), self.next);
+            let mut names = Vec::new();
+            arm.pattern().names(&mut names);
+            let mut binds = Vec::new();
+            let mut fresh = Vec::new();
+            for n in names {
+                let r = self.alloc()?;
+                binds.push((Rc::clone(&n), r));
+                fresh.push(Local { name: n, reg: r, mutable: false, may_err: true });
+            }
+            let arm_index = u32::try_from(i).map_err(|_| "too many arms")?;
+            let aux = self.aux(Aux::Arm { node, arm: arm_index, names: binds.into_boxed_slice() });
+            let skip = self.emit(Op::Match { src, aux, to: 0 });
+            self.locals.extend(fresh);
+            let guard = match arm.guard() {
+                Some(g) => Some(self.cond(g, node)?),
+                None => None,
+            };
+            if tail {
+                self.tail(arm.body())?;
+            } else {
+                self.expr(arm.body(), dst, CAP_NO)?;
+                ends.push(self.emit(Op::Jump { to: 0 }));
+            }
+            self.restore(saved);
+            let here = self.here();
+            self.patch(skip, here);
+            if let Some(j) = guard {
+                self.patch(j, here);
+            }
+        }
+        self.emit(Op::NoMatch { src, node });
+        let here = self.here();
+        for j in ends {
+            self.patch(j, here);
+        }
+        self.next = mark;
+        Ok(())
+    }
+
+    /// The locals delegated node (or lambda) `node` sees, checking it may see copies.
+    fn snapshot(&mut self, node: NodeId) -> Result<Box<[(Name, Reg)]>, Reject> {
         let mut scan = Scan::default();
         scan.walk(self.code, node);
         if scan.escapes {
@@ -2655,9 +3116,7 @@ impl<'a> Compiler<'a> {
                 names.push((Rc::clone(&l.name), l.reg));
             }
         }
-        let aux = self.aux(Aux::Snapshot(names.into_boxed_slice()));
-        self.emit(Op::Eval { dst, node, cap, aux, tail });
-        Ok(())
+        Ok(names.into_boxed_slice())
     }
 
     fn loop_(
@@ -2835,8 +3294,12 @@ fn arith_of(op: BinaryOp) -> Option<Arith> {
 
 /// Whether the compiler handles `node` itself (rather than delegating it).
 fn natively(node: &Node) -> bool {
-    matches!(node, Node::Handler(crate::handlers::HandlerNode::Member { .. }))
-        || !matches!(node, Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_))
+    match node {
+        Node::Handler(h) => matches!(h, crate::handlers::HandlerNode::Member { .. }),
+        Node::Pattern(p) => !p.is_catch(),
+        Node::Data(d) => !matches!(d, DataNode::Absent { .. }),
+        _ => true,
+    }
 }
 
 /// The nodes `id` evaluates directly; with `lambdas`, also lambda bodies.
@@ -2902,6 +3365,25 @@ fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
             out.push(*body);
         }
     }
+}
+
+/// Whether `node` may complete the enclosing function (`return`, `!`, `*`), which a
+/// clause body compiled on its own cannot (outside lambdas).
+fn leaves(code: &Code, node: NodeId) -> bool {
+    let mut stack = vec![node];
+    let mut kids = Vec::new();
+    while let Some(id) = stack.pop() {
+        if matches!(
+            code.node(id),
+            Node::Propagate(_) | Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)
+        ) {
+            return true;
+        }
+        kids.clear();
+        children(code, id, &mut kids, false);
+        stack.extend(kids.iter().copied());
+    }
+    false
 }
 
 /// Whether evaluating `node` may assign a binding (outside lambdas).

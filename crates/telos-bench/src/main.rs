@@ -69,6 +69,9 @@ fn main() -> ExitCode {
     if let Some(seconds) = options.profile {
         return profile(&options, &workloads, seconds);
     }
+    if options.fallbacks {
+        return fallbacks(&options, &workloads);
+    }
     let machine = system::Machine::read();
     println!("{}", machine.describe());
     if let Some(warning) = machine.load_warning() {
@@ -279,6 +282,48 @@ fn compile(cli: &Path, source: &Path, artifact: &Path) -> Result<Duration, Strin
         ));
     }
     Ok(elapsed)
+}
+
+/// `--fallbacks`: what leaves the fast path, statically (rejected functions) and in
+/// one run of each workload (counted by the runtime's `fast_stats`).
+fn fallbacks(options: &Options, workloads: &[Workload]) -> ExitCode {
+    let limit = Duration::from_secs_f64(options.run_limit);
+    for w in workloads {
+        let artifact = options.out.join(format!("{}.telosc", w.name));
+        if let Err(e) = compile(&options.cli, &w.source, &artifact) {
+            eprintln!("telos-bench: {}: {e}", w.name);
+            return ExitCode::FAILURE;
+        }
+        let program = match std::fs::read(&artifact)
+            .map_err(|e| e.to_string())
+            .and_then(|b| Program::load(&b).map_err(|e| format!("load: {e:?}")))
+            .map(|p| if options.reference { p.reference() } else { p })
+        {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("telos-bench: {}: {e}", w.name);
+                return ExitCode::FAILURE;
+            }
+        };
+        let (compiled, total) = program.fast_coverage();
+        println!("{}: {compiled}/{total} functions compiled", w.name);
+        for (why, n) in program.fast_rejections() {
+            println!("  rejected {n:>4}  {why}");
+        }
+        telos_embed::fast_stats::begin();
+        let outcome = run(&program, w, SLICE, limit);
+        let counts = telos_embed::fast_stats::end();
+        if let Err(e) = outcome {
+            eprintln!("telos-bench: {}: {e}", w.name);
+            return ExitCode::FAILURE;
+        }
+        let mut counts = counts;
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        for (what, n) in counts {
+            println!("  run {n:>10}  {what}");
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// `--profile SECONDS`: run each selected workload's entry back to back for about

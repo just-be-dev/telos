@@ -69,5 +69,5 @@ pub use error::{CallError, LoadError};
 pub use execution::{Execution, Outstanding, Progress, Request, State, Suspension, Token};
 pub use program::{Program, Signature};
 pub use telos_ir::artifact;
-pub use telos_runtime::{Cancel, Collection, Int, Limits};
+pub use telos_runtime::{Cancel, Collection, Int, Limits, fast_stats};
 pub use value::{Family, HostValue};

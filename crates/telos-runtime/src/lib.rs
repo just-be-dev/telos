@@ -82,6 +82,8 @@ use telos_ir::ast;
 pub use telos_ir::{CheckedProgram, Completion};
 
 pub use builtins::Builtin;
+/// Counters of what leaves the register VM, for measurement.
+pub use fast::stats as fast_stats;
 pub use handlers::HostRequest;
 pub use heap::Heap;
 pub use int::Int;

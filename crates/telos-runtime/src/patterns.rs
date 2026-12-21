@@ -126,7 +126,24 @@ pub(crate) struct Arm {
     body: NodeId,
 }
 
+impl Arm {
+    pub(crate) fn pattern(&self) -> &Pat {
+        &self.pattern
+    }
+
+    pub(crate) fn guard(&self) -> Option<NodeId> {
+        self.guard
+    }
+
+    pub(crate) fn body(&self) -> NodeId {
+        self.body
+    }
+}
+
 /// A lowered `match`, or a `catch` (§8.4).
+///
+/// The register VM compiles a `match` itself (`fast::Compiler::match_`): a change
+/// to [`select`] or [`run_arm`] must be made there too.
 #[derive(Debug)]
 pub(crate) struct PatternNode {
     scrutinee: NodeId,
@@ -136,6 +153,21 @@ pub(crate) struct PatternNode {
 }
 
 impl PatternNode {
+    /// Whether this is a `catch`, not a `match`.
+    pub(crate) fn is_catch(&self) -> bool {
+        self.catch.is_some()
+    }
+
+    /// The value matched.
+    pub(crate) fn scrutinee(&self) -> NodeId {
+        self.scrutinee
+    }
+
+    /// The arms, in order.
+    pub(crate) fn arms(&self) -> &[Arm] {
+        &self.arms
+    }
+
     /// The nodes this construct evaluates, for the fast path's analyses.
     pub(crate) fn children(&self, out: &mut Vec<NodeId>) {
         out.push(self.scrutinee);

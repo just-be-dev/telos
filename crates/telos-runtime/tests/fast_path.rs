@@ -206,6 +206,84 @@ fn effects_and_handlers_agree_with_the_reference() {
     assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
 }
 
+/// Records, variants, `match`, `??`, `?.` and lambdas, which the register VM compiles
+/// itself: values, defects with their spans, evaluation order with effects, tail
+/// calls through arms and fallbacks, and loops left from inside arms.
+#[test]
+fn structured_programs_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        // Records: construction, spreads (later fields win), reads, defects.
+        "fn main() { let p = { x: 1, y: 2 }\n let q = { ..p, x: 10, z: 3 }\n (p.x, q.x, q.y, q.z, { a: p }.a.y) }",
+        "fn main() { let p = { x: 1 }\n let q = { x: 0, ..p }\n q.x }",
+        "fn spread(v) { { a: 1, ..v } }\nfn main() { spread(5) }",
+        "fn get(r) { r.missing }\nfn main() { get({ x: 1 }) }",
+        "fn get(r) { r.x }\nfn main() { get(3) }",
+        // Optional fields and `??`, also on non-options.
+        "fn f(r) { r?.x ?? 0 }\nfn main() { (f(Some({ x: 4 })), f(None), f(Some({ x: Some(7) }))) }",
+        "fn f(r) { r?.x }\nfn main() { f(3) }",
+        "fn f(o) { o ?? 9 }\nfn main() { (f(Some(1)), f(None)) }",
+        "fn f(o) { o ?? 9 }\nfn main() { f(1) }",
+        "fn first(o, p, q) { o ?? p ?? q }\nfn main() { (first(None, None, 3), first(None, Some(2), 3)) }",
+        // `??` fallbacks and match arms in tail position: proper tail calls.
+        "fn count(n, acc) { n == 0 ? { acc } ?? { None ?? count(n - 1, acc + 1) } }\nfn main() { count(200000, 0) }",
+        "fn walk(n, acc) { match n {\n 0 => acc\n _ => walk(n - 1, acc + 1)\n } }\nfn main() { walk(200000, 0) }",
+        // Match: arm order, guards (with their names), or-patterns, aliases, nested
+        // ctor, tuple, record and literal patterns, ranges.
+        "fn c(v) { match v {\n (0, _) => \"zero\"\n (n, m) ?> n > m => \"down\"\n (n, m) ?> n == m => \"flat\"\n _ => \"up\"\n } }\nfn main() { (c((0, 1)), c((3, 1)), c((2, 2)), c((1, 2))) }",
+        "fn c(v) { match v {\n 1 | 2 | 3 => \"small\"\n 4..9 => \"medium\"\n n => \"big {n}\"\n } }\nfn main() { (c(2), c(7), c(40)) }",
+        "fn c(v) { match v {\n Some(Some(x)) as whole => (x, whole)\n Some(None) => (-1, None)\n None => (0, None)\n } }\nfn main() { (c(Some(Some(5))), c(Some(None)), c(None)) }",
+        "fn c(v) { match v {\n { kind: \"pt\", x, ..rest } => (x, rest)\n { kind } => (0, { k: kind })\n } }\nfn main() { (c({ kind: \"pt\", x: 3, y: 4 }), c({ kind: \"other\" })) }",
+        "type Shape =\n    | Circle(Int)\n    | Rect(Int, Int)\nfn area(s) { match s {\n Circle(r) => 3 * r * r\n Rect(w, h) => w * h\n } }\nfn main() { (area(Circle(2)), area(Rect(3, 4))) }",
+        // Defects: no arm covers, a guard that is no Bool, a defect in an arm.
+        "error NotFound\nerror Denied\nfn f(r) { match r {\n Err(NotFound) => 1\n Ok(x) => x\n } }\nfn main() { f(Err(Denied)) }",
+        "fn f(n) { match n {\n x ?> x => 1\n _ => 2\n } }\nfn main() { f(3) }",
+        "fn f(n) { match n {\n x => x / 0\n } }\nfn main() { f(3) }",
+        // Matches as values, nested, inside loops left by `break` and `continue`, and
+        // assigning `mut` locals from arms.
+        "fn main() { mut t = 0\n for x in [Some(1), None, Some(3), Some(-1), Some(5)] {\n match x {\n None => { continue }\n Some(n) ?> n < 0 => { break }\n Some(n) => { t = t + n }\n }\n }\n t }",
+        "fn main() { let v = match (1, Some(2)) {\n (a, Some(b)) => match a + b {\n 3 => \"three\"\n _ => \"other\"\n }\n _ => \"none\"\n }\n v }",
+        "fn f(n) { for x in 1..10 { match x {\n m ?> m == n => { return m * 100 }\n _ => {}\n } }\n -1 }\nfn main() { (f(4), f(20)) }",
+        // Lambdas: capturing arm bindings, loop variables, parameters; churned enough
+        // to collect.
+        "fn main() { let fs = [Some(1), Some(2)]\n mut out = []\n for o in fs { match o {\n Some(n) => { let g = fn(k) { n * k }\n out = [g(10)] }\n None => {}\n } }\n out }",
+        "fn churn(n, acc) { n == 0 ? { acc } ?? { let f = fn(x) { x + n }\n churn(n - 1, f(acc) - n + 1) } }\nfn main() { churn(30000, 0) }",
+        "fn compose(f, g) { fn(x) { g(f(x)) } }\nfn main() { let h = compose(fn(x) { x + 1 }, fn(y) { y * 2 })\n (h(3), h(10)) }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => {
+                agree(&p, "main", &[], source);
+                let (compiled, total, _) = p.fast_coverage();
+                assert_eq!(compiled, total, "{source}: every function compiles");
+            }
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+/// The same constructs where order is observable: requests made from record
+/// entries, `??` operands, scrutinees, guards and arms, and a clause body whose
+/// `match` returns through the clause's function (delegated) or not (compiled).
+#[test]
+fn structured_effects_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn main() -> Int requires Ask { let r = { a: Ask.Get(1), b: Ask.Get(2), ..{ c: Ask.Get(3) } }\n r.a + r.b + r.c }",
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn pick(n: Int) -> Int requires Ask { match Ask.Get(n) {\n x ?> x > Ask.Get(100) => x\n x ?> x == Ask.Get(x) - 1 => -x\n _ => Ask.Get(0)\n } }\nfn main() -> Int requires Ask { pick(1) + pick(200) }",
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn opt(n: Int) -> Int? requires Ask { Ask.Get(n) > 3 ? { Some(n) } ?? { None } }\nfn main() -> Int requires Ask { (opt(5) ?? Ask.Get(50)) + (opt(1) ?? Ask.Get(60)) }",
+        "effect Classify =\n    | Of(n: Int) -> String\nimpl classes() for Classify {\n    Of(n) => match n {\n        0 => \"zero\"\n        m ?> m < 0 => \"negative\"\n        _ => \"positive\"\n    }\n}\nfn main() -> (String, String, String) { (Classify.Of(0), Classify.Of(-3), Classify.Of(9)) given classes() }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => agree(&p, "main", &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn frame_limit_is_still_a_defect() {
     let p = program("deep", "fn f(n) { 1 + f(n + 1) }\nfn main() { f(0) }");

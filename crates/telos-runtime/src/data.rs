@@ -366,12 +366,16 @@ pub(crate) fn resume(m: &mut Machine, frame: DataFrame, value: Value) -> Result<
     Ok(())
 }
 
-fn is_option(v: &Value) -> bool {
+pub(crate) fn is_option(v: &Value) -> bool {
     matches!(v, Value::Variant(x) if x.family() == &Family::Option)
 }
 
 /// The payload of an option: `Some(x)` is `Some(x)`, `None` is `None`.
-fn option(v: &Value, what: &str, span: Option<Span>) -> Result<Option<Value>, Diagnostic> {
+pub(crate) fn option(
+    v: &Value,
+    what: &str,
+    span: Option<Span>,
+) -> Result<Option<Value>, Diagnostic> {
     match v {
         Value::Variant(x) if x.family() == &Family::Option => Ok(x.fields().first().cloned()),
         other => Err(defect(
@@ -383,7 +387,7 @@ fn option(v: &Value, what: &str, span: Option<Span>) -> Result<Option<Value>, Di
 }
 
 /// Field `name` of `object`.
-fn field(object: &Value, name: &str, span: Option<Span>) -> Result<Value, Diagnostic> {
+pub(crate) fn field(object: &Value, name: &str, span: Option<Span>) -> Result<Value, Diagnostic> {
     match object {
         Value::Record(r) => r.get(name).cloned().ok_or_else(|| {
             defect(

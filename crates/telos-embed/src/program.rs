@@ -99,6 +99,22 @@ impl Program {
         (compiled, total)
     }
 
+    /// Why each function that does not run on the fast path was rejected: each
+    /// reason with its number of functions, most frequent first.
+    #[must_use]
+    pub fn fast_rejections(&self) -> Vec<(&'static str, usize)> {
+        let (_, _, rejected) = self.runtime.fast_coverage();
+        let mut counts: Vec<(&'static str, usize)> = Vec::new();
+        for (_, why) in rejected {
+            match counts.iter_mut().find(|(w, _)| *w == why) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((why, 1)),
+            }
+        }
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        counts
+    }
+
     /// The effects a host may grant: `effect` declarations and inline machine effects,
     /// sorted.
     pub fn effects(&self) -> impl Iterator<Item = &str> {
