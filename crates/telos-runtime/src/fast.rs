@@ -97,6 +97,44 @@ struct FastFn {
     regs: usize,
     /// Parameters (registers `0..params`).
     params: usize,
+    /// The registers live where a frame parks waiting for a value; see [`Live`].
+    live: Live,
+}
+
+/// The registers live at each resumption point of a function: the `pc` after an
+/// instruction that parks the frame for a value (a call, a delegated node, a
+/// selection). The collector traces only these registers of a parked frame and
+/// clears the others on the stack, so a dead value (a closure already called)
+/// keeps no scope or memory alive while the frame waits, as the tree walker's
+/// continuation frames hold only what they still need. A frame paused by the budget
+/// elsewhere (only the running frame can be) is traced whole.
+#[derive(Debug, Default)]
+struct Live {
+    /// `u64` words per bit set.
+    words: usize,
+    /// Resumption `pc`s, ascending, with the index of their bit set in `bits`.
+    at: Box<[(u32, u32)]>,
+    bits: Box<[u64]>,
+}
+
+/// Which registers of a frame are roots.
+enum Roots<'a> {
+    All,
+    None,
+    /// The registers set in the bits, except the one the delivery will write.
+    Some(&'a [u64], Option<Reg>),
+}
+
+impl Roots<'_> {
+    fn has(&self, r: usize) -> bool {
+        match self {
+            Roots::All => true,
+            Roots::None => false,
+            Roots::Some(bits, skip) => {
+                Some(r) != skip.map(usize::from) && bits[r / 64] & (1 << (r % 64)) != 0
+            }
+        }
+    }
 }
 
 /// Rarely used operands, out of line so [`Op`] stays small.
@@ -426,7 +464,9 @@ pub(crate) struct FastFrame {
 
 impl FastFrame {
     fn code(c: Compiler<'_>, params: usize) -> FastFn {
+        let live = liveness(&c);
         FastFn {
+            live,
             ops: c.ops.into_boxed_slice(),
             consts: c.consts.into_boxed_slice(),
             aux: c.aux.into_boxed_slice(),
@@ -442,12 +482,296 @@ impl FastFrame {
     }
 }
 
+/// The registers of `f` that are roots: for a frame parked at a resumption point,
+/// those live there.
+fn roots<'a>(table: Option<&'a Table>, f: &FastFrame) -> Roots<'a> {
+    let skip = match f.then {
+        Then::Return => return Roots::None,
+        Then::Store(r) => Some(r),
+        Then::Ignore => None,
+    };
+    let Some(live) = table.and_then(|t| t.get(f.fun)).map(|c| &c.live) else {
+        return Roots::All;
+    };
+    match live.at.binary_search_by_key(&f.pc, |&(pc, _)| pc) {
+        Ok(i) => {
+            let start = live.at[i].1 as usize * live.words;
+            Roots::Some(&live.bits[start..start + live.words], skip)
+        }
+        Err(_) => Roots::All,
+    }
+}
+
 /// Report the values a fast frame keeps alive.
 pub(crate) fn trace(f: &FastFrame, t: &mut Tracer) {
     t.env(f.env);
-    for v in &f.regs {
-        t.value(v);
+    let table = t.fast.clone();
+    let roots = roots(table.as_deref(), f);
+    for (r, v) in f.regs.iter().enumerate() {
+        if roots.has(r) {
+            t.value(v);
+        }
     }
+}
+
+/// Drop the values of `f`'s dead registers before a collection, so they hold no
+/// memory either.
+pub(crate) fn prune(table: &Table, f: &mut FastFrame) {
+    let roots = roots(Some(table), f);
+    if matches!(roots, Roots::All) {
+        return;
+    }
+    for (r, v) in f.regs.iter_mut().enumerate() {
+        if !roots.has(r) && !scalar(v) {
+            *v = Value::Unit;
+        }
+    }
+}
+
+/// What one instruction does to registers, for [`liveness`].
+#[derive(Default)]
+struct Effect {
+    uses: Vec<usize>,
+    /// Written on every edge out.
+    kills: Vec<usize>,
+    /// Written on the fall-through edge only.
+    kills_next: Vec<usize>,
+    falls: bool,
+    to: Option<u32>,
+    /// Parks the frame for a value delivered at `pc + 1`.
+    parks: bool,
+}
+
+/// The registers `op` reads and writes. Reads may be over-approximated and writes
+/// are listed only where they always happen: a mistake keeps a value alive longer,
+/// never shorter.
+#[allow(clippy::too_many_lines, reason = "one arm per instruction")]
+fn effect(c: &Compiler<'_>, op: Op) -> Effect {
+    fn cap(e: &mut Effect, cap: Cap) {
+        if cap != CAP_NO && cap != CAP_YES {
+            e.uses.push(cap as usize);
+        }
+    }
+    fn range(e: &mut Effect, start: Reg, n: usize) {
+        e.uses.extend(start as usize..start as usize + n);
+    }
+    let mut e = Effect { falls: true, ..Effect::default() };
+    match op {
+        Op::Const { dst, .. } | Op::Int { dst, .. } => e.kills.push(dst as usize),
+        Op::Move { dst, src } => {
+            e.uses.push(src as usize);
+            e.kills.push(dst as usize);
+        }
+        Op::Free { dst, cap: k, .. } => {
+            cap(&mut e, k);
+            e.kills.push(dst as usize);
+        }
+        Op::CheckErr { reg, cap: k } => {
+            e.uses.push(reg as usize);
+            cap(&mut e, k);
+        }
+        Op::Arith { dst, a, b, .. } | Op::Cmp { dst, a, b, .. } | Op::Binary { dst, a, b, .. } => {
+            e.uses.extend([a as usize, b as usize]);
+            e.kills.push(dst as usize);
+        }
+        Op::Index { dst, obj, idx, .. } => {
+            e.uses.extend([obj as usize, idx as usize]);
+            e.kills.push(dst as usize);
+        }
+        Op::ArithI { dst, a, .. } | Op::CmpI { dst, a, .. } | Op::Negate { dst, a, .. } => {
+            e.uses.push(a as usize);
+            e.kills.push(dst as usize);
+        }
+        Op::BrCmp { a, b, to, .. } => {
+            e.uses.extend([a as usize, b as usize]);
+            e.to = Some(to);
+        }
+        Op::BrCmpI { a, to, .. } => {
+            e.uses.push(a as usize);
+            e.to = Some(to);
+        }
+        Op::Jump { to } => {
+            e.falls = false;
+            e.to = Some(to);
+        }
+        Op::JumpIfNot { cond: reg, to, .. } | Op::Short { reg, to, .. } => {
+            e.uses.push(reg as usize);
+            e.to = Some(to);
+        }
+        Op::BoolCheck { reg, .. } => e.uses.push(reg as usize),
+        Op::Tuple { dst, start, n } | Op::List { dst, start, n } => {
+            range(&mut e, start, n as usize);
+            e.kills.push(dst as usize);
+        }
+        Op::Call { dst, callee, start, n, cap: k, tail, .. } => {
+            e.uses.push(callee as usize);
+            range(&mut e, start, n as usize);
+            cap(&mut e, k);
+            if tail {
+                e.falls = false;
+            } else {
+                e.kills.push(dst as usize);
+                e.parks = true;
+            }
+        }
+        Op::CallGlobal { dst, start, n, cap: k, tail, .. } => {
+            range(&mut e, start, n as usize);
+            cap(&mut e, k);
+            if tail {
+                e.falls = false;
+            } else {
+                e.kills.push(dst as usize);
+                e.parks = true;
+            }
+        }
+        Op::Member { dst, obj, .. } => {
+            e.uses.push(obj as usize);
+            e.kills.push(dst as usize);
+            e.parks = true;
+        }
+        Op::Partial { dst, callee, start, node } => {
+            e.uses.push(callee as usize);
+            let n = match c.code.node(node) {
+                Node::Call { args, .. } => args.iter().filter(|a| a.is_some()).count(),
+                _ => c.max,
+            };
+            range(&mut e, start, n);
+            e.kills.push(dst as usize);
+        }
+        Op::Ret { src } => {
+            e.uses.push(src as usize);
+            e.falls = false;
+        }
+        Op::Eval { dst, cap: k, aux, tail, .. } => {
+            match &c.aux[aux as usize] {
+                Aux::Snapshot(names) => e.uses.extend(names.iter().map(|(_, r)| *r as usize)),
+                _ => e.uses.extend(0..c.max),
+            }
+            cap(&mut e, k);
+            if tail {
+                e.falls = false;
+            } else {
+                e.kills.push(dst as usize);
+                e.parks = true;
+            }
+        }
+        Op::Propagate { dst, src, .. } | Op::Complete { dst, src, .. } => {
+            e.uses.push(src as usize);
+            e.kills.push(dst as usize);
+        }
+        Op::Forward { dst, src, row, .. } | Op::RowComplete { dst, src, row, .. } => {
+            e.uses.extend([src as usize, row as usize]);
+            e.kills.push(dst as usize);
+        }
+        Op::Interp { dst, start, node } => {
+            let n = match c.code.node(node) {
+                Node::Interp(parts) => {
+                    parts.iter().filter(|p| matches!(p, InterpNode::Expr(_))).count()
+                }
+                _ => c.max,
+            };
+            range(&mut e, start, n);
+            e.kills.push(dst as usize);
+        }
+        Op::ForStart { slot, src, .. } => {
+            e.uses.push(src as usize);
+            e.kills.extend(slot as usize..slot as usize + 3);
+        }
+        Op::ForNext { slot, dst, to } => {
+            range(&mut e, slot, 3);
+            e.kills_next.push(dst as usize);
+            e.to = Some(to);
+        }
+        Op::Stepped { src, item, state, to, .. } => {
+            e.uses.push(src as usize);
+            e.kills_next.extend([item as usize, state as usize]);
+            e.to = Some(to);
+        }
+        // The names it binds are not counted as written (conservative).
+        Op::Bind { src, .. } => e.uses.push(src as usize),
+        Op::Place { root, start, aux } => {
+            e.uses.push(root as usize);
+            let n = match &c.aux[aux as usize] {
+                Aux::Place { node, index } => match c.code.node(*node) {
+                    Node::Block(b) => match &b.stmts[*index as usize].kind {
+                        StmtKind::SetField { path, .. } => {
+                            path.iter().filter_map(PlaceStep::index).count()
+                        }
+                        _ => c.max,
+                    },
+                    _ => c.max,
+                },
+                _ => c.max,
+            };
+            range(&mut e, start, n + 1);
+        }
+        Op::CheckAssign { .. } => {}
+        Op::Assign { src, .. } => e.uses.push(src as usize),
+        Op::Defect { .. } => e.falls = false,
+    }
+    e
+}
+
+/// The live registers of the compiled code at its resumption points, by a backward
+/// dataflow over the instructions. Code too large to analyse cheaply gets none
+/// (every register is traced).
+fn liveness(c: &Compiler<'_>) -> Live {
+    let n = c.ops.len();
+    let regs = c.max.max(1);
+    let words = regs.div_ceil(64);
+    if n.saturating_mul(words) > 1 << 20 {
+        return Live::default();
+    }
+    let effects: Vec<Effect> = c.ops.iter().map(|op| effect(c, *op)).collect();
+    let bit = |r: usize| (r / 64, 1u64 << (r % 64));
+    // Live-in sets, one per instruction, and an empty one past the end.
+    let mut live = vec![0u64; (n + 1) * words];
+    let mut out = vec![0u64; words];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for pc in (0..n).rev() {
+            let e = &effects[pc];
+            out.fill(0);
+            if e.falls {
+                out.copy_from_slice(&live[(pc + 1) * words..(pc + 2) * words]);
+                for &r in e.kills_next.iter().filter(|&&r| r < regs) {
+                    let (w, b) = bit(r);
+                    out[w] &= !b;
+                }
+            }
+            if let Some(to) = e.to {
+                let to = (to as usize).min(n);
+                for (o, l) in out.iter_mut().zip(&live[to * words..(to + 1) * words]) {
+                    *o |= l;
+                }
+            }
+            for &r in e.kills.iter().filter(|&&r| r < regs) {
+                let (w, b) = bit(r);
+                out[w] &= !b;
+            }
+            for &r in e.uses.iter().filter(|&&r| r < regs) {
+                let (w, b) = bit(r);
+                out[w] |= b;
+            }
+            let at = &mut live[pc * words..(pc + 1) * words];
+            if *at != *out {
+                at.copy_from_slice(&out);
+                changed = true;
+            }
+        }
+    }
+    let mut at = Vec::new();
+    let mut bits = Vec::new();
+    for (pc, e) in effects.iter().enumerate() {
+        if e.parks {
+            let resume = pc + 1;
+            let index = u32::try_from(at.len()).unwrap_or(u32::MAX);
+            at.push((u32::try_from(resume).unwrap_or(u32::MAX), index));
+            bits.extend_from_slice(&live[resume * words..(resume + 1) * words]);
+        }
+    }
+    Live { words, at: at.into_boxed_slice(), bits: bits.into_boxed_slice() }
 }
 
 /// Whether `closure` may run on the fast path: the compiled code assumes it never

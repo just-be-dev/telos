@@ -220,6 +220,8 @@ pub(crate) struct Tracer {
     seen: HashSet<usize>,
     /// Handler values still to trace.
     deferred: Vec<Value>,
+    /// The compiled code, for the live registers of fast frames.
+    pub(crate) fast: Option<std::rc::Rc<crate::fast::Table>>,
 }
 
 impl Tracer {

@@ -580,8 +580,16 @@ impl Machine {
     /// Collect the heap. Roots: the control register, every frame, the parked tasks
     /// and the globals.
     pub(crate) fn collect(&mut self) {
-        let Self { heap, frames, control, globals, handlers: state, causes, tasks, .. } = self;
+        let Self { heap, frames, control, globals, handlers: state, causes, tasks, fast, .. } =
+            self;
+        // Dead registers of parked fast frames are no roots; clear them first.
+        for frame in frames.iter_mut() {
+            if let Frame::Fast(f) = frame {
+                crate::fast::prune(fast, f);
+            }
+        }
         heap.collect(|t| {
+            t.fast = Some(Rc::clone(fast));
             if let Some(tasks) = tasks {
                 crate::tasks::trace(tasks, t);
             }

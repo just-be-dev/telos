@@ -107,6 +107,10 @@ impl Stack {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Frame> {
         self.below.iter().flat_map(|(_, s)| s.iter()).chain(self.top.iter())
     }
+
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Frame> {
+        self.below.iter_mut().flat_map(|(_, s)| s.iter_mut()).chain(self.top.iter_mut())
+    }
 }
 
 #[cfg(test)]

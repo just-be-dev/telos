@@ -283,27 +283,42 @@ fn review_probes_agree_with_the_reference() {
     }
 }
 
-/// Both engines give the same trace for `main(n)` under `limits` with each
-/// collection policy and a few budgets, and when cancelled at a request.
+/// The fast path gives the reference's trace for `main(n)` under `limits` with each
+/// collection policy, a few budgets, and when cancelled at a request. It keeps
+/// locals in registers, not heap scopes, so it may complete where the reference
+/// runs out of scopes (then with the trace of an unlimited run), never the reverse.
 fn agree_limited(p: &Program, n: i64, limits: Limits, what: &str) -> Vec<String> {
     let args = [Value::Int(n.into())];
     let reference = p.reference();
+    let same = |got: &[String], want: &[String], unlimited: &[String]| {
+        got == want
+            || (want.last().is_some_and(|l| l.starts_with("failed heap-limit")) && got == unlimited)
+    };
     let mut first = None;
     for collection in [Collection::Adaptive, Collection::EverySafePoint, Collection::Never] {
-        let limits = Limits { collection, ..limits };
-        let want = trace(&reference, "main", &args, limits, u64::MAX, None);
+        let limited = Limits { collection, ..limits };
+        let unlimited = Limits { collection, ..Limits::default() };
+        let want = trace(&reference, "main", &args, limited, u64::MAX, None);
+        let free = trace(&reference, "main", &args, unlimited, u64::MAX, None);
         for budget in [7, 10_000, u64::MAX] {
-            let got = trace(p, "main", &args, limits, budget, None);
-            assert_eq!(got, want, "{what} n={n}: {collection:?}, budget {budget}");
+            let got = trace(p, "main", &args, limited, budget, None);
+            assert!(
+                same(&got, &want, &free),
+                "{what} n={n}: {collection:?}, budget {budget}\n  fast {got:?}\n  reference {want:?}"
+            );
         }
-        let requests = want.len() - 1;
+        let requests = free.len() - 1;
         for at in [0, requests / 2] {
             if requests == 0 {
                 break;
             }
-            let want = trace(&reference, "main", &args, limits, 1000, Some(at));
-            let got = trace(p, "main", &args, limits, 1000, Some(at));
-            assert_eq!(got, want, "{what} n={n}: {collection:?}, cancelled at request {at}");
+            let want = trace(&reference, "main", &args, limited, 1000, Some(at));
+            let free = trace(&reference, "main", &args, unlimited, 1000, Some(at));
+            let got = trace(p, "main", &args, limited, 1000, Some(at));
+            assert!(
+                same(&got, &want, &free),
+                "{what} n={n}: {collection:?}, cancelled at {at}\n  fast {got:?}\n  reference {want:?}"
+            );
         }
         first.get_or_insert(want);
     }
@@ -324,8 +339,8 @@ fn dead_registers_keep_no_scopes_alive() {
             "fn f(n: Int, xs: List<Int>) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n g() + f(n - 1, xs) } }\nfn main(n: Int) -> Int { f(n, [1]) }",
         ),
         (
-            "two dead closures and a dead tuple",
-            "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n let h = fn { n + 1 }\n let t = (g, h)\n let a = t.0() + h()\n a + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+            "two dead closures and a dead list",
+            "fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n let h = fn { n + 1 }\n let fs = [g, h]\n let a = fs[0]() + h()\n a + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
         ),
         (
             "dead closure in a loop body around a call",
@@ -333,7 +348,7 @@ fn dead_registers_keep_no_scopes_alive() {
         ),
         (
             "dead closure before a delegated call (fallback)",
-            "fn slow(n: Int) -> Int { match n { 0 => 0, _ => n } }\nfn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n g() + slow(n) + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
+            "fn slow(n: Int) -> Int { match n {\n 0 => 0\n _ => n\n } }\nfn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }\n g() + slow(n) + f(n - 1) } }\nfn main(n: Int) -> Int { f(n) }",
         ),
     ];
     for (what, source) in cases {
