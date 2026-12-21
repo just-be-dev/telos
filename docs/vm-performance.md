@@ -147,7 +147,7 @@ to Lua is largest.
 
 - Every timed run is checked against the workload's `// expect:` result (Telos and
   Lua).
-- `CI=1 mise run check` on this branch rebased onto 00c87de: passed, 896 tests, 0
+- `CI=1 mise run check` on this branch rebased onto a68fd65: passed, 896 tests, 0
   failed.
 - The telos-191 audit suite (tail-resume shapes under every policy, budget and
   cancellation point, `!` in clauses, optimizer edge cases, and the reuse repros):
