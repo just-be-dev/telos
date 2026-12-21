@@ -54,6 +54,21 @@ fn test_unwrap_or() {
     (result.unwrap_or(non_negative(3), 0), result.unwrap_or(non_negative(-3), 0), caught)
 }
 
+// The ordinary fallback argument runs even on success. A catch arm waits for failure.
+// expect: (3, 3, 11, 12)
+fn test_fallback_evaluation() {
+    {
+        let eager = result.unwrap_or(non_negative(3), Counter.Next)
+        let success = (non_negative(3)) catch {
+            _ => Counter.Next
+        }
+        let failure = (non_negative(-3)) catch {
+            _ => Counter.Next
+        }
+        (eager, success, failure, Counter.Next)
+    } given counting(10)
+}
+
 // The error set passes through: a typed caller still sees Negative.
 fn describe_twice(n: Int) -> Result<String, Negative> {
     result.map(non_negative(n), fn(v: Int) {

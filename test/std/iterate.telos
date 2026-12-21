@@ -80,6 +80,20 @@ fn test_views() {
     (e, t, d, list.collect(iterate.zip(Naturals |> iterate.drop(1), ["x", "y"])))
 }
 
+// zip checks its left source first, even on the step that finds the right exhausted.
+// expect: ([(0, 7)], 2, [(7, 0)], 3)
+fn test_zip_demand() requires {} {
+    mut calls = 0
+    let view = Naturals |> iterate.map fn(n) {
+        calls += 1
+        n
+    }
+    let left = list.collect(iterate.zip(view, [7]))
+    let after_left = calls
+    let right = list.collect(iterate.zip([7], view))
+    (left, after_left, right, calls)
+}
+
 // expect: ([1, 9, 25], 3)
 fn test_map_filter() {
     let odd_squares = Naturals

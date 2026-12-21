@@ -11,7 +11,8 @@
 // the process's arguments or writes anywhere: the host supplies the strings and
 // prints the result (see std/README.md).
 
-import std/iterate.{last}
+import std/int.{max, min}
+import std/iterate
 import std/list
 import std/string
 
@@ -493,13 +494,13 @@ pub fn ints(m: Matches, name: String) -> List<Int> {
 // The last text (or choice) value of `name`. Always `Some` for a required or
 // defaulted text parameter once `parse` succeeded.
 pub fn text(m: Matches, name: String) -> String? {
-    last(texts(m, name))
+    iterate.last(texts(m, name))
 }
 
 // The last integer value of `name`. Always `Some` for a required or defaulted
 // `integer` parameter once `parse` succeeded.
 pub fn int(m: Matches, name: String) -> Int? {
-    last(ints(m, name))
+    iterate.last(ints(m, name))
 }
 
 // Whether the flag `name` was supplied.
@@ -760,7 +761,7 @@ fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
                         i = i + 1
                     }
                     _ => {
-                        let attached = string.concat(drop(letters, i + 1))
+                        let attached = string.concat(list.collect(iterate.drop(letters, i + 1)))
                         attached == "" ? {
                             match value_after(next) {
                                 Some(value) => {
@@ -874,7 +875,7 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
                 problem == None ? {
                     match p.role {
                         Rest => {
-                            for raw in drop(supplied, index) {
+                            for raw in iterate.drop(supplied, index) {
                                 match record(current, p, raw, 0) {
                                     Continue(next, _) => {
                                         current = next
@@ -1074,7 +1075,7 @@ fn distance(a: String, b: String) -> Int {
     let xs = scalars(a)
     let ys = scalars(b)
     let m = list.length(ys)
-    mut previous = range_list(m)
+    mut previous = list.collect(0..m)
     for x in xs {
         mut row = [previous[0] + 1]
         mut j = 0
@@ -1089,44 +1090,14 @@ fn distance(a: String, b: String) -> Int {
     previous[m]
 }
 
-fn range_list(n: Int) -> List<Int> {
-    mut out: List<Int> = []
-    mut i = 0
-    while i <= n {
-        out = list.append(out, i)
-        i = i + 1
-    }
-    out
-}
-
 // --- strings -----------------------------------------------------------------
 
 fn scalars(s: String) -> List<String> {
-    mut out: List<String> = []
-    for c in String.scalars(s) {
-        out = list.append(out, c)
-    }
-    out
+    list.collect(String.scalars(s))
 }
 
 fn scalar_count(s: String) -> Int {
-    mut n = 0
-    for _ in String.scalars(s) {
-        n = n + 1
-    }
-    n
-}
-
-fn drop<T>(items: List<T>, count: Int) -> List<T> {
-    mut out: List<T> = []
-    mut i = 0
-    for item in items {
-        i >= count ? {
-            out = list.append(out, item)
-        }
-        i = i + 1
-    }
-    out
+    iterate.count(String.scalars(s))
 }
 
 fn starts_with(s: String, prefix: String) -> Bool {
@@ -1143,7 +1114,7 @@ fn starts_with(s: String, prefix: String) -> Bool {
 
 // `s` without its first `n` scalars.
 fn after(s: String, count: Int) -> String {
-    string.concat(drop(scalars(s), count))
+    string.concat(list.collect(iterate.drop(String.scalars(s), count)))
 }
 
 // The text before and after the first `separator` (one scalar), or all of `s`
@@ -1189,7 +1160,7 @@ fn parse_int(s: String) -> Int? {
         let start = cs[0] == "-" || cs[0] == "+" ? 1 ?? 0
         mut n = 0
         mut ok = start < total
-        for c in drop(cs, start) {
+        for c in iterate.drop(cs, start) {
             match digit(c) {
                 Some(d) => {
                     n = n * 10 + d
@@ -1225,12 +1196,4 @@ fn list_has(words: List<String>, word: String) -> Bool {
         found = found || w == word
     }
     found
-}
-
-fn max(a: Int, b: Int) -> Int {
-    a > b ? a ?? b
-}
-
-fn min(a: Int, b: Int) -> Int {
-    a < b ? a ?? b
 }
