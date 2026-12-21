@@ -18,7 +18,7 @@ pub(crate) enum RootKind {
     /// A task scope (the parameter of a `Task.scope` callback) or a task handle
     /// (`tasks.Fork(f)`): valid only inside its `Task.scope` call (§9).
     Handle,
-    /// A `mut` location (§5.1): private to its frame unless promoted (§5.2).
+    /// A `mut` location (§5.1): confined to its declaring frame (§5.2).
     Cell,
     /// A one-shot continuation, `Op, k => ...` (§7): affine, and valid only
     /// inside its clause while the transfer API is open.

@@ -37,7 +37,7 @@ use telos_syntax::ast::{
 
 use crate::codes;
 use crate::report::{CheckReport, DeclKind, Elaboration, Insertion, Signature, Status};
-use crate::requirements::{HEAP, Origin, ReqId};
+use crate::requirements::{Origin, ReqId};
 use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty, ViewTy};
 
 // --- scopes ------------------------------------------------------------------------------
@@ -46,7 +46,7 @@ use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty, ViewTy};
 struct Binding {
     ty: Ty,
     mutable: bool,
-    /// The cell token (`Heap#n`) of a `mut` binding.
+    /// The internal cell token of a `mut` binding.
     cell: Option<String>,
     /// The function nesting depth of the binding: a closure deeper than its cell
     /// captures it.
@@ -714,7 +714,6 @@ impl<'p> Checker<'p> {
                 self.members.restore(span);
             }
         }
-        let promoted = ownership.promoted;
         diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
         let mut insertions = self.insertions;
         insertions.sort_by_key(|i| (i.span.start, i.span.end));
@@ -743,7 +742,6 @@ impl<'p> Checker<'p> {
                     canonical,
                     labels: self.labels,
                 },
-                promoted,
                 interfaces,
             },
             self.provision_plans,
@@ -1077,7 +1075,7 @@ impl<'p> Checker<'p> {
         OpSig { name: c.name.name.clone(), params, answer }
     }
 
-    /// `requires` names effects (or the built-in `Heap`). The rows are inferred in
+    /// `requires` names effects. The rows are inferred in
     /// [`rows`].
     fn check_requires(&mut self) {
         let program = self.program;
@@ -1092,8 +1090,7 @@ impl<'p> Checker<'p> {
         for (requires, params) in lists {
             let Some(requires) = requires else { continue };
             for name in requires.effects.iter().flatten() {
-                if name.name != HEAP
-                    && !params.iter().any(|p| p.name == name.name)
+                if !params.iter().any(|p| p.name == name.name)
                     && !matches!(self.decls.get(&name.name), Some(Global::Effect(_)))
                 {
                     let message = format!("requires names {}, which is not an effect", name.name);
@@ -1242,6 +1239,15 @@ impl<'p> Checker<'p> {
             if let Some(q) = self.row_param(&e.name) {
                 spreads.push(q);
                 continue;
+            }
+            if !matches!(self.decls.get(&e.name), Some(Global::Effect(_)))
+                && !self.type_params.iter().any(|(n, _)| n == &e.name)
+            {
+                self.error(
+                    codes::REQUIREMENTS,
+                    format!("requires names {}, which is not an effect", e.name),
+                    e.span,
+                );
             }
             let args = r.args.get(i).map(Vec::as_slice).unwrap_or_default();
             let omit = if self.omit_rigid { Omit::Rigid } else { Omit::Fresh };

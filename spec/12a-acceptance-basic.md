@@ -16,9 +16,9 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Check `sum` in §5.1 against `-> Int` | Accept. The private cell stays local. |
 | Introduce a private `mut` under a default state handler | Default operation lookup is unchanged. |
 | Initialize a local variable from `Clock.Now` | Retain `Clock` unless separately handled. |
-| Invoke the counter aliases in §5.2 | Obtain `(1, 2, 1)`. Creation and calls require `Heap`. |
+| Invoke the counter aliases in §5.2 | Obtain `(1, 2, 1)`. Each call selects one explicit Counter installation. |
 | Return a closure that only reads a captured `mut` | Promote the cell. Reject an empty invocation row. |
-| Return a closure over an owned integer snapshot instead | No `Heap` effect from the original location. |
+| Return a closure over an owned integer snapshot instead | No effect requirement from the original location. |
 | Return a closure retaining a scoped database through a promoted cell | Reject the lifetime escape. |
 | Update `a.x` in §5.3 | Obtain `(2, 1)`. Reject the assignment if `a` is immutable. |
 | Evaluate `List.filled(3, 0)`, `List.filled(0, "x")` and `List.filled(-1, 0)` (§5.3.1) | Obtain `[0, 0, 0]` and `[]`. The negative count is a defect at the call. |

@@ -13,8 +13,6 @@
 //! defect with code `frame-limit` or `heap-limit` after its cleanup ran
 //! ([`Hook::LimitOutcome`]; the limits are [`Limits`]). `File` requests of
 //! `File.open` go to [`NativeFiles`] over a temporary directory ([`Hook::FileSystem`]).
-//! `Heap` is the runtime's: an entry requiring it starts with no capabilities
-//! ([`Hook::HeapDischarge`]).
 
 use telos::{Collection, HostValue, Limits};
 use telos_core::Source;
@@ -42,7 +40,6 @@ impl HostAdapter for JournalHost {
                 | Hook::LimitOutcome
                 | Hook::FileSystem
                 | Hook::TaskIdentity
-                | Hook::HeapDischarge
         )
     }
 
@@ -84,9 +81,9 @@ impl HostAdapter for JournalHost {
             ("durability/collection-independence", "forced-collection") => {
                 forced_collection(input.source)
             }
-            ("ownership/heap-counter-aliases", "discharged") => heap_discharged(input.source),
-            ("ownership/heap-counter-aliases", "collected-and-journaled") => {
-                heap_collected_journaled(input.source)
+            ("ownership/state-counter-aliases", "discharged") => state_discharged(input.source),
+            ("ownership/state-counter-aliases", "collected-and-journaled") => {
+                state_collected_journaled(input.source)
             }
             (program, scenario) => {
                 return Observed::pending(format!(
@@ -1322,17 +1319,17 @@ fn selective_journaled(text: &str) -> Check {
         .to_owned())
 }
 
-// ------------------------------------------------------- ownership/heap-counter-aliases
+// ------------------------------------------------------- ownership/state-counter-aliases
 
 /// `(1, 2, 1)`: two calls through one counter's aliases, one through a fresh counter.
 fn counter_result() -> HostValue {
     HostValue::Tuple(vec![HostValue::int(1), HostValue::int(2), HostValue::int(1)])
 }
 
-fn heap_discharged(text: &str) -> Check {
-    let p = load("ownership/heap-counter-aliases.telos", text)?;
+fn state_discharged(text: &str) -> Check {
+    let p = load("ownership/state-counter-aliases.telos", text)?;
     let program = p.program();
-    for entry in ["main", "counter"] {
+    for entry in ["main"] {
         let s = program.signature(entry).map_err(|e| format!("signature of {entry}: {e}"))?;
         ensure!(s.requirements.is_empty(), "{entry} advertises {:?}", s.requirements);
     }
@@ -1347,13 +1344,13 @@ fn heap_discharged(text: &str) -> Check {
         "granting Heap as a capability gave {:?}",
         granted.map(|_| ())
     );
-    Ok("main and counter advertise no requirement; call and start with no capabilities \
+    Ok("main advertises no requirement; call and start with no capabilities \
         return (1, 2, 1); offering Heap as a capability is refused"
         .to_owned())
 }
 
-fn heap_collected_journaled(text: &str) -> Check {
-    let p = load("ownership/heap-counter-aliases.telos", text)?;
+fn state_collected_journaled(text: &str) -> Check {
+    let p = load("ownership/state-counter-aliases.telos", text)?;
     let forced = p.clone().with_limits(collecting(Collection::EverySafePoint));
     let mut exec = forced
         .program()
@@ -1368,7 +1365,7 @@ fn heap_collected_journaled(text: &str) -> Check {
         j("start", DurableRun::start(&forced, store.clone(), run_id("hc")?, "main", &[], &[]))?;
     let want = Status::Finished(Outcome::Done(counter_result()));
     ensure!(status == want, "the journaled run gave {status:?}");
-    // The header and the outcome: no Heap operation is journaled.
+    // The header and the outcome: no local Counter operation is journaled.
     ensure!(len(&store) == 2, "{} records", len(&store));
     let (_, verified) = j("verify", DurableRun::verify(&p, store, &[]))?;
     ensure!(verified == want, "verification gave {verified:?}");

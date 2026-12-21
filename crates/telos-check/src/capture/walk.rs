@@ -19,8 +19,8 @@ use telos_syntax::ast::{
 };
 
 use super::affine::{Conflict, State};
+use super::codes_for;
 use super::value::{Callable, Ctx, Path, RootId, RootInfo, RootKind, Val, step};
-use super::{Promotion, codes_for};
 
 /// How many times summaries of mutually recursive functions are recomputed before
 /// the last result is used.
@@ -80,7 +80,6 @@ struct LoopEntry {
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) promoted: BTreeMap<Span, Promotion>,
 }
 
 /// The analyzer.
@@ -401,7 +400,11 @@ impl<'p> Analyzer<'p> {
             }
             if matches!(
                 info.kind,
-                RootKind::Incoming | RootKind::Instance | RootKind::Handle | RootKind::Continuation
+                RootKind::Incoming
+                    | RootKind::Instance
+                    | RootKind::Handle
+                    | RootKind::Continuation
+                    | RootKind::Cell
             ) {
                 reported.insert(r);
             }
@@ -436,7 +439,7 @@ RootKind::Instance => self.diag(
                     ),
                     site,
                 ),
-                RootKind::Cell => self.promote(r, &info, &path, site, what),
+                RootKind::Cell => self.diag("capture", format!("{what} retains a local mutable binding `{}`{via}, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation", info.name), site),
                 RootKind::Param(i) => {
                     if let Some(f) = self.frames.iter_mut().rev().find(|f| f.id == info.frame()) {
                         f.keeps.push((i, dest.clone(), site));
@@ -458,19 +461,6 @@ RootKind::Instance => self.diag(
             f.keeps.truncate(keeps);
         }
         reported
-    }
-
-    /// A cell outlives its frame: it becomes a persistent cell (§5.2). Row inference
-    /// adds and checks the frame's `Heap` requirement; this records why.
-    fn promote(&mut self, _r: RootId, info: &RootInfo, path: &Path, site: Span, what: &str) {
-        if !self.report {
-            return;
-        }
-        let via = Self::render_path(path);
-        self.found.promoted.entry(info.intro).or_insert_with(|| Promotion {
-            escape: site,
-            reason: format!("{what} retains `{}`{via}", info.name),
-        });
     }
 
     /// Consume the affine roots `v` reaches at `at` (§7).
@@ -1289,6 +1279,44 @@ RootKind::Instance => self.diag(
         if let ExprKind::Var(n) = &callee.kind
             && !self.scopes.iter().any(|e| &e.name == n)
         {
+            if n == "bracket"
+                && !self.fns.contains_key("bracket")
+                && let [Arg::Expr(_), Arg::Expr(_), Arg::Expr(_)] = args
+            {
+                // Acquisition, use and release execute locally. The bracket returns
+                // their completion, not the callbacks themselves (which can borrow
+                // local cells for cleanup). Track the callback results and retention.
+                let vals = self.args(args);
+                let acquire = vals[0].clone().unwrap_or_default();
+                let release = vals[1].clone().unwrap_or_default();
+                let body = vals[2].clone().unwrap_or_default();
+                let acquired = self.apply(
+                    &acquire,
+                    acquire.call.as_deref(),
+                    &[],
+                    &[],
+                    open,
+                    "bracket acquire",
+                );
+                let supplied = [Some(acquired.clone())];
+                let result = self.apply(
+                    &body,
+                    body.call.as_deref(),
+                    &supplied,
+                    &args[..1],
+                    open,
+                    "bracket body",
+                );
+                let cleanup = self.apply(
+                    &release,
+                    release.call.as_deref(),
+                    &supplied,
+                    &args[..1],
+                    open,
+                    "bracket release",
+                );
+                return result.join(&cleanup).join(&acquired).opaque();
+            }
             if n == "boundary"
                 && !self.fns.contains_key("boundary")
                 && let [Arg::Expr(f)] = args

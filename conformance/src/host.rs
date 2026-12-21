@@ -54,10 +54,6 @@ pub enum Hook {
     /// Real files below a granted directory answering the `File` capability of
     /// `File.open` (`pending/cleanup/file-open`).
     FileSystem,
-    /// The runtime discharges an entry's trusted `Heap` requirement: the host grants
-    /// nothing for it, cannot grant it as a capability, and the entry runs with no
-    /// host capabilities (§5.1, §5.2; `pending/ownership/heap-counter-aliases`).
-    HeapDischarge,
 }
 
 impl Hook {
@@ -73,7 +69,6 @@ impl Hook {
             Self::TaskIdentity => "task-identity",
             Self::LimitOutcome => "limit-outcome",
             Self::FileSystem => "file-system",
-            Self::HeapDischarge => "heap-discharge",
         }
     }
 }
@@ -396,24 +391,23 @@ pub const fn catalogue() -> &'static [HostCheck] {
             ],
         },
         HostCheck {
-            program: "ownership/heap-counter-aliases",
+            program: "ownership/state-counter-aliases",
             scenarios: &[
                 Scenario {
                     id: "discharged",
                     spec: "§5.1, §5.2, 12a \"Invoke the counter aliases in §5.2\"",
-                    expect: "main and counter advertise no host requirement (Heap is the \
-                             runtime's); main runs with no capabilities and returns (1, 2, 1); \
+                    expect: "main handles its Counter requirements; main runs with no capabilities and returns (1, 2, 1); \
                              a host that offers Heap as a capability is refused",
-                    needs: &[Hook::HeapDischarge],
+                    needs: &[],
                 },
                 Scenario {
                     id: "collected-and-journaled",
                     spec: "§5.2, §10.1–10.3, §12.2",
                     expect: "collecting at every safe point, and a journaled run with no \
                              bindings (and its verification), also return (1, 2, 1): the \
-                             aliased cell survives collection and no Heap operation reaches \
+                             aliased counter survives collection and no local Counter operation reaches \
                              the journal",
-                    needs: &[Hook::HeapDischarge, Hook::ForcedCollection, Hook::Journal],
+                    needs: &[Hook::ForcedCollection, Hook::Journal],
                 },
             ],
         },

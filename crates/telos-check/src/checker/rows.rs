@@ -6,9 +6,7 @@
 //! effect from its body and adds what `h` needs; a closure that reads or writes a
 //! captured `mut` cell adds that cell's token. When the frame ends its body row flows
 //! into its own row, minus the cells it owns: private state is discharged (§5.1)
-//! unless a closure over it escapes through the result, an assignment to an outer
-//! cell, or an operation argument, in which case the frame requires `Heap` for the
-//! creation and the escaping closure keeps the token for its invocations (§5.2).
+//! and the ownership pass rejects a closure whose captured cell escapes (§5.2).
 
 use std::collections::BTreeSet;
 
@@ -16,7 +14,7 @@ use telos_core::Span;
 
 use super::{Binding, Checker};
 use crate::codes;
-use crate::requirements::{FORKED, HEAP, ReqId};
+use crate::requirements::{CELL, FORKED, ReqId};
 use crate::types::Ty;
 
 /// A `mut` cell, for diagnostics about closures capturing it (§5.2).
@@ -35,32 +33,20 @@ pub(super) struct ReqFrame {
     body: ReqId,
     /// The row callers see (the function type's row, or a handler's dependencies).
     sig: ReqId,
-    /// The closure depth of the frame (see [`super::Scope::depth`]).
-    depth: usize,
     /// Cell tokens of the `mut` bindings declared in this body.
     owned: Vec<String>,
-    /// A closure over one of `owned` may outlive the body.
-    escaped: bool,
 }
 
 impl Checker<'_> {
     /// Start the requirement frame of a body whose callers see `sig`.
     pub(super) fn push_req_frame(&mut self, sig: ReqId) {
         let body = self.store.req();
-        let depth = self.scope.depth;
-        self.req_frames.push(ReqFrame { body, sig, depth, owned: Vec::new(), escaped: false });
+        self.req_frames.push(ReqFrame { body, sig, owned: Vec::new() });
     }
 
-    /// End the innermost frame. `results` are the types of values leaving the body
-    /// normally (its result, or the answers of handler clauses).
-    pub(super) fn pop_req_frame(&mut self, results: &[Ty]) {
-        let mut frame = self.req_frames.pop().expect("a requirement frame was pushed");
-        if !frame.owned.is_empty() && results.iter().any(|t| self.carries(t, &frame.owned)) {
-            frame.escaped = true;
-        }
-        if frame.escaped {
-            self.store.reqs.add(frame.body, [HEAP.to_owned()]);
-        }
+    /// End the innermost frame, discharging its private cells.
+    pub(super) fn pop_req_frame(&mut self, _results: &[Ty]) {
+        let frame = self.req_frames.pop().expect("a requirement frame was pushed");
         let owned: BTreeSet<String> = frame.owned.into_iter().collect();
         self.store.reqs.edge(frame.body, frame.sig, owned);
     }
@@ -156,7 +142,7 @@ impl Checker<'_> {
     /// A `mut` binding: a fresh cell owned by the innermost frame.
     pub(super) fn define_cell(&mut self, name: &str, ty: Ty) {
         self.cells += 1;
-        let token = format!("{HEAP}#{}", self.cells);
+        let token = format!("{CELL}{}", self.cells);
         self.cell_sites.insert(token.clone(), CellSite { name: name.to_owned(), captured: None });
         if let Some(f) = self.req_frames.last_mut() {
             f.owned.push(token.clone());
@@ -169,7 +155,7 @@ impl Checker<'_> {
     }
 
     /// A read or write of `binding`: from a closure deeper than the cell, the closure's
-    /// invocations touch persistent state.
+    /// invocations touch a private location.
     pub(super) fn touch(&mut self, binding: &Binding, at: Span) {
         if let Some(token) = &binding.cell
             && binding.depth < self.scope.depth
@@ -180,34 +166,6 @@ impl Checker<'_> {
             }
             self.require(&token);
         }
-    }
-
-    /// A value of type `ty` is stored where it outlives the frames deeper than
-    /// `depth` (an assignment to an outer cell, an operation argument): closures over
-    /// their cells escape.
-    pub(super) fn escape(&mut self, ty: &Ty, depth: Option<usize>) {
-        let mut rows = Vec::new();
-        self.store.req_rows(ty, &mut rows);
-        if rows.is_empty() {
-            return;
-        }
-        for i in 0..self.req_frames.len() {
-            let frame = &self.req_frames[i];
-            if frame.escaped || frame.owned.is_empty() || depth.is_some_and(|d| frame.depth <= d) {
-                continue;
-            }
-            let owned = frame.owned.clone();
-            if rows.iter().any(|r| owned.iter().any(|t| self.store.reqs.raw(*r).contains(t))) {
-                self.req_frames[i].escaped = true;
-            }
-        }
-    }
-
-    /// Whether a value of type `t` holds a closure over one of `cells`.
-    fn carries(&self, t: &Ty, cells: &[String]) -> bool {
-        let mut rows = Vec::new();
-        self.store.req_rows(t, &mut rows);
-        rows.iter().any(|r| cells.iter().any(|c| self.store.reqs.raw(*r).contains(c)))
     }
 
     /// Whether the implementation `name` declares a `mut` in its setup.
@@ -242,7 +200,7 @@ impl Checker<'_> {
                 && let Some(captured) = site.captured
             {
                 let message = format!(
-                    "This closure captures `{}`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of {}",
+                    "This closure captures `{}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of {} (§5.2)",
                     site.name,
                     match v.origin.owner.as_str() {
                         o @ ("callable type" | "closure") => format!("the {o}"),

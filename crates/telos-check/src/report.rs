@@ -269,7 +269,7 @@ pub struct Signature {
     /// The requirement row, sorted: for a function, the implicit implementations a call
     /// needs (beyond what its callbacks need, see `callback_params`); for a handler,
     /// what its setup and clauses need where it is installed. Captured private cells
-    /// that may outlive the call show as `Heap`.
+    /// are checked internally, not advertised as effects.
     pub requires: Vec<String>,
     /// Conditional requirements and the parameter determining them.
     pub member_row: Option<MemberRow>,
@@ -311,9 +311,6 @@ pub struct CheckReport {
     pub signatures: BTreeMap<String, Signature>,
     /// The completions the runtime must apply.
     pub elaboration: Elaboration,
-    /// `mut` cells promoted to persistent cells (spec §5.2), by the span of the
-    /// binding's name: a hook for cleanup and concurrency checks.
-    pub promoted: BTreeMap<telos_core::Span, crate::capture::Promotion>,
     /// The effects, unions, aliases and errors as data, for host contracts.
     pub interfaces: crate::interface::Interfaces,
 }

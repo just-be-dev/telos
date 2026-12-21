@@ -42,7 +42,7 @@
 //! # Host requests
 //!
 //! Each entry's [`Signature`] lists the effects its checked requirement row needs
-//! (`Heap` aside, a runtime operation). [`Program::call`](embed::Program::call) refuses an entry with
+//!  [`Program::call`](embed::Program::call) refuses an entry with
 //! requirements, and [`Program::start`](embed::Program::start) one whose requirements the host does not grant
 //! (§10, "Start").
 //!
