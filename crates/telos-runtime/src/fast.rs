@@ -30,8 +30,9 @@
 //! false): it runs where the tree walker would evaluate the body, an expected error
 //! unwinds past it to the clause's function, `return`/`break` transfers pass it, and
 //! a call in tail position hands over to the machine without leaving a frame, so
-//! `k(x)` in a clause's tail is still a proper tail call. Bodies that complete their
-//! function (`return`, `?`, `!`, row forms) are rejected.
+//! `k(x)` in a clause's tail is still a proper tail call. `!` unwinds from it as an
+//! error does, as in the tree walker; bodies with `return` or the row forms (`*`,
+//! row completion), which leave through the enclosing function, are rejected.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -43,7 +44,7 @@ use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Apply as _, ROW_PARAM};
 use crate::data::{DataNode, Entry};
-use crate::heap::{Binding, Tracer};
+use crate::heap::{Binding, EnvPtr, Location, Tracer};
 use crate::int::Int;
 use crate::ir::{Code, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, StmtKind};
 use crate::lower::{Global, Globals};
@@ -136,6 +137,11 @@ pub(crate) struct Table {
     functions: usize,
     /// Why each function was not compiled, for coverage reports.
     rejected: Vec<(FnId, &'static str)>,
+    /// Whether the effect runtime takes its shortcuts (see
+    /// [`handlers`](crate::handlers)'s `tail_resume`). Off in the reference
+    /// ([`Table::default`]), which runs the protocol as specified, so the differential
+    /// tests compare the two.
+    pub(crate) shortcuts: bool,
 }
 
 impl Table {
@@ -205,6 +211,35 @@ impl Roots<'_> {
     }
 }
 
+/// Where a free name was last found, and from which environment: an inline cache for
+/// [`resolve`].
+type Hint = std::cell::Cell<Option<(EnvPtr, Location)>>;
+
+/// The binding of `name` in view of `env` ([`Heap::lookup`](crate::heap::Heap::lookup)),
+/// answered from `hint` when the last lookup started from the same view. What a view
+/// sees never changes: an `EnvPtr` names a scope (with its generation), how many of its
+/// bindings are in view, and through its parent pointer the rest of the chain, and a
+/// binding in view is never removed. So the same view finds the same binding while its
+/// scope lives, which the generation check of [`Heap::binding`] confirms.
+fn resolve(
+    heap: &crate::heap::Heap,
+    hint: &Hint,
+    env: EnvPtr,
+    name: &str,
+) -> Result<Option<Location>, ()> {
+    if let Some((seen, at)) = hint.get()
+        && seen == env
+        && heap.binding(at).is_some()
+    {
+        return Ok(Some(at));
+    }
+    let found = heap.lookup(Some(env), name)?;
+    if let Some(at) = found {
+        hint.set(Some((env, at)));
+    }
+    Ok(found)
+}
+
 /// Rarely used operands, out of line so [`Op`] stays small.
 #[derive(Debug)]
 enum Aux {
@@ -212,7 +247,7 @@ enum Aux {
     /// record's (sorted) fields where the read last found it.
     Field { name: Name, node: NodeId, hint: std::cell::Cell<u32> },
     /// A free name: its global (for a closure without environment) and the `Var`.
-    Free { name: Name, global: Option<u32>, node: NodeId },
+    Free { name: Name, global: Option<u32>, node: NodeId, hint: Hint },
     /// The locals a delegated node sees.
     Snapshot(Box<[(Name, Reg)]>),
     /// The registers of a pattern's names, and where the pattern is.
@@ -220,7 +255,7 @@ enum Aux {
     /// A place statement: block `node`, statement `index`, with `indices` operands.
     Place { node: NodeId, index: u32 },
     /// An assignment to a binding outside the function.
-    Assign { name: Name, span: Span },
+    Assign { name: Name, span: Span, hint: Hint },
     /// A defect found while compiling, raised when reached.
     Defect(Diagnostic),
     /// The callee of [`Op::CallGlobal`]: constant `k`, and the call.
@@ -1485,13 +1520,18 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 set(&mut regs[dst as usize], v);
             }
             Op::Free { dst, aux, cap } => {
-                let Aux::Free { name, global, node } = &fun.aux[aux as usize] else {
+                let Aux::Free { name, global, node, hint } = &fun.aux[aux as usize] else {
                     return Err(internal("bad free name"));
                 };
                 let found = match (f.env, global) {
                     (None, Some(k)) => Some(fun.consts[*k as usize].clone()),
                     (None, None) => None,
-                    (env @ Some(_), _) => m.lookup(env, name)?,
+                    (Some(env), _) => match resolve(&m.heap, hint, env, name)
+                        .map_err(|()| internal("stale environment"))?
+                    {
+                        Some(at) => m.heap.binding(at).map(|b| b.value.clone()),
+                        None => m.lookup(None, name)?,
+                    },
                 };
                 let Some(value) = found else {
                     return Err(m.unknown(name, "name", Some(code.span(*node))));
@@ -2088,16 +2128,16 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 regs[root as usize] = crate::data::build_place(root_value, path, &positions, value);
             }
             Op::CheckAssign { aux } => {
-                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
+                let Aux::Assign { name, span, hint } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                outer_binding(m, f.env, name, *span)?;
+                outer_binding(m, f.env, name, *span, hint)?;
             }
             Op::Assign { src, aux } => {
-                let Aux::Assign { name, span } = &fun.aux[aux as usize] else {
+                let Aux::Assign { name, span, hint } = &fun.aux[aux as usize] else {
                     return Err(internal("bad assignment"));
                 };
-                let at = outer_binding(m, f.env, name, *span)?;
+                let at = outer_binding(m, f.env, name, *span, hint)?;
                 let v = take(&mut f.regs[src as usize]);
                 if !m.heap.set(at, v) {
                     return Err(internal("stale environment"));
@@ -2305,8 +2345,13 @@ fn outer_binding(
     env: machine::Env,
     name: &str,
     span: Span,
+    hint: &Hint,
 ) -> Result<crate::heap::Location, Diagnostic> {
-    let at = match m.heap.lookup(env, name).map_err(|()| internal("stale environment"))? {
+    let found = match env {
+        Some(env) => resolve(&m.heap, hint, env, name),
+        None => Ok(None),
+    };
+    let at = match found.map_err(|()| internal("stale environment"))? {
         Some(at) => at,
         None if m.globals.contains_key(name) => {
             return Err(defect(
@@ -2331,7 +2376,7 @@ fn outer_binding(
 
 /// Compile every function of `code` the fast path can run.
 pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
-    let mut table = Table::default();
+    let mut table = Table { shortcuts: true, ..Table::default() };
     let mut global_ids: HashMap<&str, ()> = HashMap::new();
     for name in globals.keys() {
         global_ids.insert(name, ());
@@ -2897,7 +2942,11 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Defect { aux });
                 }
                 None => {
-                    let aux = self.aux(Aux::Assign { name: Rc::clone(name), span: stmt.span });
+                    let aux = self.aux(Aux::Assign {
+                        name: Rc::clone(name),
+                        span: stmt.span,
+                        hint: Hint::default(),
+                    });
                     self.emit(Op::CheckAssign { aux });
                     let r = self.alloc()?;
                     self.expr(*value, r, CAP_NO)?;
@@ -2950,7 +2999,12 @@ impl<'a> Compiler<'a> {
                 }
                 None => {
                     let global = self.global(name);
-                    let aux = self.aux(Aux::Free { name: Rc::clone(name), global, node });
+                    let aux = self.aux(Aux::Free {
+                        name: Rc::clone(name),
+                        global,
+                        node,
+                        hint: Hint::default(),
+                    });
                     self.emit(Op::Free { dst, aux, cap });
                 }
             },
@@ -3054,10 +3108,11 @@ impl<'a> Compiler<'a> {
                 let idx = self.operand(*index, &[])?;
                 self.emit(Op::Index { dst, obj, idx, node });
             }
-            // These complete the enclosing function, which a clause body is not.
-            Node::Propagate(_) | Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)
-                if self.clause =>
-            {
+            // `*` and row completion complete the enclosing function with its row
+            // evidence, which a clause body does not have. (The checker rejects
+            // `return` in a clause body; `!` needs no case: an `Err` unwinds the
+            // machine from a clause body, see `fail!`.)
+            Node::Forward(_) | Node::RowComplete(_) | Node::Return(_) if self.clause => {
                 return Err("a clause body leaves through its function");
             }
             Node::Propagate(operand) => {
@@ -3226,7 +3281,7 @@ impl<'a> Compiler<'a> {
             }
             None => {
                 let name: Name = ROW_PARAM.into();
-                let aux = self.aux(Aux::Free { name, global: None, node });
+                let aux = self.aux(Aux::Free { name, global: None, node, hint: Hint::default() });
                 self.emit(Op::Free { dst, aux, cap: CAP_YES });
             }
         }
@@ -3627,16 +3682,14 @@ fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
     }
 }
 
-/// Whether `node` may complete the enclosing function (`return`, `!`, `*`), which a
-/// clause body compiled on its own cannot (outside lambdas).
+/// Whether `node` may complete the enclosing function (`return`, `*`, row
+/// completion), which a clause body compiled on its own cannot (outside lambdas).
+/// (`!` it compiles: an `Err` unwinds from a clause body, see `fail!`.)
 fn leaves(code: &Code, node: NodeId) -> bool {
     let mut stack = vec![node];
     let mut kids = Vec::new();
     while let Some(id) = stack.pop() {
-        if matches!(
-            code.node(id),
-            Node::Propagate(_) | Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)
-        ) {
+        if matches!(code.node(id), Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)) {
             return true;
         }
         kids.clear();

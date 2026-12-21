@@ -2393,11 +2393,16 @@ pub(crate) fn apply(
                     _ => return Err(internal("continuation state")),
                 }
             };
-            // The resumed body's value returns here, to the `resume(v)` call.
+            // The resumed body's value returns here, to the `resume(v)` call; or,
+            // when that call ends its own clause, past the clause.
+            let (ctx_after, capture) = match tail_resume(m, cell) {
+                Some((ctx, outer)) => (ctx, capture && outer),
+                None => (m.handlers.ctx.clone(), capture),
+            };
             if let Some(Frame::Handler(HandlerFrame::Prompt { ctx, capture: c, .. })) =
                 k.frames.first_mut().and_then(|s| s.first_mut())
             {
-                *ctx = m.handlers.ctx.clone();
+                *ctx = ctx_after;
                 *c = capture;
             }
             let at_request = reinstate(m, k);
@@ -2414,6 +2419,48 @@ pub(crate) fn apply(
             format!("{} is not callable", show(&Value::Handler(callee.clone()))),
             site,
         )),
+    }
+}
+
+/// `resume(v)` of `cell` is the last thing its clause does: the clause's frame is on
+/// top, and when the resumed body returns it would only restore its context and
+/// deliver the value. Pop that frame and return its context and capture flag, for the
+/// reinstated prompt to apply instead, so a handler that resumes in tail position
+/// runs in constant stack (and the collector does not trace one frame per request).
+///
+/// The two frames are equivalent once merged: the prompt restores the context the
+/// `resume` call ran in and delivers with that call's capture flag, then the clause
+/// frame restores its own context and delivers with its flag (its cell is spent, so it
+/// discards nothing). Delivering once with both flags fails exactly when one of the two
+/// would. A completion clause runs between the two in the prompt's context, so with
+/// one the contexts must be the same.
+fn tail_resume(m: &mut Machine, cell: &Rc<Resumption>) -> Option<(Ctx, bool)> {
+    if !m.fast.shortcuts {
+        return None;
+    }
+    let Some(Frame::Handler(HandlerFrame::Clause(clause))) = m.frames.last() else {
+        return None;
+    };
+    let ClauseKind::Explicit { cell: own, ctx, .. } = &clause.kind else { return None };
+    if !Rc::ptr_eq(own, cell) {
+        return None;
+    }
+    let completes = matches!(&clause.inst.def.kind, HandlerKind::Impl { completion: Some(_), .. });
+    if completes && !same_ctx(ctx, &m.handlers.ctx) {
+        return None;
+    }
+    let Some(Frame::Handler(HandlerFrame::Clause(clause))) = m.frames.pop() else {
+        return None;
+    };
+    let ClauseKind::Explicit { ctx, capture, .. } = clause.kind else { return None };
+    Some((ctx, capture))
+}
+
+fn same_ctx(a: &Ctx, b: &Ctx) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
     }
 }
 

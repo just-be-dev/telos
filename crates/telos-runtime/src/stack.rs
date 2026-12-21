@@ -52,6 +52,11 @@ impl Stack {
         }
     }
 
+    /// The top frame.
+    pub(crate) fn last(&self) -> Option<&Frame> {
+        self.top.last().or_else(|| self.below.iter().rev().find_map(|(_, s)| s.last()))
+    }
+
     /// The frame at position `at`.
     pub(crate) fn get(&self, at: usize) -> Option<&Frame> {
         if at >= self.top_start {
