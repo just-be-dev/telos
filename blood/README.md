@@ -10,11 +10,16 @@ implementation; nothing in them changed. Ported from Telos `58c2e1f` with the Bl
 | `runtime/`, `cli/run.blood` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
 | `modules/`, `cli/load.blood` | telos-modules, the module host and `check` of telos-cli | done (`NOTES-modules.md`) |
 | `check/` | telos-check | about 58% by lines; reports `unported: ...` for the rest |
+| `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
+| `cli/compile.blood`, `cli/source.blood` | `telos compile`; running a source | what `check/` supports |
 | `cli/wasm.blood` | a small WebAssembly module over the above | trial |
 
 Not started: telos-journal, telos-contract, the bindgen crates, telos-lsp, most of telos-cli and
 telos-embed, the JS ABI of telos-wasm. The checker does not yet produce the elaborated program, so a program still has to be
 compiled by the Rust `telos compile` before the Blood runtime can run it.
+Not started: telos-modules (imports), telos-journal, the bindgen crates, telos-lsp, most of telos-cli and
+telos-embed, the JS ABI of telos-wasm. `telos-run` also takes a source and checks and
+compiles it itself, as far as the checker is ported.
 
 ## Try it
 
@@ -23,6 +28,7 @@ compiled by the Rust `telos compile` before the Blood runtime can run it.
     blood build telos.artifact.main -o out/artifact  # artifacts     python3 -I tools/parity_artifact.py --mutations 3000
     blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
     blood build telos.check.main -o out/check        # checker       python3 tools/parity_check.py
+    blood build telos.compile.main -o out/compile    # compiler      python3 tools/parity_compile.py
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
     BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
                                                      # Wasm          python3 -I tools/conformance.py --bin tools/run-wasm.mjs
@@ -39,7 +45,8 @@ and a linker script that adds `-z stack-size=4194304`: with the default 1 MiB, s
 - Runtime: 438 of 438 normative conformance runs and 20 of 20 signatures, natively and in WebAssembly; no event differs from Rust.
   214 programs from Rust's own tests under random host answers: 225 runs, no difference (3 of them hit the 10-second limit on both sides).
 - Checker: of 340 conformance and example files, 233 identical, 107 unported, 0 wrong. Of 1,594 programs taken from the Rust tests and
-  the docs, 1,220 identical, 374 unported, 0 wrong. Completion insertions are computed but nothing compares them yet.
+  the docs, 1,220 identical, 374 unported, 0 wrong.
+- Compiler: of 2,045 programs, 529 artifacts identical byte for byte, 957 refused with the same diagnostics, 559 unported, 0 wrong.
 
 Speed, median of 5 runs in milliseconds:
 

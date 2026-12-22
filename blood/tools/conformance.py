@@ -2,12 +2,15 @@
 """Runs the Telos conformance corpora against a runtime binary (tools/RUN-PROTOCOL.md).
 
 Each case is compiled by the Rust `telos compile`, so only the runtime under --bin is on
-trial, not the checker. Expectations and judging follow conformance/src/runner.rs in spec
+trial, not the checker (unless --source). Expectations and judging follow conformance/src/runner.rs in spec
 mode (`mise run conformance`): cases/ with spec/overrides.json applied, the splits in
 spec/cases/, and extensions/cases/. The 12 programs in extensions/pending/ need a journal
 host and are out of reach of this protocol.
 
   conformance.py [--bin out/telos-run] [ID-PREFIX...]
+  conformance.py --source ...      give the binary under --bin the source itself: its own parser and
+                                   checker are on trial too. A program it refuses as
+                                   `unported: ...` counts as pending, its load included
   conformance.py --against REF     also compare code, message, span and display event by event
   conformance.py --sweep --against REF   call every argument-free pure entry of every program
                                    under test/, std/, examples/ and bench/ in both
@@ -218,8 +221,19 @@ def load_cases(root):
     return cases, displaced
 
 
+def probe(binary, source):
+    """What `binary` says of a source without running anything: (it loads, the refusal)."""
+    run = subprocess.run([binary, source], input=b"", capture_output=True, timeout=60)
+    if run.returncode == 0 and not run.stdout:
+        return True, ""
+    try:
+        return False, json.loads(run.stdout.splitlines()[0])["refused"]
+    except (IndexError, ValueError, KeyError):
+        return False, f"crash: exit {run.returncode}: {run.stderr.decode(errors='replace').strip()[-300:]}"
+
+
 def compile_case(telos, case, tmp):
-    """The case's artifact, or None when the Rust compiler refuses it."""
+    """The case's source, and its artifact or None when the Rust compiler refuses it."""
     source = case["dir"] / case["source"]
     out = tmp / case["corpus"] / (case["id"].replace("/", "__") + ".telosc")
     out.parent.mkdir(exist_ok=True)
@@ -232,7 +246,7 @@ def compile_case(telos, case, tmp):
             target.write_bytes((case["dir"] / file).read_bytes())
         source = graph / "main.telos"
     run = subprocess.run([telos, "compile", "--out", out, source], capture_output=True, text=True, timeout=60)
-    return (out if run.returncode == 0 else None), run.stderr
+    return source, (out if run.returncode == 0 else None), run.stderr
 
 
 class Recorder:
@@ -271,17 +285,22 @@ def replay(log, reference):
 
 
 def run_case(args, case, tmp):
-    artifact, error = compile_case(args.telos_bin, case, tmp)
-    items = [("load", "", case.get("load_tier", case["tier"]), [] if (case["load"] == "ok") == (artifact is not None) else [f"expected {case['load']}, compile said {error.strip()[-300:] or 'ok'}"], None)]
+    path, artifact, error = compile_case(args.telos_bin, case, tmp)
+    loaded, unported = artifact, None
+    if args.source:
+        good, error = probe(args.bin, path)
+        loaded = path if good else None
+        unported = error if error.startswith("unported: ") else None
+    items = [("load", "", case.get("load_tier", case["tier"]), [] if (case["load"] == "ok") == (loaded is not None) else [f"expected {case['load']}, compile said {error.strip()[-300:] or 'ok'}"], unported)]
     source = (case["dir"] / case["source"]).read_bytes()
     judge, diffs = Judge(source, args.informative), []
-    runner = Runner(args.bin, artifact, args.timeout)
+    runner = Runner(args.bin, loaded, args.timeout)
     reference = Runner(args.against, artifact, args.timeout) if args.against else None
     todo = [("signature", name, case["tier"], sig) for name, sig in (case.get("signatures") or {}).items()]
     todo += [("run", run["name"], run.get("tier", case["tier"]), run) for run in case["runs"]]
     for kind, name, tier, expected in todo:
-        if artifact is None:
-            items.append((kind, name, tier, ["the program did not compile"], None))
+        if loaded is None:
+            items.append((kind, name, tier, ["the program did not compile"], unported))
             continue
         ask, mismatches, pending = Recorder(runner), [], None
         try:
@@ -314,7 +333,9 @@ def sweep_file(args, path, tmp):
     contract = subprocess.run([args.telos_bin, "inspect", path], capture_output=True, text=True, timeout=60)
     if contract.returncode:
         return None
-    ours, theirs, rows = Runner(args.bin, out, args.timeout), Runner(args.against, out, args.timeout), []
+    if args.source and probe(args.bin, path)[1].startswith("unported: "):
+        return "unported"
+    ours, theirs, rows = Runner(args.bin, path if args.source else out, args.timeout), Runner(args.against, out, args.timeout), []
     for entry in json.loads(contract.stdout)["entries"]:
         if entry["params"] or entry.get("requirements") or entry.get("effects") or entry.get("requires"):
             continue
@@ -343,7 +364,11 @@ def sweep(args, tmp):
     paths = [p for p in paths if not args.ids or any(p.relative_to(args.telos).as_posix().startswith(i) for i in args.ids)]
     with ThreadPoolExecutor(args.jobs) as pool:
         files = [r for r in pool.map(lambda p: sweep_file(args, p, tmp), paths) if r is not None]
+    unported = files.count("unported")
+    files = [r for r in files if r != "unported"]
     rows = [row for r in files for row in r]
+    if args.source:
+        print(f"sweep: {unported} more programs are unported")
     agree = [r for r in rows if same(r[2], r[3])]
     other = [r for r in rows if not same(r[2], r[3])]
     unsupported = Counter(r[2]["unsupported"] for r in other if "unsupported" in r[2])
@@ -362,6 +387,7 @@ def main():
     ap.add_argument("--bin", type=Path, default=Path("out/telos-run"), help="default: out/telos-run in the current directory")
     ap.add_argument("--telos", type=Path, default=REPO, help="the Telos checkout with a release build")
     ap.add_argument("--against", type=Path, help="a second binary whose events must be identical")
+    ap.add_argument("--source", action="store_true", help="the binary reads the source, not a Rust-made artifact")
     ap.add_argument("--sweep", action="store_true")
     ap.add_argument("--informative", action="store_true", help="also compare message and display")
     ap.add_argument("--strict", action="store_true", help="pending normative items fail too")
@@ -390,7 +416,7 @@ def main():
             rows.append({"corpus": case["corpus"], "case": case["id"], "kind": kind, "name": name, "tier": tier, "verdict": verdict, "detail": mismatches or pending})
             if pending is not None:
                 why[pending] += 1
-            if mismatches:
+            elif mismatches:
                 failures.append((case["id"], kind, name, tier, mismatches))
     for case_id, kind, name, tier, mismatches in failures[: args.limit]:
         print(f"FAIL {case_id}: {kind} {name}{' (legacy)' if tier == 'legacy' else ''}")

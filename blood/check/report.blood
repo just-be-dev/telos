@@ -1,5 +1,4 @@
-/// The result of checking (port of the parts of telos-check/src/report.rs that
-/// `check --types` needs; signatures and host interfaces are not ported).
+/// The result of checking (port of telos-check/src/report.rs).
 namespace check
 
 @derive(Copy, Eq)
@@ -112,6 +111,25 @@ pub struct Elaboration {
 
 pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [] } }
 
+/// Put every decision in the order Rust reports it: by span or name, stably, with equal
+/// neighbours merged where Rust merges them.
+pub fn Elaboration.sort(mut e: Elaboration) {
+    e.insertions.sort_by { a, b => a.span.cmp(b.span) }
+    e.insertions = without_repeats(e.insertions)
+    e.row_functions.sort()
+    e.evidence.sort_by { a, b => a.span.cmp(b.span) }
+    e.evidence = without_repeats(e.evidence)
+    e.row_tails.sort()
+    e.row_tails = without_repeats(e.row_tails)
+    e.canonical.sort_by { a, b => a.span.cmp(b.span) }
+}
+
+fn without_repeats<T: std.Eq + std.Clone>(items: Vec<T>) -> Vec<T> {
+    let out: Vec<T> = []
+    for i in 0..items.len() { if i == 0 || !items[i].eq(items[i - 1]) { out.push(items[i].clone()) } }
+    out
+}
+
 /// `declaration: type`, sorted by name.
 @derive(Eq)
 pub struct DeclType {
@@ -119,12 +137,60 @@ pub struct DeclType {
     pub ty: str
 }
 
+/// What a top-level declaration is.
+@derive(Copy, Eq)
+pub enum DeclKind { Function, Implementation, Machine }
+
+/// A family whose members must be known at a direct call (§5.6.3).
+@derive(Eq)
+pub struct MemberRow {
+    /// Index of the parameter carrying the family.
+    pub parameter: u64
+    /// True for packed requests, false for tagged unions.
+    pub packed: bool
+    /// Per-member instances with rigid Payload and Answer placeholders.
+    pub instances: Vec<str>
+}
+
+/// The checked interface of a top-level declaration: what a loader needs to call or install it
+/// without re-checking its body (§5 "Inference and interfaces", item 4).
+@derive(Eq)
+pub struct Signature {
+    pub kind: DeclKind
+    /// The type, as in `CheckReport.types`.
+    pub ty: str
+    pub params: Vec<str>
+    /// The result type of a function; none for handlers.
+    pub result: Option<str>
+    /// The effect an implementation or machine handles.
+    pub effect: Option<str>
+    /// The requirement row, sorted.
+    pub requires_: Vec<str>
+    pub member_row: Option<MemberRow>
+    /// All independent member folds in first-use order.
+    pub member_rows: Vec<MemberRow>
+    /// The written `requires` bound, if any.
+    pub declared: Option<Vec<str>>
+    /// The parameters whose callbacks' requirements become requirements of a call.
+    pub callback_params: Vec<u64>
+    /// The parameters as data; variables are named consistently across `fields`,
+    /// `result_type` and `instances`.
+    pub fields: Vec<Field>
+    pub result_type: Option<TypeTerm>
+    pub written_result: Option<str>
+    /// The type variables of the signature, in order of appearance.
+    pub type_vars: Vec<str>
+    /// The instances of generic effects in the requirement row, in row order.
+    pub instances: Vec<Instance>
+}
+
 pub struct CheckReport {
     pub status: Status
     pub diagnostics: Vec<core.Diagnostic>
     pub types: Vec<DeclType>
+    /// The interface of each declaration in `types`, in the same (sorted) order.
+    pub signatures: Map<str, Signature>
     pub elaboration: Elaboration
-    /// The first construct this port does not support, if one was met: the rest of
-    /// the report then means nothing.
-    pub unported: Option<str>
+    /// The effects, unions, aliases and errors as data, for host contracts.
+    pub interfaces: Interfaces
 }

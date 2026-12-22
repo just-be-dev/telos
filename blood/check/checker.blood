@@ -255,9 +255,6 @@ struct Checker {
     /// Declaration order of `decls`.
     order: Vec<str> = []
     effects: Map<str, EffectSig>
-    /// Operation names of the prelude effects this port does not type, which still make
-    /// `.Op` on an unknown receiver ambiguous.
-    prelude_ops: Vec<str> = []
     globals: Map<str, Scheme>
     base: Vec<CtorSig> = []
     ctors: Vec<CtorSig> = []
@@ -306,8 +303,6 @@ struct Checker {
     provision_checks: Vec<DeferredPlan> = []
     /// Per list with several surviving entries of one generic effect: their keys.
     provision_keys: Vec<Vec<KeyedEntry>> = []
-    /// Constructs this port cannot check, in the order they were met.
-    unported: Vec<str> = []
     // --- implementation selection (canonical.blood, evidence.blood) ---
     /// The effect parameters among the written type parameters (kinds.blood).
     kind_params: Set<core.Span>
@@ -403,12 +398,6 @@ fn named_ty(items: Vec<NamedTy>, name: str) -> Option<Ty> {
 }
 
 // --- diagnostics ------------------------------------------------------------------
-
-/// Give up on this program: `what` is outside the ported subset.
-fn Checker.not_ported(mut c: Checker, what: str) -> Ty {
-    c.unported.push(what.clone())
-    .Unknown
-}
 
 fn Checker.report(mut c: Checker, code: str, severity: core.Severity, move message: str, span: core.Span) {
     if !c.seen.insert("$code ${severity.as_str()} ${span.start} ${span.end} $message") { return }

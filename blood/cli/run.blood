@@ -1,5 +1,5 @@
-/// `telos-run FILE.telosc`: loads a checked artifact and runs entries for the commands on
-/// stdin, one JSON line each (tools/RUN-PROTOCOL.md; port of telos-embed's program.rs and
+/// `telos-run FILE`: loads a checked artifact, or checks and compiles a source in memory
+/// (cli/source.blood), and runs entries for the commands on stdin, one JSON line each (tools/RUN-PROTOCOL.md; port of telos-embed's program.rs and
 /// execution.rs as far as that protocol reaches).
 namespace telos.run
 
@@ -216,6 +216,11 @@ fn open(bytes: [u8]) -> Session fails { rt.Refused } {
     if problem != "" { fail rt.Refused { message: move problem } }
     try { rt.load(mut machine, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
     if problem != "" { fail rt.Refused { message: move problem } }
+    session(move machine, program)
+}
+
+/// The session of `program`, which `machine` has loaded.
+fn session(move machine: rt.Machine, program: ir.CheckedProgram) -> Session {
     let effects = grantable(program.program)
     let requirements = program.requirements.clone()
     Session { machine: move machine, types: rt.Types.of(program.program.clone()), requirements: move requirements, effects: move effects, granted: [], pending: false, consumed: "" }
@@ -224,14 +229,14 @@ fn open(bytes: [u8]) -> Session fails { rt.Refused } {
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.len() != 1 {
-        std.sys.Stdio.eprintln("usage: telos-run FILE.telosc")
+        std.sys.Stdio.eprintln("usage: telos-run FILE.telosc | FILE.telos")
         return 2
     }
     let bytes = std.sys.Fs.read(args[0])?
-    let opened = try open(bytes)
+    let opened = try open_any(args[0], bytes)
     if opened is .Err(e) {
-        std.sys.Stdio.write_out(refused(e.message))?
-        return 1
+        std.sys.Stdio.write_out(refused(e.text.trim()))?
+        return e.status
     }
     let .Ok(s) = opened else { return 1 }
     if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "always" {

@@ -16,7 +16,6 @@ pub fn telos_check(text: [u8], mut out: [u8]) -> u32 {
     if parsed is .Err(d) { return write_to(mut out, d.render(source)) }
     let .Ok(program) = parsed else { return 0 }
     let report = check.check(program)
-    if report.unported is .Some(what) { return write_to(mut out, "unported: $what") }
     let lines: str = ""
     for d in report.diagnostics {
         lines.push(d.render(source))

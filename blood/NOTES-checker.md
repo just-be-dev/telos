@@ -33,6 +33,30 @@ tuple of two recursive calls doubles the summary each time (this program is ill-
 
 `telos check` runs out of memory at 2 GB on this. The port follows the same algorithm: it answers
 this one in 5 s, and also runs out of memory on a larger program of this shape.
+need a type are found while checking and discard the report: generic effects, canonical
+implementations, the traversal prelude (`Iterate`, `Reverse`, `reversed`), `for` over a source
+whose type is open or is no list, range or view, request descriptions and patterns (`Effect<..>`),
+`Effect.perform`, `Task`, `actor`, `Wait`, `File.open`, provision lists, implementation
+expressions, `Impl<..>`, type-qualified members and constructors through an alias, record label
+parameters, member rows, full rows (`-> B ..R`, `*`), named requirements. Imports, module-qualified
+names and the visibility rules belong to telos-modules.
+
+## The compiled program
+
+`check.compile` makes the `CheckedProgram` of a report; `telos.compile.main`, `telos.inspect.main` and
+`telos.run.main FILE.telos` are the commands over it. What compares them with Rust:
+
+    python3 tools/parity_compile.py                  # artifact bytes, stderr and status of `telos compile`
+    python3 tools/parity_compile.py --interfaces     # every field of the signatures and interfaces
+    python3 tools/parity_compile.py --inspect        # the host contract of `telos inspect`
+    python3 tools/fuzz_check.py --artifacts --completions 0.5 --count 3000 FILE...   # mutated programs
+    python3 tools/fuzz_complete.py --count 1500      # programs generated for completions (§8.3.2)
+    python3 -I tools/conformance.py --source --bin out/telos-run                     # runs, from source
+
+The interfaces of the prelude (`Iterate`, `Reverse`, `Wait`, `Reversed`), which Rust lists for every
+program, are left out of `--interfaces` for a file only while the port does not list them.
+A `for` whose source never returns (`for x in [return 1]`) keeps its `Iterate` requests in Rust's
+tree; the port checks it and refuses to compile it. `tools/bench_check.py` times both checkers.
 
 ## Redesigns
 

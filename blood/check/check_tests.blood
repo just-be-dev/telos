@@ -10,7 +10,6 @@ fn verdict(text: str) -> str {
     if parsed is .Err(d) { return d.render(source) }
     let .Ok(program) = parsed else { return "" }
     let r = check(program)
-    if r.unported is .Some(what) { return "unported: $what" }
     let out: str = ""
     for d in r.diagnostics { out.push("${d.render(source)}; ") }
     for t in r.types { out.push("${t.name}: ${t.ty}; ") }
@@ -34,6 +33,3 @@ test "a closure over a cell may not escape" {
     assert verdict("fn f() { mut n = 0\n fn { n } }\n") == "t:1:8: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation; f: fn() -> fn() -> Int; rejected"
 }
 
-test "an unsupported construct gives no verdict" {
-    assert verdict("fn f(x: m.T) -> Int { 1 }\n") == "unported: module-qualified name"
-}

@@ -38,7 +38,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         let program = tree.clone()
         let _ = syntax.link(mut program)
         let report = check.check(program)
-        if report.unported.is_some() { std.sys.Stdio.write_out("unported\n")? } else { std.sys.Stdio.write_out(shown(report.elaboration))? }
+        std.sys.Stdio.write_out(shown(report.elaboration))?
     }
     0
 }

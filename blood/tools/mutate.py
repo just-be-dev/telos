@@ -20,12 +20,12 @@ def kind(t):
     return "punct"
 
 
-def mutate(rng, text):
-    """`text` with one to three token edits, or None when it has no tokens."""
+def mutate(rng, text, edits=3):
+    """`text` with one to `edits` token edits, or None when it has no tokens."""
     toks = TOKEN.findall(text)
     solid = [k for k, t in enumerate(toks) if t.strip() and not t.startswith("//")]
     if not solid: return None
-    for _ in range(rng.randint(1, 3)):
+    for _ in range(rng.randint(1, edits)):
         k = rng.choice(solid)
         if k >= len(toks): continue
         op = rng.random()
@@ -41,6 +41,26 @@ def mutate(rng, text):
             j = min(rng.choice(solid), len(toks) - 1)
             toks[k], toks[j] = toks[j], toks[k]
     return "".join(toks)
+
+
+RETURN = re.compile(r"->\s*([^\n{=]+?)(?=\s*(?:requires\b|\{|\n))")
+
+
+def completion_edit(rng, text):
+    """An edit aimed at completion (§8.3.2): another return type, or another shape for a value."""
+    errors = re.findall(r"\berror (\w+)", text) or ["Never"]
+    returns = list(RETURN.finditer(text))
+    if returns and rng.random() < 0.4:
+        m = rng.choice(returns)
+        t = m.group(1).strip()
+        new = rng.choice([f"-> Option<{t}>", f"-> Result<{t}, {rng.choice(errors)}>", f"-> Result<Option<{t}>, {rng.choice(errors)}>", "", "-> Unit", "-> " + t.rstrip("?"), "-> _"])
+        return text[: m.start()] + new + text[m.end() :]
+    values = [m for m in TOKEN.finditer(text) if kind(m.group()) in ("name", "literal", "type") and m.group().strip()]
+    if not values: return text
+    m = rng.choice(values)
+    v = m.group()
+    new = rng.choice(["Some({})", "Ok({})", "None", "{{ {} }}", "return {}", "if true {{ {} }} else {{ {} }}", "{}?", "{}!", "match 1 {{ _ => {} }}", "match 1 {{ 1 => {}, _ => None }}", "()", "{} ?? {}", "Err(" + rng.choice(errors) + ")", "{{ {}! }}", "let _ = {}", "{}\n{}", "fn() {{ {} }}()", "try {{ {} }}", "loop {{ break {} }}"])
+    return text[: m.start()] + new.replace("{}", v).replace("{{", "{").replace("}}", "}") + text[m.end() :]
 
 
 def corpus(files):

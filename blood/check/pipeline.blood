@@ -15,9 +15,26 @@ struct CheckedRows {
 }
 
 /// A program and its report.
-struct Verdict {
-    program: ast.Program
-    report: CheckReport
+pub struct Verdict {
+    pub program: ast.Program
+    pub report: CheckReport
+}
+
+/// The program the runtime runs: the checked tree with the evidence and labels installed.
+pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
+    let program = v.program.clone()
+    install_canonical(mut program, v.report.elaboration.canonical)
+    specialize_labels(mut program, v.report.elaboration.labels)
+    program
+}
+
+/// Link the library a parsed program uses (`File.open`), desugar and check it, whatever the verdict.
+/// The library comes first, so its lowering (`File.open` to `bracket`) is lifted and checked like
+/// the program's own code; the runtime loads the desugared program the report describes.
+pub fn verify(written: ast.Program) -> Verdict {
+    let linked = written.clone()
+    let _ = syntax.link(mut linked)
+    check_lifted(lift(linked))
 }
 
 const MAX_EXPANSIONS: u64 = 64
@@ -29,7 +46,6 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
     let depth: u64 = 0
     while true {
         let run = run_checker(out)
-        if run.report.unported.is_some() { return CheckedRows { program: out.program.clone(), run: move run } }
         if depth == MAX_EXPANSIONS {
             run.report.status = .Rejected
             let first = out.program.decls[0].name()
@@ -49,8 +65,6 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
 
 fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: e.message.clone(), span: .Some(e.at) } }
 
-fn unported_report(what: str) -> CheckReport { CheckReport { status: .Incomplete, diagnostics: [], types: [], elaboration: Elaboration.new(), unported: .Some(what.clone()) } }
-
 /// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
 fn check_lifted(move lifted: Lifted) -> Verdict {
     let checked = check_rows(move lifted)
@@ -61,8 +75,7 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
     Verdict { program: move program, report: checked.run.report.clone() }
 }
 
-/// Check a parsed program. When `unported` is set, the program uses something this port does not
-/// support and the other fields are not a verdict.
+/// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
     check_lifted(lift(written)).report.clone()
 }
@@ -95,8 +108,6 @@ pub struct LoadError {
     pub status: Status
     /// Every diagnostic: the syntax error alone, or the whole check report.
     pub diagnostics: Vec<core.Diagnostic>
-    /// The construct this port does not support; then there is no verdict.
-    pub unported: Option<str>
 }
 
 /// The diagnostics that caused the refusal: errors when rejected, incompletes otherwise.
@@ -109,7 +120,6 @@ pub fn LoadError.causes(e: LoadError) -> Vec<core.Diagnostic> {
 
 /// The summary line, such as `Type check failed with 2 error(s); first: Unknown name x`.
 pub fn LoadError.message(e: LoadError) -> str {
-    if e.unported is .Some(what) { return "unported: $what" }
     let causes = e.causes()
     let first = if causes.is_empty() { "" } else { "; first: ${causes[0].message}" }
     if e.status == Status.Rejected { "Type check failed with ${causes.len()} error(s)$first" } else { "Type check incomplete: ${causes.len()} part(s) not checked$first" }
@@ -125,16 +135,9 @@ pub fn LoadError.render(e: LoadError, source: core.Source) -> str {
 /// Admit a parsed program: link the library it uses (`File.open`), check it and apply the policy.
 /// The admitted program is the linked, lifted one, with the checker's evidence installed.
 pub fn admit(written: ast.Program, policy: LoadPolicy) -> Loaded fails { LoadError } {
-    // Link the library first, so its lowering (`File.open` to `bracket`) is lifted and checked like
-    // the program's own code; the runtime loads the desugared program the report describes.
-    let linked = written.clone()
-    let _ = syntax.link(mut linked)
-    let v = check_lifted(lift(linked))
-    if v.report.unported.is_some() || !policy.admits(v.report.status) { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone(), unported: v.report.unported.clone() } }
-    let program = v.program.clone()
-    install_canonical(mut program, v.report.elaboration.canonical)
-    specialize_labels(mut program, v.report.elaboration.labels)
-    Loaded { program: move program, report: v.report.clone() }
+    let v = verify(written)
+    if !policy.admits(v.report.status) { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone() } }
+    Loaded { program: v.elaborated(), report: v.report.clone() }
 }
 
 /// Parse, check and admit a source text.
@@ -142,7 +145,7 @@ pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError
     let parsed = try syntax.parse(source)
     match parsed {
         .Ok(p) => admit(p, policy)?
-        .Err(d) => { fail LoadError { status: .Rejected, diagnostics: [d.clone()], unported: .None } }
+        .Err(d) => { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } }
     }
 }
 
@@ -154,7 +157,6 @@ pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError
     let result = written.clone()
     if has_provisions(mut result) || members_present(mut result) {
         let checked = check_rows(lift(result))
-        if checked.run.report.unported is .Some(what) { fail LoadError { status: .Incomplete, diagnostics: [], unported: .Some(what.clone()) } }
         let expanded = false
         for d in checked.program.decls {
             let id = d.name()
@@ -162,12 +164,12 @@ pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError
         }
         if expanded { result = checked.program.clone() }
         checked.run.members.remove_templates(mut result)
-        for d in checked.run.report.diagnostics { if d.severity == core.Severity.Error { fail LoadError { status: .Rejected, diagnostics: [d.clone()], unported: .None } } }
+        for d in checked.run.report.diagnostics { if d.severity == core.Severity.Error { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } } }
         checked.run.members.apply(mut result)
         lower_provisions(mut result, checked.run.plans)
     }
     let errors: Vec<LiftError> = []
     expand_constructors(mut result, mut errors)
-    if !errors.is_empty() { fail LoadError { status: .Rejected, diagnostics: [check_error(errors[0])], unported: .None } }
+    if !errors.is_empty() { fail LoadError { status: .Rejected, diagnostics: [check_error(errors[0])] } }
     result
 }

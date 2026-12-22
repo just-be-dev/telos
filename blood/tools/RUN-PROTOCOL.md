@@ -26,6 +26,11 @@ every `main` builds by name.)
 - One event line per command, flushed before reading the next command. Nothing else on stdout;
   stderr is free. End of input ends the process with status 0.
 - An artifact that does not load: one line `{"refused": "<message>"}`, then exit status 1.
+- A file that does not start with the artifact magic is a source: `telos-run FILE.telos` checks and
+  compiles it in memory and then speaks this protocol unchanged. A source it refuses gives one
+  `refused` line with the text `telos compile FILE` prints, and that command's exit status;
+  `unported: <construct>` and status 3 for what the port's checker does not support. (The Rust
+  reference reads artifacts only. `conformance.py --source` runs the corpus this way.)
 - Several executions run in one process, one after another, on the one loaded program. A
   `call` while an execution is suspended drops that execution.
 - Ignore unknown keys in a command. An unparsable command: `{"failed": {"kind": "host", ...}}`.

@@ -264,7 +264,6 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
         let members: Vec<u64> = []
         for i in group { members.push(nodes[i].index) }
         c.check_group(p, members)
-        if !c.unported.is_empty() { return }
     }
 }
 
@@ -459,6 +458,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     c.report_consequential()
     c.validate_provisions()
     let types: Vec<DeclType> = []
+    let signatures: Map<str, Signature> = Map.new()
     let has_error = Status.of(c.diags) == Status.Rejected
     for n in c.order.clone() {
         // The prelude's declarations are the library's, not the program's.
@@ -469,6 +469,12 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty) })
     }
     types.sort_by { a, b => a.name.cmp(b.name) }
+    for t in types {
+        let .Some(g) = c.decls.lookup(t.name) else { continue }
+        let .Some(scheme) = c.globals.lookup(t.name) else { continue }
+        signatures.insert(t.name.clone(), c.signature_data(p.decls[g.index], scheme.ty))
+    }
+    let interfaces = c.export_interfaces(p)
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
@@ -477,11 +483,10 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(found)
-    let unported: Option<str> = .None
-    if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
     let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
-    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }, plans: c.provision_plans.clone(), members: c.members.clone() }
+    elaboration.sort()
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone() }
 }

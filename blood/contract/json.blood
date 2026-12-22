@@ -1,0 +1,158 @@
+/// A minimal JSON value with a deterministic, pretty encoding (port of
+/// telos-contract/src/json.rs).
+namespace contract
+
+pub enum Json {
+    Null
+    Bool(bool)
+    Uint(u64)
+    Str(str)
+    Array(Vec<Json>)
+    /// Fields in order.
+    Object(Vec<JsonField>)
+}
+
+pub struct JsonField {
+    pub key: str
+    pub value: Json
+}
+
+fn field(key: str, move value: Json) -> JsonField { JsonField { key: key.clone(), value: move value } }
+
+pub fn json_strings(items: Vec<str>) -> Json {
+    let out: Vec<Json> = []
+    for i in items { out.push(.Str(i.clone())) }
+    .Array(out)
+}
+
+/// The widest array or object `pretty` writes on one line.
+const INLINE: u64 = 72
+
+/// The JSON text, two-space indented, with a final newline. An array or object that fits in
+/// 72 characters prints on one line (`{ "kind": "int" }`).
+pub fn Json.pretty(j: Json) -> str {
+    let out: str = ""
+    j.write(mut out, 0)
+    out.push("\n")
+    out
+}
+
+fn indent(mut out: str, depth: u64) {
+    out.push("\n")
+    for _ in 0..depth { out.push("  ") }
+}
+
+fn Json.write(j: Json, mut out: str, depth: u64) {
+    match j {
+        .Null => out.push("null")
+        .Bool(b) => out.push(if b { "true" } else { "false" })
+        .Uint(n) => out.push("$n")
+        .Str(s) => write_string(mut out, s)
+        .Array(items) => {
+            if items.is_empty() {
+                out.push("[]")
+                return
+            }
+            if j.inline() is .Some(line) {
+                out.push(line)
+                return
+            }
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                indent(mut out, depth + 1)
+                items[i].write(mut out, depth + 1)
+            }
+            indent(mut out, depth)
+            out.push("]")
+        }
+        .Object(fields) => {
+            if fields.is_empty() {
+                out.push("{}")
+                return
+            }
+            if j.inline() is .Some(line) {
+                out.push(line)
+                return
+            }
+            out.push("{")
+            for i in 0..fields.len() {
+                if i > 0 { out.push(",") }
+                indent(mut out, depth + 1)
+                write_string(mut out, fields[i].key)
+                out.push(": ")
+                fields[i].value.write(mut out, depth + 1)
+            }
+            indent(mut out, depth)
+            out.push("}")
+        }
+    }
+}
+
+/// The value on one line, if it is at most `INLINE` characters.
+fn Json.inline(j: Json) -> Option<str> {
+    let out: str = ""
+    if j.write_inline(mut out) { .Some(out) } else { .None }
+}
+
+fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
+    n
+}
+
+/// Whether what is written so far fits.
+fn Json.write_inline(j: Json, mut out: str) -> bool {
+    match j {
+        .Array(items) if !items.is_empty() => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(", ") }
+                if !items[i].write_inline(mut out) { return false }
+            }
+            out.push("]")
+        }
+        .Object(fields) if !fields.is_empty() => {
+            out.push("{ ")
+            for i in 0..fields.len() {
+                if i > 0 { out.push(", ") }
+                write_string(mut out, fields[i].key)
+                out.push(": ")
+                if !fields[i].value.write_inline(mut out) { return false }
+            }
+            out.push(" }")
+        }
+        _ => j.write(mut out, 0)
+    }
+    out.len() <= INLINE || char_count(out) <= INLINE
+}
+
+fn hex(n: u32) -> str {
+    let digits = "0123456789abcdef"
+    let i = n.to_u64()
+    digits[i..i + 1].clone()
+}
+
+/// Append `s` as a JSON string literal, escaped as `JSON.stringify` escapes it.
+fn write_string(mut out: str, s: str) {
+    out.push("\"")
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c != '"' && c != '\\' && c >= 0x20 { continue }
+        out.push(s[from..i])
+        from = i + 1
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            8 => out.push("\\b")
+            12 => out.push("\\f")
+            _ => out.push("\\u00${hex(c.to_u32() / 16)}${hex(c.to_u32() % 16)}")
+        }
+    }
+    out.push(s[from..s.len()])
+    out.push("\"")
+}

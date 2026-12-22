@@ -119,16 +119,12 @@ fn Session.admit(mut s: Session) {
             s.artifact_line("admitted", ir.CheckedProgram.new(loaded.program.clone(), .Checked(insertions)))
         }
         .Err(e) => {
-            if e.unported is .Some(what) {
-                s.out.push_str("< unported $what\n")
-                return
-            }
             s.out.push_str("> refused\t${e.message()}\n")
         }
     }
     match (try check.prepare_provisions(s.parsed)) {
         .Ok(p) => s.program_line("prepared", p)
-        .Err(e) => s.out.push_str("> refused\t${if e.unported is .Some(what) { "unported: $what" } else { e.diagnostics[0].message.clone() }}\n")
+        .Err(e) => s.out.push_str("> refused\t${e.diagnostics[0].message}\n")
     }
 }
 

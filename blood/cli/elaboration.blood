@@ -50,10 +50,6 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         return 3
     }
     let report = check.check(module.program)
-    if report.unported is .Some(what) {
-        std.sys.Stdio.write_out("unported: $what\n")?
-        return 3
-    }
     let out: str = ""
     for i in report.elaboration.insertions { out.push("${insertion(i)}\n") }
     for w in report.elaboration.canonical {

@@ -1,0 +1,310 @@
+/// Signatures and interfaces as data (port of telos-check/src/checker/export.rs, of
+/// `Checker::interface` in checker/mod.rs, of `Store::term` in types.rs and of
+/// `member_reports` in checker/conditional.rs).
+namespace check
+
+// --- types as data --------------------------------------------------------------------
+
+fn Store.terms(s: Store, items: Vec<Ty>, mut names: Map<u64, str>) -> Vec<TypeTerm> {
+    let out: Vec<TypeTerm> = []
+    for i in items { out.push(s.term(i, mut names)) }
+    out
+}
+
+fn Store.internal(s: Store, kind: str, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
+    let text: str = ""
+    s.write(t, mut names, mut text)
+    .Internal { kind: kind.clone(), text }
+}
+
+/// The type as data, its variables named as `Store.write` names them; `names` is shared
+/// across the types of one signature.
+pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
+    let p = s.prune(t)
+    match p {
+        .Int => .Int
+        .Float => .Float
+        .Str => .String
+        .Bool => .Bool
+        .Unit => .Unit
+        .Never => .Never
+        .Range => .Range
+        .View(v) => .View(v.name())
+        .Tuple(items) => .Tuple(s.terms(items, mut names))
+        .List(i) => .List(Box.new(s.term(i.view(), mut names)))
+        .Option(i) => .Option(Box.new(s.term(i.view(), mut names)))
+        .Result(ok, r) => {
+            let payload = s.term(ok.view(), mut names)
+            .Result(Box.new(payload), s.row_names(r))
+        }
+        .Error(r) => .Error(s.row_names(r))
+        .Record(_, _) => {
+            let .Some(v) = s.record_view(p) else { return .Unknown }
+            let fields: Vec<TermField> = []
+            for f in v.fields { fields.push(TermField { name: f.name.clone(), ty: s.term(f.ty, mut names) }) }
+            let rest: Option<Box<TypeTerm>> = .None
+            if v.rest is .Some(r) { rest = .Some(Box.new(s.term(r, mut names))) }
+            .Record { fields, rest }
+        }
+        .Interface(name, args) | .Union(name, args) => .Union(name.clone(), s.terms(args, mut names))
+        .Fn(params, ret, q) => {
+            let ps = s.terms(params, mut names)
+            let r = s.term(ret.view(), mut names)
+            .Fn { params: ps, result: Box.new(r), requires_: s.reqs.effects(q) }
+        }
+        .Effect(e) | .Live(e) => .Capability(e.clone())
+        .Handler(_) => s.internal("handler", p, mut names)
+        .Config(_) => s.internal("configuration", p, mut names)
+        .State(_) => s.internal("state", p, mut names)
+        .Packed(_) | .Request(_, _) => s.internal("request", p, mut names)
+        .Full(_, _) | .Shape(_, _) => s.internal("row", p, mut names)
+        .Unknown => .Unknown
+        .Var(_) => {
+            let text: str = ""
+            s.write(p, mut names, mut text)
+            .Var(text)
+        }
+    }
+}
+
+// --- signatures -----------------------------------------------------------------------
+
+fn opt_written(t: Option<ast.Type>) -> Option<str> { if t is .Some(x) { .Some(written_type(x)) } else { .None } }
+
+fn param_field(p: ast.Param, ty: TypeTerm) -> Field {
+    let name: Option<str> = .None
+    if !p.name.name.starts_with("#pattern") { name = .Some(p.name.name.clone()) }
+    Field { name, ty: ty.clone(), written: opt_written(p.ty) }
+}
+
+fn op_field(p: ast.OpParam, ty: TypeTerm) -> Field {
+    let name: Option<str> = .None
+    if p.name is .Some(n) { name = .Some(n.name.clone()) }
+    Field { name, ty: ty.clone(), written: .Some(written_type(p.ty)) }
+}
+
+fn decl_params_of(d: ast.Decl) -> Vec<ast.Param> {
+    match d {
+        .Fn(f) => f.params.clone()
+        .Impl(i) => i.params.clone()
+        .Machine(m) => m.params.clone()
+        _ => []
+    }
+}
+
+/// The names a written `requires` bounds the row to (Rust: `Requires::bound`), as text.
+fn written_bound(r: Option<ast.Requires>) -> Option<Vec<str>> {
+    if r is .Some(q) { if q.effects is .Some(all) {
+        let out: Vec<str> = []
+        for n in all { out.push(n.name.clone()) }
+        return .Some(out)
+    } }
+    .None
+}
+
+/// All independent member folds of a row, in first-use order.
+fn Checker.member_reports(c: Checker, q: u64) -> Vec<MemberRow> {
+    let out: Vec<MemberRow> = []
+    if c.store.reqs.contract(q) is .Some(k) {
+        for f in k.folds {
+            let instances: Vec<str> = []
+            for i in f.reqs {
+                let shown = c.fmt_instance(i.name, i.args)
+                if !list_has(instances, shown) { instances.push(shown) }
+            }
+            out.push(MemberRow { parameter: f.index, packed: f.packed, instances })
+        }
+    }
+    out
+}
+
+/// The interface of a checked declaration for `CheckReport.signatures`.
+fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
+    let out = Signature {
+        kind: .Function, ty: c.store.format(ty), params: [], result: .None, effect: .None, requires_: [], declared: .None
+        member_row: .None, member_rows: [], callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: []
+    }
+    match d {
+        .Fn(f) => {
+            out.declared = written_bound(f.reqs)
+            out.written_result = opt_written(f.ret)
+        }
+        .Machine(m) => {
+            out.kind = .Machine
+            out.declared = written_bound(m.reqs)
+        }
+        _ => { out.kind = .Implementation }
+    }
+    let written = decl_params_of(d)
+    let names: Map<u64, str> = Map.new()
+    let row: Option<u64> = .None
+    let pruned = c.store.prune(ty)
+    if pruned is .Fn(params, ret, q) {
+        row = .Some(q)
+        let all = params.clone()
+        all.push(ret.view().to_owned())
+        let shown = c.store.format_many(all)
+        out.result = (try shown.pop()).ok()
+        out.params = shown
+        for i in 0..params.len() {
+            let rows: Vec<u64> = []
+            c.store.req_rows(params[i], mut rows)
+            let reached = false
+            for r in rows { if c.store.reqs.reaches(r, q) { reached = true } }
+            if reached { out.callback_params.push(i) }
+            let t = c.store.term(params[i], mut names)
+            out.fields.push(if i < written.len() { param_field(written[i], t) } else { Field { name: .None, ty: t, written: .None } })
+        }
+        out.result_type = .Some(c.store.term(ret.view(), mut names))
+    }
+    if pruned is .Handler(b) {
+        let h = b.view()
+        row = .Some(h.deps)
+        out.params = c.store.format_many(h.params)
+        out.effect = .Some(h.effect.clone())
+        for i in 0..std.num.min(h.params.len(), written.len()) { out.fields.push(param_field(written[i], c.store.term(h.params[i], mut names))) }
+    }
+    let instances = c.decl_effect_args.lookup(d.name().name) ?? []
+    if row is .Some(q) {
+        for e in c.store.reqs.effects(q) { let _ = names_add(mut out.requires_, e) }
+        out.member_rows = c.member_reports(q)
+        if !out.member_rows.is_empty() { out.member_row = .Some(out.member_rows[0].clone()) }
+        if c.store.reqs.contract(q) is .Some(k) {
+            for f in k.folds {
+                if f.dispatch { let _ = names_add(mut out.requires_, f.key) }
+                for i in f.reqs { let _ = names_add(mut out.requires_, i.name) }
+            }
+            if ty is .Fn(_, _, _) { instances = k.instances.clone() }
+        }
+    }
+    for i in instances { if !i.args.is_empty() { out.instances.push(Instance { effect: i.name.clone(), args: c.store.terms(i.args, mut names) }) } }
+    let vars: Vec<str> = []
+    for f in out.fields { f.ty.variables(mut vars) }
+    if out.result_type is .Some(r) { r.variables(mut vars) }
+    for i in out.instances { for a in i.args { a.variables(mut vars) } }
+    out.type_vars = vars
+    out
+}
+
+// --- interfaces -----------------------------------------------------------------------
+
+/// An operation's checked types.
+struct OpTypes {
+    params: Vec<Ty>
+    answer: Ty
+}
+
+fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> EffectInterface {
+    let name = sig.name.clone()
+    let names: Map<u64, str> = Map.new()
+    let type_params = sig.param_names.clone()
+    let types: Vec<OpTypes> = []
+    for o in sig.ops { types.push(OpTypes { params: o.params.clone(), answer: o.answer.clone() }) }
+    if sig.generic is .Some(scheme) { if c.store.prune(scheme.ty) is .Tuple(all) {
+        // (type arguments, op 1 parameters, op 1 answer, op 2 parameters, ...)
+        if !all.is_empty() && all[0] is .Tuple(args) {
+            for i in 0..std.num.min(args.len(), type_params.len()) { if c.store.prune(args[i]) is .Var(v) { names.insert(v, type_params[i].clone()) } }
+        }
+        types = []
+        let at: u64 = 1
+        while at < all.len() {
+            let params: Vec<Ty> = []
+            if c.store.prune(all[at]) is .Tuple(items) { params = items.clone() }
+            types.push(OpTypes { params, answer: if at + 1 < all.len() { all[at + 1].clone() } else { .Unknown } })
+            at += 2
+        }
+    } }
+    let operations: Vec<Operation> = []
+    for i in 0..std.num.min(sig.ops.len(), types.len()) {
+        let written: Option<ast.OpCase> = .None
+        for k in d.cases { if written.is_none() && k.name.name == sig.ops[i].name { written = .Some(k.clone()) } }
+        let params: Vec<Field> = []
+        for j in 0..types[i].params.len() {
+            let t = c.store.term(types[i].params[j], mut names)
+            let field = Field { name: .None, ty: t.clone(), written: .None }
+            if written is .Some(k) { if j < k.params.len() { field = op_field(k.params[j], t) } }
+            params.push(field)
+        }
+        let answer = c.store.term(types[i].answer, mut names)
+        let written_answer: Option<str> = .None
+        if written is .Some(k) { written_answer = opt_written(k.answer) }
+        operations.push(Operation { name: sig.ops[i].name.clone(), params, answer, written_answer })
+    }
+    EffectInterface { type_params, keys: sig.keys, operations, includes: c.store.includes.lookup(name) ?? [] }
+}
+
+fn ident_names(ids: Vec<ast.Ident>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in ids { out.push(i.name.clone()) }
+    out
+}
+
+/// The payload fields constructor `ctor` of union `owner` was declared with.
+fn Checker.written_ctor(c: Checker, owner: str, ctor: str) -> Option<Vec<ast.OpParam>> {
+    if c.types.lookup(owner) is .Some(d) { if d.body is .Union(alternatives) {
+        for a in alternatives { if a is .Ctor { name, fields, .. } && name.name == ctor { return .Some(fields.clone()) } }
+    } }
+    .None
+}
+
+fn Checker.export_union(c: Checker, name: str, def: UnionDef) -> UnionInterface {
+    let names: Map<u64, str> = Map.new()
+    let type_params: Vec<str> = []
+    if c.types.lookup(name) is .Some(d) { type_params = ident_names(d.params) }
+    for i in 0..std.num.min(def.params.len(), type_params.len()) { names.insert(def.params[i], type_params[i].clone()) }
+    let alternatives: Vec<AlternativeInterface> = []
+    for alt in def.alts {
+        let written = c.written_ctor(alt.owner, alt.name) ?? []
+        let fields: Vec<Field> = []
+        for i in 0..alt.fields.len() {
+            let t = c.store.term(alt.fields[i], mut names)
+            let field = Field { name: .None, ty: t.clone(), written: .None }
+            if i < written.len() {
+                field = op_field(written[i], t)
+                // A field spread from another union keeps its name; its annotation is in
+                // terms of the owner's parameters.
+                if alt.owner != name { field.written = .None }
+            }
+            fields.push(field)
+        }
+        alternatives.push(AlternativeInterface { owner: alt.owner.clone(), name: alt.name.clone(), fields })
+    }
+    UnionInterface { type_params, alternatives }
+}
+
+/// The effects, unions, aliases and errors as data. Resolving an alias again can report what
+/// its declaration did not, so this runs before the diagnostics are collected.
+fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
+    let out = Interfaces.new()
+    for name in names_of(c.order) {
+        let .Some(g) = c.decls.lookup(name) else { continue }
+        if g.kind == GlobalKind.Effect {
+            let .Some(d) = effect_decl(p, g.index) else { continue }
+            let .Some(sig) = c.effects.lookup(name) else { continue }
+            out.effects.insert(name.clone(), c.export_effect(d, sig))
+        }
+        if g.kind == GlobalKind.Error {
+            let .Some(d) = error_decl(p, g.index) else { continue }
+            let names: Map<u64, str> = Map.new()
+            let types = c.store.error_fields(name)
+            let fields: Vec<Field> = []
+            for i in 0..std.num.min(d.fields.len(), types.len()) { fields.push(param_field(d.fields[i], c.store.term(types[i], mut names))) }
+            out.errors.insert(name.clone(), ErrorInterface { fields })
+        }
+    }
+    for name in names_of(c.store.unions.keys()) { if c.store.unions.lookup(name) is .Some(def) { out.unions.insert(name.clone(), c.export_union(name, def)) } }
+    for name in names_of(c.types.keys()) {
+        let .Some(d) = c.types.lookup(name) else { continue }
+        let .Alias(body) = d.body else { continue }
+        let params: Vec<NamedTy> = []
+        for q in d.params { params.push(NamedTy { name: q.name.clone(), ty: c.store.rigid(q.name) }) }
+        let saved = std.mem.replace(mut c.decl_params, move params)
+        c.expanding.push(name.clone())
+        let ty = c.resolve_at(d.span, body)
+        let _ = try c.expanding.pop()
+        c.decl_params = move saved
+        let names: Map<u64, str> = Map.new()
+        out.aliases.insert(name.clone(), AliasInterface { type_params: ident_names(d.params), target: c.store.term(ty, mut names) })
+    }
+    out
+}

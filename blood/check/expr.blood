@@ -788,7 +788,6 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         .Var(_) => {
             let candidates: Vec<str> = []
             for n in names_of(c.effects.keys()) { if c.effects.lookup(n) is .Some(s) { if s.op(name).is_some() { candidates.push(n.clone()) } } }
-            for n in c.prelude_ops { if n == name { candidates.push("") } }
             if candidates.is_empty() {
                 // With no candidate operation, a lowercase name selects a field.
                 if !starts_uppercase(name) { return c.field(o, name, at) }
@@ -801,7 +800,6 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
                 return .Unknown
             }
             effect = candidates[0].clone()
-            if effect.is_empty() { return c.not_ported("operation of a prelude effect") }
             let _ = c.unify(TYPE_MISMATCH, at, "", o, .Live(effect.clone()))
         }
         _ => {
