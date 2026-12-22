@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
+[Index](README.md) · Previous: [12.30 Integer types](12k-acceptance-integers.md)
 <!-- spec-nav:end -->
 
 ## 13. Decisions for the next revision
@@ -11,7 +11,7 @@
 5. **Surface syntax.** Finalize error patterns, diagnostic metadata, standalone closure shorthand, multi-effect handlers and standalone identity creation.
 6. **Embedding.** Define the smallest host API that can register operations, inspect requirements, suspend, resume and cancel a script.
 7. **Durability.** Specify the optional host journal, operation registration contracts, recovery tests and history compatibility policy in §§10.1–10.5.
-8. **Determinism and memory.** Fix portable numeric semantics, collection traversal rules, logical scheduling points, native root APIs and memory accounting.
+8. **Determinism and memory.** Integer semantics are settled in §2.3.9. Fix portable `Float` semantics, collection traversal rules, logical scheduling points, native root APIs and memory accounting.
 9. **Backends.** Prototype the shared suspension protocol on native bytecode and direct Wasm (§10.6). Direct ahead-of-time native machine code generation remains open.
 10. **Semantic core.** Formalize the typing rules for handler control and continuations (§§6–7). Test scoped operation arguments, closure capture and row polymorphism in a static checker. Test suspension during cleanup and fiber-local control targets.
 11. **Capture inference.** Specify recursive summary inference, generalization, native retention contracts and module encoding. Defer capture annotations, general lifetime syntax, explicit boxes and flow-sensitive mutation analysis.
@@ -24,6 +24,7 @@
 18. **Operation descriptions.** Investigate instance-bound requests, generic interception and scoped stepwise inspection of a whole computation. Specify cancellation during inspection before exposing suspended work.
 19. **Machines.** Settled for §6.5: grouped clauses and alias patterns. Decide machine expressions and canonical forms, transitions that change the reply or answer type, whether state patterns may be exported for testing, and the static check for reentrant self calls (§6.5).
 20. **Collections.** Settled for §5.3.1: zero-based `List` indexing, `List.filled`, `List.get` and indexed places. Decide compound assignment to places, `List.length` and further collection functions, slices, and whether an out-of-range index stays a defect once panic syntax is settled (§2.2).
+21. **Numbers.** Settled for §2.3.9: `Int` is unbounded on every target, fixed-width types are opt-in, their overflow is a defect and all conversions are written. Decide `Float` widths, conversions between integers and `Float`, hexadecimal and grouped literals, a packed byte sequence and an interface for code generic over integer types.
 
 ### Design references
 
@@ -41,5 +42,5 @@ Indexed lists (§5.3.1) draw on [OCaml's `Array`](https://ocaml.org/manual/5.2/a
 [Effekt on captures](https://effekt-lang.org/tour/captures) and [Scala tracked capabilities](https://docs.scala-lang.org/scala3/reference/experimental/capture-checking/overview.html) offer related designs. Section 6.4 retains first-class closures and infers summaries.
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.29 Modules and dynamic loading](12j-acceptance-modules.md)
+[Index](README.md) · Previous: [12.30 Integer types](12k-acceptance-integers.md)
 <!-- spec-nav:end -->

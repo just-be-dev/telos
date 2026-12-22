@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [12.30 Integer types](12k-acceptance-integers.md)
 <!-- spec-nav:end -->
 
 ### 12.29 Modules and dynamic loading
@@ -41,5 +41,5 @@ fn check() {
 | Replace a plugin at its path between recording and replay | Recover the pinned version or stop recovery. A recorded missing-module failure stays a failure. |
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [13. Decisions for the next revision; design references](13-decisions-and-references.md)
+[Index](README.md) · Previous: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md) · Next: [12.30 Integer types](12k-acceptance-integers.md)
 <!-- spec-nav:end -->

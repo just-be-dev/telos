@@ -21,6 +21,14 @@
 
 The host supplies access to files, networking, time and other external operations explicitly. Native bindings are trusted to honor their signatures and capability boundaries. Type checking alone cannot enforce memory budgets or prevent a native function from blocking.
 
+**Proposed.** Integers cross the boundary exactly. A host value for a fixed-width type (§2.3.9) must be an integer within its range. Otherwise it is a malformed payload, refused before any script code runs with it, and the report names the position, the type and the value. A binding maps each integer type to a host type that holds all its values:
+
+| Telos | Rust | JavaScript |
+| --- | --- | --- |
+| `Int8` to `Int32`, `UInt8` to `UInt32` | `i8` to `i32`, `u8` to `u32` | `number` |
+| `Int64`, `UInt64` | `i64`, `u64` | `bigint` |
+| `Int` | An unbounded integer type | `bigint` |
+
 The VM provides garbage collection subject to §2.5. A C ABI, bytecode interpretation and separate compiler/runtime builds are implementation candidates. The language does not specify a VM layout, implementation language or binary format.
 
 Native code retaining a scoped handle must keep its owning scope live through an authorized suspension or release the handle before scope exit. The host must reject stale handles. The concrete token representation remains open.

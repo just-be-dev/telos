@@ -152,6 +152,8 @@ chapter file and every `##` and `###` heading.
     - [12.28 Alias patterns](12i-acceptance-patterns-machines-aliases.md#1228-alias-patterns)
 - [`12j-acceptance-modules.md`](12j-acceptance-modules.md): 12.29 Modules and dynamic loading
     - [12.29 Modules and dynamic loading](12j-acceptance-modules.md#1229-modules-and-dynamic-loading)
+- [`12k-acceptance-integers.md`](12k-acceptance-integers.md): 12.30 Integer types
+    - [12.30 Integer types](12k-acceptance-integers.md#1230-integer-types)
 - [`13-decisions-and-references.md`](13-decisions-and-references.md): 13. Decisions for the next revision; design references
   - [13. Decisions for the next revision](13-decisions-and-references.md#13-decisions-for-the-next-revision)
     - [Design references](13-decisions-and-references.md#design-references)

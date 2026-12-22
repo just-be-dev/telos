@@ -221,7 +221,7 @@ fn display(user: User?) -> String {
 
 Records have named fields and structural types. A function that only reads `u.name` can accept extra fields. A row variable represents those fields in the inferred input type, for example `{ name: String, ..r }`. Tagged unions support exhaustive pattern matching. Absence is explicit through `Option<T>`. Opaque nominal types allow a host to expose values while retaining control of their representation.
 
-The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `List<T>`. Exact numeric widths and overflow rules and the full inference algorithm remain open. See §§11.5–11.6 for modules and dynamic loading. Numeric behavior must satisfy §2.4.
+The examples use `Int`, `Float`, `Bool`, `String`, `Unit`, `Never`, tuples and `List<T>`. §2.3.9 defines the integer types. `Float` widths and the full inference algorithm remain open. See §§11.5–11.6 for modules and dynamic loading. Numeric behavior must satisfy §2.4.
 
 #### 2.3.1 Optional values
 
@@ -479,7 +479,7 @@ match event {
 
 #### 2.3.7 Integer ranges
 
-**Proposed.** `a..b` is the inclusive range of the integers from `a` to `b`. Its type is `Range`. Both bounds have type `Int`. Evaluate `a`, then `b`, each exactly once, and yield a `Range` holding the two bounds. The integers in between are never materialized, so `0..1000000000` costs the same as `0..1`. When `a > b` the range is empty. Bounds are exact like every `Int` (§2.4), so a range may start or end beyond any machine width.
+**Proposed.** `a..b` is the inclusive range of the integers from `a` to `b`. Its type is `Range`. Both bounds have type `Int`. Evaluate `a`, then `b`, each exactly once, and yield a `Range` holding the two bounds. The integers in between are never materialized, so `0..1000000000` costs the same as `0..1`. When `a > b` the range is empty. Bounds are exact like every `Int` (§2.3.9), so a range may start or end beyond any machine width.
 
 **Precedence.** `..` binds looser than `+`, `-`, `*`, `/` and `%` and tighter than the comparisons, `==`, `!=`, `&&` and `||`. It does not associate: `a..b..c` is a syntax error. `0..n - 1` is `0..(n - 1)`, and `0..n - 1 == r` is `(0..(n - 1)) == r`. A prefix minus binds tighter still, so `-3..-1` runs from `-3` to `-1`.
 
@@ -487,7 +487,7 @@ match event {
 
 **Values.** A range is an ordinary immutable value. It can be bound, passed, returned and stored. Two ranges are equal under `==` when their bounds are equal, so `1..0 == 2..0` is `false` although both are empty. A range renders as `a..b` and crosses the host boundary as its two bounds (§10.1).
 
-**Patterns.** `lo..hi` is a pattern of type `Int` that matches every integer `n` with `lo <= n <= hi`. Its bounds are integer literals, each optionally negated. Expressions, names and `Float` literals are rejected. Reject a range pattern whose `lo` exceeds `hi`: it matches nothing. An integer literal pattern `n` behaves as `n..n`. Range patterns compose with or-patterns, aliases, tuples and constructors like any other pattern.
+**Patterns.** `lo..hi` is a pattern for any integer type (§2.3.9). It matches every integer `n` with `lo <= n <= hi`. Its bounds have the type of the matched value, or `Int` when that type is not known. Reject a bound that does not fit. Its bounds are integer literals, each optionally negated. Expressions, names and `Float` literals are rejected. Reject a range pattern whose `lo` exceeds `hi`: it matches nothing. An integer literal pattern `n` behaves as `n..n`. Range patterns compose with or-patterns, aliases, tuples and constructors like any other pattern.
 
 ```telos
 fn describe(n: Int) -> String {
@@ -501,7 +501,7 @@ fn describe(n: Int) -> String {
 }
 ```
 
-**Coverage.** `Int` has no finite set of cases, so a `match` on an `Int` still needs a final wildcard or binder (§2.3.4). Within that rule, the unreachable-arm check compares integer patterns as sets. An arm is unreachable when the integers it matches are covered by earlier unguarded arms, even when no single earlier arm covers them. After `1..5` and `6..9`, a later `3..7` is unreachable.
+**Coverage.** `Int` has no finite set of cases, so a `match` on an `Int` still needs a final wildcard or binder (§2.3.4). A fixed-width type has finitely many: unguarded arms that together match its whole range are exhaustive. For both, the unreachable-arm check compares integer patterns as sets. An arm is unreachable when the integers it matches are covered by earlier unguarded arms, even when no single earlier arm covers them. After `1..5` and `6..9`, a later `3..7` is unreachable.
 
 #### 2.3.8 Traversal views
 
@@ -557,6 +557,84 @@ fn count_scalars(text: String) -> Int {
 }
 ```
 
+#### 2.3.9 Integer types
+
+**Core.** `Int` is the default integer type and has no size limit. Its arithmetic is exact and never overflows. An implementation may compute with the fastest integers of its platform while values fit and switch to a larger representation when they do not. That choice can affect speed and memory use only. No program can observe it, and every target must give the same results (§2.4). `BigInt` is an alias of `Int`: one type with two names.
+
+**Proposed.** Eight fixed-width types are available where the width matters.
+
+| Signed | Values | Unsigned | Values |
+| --- | --- | --- | --- |
+| `Int8` | -128 to 127 | `UInt8` | 0 to 255 |
+| `Int16` | -2^15 to 2^15 - 1 | `UInt16` | 0 to 2^16 - 1 |
+| `Int32` | -2^31 to 2^31 - 1 | `UInt32` | 0 to 2^32 - 1 |
+| `Int64` | -2^63 to 2^63 - 1 | `UInt64` | 0 to 2^64 - 1 |
+
+These types are distinct from each other and from `Int`, also where every value of one fits the other. There is no implicit conversion. Two different integer types in one arithmetic operation, comparison or equality test are a type error. Canonical implementations are chosen per type (§5.6), so `Int` and `Int64` may have different ones, while `Int` and `BigInt` share one.
+
+```telos
+fn fnv1a(bytes: List<UInt8>) -> UInt32 {
+    mut hash: UInt32 = 2166136261
+    for byte in bytes {
+        let mixed = UInt32.bit_xor(hash, UInt32.from(byte))
+        hash = UInt32.wrapping_mul(mixed, 16777619)
+    }
+    hash
+}
+```
+
+**Literals.** An integer literal has no suffix. Determine its type by the first rule that applies:
+
+1. If its expected type is an integer type, the literal has that type. Annotations, parameters, fields, element types and return types supply expected types. Under a completion of §8.3, the payload type does.
+2. As an operand of an arithmetic operator, a comparison or an equality test, it has the type of the other operand when that operand has an integer type of its own.
+3. Otherwise it is an `Int`.
+
+An expected integer type of an arithmetic expression is also the expected type of its operands. An operand built only from literals has no type of its own under rule 2. In a call, check such arguments after the others, so that `pick(1, x)` can take the type of `x`. This affects checking only. Evaluation order is unchanged. `let n = 5` makes `n` an `Int` at once, and no later use changes that. An integer literal is never a `Float`.
+
+A minus sign directly before a literal belongs to it, so `-128` is an `Int8` literal. Reject a literal whose value does not fit its type.
+
+**Arithmetic.** `+`, `-`, `*`, `/`, `%` and prefix `-` on a fixed-width type compute the exact mathematical result, as for `Int`. If the type cannot hold that result, report an integer-overflow defect at the operator. A result never wraps or saturates, in any build or on any target. `/` truncates toward zero and `%` takes the sign of the dividend. A zero divisor is a defect at the operator. For `Int8`, `-128 / -1` overflows and `-128 % -1` is `0`. Reject prefix `-` on an unsigned operand other than a literal.
+
+An overflow is a program error, like an index out of range (§5.3.1). It adds nothing to error sets or result types, and no `match` or capturing block (§8.4) can recover it.
+
+**Functions.** Each fixed-width type `T` has the following pure functions, called through its name, as in `UInt8.wrapping_add(a, b)`. `T.min_value` and `T.max_value` are its limits.
+
+| Functions | Result |
+| --- | --- |
+| `wrapping_add`, `wrapping_sub`, `wrapping_mul` | The exact result modulo 2^width, as the value of `T` with those low bits |
+| `checked_add`, `checked_sub`, `checked_mul`, `checked_div` | `T?`: `None` when the exact result does not fit or the divisor is zero |
+| `bit_and`, `bit_or`, `bit_xor`, `bit_not` | Bitwise, on the two's complement form for signed types |
+| `shift_left(x, count)` | Shift left, discarding the high bits. It never overflows |
+| `shift_right(x, count)` | Shift right, filling with the sign bit for signed types and with zeros for unsigned types |
+
+`count` is an `Int`. A count outside `0..width - 1` is a defect at the call. `Int` has none of these functions.
+
+**Conversions.** Every conversion is written. The source must have a known integer type.
+
+| Call | Result |
+| --- | --- |
+| `T.from(x)` | The same integer as a `T`. Reject the call unless `T` holds every value of the type of `x` |
+| `T.checked_from(x)` | `T?`: `None` when the value does not fit |
+| `T.wrapping_from(x)` | The value of `T` with the low bits of `x` |
+
+`Int.from` accepts every integer type and is the only one of the three that `Int` provides. `Int64.from(n)` is rejected for an `n: Int`, which may be too large. A literal argument of a conversion is an `Int`: write `let b: UInt8 = 5` rather than `UInt8.from(5)`. Conversions between integers and `Float` remain open (§13).
+
+```telos
+fn port(n: Int) -> UInt16? {
+    UInt16.checked_from(n)
+}
+
+fn class(status: UInt8) -> String {
+    match status {
+        0 => "ok"
+        1..127 => "error"
+        128..255 => "signal"
+    }
+}
+```
+
+**Elsewhere.** List indexes, `List.length`, `List.filled` counts and the bounds and items of a `Range` are `Int`. A fixed-width integer renders in decimal, like an `Int`. Integer patterns are described in §2.3.7 and the host boundary in §10.
+
 ### 2.4 Deterministic execution
 
 **Core.** Given the same program and dependency versions, language semantics, initial values and ordered sequence of host inputs at the same logical delivery points, execution must produce the same observable trace. The trace includes the order and arguments of external requests, script-visible state changes, scope cleanup and the eventual result, failure or suspension. Compare fresh identities by their creation and alias relationships. Physical addresses, elapsed time, allocation counts and collector activity are outside the trace.
@@ -567,7 +645,7 @@ The guarantee applies to every run, including a host that keeps no history. It i
 | --- | --- |
 | Evaluation | Evaluate the callee, arguments, list indices, tuple elements and record initializers in source order. An assignment to a place evaluates its indices, then its value, then commits (§5.3.1). Evaluate only the selected conditional branch. |
 | Collections | Lists iterate by index. Other iterable collections must define a stable traversal order independent of hash seeds, addresses and internal resizing. |
-| Numbers | The active semantics version fixes rounding, overflow, exceptional values and observable conversions. A target must implement those rules or reject incompatible execution. |
+| Numbers | `Int` is exact, and fixed-width integers report every overflow (§2.3.9). How a target represents them is not observable. The active semantics version fixes rounding, overflow, exceptional values and observable conversions. A target must implement those rules or reject incompatible execution. |
 | Identity | Preserve equality and alias relationships. Physical layout, address-derived hashes and recycled handle numbers cannot affect script behavior. |
 | Scheduling | Given the same ordered host inputs, choose the same logical task transitions (§9.3). |
 | External observations | Time, entropy, environment, native I/O, model output and process statistics require explicit host capabilities. |
