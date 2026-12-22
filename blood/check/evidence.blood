@@ -1,0 +1,934 @@
+/// The evidence of each requirement (port of the second half of
+/// telos-check/src/checker/canonical.rs). A requirement of a generic effect, or of one with
+/// canonical implementations, is tracked per *site*: a request through the default route,
+/// or a call of a function whose signature requires the effect. Each site is decided at
+/// the end of its declaration group, in the order of §5.6.1: a matching `given` around it,
+/// a matching declared requirement, the unique canonical implementation whose head
+/// matches, and otherwise it stays in the row. Where a nearer installation of the same
+/// effect would answer instead of the chosen evidence, the site is wrapped in a rebinding.
+namespace check
+
+/// The kind of body a requirement is resolved in.
+@derive(Copy, Eq)
+enum BodyKind {
+    Fn
+    /// A clause of a canonical implementation.
+    Canonical
+    /// A named implementation or a machine: what it needs is supplied where it is installed.
+    Installer
+    /// A closure: a nested function with its own requirements (§5.6.1).
+    Closure
+}
+
+/// An installation around a site in its body.
+struct WithFrame {
+    /// The `given`'s anchor.
+    anchor: core.Span
+    effect: str
+    /// The implemented effect's arguments; `.None` for a live reference.
+    args: Option<Vec<Ty>>
+    /// The requirement row outside it.
+    outer: Option<u64>
+}
+
+/// The environment a site is resolved in.
+struct SiteEnv {
+    /// The installations around the site in its body, innermost last.
+    withs: Vec<WithFrame> = []
+    /// The enclosing declaration's written requirements.
+    declared: Vec<Inst> = []
+    /// The declaration, when its row is inferred.
+    inferred_owner: Option<str> = .None
+    /// Whether the body has a written `requires` clause.
+    written: bool = false
+    kind: BodyKind = .Fn
+    /// Where the body starts: incoming evidence is captured there.
+    entry: Option<core.Span> = .None
+    /// The closure whose body this is.
+    closure: Option<u64> = .None
+}
+
+/// The generic requirements a function value carries to its calls.
+enum Needs {
+    /// Known where the value is made.
+    Fixed(Vec<Inst>)
+    /// What this closure leaves unresolved, known at the end of the group.
+    Closure(u64)
+    /// Layout of a stored value, once its producers have been checked.
+    Stored(u64)
+}
+
+struct ValueNeeds {
+    needs: Needs
+    span: core.Span
+}
+
+/// A requirement a body leaves to its callers, and where it was requested.
+struct Export {
+    inst: Inst
+    at: core.Span
+}
+
+/// A requirement whose evidence is chosen at the end of the group.
+struct Site {
+    destination: Option<str>
+    effect: str
+    args: Vec<Ty>
+    /// The row the requirement joins unless a canonical implementation discharges it.
+    row: u64
+    /// The expression the runtime wraps: its anchor.
+    span: core.Span
+    env: SiteEnv
+}
+
+struct CallbackArg {
+    value: ValueNeeds
+    arity: u64
+    input: u64
+}
+
+/// What is decided at the end of the group, in the order it was checked.
+enum Pending {
+    Callbacks { values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
+    Site(Site)
+    /// A call of a closure: its requirements are resolved here like a named callee's.
+    Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv }
+    /// Adapt the producer to a declared layout, or infer the storage layout.
+    Store { needs: Needs, slot: u64, arity: u64, span: core.Span }
+}
+
+/// A call of the group to one of its inferred members.
+struct GroupCall {
+    callee: str
+    env: SiteEnv
+    span: core.Span
+    row: u64
+}
+
+struct NamedInsts {
+    name: str
+    insts: Vec<Inst>
+}
+
+/// Where one request of a routed site finds its evidence.
+@derive(Copy, Eq)
+enum Goal {
+    /// A layer added around the site.
+    Layer(u64)
+    /// The `given` at this index of the site's environment.
+    With(u64)
+    /// The evidence supplied to the body.
+    Incoming(u64)
+}
+
+/// A request made from inside the layers around a site: the site's own (`start` 0) or a
+/// canonical implementation's prerequisite (`start` past it).
+struct SiteRequest {
+    start: u64
+    effect: str
+    /// A polymorphic callee receives the selected evidence under its formal slot.
+    destination: Option<str>
+    goal: Goal
+    /// The rebinding layer added for it, if a nearer installation would hide its target.
+    rebind: Option<u64>
+}
+
+/// Equal keys at one call share a canonical installation.
+struct Selected {
+    parent: u64
+    effect: str
+    args: Vec<Ty>
+    layer: u64
+}
+
+struct ActiveLayer {
+    layer: u64
+    guards: u64
+}
+
+struct Leftover {
+    effect: str
+    row: Option<u64>
+}
+
+/// The layers decided for a site and the requests they serve.
+struct SitePlan {
+    /// Rows still open at this site, including captured-cell tokens.
+    forwarded: Vec<u64> = []
+    layers: Vec<EvidenceLayer> = []
+    /// The effect each layer provides.
+    provides: Vec<str> = []
+    requests: Vec<SiteRequest> = []
+    selected: Vec<Selected> = []
+    /// Active canonical layers and the number of constructor payloads crossed on the way
+    /// to each.
+    active: Vec<ActiveLayer> = []
+    guards: u64 = 0
+    failed: bool = false
+}
+
+// --- recording --------------------------------------------------------------------
+
+/// The environment of a declaration body: its written requirements, or an owner whose row
+/// is inferred. Returns the environment it replaces.
+fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ast.Requires>, written: Vec<Inst>, kind: BodyKind, entry: Option<core.Span>) -> SiteEnv {
+    let bound = effects_of(reqs).is_some()
+    let inferred: Option<str> = .None
+    if !bound && kind == BodyKind.Fn { inferred = .Some(owner.clone()) }
+    let env = SiteEnv { declared: requirements(reqs, written), inferred_owner: inferred, written: bound, kind, entry }
+    std.mem.replace(mut c.site_env, move env)
+}
+
+/// Record a requirement of `effect<args>` at `span`, joining the current row unless a
+/// canonical implementation is selected at the end of the group.
+fn Checker.require_at(mut c: Checker, effect: str, args: Vec<Ty>, span: core.Span) {
+    let .Some(row) = c.current_req() else { return }
+    // A `for` loop's `Start` and `Next` requests share their anchor: they are one
+    // requirement, resolved once.
+    if c.traversal_sources.contains(span) {
+        let earlier: Option<Vec<Ty>> = .None
+        for q in c.sites { if q is .Site(s) { if earlier.is_none() && s.span == span && s.effect == effect && s.row == row { earlier = .Some(s.args.clone()) } } }
+        if earlier is .Some(e) {
+            let _ = c.unify_args(e, args)
+            return
+        }
+    }
+    let env = c.site_env.clone()
+    c.improve_now(env, effect, args, 0)
+    c.sites.push(.Site(Site { destination: .None, effect: effect.clone(), args: args.clone(), row, span, env }))
+}
+
+/// Bind an immutable local, with the generic requirements of its function value.
+fn Checker.define_value(mut c: Checker, name: str, move ty: Ty, needs: Option<Needs>) {
+    let depth = c.scope.depth
+    c.scope.bind(name, Binding { ty: move ty, mutable: false, cell: .None, depth, needs: needs.clone() })
+}
+
+fn Checker.new_closure(mut c: Checker) -> u64 {
+    c.closures.push([])
+    c.closures.len() - 1
+}
+
+/// Store a callable behind a fresh row. Its consumer may specify a different slot order
+/// from the producer, so adapt only this occurrence.
+fn Checker.store_value(mut c: Checker, ty: Ty, value: ValueNeeds) -> Ty {
+    let t = c.store.prune(ty)
+    let .Fn(params, ret, req) = t else { return ty.clone() }
+    let slot = c.store.req()
+    c.store.reqs.flow(req, slot)
+    c.store.reqs.set_layout(slot, [])
+    c.sites.push(.Store { needs: value.needs.clone(), slot, arity: params.len(), span: value.span })
+    .Fn(params.clone(), ret.clone(), slot)
+}
+
+fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
+    match needs {
+        .Fixed(n) => n.clone()
+        .Closure(k) => {
+            let out: Vec<Inst> = []
+            for e in c.closures[k] { out.push(e.inst.clone()) }
+            out
+        }
+        .Stored(q) => c.store.reqs.layout(q) ?? []
+    }
+}
+
+/// A call of a closure value at `span`, whose row is `req`: what the closure leaves
+/// unresolved is resolved here, at the end of the group; the rest of its row joins the
+/// caller's.
+fn Checker.invoke_closure(mut c: Checker, needs: Needs, req: u64, span: core.Span) {
+    let .Some(here) = c.current_req() else { return }
+    let generic = c.generic_effects()
+    c.store.reqs.edge(req, here, generic)
+    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone() })
+}
+
+// --- deciding ---------------------------------------------------------------------
+
+/// Slot zero is the ordinary default. Other slots are private to elaborated code.
+fn slot_name(effect: str, index: u64) -> str { if index == 0 { effect.clone() } else { "$effect#slot$index" } }
+
+/// Names used so far, to number the slots of each interface.
+struct SlotCount {
+    next: Map<str, u64>
+}
+
+fn SlotCount.take_next(mut s: SlotCount, name: str) -> u64 {
+    let n = s.next.lookup(name) ?? 0
+    s.next.insert(name.clone(), n + 1)
+    n
+}
+
+/// Match after ordinary argument inference. The parameter and its argument may enumerate
+/// the same keys in different orders, or use only a subset.
+fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: core.Span, arity: u64) {
+    let mapping: Vec<SlotPair> = []
+    let next = SlotCount { next: Map.new() }
+    for n in c.value_instances(needs) {
+        let k = c.keys_of(n.name, n.args.len())
+        let candidates: Vec<Vec<Ty>> = []
+        for d in declared { if d.name == n.name { candidates.push(d.args.clone()) } }
+        let found: Option<u64> = .None
+        for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
+        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.unify_args(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
+        if found is .Some(i) {
+            let _ = c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
+            let j = next.take_next(n.name)
+            mapping.push(SlotPair { incoming: slot_name(n.name, i), expected: slot_name(n.name, j) })
+            continue
+        }
+        let shown = c.fmt_instance(n.name, n.args)
+        if candidates.is_empty() {
+            c.error(CANONICAL, "This function value needs $shown, which its destination does not declare (spec §5.6.1)", span)
+        } else {
+            let options: Vec<str> = []
+            for a in candidates { options.push(c.fmt_instance(n.name, a)) }
+            c.error(CANONICAL, "This function value needs $shown, but its destination declares ${std.text.join(options, " | ")} (spec §5.6.1)", span)
+        }
+    }
+    let moved = false
+    for m in mapping { if m.incoming != m.expected { moved = true } }
+    if moved { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
+}
+
+fn sites_of(needs: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) -> Vec<Site> {
+    let out: Vec<Site> = []
+    for n in needs { out.push(Site { destination: .None, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() }) }
+    out
+}
+
+/// Decide every site of the group (before its violations are reported).
+fn Checker.decide_sites(mut c: Checker) {
+    // The sites of one call or request are decided together, where the first was recorded;
+    // the uses of closures in between, in order.
+    let groups: Vec<Vec<Site>> = []
+    let index: Map<core.Span, u64> = Map.new()
+    let pending = std.mem.replace(mut c.sites, [])
+    // For each entry, the group it opens.
+    let opens: Vec<Option<u64>> = []
+    for q in pending {
+        let opened: Option<u64> = .None
+        if q is .Site(s) {
+            if index.lookup(s.span) is .Some(i) { groups[i].push(s.clone()) } else {
+                index.insert(s.span, groups.len())
+                opened = .Some(groups.len())
+                groups.push([s.clone()])
+            }
+        }
+        opens.push(opened)
+    }
+    for n in 0..pending.len() {
+        match pending[n] {
+            .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i]) } }
+            .Invoke { needs, row, span, env } => c.decide_group(sites_of(c.value_instances(needs), row, span, env))
+            .Callbacks { values, callee, direct, row, span, env } => c.decide_callbacks(values, callee, direct, row, span, env)
+            .Store { needs, slot, arity, span } => {
+                let declared = c.store.reqs.layout(slot) ?? []
+                if declared.is_empty() {
+                    let layout = c.value_instances(needs)
+                    c.store.reqs.set_layout(slot, layout)
+                } else { c.match_needs(needs, declared, span, arity) }
+            }
+        }
+    }
+}
+
+/// The callback bodies have now been checked. Resolve their slots and the callee's own
+/// slots in one plan at the invocation.
+fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) {
+    let group = sites_of(direct, row, span, env)
+    for i in 0..values.len() {
+        let v = values[i]
+        let mapping: Vec<SlotPair> = []
+        let slots = SlotCount { next: Map.new() }
+        let needs = c.value_instances(v.value.needs)
+        for j in 0..needs.len() {
+            let n = needs[j]
+            if c.store.reqs.intercepted(v.input, callee, n.name) {
+                c.error(CANONICAL, "The callback crosses a handler or fork for ${n.name}. Declare its instance on the callback parameter", v.value.span)
+                continue
+            }
+            let slot = slots.take_next(n.name)
+            let dest = "#callback${span.start}_${i}_${j}"
+            mapping.push(SlotPair { incoming: dest.clone(), expected: slot_name(n.name, slot) })
+            group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() })
+        }
+        if !mapping.is_empty() { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
+    }
+    c.decide_group(group)
+}
+
+/// Decide the sites of one call or request.
+fn Checker.decide_group(mut c: Checker, written: Vec<Site>) {
+    if written.is_empty() { return }
+    // Model<F> may determine F even when the source lists F first.
+    let group: Vec<Site> = []
+    for s in written { if !s.effect.starts_with(PARAM_SLOT) { group.push(s.clone()) } }
+    for s in written { if s.effect.starts_with(PARAM_SLOT) { group.push(s.clone()) } }
+    let span = group[0].span
+    let env = group[0].env.clone()
+    let plan = SitePlan {}
+    for site in group {
+        if plan.failed { return }
+        let actual: Vec<Ty> = []
+        for a in site.args { actual.push(c.store.prune(a)) }
+        let effect = site.effect.clone()
+        let leftover: Vec<Leftover> = []
+        // Instantiation copies the interface variable with the signature. Resolve after
+        // argument inference, then install it in the callee's private slot.
+        let destination = site.destination.clone()
+        if effect.starts_with(PARAM_SLOT) || effect == syntax.PERFORM_SLOT {
+            if destination.is_none() { destination = .Some(effect.clone()) }
+            let only: Ty = if actual.len() == 1 { actual[0].clone() } else { .Unknown }
+            match only {
+                .Interface(name, keys) => {
+                    effect = name.clone()
+                    actual = keys.clone()
+                }
+                .Var(v) => {
+                    if c.incoming_param(site.env, v) is .Some(name) {
+                        plan.requests.push(SiteRequest { start: 0, effect: name.clone(), destination, goal: .Incoming(0), rebind: .None })
+                        continue
+                    }
+                    // member rows: an owner with a row learns the need instead (row_need).
+                    c.error(AMBIGUOUS, "Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires", span)
+                    return
+                }
+                _ => {
+                    c.error(UNKNOWN_TYPE, "Expected an effect argument", span)
+                    return
+                }
+            }
+        }
+        let index = plan.requests.len()
+        c.resolve_site(site.env, span, effect, actual, 0, 0, mut plan, mut leftover)
+        if index < plan.requests.len() { plan.requests[index].destination = move destination }
+        // Keep an inclusion edge for effects learned later, e.g. at instantiation of a
+        // generic consumer. Keyed requests have already been resolved individually.
+        for q in std.mem.replace(mut plan.forwarded, []) {
+            let typed: Vec<str> = []
+            for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
+            c.store.reqs.edge(q, site.row, typed)
+        }
+        for l in leftover { c.store.reqs.add(l.row ?? site.row, [l.effect.clone()]) }
+    }
+    if plan.failed { return }
+    c.route(env, span, mut plan)
+    if !plan.failed && !plan.layers.is_empty() { c.canonical_wraps.push(CanonicalWrap { span, layers: plan.layers.clone() }) }
+}
+
+/// The declared slot of the effect parameter `v` stands for.
+fn Checker.incoming_param(c: Checker, env: SiteEnv, v: u64) -> Option<str> {
+    for d in env.declared {
+        if !d.name.starts_with(PARAM_SLOT) || d.args.len() != 1 { continue }
+        if c.store.prune(d.args[0]) is .Var(w) && w == v { return .Some(d.name.clone()) }
+    }
+    .None
+}
+
+/// Route the calls of the group to its inferred members, whose requirements are known only
+/// now (spec §5.6.1). The inferred members share one layout, so their calls of each other
+/// pass their evidence on unchanged.
+fn Checker.route_group_calls(mut c: Checker) {
+    for g in std.mem.replace(mut c.group_calls, []) {
+        let .Some(shared) = c.group_alias.lookup(g.callee) else { continue }
+        let needed = c.inferred_exports.lookup(shared) ?? []
+        if g.env.inferred_owner is .Some(owner) { if c.group_alias.lookup(owner) is .Some(own) && own == shared { continue } }
+        let insts: Vec<Inst> = []
+        if g.env.closure is .Some(closure) {
+            // The closure's slots were passed to its invocations when its sites were
+            // decided, so a key no slot, declaration or installation supplies would need
+            // a slot the invocations did not pass.
+            for e in needed {
+                let effect = e.inst.name.clone()
+                if !c.generic_effect(effect) { continue }
+                if c.closure_knows(g.env, closure, e.inst) {
+                    insts.push(e.inst.clone())
+                    continue
+                }
+                let shown = c.fmt_instance(effect, e.inst.args)
+                c.error(CANONICAL, "This closure calls ${g.callee}, which is in the recursion group being checked and whose requirements are inferred; it needs $shown, which the closure neither requires nor installs around the call, and this prototype cannot add it to the closure's instances of $effect after the closure's calls were decided. Write a requires clause for ${g.callee} or the closure (spec §5.6.1)", g.span)
+            }
+        } else { for e in needed { if c.tracked_effect(e.inst.name) { insts.push(e.inst.clone()) } } }
+        c.decide_group(sites_of(insts, g.row, g.span, g.env))
+    }
+}
+
+fn Checker.closure_knows(c: Checker, env: SiteEnv, closure: u64, need: Inst) -> bool {
+    let known: Vec<Inst> = []
+    for w in env.withs { if w.args is .Some(a) { known.push(Inst { name: w.effect.clone(), args: a.clone() }) } }
+    for d in env.declared { known.push(d.clone()) }
+    for e in c.closures[closure] { known.push(e.inst.clone()) }
+    let k = c.keys_of(need.name, need.args.len())
+    for i in known { if i.name == need.name && i.args.len() == need.args.len() && c.store.same_first(i.args, need.args, k) { return true } }
+    false
+}
+
+/// Allocate a slot only for a new key: two unsolved key variables are distinct until
+/// ordinary inference proves them equal.
+fn Checker.residual_slot(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>, span: core.Span) -> u64 {
+    let k = c.keys_of(effect, args.len())
+    let owner = ""
+    let exports: Vec<Export> = []
+    if env.inferred_owner is .Some(o) {
+        owner = c.group_alias.lookup(o) ?? o.clone()
+        exports = c.inferred_exports.lookup(owner) ?? []
+    } else if env.closure is .Some(closure) { exports = c.closures[closure].clone() } else { return 0 }
+    let index: u64 = 0
+    for e in exports {
+        if e.inst.name != effect { continue }
+        if e.inst.args.len() == args.len() && c.store.same_first(e.inst.args, args, k) {
+            let _ = c.improve(effect, args, e.inst.args, "An earlier request of this body", span)
+            return index
+        }
+        index += 1
+    }
+    exports.push(Export { inst: Inst { name: effect.clone(), args: args.clone() }, at: span })
+    if env.inferred_owner.is_some() { c.inferred_exports.insert(owner, exports) } else if env.closure is .Some(closure) { c.closures[closure] = move exports }
+    index
+}
+
+fn Checker.unroutable(mut c: Checker, move message: str, span: core.Span, mut plan: SitePlan) {
+    c.error(CANONICAL, move message, span)
+    plan.failed = true
+}
+
+/// The first installation around the site that offers `effect`: a requirement passed on
+/// from the body joins the row outside it.
+fn Checker.passed_on(c: Checker, env: SiteEnv, effect: str) -> Option<u64> {
+    for w in env.withs { if c.offers(w.effect, effect) { return w.outer } }
+    .None
+}
+
+/// Send a request to dynamic evidence: it joins the row.
+fn Checker.dynamic(c: Checker, env: SiteEnv, effect: str, start: u64, goal: Goal, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
+    plan.requests.push(SiteRequest { start, effect: effect.clone(), goal, destination: .None, rebind: .None })
+    let row: Option<u64> = if goal is .Incoming(_) { c.passed_on(env, effect) } else { .None }
+    leftover.push(Leftover { effect: effect.clone(), row })
+}
+
+/// Whether a flexible key could be several of the keys installed or declared here.
+fn Checker.several_keys(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>, k: u64) -> bool {
+    let candidates: Vec<Vec<Ty>> = []
+    for w in env.withs { if w.effect == effect { if w.args is .Some(a) { candidates.push(a.clone()) } } }
+    for d in env.declared { if d.name == effect { candidates.push(d.args.clone()) } }
+    let possible: Vec<Vec<Ty>> = []
+    for a in candidates {
+        if a.len() != args.len() { continue }
+        let key = first_of(a, k)
+        if !c.could_unify(key, args, k) { continue }
+        let new = true
+        for q in possible { if c.store.same_all(q, key) { new = false } }
+        if new { possible.push(key) }
+    }
+    possible.len() > 1
+}
+
+/// Choose the evidence of `effect<args>` requested from layer `start` of the site at
+/// `span`, in the order of §5.6.1, adding layers to `plan`.
+fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: str, args: Vec<Ty>, depth: u64, start: u64, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
+    let generic = c.generic_effect(effect)
+    let k = c.keys_of(effect, args.len())
+    let keys = first_of(args, k)
+    // A flexible key cannot be chosen by the order of unrelated defaults.
+    if c.any_flexible(keys) && c.several_keys(env, effect, args, k) {
+        c.error(AMBIGUOUS, "Several keys of $effect match this request. Annotate the argument or result type to select one (spec §5.6.1)", span)
+        plan.failed = true
+        return
+    }
+    // 2. The innermost matching installation of this body.
+    let i = env.withs.len()
+    while i > 0 {
+        i -= 1
+        let w = env.withs[i]
+        if !c.offers(w.effect, effect) { continue }
+        if generic && w.effect != effect {
+            c.unroutable("The installation of ${w.effect} here offers $effect as a projection; this prototype does not tell which instance of a generic effect a projection provides, so it cannot route this request (spec §5.6.5)", span, mut plan)
+            return
+        }
+        let .Some(written) = w.args else {
+            if generic {
+                c.unroutable("A live reference to $effect is rebound around this request; this prototype does not track which instance of a generic effect a reference provides, so it cannot route the request (spec §5.6.1)", span, mut plan)
+                return
+            }
+            c.dynamic(env, effect, start, .With(i), mut plan, mut leftover)
+            return
+        }
+        // The innermost installation whose instance the request can be: arguments inference
+        // left open take it. §5.6.6: by key only; the determined arguments are improved.
+        if written.len() == args.len() && c.unify_args(first_of(written, k), keys) {
+            let _ = c.improve(effect, args, written, "The installation around it", span)
+            c.dynamic(env, effect, start, .With(i), mut plan, mut leftover)
+            return
+        }
+    }
+    // 3. A declared incoming requirement, by key (§5.6.6).
+    let declared = c.declared_key(env, effect, args, k)
+    // A flexible key takes the one declared key it can be.
+    if declared.is_none() && c.any_flexible(keys) {
+        let slot: u64 = 0
+        for d in env.declared {
+            if d.name != effect { continue }
+            if declared.is_none() && d.args.len() == args.len() && c.could_unify(d.args, args, k) { declared = .Some(DeclaredKey { slot, args: d.args.clone() }) }
+            slot += 1
+        }
+        if declared.clone() is .Some(d) { if !c.unify_args(first_of(d.args, k), keys) { declared = .None } }
+    }
+    if declared is .Some(d) {
+        let _ = c.improve(effect, args, d.args, "The declared requirement", span)
+        if generic && env.kind == BodyKind.Installer {
+            c.unroutable("This implementation needs $effect from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
+            return
+        }
+        c.dynamic(env, effect, start, .Incoming(d.slot), mut plan, mut leftover)
+        return
+    }
+    // member rows: a key that mentions a hidden member becomes the owner's need
+    // (member_need), and `#members:` templates defer theirs (rows.deferred).
+    if env.kind == BodyKind.Canonical && env.inferred_owner.is_some() {
+        let slot = c.residual_slot(env, effect, args, span)
+        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+        return
+    }
+    // 4. The unique matching canonical implementation, matched one way on the keys.
+    let found: Vec<u64> = []
+    for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() { found.push(n) } }
+    if found.len() == 1 {
+        c.select_canonical(env, span, effect, args, depth, start, found[0], mut plan, mut leftover)
+        return
+    }
+    if found.len() > 1 {
+        let names: Vec<str> = []
+        for n in found { let _ = names_add(mut names, c.canonicals[n].name) }
+        c.error(CANONICAL, "${names.len()} canonical implementations of $effect match this requirement; it is ambiguous (spec §5.6.3)", span)
+        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        return
+    }
+    c.unresolved(env, span, effect, args, depth, start, mut plan, mut leftover)
+}
+
+/// Step 5: no evidence answers the request here.
+fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str, args: Vec<Ty>, depth: u64, start: u64, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
+    let generic = c.generic_effect(effect)
+    let source: Option<core.Span> = if depth == 0 { c.traversal_sources.lookup(span) } else { .None }
+    let known = !args.is_empty() && c.known_type(args[0])
+    // A `for` loop's source of a known type that nothing traverses is an error.
+    if source is .Some(at) && known {
+        let shown = c.fmt(args[0])
+        c.error(TYPE_MISMATCH, "for expects a source with an Iterate implementation, found $shown: no implementation of Iterate<$shown, _, _> is in scope (spec §2.2)", at)
+        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        return
+    }
+    // The traversal effects are the language's: no host provides them, so a request whose
+    // key is known and that no evidence answers is an error here, wherever it came from.
+    if (effect == syntax.ITERATE || effect == syntax.REVERSE) && known {
+        let shown = c.fmt(args[0])
+        let iterate = effect == syntax.ITERATE
+        let message = "No implementation of $effect<$shown> is in scope: $shown cannot be ${if iterate { "traversed" } else { "reversed" }} (spec ${if iterate { "§2.2" } else { "§2.3.8" }})"
+        if depth == 0 {
+            c.traversal_misses.push(TraversalMiss { effect: effect.clone(), key: shown, message: "", at: span })
+            c.error(TYPE_MISMATCH, message, span)
+        } else { c.consequential.push(TraversalMiss { effect: effect.clone(), key: shown, message, at: span }) }
+        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        return
+    }
+    // A source whose type is not known, in a body whose requirements are not inferred,
+    // cannot select evidence and cannot pass the choice to callers.
+    if source is .Some(at) && env.kind == BodyKind.Fn && env.inferred_owner.is_none() && !args.is_empty() && c.store.is_var(args[0]) {
+        c.error(CANONICAL, "Cannot tell what is being iterated: the type of this expression is not known here. Annotate it, or declare requires Iterate<S, T> for its type (spec §2.2)", at)
+        plan.failed = true
+        return
+    }
+    let shown = c.fmt_instance(effect, args)
+    // A name-only row bound cannot authorize a different key.
+    if generic { for d in env.declared { if d.name == effect {
+        c.unroutable("No declared key matches $shown (spec §5.6.1)", span, mut plan)
+        return
+    } } }
+    // Otherwise it joins the row.
+    if env.kind == BodyKind.Fn || env.kind == BodyKind.Closure && generic {
+        let slot = c.residual_slot(env, effect, args, span)
+        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+    } else if env.kind == BodyKind.Installer && generic {
+        c.unroutable("This implementation requests $shown from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
+        leftover.push(Leftover { effect: effect.clone(), row: .None })
+    } else if env.kind == BodyKind.Canonical && generic && !env.written {
+        c.unroutable("This canonical implementation requests $shown without declaring it as a prerequisite (spec §5.6.2)", span, mut plan)
+        leftover.push(Leftover { effect: effect.clone(), row: .None })
+    } else { c.dynamic(env, effect, start, .Incoming(0), mut plan, mut leftover) }
+}
+
+struct TraversalMiss {
+    effect: str
+    key: str
+    message: str
+    at: core.Span
+}
+
+fn plan_layer(mut plan: SitePlan, start: u64, effect: str, layer: u64) {
+    plan.requests.push(SiteRequest { start, effect: effect.clone(), destination: .None, goal: .Layer(layer), rebind: .None })
+}
+
+/// The name of a union and its size, when `args` is one union type.
+fn Checker.sole_union(c: Checker, args: Vec<Ty>) -> Option<str> {
+    if args.len() != 1 { return .None }
+    if c.store.prune(args[0]) is .Union(n, _) { .Some(n.clone()) } else { .None }
+}
+
+/// Install canonical implementation `only` around the site, with its prerequisites
+/// resolved the same way around it.
+fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effect: str, args: Vec<Ty>, depth: u64, start: u64, only: u64, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
+    let k = c.keys_of(effect, args.len())
+    let keys = first_of(args, k)
+    let n = plan.active.len()
+    while n > 0 {
+        n -= 1
+        let layer = plan.active[n].layer
+        let prior = plan.selected[layer].clone()
+        if plan.active[n].guards == plan.guards || prior.effect != effect || prior.args.len() != args.len() { continue }
+        if c.store.same_all(prior.args, args) {
+            plan_layer(mut plan, start, effect, layer)
+            return
+        }
+        // A non-regular family such as Grow<T> containing Grow<(T,T)> can expand
+        // exponentially before MAX_DEPTH.
+        if c.sole_union(prior.args) is .Some(a) { if c.sole_union(args) is .Some(b) && a == b {
+            let before = c.store.measure(prior.args[0], false)
+            let after_ = c.store.measure(args[0], false)
+            if after_.size > before.size {
+                c.unroutable("Resolving $effect for $a does not terminate structurally: recursive type arguments grow (spec §5.6.3)", span, mut plan)
+                return
+            }
+        } }
+    }
+    if depth >= MAX_DEPTH {
+        c.unroutable("Resolving $effect through canonical implementations does not terminate within $MAX_DEPTH prerequisites (spec §5.6.3)", span, mut plan)
+        return
+    }
+    for s in plan.selected {
+        if s.parent == start && s.effect == effect && s.args.len() == args.len() && c.store.same_first(s.args, args, k) {
+            let _ = c.improve(effect, args, s.args, "The same key at this call", span)
+            plan_layer(mut plan, start, effect, s.layer)
+            return
+        }
+    }
+    let chosen = c.canonicals[only].clone()
+    let made = c.store.instantiate_rows(chosen.scheme)
+    let all = tuple_items(made.ty)
+    let head = if all.is_empty() { [] } else { tuple_items(all[0]) }
+    let name = chosen.name.clone()
+    if c.store.select_label(mut head, keys) is .Some(field) {
+        let used = LabelUse { owner: name.clone(), field: field.clone(), call: .None }
+        name = used.specialized()
+        c.labels.push(used)
+    }
+    for i in 0..std.num.min(k, std.num.min(head.len(), args.len())) { let _ = try c.store.unify(head[i], args[i]) }
+    plan.layers.push(.Canonical(name))
+    plan.provides.push(effect.clone())
+    let layer = plan.layers.len() - 1
+    plan.selected.push(Selected { parent: start, effect: effect.clone(), args: args.clone(), layer })
+    plan_layer(mut plan, start, effect, layer)
+    plan.active.push(ActiveLayer { layer, guards: plan.guards })
+    for i in 0..chosen.prereqs.len() {
+        if i + 1 >= all.len() { break }
+        let guarded = chosen.payloads.contains(i)
+        if guarded { plan.guards += 1 }
+        let own: Vec<Ty> = []
+        for a in tuple_items(all[i + 1]) { own.push(c.store.prune(a)) }
+        c.resolve_site(env, span, chosen.prereqs[i], own, depth + 1, layer + 1, mut plan, mut leftover)
+        if guarded { plan.guards -= 1 }
+        if plan.failed { break }
+    }
+    for row in chosen.row_prereqs {
+        let q = made.rows.lookup(row) ?? row
+        plan.forwarded.push(q)
+        for i in c.store.reqs.layout(q) ?? [] { c.resolve_site(env, span, i.name, i.args, depth + 1, layer + 1, mut plan, mut leftover) }
+    }
+    let _ = try plan.active.pop()
+    // Improvement, once the prerequisites have fixed what they determine.
+    let _ = c.improve(effect, args, head, "The canonical implementation", span)
+}
+
+// --- routing ----------------------------------------------------------------------
+
+fn Checker.any_offers(c: Checker, provides: Vec<str>, from_: u64, to: u64, effect: str) -> bool {
+    for i in from_..to { if c.offers(provides[i], effect) { return true } }
+    false
+}
+
+/// Whether a boundary repeats an interface, or a sibling subtree would intercept a later
+/// prerequisite: then every callee needs an explicit frame.
+fn Checker.needs_frames(c: Checker, plan: SitePlan) -> bool {
+    let seen: Set<str> = Set.new()
+    for r in plan.requests {
+        if r.destination.is_some() { return true }
+        if r.goal is .Incoming(i) && i > 0 { return true }
+        if !seen.insert("${r.start} ${r.effect}") { return true }
+        if r.goal is .Layer(i) { if i < r.start || c.any_offers(plan.provides, r.start, i, r.effect) { return true } }
+    }
+    false
+}
+
+/// Make each request reach its evidence: a request whose installation or incoming evidence
+/// would be answered first by something nearer is rebound to it, for its effect only, just
+/// outside the layer that makes it. Then check by walking the layers as the runtime does; a
+/// plan whose layers capture each other's requests is rejected, never run.
+fn Checker.route(mut c: Checker, env: SiteEnv, span: core.Span, mut plan: SitePlan) {
+    if c.needs_frames(plan) {
+        let made = try keyed_layers(plan, env, span, 0)
+        match made {
+            .Ok(layers) => { plan.layers = layers.clone() }
+            .Err(m) => c.unroutable(m.message.clone(), span, mut plan)
+        }
+        return
+    }
+    for n in 0..plan.requests.len() {
+        let start = plan.requests[n].start
+        let goal = plan.requests[n].goal
+        let effect = plan.requests[n].effect.clone()
+        let first: u64 = 0
+        let source: Option<EvidenceSource> = .None
+        match goal {
+            .Layer(_) => { continue }
+            .With(i) => {
+                first = i + 1
+                source = .Some(.With { at: env.withs[i].anchor, effect: effect.clone() })
+            }
+            .Incoming(_) => { if env.entry is .Some(at) { source = .Some(.Incoming { at, effect: effect.clone() }) } }
+        }
+        let hidden = c.any_offers(plan.provides, start, plan.provides.len(), effect)
+        for i in first..env.withs.len() { if c.offers(env.withs[i].effect, effect) { hidden = true } }
+        if !hidden { continue }
+        let .Some(from_) = source else {
+            c.unroutable("A nearer installation of $effect would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)", span, mut plan)
+            return
+        }
+        let _ = try plan.layers.insert(start, .Rebind { source: from_.clone(), effect: effect.clone() })
+        let _ = try plan.provides.insert(start, effect)
+        for j in 0..plan.requests.len() {
+            if plan.requests[j].start > start { plan.requests[j].start += 1 }
+            if plan.requests[j].goal is .Layer(l) && l >= start { plan.requests[j].goal = .Layer(l + 1) }
+            if plan.requests[j].rebind is .Some(l) && l >= start { plan.requests[j].rebind = .Some(l + 1) }
+        }
+        plan.requests[n].rebind = .Some(start)
+    }
+    for r in plan.requests {
+        let first: Option<u64> = .None
+        for i in r.start..plan.layers.len() { if first.is_none() && c.offers(plan.provides[i], r.effect) { first = .Some(i) } }
+        let expected: Option<u64> = if r.goal is .Layer(l) { .Some(l) } else { r.rebind }
+        if first != expected {
+            c.unroutable("The installations selected for this requirement would answer each other's requests of ${r.effect} with the wrong instance; this prototype rejects the program rather than misroute it (spec §5.6.1)", span, mut plan)
+            return
+        }
+    }
+}
+
+struct NoRoute { message: str }
+
+/// Build inside out: bind all the callee's slots together, then surround them with each
+/// canonical installation and its own prerequisite frame. Sibling prerequisites cannot
+/// redirect a request made through a captured slot.
+fn keyed_layers(plan: SitePlan, env: SiteEnv, span: core.Span, start: u64) -> Vec<EvidenceLayer> fails { NoRoute } {
+    let slots = SlotCount { next: Map.new() }
+    let layers: Vec<EvidenceLayer> = []
+    let outer: Vec<EvidenceLayer> = []
+    let bound: Set<u64> = Set.new()
+    for r in plan.requests {
+        if r.start != start { continue }
+        let dest = r.destination ?? r.effect.clone()
+        let slot = slot_name(dest, slots.take_next(dest))
+        match r.goal {
+            .Layer(i) => {
+                let alias = "#canonical${span.start}_$i"
+                if i < start {
+                    layers.push(.Recursive { alias, slot })
+                    continue
+                }
+                if bound.insert(i) {
+                    if plan.layers[i] is .Canonical(name) { outer.push(.Bind { name: name.clone(), alias: alias.clone() }) }
+                    for l in keyed_layers(plan, env, span, i + 1)? { outer.push(l.clone()) }
+                }
+                layers.push(.Forward { alias, slot })
+            }
+            .With(i) => layers.push(.Rebind { source: .With { at: env.withs[i].anchor, effect: r.effect.clone() }, effect: slot })
+            .Incoming(i) => {
+                let .Some(at) = env.entry else { fail NoRoute { message: "Cannot capture incoming ${r.effect} here" } }
+                layers.push(.Rebind { source: .Incoming { at, effect: slot_name(r.effect, i) }, effect: slot })
+            }
+        }
+    }
+    for l in outer { layers.push(l.clone()) }
+    layers
+}
+
+// --- exports ----------------------------------------------------------------------
+
+/// After a group: remember, generalized with the signature of `d`, the arguments of its
+/// tracked requirements (written, or exported by inference) so each call resolves them.
+fn Checker.export_requirements(mut c: Checker, d: ast.FnDecl, sig: Ty) {
+    let name = d.name.name.clone()
+    let tracked = c.keep_tracked(requirements(d.reqs, c.decl_effect_args.lookup(name) ?? []))
+    let params = c.decl_param_needs.lookup(name) ?? []
+    // A caller determines an exported requirement's arguments only through the signature
+    // (and the instances its callable parameters declare).
+    let reachable: Set<u64> = Set.new()
+    c.store.free_vars(sig, mut reachable)
+    for q in params { for i in q.insts { for a in i.args { c.store.free_vars(a, mut reachable) } } }
+    let shared = c.group_alias.lookup(name) ?? name.clone()
+    for e in c.inferred_exports.lookup(shared) ?? [] {
+        // Only the keys need a caller: the evidence chosen by key fixes the determined
+        // arguments (§5.6.6).
+        let vars: Set<u64> = Set.new()
+        for a in first_of(e.inst.args, c.keys_of(e.inst.name, e.inst.args.len())) { c.store.free_vars(a, mut vars) }
+        if !is_subset(vars, reachable) {
+            c.error(AMBIGUOUS, "$name requires ${c.fmt_instance(e.inst.name, e.inst.args)}, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)", e.at)
+            continue
+        }
+        tracked.push(e.inst.clone())
+    }
+    if tracked.is_empty() && params.is_empty() { return }
+    if sig is .Fn(_, _, q) {
+        let folds = if c.store.reqs.contract(q) is .Some(k) { k.folds.clone() } else { [] }
+        c.store.reqs.set_contract(q, Contract { instances: tracked, parameters: params, folds })
+    }
+}
+
+/// A named callee, instantiated with its tracked requirements and its parameters'.
+struct Callee {
+    ty: Ty
+    instances: Vec<Inst>
+    parameters: Vec<ParamInsts>
+}
+
+fn Checker.instantiate_tracked(mut c: Checker, name: str) -> Option<Callee> {
+    let .Some(scheme) = c.globals.lookup(name) else { return .None }
+    let .Fn(_, _, q) = scheme.ty else { return .None }
+    if c.store.reqs.contract(q).is_none() {
+        let .Some(tracked) = c.group_tracked.lookup(name) else { return .None }
+        return .Some(Callee { ty: c.store.instantiate(scheme), instances: tracked.clone(), parameters: c.decl_param_needs.lookup(name) ?? [] })
+    }
+    let sig = c.store.instantiate(scheme)
+    let .Fn(_, _, r) = sig else { return .None }
+    let .Some(k) = c.store.reqs.contract(r) else { return .None }
+    .Some(Callee { ty: sig, instances: k.instances.clone(), parameters: k.parameters.clone() })
+}
+
+/// Report each missing prerequisite of a traversal unless a request site nested inside its
+/// site misses the same evidence for the same key: then the view was built there from a
+/// source that cannot be traversed, and that call already says so.
+fn Checker.report_consequential(mut c: Checker) {
+    for m in std.mem.replace(mut c.consequential, []) {
+        let extent = c.site_extents.lookup(m.at) ?? m.at
+        let inside = false
+        for t in c.traversal_misses {
+            if t.effect == m.effect && t.key == m.key && t.at != m.at && extent.start <= t.at.start && t.at.end <= extent.end { inside = true }
+        }
+        if !inside { c.error(TYPE_MISMATCH, m.message.clone(), m.at) }
+    }
+}
+
+/// Record that the request anchored at `anchor` covers `text`.
+fn Checker.extend_site(mut c: Checker, anchor: core.Span, text: core.Span) {
+    let e = c.site_extents.lookup(anchor) ?? text
+    c.site_extents.insert(anchor, core.Span.new(std.num.min(e.start, text.start), std.num.max(e.end, text.end)))
+}

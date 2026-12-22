@@ -250,7 +250,13 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
     let edges: Vec<Vec<u64>> = []
     for g in nodes {
         let targets: Vec<u64> = []
-        for n in mentions(p.decls[g.index]) { if index.lookup(n) is .Some(i) { targets.push(i) } }
+        let named = mentions(p.decls[g.index])
+        for n in named { if index.lookup(n) is .Some(i) { targets.push(i) } }
+        if p.decls[g.index] is .Fn(d) {
+            let unused: Vec<bool> = []
+            for q in d.params { unused.push(q.ty.is_none() && !list_has(named, q.name.name)) }
+            c.unused_params.insert(d.name.name.clone(), unused)
+        }
         targets.sort()
         edges.push(targets)
     }
@@ -268,12 +274,14 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.deferred_generic = []
     c.deferred_receivers = []
     c.deferred_rows = []
+    c.closures = []
     let sigs: Vec<Ty> = []
     for i in group {
         let sig = c.signature_of(p.decls[i])
         c.globals.insert(p.decls[i].name().name.clone(), Scheme.mono(sig.clone()))
         sigs.push(sig)
     }
+    c.group_requirements(p, group)
     for k in 0..group.len() {
         match p.decls[group[k]] {
             .Fn(d) => c.check_fn(d, sigs[k])
@@ -295,14 +303,45 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
             c.incomplete("Comparison of a value whose type is generic here; that it is comparable is not checked", d.at)
         }
     }
+    c.decide_sites()
+    c.route_group_calls()
+    // member rows: export_prerequisites of each implementation of the group.
     c.check_deferred()
     c.report_violations()
     c.report_shared_installs()
     // Type parameters are rigid only inside their declaration; generalized after.
     for f in std.mem.replace(mut c.fn_type_params, []) { for t in f.types { c.store.release(t.ty) } }
+    for t in std.mem.replace(mut c.omitted_rigid, []) { c.store.release(t) }
     for r in std.mem.replace(mut c.rigid_rows, []) { c.store.reqs.release(r) }
     c.store.level = 0
-    for k in 0..group.len() { c.globals.insert(p.decls[group[k]].name().name.clone(), Scheme { level: 0, ty: sigs[k].clone() }) }
+    c.group_tracked = Map.new()
+    for k in 0..group.len() {
+        if p.decls[group[k]] is .Fn(d) { c.export_requirements(d, sigs[k]) }
+        c.globals.insert(p.decls[group[k]].name().name.clone(), Scheme { level: 0, ty: sigs[k].clone() })
+    }
+    for shared in c.group_alias.values() { let _ = c.inferred_exports.remove(shared) }
+    c.group_alias = Map.new()
+}
+
+/// What the members of the group write in their `requires` clauses, and the layout the
+/// others share.
+fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
+    c.group_tracked = Map.new()
+    c.group_alias = Map.new()
+    c.group_calls = []
+    let shared = ""
+    for i in group {
+        if p.decls[i] is .Fn(d) {
+            let name = d.name.name.clone()
+            if effects_of(d.reqs).is_none() {
+                if shared.is_empty() { shared = name.clone() }
+                c.group_alias.insert(name, shared.clone())
+            } else {
+                let tracked = c.keep_tracked(requirements(d.reqs, c.decl_effect_args.lookup(name) ?? []))
+                if !tracked.is_empty() { c.group_tracked.insert(name, tracked) }
+            }
+        }
+    }
 }
 
 /// Re-examine, before the group is generalized, the decisions taken while a type or
@@ -318,8 +357,13 @@ fn Checker.check_deferred(mut c: Checker) {
 fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
     let outer = c.type_site
     c.type_site = .Some(d.span())
+    c.omit_rigid = true
     let sig = c.signature_at(d)
+    c.omit_rigid = false
     c.type_site = outer
+    c.type_params = []
+    c.row_params = []
+    c.decl_effect_args.insert(d.name().name.clone(), std.mem.replace(mut c.effect_args_here, []))
     sig
 }
 
@@ -330,11 +374,14 @@ fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>) {
             c.error(DUPLICATE_DECLARATION, "$name declares type parameter ${q.name} twice", q.span)
             continue
         }
-        written.push(NamedTy { name: q.name.clone(), ty: c.store.rigid(q.name) })
+        let t = c.store.rigid(q.name)
+        if c.kind_params.contains(q.span) { if t is .Var(v) { let _ = c.effect_vars.insert(v) } }
+        written.push(NamedTy { name: q.name.clone(), ty: t })
     }
     c.fn_type_params.push(NamedTys { name: name.clone(), types: written.clone() })
     c.type_params = written
     c.row_params = []
+    c.effect_args_here = []
 }
 
 fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
@@ -343,6 +390,10 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
         .Fn(f) => {
             c.type_param_scope(f.name.name, f.type_params)
             let params = c.param_types(f.params)
+            let needs: Vec<ParamInsts> = []
+            for k in 0..c.param_needs_here.len() { if c.param_needs_here[k].clone() is .Some(insts) { needs.push(ParamInsts { index: k, insts: insts.clone() }) } }
+            c.param_needs_here = []
+            if !needs.is_empty() { c.decl_param_needs.insert(f.name.name.clone(), needs) }
             let ret = if f.ret is .Some(t) { c.resolve(t) } else { c.store.fresh() }
             let req = c.decl_row(f.reqs, f.name.name, f.span)
             sig = ty_fn(params, ret, req)
@@ -350,7 +401,10 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
         .Impl(i) => {
             let name = i.name.name.clone()
             c.type_param_scope(name, i.type_params)
+            let args = c.effect_args(i.effect.name, i.effect_args, i.effect.span, .Forbid)
+            c.effect_args_here.push(Inst { name: i.effect.name.clone(), args })
             let params = c.param_types(i.params)
+            c.param_needs_here = []
             c.setup_fails.insert(name.clone(), c.store.open_row())
             let resumes = false
             for k in i.clauses { if k.resume.is_some() { resumes = true } }
@@ -360,20 +414,20 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
             let deps = c.decl_row(i.reqs, "impl $name", i.span)
-            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: [], params, answer, input, deps }))
+            // The header's own arguments are first.
+            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps }))
         }
         .Machine(m) => {
             let name = m.name.name.clone()
             c.type_param_scope(name, [])
             let params = c.param_types(m.params)
+            c.param_needs_here = []
             c.setup_fails.insert(name.clone(), c.store.open_row())
             let deps = c.declared_row(m.reqs, "machine $name", m.span)
             sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, deps }))
         }
         _ => {}
     }
-    c.type_params = []
-    c.row_params = []
     sig
 }
 
@@ -391,19 +445,24 @@ fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
 pub fn check(written: ast.Program) -> CheckReport {
     let c = Checker.new()
     if gate(written) is .Some(what) { return CheckReport { status: .Incomplete, diagnostics: [], types: [], elaboration: Elaboration.new(), unported: .Some(what.clone()) } }
-    // Iterate, Reverse and Wait are always in scope.
-    c.prelude_ops = ["Start", "Next", "Start", "Next", "Sleep", "Receive"]
+    // Wait is always in scope.
+    c.prelude_ops = ["Sleep", "Receive"]
     let lifted = lift(written)
+    for n in lifted.library { let _ = c.library.insert(n.clone()) }
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
     c.store.includes = lifted.includes.clone()
     let p = lifted.program.clone()
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)
+    c.collect_canonicals(p)
     c.check_groups(p)
+    c.report_consequential()
     let types: Vec<DeclType> = []
     let has_error = Status.of(c.diags) == Status.Rejected
     for n in c.order.clone() {
+        // The prelude's declarations are the library's, not the program's.
+        if c.library.contains(n) || n.starts_with(syntax.STANDARD_ITERATE) { continue }
         let .Some(g) = c.decls.lookup(n) else { continue }
         let .Some(scheme) = c.globals.lookup(n) else { continue }
         if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
@@ -425,5 +484,8 @@ pub fn check(written: ast.Program) -> CheckReport {
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
     let elaboration = Elaboration.new()
     elaboration.insertions = c.insertions.clone()
+    elaboration.canonical = c.canonical_wraps.clone()
+    elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
+    elaboration.labels = c.labels.clone()
     CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }
 }

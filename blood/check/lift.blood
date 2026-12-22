@@ -1,7 +1,7 @@
-/// Desugaring before checking (port of telos-check/src/lift.rs): interface inclusion
-/// (spec §5.6.5) and implementation spreads (§6.1.2). Generic effects are gated, so an
-/// included interface never needs its type arguments substituted. Implementation
-/// expressions, constructor paths, member rows and the traversal prelude are not ported.
+/// Desugaring before checking (port of telos-check/src/lift.rs): the traversal prelude and
+/// the requests of `for` loops, interface inclusion (spec §5.6.5) and implementation spreads
+/// (§6.1.2). Inclusion with type arguments is gated. Implementation expressions, constructor
+/// paths and member rows are not ported.
 namespace check
 
 struct LiftError {
@@ -15,6 +15,8 @@ struct Lifted {
     errors: Vec<LiftError>
     /// Each effect's transitively included interfaces, in expansion order.
     includes: Map<str, Vec<str>>
+    /// The declarations of the traversal prelude linked into the program.
+    library: Vec<str>
 }
 
 /// An operation with the interface declaring it.
@@ -34,8 +36,11 @@ struct Expansion {
     errors: Vec<LiftError>
 }
 
-fn lift(p: ast.Program) -> Lifted {
-    let out = Lifted { program: p.clone(), errors: [], includes: Map.new() }
+fn lift(written: ast.Program) -> Lifted {
+    let p = written.clone()
+    let library = syntax.link_iterate(mut p)
+    syntax.visit_expressions(mut p) { e => add_traversal(mut e) }
+    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library }
     let x = Expansion { effects: Map.new(), done: Map.new(), errors: [] }
     for d in p.decls { if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
     // Source order, so a cycle is reported from its first declaration.
@@ -59,6 +64,27 @@ fn lift(p: ast.Program) -> Lifted {
     out.errors = x.errors.clone()
     expand_spreads(mut out)
     out
+}
+
+/// Give a `for` loop its requests (spec §2.2): `Iterate.Start(#source)` and
+/// `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the checker
+/// records one resolution site for the loop and routes them alike.
+fn add_traversal(mut e: ast.Expr) {
+    let next: Option<ast.Loop> = .None
+    if e.kind is .Loop(l) { if l.view().kind is .For { traversal, .. } { if traversal.is_none() { next = .Some(l.view().to_owned()) } } }
+    let .Some(found) = next else { return }
+    let l = found.clone()
+    let anchor = core.Span.new(e.span.start, e.span.start + 3)
+    let made = ast.Traversal { anchor, start: iterate_request("Start", [ast.TRAVERSAL_SOURCE], anchor), next: iterate_request("Next", [ast.TRAVERSAL_SOURCE, ast.TRAVERSAL_STATE], anchor) }
+    if found.kind is .For { binder, items, .. } { l.kind = .For { binder: binder.clone(), items: items.clone(), traversal: .Some(Box.new(made)) } }
+    e.kind = .Loop(Box.new(l))
+}
+
+fn iterate_request(op: str, names: Vec<str>, at: core.Span) -> ast.Expr {
+    let args: Vec<ast.Arg> = []
+    for n in names { args.push(.Expr(ast.Expr { kind: .Var(n.clone()), span: at })) }
+    let callee = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(syntax.ITERATE), span: at }), name: ast.Ident { name: op.clone(), span: at } }, span: at }
+    ast.Expr { kind: .Call { callee: Box.new(callee), args, open: at }, span: at }
 }
 
 fn Expansion.fail_(mut x: Expansion, code: str, move message: str, at: core.Span) { x.errors.push(LiftError { code: code.clone(), message: move message, at }) }

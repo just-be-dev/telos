@@ -1,0 +1,143 @@
+/// Type arguments of effects (port of the generic-effect part of
+/// telos-check/src/checker/mod.rs): the instances a `requires` clause or an `impl` header
+/// writes, omitted determined arguments, and `Impl<..>` types.
+namespace check
+
+/// What an omitted trailing determined type argument stands for (spec §5.6.6).
+@derive(Copy, Eq)
+enum Omit {
+    /// Not allowed: an implementation head writes all of them.
+    Forbid
+    /// A fresh inference variable, fixed by the evidence where it is selected.
+    Fresh
+    /// An abstract type: the evidence the declaration receives fixes it.
+    Rigid
+}
+
+/// The number of type parameters of a declared effect.
+fn Checker.effect_params(c: Checker, name: str) -> u64 { c.effect_arity.lookup(name) ?? 0 }
+
+/// Whether `name` is a written type parameter that stands for one effect.
+fn Checker.effect_var(c: Checker, name: str) -> Option<u64> {
+    if named_ty(c.type_params, name) is .Some(t) { if t is .Var(v) && c.effect_vars.contains(v) { return .Some(v) } }
+    .None
+}
+
+/// The effects a `requires` clause lists, with their type arguments resolved and checked
+/// and added to `effect_args_here`; a listed row parameter is added to `spreads` instead.
+fn Checker.written_effects(mut c: Checker, r: ast.Requires, mut spreads: Set<u64>) -> Vec<str> {
+    let set: Vec<str> = []
+    let effects = r.effects ?? []
+    let mark = c.effect_args_here.len()
+    for i in 0..effects.len() {
+        let e = effects[i]
+        let given: Vec<ast.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
+        if c.effect_var(e.name) is .Some(v) {
+            if !given.is_empty() {
+                c.error(REQUIREMENTS, "An effect parameter is already applied", e.span)
+                continue
+            }
+            c.effect_args_here.push(Inst { name: "$PARAM_SLOT${e.name}", args: [.Var(v)] })
+            let _ = names_add(mut set, e.name)
+            continue
+        }
+        if c.row_param(e.name) is .Some(q) {
+            let _ = spreads.insert(q)
+            continue
+        }
+        if !c.is_effect(e.name) { c.error(REQUIREMENTS, "requires names ${e.name}, which is not an effect", e.span) }
+        let args = c.effect_args(e.name, given, e.span, if c.omit_rigid { .Rigid } else { .Fresh })
+        // §5.6.6: requirements of one declaration with equal keys are one requirement;
+        // their determined arguments are unified.
+        if names_has(set, e.name) && c.merge_same_key(mark, e.name, args, e.span) { continue }
+        if !args.is_empty() { c.effect_args_here.push(Inst { name: e.name.clone(), args }) }
+        let _ = names_add(mut set, e.name)
+    }
+    set
+}
+
+/// The instances added to `effect_args_here` after `mark`, removed from it.
+fn Checker.split_written(mut c: Checker, mark: u64) -> Vec<Inst> {
+    let out = c.effect_args_here.slice(mark, c.effect_args_here.len())
+    c.effect_args_here.truncate(mark)
+    out
+}
+
+/// Resolve the type arguments written after an effect name, checking their number against
+/// its declaration. Where `omit` allows, trailing determined arguments may be left out
+/// (spec §5.6.6): each stands for a distinct type the evidence fixes.
+fn Checker.effect_args(mut c: Checker, effect: str, args: Vec<ast.Type>, span: core.Span, omit: Omit) -> Vec<Ty> {
+    let resolved = c.resolve_args(effect, args)
+    let .Some(sig) = c.effects.lookup(effect) else { return resolved }
+    let arity = sig.arity
+    let keys = sig.keys
+    let names = sig.param_names.clone()
+    let n = args.len()
+    if n < (if omit == Omit.Forbid { arity } else { keys }) || n > arity {
+        let message = if keys == arity { "$effect takes $arity type argument(s), got $n" } else if omit == Omit.Forbid && n >= keys && n < arity {
+            "An implementation head writes every type argument of $effect, its determined parameters ${names_from(names, keys)} included; got $n of $arity (spec §5.6.6)"
+        } else {
+            "$effect takes $keys to $arity type argument(s): its key ${names_to(names, keys)} and then, optionally, its determined ${names_from(names, keys)}; got $n (spec §5.6.6)"
+        }
+        c.error(UNKNOWN_TYPE, message, c.type_at(span))
+        return resolved
+    }
+    if resolved.len() < arity {
+        let shown: Vec<str> = []
+        for t in first_of(resolved, keys) { shown.push(c.fmt(t)) }
+        for i in resolved.len()..arity {
+            let t = if omit == Omit.Rigid { c.store.rigid("${names[i]} of $effect<${std.text.join(shown, ", ")}>") } else { c.store.fresh() }
+            if omit == Omit.Rigid {
+                if t is .Var(v) { let _ = c.omitted_vars.insert(v) }
+                c.omitted_rigid.push(t.clone())
+            }
+            resolved.push(t)
+        }
+    }
+    resolved
+}
+
+fn Checker.is_omitted(c: Checker, t: Ty) -> bool { if c.store.prune(t) is .Var(v) { c.omitted_vars.contains(v) } else { false } }
+
+/// A second requirement of `effect` in one row: when its keys equal an earlier entry's, it
+/// is that requirement and its determined arguments are unified with the earlier ones.
+fn Checker.merge_same_key(mut c: Checker, mark: u64, effect: str, args: Vec<Ty>, span: core.Span) -> bool {
+    let .Some(keys) = c.key_count(effect) else { return false }
+    let earlier: Option<Vec<Ty>> = .None
+    for i in mark..c.effect_args_here.len() {
+        let e = c.effect_args_here[i]
+        if earlier.is_none() && e.name == effect && e.args.len() == args.len() && keys <= e.args.len() && c.store.same_first(e.args, args, keys) { earlier = .Some(e.args.clone()) }
+    }
+    let .Some(prior) = earlier else { return false }
+    let at = c.type_at(span)
+    for i in keys..args.len() {
+        // Two abbreviations of the same requirement share one abstract output. An explicit
+        // output refines an omitted one in either order.
+        if c.is_omitted(args[i]) { c.store.release(args[i]) } else if c.is_omitted(prior[i]) { c.store.release(prior[i]) }
+        let _ = c.unify(TYPE_MISMATCH, at, "", prior[i], args[i])
+    }
+    true
+}
+
+/// `Impl<A, B, E>` (spec §6.1.8): an installer of effect `E` configured with arguments of
+/// types `A` and `B`.
+fn Checker.resolve_installer(mut c: Checker, args: Vec<ast.Type>, span: core.Span) -> Ty {
+    if args.is_empty() {
+        c.error(UNKNOWN_TYPE, "Impl<...> names at least the implemented effect", span)
+        return .Unknown
+    }
+    let last = args[args.len() - 1]
+    let .Name { name, args: given } = last.kind else {
+        c.error(UNKNOWN_TYPE, "Installation contracts with failures or requirements inside Impl<...> are not supported by this prototype", span)
+        return .Unknown
+    }
+    if !c.is_effect(name.name) {
+        c.error(UNKNOWN_TYPE, "The last argument of Impl<...> must name an effect; ${name.name} is not one", span)
+        return .Unknown
+    }
+    let effect_args = c.effect_args(name.name, given, span, .Forbid)
+    let params: Vec<Ty> = []
+    for i in 0..args.len() - 1 { params.push(c.resolve(args[i])) }
+    let deps = c.store.req()
+    .Handler(Box.new(HandlerTy { name: "", effect: name.name.clone(), args: effect_args, params, answer: .None, input: .None, deps }))
+}

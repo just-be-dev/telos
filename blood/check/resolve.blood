@@ -1,6 +1,6 @@
 /// Type annotations (port of the annotation part of telos-check/src/checker/mod.rs).
-/// Type arguments of effects, installers (`Impl<..>`), request types and full rows are
-/// refused by the gate before checking starts (see gate.blood).
+/// Request types and full rows are refused by the gate before checking starts (see
+/// gate.blood); type arguments of effects are in effect_args.blood.
 namespace check
 
 /// Resolve `node` with diagnostics located at `site`, the construct that writes it.
@@ -35,7 +35,10 @@ fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
             let ps = c.resolve_all(params)
             let r: Ty = .Unit
             if ret is .Some(t) { r = c.resolve(t.view()) }
+            let mark = c.effect_args_here.len()
             let row = c.callable_row(reqs, node.span)
+            let written = c.split_written(mark)
+            if !written.is_empty() { c.store.reqs.set_layout(row, written) }
             ty_fn(ps, r, row)
         }
         .Full { .. } => c.not_ported("full row")
@@ -74,24 +77,11 @@ fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>) -> RowParts {
                 c.error(REQUIREMENTS, "..${s.name} spreads a requirement row; declare it as a type parameter (spec §5.8)", c.type_at(s.span))
             }
         }
-        if r.effects is .Some(effects) { names = .Some(c.written_effects(effects, mut spreads)) }
+        if r.effects.is_some() { names = .Some(c.written_effects(r, mut spreads)) }
     }
     let sorted = spreads.items()
     sorted.sort()
     RowParts { names, spreads: sorted }
-}
-
-fn Checker.written_effects(mut c: Checker, effects: Vec<ast.Ident>, mut spreads: Set<u64>) -> Vec<str> {
-    let set: Vec<str> = []
-    for e in effects {
-        if c.row_param(e.name) is .Some(q) {
-            let _ = spreads.insert(q)
-            continue
-        }
-        if !c.is_effect(e.name) { c.error(REQUIREMENTS, "requires names ${e.name}, which is not an effect", e.span) }
-        let _ = names_add(mut set, e.name)
-    }
-    set
 }
 
 /// The row of a callable type `fn(..) -> B requires ...`.
@@ -166,7 +156,7 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     let span = c.type_at(node)
     if simple_type(name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if named_ty(c.type_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
-    if name == "Impl" { return c.not_ported("installer type Impl<..>") }
+    if name == "Impl" { return c.resolve_installer(args, span) }
     if name == "Effect" { return c.not_ported("request type Effect<..>") }
     if name == "Option" { return if c.arity(name, args, 1, span) { ty_option(c.resolve(args[0])) } else { .Unknown } }
     if name == "List" { return if c.arity(name, args, 1, span) { ty_list(c.resolve(args[0])) } else { .Unknown } }

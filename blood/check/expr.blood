@@ -1,7 +1,5 @@
 /// Statements and expressions (port of telos-check/src/checker/expr.rs without calls,
-/// which are in call.blood). What Rust routes through typed evidence (canonical
-/// implementations, generic effects, member rows) is refused by the gate, so the
-/// `needs` a function value carries there are always empty and are not tracked here.
+/// which are in call.blood).
 namespace check
 
 fn dotted(e: ast.Expr) -> bool {
@@ -95,14 +93,22 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             let declared: Option<Ty> = .None
             if ty is .Some(t) { declared = .Some(c.resolve_at(s.span, t)) }
             c.context = declared.clone()
+            // An immutable binding follows a function value's generic requirements to its
+            // calls (spec §5.6.1); a cell could be reassigned.
+            let follow = !mutable
+            if declared is .Some(d) { if d is .Fn(_, _, _) { follow = false } }
+            let needs: Option<Needs> = .None
+            c.consuming = follow
             let t = c.expr(init)
+            c.consuming = false
+            if follow { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { needs = .Some(v.needs.clone()) } }
             if declared is .Some(d) {
                 let context = if name.name.starts_with("#binding") { "The annotated pattern" } else { "let ${name.name}" }
                 let _ = c.flow(TYPE_MISMATCH, init.anchor(), context, t, d)
                 if !c.never(t) { t = d.clone() }
             }
             let never = c.never(t)
-            if mutable { c.define_cell(name.name, t) } else { c.scope.define(name.name, t) }
+            if mutable { c.define_cell(name.name, t) } else if init.kind is .Incoming { effect, slot } { c.define_incoming(name.name, t, effect, slot) } else { c.define_value(name.name, t, needs) }
             if never { .Never } else { .Unit }
         }
         .Assign { name, value } => {
@@ -175,10 +181,42 @@ fn Checker.exprs(mut c: Checker, items: Vec<ast.Expr>) -> Vec<Ty> {
     out
 }
 
+/// A projected callable gets its slots from its type. A value entering storage gets a
+/// distinct occurrence at which to adapt its slot order.
 fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+    let consuming = std.mem.replace(mut c.consuming, false)
     let t = c.expr_kind(e, capture)
     c.expr_types.push_entry(expr_key(e), t.clone())
+    if c.value_needs.is_none() { if c.store.prune(t) is .Fn(_, _, q) && c.store.reqs.has_layout(q) { c.value_needs = .Some(ValueNeeds { needs: .Stored(q), span: e.anchor() }) } }
+    if !consuming { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { return c.store_value(t, v) } }
     t
+}
+
+struct Consumed {
+    ty: Ty
+    needs: Option<ValueNeeds>
+}
+
+/// Check `e` where its function value's generic requirements are followed: they are
+/// returned directly to the caller.
+fn Checker.consumed(mut c: Checker, e: ast.Expr) -> Consumed {
+    c.consuming = true
+    let ty = c.expr(e)
+    c.consuming = false
+    Consumed { ty, needs: std.mem.replace(mut c.value_needs, .None) }
+}
+
+/// The receiver a named requirement (`requires E as name`) binds.
+fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident, slot: u64) {
+    let instance: Option<Vec<Ty>> = .None
+    let at: u64 = 0
+    for d in c.site_env.declared { if d.name == effect.name {
+        if at == slot { instance = .Some(d.args.clone()) }
+        at += 1
+    } }
+    if !c.effects.contains(effect.name) { c.error(REQUIREMENTS, "A named requirement must select a concrete interface", effect.span) }
+    let depth = c.scope.depth
+    c.scope.bind(name, Binding { ty: ty.clone(), mutable: false, cell: .None, depth, instance })
 }
 
 fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
@@ -220,7 +258,10 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             .Unknown
         }
         .Propagate { operand, .. } => c.propagate(operand.view(), e.anchor())
-        .Call { callee, args, .. } => c.call(callee.view(), args, e.anchor(), capture, hint)
+        .Call { callee, args, .. } => {
+            c.extend_site(e.anchor(), e.span)
+            c.call(callee.view(), args, e.anchor(), capture, hint)
+        }
         .Index { object, index, open } => {
             let o = c.expr(object.view())
             let i = c.expr(index.view())
@@ -259,7 +300,9 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Provision(_) => c.not_ported("provision list")
         .Impl(_) => c.not_ported("implementation expression")
         .Request(_, _) => c.not_ported("request description")
-        .Evidence(_) | .Incoming { .. } => c.not_ported("named requirement")
+        // Added by the elaboration after checking.
+        .Evidence(_) => .Unknown
+        .Incoming { effect, .. } => .Live(effect.name.clone())
     }
 }
 
@@ -304,9 +347,9 @@ fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
             let t = c.expr(cond)
             let _ = c.flow(TYPE_MISMATCH, cond.anchor(), "while condition", t, .Bool)
         }
-        .For { binder, items, .. } => {
+        .For { binder, items, traversal } => {
             let t = c.expr(items)
-            let item = c.for_item(items, t)
+            let item = c.for_item(items, t, traversal)
             c.loop_binder(binder, item)
         }
     }
@@ -321,26 +364,39 @@ fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
     result
 }
 
-/// The type of the items `for` binds from a source of type `t` (spec §2.2). Rust asks for
-/// `Iterate` evidence; for a list, a range or a view the evidence is the prelude's and
-/// its item type is the one Rust itself uses for an unelaborated loop. Any other source
-/// needs the evidence machinery, which is not ported; so does a list whose item type is
-/// still open, since the evidence would decide the item only when the group is complete.
-fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty) -> Ty {
+/// The type of the items `for` binds from a source of type `t` (spec §2.2). The loop's
+/// traversal requests are checked as ordinary requests of `Iterate`, in the environment
+/// outside the body: their one resolution site (at the `for` keyword) selects the evidence.
+fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, traversal: Option<Box<ast.Traversal>>) -> Ty {
     let q = c.store.prune(t)
-    let vars: Set<u64> = Set.new()
-    c.store.free_vars(q, mut vars)
-    for v in vars.items_view() { if c.store.rigid_of(.Var(v)).is_none() { return c.not_ported("for over a source of undetermined type") } }
+    if q is .Never || q is .Unknown { return .Unknown }
+    if q is .Str {
+        c.error(TYPE_MISMATCH, "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values", items.anchor())
+        return .Unknown
+    }
+    if traversal is .Some(boxed) {
+        let v = boxed.view()
+        c.traversal_sources.insert(v.anchor, items.span)
+        c.extend_site(v.anchor, items.span)
+        c.scope.define(ast.TRAVERSAL_SOURCE, t.clone())
+        let state = c.expr(v.start)
+        c.scope.define(ast.TRAVERSAL_STATE, state.clone())
+        let step = c.expr(v.next)
+        // The evidence decides the item type, even for a list.
+        let item = c.store.fresh()
+        let _ = c.flow(TYPE_MISMATCH, v.anchor, "for", step, ty_option(.Tuple([item.clone(), state])))
+        return item
+    }
+    // Unelaborated: only the built-in traversals.
     match q {
-        .Never | .Unknown => .Unknown
-        .Str => {
-            c.error(TYPE_MISMATCH, "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values", items.anchor())
-            .Unknown
-        }
         .List(i) => i.view().to_owned()
         .Range => .Int
         .View(v) => v.item()
-        _ => c.not_ported("for over a source without a built-in traversal")
+        _ => {
+            let item = c.store.fresh()
+            let _ = c.flow(TYPE_MISMATCH, items.anchor(), "for", t, ty_list(item.clone()))
+            item
+        }
     }
 }
 
@@ -401,9 +457,10 @@ fn Checker.is_prelude(c: Checker, name: str) -> bool { !c.scope.has(name) && !c.
 fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     if c.scope.lookup(name) is .Some(local) {
         c.touch(local, span)
+        if local.needs is .Some(n) { c.value_needs = .Some(ValueNeeds { needs: n.clone(), span }) }
         return local.ty.clone()
     }
-    if c.globals.lookup(name) is .Some(scheme) { return c.store.instantiate(scheme) }
+    if c.globals.lookup(name) is .Some(scheme) { return c.global_value(name, scheme, span) }
     if c.decls.lookup(name) is .Some(g) {
         match g.kind {
             .Effect => { return .Effect(name.clone()) }
@@ -419,6 +476,24 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
         return .Unknown
     }
     c.prelude_value(name, span)
+}
+
+/// A declared function, implementation or machine as a value or callee.
+fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Span) -> Ty {
+    if !c.want_callee_args { if scheme.ty is .Fn(params, _, _) { if any_label(params) {
+        c.error(RECORD, "Call a label-polymorphic function directly to determine its field", span)
+    } } }
+    let callee = std.mem.replace(mut c.want_callee_args, false)
+    let .Some(made) = c.instantiate_tracked(name) else { return c.store.instantiate(scheme) }
+    if callee {
+        c.callee_req_args = .Some(made.instances.clone())
+        c.callee_param_needs = made.parameters.clone()
+        return made.ty.clone()
+    }
+    // Its generic requirements go with the value.
+    let needs = c.generic_needs(made.instances)
+    if !needs.is_empty() { c.value_needs = .Some(ValueNeeds { needs: .Fixed(needs), span }) }
+    made.ty.clone()
 }
 
 fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
@@ -449,10 +524,20 @@ fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
     .Unknown
 }
 
-/// The types of parameters; an unannotated one is a fresh variable.
+/// The types of parameters; an unannotated one is a fresh variable. The instances a
+/// callable parameter's `requires` clause writes are its own (`param_needs_here`), not the
+/// declaration's.
 fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
     let out: Vec<Ty> = []
-    for q in params { if q.ty is .Some(t) { out.push(c.resolve(t)) } else { out.push(c.store.fresh()) } }
+    let needs: Vec<Option<Vec<Inst>>> = []
+    for q in params {
+        let mark = c.effect_args_here.len()
+        let t = if q.ty is .Some(w) { c.resolve(w) } else { c.store.fresh() }
+        c.effect_args_here.truncate(mark)
+        needs.push(if t is .Fn(_, _, r) { c.store.reqs.layout(r) } else { .None })
+        out.push(t)
+    }
+    c.param_needs_here = move needs
     out
 }
 
@@ -460,6 +545,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     let outer_site = c.type_site
     c.type_site = .Some(span)
     let params = c.param_types(l.params)
+    let param_needs = std.mem.replace(mut c.param_needs_here, [])
     c.type_site = outer_site
     let output: Option<Ty> = .None
     let unit_context = false
@@ -472,17 +558,38 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
             }
         }
     } }
-    if l.reqs is .Some(r) { if r.effects is .Some(effects) {
+    // The type arguments it writes are the keys of its requests of those effects; the
+    // enclosing declaration's apply to the others.
+    let mark = c.effect_args_here.len()
+    if l.reqs is .Some(r) {
         let ignored: Set<u64> = Set.new()
         c.type_site = .Some(span)
-        let _ = c.written_effects(effects, mut ignored)
+        let _ = c.written_effects(r, mut ignored)
         c.type_site = outer_site
-    } }
+    }
     let req = c.declared_row(l.reqs, "closure", span)
+    let written = c.split_written(mark)
+    let outer_args = c.effect_args_here.clone()
+    c.effect_args_here = written.clone()
+    for a in outer_args {
+        let hidden = false
+        for w in written { if w.name == a.name { hidden = true } }
+        if !hidden { c.effect_args_here.push(a.clone()) }
+    }
+    // A closure runs where it is called: the installations around it here are not its
+    // evidence (§5.6.1). What it leaves unresolved, its callers supply.
+    let closure = c.new_closure()
+    let own = requirements(l.reqs, written)
+    for i in own { if c.generic_effect(i.name) { c.closures[closure].push(Export { inst: i.clone(), at: span }) } }
+    let env = SiteEnv { kind: .Closure, written: effects_of(l.reqs).is_some(), declared: own, entry: .Some(l.body.span), closure: .Some(closure) }
+    let saved_env = std.mem.replace(mut c.site_env, move env)
     c.scope.enter()
     c.scope.depth += 1
     c.push_req_frame(req)
-    for i in 0..params.len() { c.scope.define(l.params[i].name.name, params[i].clone()) }
+    for i in 0..params.len() {
+        let needs: Option<Needs> = if param_needs[i].clone() is .Some(n) { .Some(.Fixed(n.clone())) } else { .None }
+        c.define_value(l.params[i].name.name, params[i].clone(), needs)
+    }
     let declared: Option<Ty> = if unit_context { .Some(.Unit) } else { .None }
     if l.ret is .Some(t) { declared = .Some(c.resolve_at(span, t)) }
     let b = c.fn_boundary("This closure", declared)
@@ -495,8 +602,11 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     c.loops = move loops
     let ret = c.complete(c.pop_boundary(), declared, "This closure", .Value, .Some(l.body.span))
     c.pop_req_frame()
+    c.site_env = move saved_env
+    c.effect_args_here = move outer_args
     c.scope.depth -= 1
     c.scope.leave()
+    c.value_needs = .Some(ValueNeeds { needs: .Closure(closure), span })
     ty_fn(params, ret, req)
 }
 
@@ -599,7 +709,17 @@ fn Checker.names_prelude(c: Checker, object: ast.Expr, name: str) -> bool { if o
 fn starts_uppercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
 
 fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Ty {
-    if object.kind is .TypePath(_, _) { return c.not_ported("type-qualified member") }
+    let op_callee = std.mem.replace(mut c.op_callee, false)
+    // A qualified operation fixes the key before ambient evidence is considered.
+    let explicit: Option<Vec<Ty>> = .None
+    let qualified = ""
+    if object.kind is .TypePath(t, owner) {
+        let given: Option<Vec<ast.Type>> = .None
+        if c.is_effect(owner) { if t.view().kind is .Name { args, .. } { given = .Some(args.clone()) } }
+        let .Some(args) = given else { return c.selected_constructor(c.resolve(t.view()), name, at) }
+        explicit = .Some(c.effect_args(owner, args, t.view().span, .Fresh))
+        qualified = owner.clone()
+    }
     if c.qualified_ctor(object, name, at) is .Some(t) { return t.clone() }
     if c.names_prelude(object, "List") { return c.list_function(name, at) }
     if c.names_prelude(object, "Range") {
@@ -612,7 +732,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         c.error(UNKNOWN_NAME, "String has no function $name; it has String.scalars(text)", at)
         return .Unknown
     }
-    let t = c.expr(object)
+    let t: Ty = if explicit.is_some() { .Effect(qualified) } else { c.expr(object) }
     let o = c.store.prune(t)
     let effect = ""
     match o {
@@ -644,22 +764,47 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         }
     }
     let op: Option<OpSig> = .None
-    if c.effects.lookup(effect) is .Some(s) { op = s.op(name) }
+    let args: Vec<Ty> = []
+    let found = if explicit is .Some(written) { c.selected_signature(effect, written, at) } else { c.effect_here(effect, at) }
+    if found is .Some(u) {
+        op = u.sig.op(name)
+        args = u.args.clone()
+    }
     let .Some(sig) = op else {
         c.error(UNKNOWN_OPERATION, "$effect has no operation $name", at)
         return .Unknown
     }
+    if !(o is .Effect(_)) && c.generic_effect(effect) { c.referenced_instance(object, effect, name, args, at) }
     // Through the default route the request needs an implementation of the effect;
     // through a live reference it goes to that installation (§5).
     let ambient = o is .Effect(_)
     // An operation without parameters executes when selected.
+    // A request of an effect with canonical implementations finds its evidence by its type
+    // arguments (§5.6.1), decided at the end of the group.
+    let tracked = ambient && c.tracked_effect(effect)
     if sig.params.is_empty() {
-        if ambient { c.require(effect) }
+        if tracked { c.require_at(effect, args, at) } else if ambient { c.require(effect) }
         return sig.answer.clone()
     }
     let req = c.store.req()
-    if ambient { c.store.reqs.add(req, [effect.clone()]) }
+    if tracked && op_callee { c.pending_ambient = .Some(Inst { name: effect, args }) } else if ambient {
+        // The request's instance goes with the value.
+        if c.generic_effect(effect) { c.value_needs = .Some(ValueNeeds { needs: .Fixed([Inst { name: effect.clone(), args }]), span: at }) }
+        c.store.reqs.add(req, [effect.clone()])
+    }
     ty_fn(sig.params.clone(), sig.answer.clone(), req)
+}
+
+/// A live reference's type names its effect without the type arguments (§5.6): they are
+/// known only for a `given ... as` alias.
+fn Checker.referenced_instance(mut c: Checker, object: ast.Expr, effect: str, name: str, args: Vec<Ty>, at: core.Span) {
+    let instance: Option<Vec<Ty>> = .None
+    if object.kind is .Var(n) { if c.scope.lookup(n) is .Some(b) { instance = b.instance.clone() } }
+    if instance is .Some(written) { if written.len() == args.len() {
+        for i in 0..args.len() { let _ = c.unify(TYPE_MISMATCH, at, "", args[i], written[i]) }
+        return
+    } }
+    c.incomplete("This reference to the generic effect $effect does not say which instance it is; this prototype checks $name through a reference only on the alias a `with ... as` binds", at)
 }
 
 fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
@@ -725,6 +870,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     let answer: Option<Ty> = .None
     let input: Option<Ty> = .None
     let configured = !(q is .Handler(_))
+    let written: Option<Vec<Ty>> = .None
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
@@ -737,6 +883,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
             installed = .Some(h.name.clone())
             answer = h.answer.clone()
             input = h.input.clone()
+            written = .Some(h.args.clone())
         }
         .Live(e) => { effect = .Some(e.clone()) }
         .Never | .Unknown => {}
@@ -744,7 +891,11 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         _ => c.error(HANDLER, "given expects a configured implementation or live reference, got ${c.fmt(q)}", at)
     }
     c.scope.enter()
-    if w.alias is .Some(a) { c.scope.define(a.name, if effect is .Some(e) { .Live(e.clone()) } else { .Unknown }) }
+    if w.alias is .Some(a) {
+        let depth = c.scope.depth
+        c.scope.bind(a.name, Binding { ty: if effect is .Some(e) { .Live(e.clone()) } else { .Unknown }, mutable: false, cell: .None, depth, instance: written.clone() })
+    }
+    if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer: c.current_req() }) }
     let body: Ty = .Unit
     if c.current_req() is .Some(outer) {
         let inner = c.store.req()
@@ -752,6 +903,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         body = c.expr(w.body)
         c.leave_install(outer, inner, effect, installed, at)
     } else { body = c.expr(w.body) }
+    if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()
     if input is .Some(i) {
         // The completion clause takes the body's value and produces the answer.

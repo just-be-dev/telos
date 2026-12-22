@@ -123,17 +123,22 @@ fn type_params_of(d: ast.Decl) -> Vec<ast.Ident> {
 fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
     let s = KindScan { owner: "", params: [], links: [], rows: [], bare: [] }
     let names: Map<str, str> = Map.new()
+    let spans: Map<str, core.Span> = Map.new()
     for d in p.decls {
         let params = type_params_of(d)
         if params.is_empty() { continue }
         s.owner = d.name().name.clone()
-        for i in 0..params.len() { names.insert(slot_key(s.owner, i), params[i].name.clone()) }
+        for i in 0..params.len() {
+            names.insert(slot_key(s.owner, i), params[i].name.clone())
+            spans.insert(slot_key(s.owner, i), params[i].span)
+        }
         s.params = params
         s.decl(d)
     }
     // Follow reverse edges, including cyclic and forward references.
     let interfaces: Set<str> = Set.new()
     let work: Vec<str> = ["Effect#0"]
+    for d in p.decls { if d is .Impl(i) { if i.row is .Some(r) { if r.view().member is .Operation(_) { work.push(slot_key(i.effect.name, 0)) } } } }
     while (try work.pop()).ok() is .Some(key) {
         if interfaces.insert(key.clone()) { for l in s.links { if l.target == key { work.push(l.slot.clone()) } } }
     }
@@ -147,4 +152,28 @@ fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
     let used = s.rows.clone()
     for u in s.bare { used.push(u.clone()) }
     for u in used { if values.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is a value type and cannot be used as a requirement", u.at) } }
+    for k in interfaces.items_view() { if spans.lookup(k) is .Some(at) { let _ = c.kind_params.insert(at) } }
+    c.interfaces = move interfaces
+}
+
+/// The type arguments written after `name`, each resolved at its position's kind.
+fn Checker.resolve_args(mut c: Checker, name: str, args: Vec<ast.Type>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for i in 0..args.len() { out.push(if c.interfaces.contains(slot_key(name, i)) { c.interface_arg(args[i]) } else { c.resolve(args[i]) }) }
+    out
+}
+
+/// An argument at an effect position: an effect with all its type arguments.
+fn Checker.interface_arg(mut c: Checker, t: ast.Type) -> Ty {
+    // The expected interface kind disambiguates {} from an empty record.
+    if t.kind is .Record { fields, rest } { if fields.is_empty() && rest.is_none() { return .Interface("#empty_effect", []) } }
+    if t.kind is .Name { name, args } {
+        if args.is_empty() {
+            if named_ty(c.decl_params, name.name) is .Some(q) { return q.clone() }
+            if named_ty(c.type_params, name.name) is .Some(q) { return q.clone() }
+        }
+        if c.is_effect(name.name) && c.effect_params(name.name) == args.len() { return .Interface(name.name.clone(), c.resolve_args(name.name, args)) }
+    }
+    c.error(UNKNOWN_TYPE, "Expected an effect with all its type arguments", t.span)
+    .Unknown
 }

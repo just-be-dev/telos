@@ -16,7 +16,6 @@ fn Gate.name(mut g: Gate, name: str) {
     if name.contains(".") && !name.starts_with(".") { g.stop("module-qualified name") }
     if name.starts_with("[") { g.stop("record label parameter") }
     if name.contains("#row") { g.stop("member row") }
-    if name == "Iterate" || name == "Reverse" || name == "Reversed" || name == "reversed" { g.stop("traversal prelude") }
     if name == "Wait" { g.stop("Wait") }
     if name == "Task" { g.stop("Task") }
     if name == "actor" { g.stop("actor") }
@@ -31,7 +30,6 @@ fn Gate.type_(mut g: Gate, t: ast.Type) {
     match t.kind {
         .Name { name, args } => {
             g.name(name.name)
-            if name.name == "Impl" { g.stop("installer type Impl<..>") }
             if name.name == "Effect" { g.stop("request type Effect<..>") }
             g.types(args)
         }
@@ -54,8 +52,7 @@ fn Gate.type_(mut g: Gate, t: ast.Type) {
 
 fn Gate.reqs(mut g: Gate, reqs: Option<ast.Requires>) {
     if reqs is .Some(r) {
-        for a in r.args { if !a.is_empty() { g.stop("generic effect") } }
-        for b in r.bindings { if b.is_some() { g.stop("named requirement") } }
+        for a in r.args { g.types(a) }
         if r.effects is .Some(names) { for n in names { g.name(n.name) } }
     }
 }
@@ -215,14 +212,17 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
         .Impl(_) => g.stop("implementation expression")
         .Request(_, _) => g.stop("request description")
         .Forward { .. } => g.stop("full-row forwarding *")
-        .Evidence(_) | .Incoming { .. } => g.stop("named requirement")
+        .Evidence(_) | .Incoming { .. } => {}
         .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Continue => {}
     }
 }
 
 fn Gate.effect(mut g: Gate, e: ast.EffectDecl) {
-    if !e.type_params.is_empty() { g.stop("generic effect") }
-    for i in e.includes { g.name(i.name.name) }
+    for i in e.includes {
+        g.name(i.name.name)
+        // Substituting them is part of the lift.
+        if !i.args.is_empty() { g.stop("inclusion of a generic effect") }
+    }
     for k in e.cases {
         for q in k.params { g.type_(q.ty) }
         g.opt_type(k.answer)
@@ -236,9 +236,8 @@ fn Gate.decl(mut g: Gate, d: ast.Decl) {
         .Error(e) => g.params(e.fields)
         .ErrorSet(_) => {}
         .Impl(i) => {
-            if i.kind == ast.ImplKind.Canonical { g.stop("canonical implementation") }
             if i.row.is_some() { g.stop("member row") }
-            if !i.effect_args.is_empty() { g.stop("generic effect") }
+            g.types(i.effect_args)
             g.name(i.effect.name)
             g.params(i.params)
             g.reqs(i.reqs)

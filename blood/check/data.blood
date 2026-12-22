@@ -113,8 +113,10 @@ fn Checker.spread(mut c: Checker, ty: ast.Type, d: ast.TypeDecl, mut visiting: V
         c.error(UNKNOWN_TYPE, "${name.name} takes ${target.params.len()} type argument(s)", d.span)
         return .None
     }
-    let types: Vec<Ty> = []
-    for a in args { types.push(c.resolve_at(d.span, a)) }
+    let outer = c.type_site
+    c.type_site = .Some(d.span)
+    let types = c.resolve_args(name.name, args)
+    c.type_site = outer
     if !c.union_def(target, mut visiting) { return .None }
     .Some(c.store.instantiate_alternatives(name.name, types))
 }
@@ -172,7 +174,7 @@ fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>
         c.error(UNKNOWN_TYPE, "$name takes ${d.params.len()} type argument(s)", span)
         return .Unknown
     }
-    let types = c.resolve_all(args)
+    let types = c.resolve_args(name, args)
     match d.body {
         .Union(_) => .Union(name, types)
         .Alias(body) => {

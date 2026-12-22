@@ -16,6 +16,11 @@ struct Binding {
     cell: Option<str>
     /// The closure nesting depth of the binding.
     depth: u64
+    /// For a function value whose generic requirements are followed to its calls: the
+    /// instances it needs (spec §5.6.1).
+    needs: Option<Needs> = .None
+    /// For a `given ... as` alias of a generic effect: the instance's type arguments.
+    instance: Option<Vec<Ty>> = .None
 }
 
 struct Bound2 {
@@ -157,6 +162,14 @@ struct OpSig {
 struct EffectSig {
     name: str
     ops: Vec<OpSig>
+    /// The number of type parameters (`effect Display<T>`, spec §5.6).
+    arity: u64
+    /// How many of them are keys (spec §5.6.6): the rest are determined by them.
+    keys: u64
+    param_names: Vec<str>
+    /// For a generic effect: its parameters and operation signatures, generalized
+    /// together, to instantiate per use.
+    generic: Option<Scheme>
 }
 
 fn EffectSig.op(e: EffectSig, name: str) -> Option<OpSig> {
@@ -275,6 +288,71 @@ struct Checker {
     expr_types: Map<ExprKey, Vec<Ty>>
     /// Constructs this port cannot check, in the order they were met.
     unported: Vec<str> = []
+    // --- implementation selection (canonical.blood, evidence.blood) ---
+    /// The effect parameters among the written type parameters (kinds.blood).
+    kind_params: Set<core.Span>
+    /// The slots `Owner#index` that take an effect.
+    interfaces: Set<str>
+    effect_vars: Set<u64>
+    /// The number of type parameters of each declared effect.
+    effect_arity: Map<str, u64>
+    /// While a declaration's signature is resolved: omitted determined arguments of its
+    /// requirements are abstract (spec §5.6.6).
+    omit_rigid: bool = false
+    omitted_rigid: Vec<Ty> = []
+    /// Every variable made for an omitted determined argument, for diagnostics.
+    omitted_vars: Set<u64>
+    /// The type arguments each declaration writes for generic effects.
+    decl_effect_args: Map<str, Vec<Inst>>
+    /// Those of the declaration or closure being checked.
+    effect_args_here: Vec<Inst> = []
+    canonicals: Vec<Canonical> = []
+    canonical_effects: Set<str>
+    /// The requirement sites of the group and the uses of function values that carry
+    /// generic requirements, decided at its end in the order they were checked.
+    sites: Vec<Pending> = []
+    /// For each closure of the group: the generic requirements it leaves to its callers.
+    closures: Vec<Vec<Export>> = []
+    /// The expression being checked is consumed where its function value's generic
+    /// requirements are followed.
+    consuming: bool = false
+    /// The generic requirements of the function value just checked.
+    value_needs: Option<ValueNeeds> = .None
+    /// For each parameter of the signature or closure just resolved whose type is a
+    /// callable with generic requirements: their instances.
+    param_needs_here: Vec<Option<Vec<Inst>>> = []
+    decl_param_needs: Map<str, Vec<ParamInsts>>
+    callee_param_needs: Vec<ParamInsts> = []
+    site_env: SiteEnv
+    labels: Vec<LabelUse> = []
+    canonical_wraps: Vec<CanonicalWrap> = []
+    /// Requirements an inferred declaration leaves unresolved.
+    inferred_exports: Map<str, Vec<Export>>
+    /// Per `for` loop over evidence, its anchor and the span of its source expression.
+    traversal_sources: Map<core.Span, core.Span>
+    /// While a group is checked: the tracked requirements its members write.
+    group_tracked: Map<str, Vec<Inst>>
+    /// While a group is checked: for each member whose row is inferred, the member whose
+    /// `inferred_exports` it shares.
+    group_alias: Map<str, str>
+    group_calls: Vec<GroupCall> = []
+    /// The callee of the call being checked is an operation selection.
+    op_callee: bool = false
+    /// The callee of the call being checked is a name.
+    want_callee_args: bool = false
+    /// The ambient request an operation callee makes, for the call to record.
+    pending_ambient: Option<Inst> = .None
+    /// The tracked requirements of a named callee, instantiated with it.
+    callee_req_args: Option<Vec<Inst>> = .None
+    traversal_misses: Vec<TraversalMiss> = []
+    /// The source text a request anchor stands for.
+    site_extents: Map<core.Span, core.Span>
+    consequential: Vec<TraversalMiss> = []
+    /// The prelude declarations the lift linked: checked like the program's, but their
+    /// types are not the program's to report.
+    library: Set<str>
+    /// For each function, its parameters without an annotation that its body never names.
+    unused_params: Map<str, Vec<bool>>
 }
 
 struct NamedTys {
@@ -286,6 +364,10 @@ fn Checker.new() -> Checker {
     Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
         setup_fails: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
+        kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
+        canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
+        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()
+        unused_params: Map.new()
     }
 }
 
@@ -409,6 +491,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             }
         }
     }
+    for n in c.of_kind(.Effect) { if effect_decl(p, c.index_of(n)) is .Some(d) { c.effect_arity.insert(n.clone(), d.type_params.len()) } }
     let errors = c.of_kind(.Error)
     for n in errors { c.store.errors.insert(n.clone(), []) }
     // Aliases and union fields may name Result errors, including named sets.
@@ -427,6 +510,21 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
     }
     for n in c.of_kind(.Effect) {
         let .Some(d) = effect_decl(p, c.index_of(n)) else { continue }
+        // A generic effect's operations are resolved with its parameters as variables of
+        // level 1, then generalized together.
+        let is_generic = !d.type_params.is_empty()
+        let scope: Vec<NamedTy> = []
+        if is_generic {
+            c.store.level = 1
+            for q in d.type_params {
+                if named_ty(scope, q.name).is_some() {
+                    c.error(DUPLICATE_DECLARATION, "${d.name.name} declares type parameter ${q.name} twice", q.span)
+                    continue
+                }
+                scope.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() })
+            }
+            c.decl_params = scope.clone()
+        }
         let ops: Vec<OpSig> = []
         for k in d.cases {
             let twice = false
@@ -441,7 +539,23 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             if k.answer is .Some(t) { answer = c.resolve_at(k.span, t) }
             ops.push(OpSig { name: k.name.name.clone(), params, answer })
         }
-        c.effects.insert(n.clone(), EffectSig { name: n.clone(), ops })
+        let generic: Option<Scheme> = .None
+        if is_generic {
+            c.decl_params = []
+            c.store.level = 0
+            let params: Vec<Ty> = []
+            for q in scope { params.push(q.ty.clone()) }
+            let all: Vec<Ty> = [.Tuple(params)]
+            for o in ops {
+                all.push(.Tuple(o.params.clone()))
+                all.push(o.answer.clone())
+            }
+            generic = .Some(Scheme { level: 0, ty: .Tuple(all) })
+        }
+        let param_names: Vec<str> = []
+        for q in d.type_params { param_names.push(q.name.clone()) }
+        let arity = d.type_params.len()
+        c.effects.insert(n.clone(), EffectSig { name: n.clone(), ops, arity, keys: std.num.min(d.keys, arity), param_names, generic })
     }
     c.base.push(CtorSig { name: "Ok", info: CtorInfo { family: RESULT_FAMILY, arity: 1 }, kind: .Ok })
     c.base.push(CtorSig { name: "Err", info: CtorInfo { family: RESULT_FAMILY, arity: 1 }, kind: .Err })

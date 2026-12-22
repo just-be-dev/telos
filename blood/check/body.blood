@@ -24,9 +24,12 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     let .Fn(params, ret, req) = sig else { return }
     let name = d.name.name.clone()
     c.enter_type_params(name)
+    let written = c.effect_args_here.clone()
+    let saved_env = c.enter_body(name, d.reqs, written, .Fn, .Some(d.body.span))
     let saved = std.mem.replace(mut c.scope, Scope.root())
     c.push_req_frame(req)
-    for i in 0..params.len() { c.scope.define(d.params[i].name.name, params[i].clone()) }
+    let param_needs = c.decl_param_needs.lookup(name) ?? []
+    for i in 0..params.len() { c.define_value(d.params[i].name.name, params[i].clone(), fixed_needs(param_needs, i)) }
     let declared: Option<Ty> = .None
     if d.ret.is_some() { declared = .Some(ret.view().to_owned()) }
     let b = c.fn_boundary(name, declared)
@@ -38,10 +41,20 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     if declared.is_none() { let _ = c.unify(TYPE_MISMATCH, d.span, "", completed, ret.view()) }
     c.pop_req_frame()
     c.scope = move saved
+    c.site_env = move saved_env
     c.type_params = []
+    c.effect_args_here = []
 }
 
+/// What a parameter's callable type declares, for the calls of the parameter.
+fn fixed_needs(needs: Vec<ParamInsts>, index: u64) -> Option<Needs> {
+    for n in needs { if n.index == index { return .Some(.Fixed(n.insts.clone())) } }
+    .None
+}
+
+/// The type parameters and written instances of the declaration whose body is checked.
 fn Checker.enter_type_params(mut c: Checker, name: str) {
+    c.effect_args_here = c.decl_effect_args.lookup(name) ?? []
     c.type_params = []
     for f in c.fn_type_params { if f.name == name { c.type_params = f.types.clone() } }
 }
@@ -73,9 +86,9 @@ fn Checker.push_setup_boundary(mut c: Checker, name: str) {
 }
 
 fn Checker.effect_sig(mut c: Checker, kind: str, name: str, effect: str, span: core.Span) -> Option<EffectSig> {
-    let found = c.effects.lookup(effect)
-    if found.is_none() { c.error(UNKNOWN_EFFECT, "$kind $name is for unknown effect $effect", span) }
-    found
+    if c.effect_here(effect, span) is .Some(u) { return .Some(u.sig.clone()) }
+    c.error(UNKNOWN_EFFECT, "$kind $name is for unknown effect $effect", span)
+    .None
 }
 
 fn Checker.clause_op(mut c: Checker, effect: EffectSig, op: str, patterns: u64, span: core.Span) -> Option<OpSig> {
@@ -103,14 +116,35 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     c.enter_type_params(name)
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
     c.push_req_frame(h.deps)
+    // Clause patterns use the head even when the prerequisites have the same interface.
+    let all = c.effect_args_here.clone()
+    c.effect_args_here.truncate(1)
     let effect = c.effect_sig("impl", name, d.effect.name, d.span)
+    // The header's own arguments are first; in the clauses a request of the same effect
+    // goes to the prerequisite (the clauses run outside the installation).
+    let prereqs = all.slice(std.num.min(1, all.len()), all.len())
+    let infer_members = effects_of(d.reqs).is_none() && steps_over_types(d)
+    let same = infer_members
+    for q in prereqs { if q.name == d.effect.name { same = true } }
+    c.effect_args_here = if same { prereqs.clone() } else { move all }
+    // An implementation without `requires` infers its dependencies; its requests are
+    // resolved where it is checked, like a function's body.
+    let kind: BodyKind = if d.kind == ast.ImplKind.Canonical { .Canonical } else { .Installer }
+    let saved_env = c.enter_body(name, d.reqs, prereqs, kind, .None)
+    if infer_members { c.site_env.inferred_owner = .Some(name.clone()) }
     c.setup(d.init, name)
     if effect is .Some(e) { c.impl_clauses(d, h, e) }
+    c.site_env.entry = .None
     if d.completion is .Some(k) { c.completion_clause(k, h, name) }
+    c.site_env = move saved_env
     c.pop_req_frame()
     c.scope = move saved
     c.type_params = []
+    c.effect_args_here = []
 }
+
+/// A structural step over constructors or operations, whose prerequisites are inferred.
+fn steps_over_types(d: ast.ImplDecl) -> bool { if d.row is .Some(r) { !(r.view().member is .Field) } else { false } }
 
 fn Checker.or_fresh(mut c: Checker, t: Option<Ty>) -> Ty { if t is .Some(x) { x.clone() } else { c.store.fresh() } }
 
@@ -143,6 +177,8 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
         let clause = d.clauses[i]
         let .Some(op) = c.clause_op(effect, clause.op.name, clause.patterns.len(), clause.span) else { continue }
         c.scope.enter()
+        // Incoming evidence of a clause is captured where its body starts.
+        c.site_env.entry = .Some(clause.body.span)
         let ok = true
         for k in 0..op.params.len() { if !c.pattern(clause.patterns[k], op.params[k]) { ok = false } }
         let all = clause.patterns.clone()
@@ -225,6 +261,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     let name = d.name.name.clone()
     let h = handler_of(sig)
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
+    let saved_env = c.enter_body(name, d.reqs, [], .Installer, .None)
     c.push_req_frame(h.deps)
     c.setup(d.init, name)
     let state: Ty = .State(name.clone())
@@ -236,6 +273,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
             let outer = c.type_site
             c.type_site = .Some(d.span)
             let fields = c.param_types(k.fields)
+            c.param_needs_here = []
             c.type_site = outer
             for f in k.fields { if f.ty.is_none() { c.error(UNKNOWN_TYPE, "State ${k.name.name} of machine $name: every field needs a type", k.span) } }
             let value = c.ctor_value(CtorType { fields: fields.clone(), result: state.clone() })
@@ -256,6 +294,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     c.pop_req_frame()
     c.ctors = move saved_ctors
     c.scope = move saved
+    c.site_env = move saved_env
 }
 
 fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig, state: Ty, states: Vec<str>) {
