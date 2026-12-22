@@ -560,6 +560,7 @@ fn kind(k: &'static str) -> (&'static str, Json) {
 pub fn type_json_term(t: &TypeTerm) -> Json {
     match t {
         TypeTerm::Int => Json::object([kind("int")]),
+        TypeTerm::Fixed(t) => Json::object([kind("fixed_int"), ("name", Json::str(t.name()))]),
         TypeTerm::Float => Json::object([kind("float")]),
         TypeTerm::String => Json::object([kind("string")]),
         TypeTerm::Bool => Json::object([kind("bool")]),

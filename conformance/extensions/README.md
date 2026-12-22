@@ -181,8 +181,9 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `effect-declarations` (added) | 1 | 5 | 0 |
 | `trailing-closures` (added) | 1 | 5 | 0 |
 | `type-alternatives` (added) | 1 | 2 | 0 |
+| `sized-integers` (added) | 8 | 14 | 0 |
 
-211 cases (391 runs) and 12 pending files (all need a host protocol).
+233 cases (470 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 

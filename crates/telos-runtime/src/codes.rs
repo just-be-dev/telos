@@ -71,6 +71,10 @@ pub const INVALID_STEP: Code = Code::new("invalid-step");
 /// `List.filled` with a count over [`Limits::max_list_items`](crate::Limits::max_list_items)
 /// or one the host cannot allocate: an execution limit (spec §2.5).
 pub const LIST_LIMIT: Code = Code::new("list-limit");
+/// An operator whose exact result its fixed-width type does not hold (spec §2.3.9).
+pub const INTEGER_OVERFLOW: Code = Code::new("integer-overflow");
+/// `shift_left` or `shift_right` with a count outside the width (spec §2.3.9).
+pub const INVALID_SHIFT: Code = Code::new("invalid-shift");
 /// A Float operation whose result is not finite (provisional: audit decision P9).
 pub const FLOAT_OVERFLOW: Code = Code::new("float-overflow");
 /// An exit function called after its `boundary` completed (§7.1).

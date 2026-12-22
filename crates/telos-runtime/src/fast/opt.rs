@@ -421,6 +421,11 @@ fn fold(shape: &Shape<'_>, ops: &mut [Op], consts: &mut Vec<Value>, cache: &mut 
                     new = Some(if b == or { Op::Jump { to } } else { nop(pc) });
                 }
             }
+            Op::Fit { reg, ty, .. } => {
+                if int(&known, reg).is_some_and(|n| ty.holds(i128::from(n))) {
+                    new = Some(nop(pc));
+                }
+            }
             Op::BoolCheck { reg, .. } => {
                 if boolean(&known, reg).is_some() {
                     new = Some(nop(pc));
@@ -763,6 +768,7 @@ fn leaf(code: &Code, f: &FastFn) -> Option<Leaf> {
             | Op::Cmp { .. }
             | Op::CmpI { .. }
             | Op::Negate { .. }
+            | Op::Fit { .. }
             | Op::Ret { .. }
             | Op::BoolCheck { .. }
             | Op::Short { .. }
@@ -925,7 +931,7 @@ fn splice(
                 *reg = map(*reg);
                 *to = to_pc(*to);
             }
-            Op::BoolCheck { reg, .. } => *reg = map(*reg),
+            Op::BoolCheck { reg, .. } | Op::Fit { reg, .. } => *reg = map(*reg),
             Op::Jump { to } => *to = to_pc(*to),
             Op::Ret { src } => {
                 let src = map(*src);

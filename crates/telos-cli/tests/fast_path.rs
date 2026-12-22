@@ -157,6 +157,91 @@ fn capturing_blocks_agree_with_the_reference_engine() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// Fixed-width integers (spec §2.3.9) on both engines, with the overflows at the same
+/// operator. The compiler folds constants, fuses comparisons with branches and
+/// writes results straight into locals; none of that may skip a check.
+#[test]
+fn fixed_width_integers_agree_with_the_reference_engine() {
+    let out = std::env::temp_dir().join(format!("telos-fixed-{}", std::process::id()));
+    std::fs::create_dir_all(&out).expect("temp dir");
+    let source = out.join("fixed.telos");
+    std::fs::write(&source, FIXED).expect("writes");
+    let fast = compile(&source, &out.join("fixed.telosc"));
+    let reference = fast.reference();
+    for (entry, line, want) in [
+        ("count_up", 5, "The result 256 does not fit UInt8"),
+        ("folded", 12, "The result 128 does not fit Int8"),
+        ("branch", 17, "The result -1 does not fit UInt64"),
+        ("inner", 22, "The result 256 does not fit UInt8"),
+        ("negated", 27, "The result 128 does not fit Int8"),
+        ("divided", 32, "The result 9223372036854775808 does not fit Int64"),
+        ("in_closure", 37, "The result 65536 does not fit UInt16"),
+        ("limits", 0, "done (18446744073709551615, -9223372036854775808, 0, None)"),
+        ("mixed", 0, "done (4294967295, 300, 44)"),
+    ] {
+        let got = agree(&fast, &reference, entry, &[], None);
+        let last = got.last().expect("an outcome");
+        assert!(last.contains(want), "{entry}: {last}");
+        if line > 0 {
+            let start = last.split_once("start: ").and_then(|(_, s)| s.split(',').next());
+            let start: usize = start.and_then(|s| s.parse().ok()).expect("a span");
+            assert_eq!(FIXED[..start].lines().count(), line, "{entry}: {last}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+const FIXED: &str = "fn count_up() -> UInt8 {
+    mut n: UInt8 = 250
+    mut i = 0
+    while i < 10 {
+        n = n + 1
+        i = i + 1
+    }
+    n
+}
+fn folded() -> Int8 {
+    let a: Int8 = 100
+    a + 28
+}
+fn zero() -> UInt64 { 0 }
+fn branch() -> Int {
+    let z = zero()
+    z - 1 < 5 ? 1 ?? 2
+}
+fn byte() -> UInt8 { 255 }
+fn inner() -> UInt8 {
+    let b = byte()
+    (b + 1) - 1
+}
+fn low() -> Int8 { -128 }
+fn negated() -> Int8 {
+    let n = low()
+    -n
+}
+fn divided() -> Int64 {
+    let n = Int64.min_value
+    let m: Int64 = -1
+    n / m
+}
+fn in_closure() -> List<UInt16> {
+    let top: List<UInt16> = [1, 65535]
+    let one: UInt16 = 1
+    List.map(top, fn(n) { n + one })
+}
+fn limits() {
+    let max = UInt64.max_value
+    let min = Int64.min_value
+    let m: Int64 = -1
+    ((max - 1) + 1, min, min % m, Int64.checked_div(min, m))
+}
+fn mixed() {
+    let b: UInt32 = 0
+    let n = 300
+    (UInt32.wrapping_sub(b, 1), n, UInt8.wrapping_from(n))
+}
+";
+
 /// The host answers `n + 1`.
 const ASKING: &str = "error Big(n: Int)
 effect Host =

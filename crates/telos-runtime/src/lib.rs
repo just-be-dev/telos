@@ -59,6 +59,7 @@ pub mod completion;
 mod data;
 mod fallible;
 mod fast;
+mod fixed;
 mod handlers;
 mod heap;
 pub mod int;
@@ -212,7 +213,12 @@ impl Program {
     /// declaration, an unsupported form or a pattern its load-time checks reject.
     pub fn load_checked(program: &CheckedProgram) -> Result<Self, Diagnostic> {
         let completions = Completions::of(program.completion());
-        let (code, globals) = lower::load(program.program(), completions, program.rows().clone())?;
+        let (code, globals) = lower::load(
+            program.program(),
+            completions,
+            program.rows().clone(),
+            program.widths().clone(),
+        )?;
         Ok(Self::new(code, globals))
     }
 
@@ -231,7 +237,8 @@ impl Program {
     }
 
     /// As [`Program::load_elaborated`], also passing the checker's decisions about
-    /// full computation rows (§5.8.1; see [`Rows`]).
+    /// full computation rows (§5.8.1; see [`Rows`]). Fixed-width integer types (§2.3.9)
+    /// are known only to [`Program::load_checked`].
     ///
     /// # Errors
     ///
@@ -241,7 +248,12 @@ impl Program {
         insertions: impl IntoIterator<Item = Insertion>,
         rows: Rows,
     ) -> Result<Self, Diagnostic> {
-        let (code, globals) = lower::load(program, Completions::elaborated(insertions), rows)?;
+        let (code, globals) = lower::load(
+            program,
+            Completions::elaborated(insertions),
+            rows,
+            telos_ir::Widths::new(),
+        )?;
         Ok(Self::new(code, globals))
     }
 

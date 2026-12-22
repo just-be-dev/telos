@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "from is rejected when some source value does not fit",
+  "source": "from-may-not-fit.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 16
+        },
+        "message": "Int64 does not hold every Int; use Int64.checked_from or Int64.wrapping_from (§2.3.9)"
+      }
+    ]
+  },
+  "runs": []
+}

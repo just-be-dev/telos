@@ -294,6 +294,7 @@ impl Checker<'_> {
             )),
             ..BoundaryOpts::default()
         });
+        self.context = self.literal_context(&answer);
         let body = self.expr(&c.body);
         self.pop_boundary();
         let context = format!("The completion clause of {name}");
@@ -347,6 +348,7 @@ impl Checker<'_> {
                     )),
                     ..BoundaryOpts::default()
                 });
+                self.context = self.literal_context(&result);
                 let body = self.expr(&clause.body);
                 self.pop_boundary();
                 let context = format!("The {} clause", op.name);
@@ -355,6 +357,8 @@ impl Checker<'_> {
             } else {
                 let opts = self.clause_boundary(&op, &format!("impl {name}"));
                 self.push_boundary(opts);
+                self.boundaries.last_mut().expect("just pushed a clause boundary").expected =
+                    self.literal_context(&op.answer);
                 self.tail(&clause.body);
                 let boundary = self.pop_boundary();
                 let what = format!("The {} clause of impl {name} answers", op.name);
@@ -502,6 +506,7 @@ impl Checker<'_> {
         let saved_ctors = std::mem::replace(&mut self.ctors, ctors);
         let row = self.setup_fails.get(&name).copied();
         self.push_boundary(BoundaryOpts { row, ..BoundaryOpts::default() });
+        self.context = self.literal_context(&state);
         let initial = self.expr(&decl.initial);
         self.pop_boundary();
         let context = format!("machine {name}: initial");
@@ -568,6 +573,7 @@ impl Checker<'_> {
             structural_ok &= ok;
             let opts = self.clause_boundary(&op, &where_);
             self.push_boundary(opts);
+            self.context = self.transition_context(&op, state);
             let body = self.expr(&clause.body);
             self.pop_boundary();
             self.transition(name, &op, state, &body, clause.body.span, clause.body.anchor());
@@ -597,7 +603,7 @@ impl Checker<'_> {
                 })
                 .collect();
             let ctors = self.ctor_infos(&self.ctors.clone());
-            let result = match coverage::analyze(&rows, &[], &ctors, true) {
+            let result = match coverage::analyze(&rows, &[], &ctors, &self.widths, true) {
                 Ok(r) => r,
                 Err(reason) => {
                     self.error(codes::PATTERN, reason, decl.clauses[clauses[0]].span);

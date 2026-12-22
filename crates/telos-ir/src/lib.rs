@@ -26,9 +26,11 @@ pub mod artifact;
 pub mod ast;
 mod checked;
 pub mod elaboration;
+pub mod fixed;
 pub mod int;
 pub mod library;
 pub mod prelude;
 
 pub use checked::CheckedProgram;
 pub use elaboration::{Completion, Insertion, RowArg, Rows, Target, Wrap};
+pub use fixed::{FixedInt, FixedOp, Widths};

@@ -7,21 +7,17 @@ Telos. `../tests/planned.rs` checks that they are well formed.
 
 ```sh
 mise run conformance:planned                            # every planned case; fails until implemented
-mise run conformance:planned --positive integers/       # skip the rejection cases
+mise run conformance:planned --positive <area>/          # skip the rejection cases
 ```
 
-| feature | positive | negative | spec |
-| --- | ---: | ---: | --- |
-| `sized-integers` | 8 | 14 | §2.3.9, §2.3.7, §10, 12.30 |
+There are none at the moment.
 
 ## Reading the results
 
-- **Positive cases** fail today because the types are unknown.
-- **Negative cases** already count as passing, for the wrong reason: the program is
-  rejected because it names an unknown type. They say nothing until the feature exists.
+- **Positive cases** fail until the feature exists.
+- **Negative cases** may already count as passing, for the wrong reason: the program is
+  rejected because it uses something unknown. They say nothing until the feature exists.
   They have no `check` report yet, since the diagnostics are not decided.
-- An `int` in a run is a value of the entry's declared integer type. The case format
-  has no separate form for fixed-width values.
 
 ## When a case passes
 

@@ -20,8 +20,8 @@
 //! | 16..24 | FNV-1a 64 of the payload, `u64` little-endian                     |
 //!
 //! The payload is the elaborated tree, the completion insertions in the checker's
-//! order, the full-row decisions (each set and map sorted) and the requirement rows
-//! (sorted by function name). Integers are LEB128 varints, strings are a length and
+//! order, the full-row decisions and the fixed-width integer types (each set and map
+//! sorted) and the requirement rows (sorted by function name). Integers are LEB128 varints, strings are a length and
 //! UTF-8, a sum is a varint tag and its fields, an optional value a `0`/`1` tag.
 //! Encoding is deterministic: the same checked program always gives the same bytes.
 //!
@@ -32,7 +32,7 @@
 //! compiler of the runtime that runs it. The version changes whenever the bytes of
 //! some checked program would change meaning: the tree or a decision gains, loses
 //! or reorders a field or a variant, or the runtime starts reading a decision
-//! differently. `crates/telos/tests/artifacts.rs` pins version 3 with a committed artifact that
+//! differently. `crates/telos/tests/artifacts.rs` pins version 4 with a committed artifact that
 //! must decode and re-encode byte for byte.
 //!
 //! # Trust and bounds
@@ -55,12 +55,13 @@ use telos_core::Span;
 use crate::ast::{self, IntLiteral};
 use crate::checked::CheckedProgram;
 use crate::elaboration::{Completion, Insertion, RowArg, Rows, Target, Wrap};
+use crate::fixed::{FixedInt, Widths};
 
 /// The first eight bytes of every artifact.
 pub const MAGIC: [u8; 8] = *b"\x89TELOS\r\n";
 
 /// The format version this crate writes and the only one it reads.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: usize = 24;
@@ -191,6 +192,7 @@ pub fn encode(program: &CheckedProgram) -> Result<Vec<u8>, EncodeError> {
     rows.functions.put(&mut w);
     rows.evidence.put(&mut w);
     rows.tails.put(&mut w);
+    program.widths().put(&mut w);
     program.all_requirements().put(&mut w);
     let payload = w.bytes;
     let len =
@@ -272,12 +274,14 @@ fn decode_payload(payload: &[u8], max_depth: u32) -> Result<CheckedProgram, Arti
         evidence: HashMap::read_from(&mut r)?,
         tails: HashSet::read_from(&mut r)?,
     };
+    let widths = Widths::read_from(&mut r)?;
     let requirements = BTreeMap::<String, Vec<String>>::read_from(&mut r)?;
     if r.pos != payload.len() {
         return Err(r.malformed("bytes after the checked program"));
     }
     Ok(CheckedProgram::new(program, Completion::Checked(insertions))
         .with_rows(rows)
+        .with_widths(widths)
         .with_requirements(requirements))
 }
 
@@ -445,6 +449,16 @@ impl Codec for Span {
         let len = r.u32()?;
         let end = start.checked_add(len).ok_or_else(|| r.malformed("span out of range"))?;
         Ok(Self::new(start, end))
+    }
+}
+
+impl Codec for FixedInt {
+    fn put(&self, w: &mut Writer) {
+        let tag = Self::ALL.iter().position(|t| t == self).expect("ALL lists every type");
+        w.len(tag);
+    }
+    fn read_from(r: &mut Reader<'_>) -> Read<Self> {
+        Ok(Self::ALL[r.tag(Self::ALL.len() as u64)? as usize])
     }
 }
 
@@ -876,6 +890,7 @@ mod tests {
         rows.tails.insert(span);
         CheckedProgram::new(program, Completion::Checked(vec![tail]))
             .with_rows(rows)
+            .with_widths(Widths::from([(span, FixedInt::UInt8)]))
             .with_requirements(BTreeMap::from([("main".to_owned(), vec!["Log".to_owned()])]))
     }
 

@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+use telos_ir::FixedInt;
+
 use crate::requirements::{ReqId, Reqs};
 
 mod data;
@@ -49,6 +51,8 @@ impl ViewTy {
 #[derive(Clone, Debug)]
 pub(crate) enum Ty {
     Int,
+    /// A fixed-width integer type (spec §2.3.9).
+    Fixed(FixedInt),
     /// A finite binary64 float (provisional: audit decision P9).
     Float,
     Str,
@@ -681,6 +685,7 @@ impl Store {
             | (Ty::Range, Ty::Range)
             | (Ty::Never, Ty::Never) => Ok(()),
             (Ty::View(x), Ty::View(y)) if x == y => Ok(()),
+            (Ty::Fixed(x), Ty::Fixed(y)) if x == y => Ok(()),
             (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
                 for (x, y) in xs.iter().zip(ys) {
                     self.relate_in(x, y, mode, &a, &e)?;
@@ -1166,6 +1171,7 @@ impl Store {
     pub(super) fn write(&self, t: &Ty, names: &mut HashMap<VarId, String>, out: &mut String) {
         match self.prune(t) {
             Ty::Int => out.push_str("Int"),
+            Ty::Fixed(t) => out.push_str(t.name()),
             Ty::Float => out.push_str("Float"),
             Ty::Range => out.push_str("Range"),
             Ty::View(v) => out.push_str(v.name()),
@@ -1307,6 +1313,7 @@ impl Store {
         let row = |r: RowId| self.row_names(r).iter().cloned().collect::<Vec<_>>();
         match self.prune(t) {
             Ty::Int => T::Int,
+            Ty::Fixed(t) => T::Fixed(t),
             Ty::Float => T::Float,
             Ty::Str => T::String,
             Ty::Bool => T::Bool,
@@ -1566,6 +1573,7 @@ impl Store {
     fn owned_data_in(&self, t: &Ty, seen: &mut std::collections::HashSet<String>) -> bool {
         match self.prune(t) {
             Ty::Int
+            | Ty::Fixed(_)
             | Ty::Float
             | Ty::Str
             | Ty::Bool

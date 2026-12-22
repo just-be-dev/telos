@@ -152,23 +152,25 @@ impl Checker<'_> {
             }
             PatternKind::Lit(lit) => {
                 let t = match lit {
-                    Literal::Int(_) => Ty::Int,
+                    Literal::Int(n) => match self.int_pattern(p, &[n], ty) {
+                        Some(t) => t,
+                        None => return false,
+                    },
                     Literal::Str(_) => Ty::Str,
                     Literal::Bool(_) => Ty::Bool,
                 };
                 self.expect(p, ty, &t)
             }
             PatternKind::Range { start, end } => {
+                let t = self.int_pattern(p, &[start, end], ty);
                 if start > end {
                     let message = format!(
                         "The range pattern {start}..{end} matches nothing: its start is above its end"
                     );
                     self.error(codes::PATTERN, message, p.span);
-                    // Failing the pattern skips coverage, which would also call it unreachable.
-                    self.expect(p, ty, &Ty::Int);
-                    return false;
                 }
-                self.expect(p, ty, &Ty::Int)
+                // Failing the pattern skips coverage, which would also call it unreachable.
+                t.is_some_and(|t| self.expect(p, ty, &t)) && start <= end
             }
             PatternKind::Tuple(items) => {
                 let fresh: Vec<Ty> = items.iter().map(|_| self.store.fresh()).collect();
@@ -517,15 +519,15 @@ impl Checker<'_> {
             ctors.retain(|(name, _)| !impossible.contains(name));
         }
         let Some(row) = self.named_error_row(columns, &all, span) else {
-            return coverage::analyze(rows, guarded, &ctors, literals_complete);
+            return coverage::analyze(rows, guarded, &ctors, &self.widths, literals_complete);
         };
         let mut closed = ctors.clone();
         self.close_errors(&mut closed, row);
-        let result = coverage::analyze(rows, guarded, &closed, literals_complete)?;
+        let result = coverage::analyze(rows, guarded, &closed, &self.widths, literals_complete)?;
         if self.store.row_fixed(row) {
             return Ok(result);
         }
-        let open = coverage::analyze_open(rows, guarded, &ctors, literals_complete)?;
+        let open = coverage::analyze_open(rows, guarded, &ctors, &self.widths, literals_complete)?;
         if result.missing.is_none() && open.missing.is_some() {
             // Exhaustive only over the errors written or already known: no other
             // error may reach this match.

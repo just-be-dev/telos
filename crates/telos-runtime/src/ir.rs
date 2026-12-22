@@ -80,6 +80,8 @@ pub(crate) enum Node {
     If { cond: NodeId, then: NodeId, otherwise: Option<NodeId> },
     /// `-operand`.
     Negate(NodeId),
+    /// The operator `inner`, whose result must fit the type (§2.3.9).
+    Fit { ty: telos_ir::FixedInt, inner: NodeId },
     /// `left op right`.
     Binary { op: BinaryOp, left: NodeId, right: NodeId },
     /// `operand!`.

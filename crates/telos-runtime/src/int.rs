@@ -83,6 +83,29 @@ impl Int {
         }
     }
 
+    /// The value as an `i128`, if it fits.
+    #[must_use]
+    pub fn to_i128(&self) -> Option<i128> {
+        match &self.0 {
+            Repr::Small(n) => Some(i128::from(*n)),
+            Repr::Big(b) => b.to_i128(),
+        }
+    }
+
+    /// A number whose low 64 bits are those of the value's two's complement form.
+    pub(crate) fn low_bits(&self) -> i128 {
+        self.to_i128().unwrap_or_else(|| {
+            // `&` on a `BigInt` works on its two's complement form.
+            (self.to_big() & BigInt::from(u64::MAX)).to_i128().unwrap_or_default()
+        })
+    }
+
+    /// The integer `n`.
+    #[must_use]
+    pub fn from_i128(n: i128) -> Self {
+        i64::try_from(n).map_or_else(|_| Self::from_big(BigInt::from(n)), Self::from)
+    }
+
     /// The number of bits of the magnitude (0 for zero).
     #[must_use]
     pub fn bits(&self) -> u64 {

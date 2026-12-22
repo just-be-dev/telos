@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A pattern bound outside the matched type is rejected",
+  "source": "pattern-bound-too-large.telos",
+  "tier": "normative",
+  "spec": ["§2.3.7", "12.30"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 9
+        },
+        "message": "Pattern 200..300 cannot match: 300 does not fit UInt8, which holds 0 to 255 (§2.3.9)"
+      }
+    ]
+  },
+  "runs": []
+}

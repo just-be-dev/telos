@@ -20,6 +20,7 @@ mod coverage;
 mod data;
 mod export;
 mod expr;
+mod integers;
 mod kinds;
 pub(crate) mod members;
 mod pattern;
@@ -30,6 +31,7 @@ mod wait;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use telos_core::{Code, Diagnostic, Phase, Severity, Span};
+use telos_ir::{FixedInt, Widths};
 use telos_syntax::ast::{
     Decl, EffectDecl, ErrorDecl, ErrorSetDecl, Expr, ExprKind, FnDecl, Ident, ImplDecl,
     MachineDecl, OpCase, Param, Program, Stmt, StmtKind, Type, TypeDecl, TypeKind,
@@ -493,6 +495,8 @@ pub(crate) struct Checker<'p> {
     /// declaration is in the same group); re-checked at the end of the group.
     deferred_rows: Vec<DeferredRow>,
     insertions: Vec<Insertion>,
+    /// The fixed-width operators and patterns (§2.3.9).
+    widths: Widths,
     selected_effect: Option<(String, Vec<Ty>)>,
     members: members::Expansion,
     provision_plans: crate::provisions::Plans,
@@ -631,6 +635,7 @@ impl<'p> Checker<'p> {
             setup_fails: HashMap::new(),
             deferred_rows: Vec::new(),
             insertions: Vec::new(),
+            widths: Widths::new(),
             selected_effect: None,
             members: Default::default(),
             provision_plans: Default::default(),
@@ -754,6 +759,7 @@ impl<'p> Checker<'p> {
                 signatures,
                 elaboration: Elaboration {
                     insertions,
+                    widths: self.widths,
                     row_functions,
                     evidence,
                     row_tails,
@@ -1522,7 +1528,7 @@ impl<'p> Checker<'p> {
             false
         };
         let simple = match name {
-            "Int" => Some(Ty::Int),
+            "Int" | "BigInt" => Some(Ty::Int),
             "Float" => Some(Ty::Float),
             "String" => Some(Ty::Str),
             "Bool" => Some(Ty::Bool),
@@ -1531,7 +1537,7 @@ impl<'p> Checker<'p> {
             "Range" => Some(Ty::Range),
             "Stepped" => Some(Ty::View(ViewTy::Stepped)),
             "Scalars" => Some(Ty::View(ViewTy::Scalars)),
-            _ => None,
+            _ => FixedInt::named(name).map(Ty::Fixed),
         };
         if let Some(ty) = simple {
             return if arity(self, 0) { ty } else { Ty::Unknown };

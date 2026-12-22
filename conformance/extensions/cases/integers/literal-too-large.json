@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A literal above the type's maximum is rejected",
+  "source": "literal-too-large.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 24
+        },
+        "message": "256 does not fit UInt8, which holds 0 to 255 (§2.3.9)"
+      }
+    ]
+  },
+  "runs": []
+}

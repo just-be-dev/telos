@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Span};
 use telos_ir::ast::{self, Arg, Decl, Else, ExprKind, StmtKind};
+use telos_ir::{FixedInt, Widths};
 
 use crate::builtins::Builtin;
 use crate::codes;
@@ -41,6 +42,8 @@ pub(crate) struct Lowerer {
     completions: Completions,
     /// Full computation rows (§5.8.1).
     rows: Rows,
+    /// The fixed-width operators and patterns (§2.3.9).
+    widths: Widths,
     /// The constructors patterns can name, innermost last: the prelude's, the
     /// program's errors, then any pushed by [`Lowerer::with_constructors`].
     ctors: Vec<(Name, CtorInfo)>,
@@ -58,6 +61,7 @@ pub(crate) fn load(
     program: &ast::Program,
     completions: Completions,
     rows: Rows,
+    widths: Widths,
 ) -> Result<(Code, Globals), Diagnostic> {
     let mut names: HashMap<&str, ()> = HashMap::new();
     for decl in declarations_in_scope(program) {
@@ -122,6 +126,7 @@ pub(crate) fn load(
         code: Code::default(),
         completions,
         rows,
+        widths,
         ctors,
         error: None,
         unions: data::unions(program),
@@ -170,6 +175,21 @@ pub(crate) fn load(
         }
     }
     Ok((lw.code, globals))
+}
+
+/// `T.name` on an integer type: one of its functions, or a limit (§2.3.9).
+fn integer_member(object: &ast::Expr, name: &str) -> Option<Value> {
+    let ExprKind::Var(owner) = &object.kind else { return None };
+    if let Some(b) = Builtin::integer_function(owner, name) {
+        return Some(Value::Builtin(b));
+    }
+    let t = FixedInt::named(owner)?;
+    let limit = match name {
+        "min_value" => t.min(),
+        "max_value" => t.max(),
+        _ => return None,
+    };
+    Some(Value::Int(Int::from_i128(limit)))
 }
 
 /// Every declared name with its span, inline machine effects before their machine.
@@ -403,6 +423,11 @@ impl Lowerer {
         out
     }
 
+    /// The fixed-width types the checker recorded (§2.3.9).
+    pub(crate) const fn widths(&self) -> &Widths {
+        &self.widths
+    }
+
     /// Whether the checker decided completions (§8.3.2).
     pub(crate) const fn is_elaborated(&self) -> bool {
         self.completions.is_elaborated()
@@ -500,7 +525,10 @@ impl Lowerer {
                             Builtin::TaskFork(None)
                         }))
                     }
-                    _ => data::lower_member(self, object, name),
+                    _ => match integer_member(object, &name.name) {
+                        Some(v) => Node::Const(v),
+                        None => data::lower_member(self, object, name),
+                    },
                 }
             }
             ExprKind::Record(entries) => data::lower_record(self, entries),
@@ -613,6 +641,12 @@ impl Lowerer {
                 None => Node::Return(None),
             },
         };
-        self.code.add(node, span)
+        let id = self.code.add(node, span);
+        match self.widths.get(&span) {
+            Some(ty) if matches!(e.kind, ExprKind::Negate(_) | ExprKind::Binary { .. }) => {
+                self.code.add(Node::Fit { ty: *ty, inner: id }, span)
+            }
+            _ => id,
+        }
     }
 }

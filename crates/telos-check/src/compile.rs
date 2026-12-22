@@ -46,6 +46,7 @@ fn compile(program: Program, report: &CheckReport) -> CheckedProgram {
     let e = &report.elaboration;
     CheckedProgram::new(program, Completion::Checked(e.insertions.iter().map(insertion).collect()))
         .with_rows(rows(e))
+        .with_widths(e.widths.clone())
         .with_requirements(requirements(report))
 }
 

@@ -1256,7 +1256,7 @@ fn check_machine(
             .iter()
             .map(|c| std::iter::once(&c.state).chain(&c.patterns).collect())
             .collect();
-        let result = coverage::analyze(&rows, &[], lw.constructors(), true)
+        let result = coverage::analyze(&rows, &[], lw.constructors(), lw.widths(), true)
             .map_err(|message| load_error(codes::PATTERN, message, first.span))?;
         if let Some(&shadowed) = result.unreachable.first() {
             let clause = clauses[shadowed];

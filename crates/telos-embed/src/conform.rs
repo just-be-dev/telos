@@ -2,7 +2,8 @@
 //! arguments and host answers, so the native CLI, the durable host and any embedder
 //! refuse the same values with the same messages.
 //!
-//! The check follows the declarations, not a guess from the value: `Int`, `Float`,
+//! The check follows the declarations, not a guess from the value: `Int`, the
+//! fixed-width integers with their ranges (§2.3.9), `Float`,
 //! `Bool`, `String` and `Unit`; tuples, `List<T>` and records (closed unless written
 //! with `..R`, spec §2.3.2); `Option<T>` (also `T?`) and `Result<T, E>` with `E` an
 //! error, an error set (§8.5), `A | B` or `Never`; `error` values with their declared
@@ -17,6 +18,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use telos_ir::FixedInt;
 use telos_ir::ast::{self, Alternative, Decl, TypeBody, TypeKind};
 
 use crate::value::{Family, HostValue, Refused};
@@ -275,9 +277,9 @@ pub(crate) fn conforms(
             TypeKind::Name { name, args } => {
                 let arg = |i: usize| args.get(i).map(|t| Cow::Owned(t.clone()));
                 match name.as_str() {
-                    "Int" | "Float" | "Bool" | "String" | "Unit" | "Range" => {
+                    "Int" | "BigInt" | "Float" | "Bool" | "String" | "Unit" | "Range" => {
                         let fits = match name.as_str() {
-                            "Int" => matches!(value, HostValue::Int(_)),
+                            "Int" | "BigInt" => matches!(value, HostValue::Int(_)),
                             "Range" => matches!(value, HostValue::Range { .. }),
                             "Float" => matches!(value, HostValue::Float(_)),
                             "Bool" => matches!(value, HostValue::Bool(_)),
@@ -288,6 +290,20 @@ pub(crate) fn conforms(
                             return Err(Refused(format!(
                                 "Expected {} for {what}, got {value}",
                                 name.as_str()
+                            )));
+                        }
+                    }
+                    // Only an integer in range (§2.3.9).
+                    fixed if FixedInt::named(fixed).is_some() => {
+                        let fits = |t: FixedInt| match value {
+                            HostValue::Int(n) => n.to_i128().is_some_and(|n| t.holds(n)),
+                            _ => false,
+                        };
+                        if let Some(t) = FixedInt::named(fixed).filter(|t| !fits(*t)) {
+                            return Err(Refused(format!(
+                                "Expected {t} ({} to {}) for {what}, got {value}",
+                                t.min(),
+                                t.max()
                             )));
                         }
                     }

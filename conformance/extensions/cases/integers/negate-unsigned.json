@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Prefix minus on an unsigned value is rejected",
+  "source": "negate-unsigned.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 5
+        },
+        "message": "UInt8 is unsigned; prefix - needs a signed type (§2.3.9)"
+      }
+    ]
+  },
+  "runs": []
+}

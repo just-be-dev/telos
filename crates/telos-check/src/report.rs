@@ -127,6 +127,8 @@ pub struct RowEvidence {
 pub struct Elaboration {
     /// Completions, sorted by span.
     pub insertions: Vec<Insertion>,
+    /// The operators and integer patterns that work on a fixed-width type (§2.3.9).
+    pub widths: telos_ir::Widths,
     /// Functions declared `-> B ..R`: they take the row's projection as evidence.
     pub row_functions: Vec<String>,
     /// The evidence each call of one passes, sorted by span.

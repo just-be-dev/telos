@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::ast;
 use crate::elaboration::{Completion, Rows};
+use crate::fixed::Widths;
 
 /// An executable checked program: the elaborated tree and the checker's decisions
 /// about it, everything the runtime needs to load and run it and nothing that needs
@@ -12,7 +13,8 @@ use crate::elaboration::{Completion, Rows};
 /// The tree is the one the checker verified, after every compile-side elaboration:
 /// the library linked, `for` loops, member expansion and constructor sugar lifted,
 /// direct provision lists ordered into installations, canonical evidence and
-/// labels installed. [`Completion`] and [`Rows`] say how the runtime completes tails
+/// labels installed. [`Widths`] gives the operators and patterns of fixed-width integers
+/// their types. [`Completion`] and [`Rows`] say how the runtime completes tails
 /// and passes row evidence; [`CheckedProgram::requirements`] is each function's
 /// host-facing requirement row.
 ///
@@ -24,6 +26,7 @@ pub struct CheckedProgram {
     program: ast::Program,
     completion: Completion,
     rows: Rows,
+    widths: Widths,
     requirements: BTreeMap<String, Vec<String>>,
 }
 
@@ -32,13 +35,26 @@ impl CheckedProgram {
     /// functions and no recorded requirement rows.
     #[must_use]
     pub fn new(program: ast::Program, completion: Completion) -> Self {
-        Self { program, completion, rows: Rows::default(), requirements: BTreeMap::new() }
+        Self {
+            program,
+            completion,
+            rows: Rows::default(),
+            widths: Widths::new(),
+            requirements: BTreeMap::new(),
+        }
     }
 
     /// With the checker's full-row decisions (§5.8.1).
     #[must_use]
     pub fn with_rows(mut self, rows: Rows) -> Self {
         self.rows = rows;
+        self
+    }
+
+    /// With the checker's fixed-width integer types (§2.3.9).
+    #[must_use]
+    pub fn with_widths(mut self, widths: Widths) -> Self {
+        self.widths = widths;
         self
     }
 
@@ -66,6 +82,12 @@ impl CheckedProgram {
     #[must_use]
     pub const fn rows(&self) -> &Rows {
         &self.rows
+    }
+
+    /// The fixed-width integer types of operators and patterns.
+    #[must_use]
+    pub const fn widths(&self) -> &Widths {
+        &self.widths
     }
 
     /// The requirement row of function `name`; empty for a pure function and for a

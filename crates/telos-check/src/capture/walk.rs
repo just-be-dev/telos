@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Phase, Severity, Span};
+use telos_ir::FixedInt;
 use telos_syntax::ast::{
     Arg, Block, Decl, Else, Expr, ExprKind, FnDecl, ImplDecl, InterpPart, Lambda, LoopKind,
     MachineDecl, Param, Pattern, PatternKind, Program, RecordEntry, Selector, Stmt, StmtKind, Type,
@@ -1267,6 +1268,11 @@ RootKind::Instance => self.diag(
                     self.args(args);
                     return Val::owned();
                 }
+                // Integer functions (§2.3.9) take and return plain integers.
+                Some(n) if matches!(n, "Int" | "BigInt") || FixedInt::named(n).is_some() => {
+                    self.args(args);
+                    return Val::owned();
+                }
                 Some("Effect") if name.name == "perform" => {
                     for a in args {
                         if let Arg::Expr(a) = a {
@@ -1663,7 +1669,8 @@ RootKind::Instance => self.diag(
             TypeKind::Union(items) => items.iter().all(|t| self.plain(t, depth + 1)),
             TypeKind::Name { name, args } => match name.name.as_str() {
                 "Int" | "Float" | "Bool" | "String" | "Unit" | "Never" | "Range" | "Stepped"
-                | "Scalars" => true,
+                | "Scalars" | "BigInt" => true,
+                n if FixedInt::named(n).is_some() => true,
                 "List" | "Option" | "Result" => args.iter().all(|t| self.plain(t, depth + 1)),
                 n => {
                     if let Some(fields) = self.errors.get(n) {

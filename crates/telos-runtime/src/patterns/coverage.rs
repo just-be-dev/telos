@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use telos_ir::ast::{FieldPattern, IntInterval, Literal, Pattern, PatternKind, split_intervals};
 use telos_ir::int::IntLiteral;
+use telos_ir::{FixedInt, Widths};
 
 use super::CtorInfo;
 use crate::value::{Family, Name};
@@ -28,12 +29,12 @@ struct Head {
 }
 
 impl Head {
-    /// The `Int` case of the integers `first..last`.
-    fn ints(first: &IntLiteral, last: &IntLiteral) -> Head {
+    /// The case of the integers `first..last` of the integer type `family`.
+    fn ints(family: &str, first: &IntLiteral, last: &IntLiteral) -> Head {
         let label: Rc<str> =
             if first == last { first.to_string() } else { format!("{first}..{last}") }.into();
         Head {
-            family: "Int".into(),
+            family: family.into(),
             key: label.clone(),
             label,
             arity: 0,
@@ -60,7 +61,9 @@ fn split_ints(c: &Head, heads: &[Head]) -> Option<Norm> {
     if pieces.len() == 1 && pieces[0] == *whole {
         return None;
     }
-    Some(Norm::Or(pieces.iter().map(|(a, b)| Norm::Ctor(Head::ints(a, b), Vec::new())).collect()))
+    Some(Norm::Or(
+        pieces.iter().map(|(a, b)| Norm::Ctor(Head::ints(&c.family, a, b), Vec::new())).collect(),
+    ))
 }
 
 #[derive(Clone, Debug)]
@@ -195,6 +198,8 @@ pub(crate) fn format_pattern(p: &Pattern) -> String {
 }
 
 struct Coverage<'a> {
+    /// The fixed-width types of integer patterns, by pattern span.
+    widths: &'a Widths,
     /// Constructors in declaration order, a later entry hiding an earlier one.
     ctors: &'a [(Name, CtorInfo)],
 }
@@ -216,14 +221,23 @@ impl Coverage<'_> {
         self.ctors.iter().rev().find(|(n, _)| &**n == name).map(|(_, i)| i)
     }
 
+    /// The type an integer pattern matches, as a coverage family.
+    fn int_family(&self, p: &Pattern) -> &'static str {
+        self.widths.get(&p.span).map_or("Int", |t| t.name())
+    }
+
     fn normalize(&self, p: &Pattern) -> Norm {
         match &p.kind {
             PatternKind::Wild | PatternKind::Bind(_) => Norm::Wild,
             // Aliases do not change what a pattern matches.
             PatternKind::Alias { pattern, .. } => self.normalize(pattern),
             PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
-            PatternKind::Lit(Literal::Int(n)) => Norm::Ctor(Head::ints(n, n), Vec::new()),
-            PatternKind::Range { start, end } => Norm::Ctor(Head::ints(start, end), Vec::new()),
+            PatternKind::Lit(Literal::Int(n)) => {
+                Norm::Ctor(Head::ints(self.int_family(p), n, n), Vec::new())
+            }
+            PatternKind::Range { start, end } => {
+                Norm::Ctor(Head::ints(self.int_family(p), start, end), Vec::new())
+            }
             PatternKind::Lit(lit) => {
                 let (label, family) = literal_label(lit);
                 let label: Rc<str> = label.into();
@@ -315,11 +329,16 @@ impl Coverage<'_> {
         if family == "Unit" || family.starts_with("tuple/") {
             return Some(written.iter().take(1).cloned().collect());
         }
-        if family == "Int" && mode.assume_literals_complete {
-            // Assumed complete over what is written: the pieces of its union.
+        if written.first().is_some_and(|h| h.ints.is_some())
+            && let fixed = FixedInt::named(family)
+            && (fixed.is_some() || mode.assume_literals_complete)
+        {
+            // Assumed complete over what is written: the pieces of its union. A
+            // fixed-width type is complete over its values (§2.3.7).
+            let limits = fixed.filter(|_| !mode.assume_literals_complete).map(FixedInt::limits);
             let written: Vec<IntInterval> = written.iter().filter_map(|h| h.ints.clone()).collect();
-            let pieces = split_intervals(None, &written);
-            return Some(pieces.iter().map(|(a, b)| Head::ints(a, b)).collect());
+            let pieces = split_intervals(limits.as_ref(), &written);
+            return Some(pieces.iter().map(|(a, b)| Head::ints(family, a, b)).collect());
         }
         if family == ERROR_FAMILY || family == UNION_FAMILY || is_infinite(family) {
             let assume = if is_infinite(family) {
@@ -578,9 +597,10 @@ pub(crate) fn analyze(
     rows: &[Vec<&Pattern>],
     guarded: &[bool],
     ctors: &[(Name, CtorInfo)],
+    widths: &Widths,
     literals_complete: bool,
 ) -> Result<CoverageResult, String> {
-    let cov = Coverage { ctors };
+    let cov = Coverage { widths, ctors };
     let width = rows.first().map_or(0, Vec::len);
     let norm: Vec<Row> =
         rows.iter().map(|r| r.iter().map(|p| cov.normalize(p)).collect()).collect();

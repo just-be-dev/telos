@@ -465,6 +465,7 @@ impl Checker<'_> {
         let id = |name: &str| Ident { name: name.into(), span };
         let simple = match self.store.prune(t) {
             Ty::Int => "Int",
+            Ty::Fixed(t) => t.name(),
             Ty::Float => "Float",
             Ty::Str => "String",
             Ty::Bool => "Bool",

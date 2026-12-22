@@ -279,7 +279,7 @@ fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagno
             .collect::<Vec<_>>();
         &filtered
     };
-    let result = coverage::analyze(&rows, &guarded, constructors, false)
+    let result = coverage::analyze(&rows, &guarded, constructors, lw.widths(), false)
         .map_err(|message| load_error(codes::PATTERN, message, span))?;
     if let Some(&first) = result.unreachable.first() {
         let arm = &m.arms[first];
@@ -320,7 +320,7 @@ fn covers_without_empty_case(lw: &Lowerer, rows: &[Vec<&ast::Pattern>], guarded:
         .filter(|(n, _)| !(matches!(&**n, "Ok" | "Err") && unnamed(n)))
         .cloned()
         .collect();
-    coverage::analyze(rows, guarded, &ctors, false).is_ok_and(|r| r.missing.is_none())
+    coverage::analyze(rows, guarded, &ctors, lw.widths(), false).is_ok_and(|r| r.missing.is_none())
 }
 
 /// Resolve `p`'s constructors (`checkPattern`): each must exist and get its fields.
@@ -435,7 +435,7 @@ pub(crate) fn check_irrefutable(
     p: &ast::Pattern,
     owner: &str,
 ) -> Result<(), Diagnostic> {
-    let result = coverage::analyze(&[vec![p]], &[], lw.constructors(), false)
+    let result = coverage::analyze(&[vec![p]], &[], lw.constructors(), lw.widths(), false)
         .map_err(|message| load_error(codes::PATTERN, message, p.span))?;
     match result.missing {
         Some(missing) => Err(load_error(

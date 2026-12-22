@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use telos_core::Span;
+use telos_ir::FixedInt;
 use telos_syntax::ast::{
     Alternative, Expr, ExprKind, FieldType, Ident, Pattern, PatternKind, RecordEntry, Selector,
     Type, TypeBody, TypeDecl, TypeKind,
@@ -507,6 +508,7 @@ impl Checker<'_> {
     pub(super) fn coalesce(&mut self, value: &Expr, fallback: &Expr, at: Span) -> Ty {
         let t = self.expr(value);
         let item = self.option_payload(&t, "??", at);
+        self.context = item.as_ref().and_then(|t| self.literal_context(t));
         let f = self.expr(fallback);
         let Some(item) = item else { return Ty::Unknown };
         match self.store.join(&item, &f) {
@@ -573,7 +575,7 @@ impl Checker<'_> {
         for entry in entries {
             match entry {
                 RecordEntry::Field { name, value } => {
-                    if let Some(Ty::Record(fields, _)) = &hint {
+                    if let Some(Ty::Record(fields, _)) = hint.as_ref().map(|t| self.payload(t)) {
                         self.context = fields.get(&name.name).cloned();
                     }
                     let t = self.expr(value);
@@ -701,6 +703,23 @@ impl Checker<'_> {
         }
     }
 
+    /// The type a value assigned to `root` at `path` must have, as far as it is known,
+    /// to type its integer literals (§2.3.9).
+    fn place_type(&self, root: &Ident, path: &[Selector]) -> Option<Ty> {
+        let mut t = self.store.prune(&self.scope.lookup(&root.name)?.ty);
+        for step in path {
+            t = match (step, &t) {
+                (Selector::Field(name), Ty::Record(..)) => {
+                    self.store.record_view(&t)?.0.get(&name.name)?.clone()
+                }
+                (Selector::Index { .. }, Ty::List(item)) => (**item).clone(),
+                _ => return None,
+            };
+            t = self.store.prune(&t);
+        }
+        self.literal_context(&t)
+    }
+
     /// `root.a[i].b = value` (§5.3, §5.3.1): replace a field or element of the value
     /// in the `mut` binding `root`. Indices are checked before the value, in source
     /// order, as they run.
@@ -719,6 +738,7 @@ impl Checker<'_> {
                 self.flow(codes::TYPE_MISMATCH, index.anchor(), "Index", &i, &Ty::Int);
             }
         }
+        self.context = self.place_type(root, path);
         let t = self.expr(value);
         never |= matches!(self.store.prune(&t), Ty::Never);
         let Some(cell) = self.scope.lookup(&root.name).cloned() else {
@@ -772,5 +792,8 @@ impl Checker<'_> {
 }
 
 fn is_builtin_type(name: &str) -> bool {
-    matches!(name, "Int" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars")
+    matches!(
+        name,
+        "Int" | "BigInt" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars"
+    ) || FixedInt::named(name).is_some()
 }

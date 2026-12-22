@@ -2067,6 +2067,7 @@ pub(super) fn same(store: &crate::types::Store, a: &Ty, b: &Ty) -> bool {
         | (Ty::State(x), Ty::State(y))
         | (Ty::Effect(x), Ty::Effect(y)) => x == y,
         (Ty::View(x), Ty::View(y)) => x == y,
+        (Ty::Fixed(x), Ty::Fixed(y)) => x == y,
         (Ty::Option(x), Ty::Option(y)) | (Ty::List(x), Ty::List(y)) => same(store, x, y),
         (Ty::Tuple(xs), Ty::Tuple(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same(store, x, y))

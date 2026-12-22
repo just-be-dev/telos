@@ -19,6 +19,7 @@
 use std::rc::Rc;
 
 use telos_core::{Diagnostic, Span};
+use telos_ir::{FixedInt, FixedOp};
 
 use crate::codes;
 use crate::handlers::{self, Ctx};
@@ -74,6 +75,8 @@ pub enum Builtin {
     TaskHandle(TaskId),
     /// The scope value a one-parameter `Task.scope` callback receives.
     TaskScopeValue(ScopeId),
+    /// A function of an integer type (§2.3.9), as `UInt8.wrapping_add`; `None`: of `Int`.
+    Fixed(Option<FixedInt>, FixedOp),
     /// `actor(implementation, f)` (§9.4, provisional API).
     Actor,
     /// `seconds(n)` (§9.5, provisional): a duration of `n` seconds of the host's time,
@@ -104,6 +107,15 @@ impl Builtin {
         (name == "scalars").then_some(Self::StringScalars)
     }
 
+    /// The function `name` of the integer type `owner`, if they name one (§2.3.9).
+    pub(crate) fn integer_function(owner: &str, name: &str) -> Option<Self> {
+        let op = FixedOp::named(name)?;
+        if matches!(owner, "Int" | "BigInt") {
+            return (op == FixedOp::From).then_some(Self::Fixed(None, op));
+        }
+        FixedInt::named(owner).map(|t| Self::Fixed(Some(t), op))
+    }
+
     /// How the value prints: `<fn List.each>`.
     #[must_use]
     pub fn name(&self) -> &'static str {
@@ -115,6 +127,7 @@ impl Builtin {
             Self::ListLength => "List.length",
             Self::RangeBy => "Range.by",
             Self::StringScalars => "String.scalars",
+            Self::Fixed(_, op) => op.name(),
             Self::TraversalStart => "iterate_start",
             Self::TraversalStep => "iterate_step",
             Self::ReverseStart => "reverse_start",
@@ -139,6 +152,7 @@ impl Builtin {
             Self::ListEach | Self::ListMap | Self::ListFilled | Self::ListGet => 2,
             Self::RangeBy => 2,
             Self::ListLength | Self::StringScalars => 1,
+            Self::Fixed(_, op) => op.arity(),
             Self::TraversalStart | Self::ReverseStart => 1,
             Self::TraversalStep | Self::ReverseStep => 2,
             Self::Boundary
@@ -334,6 +348,11 @@ pub(crate) fn apply(
             m.give(crate::views::scalars(&text, site)?);
             Ok(())
         }
+        Builtin::Fixed(t, op) => {
+            let args: Vec<Value> = args.collect();
+            m.give(crate::fixed::call(*t, *op, &args, site)?);
+            Ok(())
+        }
         Builtin::TraversalStart => {
             let source = arg();
             m.give(crate::views::traversal_start(&source, site)?);
@@ -423,6 +442,7 @@ pub(crate) fn pure(
         (Builtin::ListGet, [list, index]) => crate::lists::get(list, index, site),
         (Builtin::ListLength, [list]) => crate::lists::length(list, site),
         (Builtin::RangeBy, [range, step]) => crate::views::range_by(range, step, site),
+        (Builtin::Fixed(t, op), args) => crate::fixed::call(*t, *op, args, site),
         (Builtin::StringScalars, [text]) => crate::views::scalars(text, site),
         (Builtin::TraversalStart, [source]) => crate::views::traversal_start(source, site),
         (Builtin::TraversalStep, [source, state]) => {

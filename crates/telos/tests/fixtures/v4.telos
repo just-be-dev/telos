@@ -1,7 +1,7 @@
-// The program behind tests/fixtures/v3.telosc, the pinned artifact of format
-// version 3 (tests/artifacts.rs). It touches each part of the format: errors,
+// The program behind tests/fixtures/v4.telosc, the pinned artifact of format
+// version 4 (tests/artifacts.rs). It touches each part of the format: errors,
 // unions, records, effects, a machine, handlers, patterns, ranges, lists, an
-// inferred completion and a capturing block.
+// inferred completion, a capturing block and fixed-width integers.
 
 error NotFound(key: String)
 
@@ -56,4 +56,19 @@ fn main() -> Int requires Ask {
     let counted = Tally.Add(n) given tally()
     let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
     ranged + n * n + 0 * person().age
+}
+
+fn checksum(bytes: List<UInt8>) -> UInt32 {
+    mut hash: UInt32 = 2166136261
+    for byte in bytes {
+        hash = UInt32.wrapping_mul(UInt32.bit_xor(hash, UInt32.from(byte)), 16777619)
+    }
+    hash
+}
+
+fn level(byte: UInt8) -> UInt8 {
+    match byte {
+        0..127 => byte + 1
+        128..255 => byte - 128
+    }
 }

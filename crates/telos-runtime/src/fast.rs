@@ -381,6 +381,12 @@ enum Op {
         a: Reg,
         node: NodeId,
     },
+    /// A defect if `reg` does not fit `ty` (§2.3.9).
+    Fit {
+        reg: Reg,
+        ty: telos_ir::FixedInt,
+        node: NodeId,
+    },
     Jump {
         to: u32,
     },
@@ -816,7 +822,7 @@ fn effect(c: &Shape<'_>, op: Op) -> Effect {
             e.uses.push(reg as usize);
             e.to = Some(to);
         }
-        Op::BoolCheck { reg, .. } => e.uses.push(reg as usize),
+        Op::BoolCheck { reg, .. } | Op::Fit { reg, .. } => e.uses.push(reg as usize),
         Op::Tuple { dst, start, n } | Op::List { dst, start, n } => {
             range(&mut e, start, n as usize);
             e.kills.push(dst as usize);
@@ -1682,6 +1688,9 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     }
                 };
                 set(&mut regs[dst as usize], v);
+            }
+            Op::Fit { reg, ty, node } => {
+                crate::fixed::fit(ty, &regs[reg as usize], code.span(node))?;
             }
             Op::Jump { to } => pc = to,
             Op::JumpIfNot { cond, to, node, kind } => match &regs[cond as usize] {
@@ -3012,11 +3021,13 @@ impl<'a> Compiler<'a> {
             }
             StmtKind::Assign { name, value } => match self.local(name).cloned() {
                 Some(l) if l.mutable => {
-                    let direct =
-                        matches!(
-                            self.code.node(*value),
-                            Node::Binary { op, .. } if !matches!(op, BinaryOp::And | BinaryOp::Or)
-                        ) || matches!(self.code.node(*value), Node::Const(_) | Node::Call { .. });
+                    let direct = matches!(
+                        self.code.node(*value),
+                        Node::Binary { op, .. } if !matches!(op, BinaryOp::And | BinaryOp::Or)
+                    ) || matches!(
+                        self.code.node(*value),
+                        Node::Const(_) | Node::Call { .. } | Node::Fit { .. }
+                    );
                     if direct {
                         self.expr(*value, l.reg, CAP_NO)?;
                     } else {
@@ -3146,6 +3157,10 @@ impl<'a> Compiler<'a> {
                 }
                 let here = self.here();
                 self.patch(end, here);
+            }
+            Node::Fit { ty, inner } => {
+                self.expr(*inner, dst, CAP_NO)?;
+                self.emit(Op::Fit { reg: dst, ty: *ty, node });
             }
             Node::Negate(operand) => {
                 let a = self.operand(*operand, &[])?;
@@ -3732,6 +3747,7 @@ fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
             out.extend(*otherwise);
         }
         Node::Negate(n)
+        | Node::Fit { inner: n, .. }
         | Node::Propagate(n)
         | Node::Forward(n)
         | Node::RowComplete(n)

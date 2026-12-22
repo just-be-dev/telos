@@ -9,6 +9,7 @@ use telos_syntax::ast::{
 
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
+use super::integers::literal_only;
 use super::{
     Checker, Deferred, DeferredRow, ExprKey, Global, LoopCtx, Omit, SiteKind, Tail, TailSite,
 };
@@ -327,12 +328,23 @@ impl Checker<'_> {
             return self.request(&operand, e.anchor(), true);
         }
         match &e.kind {
-            ExprKind::Int(_) => Ty::Int,
+            ExprKind::Int(n) => self.int_literal(n, hint.as_ref(), e.span),
             ExprKind::Str(_) => Ty::Str,
             ExprKind::Bool(_) => Ty::Bool,
             ExprKind::Unit => Ty::Unit,
             ExprKind::Tuple(items) => {
-                let items: Vec<Ty> = items.iter().map(|i| self.expr(i)).collect();
+                let expected = match hint.map(|t| self.payload(&t)) {
+                    Some(Ty::Tuple(ts)) if ts.len() == items.len() => ts,
+                    _ => Vec::new(),
+                };
+                let items: Vec<Ty> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| {
+                        self.context = expected.get(i).and_then(|t| self.literal_context(t));
+                        self.expr(item)
+                    })
+                    .collect();
                 if items.iter().any(|t| matches!(self.store.prune(t), Ty::Never)) {
                     Ty::Never
                 } else {
@@ -352,14 +364,10 @@ impl Checker<'_> {
             }
             ExprKind::Lambda(l) => self.lambda(l, e.span),
             ExprKind::If(i) => self.if_(i, false, hint),
-            ExprKind::Negate(x) => {
-                let t = self.expr(x);
-                let num =
-                    if matches!(self.store.prune(&t), Ty::Float) { Ty::Float } else { Ty::Int };
-                self.flow(codes::TYPE_MISMATCH, e.anchor(), "Negation", &t, &num);
-                num
+            ExprKind::Negate(x) => self.negate(x, hint, e),
+            ExprKind::Binary { op, left, right, .. } => {
+                self.binary(*op, left, right, e.anchor(), hint.as_ref())
             }
-            ExprKind::Binary { op, left, right, .. } => self.binary(*op, left, right, e.anchor()),
             ExprKind::Member { object, name } => self.member(object, &name.name, e.anchor()),
             ExprKind::TypePath(..) => {
                 self.error(codes::UNKNOWN_TYPE, "A type path must select a constructor", e.span);
@@ -432,7 +440,10 @@ impl Checker<'_> {
             ExprKind::Interp(parts) => self.interp(parts),
             ExprKind::List(items) => {
                 let item = self.store.fresh();
-                let expected = if let Some(Ty::List(t)) = hint { Some(*t) } else { None };
+                let expected = match hint.map(|t| self.payload(&t)) {
+                    Some(Ty::List(t)) => Some(*t),
+                    _ => None,
+                };
                 self.list(items, item, expected)
             }
             ExprKind::Loop(l) => self.loop_(l),
@@ -457,7 +468,7 @@ impl Checker<'_> {
             let InterpPart::Expr(e) = part else { continue };
             let t = self.expr(e);
             match self.store.prune(&t) {
-                Ty::Int | Ty::Float | Ty::Str | Ty::Bool | Ty::Unknown => {}
+                Ty::Int | Ty::Fixed(_) | Ty::Float | Ty::Str | Ty::Bool | Ty::Unknown => {}
                 Ty::Never => never = true,
                 Ty::Var(_) => self.incomplete(
                     "This interpolated value has a generic type; that it displays is not checked",
@@ -465,7 +476,7 @@ impl Checker<'_> {
                 ),
                 other => {
                     let message = format!(
-                        "Cannot interpolate {}; only Int, Float, String and Bool display",
+                        "Cannot interpolate {}; only integers, Float, String and Bool display",
                         self.fmt(&other)
                     );
                     self.error(codes::TYPE_MISMATCH, message, e.anchor());
@@ -880,18 +891,26 @@ impl Checker<'_> {
         }
     }
 
-    fn binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, at: Span) -> Ty {
+    fn binary(
+        &mut self,
+        op: BinaryOp,
+        left: &Expr,
+        right: &Expr,
+        at: Span,
+        hint: Option<&Ty>,
+    ) -> Ty {
         let comparison = matches!(op, BinaryOp::Eq | BinaryOp::NotEq);
-        let (l, r) = if comparison && dotted(left) {
+        let (l, r) = if comparison && (dotted(left) || (literal_only(left) && !literal_only(right)))
+        {
             let r = self.expr(right);
             self.context = Some(r.clone());
             (self.expr(left), r)
-        } else {
+        } else if comparison {
             let l = self.expr(left);
-            if comparison {
-                self.context = Some(l.clone());
-            }
+            self.context = Some(l.clone());
             (l, self.expr(right))
+        } else {
+            self.operands(op, left, right, hint)
         };
         let sym = op.as_str();
         match op {
@@ -936,11 +955,10 @@ impl Checker<'_> {
                 Ty::Range
             }
             _ => {
-                // Both operands are Int, or (except for %) both Float (provisional:
-                // audit decision P9). An undetermined operand defaults to Int.
-                let float = op != BinaryOp::Rem
-                    && [&l, &r].iter().any(|t| matches!(self.store.prune(t), Ty::Float));
-                let num = if float { Ty::Float } else { Ty::Int };
+                // Both operands have one integer type, or (except for %) both are Float
+                // (provisional: audit decision P9). An undetermined operand defaults
+                // to Int.
+                let num = self.numeric(op, &l, &r, hint);
                 let context = format!("{sym} operand");
                 self.flow(codes::TYPE_MISMATCH, left.anchor(), &context, &l, &num);
                 self.flow(codes::TYPE_MISMATCH, right.anchor(), &context, &r, &num);
@@ -948,6 +966,7 @@ impl Checker<'_> {
                     op,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem
                 ) {
+                    self.record_width(at, &num);
                     num
                 } else {
                     Ty::Bool
@@ -1024,6 +1043,9 @@ impl Checker<'_> {
             None
         };
         if let Some(t) = self.qualified_ctor(object, name, at) {
+            return t;
+        }
+        if let Some(t) = self.integer_member(object, name, at) {
             return t;
         }
         if matches!(&object.kind, ExprKind::Var(n) if n == "List") && self.is_prelude("List") {
@@ -1575,6 +1597,9 @@ impl Checker<'_> {
         if self.is_effect_perform(callee) {
             return self.effect_perform(args, at);
         }
+        if let Some(t) = self.conversion(callee, args, at) {
+            return t;
+        }
         match self.task_member(callee) {
             Some("scope") => return self.task_scope(args, at),
             Some("Fork") => return self.task_fork(args, at),
@@ -1687,6 +1712,11 @@ impl Checker<'_> {
             .enumerate()
             .map(|(i, a)| match a {
                 Arg::Expr(x) => {
+                    // Checked after the others, which may decide the parameter's type
+                    // (§2.3.9).
+                    if literal_only(x) {
+                        return Some((self.store.fresh(), x.anchor()));
+                    }
                     self.context = expected.as_ref().map(|ps| ps[i].clone());
                     if captures_error {
                         return Some((self.expr_in(x, true), x.anchor()));
@@ -1876,11 +1906,21 @@ impl Checker<'_> {
         }
         let mut rest = Vec::new();
         let mut diverges = false;
-        for (i, (arg, param)) in arg_tys.iter().zip(&params).enumerate() {
-            let Some((ty, span)) = arg else {
+        let literal = |i: usize| matches!(&args[i], Arg::Expr(x) if literal_only(x));
+        let late = (0..args.len()).filter(|&i| literal(i));
+        for i in (0..args.len()).filter(|&i| !literal(i)).chain(late) {
+            let param = &params[i];
+            let Some((ty, span)) = &arg_tys[i] else {
                 rest.push(param.clone());
                 continue;
             };
+            if let Arg::Expr(x) = &args[i]
+                && literal_only(x)
+            {
+                self.context = self.literal_argument(param, &ret, hint.as_ref());
+                let t = self.expr(x);
+                self.unify(codes::TYPE_MISMATCH, *span, "", &t, ty);
+            }
             if matches!(self.store.prune(ty), Ty::Never) {
                 diverges = true;
             }
@@ -2472,7 +2512,7 @@ impl Checker<'_> {
             let probe = ctor("Err", vec![ctor(name, vec![wild; arity])]);
             let rows: Vec<Vec<&Pattern>> =
                 earlier.iter().map(|a| &a.pattern).chain([&probe]).map(|p| vec![p]).collect();
-            coverage::analyze(&rows, &guarded, &ctors, false)
+            coverage::analyze(&rows, &guarded, &ctors, &self.widths, false)
                 .is_ok_and(|r| r.unreachable.contains(&earlier.len()))
         };
         let rest: Vec<String> = raised.iter().filter(|n| !covered(self, n)).cloned().collect();

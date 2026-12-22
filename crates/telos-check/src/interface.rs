@@ -17,6 +17,8 @@ use telos_syntax::ast::{Type, TypeKind};
 pub enum TypeTerm {
     /// `Int`, unbounded.
     Int,
+    /// A fixed-width integer type (spec §2.3.9).
+    Fixed(telos_ir::FixedInt),
     /// `Float`, finite binary64 (provisional, P9).
     Float,
     /// `String`.

@@ -205,6 +205,8 @@ pub(crate) enum Frame {
     If { node: NodeId, env: Env },
     /// Operand of `-`.
     Negate { node: NodeId },
+    /// The operator inside `Fit` node.
+    Fit { node: NodeId },
     /// Left operand of a binary operator.
     BinaryLeft { node: NodeId, env: Env },
     /// Right operand of a binary operator.
@@ -656,6 +658,10 @@ impl Machine {
             Node::If { cond, .. } => {
                 self.push(Frame::If { node: id, env });
                 self.eval_next(*cond, env, false);
+            }
+            Node::Fit { inner, .. } => {
+                self.push(Frame::Fit { node: id });
+                self.eval_next(*inner, env, false);
             }
             Node::Negate(operand) => {
                 self.push(Frame::Negate { node: id });
@@ -1211,6 +1217,13 @@ impl Machine {
                     ));
                 }
             },
+            Frame::Fit { node } => {
+                let Node::Fit { ty, .. } = code.node(node) else {
+                    return Err(internal("not a fixed-width operator"));
+                };
+                crate::fixed::fit(*ty, &value, code.span(node))?;
+                self.give(value);
+            }
             Frame::BinaryLeft { node, env } => {
                 let Node::Binary { op, right, .. } = code.node(node) else {
                     return Err(internal("not a binary"));
@@ -1941,6 +1954,7 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         Frame::Return { closure, .. } => t.env(closure.env),
         Frame::Fast(f) => crate::fast::trace(f, t),
         Frame::Negate { .. }
+        | Frame::Fit { .. }
         | Frame::Propagate { .. }
         | Frame::Forward { .. }
         | Frame::RowComplete { .. }
