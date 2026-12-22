@@ -1,0 +1,89 @@
+// Laws of std/cli's parser on generated command lines: `mise run std:test laws`.
+
+import std/cli
+import std/cli.{Run}
+import std/iterate
+import std/list
+import std/property.{Draw, bool, check, int_in, list_of, named, one_of, text}
+import std/test.{Assert, TestsFailed, expect, expect_equal, fail, run, suite, test}
+
+fn root() -> cli.Command<cli.Output> {
+    let params = [
+        cli.option("size", "A number") |> cli.short("s") |> cli.integer(),
+        cli.option("name", "Some text") |> cli.short("n") |> cli.default("d"),
+        cli.flag("loud", "A flag") |> cli.short("l") |> cli.repeated(),
+        cli.rest("items", "The rest"),
+    ]
+    cli.command("t", "A command", params, fn(m: cli.Matches) {
+        cli.print("ran")
+    })
+}
+
+// Parses `args`, which must be accepted, and hands what was read to `inspect`.
+fn accepted(args: List<String>, inspect: fn(cli.Matches) -> () requires { Draw, Assert }) requires { Draw, Assert } {
+    match cli.parse(root(), args) {
+        Ok(Run(m)) => inspect(m)
+        Ok(_) => fail("showed help or the version")
+        Err(cli.UsageError(message, _, _)) => fail(message)
+    }
+}
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("cli", [
+            test("a number reads back in every spelling") {
+                check(1, 300) {
+                    let n = int_in(-1000000000000000000000, 1000000000000000000000) |> named("n")
+                    let args = one_of([["--size", "{n}"], ["--size={n}"], ["-s", "{n}"], ["-s{n}"]]) |> named("args")
+                    accepted(args) fn(m) {
+                        expect_equal(cli.int(m, "size"), Some(n))
+                    }
+                }
+            },
+            test("any text can be a value") {
+                check(2, 300) {
+                    let value = text(5) |> named("value")
+                    accepted(["--name={value}", "--", value]) fn(m) {
+                        expect_equal(cli.text(m, "name"), Some(value))
+                        expect_equal(cli.texts(m, "items"), [value])
+                    }
+                }
+            },
+            test("everything after -- is a positional") {
+                check(3, 300) {
+                    let items = list_of(5) {
+                        one_of(["a", "", "-", "--", "-l", "-3", "--size", "--help", "é"])
+                    } |> named("items")
+                    accepted(list.prepend(items, "--")) fn(m) {
+                        expect_equal(cli.texts(m, "items"), items)
+                    }
+                }
+            },
+            test("repeated flags are counted") {
+                check(4, 100) {
+                    let times = int_in(1, 6) |> named("times")
+                    let flags = iterate.fold(1..times, "-", fn(s: String, _: Int) {
+                        "{s}l"
+                    })
+                    accepted([flags]) fn(m) {
+                        expect_equal(cli.count(m, "loud"), times)
+                    }
+                }
+            },
+            test("any command line runs or explains itself") {
+                check(5, 400) {
+                    let args = list_of(5) {
+                        bool() ? {
+                            text(5)
+                        } ?? {
+                            one_of(["-l", "-s", "--size", "--size=", "--name", "--", "-", "-x", "--=", "-=", "--loud=1", "-s=4", "-ls3", "--naem", "-h"])
+                        }
+                    } |> named("args")
+                    let out = cli.run(root(), args)
+                    expect(out.code == 0 || out.code == 2 && out.stderr != "", "status {out.code} without a message")
+                }
+            },
+        ]),
+    ])
+}

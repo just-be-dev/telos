@@ -1,0 +1,74 @@
+// Testing with generated inputs: std/property draws orders of any size and shrinks the
+// one that breaks a rule. The code splits a bill into whole cents.
+//
+// Run it with `mise run telos:run examples/std/properties.telos`. `main` passes;
+// `--entry naive` shows the report of a property that fails and exits 3.
+
+import std/iterate
+import std/list
+import std/property.{Draw, check, int_in, named, replay}
+import std/test.{Assert, TestsFailed, expect, expect_equal, run, suite, test}
+
+// --- the code under test -----------------------------------------------------------
+
+// `total` cents in `people` shares. It loses the cents that do not divide.
+fn split_naively(total: Int, people: Int) -> List<Int> {
+    list.filled(people, total / people)
+}
+
+// The first shares take one cent more until the remainder is gone.
+fn split(total: Int, people: Int) -> List<Int> {
+    list.map(1..people) fn(n) {
+        total / people + (n <= total % people ? 1 ?? 0)
+    }
+}
+
+// --- the properties ----------------------------------------------------------------
+
+// What any way to split a bill must do. The body draws its own bill.
+fn adds_up(divide: fn(Int, Int) -> List<Int>) requires { Draw, Assert } {
+    let total = int_in(0, 100000) |> named("total")
+    let people = int_in(1, 12) |> named("people")
+    expect_equal(iterate.sum(divide(total, people)), total)
+}
+
+fn is_fair(divide: fn(Int, Int) -> List<Int>) requires { Draw, Assert } {
+    let total = int_in(0, 100000) |> named("total")
+    let people = int_in(1, 12) |> named("people")
+    let shares = divide(total, people)
+    expect(shares[0] - shares[people - 1] <= 1, "one share is more than a cent larger")
+}
+
+// expect: Ok("3 passed, 0 failed, 0 skipped, 3 total")
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("split", [
+            test("the shares add up") {
+                check(494, 200) {
+                    adds_up(split)
+                }
+            },
+            test("the shares are fair") {
+                check(494, 200) {
+                    is_fair(split)
+                }
+            },
+            // The tape of the failure below, kept so that this bill is always tried.
+            test("one cent for two") {
+                replay([1, 1]) {
+                    adds_up(split)
+                }
+            },
+        ]),
+    ])
+}
+
+// The smallest bill that shows the mistake: one cent, two people.
+// expect: Err(TestsFailed("0 passed, 1 failed, 0 skipped, 1 total", ["split > the shares add up: check 1: total = 1, people = 2: expected 1, got 0 (input 2 of seed 494, shrunk; replay([1, 1]))"]))
+fn naive() -> Result<String, TestsFailed> {
+    run([suite("split", [test("the shares add up") {
+        check(494, 200) {
+            adds_up(split_naively)
+        }
+    }])])
+}

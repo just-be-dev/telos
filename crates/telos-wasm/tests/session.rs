@@ -548,6 +548,7 @@ fn std_lists_the_bundled_library() {
         "std/module",
         "std/option",
         "std/pair",
+        "std/property",
         "std/protocol",
         "std/result",
         "std/string",

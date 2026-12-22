@@ -1,0 +1,328 @@
+// Tests for std/property: `mise run std:test property`. Failing properties are run
+// through `run` or `search`, so the report of a shrunk failure is itself the value
+// compared here, on both hosts.
+
+import std/iterate
+import std/list
+import std/property
+import std/property.{Counterexample, Draw, Held, Inconclusive, Search, bool, check, int_in, list_of, named, one_of, option_of, replay, search, text}
+import std/test.{Assert, TestsFailed, expect, expect_equal, fail, run, suite, test}
+
+fn alone(name: String, body: fn() -> () requires Assert) -> Result<String, TestsFailed> {
+    run([suite("s", [test(name, body)])])
+}
+
+fn total(xs: List<Int>) -> Int {
+    iterate.sum(xs)
+}
+
+// --- what a failure shrinks to -----------------------------------------------------
+
+// Two items that differ, the least that reversing can show.
+// expect: Err(TestsFailed("0 passed, 1 failed, 0 skipped, 1 total", ["s > reversing: check 1: xs = [0, 1]: expected [0, 1], got [1, 0] (input 2 of seed 494, shrunk; replay([1, 0, 0, 1, 0, 1, 0]))"]))
+fn shrinks_a_list() {
+    alone("reversing") {
+        check(494, 200) {
+            let xs = list_of(20) {
+                int_in(-1000, 1000)
+            } |> named("xs")
+            expect_equal(list.collect(reversed(xs)), xs)
+        }
+    }
+}
+
+// The edge of the condition, on the negative side and far beyond 64 bits.
+// expect: ([["n = -137"]], [["n = 100000000000000000000000000001"]])
+fn shrinks_to_the_edge() {
+    let below = failing(search(1, 200) {
+        expect((int_in(-1000, 1000) |> named("n")) > -137, "too low")
+    })
+    let above = failing(search(1, 200) {
+        let n = int_in(0, 1000000000000000000000000000000000) |> named("n")
+        expect(n <= 100000000000000000000000000000, "too high")
+    })
+    (below, above)
+}
+
+fn failing(result: Search) -> List<List<String>> {
+    match result {
+        Counterexample(found) => [found.inputs]
+        _ => []
+    }
+}
+
+// Lowering one entry alone passes here: equal values go down together, and part of a
+// sum moves to a later item.
+// expect: ([["x = 10", "y = 10"]], [["xs = [500, 1000]"]])
+fn shrinks_entries_together() {
+    let same = failing(search(1, 1000) {
+        let x = int_in(1, 1000) |> named("x")
+        let y = int_in(1, 1000) |> named("y")
+        expect(x < 10 || x != y, "same")
+    })
+    let sum = failing(search(1, 200) {
+        let xs = list_of(20) {
+            int_in(0, 1000)
+        } |> named("xs")
+        expect(total(xs) < 1500, "sum")
+    })
+    (same, sum)
+}
+
+// Nested generators need no shrinker of their own.
+// expect: [["rows = [[0, 0, 0, 0], [0]]"]]
+fn shrinks_nested_lists() {
+    failing(search(1, 200) {
+        let rows = list_of(8) {
+            list_of(4) {
+                int_in(0, 100)
+            }
+        } |> named("rows")
+        let cells = total(list.map(rows) fn(row: List<Int>) {
+            list.length(row)
+        })
+        expect(cells < 5, "cells")
+    })
+}
+
+// Shrinking spends a fixed number of runs and says when it stopped short of an end.
+// expect: (false, true)
+fn shrinking_is_bounded() {
+    match search(1, 30, fn {
+        let xs = list_of(300) {
+            int_in(0, 1000000)
+        }
+        let chosen = iterate.filter(xs, fn(n: Int) {
+            n % 7 == 3
+        })
+        expect(iterate.count(chosen) < 12, "many")
+    }) {
+        Counterexample(found) => (found.finished, found.shrinks > 0)
+        _ => (true, false)
+    }
+}
+
+// --- the search --------------------------------------------------------------------
+
+// The simplest input comes first, so a property that always fails ends there.
+// expect: Counterexample({ case: 1, finished: true, inputs: ["n = 0", "xs = []", "s = None"], message: "always", shrinks: 0, tape: [0, 0, 0, 0] })
+fn simplest_first() {
+    search(7, 100) {
+        let n = int_in(-5, 5) |> named("n")
+        let xs = list_of(5, bool) |> named("xs")
+        let s = option_of(bool) |> named("s")
+        fail("always")
+    }
+}
+
+// expect: (Held(50), Inconclusive(0, 501), Inconclusive(0, 0))
+fn outcomes() {
+    let held = search(1, 50) {
+        property.assume(int_in(0, 9) < 5)
+    }
+    let discarded = search(1, 50) {
+        property.assume(int_in(0, 9) > 9)
+    }
+    let nothing = search(1, 0) {
+        ()
+    }
+    (held, discarded, nothing)
+}
+
+// The seed decides everything: the same one finds the same input, another one another.
+// expect: (true, false)
+fn seeds() {
+    let first_found = fn(seed: Int) {
+        match search(seed, 1000, fn {
+            let n = int_in(0, 1000000) |> named("n")
+            expect(n % 10 != 7, "seven")
+        }) {
+            Counterexample(found) => found.case
+            _ => 0
+        }
+    }
+    let cases = List.map([1, 2, 3, 4, 5, 6, 7, 8], first_found)
+    let again = List.map([1, 2, 3, 4, 5, 6, 7, 8], first_found)
+    (cases == again, iterate.all(cases, fn(n: Int) {
+        n == cases[0]
+    }))
+}
+
+// Any integer is a seed.
+// expect: [Held(20), Held(20), Held(20), Held(20)]
+fn any_seed() {
+    List.map([0, -1, 2147483646, 123456789012345678901234567890], fn(seed: Int) {
+        search(seed, 20) {
+            let n = int_in(-3, 3)
+            expect(-3 <= n && n <= 3, "out of range")
+        }
+    })
+}
+
+// --- generators --------------------------------------------------------------------
+
+// Every value of a small range turns up, both ends included, and nothing else does.
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn generators() {
+    run([
+        suite("generators", [
+            test("ranges on either side of 0") {
+                for (low, high) in [(-3, 3), (0, 6), (4, 9), (-9, -4), (-6, 0), (5, 5), (-1, 200)] {
+                    check(1, 300) {
+                        let n = int_in(low, high) |> named("n")
+                        expect(low <= n && n <= high, "outside {low} to {high}")
+                    }
+                    for end in [low, high] {
+                        expect_equal(found(search(1, 3000) {
+                            expect(int_in(low, high) != end, "found")
+                        }), true)
+                    }
+                }
+            },
+            test("lists of every length up to the limit") {
+                for size in 0..6 {
+                    expect_equal(found(search(2, 500) {
+                        expect(list.length(list_of(6, bool)) != size, "found")
+                    }), true)
+                }
+                check(2, 300) {
+                    expect(list.length(list_of(6, bool)) <= 6, "too long")
+                    expect_equal(list.length(list_of(0, bool)), 0)
+                }
+            },
+            test("every choice") {
+                for choice in ["a", "b", "c"] {
+                    expect_equal(found(search(3, 100) {
+                        expect(one_of(["a", "b", "c"]) != choice, "found")
+                    }), true)
+                }
+            },
+            test("options and booleans") {
+                expect_equal(found(search(4, 100) {
+                    expect(option_of(bool) != Some(true), "found")
+                }), true)
+                expect_equal(found(search(4, 100) {
+                    expect(option_of(bool) != None, "found")
+                }), true)
+            },
+            test("text counts scalars") {
+                check(5, 300) {
+                    expect(iterate.count(String.scalars(text(8))) <= 8, "too long")
+                }
+            },
+        ]),
+    ])
+}
+
+fn found(result: Search) -> Bool {
+    match result {
+        Counterexample(_) => true
+        _ => false
+    }
+}
+
+// An empty range or list of choices is a failed property, not a defect.
+// expect: Err(TestsFailed("0 passed, 2 failed, 0 skipped, 2 total", ["s > range: check 1: nothing to draw from: the bound is -3 (input 1 of seed 1, shrunk; replay([]))", "s > choices: check 1: nothing to draw from: the bound is 0 (input 1 of seed 1, shrunk; replay([]))"]))
+fn nothing_to_draw_from() {
+    run([
+        suite("s", [
+            test("range") {
+                check(1, 10) {
+                    expect(int_in(5, 1) > 0, "positive")
+                }
+            },
+            test("choices") {
+                check(1, 10) {
+                    let none: List<Int> = []
+                    expect(one_of(none) > 0, "positive")
+                }
+            },
+        ]),
+    ])
+}
+
+// --- inside a test -----------------------------------------------------------------
+
+fn at_most_two() requires { Draw, Assert } {
+    let xs = list_of(5) {
+        int_in(0, 9)
+    } |> named("xs")
+    expect(list.length(xs) <= 2, "too many")
+}
+
+// A tape that `check` reported fails in the same way when replayed. Each property
+// is one check of its case, and the case goes on after it.
+// expect: Err(TestsFailed("1 passed, 5 failed, 0 skipped, 6 total", ["s > found: check 2: xs = [0, 0, 0]: too many (input 2 of seed 3, shrunk; replay([1, 0, 1, 0, 1, 0, 0]))", "s > found: check 3: the case goes on", "s > replayed: check 1: xs = [0, 0, 0]: too many", "s > another input: check 1: the tape does not fit what the property draws: run the search again", "s > another input: check 2: the tape does not fit what the property draws: run the search again", "s > another input: check 3: the tape does not fit what the property draws: run the search again", "s > discarded: check 1: the input was discarded", "s > inconclusive: check 1: inconclusive: 0 of 5 inputs tried, 51 discarded"]))
+fn reports() {
+    run([
+        suite("s", [
+            test("found") {
+                check(3, 100) {
+                    expect(true, "holds")
+                }
+                check(3, 100, at_most_two)
+                fail("the case goes on")
+            },
+            test("replayed") {
+                replay([1, 0, 1, 0, 1, 0, 0], at_most_two)
+            },
+            test("replayed after a fix") {
+                replay([1, 7, 1, 7, 0], at_most_two)
+            },
+            test("another input") {
+                replay([1, 7, 1, 70, 0], at_most_two)
+                replay([1, -7, 0], at_most_two)
+                replay([1, 7, 0, 0], at_most_two)
+            },
+            test("discarded") {
+                replay([]) {
+                    property.assume(false)
+                }
+            },
+            test("inconclusive") {
+                check(3, 5) {
+                    property.assume(false)
+                }
+            },
+        ]),
+    ])
+}
+
+effect Tally =
+    | Count(name: String) -> ()
+
+impl counting(wanted: String) for Tally {
+    mut n = 0
+    Count(name) => {
+        name == wanted ? {
+            n += 1
+        }
+    }
+    return(_) => n
+}
+
+// Code with effects of its own is handled inside the body, as in any test.
+// expect: Held(100)
+fn effects_stay_inside() {
+    search(1, 100) {
+        let xs = list_of(5, bool)
+        let n = {
+            for x in xs {
+                Tally.Count(x ? "yes" ?? "no")
+            }
+        } given counting("yes")
+        expect_equal(n, iterate.count(iterate.filter(xs, fn(x: Bool) {
+            x
+        })))
+    }
+}
+
+// A defect ends the whole run, as in any test: the input is lost.
+// expect-defect: division-by-zero
+fn defect_in_a_property() {
+    alone("divides") {
+        check(1, 200) {
+            expect(100 / int_in(0, 50) >= 0, "negative")
+        }
+    }
+}

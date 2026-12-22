@@ -522,6 +522,104 @@ show the error. Display text is for people: strings are not quoted, so
 `expected , got a` means the empty string. There is no I/O: the report reaches a
 person as the printed result. Cases cannot be selected by name.
 
+### `std/property`
+
+Property tests: a body draws its own inputs, `check` runs it on many of them, and a
+failure is shrunk to a small one before it is reported. A property is one check inside
+an ordinary `std/test` case.
+
+```telos
+import std/list
+import std/property.{check, int_in, list_of, named}
+import std/test.{TestsFailed, expect_equal, run, suite, test}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("lists", [
+            test("sorting keeps every item") {
+                check(494, 200) {
+                    let items = list_of(20) {
+                        int_in(-50, 50)
+                    } |> named("items")
+                    expect_equal(list.length(list.sort(items)), list.length(items))
+                }
+            },
+        ]),
+    ])
+}
+```
+
+`check(494, 200)` tries 200 inputs drawn from the seed 494. A list function that
+reversed its argument, tested as if it returned it unchanged, is reported like this:
+
+```text
+lists > reversing: check 1: xs = [0, 1]: expected [0, 1], got [1, 0] (input 2 of seed 494, shrunk; replay([1, 0, 0, 1, 0, 1, 0]))
+```
+
+The list in `replay` is the tape: the answers the body was given, in order. A tape
+decides a run completely, so `replay([1, 0, 0, 1, 0, 1, 0]) { ... }` with the same body
+repeats the failure and can stay in the suite as a regression test. Give the property
+a name (`fn law() requires { Draw, Assert }`) to use it in both places. See [the
+example](../examples/std/properties.telos), [the self-tests](../test/std/property.telos)
+and the laws of [the collections](../test/std/laws.telos),
+[the codecs](../test/std/laws-values.telos) and [the command line](../test/std/laws-cli.telos).
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `check(seed, cases) { ... }` | `fn(Int, Int, body) requires Assert` | one check of the case, passed or failed; `body` is `fn() -> () requires { Draw, Assert }` |
+| `replay(tape) { ... }` | `fn(List<Int>, body) requires Assert` | one run; also fails when the body no longer draws what the tape holds |
+| `search(seed, cases) { ... }` | `fn(Int, Int, body) -> Search` | what `check` does, as data |
+| `named(value, label)` | `fn(A, String) -> A` | shows `label = value` in the report, through `Display<A>` |
+| `assume(ok)` | `fn(Bool)` | discards the input unless `ok` |
+| `int_in(low, high)` | `fn(Int, Int) -> Int` | both included; simplest nearest 0 |
+| `bool()` | `fn() -> Bool` | simplest `false` |
+| `one_of(choices)` | `fn(List<A>) -> A` | simplest first |
+| `option_of { ... }` | `fn(fn() -> A requires R) -> A? requires R` | simplest `None` |
+| `list_of(max) { ... }` | `fn(Int, fn() -> A requires R) -> List<A> requires R` | simplest shortest |
+| `text(max)` | `fn(Int) -> String` | up to `max` scalars, some beyond ASCII |
+
+`named`, `assume` and the generators also require `Draw`. `Search` is `Held(cases)`,
+`Counterexample(found)` with `found` a
+`{ case, message, inputs, tape, shrinks, finished }`, or
+`Inconclusive(tried, discarded)`.
+
+**Generators are functions.** `Draw.Pick(bound)` answers an integer from 0 up to
+`bound - 1`. Everything else is a call: a generator for a record builds the record, one
+for a union matches on `Draw.Pick`, and a later draw may depend on an earlier value.
+Put the simplest case at 0. A recursive generator needs a depth that counts down.
+
+```telos nofmt (two functions of a larger program)
+fn tree(depth: Int) -> Tree requires Draw {
+    depth == 0 || Draw.Pick(3) == 0 ? {
+        Leaf(int_in(-20, 20))
+    } ?? {
+        Node(list_of(3) {
+            tree(depth - 1)
+        })
+    }
+}
+```
+
+**Searching.** The first input answers 0 to every draw, so the simplest one is always
+tried. One draw in four from a long range stays near its simple end, where equal and
+adjacent values are. The body may only draw and assert; its other effects need a
+handler inside it. The first failed assertion ends a run.
+
+**Shrinking** edits the tape and runs the body again: it cuts pieces out, lowers
+entries, and lowers two together or moves an amount between them. It keeps a run that
+fails with a smaller tape and stops when no edit helps, so the result is small but not
+proven smallest. It accepts any failure, and the message can change on the way. After
+2000 runs it stops where it is and the report says `partly shrunk`. A list drawn with
+`list_of` loses items from anywhere; one drawn as a length and then that many items
+only loses them from the end.
+
+**Limits.** A pass means that these inputs passed, no more. An input is discarded only
+by `assume`; more than ten discarded for each one asked makes the property fail as
+`inconclusive`. A defect in a body (division by zero, a failed index) ends the whole
+run, as in any case, and neither the input nor the tape is reported. To find the input,
+lower `cases` until the defect goes away. The seed is an argument and nothing picks
+one: give `main` a parameter to try others from the command line.
+
 ### `std/cli`
 
 Command-line apps written in Telos. An app is a tree of commands declared as data;

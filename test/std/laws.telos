@@ -1,0 +1,246 @@
+// Laws of std/int, std/list and std/iterate, checked on generated inputs with
+// std/property: `mise run std:test laws`. Chosen examples are in the file of each module.
+
+import std/int
+import std/iterate
+import std/list
+import std/option
+import std/pair
+import std/property.{Draw, bool, check, int_in, list_of, named}
+import std/test.{TestsFailed, expect, expect_equal, require_ok, run, suite, test}
+
+fn whole() -> Int requires Draw {
+    int_in(-1000000000000000000000, 1000000000000000000000)
+}
+
+fn small() -> Int requires Draw {
+    int_in(-20, 20)
+}
+
+fn ints() -> List<Int> requires Draw {
+    list_of(12, small)
+}
+
+fn nonzero() -> Int requires Draw {
+    let n = int_in(1, 1000000)
+    bool() ? 0 - n ?? n
+}
+
+fn before(a: Int, b: Int) -> Bool {
+    a < b
+}
+
+// How many times each value of `items` occurs in it.
+fn count_of(items: List<Int>, wanted: Int) -> Int {
+    iterate.count(iterate.filter(items, fn(n: Int) {
+        n == wanted
+    }))
+}
+
+fn ints_suite() {
+    suite("int", [
+        test("div_floor and mod_floor rebuild the dividend") {
+            check(1, 200) {
+                let n = whole() |> named("n")
+                let d = nonzero() |> named("d")
+                let r = int.mod_floor(n, d)
+                expect_equal(int.div_floor(n, d) * d + r, n)
+                expect(d > 0 ? 0 <= r && r < d ?? d < r && r <= 0, "the remainder {r} is out of range")
+            }
+        },
+        test("gcd divides both and is the largest") {
+            check(2, 200) {
+                let a = int_in(-60, 60) |> named("a")
+                let b = int_in(-60, 60) |> named("b")
+                let g = int.gcd(a, b)
+                g == 0 ? {
+                    expect_equal((a, b), (0, 0))
+                } ?? {
+                    expect_equal((a % g, b % g), (0, 0))
+                    for d in g + 1..60 {
+                        expect(a % d != 0 || b % d != 0, "{d} divides both")
+                    }
+                }
+            }
+        },
+        test("gcd times lcm is the product") {
+            check(3, 200) {
+                let a = whole() |> named("a")
+                let b = whole() |> named("b")
+                expect_equal(int.gcd(a, b) * int.lcm(a, b), int.abs(a * b))
+            }
+        },
+        test("pow adds exponents") {
+            check(4, 100) {
+                let b = small() |> named("b")
+                let m = int_in(0, 40) |> named("m")
+                let n = int_in(0, 40) |> named("n")
+                expect_equal(require_ok(int.pow(b, m)) * require_ok(int.pow(b, n)), require_ok(int.pow(b, m + n)))
+            }
+        },
+        test("clamp stays within its bounds and is idempotent") {
+            check(5, 200) {
+                let low = small() |> named("low")
+                let high = int_in(low, low + 30) |> named("high")
+                let n = int_in(-60, 60) |> named("n")
+                let c = int.clamp(n, low, high)
+                expect(low <= c && c <= high, "{c} is outside")
+                expect_equal(int.clamp(c, low, high), c)
+                expect_equal(c == n, low <= n && n <= high)
+            }
+        },
+        test("sign times abs is the number") {
+            check(6, 200) {
+                let n = whole() |> named("n")
+                expect_equal(int.sign(n) * int.abs(n), n)
+            }
+        },
+    ])
+}
+
+fn lists_suite() {
+    suite("list", [
+        test("sort orders and keeps every item") {
+            check(7, 200) {
+                let xs = ints() |> named("xs")
+                let sorted = list.sort(xs)
+                expect_equal(list.length(sorted), list.length(xs))
+                for (a, b) in iterate.zip(sorted, iterate.drop(sorted, 1)) {
+                    expect(a <= b, "{a} is before {b}")
+                }
+                for x in xs {
+                    expect_equal(count_of(sorted, x), count_of(xs, x))
+                }
+            }
+        },
+        test("sort_by is stable") {
+            check(8, 200) {
+                let keys = list_of(20) {
+                    int_in(0, 3)
+                } |> named("keys")
+                let sorted = list.sort_by(list.collect(iterate.enumerate(keys)), fn(a: (Int, Int), b: (Int, Int)) {
+                    pair.second(a) < pair.second(b)
+                })
+                for ((i, a), (j, b)) in iterate.zip(sorted, iterate.drop(sorted, 1)) {
+                    expect(a < b || a == b && i < j, "item {i} comes before item {j}")
+                }
+            }
+        },
+        test("concat joins lengths and splits back") {
+            check(9, 200) {
+                let xs = ints() |> named("xs")
+                let ys = ints() |> named("ys")
+                let both = list.concat(xs, ys)
+                expect_equal(list.collect(iterate.take(both, list.length(xs))), xs)
+                expect_equal(list.collect(iterate.drop(both, list.length(xs))), ys)
+            }
+        },
+        test("flatten is repeated concat") {
+            check(10, 150) {
+                let xss = list_of(5, ints) |> named("xss")
+                let none: List<Int> = []
+                expect_equal(list.flatten(xss), iterate.fold(xss, none, fn(a: List<Int>, b: List<Int>) {
+                    list.concat(a, b)
+                }))
+            }
+        },
+        test("append and prepend are concat of one item") {
+            check(11, 200) {
+                let xs = ints() |> named("xs")
+                let x = small() |> named("x")
+                expect_equal(list.append(xs, x), list.concat(xs, [x]))
+                expect_equal(list.prepend(xs, x), list.concat([x], xs))
+            }
+        },
+        test("partition is two filters") {
+            check(12, 200) {
+                let xs = ints() |> named("xs")
+                let limit = small() |> named("limit")
+                let (yes, no) = list.partition(xs, fn(n: Int) {
+                    n < limit
+                })
+                expect_equal(yes, list.collect(iterate.filter(xs, fn(n: Int) {
+                    n < limit
+                })))
+                expect_equal(no, list.collect(iterate.filter(xs, fn(n: Int) {
+                    n >= limit
+                })))
+            }
+        },
+        test("map agrees with the prelude's and with the lazy one") {
+            check(13, 200) {
+                let xs = ints() |> named("xs")
+                let double = fn(n: Int) {
+                    n * 2
+                }
+                expect_equal(list.map(xs, double), List.map(xs, double))
+                expect_equal(list.map(xs, double), list.collect(iterate.map(xs, double)))
+            }
+        },
+    ])
+}
+
+fn iterate_suite() {
+    suite("iterate", [
+        test("minimum and maximum are the ends of the sorted list") {
+            check(14, 200) {
+                let xs = ints() |> named("xs")
+                let sorted = list.sort(xs)
+                expect_equal(iterate.minimum(xs), iterate.first(sorted))
+                expect_equal(iterate.maximum(xs), iterate.last(sorted))
+            }
+        },
+        test("take and drop split at any count") {
+            check(15, 200) {
+                let xs = ints() |> named("xs")
+                let n = int_in(-3, 15) |> named("n")
+                let front = list.collect(iterate.take(xs, n))
+                expect_equal(list.length(front), int.clamp(n, 0, list.length(xs)))
+                expect_equal(list.concat(front, list.collect(iterate.drop(xs, n))), xs)
+            }
+        },
+        test("any, all and find agree") {
+            check(16, 200) {
+                let xs = ints() |> named("xs")
+                let limit = small() |> named("limit")
+                let low = fn(n: Int) {
+                    n < limit
+                }
+                let high = fn(n: Int) {
+                    n >= limit
+                }
+                expect_equal(iterate.any(xs, low), option.is_some(iterate.find(xs, low)))
+                expect_equal(iterate.any(xs, low) == false, iterate.all(xs, high))
+            }
+        },
+        test("zip is as long as the shorter") {
+            check(17, 200) {
+                let xs = ints() |> named("xs")
+                let ys = ints() |> named("ys")
+                expect_equal(iterate.count(iterate.zip(xs, ys)), int.min(list.length(xs), list.length(ys)))
+            }
+        },
+        test("reversing twice changes nothing") {
+            check(18, 200) {
+                let xs = ints() |> named("xs")
+                expect_equal(list.collect(reversed(list.collect(reversed(xs)))), xs)
+            }
+        },
+        test("a stepped range visits the multiples") {
+            check(19, 200) {
+                let low = small() |> named("low")
+                let high = small() |> named("high")
+                let step = int_in(1, 7) |> named("step")
+                let kept = iterate.filter(low..high, fn(n: Int) {
+                    (n - low) % step == 0
+                })
+                expect_equal(list.collect(Range.by(low..high, step)), list.collect(kept))
+            }
+        },
+    ])
+}
+
+// expect: Ok("19 passed, 0 failed, 0 skipped, 19 total")
+fn main() -> Result<String, TestsFailed> {
+    run([ints_suite(), lists_suite(), iterate_suite()])
+}

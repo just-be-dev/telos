@@ -63,6 +63,7 @@ pub const MODULES: &[StdModule] = &[
     StdModule { path: "std/module", source: MODULE, language: true },
     library("std/option", include_str!("../../../std/option.telos")),
     library("std/pair", include_str!("../../../std/pair.telos")),
+    library("std/property", include_str!("../../../std/property.telos")),
     library("std/protocol", include_str!("../../../std/protocol.telos")),
     library("std/result", include_str!("../../../std/result.telos")),
     library("std/string", include_str!("../../../std/string.telos")),
