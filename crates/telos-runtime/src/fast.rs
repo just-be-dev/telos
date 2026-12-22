@@ -100,7 +100,7 @@ pub(crate) fn kind(code: &Code, node: NodeId) -> String {
     use crate::handlers::HandlerNode;
     match code.node(node) {
         Node::Lambda(_) => "lambda".into(),
-        Node::Pattern(p) if p.is_catch() => "catch".into(),
+        Node::Capture { .. } => "capture".into(),
         Node::Pattern(_) => "match".into(),
         Node::Data(DataNode::Record(_)) => "record".into(),
         Node::Data(DataNode::Field { .. }) => "field".into(),
@@ -2849,7 +2849,7 @@ impl<'a> Compiler<'a> {
                 self.next = mark;
                 Ok(())
             }
-            Node::Pattern(p) if !(p.is_catch() || self.clause && leaves(code, node)) => {
+            Node::Pattern(_) if !(self.clause && leaves(code, node)) => {
                 let mark = self.next;
                 let r = self.alloc()?;
                 self.match_(node, r, true)?;
@@ -3316,7 +3316,7 @@ impl<'a> Compiler<'a> {
             Node::Pattern(_) | Node::Data(_) if self.clause && leaves(code, node) => {
                 self.delegate(node, dst, cap, false)?;
             }
-            Node::Pattern(p) if !p.is_catch() => self.match_(node, dst, false)?,
+            Node::Pattern(_) => self.match_(node, dst, false)?,
             Node::Data(DataNode::Record(entries)) => {
                 let start = self.alloc_n(entries.len().max(1))?;
                 for (i, entry) in entries.iter().enumerate() {
@@ -3349,7 +3349,7 @@ impl<'a> Compiler<'a> {
                 let here = self.here();
                 self.patch(j, here);
             }
-            Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
+            Node::Handler(_) | Node::Capture { .. } | Node::Data(_) => {
                 self.delegate(node, dst, cap, false)?;
             }
         }
@@ -3425,7 +3425,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    /// Compile `match` `node` (no `catch`) into `dst`, or completing the function
+    /// Compile `match` `node` into `dst`, or completing the function
     /// with `tail`: as `patterns::select` and `run_arm` evaluate it. The scrutinee
     /// first; then each arm in order: its pattern, binding its names, then its
     /// guard with them, the first that holds running its body.
@@ -3696,7 +3696,7 @@ fn arith_of(op: BinaryOp) -> Option<Arith> {
 fn natively(node: &Node) -> bool {
     match node {
         Node::Handler(h) => matches!(h, crate::handlers::HandlerNode::Member { .. }),
-        Node::Pattern(p) => !p.is_catch(),
+        Node::Capture { .. } => false,
         Node::Data(d) => !matches!(d, DataNode::Absent { .. }),
         _ => true,
     }
@@ -3735,6 +3735,7 @@ fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
         | Node::Propagate(n)
         | Node::Forward(n)
         | Node::RowComplete(n)
+        | Node::Capture { body: n, .. }
         | Node::Complete { inner: n, .. }
         | Node::Break(Some(n))
         | Node::Return(Some(n)) => out.push(*n),

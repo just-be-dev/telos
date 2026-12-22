@@ -83,10 +83,6 @@ pub enum Target {
     /// The reply of a machine transition: the expression yields `(next state, reply)`
     /// and the reply is wrapped before it answers the operation.
     Reply,
-    /// A partial `catch` (§8.4), at the span of the whole `catch` expression: its
-    /// success value and recovery values are wrapped in `Ok`, an uncovered occurrence
-    /// becomes `Err`. Always [`Wrap::Ok`].
-    Recovery,
     /// The early None exit of `?`, independent of completion of its present payload.
     Absence,
 }

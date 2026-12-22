@@ -52,7 +52,7 @@ pub(crate) fn specialize(mut program: Program, uses: &[LabelUse]) -> Program {
                     }
                 }
             }
-            ExprKind::Block(b) => statements(&mut b.stmts, key),
+            ExprKind::Block(b) | ExprKind::Capture(b) => statements(&mut b.stmts, key),
             ExprKind::Lambda(l) => statements(&mut l.body.stmts, key),
             ExprKind::If(i) => branches(i, key),
             ExprKind::Loop(l) => {
@@ -63,11 +63,6 @@ pub(crate) fn specialize(mut program: Program, uses: &[LabelUse]) -> Program {
             }
             ExprKind::Match(m) => {
                 for a in &mut m.arms {
-                    pattern(&mut a.pattern, key)
-                }
-            }
-            ExprKind::Catch { arms, .. } => {
-                for a in arms {
                     pattern(&mut a.pattern, key)
                 }
             }

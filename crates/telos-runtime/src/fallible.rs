@@ -203,18 +203,8 @@ impl Analysis {
             ExprKind::Impl(_) => Fallible::No,
             // Only a checked program has full-row evidence; its completion is elaborated.
             ExprKind::Forward { operand, .. } => self.expr(operand),
-            // Whether a recovery is partial is the checker's decision; without it a
-            // `catch` neither adds nor removes the function's result layer.
-            ExprKind::Catch { operand, arms, .. } => {
-                let mut items = vec![self.expr(operand)];
-                for arm in arms {
-                    items.push(self.scoped(|a| {
-                        a.pattern(&arm.pattern, false);
-                        a.expr(&arm.body)
-                    }));
-                }
-                Fallible::any(items)
-            }
+            // Its failures stay in its own result (§8.4).
+            ExprKind::Capture(_) => Fallible::No,
             ExprKind::CausedBy { error, cause, .. } => {
                 let items = vec![self.expr(error), self.expr(cause)];
                 Fallible::any(items)

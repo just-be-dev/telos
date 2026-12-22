@@ -842,23 +842,12 @@ RootKind::Instance => self.diag(
                 Val::owned()
             }
             ExprKind::Member { object, name } => self.member(object, &name.name, e.span),
-            ExprKind::Catch { operand, arms, .. } => {
+            // A failure can leave the block from any point, with its state then.
+            ExprKind::Capture(b) => {
                 let before = self.state.clone();
-                let v = self.expr(operand);
-                let entry = before.join(&self.state);
-                let mut out = vec![(self.state.clone(), v.clone())];
-                for arm in arms {
-                    self.state = entry.clone();
-                    let base = self.scopes.len();
-                    self.bind_pattern(&arm.pattern, &v.opaque());
-                    if let Some(g) = &arm.guard {
-                        self.expr(g);
-                    }
-                    let r = self.expr(&arm.body);
-                    self.scopes.truncate(base);
-                    out.push((self.state.clone(), r));
-                }
-                self.join_paths(out)
+                let v = self.block(b);
+                self.state = before.join(&self.state);
+                v.opaque()
             }
             ExprKind::CausedBy { error, cause, .. } => {
                 let a = self.expr(error);

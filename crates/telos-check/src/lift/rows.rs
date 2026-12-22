@@ -29,7 +29,7 @@ fn apply(d: &mut ImplDecl, map: &HashMap<&str, &Type>) {
     }
     for c in &mut d.clauses {
         visit(&mut c.body, &mut |e| {
-            if let ExprKind::Block(b) = &mut e.kind {
+            if let ExprKind::Block(b) | ExprKind::Capture(b) = &mut e.kind {
                 for s in &mut b.stmts {
                     if let StmtKind::Let { ty: Some(t), .. } = &mut s.kind {
                         *t = substitute(t, map);

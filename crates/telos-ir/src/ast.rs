@@ -503,17 +503,9 @@ pub enum ExprKind {
         /// The member name (its span is the reference's `loc`).
         name: Ident,
     },
-    /// Postfix `catch { arms }` (§8.4): recover the error occurrences of `operand`.
-    /// A block operand is a failure boundary; any other operand is a `Result` whose
-    /// `Err` is inspected.
-    Catch {
-        /// The recovered expression.
-        operand: Box<Expr>,
-        /// The recovery arms, tried in order; patterns match error occurrences.
-        arms: Vec<MatchArm>,
-        /// The `catch` keyword.
-        keyword: Span,
-    },
+    /// `({ ... })` (§8.4): a block that is a local failure boundary. It completes with
+    /// a `Result`: a failure in it becomes `Err`, normal completion becomes `Ok`.
+    Capture(Block),
     /// `NewError(args) caused_by err` (§8.5, Proposed): construct `error` with `cause`
     /// attached as a diagnostic cause. Only `error` is raised or captured.
     CausedBy {
@@ -722,6 +714,22 @@ pub struct Match {
     pub arms: Vec<MatchArm>,
 }
 
+impl Pattern {
+    /// Whether the pattern names the constructor `ctor` at any depth.
+    #[must_use]
+    pub fn names(&self, ctor: &str) -> bool {
+        match &self.kind {
+            PatternKind::Ctor { name, args } => {
+                name.name == ctor || args.iter().any(|p| p.names(ctor))
+            }
+            PatternKind::Tuple(ps) | PatternKind::Or(ps) => ps.iter().any(|p| p.names(ctor)),
+            PatternKind::Request { args, .. } => args.iter().any(|p| p.names(ctor)),
+            PatternKind::Alias { pattern, .. } => pattern.names(ctor),
+            _ => false,
+        }
+    }
+}
+
 impl Expr {
     /// The span whose start is where the TypeScript reference reports this
     /// expression (see the module documentation).
@@ -732,7 +740,7 @@ impl Expr {
             ExprKind::Member { name, .. } => name.span,
             ExprKind::Propagate { bang, .. } => *bang,
             ExprKind::Forward { star, .. } => *star,
-            ExprKind::Catch { keyword, .. } | ExprKind::CausedBy { keyword, .. } => *keyword,
+            ExprKind::CausedBy { keyword, .. } => *keyword,
             ExprKind::Absent { question, .. } => *question,
             ExprKind::OptionalMember { name, .. } => name.span,
             ExprKind::Coalesce { op_span, .. } => *op_span,

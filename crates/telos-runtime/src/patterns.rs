@@ -117,7 +117,7 @@ impl Pat {
     }
 }
 
-/// One arm of a lowered `match` or `catch`.
+/// One arm of a lowered `match`.
 #[derive(Debug)]
 pub(crate) struct Arm {
     pattern: Pat,
@@ -140,24 +140,17 @@ impl Arm {
     }
 }
 
-/// A lowered `match`, or a `catch` (§8.4).
+/// A lowered `match`.
 ///
 /// The register VM compiles a `match` itself (`fast::Compiler::match_`): a change
-/// to [`select`] or [`run_arm`] must be made there too.
+/// to [`select`] must be made there too.
 #[derive(Debug)]
 pub(crate) struct PatternNode {
     scrutinee: NodeId,
     arms: Box<[Arm]>,
-    /// Set for a `catch`.
-    catch: Option<CatchNode>,
 }
 
 impl PatternNode {
-    /// Whether this is a `catch`, not a `match`.
-    pub(crate) fn is_catch(&self) -> bool {
-        self.catch.is_some()
-    }
-
     /// The value matched.
     pub(crate) fn scrutinee(&self) -> NodeId {
         self.scrutinee
@@ -178,28 +171,13 @@ impl PatternNode {
     }
 }
 
-/// What a `catch` does besides matching.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CatchNode {
-    /// A block operand: a failure boundary for the block (§8.4). Otherwise the operand
-    /// is a `Result` whose `Err` is inspected.
-    block: bool,
-    /// The checker found the recovery partial: success values are wrapped in `Ok` and
-    /// an occurrence no arm takes becomes `Err` (§8.4). Otherwise such an occurrence
-    /// fails outward.
-    residual: bool,
-}
-
-/// A `match` or `catch` waiting for a value.
+/// A `match` waiting for a value.
 #[derive(Debug)]
 pub(crate) enum PatternFrame {
-    /// Its scrutinee, or the operand of a `catch` (which also stops failures of a
-    /// block operand).
+    /// Its scrutinee.
     Scrutinee { node: NodeId, env: Env },
     /// The guard of an arm.
     Guard(Box<Guarded>),
-    /// The value of a recovery arm of a partial `catch`, wrapped in `Ok`.
-    Recovered,
 }
 
 /// An arm whose pattern matched, waiting for its guard.
@@ -209,7 +187,7 @@ pub(crate) struct Guarded {
     env: Env,
     /// The arm's index.
     arm: usize,
-    /// The matched value (an error occurrence for a `catch`).
+    /// The matched value.
     value: Value,
     /// The arm's names, bound.
     scope: Env,
@@ -240,27 +218,7 @@ pub(crate) fn lower_match(
     }
     let scrutinee = lw.expr(&m.scrutinee);
     let arms = build_arms(lw, &m.arms, patterns, tail);
-    Node::Pattern(PatternNode { scrutinee, arms, catch: None })
-}
-
-/// Lower `operand catch { arms }`, the expression spanning `span` (§8.4). Whether the
-/// recovery is partial is the checker's decision, recorded as a
-/// [`Target::Recovery`] insertion at `span`; coverage is the checker's.
-pub(crate) fn lower_catch(
-    lw: &mut Lowerer,
-    operand: &ast::Expr,
-    arms: &[ast::MatchArm],
-    span: Span,
-) -> Node {
-    let Some(patterns) = lower_arms(lw, arms) else {
-        lw.expr(operand);
-        return Node::Const(Value::Unit);
-    };
-    let block = matches!(operand.kind, ast::ExprKind::Block(_));
-    let residual = lw.completion_at(span, Target::Recovery).is_some();
-    let scrutinee = lw.expr(operand);
-    let arms = build_arms(lw, arms, patterns, None);
-    Node::Pattern(PatternNode { scrutinee, arms, catch: Some(CatchNode { block, residual }) })
+    Node::Pattern(PatternNode { scrutinee, arms })
 }
 
 /// Resolve the arms' patterns and check their binders; `None` once one is rejected.
@@ -335,6 +293,11 @@ fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagno
         ));
     }
     if let Some(missing) = result.missing {
+        // The checker accepts a match that omits the case of a result which has no
+        // values (§8.4); types are erased here.
+        if lw.is_elaborated() && covers_without_empty_case(lw, &rows, &guarded) {
+            return Ok(());
+        }
         return Err(load_error(
             codes::NON_EXHAUSTIVE,
             format!(
@@ -345,6 +308,19 @@ fn check_coverage(lw: &Lowerer, m: &ast::Match, span: Span) -> Result<(), Diagno
         ));
     }
     Ok(())
+}
+
+/// Whether the arms cover everything if a case of a result they never name, `Ok(_)` or
+/// `Err(_)`, has no values.
+fn covers_without_empty_case(lw: &Lowerer, rows: &[Vec<&ast::Pattern>], guarded: &[bool]) -> bool {
+    let unnamed = |ctor: &str| !rows.iter().flatten().any(|p| p.names(ctor));
+    let ctors: Vec<_> = lw
+        .constructors()
+        .iter()
+        .filter(|(n, _)| !(matches!(&**n, "Ok" | "Err") && unnamed(n)))
+        .cloned()
+        .collect();
+    coverage::analyze(rows, guarded, &ctors, false).is_ok_and(|r| r.missing.is_none())
 }
 
 /// Resolve `p`'s constructors (`checkPattern`): each must exist and get its fields.
@@ -770,15 +746,13 @@ fn binding(name: &Name, value: &Value) -> Binding {
 
 // --- evaluation ----------------------------------------------------------------------
 
-/// Start evaluating the `match` or `catch` `node` (with `id`) in `env`. Match arm
-/// bodies run in tail position, so an error value there fails whatever `capture` is
-/// (as in the reference).
+/// Start evaluating the `match` `node` (with `id`) in `env`. Arm bodies run in
+/// tail position, so an error value there fails.
 pub(crate) fn eval(
     m: &mut Machine,
     id: NodeId,
     node: &PatternNode,
     env: Env,
-    _capture: bool,
 ) -> Result<(), Diagnostic> {
     m.push(Frame::Pattern(PatternFrame::Scrutinee { node: id, env }));
     m.eval_next(node.scrutinee, env, false);
@@ -796,40 +770,11 @@ fn pattern_node(code: &crate::ir::Code, node: NodeId) -> Result<&PatternNode, Di
 pub(crate) fn resume(m: &mut Machine, frame: PatternFrame, value: Value) -> Result<(), Diagnostic> {
     let code = Rc::clone(&m.code);
     match frame {
-        PatternFrame::Scrutinee { node, env } => {
-            let p = pattern_node(&code, node)?;
-            let Some(catch) = p.catch else { return select(m, node, env, value, 0) };
-            match value {
-                Value::Variant(v)
-                    if v.family() == &Family::Result && (catch.block || v.tag() == "Ok") =>
-                {
-                    let inner = v.fields().first().cloned().unwrap_or(Value::Unit);
-                    if v.tag() == "Ok" {
-                        succeed(m, catch, inner);
-                        Ok(())
-                    } else {
-                        select(m, node, env, inner, 0)
-                    }
-                }
-                Value::Variant(v) if v.family() == &Family::Result => {
-                    let inner = v.fields().first().cloned().unwrap_or(Value::Unit);
-                    select(m, node, env, inner, 0)
-                }
-                other if catch.block => {
-                    succeed(m, catch, other);
-                    Ok(())
-                }
-                other => Err(defect(
-                    codes::PROPAGATE_NON_RESULT,
-                    format!("catch expects a Result, got {}", format_value(&other)),
-                    Some(code.span(node)),
-                )),
-            }
-        }
+        PatternFrame::Scrutinee { node, env } => select(m, node, env, value, 0),
         PatternFrame::Guard(g) => match value {
             Value::Bool(true) => {
                 let p = pattern_node(&code, g.node)?;
-                run_arm(m, p, &p.arms[g.arm], g.scope);
+                m.eval_next(p.arms[g.arm].body, g.scope, false);
                 Ok(())
             }
             Value::Bool(false) => select(m, g.node, g.env, g.value, g.arm + 1),
@@ -839,33 +784,7 @@ pub(crate) fn resume(m: &mut Machine, frame: PatternFrame, value: Value) -> Resu
                 Some(code.span(g.node)),
             )),
         },
-        PatternFrame::Recovered => {
-            m.give(Value::ok(value));
-            Ok(())
-        }
     }
-}
-
-/// A failure unwinding through `frame`: a block `catch` waiting for its operand
-/// recovers it (true); any other frame lets it pass.
-pub(crate) fn unwind(
-    m: &mut Machine,
-    frame: PatternFrame,
-    error: &Value,
-) -> Result<bool, Diagnostic> {
-    let PatternFrame::Scrutinee { node, env } = frame else { return Ok(false) };
-    let code = Rc::clone(&m.code);
-    let p = pattern_node(&code, node)?;
-    if !p.catch.is_some_and(|c| c.block) {
-        return Ok(false);
-    }
-    select(m, node, env, error.clone(), 0)?;
-    Ok(true)
-}
-
-/// The success value of a `catch`.
-fn succeed(m: &mut Machine, catch: CatchNode, value: Value) {
-    m.give(if catch.residual { Value::ok(value) } else { value });
 }
 
 /// Try the arms of `node` from `start` on `value`: the first whose pattern matches
@@ -890,35 +809,15 @@ fn select(
             m.push(Frame::Pattern(PatternFrame::Guard(Box::new(g))));
             m.eval_next(guard, scope, false);
         } else {
-            run_arm(m, p, arm, scope);
+            m.eval_next(arm.body, scope, false);
         }
         return Ok(());
     }
-    match p.catch {
-        // An occurrence no arm takes stays in the outcome, or fails outward.
-        Some(c) if c.residual => {
-            m.give(Value::err(value));
-            Ok(())
-        }
-        Some(_) => {
-            m.fail(value);
-            Ok(())
-        }
-        None => Err(defect(
-            codes::NON_EXHAUSTIVE,
-            format!("Defect: no match arm covers {}", format_value(&value)),
-            Some(code.span(node)),
-        )),
-    }
-}
-
-/// Run `arm`'s body in `scope`: in tail position, except in a partial `catch`, whose
-/// arm values are wrapped in `Ok`. A failure in a recovery arm goes outward (§8.4).
-fn run_arm(m: &mut Machine, p: &PatternNode, arm: &Arm, scope: Env) {
-    if p.catch.is_some_and(|c| c.residual) {
-        m.push(Frame::Pattern(PatternFrame::Recovered));
-    }
-    m.eval_next(arm.body, scope, false);
+    Err(defect(
+        codes::NON_EXHAUSTIVE,
+        format!("Defect: no match arm covers {}", format_value(&value)),
+        Some(code.span(node)),
+    ))
 }
 
 /// Report the scopes and values `frame` keeps alive.
@@ -930,7 +829,6 @@ pub(crate) fn trace_frame(frame: &PatternFrame, tracer: &mut Tracer) {
             tracer.env(g.scope);
             tracer.value(&g.value);
         }
-        PatternFrame::Recovered => {}
     }
 }
 

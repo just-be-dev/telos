@@ -231,8 +231,10 @@ pub(crate) enum Frame {
     /// Owned by [`handlers`].
     Handler(HandlerFrame),
     /// Owned by [`patterns`].
-    #[allow(dead_code, reason = "constructed once patterns are implemented")]
     Pattern(PatternFrame),
+    /// The block of a [`Node::Capture`]: a failure in it stops here (§8.4). `infer` when
+    /// no checker completed its tails.
+    Capture { infer: bool },
     /// Owned by [`data`].
     Data(DataFrame),
     /// A completed tail waiting for its value (§8.3.2).
@@ -686,7 +688,11 @@ impl Machine {
                 self.eval_next(*callee, env, false);
             }
             Node::Handler(h) => handlers::eval(self, h, id, env)?,
-            Node::Pattern(p) => patterns::eval(self, id, p, env, capture)?,
+            Node::Capture { body, infer } => {
+                self.push(Frame::Capture { infer: *infer });
+                self.eval_next(*body, env, false);
+            }
+            Node::Pattern(p) => patterns::eval(self, id, p, env)?,
             Node::Data(d) => data::eval(self, id, d, env)?,
             Node::Complete { inner, .. } => {
                 self.push(Frame::Complete { node: id });
@@ -1330,6 +1336,9 @@ impl Machine {
             }
             Frame::Handler(frame) => handlers::resume(self, frame, value)?,
             Frame::Pattern(frame) => patterns::resume(self, frame, value)?,
+            Frame::Capture { infer } => {
+                self.give(if infer && !value.is_result() { Value::ok(value) } else { value });
+            }
             Frame::Data(frame) => data::resume(self, frame, value)?,
             Frame::Builtin(frame) => builtins::resume(self, *frame, value)?,
             Frame::Fast(frame) => crate::fast::resume(self, frame, value)?,
@@ -1487,10 +1496,9 @@ impl Machine {
                         return Ok(());
                     }
                 }
-                Frame::Pattern(frame) => {
-                    if patterns::unwind(self, frame, &error)? {
-                        return Ok(());
-                    }
+                Frame::Capture { .. } => {
+                    self.give(Value::err(error));
+                    return Ok(());
                 }
                 Frame::Builtin(b) if matches!(*b, BuiltinFrame::Bracket { .. }) => {
                     let BuiltinFrame::Bracket { release, resource, wrap } = *b else {
@@ -1937,6 +1945,7 @@ pub(crate) fn trace_frame(frame: &Frame, t: &mut Tracer) {
         | Frame::Forward { .. }
         | Frame::RowComplete { .. }
         | Frame::Complete { .. }
+        | Frame::Capture { .. }
         | Frame::Leave { .. } => {}
         Frame::Interp { env, .. } => t.env(*env),
         Frame::Loop { env, phase, .. } => {

@@ -48,7 +48,7 @@ pub(crate) fn complete(wrap: Wrap, target: Target, value: Value) -> Result<Value
             items.push(wrap.apply(reply));
             Ok(Value::tuple(items))
         }
-        (Target::Reply | Target::Recovery | Target::Absence, other) => Err(other),
+        (Target::Reply | Target::Absence, other) => Err(other),
     }
 }
 

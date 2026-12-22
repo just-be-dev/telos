@@ -2898,7 +2898,8 @@ impl Parser<'_> {
                 self.postfix_tail(start, expr)
             }
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
-            _ if self.at_catch() || self.is_word("caused_by") => self.postfix_tail(start, expr),
+            _ if self.at_catch() => Err(self.removed_catch(&expr)),
+            _ if self.is_word("caused_by") => self.postfix_tail(start, expr),
             _ => Ok(expr),
         }
     }
@@ -2913,13 +2914,7 @@ impl Parser<'_> {
                 break;
             }
             if self.at_catch() {
-                let keyword = self.next().span;
-                self.enter()?;
-                let arms = self.arms("catch")?;
-                let kind = ExprKind::Catch { operand: Box::new(expr), arms, keyword };
-                wraps += 1;
-                expr = Expr { kind, span: self.span_from(start) };
-                continue;
+                return Err(self.removed_catch(&expr));
             }
             if self.is_word("caused_by") {
                 let keyword = self.next().span;
@@ -3301,8 +3296,22 @@ impl Parser<'_> {
             self.next();
             return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(open.start) });
         }
-        let first = self.expression()?;
+        let inner = self.start();
+        let block = self.is_sym(Symbol::LBrace);
+        let mut first = self.expression()?;
         if self.is_sym(Symbol::RParen) {
+            // `({ ... })`, exactly a block in grouping parentheses, captures its
+            // failures (§8.4). Around any other expression parentheses only group.
+            if block
+                && first.span == self.span_from(inner)
+                && matches!(first.kind, ExprKind::Block(_))
+            {
+                self.next();
+                if let ExprKind::Block(b) = first.kind {
+                    first = Expr { kind: ExprKind::Capture(b), span: self.span_from(open.start) };
+                }
+                return Ok(first);
+            }
             self.next();
             if matches!(first.kind, ExprKind::Call { .. }) {
                 self.grouped.insert(first.span);
@@ -3377,7 +3386,7 @@ impl Parser<'_> {
                 return p.with_header(Header::None, |p| p.predicate_match(start));
             }
             let scrutinee = p.header_expression(Header::Match)?;
-            let arms = p.arms("match")?;
+            let arms = p.arms()?;
             let kind = ExprKind::Match(Box::new(Match {
                 scrutinee,
                 arms,
@@ -3388,15 +3397,29 @@ impl Parser<'_> {
         })
     }
 
-    /// `catch {` on the line of its operand (§8.4); `catch` is contextual.
+    /// `catch {` on the line of an operand: the recovery form `match` replaced.
+    /// `catch` is an ordinary name anywhere else.
     fn at_catch(&self) -> bool {
         self.is_word("catch") && !self.peek().newline_before && self.is_sym_at(Symbol::LBrace, 1)
     }
 
-    /// `{ pattern [?> guard] => body ... }`, one arm per line: the arms of a `match` or
-    /// a `catch` (`what`). Guards are provisional (audit decision P1).
-    fn arms(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
-        self.with_header(Header::None, |p| p.arm_list(what))
+    /// The diagnostic for `operand catch { ... }`: the equivalent `match` (§8.4).
+    #[cold]
+    #[inline(never)]
+    fn removed_catch(&self, operand: &Expr) -> Diagnostic {
+        let subject = match &operand.kind {
+            ExprKind::Block(_) | ExprKind::Capture(_) => "({ ... })",
+            _ => "result",
+        };
+        self.error_here(format!(
+            "catch is not part of Telos: match the result instead, `match {subject} {{ Ok(value) => value, Err(pattern) => ... }}` with one arm per line"
+        ))
+    }
+
+    /// `{ pattern [?> guard] => body ... }`, one arm per line: the arms of a `match`.
+    /// Guards are provisional (audit decision P1).
+    fn arms(&mut self) -> PResult<Vec<MatchArm>> {
+        self.with_header(Header::None, Self::arm_list)
     }
 
     // Only an entire match arm may introduce a member label. It is local
@@ -3417,24 +3440,23 @@ impl Parser<'_> {
         if self.is_kw(Keyword::As) { self.alias_pattern(start, p) } else { Ok(p) }
     }
 
-    fn arm_list(&mut self, what: &str) -> PResult<Vec<MatchArm>> {
+    fn arm_list(&mut self) -> PResult<Vec<MatchArm>> {
         let open = self.expect_as(Symbol::LBrace, LayoutRole::BlockOpen)?;
         if self.is_sym(Symbol::RBrace) {
-            return Err(syntax_error(format!("A {what} needs at least one arm"), open));
+            return Err(syntax_error("A match needs at least one arm", open));
         }
         let mut arms = Vec::new();
         while !self.is_sym(Symbol::RBrace) {
             if self.is_eof() {
-                return Err(self.error_here(format!("Unterminated {what}")));
+                return Err(self.error_here("Unterminated match"));
             }
             let arm_start = self.start();
-            let pattern = if what == "match" && self.is_sym(Symbol::DotDot) && self.label.is_some()
-            {
+            let pattern = if self.is_sym(Symbol::DotDot) && self.label.is_some() {
                 self.next();
                 let mut id = self.expect_ident()?;
                 id.name.insert_str(0, "..");
                 Pattern { span: id.span, kind: PatternKind::Bind(id) }
-            } else if what == "match" && self.is_sym(Symbol::LBracket) {
+            } else if self.is_sym(Symbol::LBracket) {
                 self.member_pattern()?
             } else {
                 self.pattern()?

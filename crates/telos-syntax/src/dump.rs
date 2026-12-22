@@ -735,12 +735,11 @@ impl Printer<'_> {
                 self.arms(&m.arms);
                 self.w(")");
             }
-            ExprKind::Catch { operand, arms, .. } => {
-                self.open("catch");
+            ExprKind::Capture(b) => {
+                self.open("capture");
                 self.at(at);
                 self.sp();
-                self.expr(operand);
-                self.arms(arms);
+                self.block(b);
                 self.w(")");
             }
             ExprKind::CausedBy { error, cause, .. } => {

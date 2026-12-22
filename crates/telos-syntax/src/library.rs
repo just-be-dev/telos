@@ -448,7 +448,7 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
         ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
             items.iter_mut().for_each(|i| expr(i, f))
         }
-        ExprKind::Block(b) => block(b, f),
+        ExprKind::Block(b) | ExprKind::Capture(b) => block(b, f),
         ExprKind::Lambda(l) => block(&mut l.body, f),
         ExprKind::If(i) => if_(i, f),
         ExprKind::Negate(e)
@@ -462,15 +462,6 @@ fn expr(e: &mut Expr, f: &mut Visit<'_>) {
         | ExprKind::Index { object: left, index: right, .. } => {
             expr(left, f);
             expr(right, f);
-        }
-        ExprKind::Catch { operand, arms, .. } => {
-            expr(operand, f);
-            for a in arms {
-                if let Some(g) = &mut a.guard {
-                    expr(g, f);
-                }
-                expr(&mut a.body, f);
-            }
         }
         ExprKind::CausedBy { error, cause, .. } => {
             expr(error, f);

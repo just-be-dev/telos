@@ -127,7 +127,8 @@ impl Checker<'_> {
         let absent = !boundary.absence_sites.is_empty();
         let any_result = tails.iter().any(|(_, t)| matches!(t, Ty::Result(..)));
         let any_plain = tails.iter().any(|(_, t)| normal(t) && !matches!(t, Ty::Result(..)));
-        let result_layer = boundary.fallible || (any_result && (any_plain || absent));
+        let result_layer =
+            boundary.capture || boundary.fallible || (any_result && (any_plain || absent));
         // A forwarded Result<T?, E> supplies the option layer for plain siblings.
         // Its own payload must stay intact, even when another path exits via `?`.
         let any_option = tails.iter().any(|(_, t)| match t {
@@ -137,7 +138,8 @@ impl Checker<'_> {
         });
         let any_bare =
             tails.iter().any(|(_, t)| normal(t) && !matches!(t, Ty::Option(_) | Ty::Result(..)));
-        let option_layer = absent || (any_option && any_bare);
+        // A capturing block has only the result layer (§8.4): an option is a payload.
+        let option_layer = !boundary.capture && (absent || (any_option && any_bare));
         if result_layer {
             for &span in &boundary.absence_sites {
                 self.insert(span, Wrap::Ok, Target::Absence);
@@ -223,6 +225,10 @@ impl Checker<'_> {
         }
         if option_layer && matches!(self.store.prune(&payload), Ty::Never) {
             payload = Ty::option(self.store.fresh());
+        }
+        if boundary.capture && !boundary.fallible && !any_result {
+            // Nothing reaches this boundary: `Result<T, Never>`.
+            self.store.fix_row(boundary.row);
         }
         if result_layer { Ty::result(payload, boundary.row) } else { payload }
     }

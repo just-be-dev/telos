@@ -400,7 +400,7 @@ impl super::members::Expansion {
             crate::lift::visit_stmts(&mut d.body.stmts, &mut |e| {
                 out.members.fresh_sites(e);
                 match &mut e.kind {
-                    ExprKind::Block(b) => local(b),
+                    ExprKind::Block(b) | ExprKind::Capture(b) => local(b),
                     ExprKind::TypePath(t, _) => subst(t),
                     ExprKind::Lambda(l) => {
                         local(&mut l.body);

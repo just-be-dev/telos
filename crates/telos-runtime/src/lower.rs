@@ -541,8 +541,10 @@ impl Lowerer {
                 Node::Const(Value::Unit)
             }
             ExprKind::Match(m) => patterns::lower_match(self, m, span, None),
-            ExprKind::Catch { operand, arms, .. } => {
-                patterns::lower_catch(self, operand, arms, e.span)
+            // The parentheses make the block a completion boundary of its own.
+            ExprKind::Capture(b) => {
+                let body = self.tail_block(b, Target::Value);
+                Node::Capture { body, infer: !self.is_elaborated() }
             }
             ExprKind::CausedBy { error, cause, .. } => {
                 // The cause is diagnostic only (§8.5): evaluated, then dropped.

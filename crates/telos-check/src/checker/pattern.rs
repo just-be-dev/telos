@@ -313,7 +313,7 @@ impl Checker<'_> {
 
     /// The errors a pattern of error constructors can match; `None` when it can match
     /// other values too (a binder, a wildcard).
-    fn error_names(&self, p: &Pattern) -> Option<BTreeSet<String>> {
+    pub(super) fn error_names(&self, p: &Pattern) -> Option<BTreeSet<String>> {
         match &p.kind {
             PatternKind::Ctor { name, .. } => match find_ctor(&self.ctors, &name.name) {
                 Some(s) if matches!(s.kind, CtorKind::Error(_)) => {
@@ -425,27 +425,6 @@ impl Checker<'_> {
             .collect()
     }
 
-    /// Constructor families for coverage. Errors are an open family; when the matched
-    /// types fix one error set, its members become a closed family so a missing error
-    /// case is reported. `known` comes from [`Self::known_rows`]: a row the patterns
-    /// alone filled stays open (a generic scrutinee may carry other errors).
-    pub(super) fn typed_ctors(
-        &mut self,
-        columns: &[Ty],
-        patterns: &[&Pattern],
-        span: Span,
-        known: &[(usize, bool)],
-    ) -> Constructors {
-        let mut out = self.base_ctors(columns);
-        let Some(row) = self.named_error_row(columns, patterns, span) else { return out };
-        let open = !self.store.row_fixed(row)
-            && !known.iter().any(|(r, k)| *k && self.store.find_row(*r) == row);
-        if !open {
-            self.close_errors(&mut out, row);
-        }
-        out
-    }
-
     /// Reachability and exhaustiveness of the rows of a `match`, a handler clause set
     /// or an irrefutable pattern over `columns` (spec §2.3.4). Operations in
     /// `impossible` are left out of coverage (§5.9.1).
@@ -455,8 +434,65 @@ impl Checker<'_> {
     /// tail"). When the rows are exhaustive only if the set holds exactly the errors
     /// they name, the set is closed to those errors, so a caller passing another error
     /// is rejected; otherwise the rows need a catch-all.
+    ///
+    /// A case of a result that has no values, `Ok(_)` of `Result<Never, E>` or `Err(_)`
+    /// of `Result<A, Never>`, needs no row (§8.4).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exhaustiveness(
+        &mut self,
+        rows: &[Vec<&Pattern>],
+        guarded: &[bool],
+        columns: &[Ty],
+        span: Span,
+        known: &[(usize, bool)],
+        literals_complete: bool,
+        impossible: &[String],
+    ) -> Result<CoverageResult, String> {
+        let empty = self.empty_cases(rows, columns);
+        let result =
+            self.covers(rows, guarded, columns, span, known, literals_complete, impossible)?;
+        if result.missing.is_none() || empty.is_empty() {
+            return Ok(result);
+        }
+        let impossible = [impossible, &empty].concat();
+        let missing = self
+            .covers(rows, guarded, columns, span, known, literals_complete, &impossible)?
+            .missing;
+        Ok(CoverageResult { missing, ..result })
+    }
+
+    /// The constructors of a result no pattern names whose case has no values in any
+    /// result of `columns`.
+    fn empty_cases(&self, rows: &[Vec<&Pattern>], columns: &[Ty]) -> Vec<String> {
+        // Whether every result seen has no value in its `Ok`, and in its `Err`.
+        fn visit(store: &crate::types::Store, t: &Ty, empty: &mut [bool; 2], seen: &mut bool) {
+            match store.prune(t) {
+                Ty::Result(ok, row) => {
+                    *seen = true;
+                    let ok = store.prune(&ok);
+                    empty[0] &= matches!(ok, Ty::Never);
+                    empty[1] &= store.row_fixed(row) && store.row_names(row).is_empty();
+                    visit(store, &ok, empty, seen);
+                }
+                Ty::Option(t) => visit(store, &t, empty, seen),
+                Ty::Tuple(ts) => ts.iter().for_each(|t| visit(store, t, empty, seen)),
+                Ty::Int | Ty::Str | Ty::Bool | Ty::Unit | Ty::Never | Ty::Error(_) => {}
+                // Its values may hold other results.
+                _ => *empty = [false, false],
+            }
+        }
+        let (mut empty, mut seen) = ([true, true], false);
+        columns.iter().for_each(|t| visit(&self.store, t, &mut empty, &mut seen));
+        ["Ok", "Err"]
+            .into_iter()
+            .zip(empty)
+            .filter(|(n, empty)| seen && *empty && !rows.iter().flatten().any(|p| p.names(n)))
+            .map(|(n, _)| n.to_owned())
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn covers(
         &mut self,
         rows: &[Vec<&Pattern>],
         guarded: &[bool],
@@ -493,7 +529,7 @@ impl Checker<'_> {
     }
 
     /// Every constructor with its coverage family, unions specialized to `columns`.
-    fn base_ctors(&mut self, columns: &[Ty]) -> Constructors {
+    pub(super) fn base_ctors(&mut self, columns: &[Ty]) -> Constructors {
         let mut out = self.ctor_infos(&self.ctors.clone());
         self.union_families(columns, &mut out);
         out

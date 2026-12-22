@@ -621,7 +621,7 @@ impl Walker {
                     self.expr(i);
                 }
             }
-            ExprKind::Block(b) => self.block(b),
+            ExprKind::Block(b) | ExprKind::Capture(b) => self.block(b),
             ExprKind::Lambda(l) => {
                 let mark = self.scope.len();
                 self.params(&l.params);
@@ -665,10 +665,6 @@ impl Walker {
             ExprKind::Match(m) => {
                 self.expr(&mut m.scrutinee);
                 self.arms(&mut m.arms);
-            }
-            ExprKind::Catch { operand, arms, .. } => {
-                self.expr(operand);
-                self.arms(arms);
             }
             ExprKind::CausedBy { error, cause, .. } => {
                 self.expr(error);
@@ -1159,7 +1155,7 @@ pub(crate) fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
                 visit(i, f);
             }
         }
-        ExprKind::Block(b) => visit_stmts(&mut b.stmts, f),
+        ExprKind::Block(b) | ExprKind::Capture(b) => visit_stmts(&mut b.stmts, f),
         ExprKind::Lambda(l) => visit_stmts(&mut l.body.stmts, f),
         ExprKind::If(i) => visit_if(i, f),
         ExprKind::Negate(x)
@@ -1193,10 +1189,6 @@ pub(crate) fn visit(e: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
         ExprKind::Match(m) => {
             visit(&mut m.scrutinee, f);
             visit_arms(&mut m.arms, f);
-        }
-        ExprKind::Catch { operand, arms, .. } => {
-            visit(operand, f);
-            visit_arms(arms, f);
         }
         ExprKind::CausedBy { error, cause, .. } => {
             visit(error, f);

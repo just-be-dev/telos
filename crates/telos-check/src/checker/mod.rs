@@ -204,7 +204,7 @@ enum SiteKind {
 }
 
 /// Where a failure (a bare error or the failure path of `!`) goes: the nearest
-/// function, closure or returning operation clause (§8.1).
+/// capturing block, function, closure or returning operation clause (§8.1).
 #[derive(Debug)]
 struct Boundary {
     expected: Option<Ty>,
@@ -224,6 +224,9 @@ struct Boundary {
     /// A `return` here completes the body like a tail: a function, closure or
     /// returning clause body.
     returns: bool,
+    /// A capturing block (§8.4): it stops failures and always yields a result, while
+    /// `return` and `expr?` keep the destination outside it.
+    capture: bool,
 }
 
 // --- signatures ----------------------------------------------------------------------------------
@@ -488,7 +491,7 @@ pub(crate) struct Checker<'p> {
     setup_fails: HashMap<String, RowId>,
     /// Installations checked against a setup failure set that was still open (the
     /// declaration is in the same group); re-checked at the end of the group.
-    deferred_setup: Vec<DeferredSetup>,
+    deferred_rows: Vec<DeferredRow>,
     insertions: Vec<Insertion>,
     selected_effect: Option<(String, Vec<Ty>)>,
     members: members::Expansion,
@@ -500,10 +503,6 @@ pub(crate) struct Checker<'p> {
     provision_keys: Vec<Vec<(String, Vec<Ty>, Span)>>,
     /// Named error sets (§8.5), expanded to their member errors.
     error_sets: BTreeMap<String, Vec<String>>,
-    /// The failure rows of the block `catch`es being checked, innermost last, with the
-    /// number of boundaries outside each: a failure goes to the innermost one inside
-    /// the current boundary (§8.4).
-    catches: Vec<(usize, RowId)>,
     /// The requirement frames of the bodies being checked, innermost last.
     req_frames: Vec<rows::ReqFrame>,
     /// Numbers cell tokens.
@@ -553,9 +552,8 @@ struct Deferred {
     at: Span,
 }
 
-/// An installation whose setup failures were taken as `names` while the set could
-/// still grow.
-struct DeferredSetup {
+/// An error set taken as `names` while it could still grow.
+struct DeferredRow {
     row: RowId,
     names: BTreeSet<String>,
     message: String,
@@ -631,7 +629,7 @@ impl<'p> Checker<'p> {
             deferred_generic: Vec::new(),
             deferred_receivers: Vec::new(),
             setup_fails: HashMap::new(),
-            deferred_setup: Vec::new(),
+            deferred_rows: Vec::new(),
             insertions: Vec::new(),
             selected_effect: None,
             members: Default::default(),
@@ -639,7 +637,6 @@ impl<'p> Checker<'p> {
             provision_checks: Vec::new(),
             provision_keys: Vec::new(),
             error_sets: BTreeMap::new(),
-            catches: Vec::new(),
             req_frames: Vec::new(),
             cells: 0,
             shared_installs: Vec::new(),
@@ -1752,7 +1749,7 @@ impl<'p> Checker<'p> {
         self.deferred_compare.clear();
         self.deferred_generic.clear();
         self.deferred_receivers.clear();
-        self.deferred_setup.clear();
+        self.deferred_rows.clear();
         self.closures.clear();
         let mut sigs = Vec::new();
         for decl in group {
@@ -1867,7 +1864,7 @@ impl<'p> Checker<'p> {
                 self.incomplete(d.message, d.at);
             }
         }
-        for d in std::mem::take(&mut self.deferred_setup) {
+        for d in std::mem::take(&mut self.deferred_rows) {
             if *self.store.row_names(d.row) != d.names {
                 self.incomplete(d.message, d.at);
             }
@@ -2314,7 +2311,7 @@ impl Mentions {
             ExprKind::Tuple(items) | ExprKind::Provision(items) | ExprKind::List(items) => {
                 items.iter().for_each(|i| self.expr(i));
             }
-            ExprKind::Block(b) => self.stmts(&b.stmts),
+            ExprKind::Block(b) | ExprKind::Capture(b) => self.stmts(&b.stmts),
             ExprKind::Lambda(l) => self.scoped(|m| {
                 m.bind_params(&l.params);
                 m.stmts(&l.body.stmts);
@@ -2364,10 +2361,6 @@ impl Mentions {
             ExprKind::Match(m) => {
                 self.expr(&m.scrutinee);
                 self.arms(&m.arms);
-            }
-            ExprKind::Catch { operand, arms, .. } => {
-                self.expr(operand);
-                self.arms(arms);
             }
             ExprKind::CausedBy { error, cause, .. } => {
                 self.expr(error);

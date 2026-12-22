@@ -81,7 +81,6 @@ pub(crate) const fn insertion(i: &crate::report::Insertion) -> ir::Insertion {
         target: match i.target {
             Target::Value => ir::Target::Value,
             Target::Reply => ir::Target::Reply,
-            Target::Recovery => ir::Target::Recovery,
             Target::Absence => ir::Target::Absence,
         },
     }

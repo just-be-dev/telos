@@ -93,6 +93,10 @@ pub(crate) enum Node {
     Call { callee: NodeId, args: Box<[Option<NodeId>]> },
     /// Effects, operations and `given`, owned by [`handlers`](crate::handlers).
     Handler(HandlerNode),
+    /// `({ ... })` (§8.4): a failure in the block completes this with `Err`. The checker
+    /// completed its tails; without one (`infer`), a value that is no result is
+    /// wrapped in `Ok`.
+    Capture { body: NodeId, infer: bool },
     /// `match`, owned by [`patterns`](crate::patterns).
     Pattern(PatternNode),
     /// Records and absence, owned by [`data`](crate::data).

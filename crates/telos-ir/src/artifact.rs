@@ -60,7 +60,7 @@ use crate::elaboration::{Completion, Insertion, RowArg, Rows, Target, Wrap};
 pub const MAGIC: [u8; 8] = *b"\x89TELOS\r\n";
 
 /// The format version this crate writes and the only one it reads.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: usize = 24;
@@ -766,7 +766,7 @@ sum!(ast::ExprKind {
     Negate(e),
     Binary { op, op_span, left, right },
     Member { object, name },
-    Catch { operand, arms, keyword },
+    Capture(b),
     CausedBy { error, cause, keyword },
     Propagate { operand, bang },
     Forward { operand, star },
@@ -821,7 +821,7 @@ sum!(ast::Decl {
 sum!(ast::RowMember { Field, Constructor, Operation(op) });
 
 sum!(Wrap { Ok, Some, OkSome, Discard });
-sum!(Target { Value, Reply, Recovery, Absence });
+sum!(Target { Value, Reply, Absence });
 sum!(RowArg { Known(w), Inherited });
 
 impl Codec for Insertion {

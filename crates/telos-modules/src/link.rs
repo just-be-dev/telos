@@ -1144,7 +1144,7 @@ impl Renamer<'_> {
             ExprKind::List(items) | ExprKind::Tuple(items) | ExprKind::Provision(items) => {
                 items.iter_mut().for_each(|e| self.expr(e));
             }
-            ExprKind::Block(b) => self.block(b),
+            ExprKind::Block(b) | ExprKind::Capture(b) => self.block(b),
             ExprKind::Lambda(l) => {
                 self.push();
                 self.params(&mut l.params);
@@ -1165,10 +1165,6 @@ impl Renamer<'_> {
             ExprKind::Binary { left, right, .. } => {
                 self.expr(left);
                 self.expr(right);
-            }
-            ExprKind::Catch { operand, arms, .. } => {
-                self.expr(operand);
-                self.arms(arms);
             }
             ExprKind::CausedBy { error, cause, .. } => {
                 self.expr(error);

@@ -471,7 +471,7 @@ impl Checker<'_> {
     pub(super) fn absent(&mut self, operand: &Expr, span: Span, at: Span) -> Ty {
         let t = self.expr(operand);
         let payload = self.option_payload(&t, "?", at);
-        let target = self.boundaries.last().map_or(Absence::Unavailable, |b| b.absence);
+        let target = self.transfer_boundary().map_or(Absence::Unavailable, |b| b.absence);
         if target == Absence::Unavailable {
             self.error(
                 codes::ABSENCE,
@@ -482,7 +482,7 @@ impl Checker<'_> {
         if target == Absence::ResultOption {
             self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: ReportTarget::Absence });
         } else if target == Absence::Infer {
-            self.boundaries.last_mut().expect("inferred return boundary").absence_sites.push(span);
+            self.transfer_boundary().expect("inferred return boundary").absence_sites.push(span);
         }
         match payload {
             Some(p) => p,

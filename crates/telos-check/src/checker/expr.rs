@@ -10,10 +10,10 @@ use telos_syntax::ast::{
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
 use super::{
-    Checker, Deferred, DeferredSetup, ExprKey, Global, LoopCtx, Omit, SiteKind, Tail, TailSite,
+    Checker, Deferred, DeferredRow, ExprKey, Global, LoopCtx, Omit, SiteKind, Tail, TailSite,
 };
 use crate::codes;
-use crate::report::{Insertion, Target, Wrap};
+use crate::report::Target;
 use crate::requirements::Origin;
 use crate::types::{ConfigTy, RowId, Ty, ViewTy};
 
@@ -248,14 +248,6 @@ impl Checker<'_> {
 
     /// Record a failure at the nearest boundary (§8.1).
     fn fail(&mut self, row: RowId, span: Span) {
-        // A block `catch` inside the current boundary receives it first (§8.4).
-        if let Some(&(depth, target)) = self.catches.last()
-            && depth == self.boundaries.len()
-        {
-            let r = self.store.flow_row(row, target);
-            self.check(codes::UNDECLARED_ERROR, span, "This failure", r);
-            return;
-        }
         let Some(b) = self.boundaries.last_mut() else { return };
         b.fallible = true;
         if let Some(dynamic) = b.dynamic.clone() {
@@ -423,7 +415,7 @@ impl Checker<'_> {
             ExprKind::With(w) => self.with(w, e.span),
             ExprKind::Provision(_) => Ty::Unknown, // checked by with()
             ExprKind::Match(m) => self.match_(m, e.span, false, hint),
-            ExprKind::Catch { operand, arms, .. } => self.catch(operand, arms, e.span),
+            ExprKind::Capture(b) => self.capture(b, hint),
             ExprKind::CausedBy { error, cause, .. } => {
                 let t = self.caused_by(error, cause);
                 self.raise_if_error(t, e.anchor(), capture)
@@ -619,18 +611,14 @@ impl Checker<'_> {
     /// tail of its body (§2.2, §8.3.2).
     fn return_(&mut self, value: Option<&Expr>, span: Span) -> Ty {
         let t = value.map_or(Ty::Unit, |v| {
-            self.context = self.boundaries.last().and_then(|b| b.expected.clone());
+            self.context = self.transfer_boundary().and_then(|b| b.expected.clone());
             self.expr(v)
         });
         let at = value.map_or(span, |v| v.span);
-        match self.boundaries.last_mut() {
+        let equations = self.store.in_force();
+        match self.transfer_boundary() {
             Some(b) if b.returns => {
-                b.tails.push(Tail {
-                    span: at,
-                    ty: t,
-                    sites: Vec::new(),
-                    equations: self.store.in_force(),
-                });
+                b.tails.push(Tail { span: at, ty: t, sites: Vec::new(), equations });
             }
             _ => self.error(codes::CONTROL, "return outside a function", span),
         }
@@ -2046,7 +2034,7 @@ impl Checker<'_> {
     pub(super) fn install_fails(&mut self, name: &str, at: Span) {
         let Some(row) = self.setup_fails.get(name).copied() else { return };
         let names = self.store.row_names(row).clone();
-        self.deferred_setup.push(DeferredSetup {
+        self.deferred_rows.push(DeferredRow {
             row,
             names: names.clone(),
             message: format!(
@@ -2343,9 +2331,10 @@ impl Checker<'_> {
         let expanded = if open { None } else { self.expand_members(m, &scrutinee, span) };
         let m = expanded.as_ref().unwrap_or(m);
         let known = self.known_rows(std::slice::from_ref(&scrutinee));
+        let raised = self.raised(&scrutinee);
         let mut result = Ty::Never;
         let mut patterns_ok = true;
-        for arm in &m.arms {
+        for (i, arm) in m.arms.iter().enumerate() {
             self.scope.push();
             let mark = self.store.assumptions();
             let mut subject = scrutinee.clone();
@@ -2373,6 +2362,9 @@ impl Checker<'_> {
             }
             if !open || !self.bind_member(arm, &subject) {
                 patterns_ok &= self.pattern_refining(&arm.pattern, &subject);
+            }
+            if let Some((row, raised)) = &raised {
+                self.narrow_errors(&m.arms[..=i], *row, raised, &scrutinee);
             }
             self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
             if let Some(guard) = &arm.guard {
@@ -2436,7 +2428,98 @@ impl Checker<'_> {
         if tail { Ty::Never } else { result }
     }
 
-    // --- guards and recovery ------------------------------------------------------------------------
+    // --- recovery and guards ------------------------------------------------------------------------
+
+    /// `({ ... })` (§8.4): a local failure boundary whose value is always a result.
+    fn capture(&mut self, block: &Block, hint: Option<Ty>) -> Ty {
+        self.push_boundary(BoundaryOpts { capture: true, ..BoundaryOpts::default() });
+        self.boundaries.last_mut().expect("just pushed a capturing block").expected =
+            hint.filter(|t| matches!(t, Ty::Result(..)));
+        let sites = std::mem::take(&mut self.tail_sites);
+        self.block(block, true);
+        self.tail_sites = sites;
+        let boundary = self.pop_boundary();
+        self.complete(boundary, None, "This block", Target::Value, Some(block.span))
+    }
+
+    /// The error set of a matched result and its members before the patterns name any;
+    /// `None` when the set is unknown (a generic value).
+    fn raised(&self, scrutinee: &Ty) -> Option<(RowId, Vec<String>)> {
+        let Ty::Result(_, row) = self.store.prune(scrutinee) else { return None };
+        let names: Vec<String> = self.store.row_names(row).iter().cloned().collect();
+        (self.store.row_fixed(row) || !names.is_empty()).then_some((row, names))
+    }
+
+    /// §8.4: the names the last of `arms` binds to the whole error of a result get the
+    /// errors that no earlier unguarded arm fully covers.
+    fn narrow_errors(&mut self, arms: &[MatchArm], row: RowId, raised: &[String], scrutinee: &Ty) {
+        let Some((arm, earlier)) = arms.split_last() else { return };
+        let mut binders = Vec::new();
+        self.error_binders(&arm.pattern, &mut binders);
+        if binders.is_empty() || earlier.is_empty() {
+            return;
+        }
+        let span = arm.pattern.span;
+        let ctors = self.base_ctors(std::slice::from_ref(scrutinee));
+        let guarded: Vec<bool> = earlier.iter().map(|a| a.guard.is_some()).collect();
+        let covered = |this: &Self, name: &String| {
+            let arity = this.errors.get(name).map_or(0, Vec::len);
+            let ctor = |name: &str, args| {
+                let name = Ident { name: name.to_owned(), span };
+                Pattern { kind: PatternKind::Ctor { name, args }, span }
+            };
+            let wild = Pattern { kind: PatternKind::Wild, span };
+            let probe = ctor("Err", vec![ctor(name, vec![wild; arity])]);
+            let rows: Vec<Vec<&Pattern>> =
+                earlier.iter().map(|a| &a.pattern).chain([&probe]).map(|p| vec![p]).collect();
+            coverage::analyze(&rows, &guarded, &ctors, false)
+                .is_ok_and(|r| r.unreachable.contains(&earlier.len()))
+        };
+        let rest: Vec<String> = raised.iter().filter(|n| !covered(self, n)).cloned().collect();
+        if rest.len() == raised.len() {
+            return;
+        }
+        if !self.store.row_fixed(row) {
+            self.deferred_rows.push(DeferredRow {
+                row,
+                names: self.store.row_names(row).clone(),
+                message: "The errors remaining in this arm were taken from an error set that was still being inferred; annotate the matched result's type".to_owned(),
+                at: span,
+            });
+        }
+        let rest = self.store.row(rest, true);
+        for name in binders {
+            self.scope.define(&name, Ty::Error(rest), false);
+        }
+    }
+
+    /// The names `p` binds to the whole error in `Err`, unless an alias of error
+    /// constructors already says which errors it holds.
+    fn error_binders(&self, p: &Pattern, out: &mut Vec<String>) {
+        match &p.kind {
+            PatternKind::Alias { pattern, .. } => self.error_binders(pattern, out),
+            PatternKind::Or(alts) => alts.iter().for_each(|p| self.error_binders(p, out)),
+            PatternKind::Ctor { name, args } if name.name == "Err" => {
+                let mut at = args.first();
+                while let Some(p) = at {
+                    at = match &p.kind {
+                        PatternKind::Bind(n) => {
+                            out.push(n.name.clone());
+                            None
+                        }
+                        PatternKind::Alias { pattern, name, .. } => {
+                            if self.error_names(pattern).is_none() {
+                                out.push(name.name.clone());
+                            }
+                            Some(pattern)
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
 
     /// `if guard` on an arm (provisional: audit decision P1, §2.3.4): a pure, infallible
     /// `Bool`. It requires nothing (a bounded empty requirement row) and may not fail.
@@ -2472,174 +2555,6 @@ impl Checker<'_> {
                 Ty::Unknown
             }
         }
-    }
-
-    /// `operand catch { arms }` (§8.4). A block operand is a failure boundary: its
-    /// failures (and the errors of a result-valued tail) are recovered. Any other
-    /// operand is a `Result` whose `Err` is inspected. An error whose arms all match
-    /// without a guard is removed; the others remain, so a partial recovery is
-    /// `Result<T, residual>` (recorded as a [`Target::Recovery`] insertion at `span`).
-    fn catch(&mut self, operand: &Expr, arms: &[MatchArm], span: Span) -> Ty {
-        let (success, row) = if let ExprKind::Block(b) = &operand.kind {
-            let row = self.store.open_row();
-            self.catches.push((self.boundaries.len(), row));
-            let t = self.block(b, false);
-            self.catches.pop();
-            match self.store.prune(&t) {
-                Ty::Result(ok, r) => {
-                    let flowed = self.store.flow_row(r, row);
-                    self.check(codes::UNDECLARED_ERROR, b.span, "This result", flowed);
-                    (*ok, row)
-                }
-                t => (t, row),
-            }
-        } else {
-            let t = self.expr(operand);
-            match self.store.prune(&t) {
-                Ty::Result(ok, row) => (*ok, row),
-                Ty::Var(_) => {
-                    let ok = self.store.fresh();
-                    let row = self.store.open_row();
-                    let expected = Ty::result(ok.clone(), row);
-                    self.unify(codes::TYPE_MISMATCH, operand.anchor(), "", &t, &expected);
-                    (ok, row)
-                }
-                t @ (Ty::Never | Ty::Unknown) => (t, self.store.open_row()),
-                other => {
-                    let message = format!("catch expects a Result, got {}", self.fmt(&other));
-                    self.error(codes::PROPAGATE_NON_RESULT, message, operand.anchor());
-                    (Ty::Unknown, self.store.open_row())
-                }
-            }
-        };
-        // The errors the operand raises, before the patterns name any.
-        let raised: Vec<String> = self.store.row_names(row).iter().cloned().collect();
-        let known = self.store.row_fixed(row) || !raised.is_empty();
-        let matched = self.store.row(raised.iter().cloned(), false);
-        let occurrence = Ty::Error(matched);
-        let mut result = success;
-        let mut patterns_ok = true;
-        for arm in arms {
-            self.scope.push();
-            patterns_ok &= self.pattern(&arm.pattern, &occurrence);
-            self.check_binders(std::slice::from_ref(&arm.pattern), arm.span);
-            if let Some(guard) = &arm.guard {
-                self.guard(guard);
-            }
-            let body = self.expr(&arm.body);
-            match self.store.join(&result, &body) {
-                Ok(t) => result = t,
-                Err(mm) => {
-                    let context = "This recovery arm disagrees with the success value";
-                    self.check(codes::TYPE_MISMATCH, arm.body.anchor(), context, Err(mm));
-                }
-            }
-            self.scope.pop();
-        }
-        if !patterns_ok {
-            return Ty::Unknown;
-        }
-        if known {
-            let named: Vec<String> = self
-                .store
-                .row_names(matched)
-                .iter()
-                .filter(|n| !raised.contains(n))
-                .cloned()
-                .collect();
-            if let Some(name) = named.first() {
-                let message = format!(
-                    "This catch recovers {name}, which its operand does not raise ({})",
-                    if raised.is_empty() {
-                        "it raises nothing".to_owned()
-                    } else {
-                        raised.join(" | ")
-                    }
-                );
-                self.error(codes::UNREACHABLE, message, span);
-                return Ty::Unknown;
-            }
-        }
-        let Some((residual, open)) =
-            self.recovery_residual(arms, &occurrence, &raised, known, span)
-        else {
-            return Ty::Unknown;
-        };
-        if residual.is_empty() && !open {
-            return result;
-        }
-        let residual_row =
-            if open { self.store.open_row() } else { self.store.row(residual, true) };
-        self.insertions.push(Insertion { span, wrap: Wrap::Ok, target: Target::Recovery });
-        Ty::result(result, residual_row)
-    }
-
-    /// The raised errors no unguarded arm fully recovers, in order, and whether an
-    /// unknown error set (`known` false) stays open (no unguarded arm catches
-    /// everything); `None` after a reported coverage error.
-    fn recovery_residual(
-        &mut self,
-        arms: &[MatchArm],
-        occurrence: &Ty,
-        raised: &[String],
-        known: bool,
-        span: Span,
-    ) -> Option<(Vec<String>, bool)> {
-        let matched = match self.store.prune(occurrence) {
-            Ty::Error(r) => r,
-            _ => return Some((Vec::new(), false)),
-        };
-        let all: Vec<&Pattern> = arms.iter().map(|a| &a.pattern).collect();
-        let columns = [occurrence.clone()];
-        let ctors = self.typed_ctors(&columns, &all, span, &[(matched, known)]);
-        let guarded: Vec<bool> = arms.iter().map(|a| a.guard.is_some()).collect();
-        // Each raised error, and for an unknown set any error at all.
-        let mut probes: Vec<(Option<String>, Pattern)> = raised
-            .iter()
-            .map(|name| {
-                let arity = self.errors.get(name).map_or(0, Vec::len);
-                let wild = Pattern { kind: PatternKind::Wild, span };
-                let ident = Ident { name: name.clone(), span };
-                let kind = PatternKind::Ctor { name: ident, args: vec![wild; arity] };
-                (Some(name.clone()), Pattern { kind, span })
-            })
-            .collect();
-        if !known {
-            probes.push((None, Pattern { kind: PatternKind::Wild, span }));
-        }
-        let mut residual = Vec::new();
-        let mut open = false;
-        let mut first = true;
-        for (name, probe) in &probes {
-            let mut rows: Vec<Vec<&Pattern>> = all.iter().map(|p| vec![*p]).collect();
-            rows.push(vec![probe]);
-            match coverage::analyze(&rows, &guarded, &ctors, false) {
-                Err(reason) => {
-                    self.error(codes::PATTERN, reason, span);
-                    return None;
-                }
-                Ok(r) => {
-                    if first {
-                        first = false;
-                        if let Some(&i) = r.unreachable.iter().find(|&&i| i < arms.len()) {
-                            let message = format!(
-                                "This recovery arm {} is unreachable; earlier arms match first",
-                                format_pattern(&arms[i].pattern)
-                            );
-                            self.error(codes::UNREACHABLE, message, arms[i].pattern.span);
-                            return None;
-                        }
-                    }
-                    if !r.unreachable.contains(&arms.len()) {
-                        match name {
-                            Some(n) => residual.push(n.clone()),
-                            None => open = true,
-                        }
-                    }
-                }
-            }
-        }
-        Some((residual, open))
     }
 }
 

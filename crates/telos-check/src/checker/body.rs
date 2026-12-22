@@ -21,6 +21,7 @@ pub(super) struct BoundaryOpts {
     pub(super) row: Option<RowId>,
     pub(super) absence: super::data::Absence,
     pub(super) returns: bool,
+    pub(super) capture: bool,
 }
 
 impl Checker<'_> {
@@ -37,7 +38,14 @@ impl Checker<'_> {
             reported_dynamic: false,
             tails: Vec::new(),
             returns: opts.returns,
+            capture: opts.capture,
         });
+    }
+
+    /// Where a `return` or the absence exit of `expr?` goes: the innermost boundary that
+    /// is not a capturing block (§8.4).
+    pub(super) fn transfer_boundary(&mut self) -> Option<&mut Boundary> {
+        self.boundaries.iter_mut().rev().find(|b| !b.capture)
     }
 
     pub(super) fn pop_boundary(&mut self) -> Boundary {
