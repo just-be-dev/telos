@@ -1,0 +1,285 @@
+/// Tests of crates/telos-syntax/tests/parser.rs, tests/ranges.rs, src/layout.rs, src/library.rs and
+/// src/prelude.rs that say something about this port's own entry points, limits and messages. What
+/// the Rust tests assert about the shape of trees is covered by tools/parity_syntax.py and
+/// tools/parity_tree.py, which compare whole trees on every program those tests contain.
+namespace syntax
+
+fn src(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("test.telos", text.clone())? }
+
+fn dumped(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
+    let s = src(text)?
+    dump(parse(s)?, s)
+}
+
+/// The rendered syntax error of `text`, or "parsed".
+fn rendered(text: str) -> str fails { core.SourceTooLarge } {
+    let s = src(text)?
+    let parsed = try parse(s)
+    match parsed {
+        .Ok(_) => "parsed"
+        .Err(d) => d.render(s)
+    }
+}
+
+fn assert_rejected(text: str, message: str, line: u32, column: u32) fails { core.SourceTooLarge } {
+    let shown = rendered(text)?
+    assert shown == "test.telos:$line:$column: error[syntax]: $message"
+}
+
+test "a module keeps imports and visibility and a script refuses them" {
+    let s = src("import a/b.{x, Y as Z}\npub fn f() { 1 }\npub opaque type T = Int\nfn g() { 2 }\npub import c as d")?
+    let m = parse_module(s)?
+    assert m.imports.len() == 2
+    assert m.imports[0].path[1].name == "b"
+    assert m.imports[1].public.is_some()
+    assert m.visibility.len() == 3
+    assert m.visibility[0] is .Public { .. }
+    assert m.visibility[1] is .Opaque { .. }
+    assert m.visibility[2] is .Private
+    assert rendered(s.text)? == "test.telos:1:1: error[syntax]: An import needs a module host: load the program as a module graph (spec §11.5)"
+}
+
+test "spans start at the base of the options" {
+    let s = src("fn main() { x }")?
+    let plain = parse(s)?
+    let shifted = parse_with(s, ParseOptions { base: 100 })?
+    assert plain.decls[0].span() == core.Span.new(0, 15)
+    assert shifted.decls[0].span() == core.Span.new(100, 115)
+    let failed = try parse_with(src("fn main() { \"abc }")?, ParseOptions { base: 100 })
+    assert failed is .Err(_)
+    if failed is .Err(d) { assert d.span == Option.Some(core.Span.new(112, 118)) }
+}
+
+test "requires forms are distinguished" {
+    let program = parse(src("fn a() { 1 }\nfn b() requires _ { 1 }\nfn c() requires {} { 1 }")?)?
+    let seen: Vec<str> = []
+    for d in program.decls {
+        if d is .Fn(f) {
+            if f.reqs is .Some(r) { seen.push(if r.effects is .Some(e) { "row of ${e.len()}" } else { "inferred" }) } else { seen.push("none") }
+        }
+    }
+    let want: Vec<str> = ["none", "inferred", "row of 0"]
+    assert seen == want
+}
+
+test "errors render like the reference with UTF-16 columns" {
+    assert rendered("fn main() { \"😀é\" x }")? == "test.telos:1:19: error[syntax]: Expected a new line but found 'x'"
+    assert rendered("// 中文\nfn main() {\n\t\"ü\" + #\n}")? == "test.telos:3:8: error[syntax]: Unexpected character '#'"
+    assert rendered("fn main() {")? == "test.telos:1:12: error[syntax]: Unterminated block"
+    assert rendered("fn main() {}\r\nfn")? == "test.telos:2:3: error[syntax]: Expected ident but found end of input"
+    assert rendered("fn main(xs) {\n    xs?[0]\n}")? == "test.telos:2:8: error[syntax]: There is no optional indexing: write `(xs?)[i]` to propagate absence, or use `List.get(xs, i)`"
+}
+
+test "control flow lists floats and interpolation" {
+    assert dumped("fn f() {\n  return\n  1\n}")? == "(fn f @1:1 (params) - - (block @1:8 (expr @2:3 (return @2:3 -)) (expr @3:3 (int 1 @3:3))))"
+    assert dumped("fn f() { loop { break 1 + 2 } }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (loop @1:10 (block @1:15 (expr @1:17 (break @1:17 (binary + @1:25 (int 1 @1:23) (int 2 @1:27)))))))))"
+    assert dumped("fn f() { c ? { break } ?? { continue } }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (if @1:10 (var c @1:10) (block @1:14 (expr @1:16 (break @1:16 -))) (block @1:27 (expr @1:29 (continue @1:29)))))))"
+    assert dumped("fn f() { while i < 3 { i += 1 } }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (while @1:10 (binary < @1:18 (var i @1:16) (int 3 @1:20)) (block @1:22 (assign i @1:24 (binary + @1:26 (var i @1:26) (int 1 @1:29))))))))"
+    assert dumped("fn f() { for _ in [1, 2.5,] { } }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (for _ @1:10 (list @1:19 (int 1 @1:20) (float 2.5 @1:23)) (block @1:29)))))"
+    assert dumped("fn f() { 7 % 2 / -1 }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (binary / @1:16 (binary % @1:12 (int 7 @1:10) (int 2 @1:14)) (neg @1:18 (int 1 @1:19))))))"
+    assert dumped("fn f() { \"x{a.b}\" }")? == "(fn f @1:1 (params) - - (block @1:8 (expr @1:10 (interp @1:10 \"x\" (member b @1:15 (var a @1:13))))))"
+}
+
+test "types records and absence parse" {
+    let text = "type User = { id: Int, name: String? }\ntype Shape<A> =\n    | Circle(r: Int)\n    | ..Other<A>\n    | Dot\n\nfn f(u: { name: String, ..R }) {\n    let { name, id: i, ..rest } = u\n    mut a = { ..u, id: 1 }\n    a.inner.x = 2\n    (u?, u?.name ?? \"x\" ?? \"y\", (u?)?, Some(u)!?)\n}\n"
+    let want: Vec<str> = [
+        "(type User @1:1 (tparams) (record (id Int) (name (Option String))))"
+        "(type Shape @2:1 (tparams A) (union (alt Circle @3:7 (r Int)) (spread (Other A)) (alt Dot @5:7)))"
+        "(fn f @7:1 (params (u (record (name String) ..R))) - - (block @7:32 (let-pattern @8:5 (precord (name -) (id (bind i)) ..rest) (var u @8:35)) (let-mut a @9:5 - (record @9:13 (.. (var u @9:17)) (id (int 1 @9:24)))) (set a.inner.x @10:5 (int 2 @10:17)) (expr @11:5 (tuple @11:5 (absent @11:7 (var u @11:6)) (coalesce @11:18 (optmember name @11:13 (var u @11:10)) (coalesce @11:25 (str \"x\" @11:21) (str \"y\" @11:28))) (absent @11:37 (absent @11:35 (var u @11:34))) (absent @11:48 (prop @11:47 (call @11:44 (var Some @11:40) (var u @11:45))))))))"
+    ]
+    assert dumped(text)? == std.text.join(want, "\n")
+}
+
+test "rejected syntax reports a syntax diagnostic" {
+    assert_rejected("type t = Int", "Expected a declaration (effect, error, impl, machine or fn) but found 'type'", 1, 1)?
+    assert_rejected("type T = | ..", "Expected upper but found end of input", 1, 14)?
+    assert_rejected("fn main() { { a: 1 b: 2 } }", "Expected , but found 'b'", 1, 20)?
+    assert_rejected("effect E = | A(..R)", "Expected upper but found '..'", 1, 16)?
+    assert_rejected("effect E = | A\neffect F = | B(x: List<..R>)", "Row spreads are not supported by this prototype", 2, 24)?
+    assert_rejected("impl h() for E {\n  A ?> true => 1\n}", "Guards are allowed on match arms only, not on operation clauses", 2, 5)?
+    assert_rejected("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", 2, 7)?
+    assert_rejected("fn main() { for 1 xs { } }", "Expected in but found 'xs'", 1, 19)?
+    assert_rejected("impl h() for E { A as a => 1 }", "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)", 1, 20)?
+    assert_rejected("fn main() { x |> f(_, _) }", "A value pipe can fill only one hole", 1, 15)?
+    assert_rejected("fn main() { x -> f(_) }", "Closure pipe stages cannot have immediate holes", 1, 15)?
+    assert_rejected("machine m() for E {\n  state = Int\n  initial 0\n  S { S { A => 1 } }\n}", "Clause groups cannot be nested", 4, 7)?
+    assert_rejected("effect E = A B", "Expected a new line before the next declaration", 1, 14)?
+    assert_rejected("effect E = A -> Int B", "Expected a new line before the next declaration", 1, 21)?
+    assert_rejected("effect E = A | | B", "Expected a member name but found '|'", 1, 16)?
+    assert_rejected("effect E = | | A", "Expected a member name but found '|'", 1, 14)?
+    assert_rejected("effect E = A |", "Expected a member name but found end of input", 1, 15)?
+    assert_rejected("effect E = A\nB", "Expected a declaration (effect, error, impl, machine or fn) but found 'B'", 2, 1)?
+    assert_rejected("effect E =\n    A -> Int", "An operation case on its own line starts with `|`", 2, 5)?
+    assert_rejected("effect E =\n    ..F", "An operation case on its own line starts with `|`", 2, 5)?
+    assert_rejected("effect E =", "Effect E declares no operations", 1, 1)?
+    assert_rejected("fn main() { 1..2..3 }", "Ranges do not chain: write a..b, not a..b..c", 1, 17)?
+    assert_rejected("fn f(n) {\n match n {\n 1..2..3 => 0\n }\n}", "Range patterns do not chain", 3, 6)?
+}
+
+/// `n` copies of `text`.
+fn times(text: str, n: u64) -> str { std.text.repeat(text, n) }
+
+/// The program of tests/parser.rs `deep_cases(n)[index]`, or "" past the last.
+fn deep_case(index: u64, n: u64) -> str {
+    let types: str = "fn f(x: ${times("List<", n)}Int${times(">", n)}) { 1 }"
+    if index == 15 { return types }
+    if index == 16 { return "fn f(x: Int${times("?", n)}) { 1 }" }
+    let body: str = match index {
+        0 => "${times("(", n)}1${times(")", n)}"
+        1 => "${times("(1, ", n)}1${times(")", n)}"
+        2 => "${times("{", n)}1${times("}", n)}"
+        3 => "${times("{ let x = ", n)}1${times(" }", n)}"
+        4 => "${times("-", n)}1"
+        5 => "1${times(" + 1", n)}"
+        6 => "${times("f(", n)}1${times(")", n)}"
+        7 => "f${times("()", n)}"
+        8 => "x${times(".y", n)}"
+        9 => "x${times("!", n)}"
+        10 => "x${times(" |> f", n)}"
+        11 => "${times("(", n)}x${times(" given h)", n)}"
+        12 => "${times("fn { ", n)}1${times(" }", n)}"
+        13 => "${times("a ? { ", n)}1${times(" }", n)}"
+        14 => "${times("match x { _ => ", n)}1${times(" }", n)}"
+        17 => "match x {\n ${times("Some(", n)}y${times(")", n)} => 1\n}"
+        18 => "match x {\n ${times("(A | ", n)}y${times(")", n)} => 1\n}"
+        _ => return ""
+    }
+    "fn main() {\n  $body\n}"
+}
+
+/// Whether the case parses (and dumps); a refusal must be the depth limit's.
+fn deep_parses(index: u64, n: u64) -> bool fails { core.SourceTooLarge } {
+    let s = src(deep_case(index, n))?
+    let parsed = try parse(s)
+    match parsed {
+        .Ok(program) => !dump(program, s).is_empty()
+        .Err(d) => {
+            assert d.code == NESTING_TOO_DEEP
+            assert d.message == "Nesting is deeper than 256 levels"
+            assert d.span.is_some()
+            false
+        }
+    }
+}
+
+test "pathological nesting fails with a diagnostic" { for index in 0..19 { assert !deep_parses(index, 100000)? } }
+
+test "every construct nests at least a quarter of the limit" {
+    for index in 0..19 {
+        let good: u64 = 1
+        let bad: u64 = 257
+        assert deep_parses(index, good)?
+        assert !deep_parses(index, bad)?
+        while bad - good > 1 {
+            let mid = (good + bad) / 2
+            if deep_parses(index, mid)? { good = mid } else { bad = mid }
+        }
+        assert good >= 64
+    }
+}
+
+test "the limit is configurable" {
+    let s = src("fn main() { ((((1)))) }")?
+    let refused = try parse_with(s, ParseOptions { max_depth: 4 })
+    assert refused is .Err(_)
+    if refused is .Err(d) {
+        assert d.code == "nesting-too-deep"
+        assert d.message == "Nesting is deeper than 4 levels"
+    }
+    assert (try parse_with(s, ParseOptions { max_depth: 16 })).is_ok()
+}
+
+test "lossless trivia and parser roles" {
+    let s = src("// 한글\nimport std/iterate.{first}\nfn f<T>(x:List<T>) { // after brace\n    let s = \"// a \\{literal} {x}\"\n    let y = A < B\n    let z = Protocol<T>.request\n    mut n = - 3\n    n += 2\n    x ?? y\n}\n// end")?
+    let tokens = layout_tokens(s)?
+    let marked: Vec<str> = []
+    let has_string = false
+    for t in tokens {
+        if t.role != LayoutRole.Plain { marked.push("${t.text} ${t.role.constructor()}") }
+        if t.text == "\"// a \\{literal} {x}\"" { has_string = true }
+    }
+    let want: Vec<str> = [
+        "// 한글 Comment"
+        "/ PathSeparator"
+        "{ ImportOpen"
+        "} ImportClose"
+        "< GenericOpen"
+        "> GenericClose"
+        "( CallOpen"
+        "< GenericOpen"
+        "> GenericClose"
+        "{ BlockOpen"
+        "// after brace Comment"
+        "< GenericOpen"
+        "> GenericClose"
+        "- PrefixMinus"
+        "= Joined"
+        "? Infix"
+        "? Joined"
+        "} BlockClose"
+        "// end Comment"
+    ]
+    assert marked == want
+    assert has_string
+}
+
+fn keeps(before: str, after: str) -> bool fails { core.SourceTooLarge } { preserves(src(before)?, src(after)?) }
+
+test "replay detects tree changes even when lexemes are identical" {
+    assert keeps("fn f(){1+2}", "fn f() {\n    1 + 2\n}\n")?
+    assert keeps("fn f(){ g() {} }", "fn f(){ g {} }")?
+    assert !keeps("fn f(){ g() {} }", "fn f(){ g\n{} }")?
+    assert !keeps("fn f(){ while g() {} }", "fn f(){ while g {} }")?
+    assert !keeps("fn f(){ g()() {} }", "fn f(){ g() {} }")?
+    assert !keeps("fn f(){ x\n(1) }", "fn f(){ x(1) }")?
+    assert !keeps("fn f(){ x? .y }", "fn f(){ x?.y }")?
+    assert !keeps("fn f(){ x ?? y }", "fn f(){ x? ?y }")?
+    assert keeps("fn f(){ x?>0 }", "fn f(){ x? > 0 }")?
+    assert !keeps("fn f(){ x? > 0 }", "fn f(){ x ?> 0 }")?
+    assert !keeps("fn f(){ x ? -1 }", "fn f(){ x? - 1 }")?
+    assert !keeps("fn f(){ //keep\n1 }", "fn f(){ 1 }")?
+    assert !keeps("fn f(){ 01 }", "fn f(){ 1 }")?
+    assert keeps("type T = | A | B", "type T = A | B")?
+    assert keeps("type T = A | B", "type T =\n| A\n| B")?
+    assert keeps("type T = | A(Int)", "type T = A(Int)")?
+    assert !keeps("type T = | A", "type T = A")?
+    assert !keeps("type T = A", "type T = | A")?
+    assert !keeps("type T = | A | B", "type T = A | C")?
+    assert !keeps("type T = | // c\nA | B", "type T = A | B")?
+    assert keeps("// café\r\nfn f(){ 1 }", "// café\nfn f() {\n    1\n}\n")?
+}
+
+test "the library declarations parse" {
+    let names: Vec<str> = []
+    for d in declarations() { names.push(declared_name(d)) }
+    let want: Vec<str> = ["FileNotFound", "PermissionDenied", "FileError", "File", "OpenFile", "#opened"]
+    assert names == want
+    assert iterate_declarations(0).len() == 12
+}
+
+test "nested File.open calls are lowered" {
+    let text = "fn main() {\n    File.open(\"a\", fn(a) { File.open(\"b\", fn(b) { 1 }) })\n}\n"
+    let s = src(text)?
+    let program = parse(s)?
+    assert link(mut program)
+    assert program.decls.len() == 7
+    let shown = dump(program, s)
+    let first = shown[0..shown.find("\n")?].clone()
+    assert !first.contains("member open")
+    assert std.text.count(first, "(var bracket") == 2
+}
+
+test "a program without File.open or with its own File is unchanged" {
+    let plain = parse(src("fn main() { 1 }\n")?)?
+    assert !link(mut plain)
+    assert plain.decls.len() == 1
+    let own = parse(src("effect File =\n    | Open(p: String) -> Unit\n\nfn main() { File.open(1, 2) }\n")?)?
+    assert !link(mut own)
+}
+
+test "the prelude declares Wait" {
+    let w = wait()
+    assert w.name.name == "Wait"
+    assert w.cases.len() == 2
+    assert w.span == core.Span.new(0, 87)
+}

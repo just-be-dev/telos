@@ -1,0 +1,373 @@
+/// The `File` capability and the traversal prelude (port of crates/telos-syntax/src/library.rs and
+/// the names of crates/telos-ir/src/library.rs).
+///
+/// `link` lowers each `File.open(path, use)` call after parsing and adds the library declarations when
+/// a program uses it; `link_iterate` adds the traversal prelude `for` loops use.
+namespace syntax
+
+/// The host effect of the file capability.
+pub const FILE: str = "File"
+
+/// The effect of an opened file, the type of the value `File.open` passes to `use`.
+pub const OPEN_FILE: str = "OpenFile"
+
+/// The implementation of `OPEN_FILE` for a handle; `#` keeps it out of reach.
+pub const OPENED: str = "#opened"
+
+pub const ITERATE: str = "Iterate"
+pub const REVERSE: str = "Reverse"
+pub const STANDARD_ITERATE: str = "impl Iterate#std/"
+pub const STANDARD_REVERSE: str = "impl Reverse#std/"
+pub const ITERATE_START: str = "#iterate_start"
+pub const ITERATE_STEP: str = "#iterate_step"
+pub const REVERSE_START: str = "#reverse_start"
+pub const REVERSE_STEP: str = "#reverse_step"
+pub const REVERSED_VIEW: str = "#reversed"
+pub const REVERSED: str = "Reversed"
+
+const DECLARATIONS: str = """
+error FileError {
+    FileNotFound(path: String)
+    PermissionDenied(path: String)
+}
+
+effect File =
+    | Open(path: String) -> Result<Int, FileError>
+    | ReadLine(handle: Int) -> Result<String, FileError>
+    | ReadAll(handle: Int) -> Result<String, FileError>
+    | Write(handle: Int, text: String) -> Unit
+    | Close(handle: Int) -> Unit
+
+effect OpenFile =
+    | ReadLine -> Result<String, FileError>
+    | ReadAll -> Result<String, FileError>
+    | Write(text: String) -> Unit
+
+impl opened(handle: Int) for OpenFile {
+    ReadLine => File.ReadLine(handle)
+    ReadAll => File.ReadAll(handle)
+    Write(text) => File.Write(handle, text)
+}
+"""
+
+/// The declarations `link` adds, as parsed from their own text. Their spans are positions in that
+/// text, not in the program's source.
+pub fn declarations() -> Vec<ast.Decl> {
+    let decls = parse_fixed("<telos library: File>", DECLARATIONS, 0)
+    for d in mut decls { rename_impl(mut d, OPENED) }
+    decls
+}
+
+/// The declarations of a fixed library text, which always parses (a test checks it).
+fn parse_fixed(name: str, text: str, base: u32) -> Vec<ast.Decl> {
+    let made = try core.Source.new(name.clone(), text.clone())
+    let decls: Vec<ast.Decl> = []
+    if made is .Ok(source) {
+        let parsed = try parse_with(source, ParseOptions { base })
+        if move parsed is .Ok(program) {
+            let ast.Program { decls: found } = move program
+            decls = move found
+        }
+    }
+    assert decls.len() > 0
+    decls
+}
+
+fn rename_impl(mut decl: ast.Decl, name: str) {
+    if decl is .Impl(_) {
+        let taken = std.mem.replace(mut decl, .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }))
+        if move taken is .Impl(d) {
+            let renamed = move d
+            renamed.name.name = name.clone()
+            decl = .Impl(move renamed)
+        }
+    }
+}
+
+fn declared_name(d: ast.Decl) -> str {
+    let id = d.name()
+    id.name.clone()
+}
+
+/// Lower every `File.open(path, use)` call of `program` and, if there was one, add the library
+/// declarations. Returns whether it did. A program that declares a `File` of its own is not changed.
+pub fn link(mut program: ast.Program) -> bool {
+    for d in program.decls { if declared_name(d) == FILE { return false } }
+    let used = false
+    visit_expressions(mut program) { e => if lower(mut e) { used = true } }
+    if used { program.decls.append_move(declarations()) }
+    used
+}
+
+const ITERATE_DECLARATIONS: str = """
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+effect Reverse<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Reversed<S> = | ReversedView(S)
+
+fn reversed<S>(source: S) -> Reversed<S> requires Reverse<S> {
+    ReversedView(source)
+}
+
+impl<T> Iterate<List<T>, T, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Range, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Stepped, Int, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl Iterate<Scalars, String, Int> {
+    Start(source) => iterate_start(source)
+    Next(source, state) => iterate_step(source, state)
+}
+
+impl<S, T, St> Iterate<Reversed<S>, T, St> requires Reverse<S, T, St> {
+    Start(ReversedView(source)) => Reverse.Start(source)
+    Next(ReversedView(source), state) => Reverse.Next(source, state)
+}
+
+impl<T> Reverse<List<T>, T, Int> {
+    Start(source) => reverse_start(source)
+    Next(source, state) => reverse_step(source, state)
+}
+
+impl Reverse<Range, Int, Int> {
+    Start(source) => reverse_start(source)
+    Next(source, state) => reverse_step(source, state)
+}
+
+impl Reverse<Stepped, Int, Int> {
+    Start(source) => reverse_start(source)
+    Next(source, state) => reverse_step(source, state)
+}
+"""
+
+/// The names of the standard implementations, in declaration order.
+fn standard_impls() -> Vec<str> {
+    [
+        "impl Iterate#std/List"
+        "impl Iterate#std/Range"
+        "impl Iterate#std/Stepped"
+        "impl Iterate#std/Scalars"
+        "impl Iterate#std/Reversed"
+        "impl Reverse#std/List"
+        "impl Reverse#std/Range"
+        "impl Reverse#std/Stepped"
+    ]
+}
+
+/// The traversal prelude: `Iterate`, `Reverse`, `Reversed` and `reversed`, and the standard
+/// implementations, with spans from `base` on.
+pub fn iterate_declarations(base: u32) -> Vec<ast.Decl> {
+    let program = ast.Program { decls: parse_fixed("<telos prelude: traversal>", ITERATE_DECLARATIONS, base) }
+    let names = standard_impls()
+    let used: u64 = 0
+    let decls: Vec<ast.Decl> = []
+    for decl in move program.decls {
+        match move decl {
+            .Impl(moved) => {
+                let d = move moved
+                if used < names.len() { d.name.name = names[used].clone() }
+                used += 1
+                for c in mut d.clauses { for q in mut c.patterns { hide_view_ctor(mut q) } }
+                decls.push(.Impl(move d))
+            }
+            .Type(moved) => {
+                let d = move moved
+                d.body = hide_view_alternative(std.mem.replace(mut d.body, .Union([])))
+                decls.push(.Type(move d))
+            }
+            .Effect(d) => decls.push(.Effect(move d))
+            .Error(d) => decls.push(.Error(move d))
+            .ErrorSet(d) => decls.push(.ErrorSet(move d))
+            .Fn(d) => decls.push(.Fn(move d))
+            .Machine(d) => decls.push(.Machine(move d))
+        }
+    }
+    let out = ast.Program { decls: move decls }
+    visit_expressions(mut out) { e =>
+        let hidden: str = if e.kind is .Var(name) { hidden_name(name) } else { "" }
+        if !hidden.is_empty() { e.kind = .Var(move hidden) }
+    }
+    let ast.Program { decls: done } = move out
+    done
+}
+
+fn hidden_name(name: str) -> str {
+    match name {
+        "iterate_start" => ITERATE_START.clone()
+        "iterate_step" => ITERATE_STEP.clone()
+        "reverse_start" => REVERSE_START.clone()
+        "reverse_step" => REVERSE_STEP.clone()
+        "ReversedView" => REVERSED_VIEW.clone()
+        _ => ""
+    }
+}
+
+fn hide_view_alternative(move body: ast.TypeBody) -> ast.TypeBody {
+    match move body {
+        .Alias(t) => .Alias(move t)
+        .Union(alternatives) => {
+            let out: Vec<ast.Alternative> = []
+            for alt in move alternatives {
+                match move alt {
+                    .Ctor { name, fields, span } => {
+                        let shown = if name.name == "ReversedView" { ident(REVERSED_VIEW, name.span) } else { name.clone() }
+                        out.push(.Ctor { name: move shown, fields: move fields, span })
+                    }
+                    .Spread(t) => out.push(.Spread(move t))
+                }
+            }
+            .Union(move out)
+        }
+    }
+}
+
+fn hide_view_ctor(mut p: ast.Pattern) {
+    let hidden: Option<ast.PatternKind> = .None
+    if p.kind is .Ctor { name, args } {
+        if name.name == "ReversedView" { hidden = .Some(.Ctor { name: ident(REVERSED_VIEW, name.span), args: args.clone() }) }
+    }
+    if move hidden is .Some(kind) { p.kind = move kind }
+}
+
+/// Add the traversal prelude to `program`, after its own declarations, with spans past the end of its
+/// text. Does nothing when it is there already, or when the program declares `Iterate` or `Reverse`
+/// itself. A program's own `reversed` or `Reversed` keeps its name: the prelude's `reversed` is then
+/// left out, and a program that declares a type `Reversed` gets no reversal at all.
+///
+/// Returns the names of the declarations added.
+pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
+    let added: Vec<str> = []
+    let declared: Set<str> = Set.new()
+    let end: u32 = 0
+    for d in program.decls {
+        match d {
+            .Effect(e) => { if e.name.name == ITERATE || e.name.name == REVERSE { return added } }
+            .Impl(i) => { if i.name.name.starts_with(STANDARD_ITERATE) { return added } }
+            _ => {}
+        }
+        let _ = declared.insert(declared_name(d))
+        if d.span().end > end { end = d.span().end }
+    }
+    let base = if end == std.u32.MAX { end } else { end + 1 }
+    let own_type = declared.contains(REVERSED)
+    for decl in move iterate_declarations(base) {
+        let reversal = match decl {
+            .Effect(e) => e.name.name == REVERSE
+            .Type(_) | .Fn(_) => true
+            .Impl(i) => i.name.name.starts_with(STANDARD_REVERSE) || i.name.name.ends_with("Reversed")
+            _ => false
+        }
+        if reversal && own_type { continue }
+        let name = declared_name(decl)
+        if decl is .Fn(_) && declared.contains(name) { continue }
+        added.push(move name)
+        program.decls.push(move decl)
+    }
+    added
+}
+
+/// The two arguments of `File.open(path, use)`, or `.None` for another expression.
+fn is_file_open(e: ast.Expr) -> bool {
+    if e.kind is .Call { callee, args, .. } {
+        if callee.view().kind is .Member { object, name } {
+            let file = if object.view().kind is .Var(n) { n == FILE } else { false }
+            if name.name != "open" || !file || args.len() != 2 { return false }
+            return args[0] is .Expr(_) && args[1] is .Expr(_)
+        }
+    }
+    false
+}
+
+fn node(move kind: ast.ExprKind, at: core.Span) -> ast.Expr { ast.Expr { kind: move kind, span: at } }
+
+fn var(name: str, at: core.Span) -> ast.Expr { node(.Var(name.clone()), at) }
+
+fn call(move callee: ast.Expr, move args: Vec<ast.Expr>, at: core.Span, open: core.Span) -> ast.Expr {
+    let out: Vec<ast.Arg> = []
+    for a in move args { out.push(.Expr(move a)) }
+    node(.Call { callee: Box.new(move callee), args: move out, open }, at)
+}
+
+/// `File.<name>`.
+fn file_op(name: str, at: core.Span) -> ast.Expr { node(.Member { object: Box.new(var(FILE, at)), name: ident(name, at) }, at) }
+
+/// `fn(params) { body }`.
+fn lambda_of(params: Vec<str>, move body: ast.Expr, at: core.Span) -> ast.Expr {
+    let list: Vec<ast.Param> = []
+    for n in params { list.push(ast.Param { name: ident(n, at), ty: .None, span: at }) }
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+    node(.Lambda(Box.new(ast.Lambda { params: move list, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at } })), at)
+}
+
+fn one_expr(move e: ast.Expr) -> Vec<ast.Expr> {
+    let out: Vec<ast.Expr> = []
+    out.push(move e)
+    out
+}
+
+/// The value `use` receives is an `OpenFile` installation; say so on a literal.
+fn annotate_use(mut used: ast.Expr) {
+    if used.kind is .Lambda(_) {
+        if std.mem.replace(mut used.kind, .Unit) is .Lambda(boxed) {
+            let held = move boxed
+            let l = held.take()
+            if l.params.len() == 1 && l.params[0].ty.is_none() {
+                let span = l.params[0].span
+                l.params[0].ty = .Some(ast.Type { kind: .Name { name: ident(OPEN_FILE, span), args: [] }, span })
+            }
+            used.kind = .Lambda(Box.new(move l))
+        }
+    }
+}
+
+/// Lower `e` if it is `File.open(path, use)`; the Rust documentation shows the result.
+fn lower(mut e: ast.Expr) -> bool {
+    if !is_file_open(e) { return false }
+    let at = e.span
+    if std.mem.replace(mut e.kind, .Unit) is .Call { args, open, .. } {
+        let taken: Vec<ast.Expr> = []
+        for a in move args { if move a is .Expr(x) { taken.push(move x) } }
+        let used = (try taken.pop()).unwrap_or(node(.Unit, at))
+        let path = (try taken.pop()).unwrap_or(node(.Unit, at))
+        annotate_use(mut used)
+        let none: Vec<str> = []
+        let file: Vec<str> = ["#file"]
+        let acquire = lambda_of(none, call(file_op("Open", at), one_expr(var("#file_path", at)), at, open), at)
+        let release = lambda_of(file, call(file_op("Close", at), one_expr(var("#file", at)), at, open), at)
+        let installed = ast.With {
+            body: call(var("#file_use", at), one_expr(var("#file_capability", at)), at, open)
+            implementation: call(var(OPENED, at), one_expr(var("#file", at)), at, open)
+            alias: .Some(ident("#file_capability", at))
+            with_span: at
+            only: .None
+        }
+        let body = lambda_of(file, node(.With(Box.new(move installed)), at), at)
+        let parts: Vec<ast.Expr> = []
+        parts.push(move acquire)
+        parts.push(move release)
+        parts.push(move body)
+        let bracket = call(var("bracket", at), move parts, at, open)
+        let stmts: Vec<ast.Stmt> = []
+        stmts.push(let_stmt(ident("#file_path", at), false, move path, at))
+        stmts.push(let_stmt(ident("#file_use", at), false, move used, at))
+        stmts.push(ast.Stmt { kind: .Expr(move bracket), span: at })
+        e.kind = .Block(ast.Block { stmts: move stmts, span: at })
+    }
+    true
+}

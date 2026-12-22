@@ -11,15 +11,6 @@ import argparse, json, os, random, re, subprocess, sys, collections
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--blood", default=os.path.join(REPO, "blood/out/dump"))
-ap.add_argument("--rust", default=os.path.expanduser("~/work/telos/target/release/examples/dump"))
-ap.add_argument("--mutants", type=int, default=20000)
-ap.add_argument("--seed", type=int, default=20261222)
-ap.add_argument("--show", type=int, default=8)
-args = ap.parse_args()
-
-
 def tracked(suffix):
     names = subprocess.run(["git", "-C", REPO, "ls-files", "-z", "*" + suffix], capture_output=True, check=True)
     return [os.path.join(REPO, n) for n in names.stdout.decode().split("\0") if n]
@@ -259,7 +250,7 @@ effect E = A | A
 effect E =\nA
 effect E<K -> V> = A
 effect E<K -> V -> W> = A
-effect E<-> V> = A
+effect E< -> V> = A
 effect E<> = A
 fn main() { "é" + 中 }
 fn main() {\r\n\t"é😀" ? }
@@ -352,70 +343,87 @@ def answers(out):
     return result
 
 
-groups = collections.OrderedDict()
-telos = tracked(".telos")
-groups[f".telos files ({len(telos)})"] = [read(p) for p in telos]
-md = tracked(".md") + tracked(".mdx")
-groups["Markdown fences"] = [f for p in md for f in fences(read(p))]
-corpus = read(os.path.join(REPO, "crates/telos-syntax/tests/fixtures/corpus.txt"))
-groups["corpus.txt sources"] = [json.loads(l[7:]) for l in corpus.split("\n") if l.startswith("source ")]
-# `parse` refuses imports, which would hide the rest of a module: compare it with them blanked.
-IMPORT = re.compile(r"^(?:pub )?import [^\n{]*(?:\{[^}]*\})?[^\n]*$", re.M)
-modules = [t for g in list(groups.values()) for t in g if IMPORT.search(t)]
-groups["modules, imports blanked"] = [IMPORT.sub("", t) for t in modules]
-groups["hand-written cases"] = CASES
-tests = [os.path.join(REPO, "crates/telos-syntax", f) for f in ("tests/parser.rs", "tests/ranges.rs", "src/lexer.rs", "src/layout.rs")]
-groups["strings in the Rust tests"] = [t for f in tests for t in rust_strings(f)]
-groups["nesting"] = [t for _, t in nesting()]
-rng = random.Random(args.seed)
-real = [t for g in list(groups.values())[:6] for t in g] + CASES * 6
-groups["mutants"] = [mutate(rng, real) for _ in range(args.mutants)]
-groups["token soup"] = [soup(rng) for _ in range(args.mutants)]
+def build_groups(mutants, seed):
+    """The sources compared, by group; also what tools/parity_tree.py compares."""
+    groups = collections.OrderedDict()
+    telos = tracked(".telos")
+    groups[f".telos files ({len(telos)})"] = [read(p) for p in telos]
+    md = tracked(".md") + tracked(".mdx")
+    groups["Markdown fences"] = [f for p in md for f in fences(read(p))]
+    corpus = read(os.path.join(REPO, "crates/telos-syntax/tests/fixtures/corpus.txt"))
+    groups["corpus.txt sources"] = [json.loads(l[7:]) for l in corpus.split("\n") if l.startswith("source ")]
+    # `parse` refuses imports, which would hide the rest of a module: compare it with them blanked.
+    IMPORT = re.compile(r"^(?:pub )?import [^\n{]*(?:\{[^}]*\})?[^\n]*$", re.M)
+    modules = [t for g in list(groups.values()) for t in g if IMPORT.search(t)]
+    groups["modules, imports blanked"] = [IMPORT.sub("", t) for t in modules]
+    groups["hand-written cases"] = CASES
+    tests = [os.path.join(REPO, "crates/telos-syntax", f) for f in ("tests/parser.rs", "tests/ranges.rs", "src/lexer.rs", "src/layout.rs")]
+    groups["strings in the Rust tests"] = [t for f in tests for t in rust_strings(f)]
+    groups["nesting"] = [t for _, t in nesting()]
+    rng = random.Random(seed)
+    real = [t for g in list(groups.values())[:6] for t in g] + CASES * 6
+    groups["mutants"] = [mutate(rng, real) for _ in range(mutants)]
+    groups["token soup"] = [soup(rng) for _ in range(mutants)]
+    return groups
 
-bad = 0
-messages = collections.Counter()
-raw = set()
-for name, sources in groups.items():
-    sources = [s.replace("\0", "") or " " for s in sources]
-    (rc, rust), (bc, blood) = run(args.rust, sources), run(args.blood, sources)
-    a, b = answers(rust), answers(blood) if bc == 0 or blood else []
-    assert len(a) == len(sources), (len(a), len(sources))
-    diff = [i for i in range(len(a)) if i >= len(b) or a[i] != b[i]]
-    ok = sum(x.startswith("ok ") for x in a)
-    for x in a:
-        if x.startswith("error "):
-            raw.add(x.split(" ", 2)[2])
-            messages[re.sub(r"found .*|'[^']*'|\bstring .*|\b[A-Z]\w*\.\w+|\d+", "_", x.split(" ", 2)[2])] += 1
-    print(f"{name}: {len(sources)} sources, {ok} accepted, {len(a) - ok} rejected, {len(diff)} mismatches; bytes identical: {rust == blood}")
-    bad += len(diff) + (rust != blood and not diff)
-    for i in diff[: args.show]:
-        x, y = a[i], b[i] if i < len(b) else "(no answer)"
-        k = next((k for k in range(min(len(x), len(y))) if x[k] != y[k]), min(len(x), len(y)))
-        print(f"  --- #{i} {sources[i][:300]!r}\n   rust  {x[max(0, k - 60) : k + 120]!r}\n   blood {y[max(0, k - 60) : k + 120]!r}")
-# Which message templates of the Rust sources did the runs above produce?
-templates = set()
-for f in ("src/parser.rs", "src/lexer.rs"):
-    body = read(os.path.join(REPO, "crates/telos-syntax", f)).split("#[cfg(test)]")[0]
-    body = re.sub(r"^\s*//.*$", "", body, flags=re.M)
-    for m in re.finditer(r'(?:error_here|syntax_error|error|format!|expected|message\w* = (?:if delayed )?\{?)\(?\s*(?:here,\s*here \+ 1,|start, \w+(?:\.len\(\))?,|i, i,)?\s*(?:format!\()?\s*"((?:\\.|[^"\\])*)"', body):
-        text = re.sub(r"\\\n\s*", "", m.group(1))
-        text = re.sub(r"\\u\{a7\}", "§", text)
-        text = re.sub(r"\\(.)", r"\1", text)
-        if " " in text and "\n" not in text and not text.startswith(("impl {}", "string \"")):
-            templates.add(text)
-raw_messages = [json.loads(x) for x in raw]
-unseen = []
-for t in sorted(templates):
-    parts = re.split(r"\{\w*\}", t.replace("{{", "\1").replace("}}", "\2")) if ".into()" not in t else [t]
-    pattern = re.compile(".*".join(re.escape(x.replace("\1", "{").replace("\2", "}")) for x in parts), re.S)
-    if not any(pattern.search(x) for x in raw_messages):
-        unseen.append(t)
-print(f"message templates in parser.rs and lexer.rs: {len(templates)}, not produced: {len(unseen)}")
-for t in unseen:
-    print("  not produced:", t)
-print(f"distinct error messages (normalized) seen: {len(messages)}")
-if args.show > 100:
-    for m, n in messages.most_common():
-        print(f"{n:7} {m}")
-print("mismatches:", bad)
-sys.exit(bad != 0)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--blood", default=os.path.join(REPO, "blood/out/dump"))
+    ap.add_argument("--rust", default=os.path.expanduser("~/work/telos/target/release/examples/dump"))
+    ap.add_argument("--mutants", type=int, default=20000)
+    ap.add_argument("--seed", type=int, default=20261222)
+    ap.add_argument("--show", type=int, default=8)
+    args = ap.parse_args()
+    groups = build_groups(args.mutants, args.seed)
+    bad = 0
+    messages = collections.Counter()
+    raw = set()
+    for name, sources in groups.items():
+        sources = [s.replace("\0", "") or " " for s in sources]
+        (rc, rust), (bc, blood) = run(args.rust, sources), run(args.blood, sources)
+        a, b = answers(rust), answers(blood) if bc == 0 or blood else []
+        assert len(a) == len(sources), (len(a), len(sources))
+        diff = [i for i in range(len(a)) if i >= len(b) or a[i] != b[i]]
+        ok = sum(x.startswith("ok ") for x in a)
+        for x in a:
+            if x.startswith("error "):
+                raw.add(x.split(" ", 2)[2])
+                messages[re.sub(r"found .*|'[^']*'|\bstring .*|\b[A-Z]\w*\.\w+|\d+", "_", x.split(" ", 2)[2])] += 1
+        print(f"{name}: {len(sources)} sources, {ok} accepted, {len(a) - ok} rejected, {len(diff)} mismatches; bytes identical: {rust == blood}")
+        bad += len(diff) + (rust != blood and not diff)
+        for i in diff[: args.show]:
+            x, y = a[i], b[i] if i < len(b) else "(no answer)"
+            k = next((k for k in range(min(len(x), len(y))) if x[k] != y[k]), min(len(x), len(y)))
+            print(f"  --- #{i} {sources[i][:300]!r}\n   rust  {x[max(0, k - 60) : k + 120]!r}\n   blood {y[max(0, k - 60) : k + 120]!r}")
+    # Which message templates of the Rust sources did the runs above produce?
+    templates = set()
+    for f in ("src/parser.rs", "src/lexer.rs"):
+        body = read(os.path.join(REPO, "crates/telos-syntax", f)).split("#[cfg(test)]")[0]
+        body = re.sub(r"^\s*//.*$", "", body, flags=re.M)
+        for m in re.finditer(r'(?:error_here|syntax_error|error|format!|expected|message\w* = (?:if delayed )?\{?)\(?\s*(?:here,\s*here \+ 1,|start, \w+(?:\.len\(\))?,|i, i,)?\s*(?:format!\()?\s*"((?:\\.|[^"\\])*)"', body):
+            text = re.sub(r"\\\n\s*", "", m.group(1))
+            text = re.sub(r"\\u\{a7\}", "§", text)
+            text = re.sub(r"\\(.)", r"\1", text)
+            if " " in text and "\n" not in text and not text.startswith(("impl {}", "string \"")):
+                templates.add(text)
+    raw_messages = [json.loads(x) for x in raw]
+    unseen = []
+    for t in sorted(templates):
+        parts = re.split(r"\{\w*\}", t.replace("{{", "\1").replace("}}", "\2")) if ".into()" not in t else [t]
+        pattern = re.compile(".*".join(re.escape(x.replace("\1", "{").replace("\2", "}")) for x in parts), re.S)
+        if not any(pattern.search(x) for x in raw_messages):
+            unseen.append(t)
+    print(f"message templates in parser.rs and lexer.rs: {len(templates)}, not produced: {len(unseen)}")
+    for t in unseen:
+        print("  not produced:", t)
+    print(f"distinct error messages (normalized) seen: {len(messages)}")
+    if args.show > 100:
+        for m, n in messages.most_common():
+            print(f"{n:7} {m}")
+    print("mismatches:", bad)
+    sys.exit(bad != 0)
+
+
+if __name__ == "__main__":
+    main()
