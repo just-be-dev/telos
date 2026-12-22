@@ -1,0 +1,174 @@
+// Local messages and models are private to each instance. Changes to the
+// component registry are ordinary, explicitly dispatched state operations.
+import ui
+import ui.{Command, Step, View, Node}
+import std/list
+
+pub type Action =
+    | Run(fn() -> List<Command> requires Registry)
+pub type Instance = { slot: String, generation: Int }
+
+type Entry = {
+    instance: Instance,
+    revision: Int,
+    draw: fn() -> Node<Action>,
+    cancel: fn() -> Unit requires Registry,
+}
+
+pub effect Registry =
+    | Fresh -> Int
+    | Lookup(slot: String) -> Entry?
+    | Store(entry: Entry)
+    | Remove(slot: String)
+
+pub impl registry() for Registry {
+    mut next = 0
+    mut entries: List<Entry> = []
+    Fresh => {
+        next += 1
+        next
+    }
+    Lookup(slot) => {
+        mut found: Entry? = None
+        for entry in entries {
+            entry.instance.slot == slot ? {
+                found = Some(entry)
+            }
+        }
+        found
+    }
+    Store(entry) => {
+        mut kept: List<Entry> = []
+        for prior in entries {
+            prior.instance.slot != entry.instance.slot ? {
+                kept = list.append(kept, prior)
+            }
+        }
+        entries = list.append(kept, entry)
+    }
+    Remove(slot) => {
+        mut kept: List<Entry> = []
+        for entry in entries {
+            entry.instance.slot != slot ? {
+                kept = list.append(kept, entry)
+            }
+        }
+        entries = kept
+    }
+}
+
+fn active(instance: Instance, revision: Int) -> Bool requires Registry {
+    match Registry.Lookup(instance.slot) {
+        Some(entry) => entry.instance.generation == instance.generation && entry.revision == revision
+        None => false
+    }
+}
+
+pub fn disconnect(slot: String) -> Unit requires Registry {
+    match Registry.Lookup(slot) {
+        Some(entry) => {
+            Registry.Remove(slot)
+            entry.cancel()
+        }
+        None => ()
+    }
+}
+
+fn entry<S, M, E>(
+    instance: Instance,
+    revision: Int,
+    model: S,
+    transition: fn(S, M) -> Step<S, E>,
+    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    report: fn(E) -> Unit requires Registry,
+    cancel: fn() -> Unit requires Registry,
+) -> Entry {
+    let send = fn(message: M) -> Action {
+        Run(fn {
+            active(instance, revision) == false ? {
+                return []
+            }
+            let step = transition(model, message)
+            let next = revision + 1
+            Registry.Store(entry(instance, next, step.model, transition, paint, report, cancel))
+            for event in step.events {
+                active(instance, next) ? report(event)
+            }
+            active(instance, next) ? step.commands ?? []
+        })
+    }
+    {
+        instance,
+        revision,
+        draw: fn {
+            ui.build {
+                paint(model, send)
+            }
+        },
+        cancel,
+    }
+}
+
+pub fn create_with_cleanup<S, M, E>(
+    slot: String,
+    initial: S,
+    transition: fn(S, M) -> Step<S, E>,
+    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    report: fn(E) -> Unit requires Registry,
+    cancel: fn() -> Unit requires Registry,
+) -> Instance requires Registry {
+    disconnect(slot)
+    let instance = { slot, generation: Registry.Fresh }
+    Registry.Store(entry(instance, 0, initial, transition, paint, report, cancel))
+    instance
+}
+
+pub fn create<S, M, E>(
+    slot: String,
+    initial: S,
+    transition: fn(S, M) -> Step<S, E>,
+    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    report: fn(E) -> Unit requires Registry,
+) -> Instance requires Registry {
+    create_with_cleanup(slot, initial, transition, paint, report) {}
+}
+
+// A stateless slot can also contain a view owned by the parent.
+pub fn content(slot: String, draw: fn() -> Node<Action>) -> Unit requires Registry {
+    disconnect(slot)
+    let instance = { slot, generation: Registry.Fresh }
+    Registry.Store({ instance, revision: 0, draw, cancel: fn {} })
+}
+
+pub fn snapshot(slot: String) -> Node<Action> requires Registry {
+    match Registry.Lookup(slot) {
+        Some(entry) => entry.draw()
+        None => ui.build {}
+    }
+}
+
+pub fn run(action: Action) -> List<Command> requires Registry {
+    match action {
+        Run(apply) => apply()
+    }
+}
+
+// Release live children on every exit, including a cancelled Dom.Next.
+pub fn mount(
+    release: fn() -> Unit requires { Registry, ui.Dom },
+    draw: fn() -> Node<Action> requires Registry,
+) -> Unit requires { ui.Dom, Registry } {
+    let acquire = fn {}
+    let cleanup = fn(_) {
+        release()
+    }
+    bracket(acquire, cleanup) fn(_) {
+        mut commands: List<Command> = []
+        mut first = 0
+        loop {
+            let input = ui.frame(draw(), commands, first)
+            first = input.next_id
+            commands = run(input.message)
+        }
+    }
+}

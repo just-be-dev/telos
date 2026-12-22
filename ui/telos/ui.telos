@@ -401,7 +401,7 @@ pub effect Dom =
 // The host's nodes for `node` and the handlers it numbers, after the `handlers` numbered before.
 pub type Lowered<M> = { nodes: List<HostNode>, handlers: List<Handler<M>> }
 
-fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>) -> Lowered<M> {
+fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>, first: Int) -> Lowered<M> {
     mut out: List<HostNode> = []
     mut numbered = handlers
     for node in nodes {
@@ -410,17 +410,17 @@ fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>) -> Lowered<M> {
                 out = list.append(out, HostText(content))
             }
             Fragment(inner) => {
-                let lowered = lower(inner, numbered)
+                let lowered = lower(inner, numbered, first)
                 out = list.concat(out, lowered.nodes)
                 numbered = lowered.handlers
             }
             El(e) => {
                 mut listeners: List<Listener> = []
                 for h in e.handlers {
-                    listeners = list.append(listeners, { event: h.event, handler: List.length(numbered) })
+                    listeners = list.append(listeners, { event: h.event, handler: first + List.length(numbered) })
                     numbered = list.append(numbered, h)
                 }
-                let inner = lower(e.children, numbered)
+                let inner = lower(e.children, numbered, first)
                 numbered = inner.handlers
                 out = list.append(out, HostEl({
                     tag: e.tag,
@@ -438,7 +438,7 @@ fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>) -> Lowered<M> {
 
 // The host's tree for a view and its handlers, numbered from 0 in document order.
 pub fn render<M>(tree: Node<M>) -> Lowered<M> {
-    lower([tree], [])
+    lower([tree], [], 0)
 }
 
 // The message a host event asks for, if its handler is in `handlers` and answers one.
@@ -451,6 +451,27 @@ pub fn dispatch<M>(handlers: List<Handler<M>>, event: DomEvent) -> M? {
     handle({ value: event.value, key: event.key, checked: event.checked })
 }
 
+// One render and the first message it accepts. A caller can start the next
+// frame at next_id to prevent queued events from reaching replacement children.
+pub type Input<M> = { message: M, next_id: Int }
+
+pub fn frame<M>(tree: Node<M>, commands: List<Command>, first: Int) -> Input<M> requires Dom {
+    let drawn = lower([tree], [], first)
+    Dom.Render(drawn.nodes)
+    for c in commands {
+        Dom.Perform(c)
+    }
+    loop {
+        let event = Dom.Next
+        match dispatch(drawn.handlers, { ..event, handler: event.handler - first }) {
+            Some(m) => {
+                return { message: m, next_id: first + List.length(drawn.handlers) }
+            }
+            None => {}
+        }
+    }
+}
+
 // Run a root component until the host stops the execution: draw `view(model)`,
 // perform the step's commands, wait for an event, and give its message to
 // `update`. The root has no parent, so its events are dropped.
@@ -459,25 +480,12 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
     mut commands = first.commands
     loop {
         let current = model
-        let drawn = render(build(fn -> Unit requires View<M> {
+        let tree = build(fn -> Unit requires View<M> {
             draw(current)
-        }))
-        Dom.Render(drawn.nodes)
-        for c in commands {
-            Dom.Perform(c)
-        }
-        commands = []
-        // Events whose handler answers no message (a key nobody handles) wait for the next.
-        loop {
-            match dispatch(drawn.handlers, Dom.Next) {
-                Some(m) => {
-                    let step = step_with(model, m)
-                    model = step.model
-                    commands = step.commands
-                    break
-                }
-                None => {}
-            }
-        }
+        })
+        let input = frame(tree, commands, 0)
+        let step = step_with(model, input.message)
+        model = step.model
+        commands = step.commands
     }
 }

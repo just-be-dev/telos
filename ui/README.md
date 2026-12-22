@@ -12,6 +12,7 @@ is published.
 mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chrome (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
+npx vitest run test/ui-components.test.ts   # independent children and cancellation
 target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
 ```
 
@@ -20,6 +21,9 @@ target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
 | Path                            | What                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------- |
 | `telos/ui.telos`                | The library: views, handlers, `Step`, child wiring, the `Dom` effect, `mount` |
+| `telos/component.telos`         | Independent instances with private state and local delivery                |
+| `telos/independent.telos`       | A headless example with two counters and the existing task composer        |
+| `telos/component_test.telos`    | Lifecycle probes used by `test/ui-components.test.ts`                      |
 | `telos/tasks.telos`             | The root component (`TaskList`) and `main`                                |
 | `telos/tasks/composer.telos`    | `TaskComposer`: a child with its own Model, reports `Submitted`           |
 | `telos/tasks/task_row.telos`    | `TaskRow`: a keyed child per task, with in-place editing                  |
@@ -107,6 +111,44 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
 `ui.mount(init, update, view)` runs the root: render, perform commands, wait for an
 event, dispatch it to a message, update, repeat.
 
+## Children with private state
+
+The task list above keeps child models in its root. A second example,
+[`independent.telos`](telos/independent.telos), uses the same views and host
+protocol with a different ownership model. Try the headless test above or run
+`target/debug/telos check ui/telos/independent.telos`. The browser still serves
+the task list.
+
+The root installs an ordinary `component.registry` implementation with
+`given`. The `Registry` effect declares operations to allocate a generation
+and look up, store, or remove entries by slot. Its implementation owns the
+mutable registry; no handler implicitly intercepts variable access.
+
+`component.create(slot, initial, update, view, report)` registers a child.
+`component.create_with_cleanup` additionally takes a cleanup callback.
+`component.snapshot(slot)` builds the current `Node<Action>`. A handler
+constructs a delayed `Run` closure holding an immutable model snapshot.
+Running it checks the slot's generation and revision, applies the child's
+typed message, explicitly stores the next snapshot, and delivers the
+resulting events to `report` in order. The parent sees a published count or
+submitted title, not counter clicks or draft edits. The only host capability
+is still `Dom@ui`.
+
+Call `component.disconnect(slot)` on removal. It removes the entry before
+calling cleanup once. A disconnected slot draws nothing; saved actions from
+a removed, replaced, or superseded revision do nothing. If a report removes
+or replaces the instance, remaining reports and commands are dropped.
+`component.mount(release, draw)` runs `release` through `bracket` when the
+loop exits, including host cancellation. The example explicitly disconnects
+its live slots there.
+
+This prototype redraws the whole tree. Each frame in `component.mount` gets
+fresh listener numbers, so queued events from *any* earlier frame are ignored,
+even for an unchanged child. Lifetimes are explicit. There is no automatic
+reconciliation of component instances by key. The only command is synchronous
+`Focus`. A future asynchronous command or subscription would need its own
+task scope and cancellation followed by a join (§11.2).
+
 ## The host boundary
 
 ```telos
@@ -118,8 +160,9 @@ pub effect Dom =
 
 `render` lowers a `Node<M>` to `HostNode`s, which hold no functions. Each handler
 becomes a number (its position in a list that stays inside Telos), and the host sends
-that number back in `DomEvent`. The host never sees a closure or a message. A stale or
-forged number does nothing, and so does a key that the handler ignores. The program
+that number back in `DomEvent`. The host never sees a closure or a message.
+A number outside the current range and a key the handler ignores do nothing.
+The original `ui.mount` reuses numbers from zero on each render. The program
 links with `Dom@ui` as its only capability (checked in the tests).
 
 On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the
@@ -175,10 +218,9 @@ and nothing about reduced motion (there is no motion).
 | `Command.Service` run in the instance's Scope          | Only `Focus`, performed by the host after the render                                 |
 | `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
 
-The largest difference is that Effect UI's runtime keeps each child instance's Model
-for you. Here the parent keeps it. That wiring is explicit, but it is ordinary typed
-data: each kind of child needs its own Model field or `List<Child<S>>` and its own
-message case. See the language notes below for why.
+The task list uses one Model field or `List<Child<S>>` and a message case per
+kind of child. The [independent example](#children-with-private-state) keeps
+those types inside each instance and leaves its lifetime to the caller.
 
 ## Language notes
 
@@ -264,14 +306,14 @@ The prototype needed no runtime or language changes. It ran into the following
    The parser gives the generated closure and its call the same span, the `<-`
    operator's (`lower_pipe` in `crates/telos-syntax/src/parser.rs`). That may be
    the cause, but I have not confirmed it.
-7. **A view's closures cannot retain an escaping `mut`** (§5.2). Copy it
+7. **A view's escaping closures cannot capture local mutable bindings** (§5.2). Copy it
    into a `let` first, as `task_list` does with the filtered tasks.
 
 Capabilities that would make the library closer to Effect UI:
 
-- **Existential or trait-object types** (a "some component" value) would let the
-  runtime, not the parent, hold heterogeneous child instances. Effect UI's
-  `Editor(h, { key, props })` call depends on this.
+- **Keyed instance management** would let a view declare children by key and
+  props. The independent example can already hold heterogeneous children
+  through closures, but the caller still creates and disconnects each one.
 - **`ui.map` over `Node<M>`** needs (3) fixed.
 - **Closure pipes in views** need (6) fixed. Trailing closures (`ui.li { ... }`)
   already give views that shape. A custom grammar (spec §11 defers these) could go further,
