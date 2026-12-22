@@ -1,0 +1,214 @@
+{
+  "format": "telos-conformance/1",
+  "title": "from, checked_from and wrapping_from",
+  "source": "conversions.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "UInt8 to Int",
+      "mode": "call",
+      "entry": "widen",
+      "args": [
+        {
+          "int": "255"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "UInt8 to Int16",
+      "mode": "call",
+      "entry": "widen_sized",
+      "args": [
+        {
+          "int": "255"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "checked, in range",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "255"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "255"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "checked, too large",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "256"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checked, negative",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checked, beyond 64 bits",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "18446744073709551616"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "wrapping, too large",
+      "mode": "call",
+      "entry": "wrapping",
+      "args": [
+        {
+          "int": "300"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "44"
+        }
+      }
+    },
+    {
+      "name": "wrapping, negative",
+      "mode": "call",
+      "entry": "wrapping",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "wrapping, beyond 64 bits",
+      "mode": "call",
+      "entry": "wrapping",
+      "args": [
+        {
+          "int": "18446744073709551623"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "UInt8 200 as Int8",
+      "mode": "call",
+      "entry": "reinterpret",
+      "args": [
+        {
+          "int": "200"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-56"
+        }
+      }
+    },
+    {
+      "name": "a negative Int8 is no UInt64",
+      "mode": "call",
+      "entry": "sign",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "wrapping extends the sign",
+      "mode": "call",
+      "entry": "sign_wrapping",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "18446744073709551615"
+        }
+      }
+    }
+  ]
+}

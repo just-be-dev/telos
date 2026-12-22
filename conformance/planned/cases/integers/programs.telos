@@ -1,0 +1,32 @@
+fn fnv1a(bytes: List<UInt8>) -> UInt32 {
+    mut hash: UInt32 = 2166136261
+    for byte in bytes {
+        let mixed = UInt32.bit_xor(hash, UInt32.from(byte))
+        hash = UInt32.wrapping_mul(mixed, 16777619)
+    }
+    hash
+}
+
+fn total(bytes: List<UInt8>) -> Int {
+    mut sum = 0
+    for byte in bytes {
+        sum = sum + Int.from(byte)
+    }
+    sum
+}
+
+fn lookup(names: List<String>, index: UInt8) -> String {
+    names[Int.from(index)]
+}
+
+fn render(x: Int8) -> String {
+    "x = {x}"
+}
+
+fn double(n: Int) -> Int {
+    n * 2
+}
+
+fn alias(n: BigInt) -> BigInt {
+    double(n)
+}

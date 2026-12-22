@@ -1,0 +1,501 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Int is exact on both sides of the 32-bit and 64-bit limits",
+  "source": "int-limits.telos",
+  "tier": "normative",
+  "spec": ["§2.3.7", "§2.3.9", "§2.4", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "one past the 32-bit maximum",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "2147483647"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2147483648"
+        }
+      }
+    },
+    {
+      "name": "one past the unsigned 32-bit maximum",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "4294967295"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4294967296"
+        }
+      }
+    },
+    {
+      "name": "one past the 64-bit maximum",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "one past the unsigned 64-bit maximum",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "18446744073709551616"
+        }
+      }
+    },
+    {
+      "name": "one below the 32-bit minimum",
+      "mode": "call",
+      "entry": "subtract",
+      "args": [
+        {
+          "int": "-2147483648"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-2147483649"
+        }
+      }
+    },
+    {
+      "name": "one below the 64-bit minimum",
+      "mode": "call",
+      "entry": "subtract",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-9223372036854775809"
+        }
+      }
+    },
+    {
+      "name": "back inside the 64-bit range",
+      "mode": "call",
+      "entry": "subtract",
+      "args": [
+        {
+          "int": "9223372036854775808"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "9223372036854775807"
+        }
+      }
+    },
+    {
+      "name": "a product past 32 bits",
+      "mode": "call",
+      "entry": "multiply",
+      "args": [
+        {
+          "int": "65536"
+        },
+        {
+          "int": "65536"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4294967296"
+        }
+      }
+    },
+    {
+      "name": "a product past 64 bits",
+      "mode": "call",
+      "entry": "multiply",
+      "args": [
+        {
+          "int": "4294967296"
+        },
+        {
+          "int": "4294967296"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "18446744073709551616"
+        }
+      }
+    },
+    {
+      "name": "the 32-bit minimum times -1",
+      "mode": "call",
+      "entry": "multiply",
+      "args": [
+        {
+          "int": "-2147483648"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2147483648"
+        }
+      }
+    },
+    {
+      "name": "the 64-bit minimum times -1",
+      "mode": "call",
+      "entry": "multiply",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "the 32-bit minimum by -1",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "-2147483648"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2147483648"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the 64-bit minimum by -1",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "9223372036854775808"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "negate the 32-bit minimum",
+      "mode": "call",
+      "entry": "negate",
+      "args": [
+        {
+          "int": "-2147483648"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2147483648"
+        }
+      }
+    },
+    {
+      "name": "negate the 64-bit minimum",
+      "mode": "call",
+      "entry": "negate",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "negate 2^63",
+      "mode": "call",
+      "entry": "negate",
+      "args": [
+        {
+          "int": "9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "a sum that leaves 32 bits and returns",
+      "mode": "call",
+      "entry": "there_and_back",
+      "args": [
+        {
+          "int": "2147483647"
+        },
+        {
+          "int": "2147483647"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "a sum that leaves 64 bits and returns",
+      "mode": "call",
+      "entry": "there_and_back",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        },
+        {
+          "int": "9223372036854775807"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "compare across the 32-bit limit",
+      "mode": "call",
+      "entry": "compare",
+      "args": [
+        {
+          "int": "2147483647"
+        },
+        {
+          "int": "2147483648"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            },
+            {
+              "bool": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "compare across the 64-bit limit",
+      "mode": "call",
+      "entry": "compare",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        },
+        {
+          "int": "9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            },
+            {
+              "bool": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "compare below the 64-bit limit",
+      "mode": "call",
+      "entry": "compare",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        },
+        {
+          "int": "-9223372036854775809"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": false
+            },
+            {
+              "bool": false
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the 32-bit maximum in a pattern",
+      "mode": "call",
+      "entry": "band",
+      "args": [
+        {
+          "int": "2147483647"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "32"
+        }
+      }
+    },
+    {
+      "name": "2^31 in a pattern",
+      "mode": "call",
+      "entry": "band",
+      "args": [
+        {
+          "int": "2147483648"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "64"
+        }
+      }
+    },
+    {
+      "name": "the 64-bit minimum in a pattern",
+      "mode": "call",
+      "entry": "band",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "64"
+        }
+      }
+    },
+    {
+      "name": "2^63 in a pattern",
+      "mode": "call",
+      "entry": "band",
+      "args": [
+        {
+          "int": "9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "more"
+        }
+      }
+    },
+    {
+      "name": "a loop crosses both limits",
+      "mode": "call",
+      "entry": "double",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "70"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1180591620717411303424"
+        }
+      }
+    }
+  ]
+}

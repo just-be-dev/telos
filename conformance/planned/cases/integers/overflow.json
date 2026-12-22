@@ -1,0 +1,220 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A result that does not fit is a defect at the operator",
+  "source": "overflow.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "§2.4", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "UInt8 255 + 1",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "255"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 2,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "UInt8 3 - 5",
+      "mode": "call",
+      "entry": "subtract",
+      "args": [
+        {
+          "int": "3"
+        },
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 6,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Int32 65536 * 65536",
+      "mode": "call",
+      "entry": "multiply",
+      "args": [
+        {
+          "int": "65536"
+        },
+        {
+          "int": "65536"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 10,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Int8 -128 / -1",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "-128"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 14,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Int8 1 / 0",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 14,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "Int8 1 % 0",
+      "mode": "call",
+      "entry": "remainder",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 18,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "negate the Int64 minimum",
+      "mode": "call",
+      "entry": "negate",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 22,
+            "col": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "Int64 does not become a big integer",
+      "mode": "call",
+      "entry": "add_int64",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 26,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "UInt64 maximum + 1",
+      "mode": "call",
+      "entry": "add_uint64",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 30,
+            "col": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "operands take the return type, then overflow",
+      "mode": "call",
+      "entry": "literals",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 34,
+            "col": 9
+          }
+        }
+      }
+    }
+  ]
+}

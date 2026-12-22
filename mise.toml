@@ -333,6 +333,10 @@ run = "cargo run -q --locked -p telos-conformance --"
 description = "Run conformance/extensions against the Rust crates, e.g. `-- --feature control-transfers --negative` or `-- --list-features`"
 run = "cargo run -q --locked -p telos-conformance -- --extensions"
 
+[tasks."conformance:planned"]
+description = "Run conformance/planned (specified, not implemented yet) against the Rust crates; expected to fail, not part of `check`"
+run = "cargo run -q --locked -p telos-conformance -- --cases conformance/planned --extensions"
+
 [tasks."conformance:format"]
 description = "Check conformance/cases against the corpus format without running them (id prefixes filter; --spec, --schema regenerates case.schema.json)"
 depends = ["deps"]

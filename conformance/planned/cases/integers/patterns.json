@@ -1,0 +1,130 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Integer patterns cover a fixed-width type without a wildcard",
+  "source": "patterns.telos",
+  "tier": "normative",
+  "spec": ["§2.3.4", "§2.3.7", "§2.3.9", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "0",
+      "mode": "call",
+      "entry": "class",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "ok"
+        }
+      }
+    },
+    {
+      "name": "127",
+      "mode": "call",
+      "entry": "class",
+      "args": [
+        {
+          "int": "127"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "error"
+        }
+      }
+    },
+    {
+      "name": "128",
+      "mode": "call",
+      "entry": "class",
+      "args": [
+        {
+          "int": "128"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "signal"
+        }
+      }
+    },
+    {
+      "name": "255",
+      "mode": "call",
+      "entry": "class",
+      "args": [
+        {
+          "int": "255"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "signal"
+        }
+      }
+    },
+    {
+      "name": "Int8 minimum",
+      "mode": "call",
+      "entry": "sign",
+      "args": [
+        {
+          "int": "-128"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-1"
+        }
+      }
+    },
+    {
+      "name": "Int8 maximum",
+      "mode": "call",
+      "entry": "sign",
+      "args": [
+        {
+          "int": "127"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "UInt64 below 2^63",
+      "mode": "call",
+      "entry": "high",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": false
+        }
+      }
+    },
+    {
+      "name": "UInt64 maximum",
+      "mode": "call",
+      "entry": "high",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    }
+  ]
+}

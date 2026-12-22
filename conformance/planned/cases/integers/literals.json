@@ -1,0 +1,159 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A literal takes the integer type its context expects",
+  "source": "literals.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "§8.3", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "an annotation",
+      "mode": "call",
+      "entry": "annotated",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "-128"
+        }
+      }
+    },
+    {
+      "name": "the right operand's type",
+      "mode": "call",
+      "entry": "left",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "the left operand's type",
+      "mode": "call",
+      "entry": "right",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "through nested literals",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "a comparison",
+      "mode": "call",
+      "entry": "compared",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "list elements",
+      "mode": "call",
+      "entry": "in_list",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "65535"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a record field",
+      "mode": "call",
+      "entry": "in_record",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "the payload of a completed option",
+      "mode": "call",
+      "entry": "completed",
+      "args": [
+        {
+          "bool": true
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "7"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a literal argument before the argument that fixes the type",
+      "mode": "call",
+      "entry": "literal_first",
+      "args": [
+        {
+          "int": "9"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "Int without a context",
+      "mode": "call",
+      "entry": "default_type",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "46116860184273879035"
+        }
+      }
+    }
+  ]
+}

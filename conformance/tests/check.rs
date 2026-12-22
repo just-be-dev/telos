@@ -236,6 +236,7 @@ fn extension_loads_through_the_checker() {
         "generics/rigid-parameter",
         "numerics/division-by-zero",
         "numerics/float",
+        "numerics/int-limits",
         "numerics/int-width",
         "numerics/remainder-and-negatives",
         // Interpolation (provisional: audit decision P7).

@@ -1,0 +1,46 @@
+// Int has no size limit (§2.3.9). An implementation may compute with 32-bit or
+// 64-bit integers while values fit, but crossing either limit, in either
+// direction, must not be observable.
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
+
+fn subtract(a: Int, b: Int) -> Int {
+    a - b
+}
+
+fn multiply(a: Int, b: Int) -> Int {
+    a * b
+}
+
+fn divide(a: Int, b: Int) -> (Int, Int) {
+    (a / b, a % b)
+}
+
+fn negate(a: Int) -> Int {
+    -a
+}
+
+fn there_and_back(a: Int, b: Int) -> Bool {
+    a + b - b == a
+}
+
+fn compare(a: Int, b: Int) -> (Bool, Bool, Bool) {
+    (a < b, a == b, a > b)
+}
+
+fn band(n: Int) -> String {
+    match n {
+        -2147483648..2147483647 => "32"
+        -9223372036854775808..9223372036854775807 => "64"
+        _ => "more"
+    }
+}
+
+fn double(start: Int, times: Int) -> Int {
+    mut n = start
+    for _ in 1..times {
+        n = n + n
+    }
+    n
+}

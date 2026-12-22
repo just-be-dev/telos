@@ -1,0 +1,158 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A host integer outside the declared type is refused",
+  "source": "host-boundary.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "§10", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "the UInt8 maximum",
+      "mode": "call",
+      "entry": "byte",
+      "args": [
+        {
+          "int": "255"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "300 is no UInt8",
+      "mode": "call",
+      "entry": "byte",
+      "args": [
+        {
+          "int": "300"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "-1 is no UInt8",
+      "mode": "call",
+      "entry": "byte",
+      "args": [
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "a Float is no UInt8",
+      "mode": "call",
+      "entry": "byte",
+      "args": [
+        {
+          "float": "1.0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "the Int64 minimum",
+      "mode": "call",
+      "entry": "signed",
+      "args": [
+        {
+          "int": "-9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-9223372036854775808"
+        }
+      }
+    },
+    {
+      "name": "2^63 is no Int64",
+      "mode": "call",
+      "entry": "signed",
+      "args": [
+        {
+          "int": "9223372036854775808"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "the UInt64 maximum",
+      "mode": "call",
+      "entry": "unsigned",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "2^64 is no UInt64",
+      "mode": "call",
+      "entry": "unsigned",
+      "args": [
+        {
+          "int": "18446744073709551616"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "a list element is checked",
+      "mode": "call",
+      "entry": "bytes",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "256"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    }
+  ]
+}

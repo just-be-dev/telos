@@ -172,7 +172,7 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `generics-rows-impls` | 14 | 21 | 0 |
 | `contracts-descriptions` | 3 | 6 | 0 |
 | `concurrency-cleanup-durability` | 5 | 7 | 10 |
-| `numerics` | 5 | 1 | 0 |
+| `numerics` | 6 | 1 | 0 |
 | `indexed-lists` (added) | 6 | 10 | 0 |
 | `modules` (added) | 6 | 13 | 0 |
 | `ranges` (added) | 4 | 10 | 0 |
@@ -182,7 +182,7 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `trailing-closures` (added) | 1 | 5 | 0 |
 | `type-alternatives` (added) | 1 | 2 | 0 |
 
-210 cases (365 runs) and 12 pending files (all need a host protocol).
+211 cases (391 runs) and 12 pending files (all need a host protocol).
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 

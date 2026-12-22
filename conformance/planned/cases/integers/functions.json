@@ -1,0 +1,404 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Limits, wrapping, checked, bitwise and shift functions",
+  "source": "functions.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "limits",
+      "mode": "call",
+      "entry": "limits",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "-128"
+            },
+            {
+              "int": "127"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "18446744073709551615"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wrapping",
+      "mode": "call",
+      "entry": "wrapping",
+      "args": [
+        {
+          "int": "200"
+        },
+        {
+          "int": "100"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "44"
+            },
+            {
+              "int": "156"
+            },
+            {
+              "int": "32"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wrapping crosses the sign",
+      "mode": "call",
+      "entry": "wrapping_signed",
+      "args": [
+        {
+          "int": "127"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-128"
+        }
+      }
+    },
+    {
+      "name": "checked, none fits",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "200"
+        },
+        {
+          "int": "100"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "checked, all fit",
+      "mode": "call",
+      "entry": "checked",
+      "args": [
+        {
+          "int": "2"
+        },
+        {
+          "int": "5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "7"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "3"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "10"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "checked_div",
+      "mode": "call",
+      "entry": "checked_div",
+      "args": [
+        {
+          "int": "-7"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "int": "-3"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "checked_div by zero",
+      "mode": "call",
+      "entry": "checked_div",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "checked_div overflow",
+      "mode": "call",
+      "entry": "checked_div",
+      "args": [
+        {
+          "int": "-128"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    },
+    {
+      "name": "bitwise",
+      "mode": "call",
+      "entry": "bits",
+      "args": [
+        {
+          "int": "12"
+        },
+        {
+          "int": "10"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "8"
+            },
+            {
+              "int": "14"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "int": "243"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bit_not on a signed type",
+      "mode": "call",
+      "entry": "bit_not_signed",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-1"
+        }
+      }
+    },
+    {
+      "name": "shift_left discards high bits",
+      "mode": "call",
+      "entry": "shift_left",
+      "args": [
+        {
+          "int": "129"
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    },
+    {
+      "name": "shift_left by width - 1",
+      "mode": "call",
+      "entry": "shift_left",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "7"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "128"
+        }
+      }
+    },
+    {
+      "name": "shift_left by the width is a defect at the call",
+      "mode": "call",
+      "entry": "shift_left",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "8"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 30,
+            "col": 21
+          }
+        }
+      }
+    },
+    {
+      "name": "a negative count is a defect at the call",
+      "mode": "call",
+      "entry": "shift_right",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 34,
+            "col": 22
+          }
+        }
+      }
+    },
+    {
+      "name": "an unsigned shift_right fills with zeros",
+      "mode": "call",
+      "entry": "shift_right",
+      "args": [
+        {
+          "int": "128"
+        },
+        {
+          "int": "7"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "a signed shift_right keeps the sign",
+      "mode": "call",
+      "entry": "shift_right_signed",
+      "args": [
+        {
+          "int": "-128"
+        },
+        {
+          "int": "7"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-1"
+        }
+      }
+    }
+  ]
+}

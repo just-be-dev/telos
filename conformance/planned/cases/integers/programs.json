@@ -1,0 +1,139 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Fixed-width integers beside Int",
+  "source": "programs.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "FNV-1a of no bytes",
+      "mode": "call",
+      "entry": "fnv1a",
+      "args": [
+        {
+          "list": []
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2166136261"
+        }
+      }
+    },
+    {
+      "name": "FNV-1a of \"foobar\"",
+      "mode": "call",
+      "entry": "fnv1a",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "102"
+            },
+            {
+              "int": "111"
+            },
+            {
+              "int": "111"
+            },
+            {
+              "int": "98"
+            },
+            {
+              "int": "97"
+            },
+            {
+              "int": "114"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "3214735720"
+        }
+      }
+    },
+    {
+      "name": "sum in Int past the UInt8 range",
+      "mode": "call",
+      "entry": "total",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "255"
+            },
+            {
+              "int": "255"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "511"
+        }
+      }
+    },
+    {
+      "name": "an index is an Int",
+      "mode": "call",
+      "entry": "lookup",
+      "args": [
+        {
+          "list": [
+            {
+              "string": "a"
+            },
+            {
+              "string": "b"
+            }
+          ]
+        },
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "b"
+        }
+      }
+    },
+    {
+      "name": "rendered in decimal",
+      "mode": "call",
+      "entry": "render",
+      "args": [
+        {
+          "int": "-128"
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "x = -128"
+        }
+      }
+    },
+    {
+      "name": "BigInt is Int",
+      "mode": "call",
+      "entry": "alias",
+      "args": [
+        {
+          "int": "1180591620717411303424"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2361183241434822606848"
+        }
+      }
+    }
+  ]
+}

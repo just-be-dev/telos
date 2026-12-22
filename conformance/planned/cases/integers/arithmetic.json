@@ -1,0 +1,148 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Fixed-width arithmetic is exact while results fit",
+  "source": "arithmetic.telos",
+  "tier": "normative",
+  "spec": ["§2.3.9", "12.30"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "200 + 55 is the largest UInt8",
+      "mode": "call",
+      "entry": "add",
+      "args": [
+        {
+          "int": "200"
+        },
+        {
+          "int": "55"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "255"
+        }
+      }
+    },
+    {
+      "name": "division truncates toward zero",
+      "mode": "call",
+      "entry": "divide",
+      "args": [
+        {
+          "int": "-7"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-3"
+        }
+      }
+    },
+    {
+      "name": "the remainder takes the dividend's sign",
+      "mode": "call",
+      "entry": "remainder",
+      "args": [
+        {
+          "int": "-7"
+        },
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-1"
+        }
+      }
+    },
+    {
+      "name": "-128 % -1 is zero, not an overflow",
+      "mode": "call",
+      "entry": "remainder",
+      "args": [
+        {
+          "int": "-128"
+        },
+        {
+          "int": "-1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "the largest UInt64",
+      "mode": "call",
+      "entry": "largest",
+      "args": [
+        {
+          "int": "18446744073709551615"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "negate",
+      "mode": "call",
+      "entry": "negate",
+      "args": [
+        {
+          "int": "2147483647"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "-2147483647"
+        }
+      }
+    },
+    {
+      "name": "unsigned order above 2^63",
+      "mode": "call",
+      "entry": "less",
+      "args": [
+        {
+          "int": "9223372036854775807"
+        },
+        {
+          "int": "9223372036854775808"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    },
+    {
+      "name": "equality",
+      "mode": "call",
+      "entry": "same",
+      "args": [
+        {
+          "int": "-5"
+        },
+        {
+          "int": "-5"
+        }
+      ],
+      "expect": {
+        "value": {
+          "bool": true
+        }
+      }
+    }
+  ]
+}
