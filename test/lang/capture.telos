@@ -39,44 +39,78 @@ fn load(n: Int) -> Result<Int, Missing | Closed | Denied> {
 // expect: (Ok(4), Err(Missing(0)), Err(Closed), Ok(9), Ok(()))
 fn test_outcomes() {
     (
-        ({ load(3)! + 1 }),
-        ({ load(0)! + 1 }),
-        ({ Closed }),
-        ({ 9 }),
-        ({ let _ = 1 })
+        ({
+            load(3)! + 1
+        }),
+        ({
+            load(0)! + 1
+        }),
+        ({
+            Closed
+        }),
+        ({
+            9
+        }),
+        ({
+            let _ = 1
+        })
     )
 }
 
 // A result in the tail is forwarded; an option is data.
 // expect: (Ok(5), Err(Denied), Ok(None), Ok(Some(1)), Ok(Ok(5)))
 fn test_tails() {
-    let none: Result<Int?, Never> = ({ None })
-    (({ load(5) }), ({ load(2) }), none, ({ Some(1) }), ({ Ok(load(5)) }))
+    let none: Result<Int?, Never> = ({
+        None
+    })
+    (({
+        load(5)
+    }), ({
+        load(2)
+    }), none, ({
+        Some(1)
+    }), ({
+        Ok(load(5))
+    }))
 }
 
 // Around anything else the parentheses only group.
 fn argument() {
-    let same = fn(x) { x }
-    same({ load(0)! })
+    let same = fn(x) {
+        x
+    }
+    same({
+        load(0)!
+    })
 }
 fn tuple() {
-    ({ load(1)! }, 1)
+    ({
+        load(1)!
+    }, 1)
 }
 fn provided() {
-    ({ load(2)! } given adding())
+    ({
+        load(2)!
+    } given adding())
 }
 fn wrapped() {
-    Some({ load(0)! })
+    Some({
+        load(0)!
+    })
 }
 
 // expect: (Err(Missing(0)), Err(Closed), Err(Denied), Err(Missing(0)), Some(Err(Closed)))
 fn test_ordinary_blocks() {
-    let kept = Some(({ load(1)! }))
+    let kept = Some(({
+        load(1)!
+    }))
     (argument(), tuple(), provided(), wrapped(), kept)
 }
 
 fn propagated(n: Int) {
-    let x = ({ load(n)! })!
+    let x = ({
+        load(n)!
+    })!
     x + 1
 }
 
@@ -87,7 +121,9 @@ fn test_capture_then_propagate() {
 
 fn returning(n: Int) -> Int {
     let r = ({
-        n > 5 ? { return 100 }
+        n > 5 ? {
+            return 100
+        }
         load(n)!
     })
     match r {
@@ -97,7 +133,9 @@ fn returning(n: Int) -> Int {
 }
 
 fn absent(x: Int?) -> Int? {
-    let r = ({ load(x?)! })
+    let r = ({
+        load(x?)!
+    })
     match r {
         Ok(v) => Some(v)
         Err(_) => Some(-1)
@@ -107,7 +145,9 @@ fn absent(x: Int?) -> Int? {
 // A returned error value leaves the function; it is not captured.
 fn returned_error() -> Result<Int, Closed> {
     let r = ({
-        true ? { return Err(Closed) }
+        true ? {
+            return Err(Closed)
+        }
         1
     })
     match r {
@@ -126,7 +166,9 @@ fn test_loops() {
     mut errors = 0
     for i in [0, 3, 1, 4, 5, 6, 7] {
         let r = ({
-            i == 6 ? { break }
+            i == 6 ? {
+                break
+            }
             i == 3 ? {
                 sum += 3
                 continue
@@ -134,14 +176,24 @@ fn test_loops() {
             load(i)!
         })
         match r {
-            Ok(v) => { sum += v }
-            Err(_) => { errors += 1 }
+            Ok(v) => {
+                sum += v
+            }
+            Err(_) => {
+                errors += 1
+            }
         }
     }
     mut n = 0
     let found = loop {
         n += 1
-        let r = ({ n == 7 ? { break n } ?? { load(0)! } })
+        let r = ({
+            n == 7 ? {
+                break n
+            } ?? {
+                load(0)!
+            }
+        })
         match r {
             Ok(_) => ()
             Err(_) => ()
@@ -160,12 +212,20 @@ fn test_mutable_captures() {
         n = 50
     })
     let before = n
-    let _ = ({ n += 1 })
+    let _ = ({
+        n += 1
+    })
     (before, r, n)
 }
 
 fn scoped(n: Int) requires Log {
-    bracket(fn { Log.Add(1) }, fn(_) { Log.Add(10) }, fn(_) { load(n)! })
+    bracket(fn {
+        Log.Add(1)
+    }, fn(_) {
+        Log.Add(10)
+    }, fn(_) {
+        load(n)!
+    })
 }
 
 // Cleanup runs before an arm of the surrounding match.
@@ -173,7 +233,9 @@ fn scoped(n: Int) requires Log {
 fn test_cleanup() {
     let run = fn(n: Int) {
         {
-            match ({ scoped(n)! }) {
+            match ({
+                scoped(n)!
+            }) {
                 Ok(v) => (v, Log.Total)
                 Err(_) => (Log.Total, Log.Total)
             }
@@ -214,16 +276,24 @@ fn test_resumption() {
 
 // expect: (Ok(Err(Missing(0))), Err(Closed), Ok(7))
 fn test_nested() {
-    let kept: Result<Result<Int, Missing | Closed | Denied>, Never> = ({ Ok(({ load(0)! })) })
+    let kept: Result<Result<Int, Missing | Closed | Denied>, Never> = ({
+        Ok(({
+            load(0)!
+        }))
+    })
     let rethrown = ({
-        match ({ load(0)! }) {
+        match ({
+            load(0)!
+        }) {
             Ok(v) => v
             Err(Missing(_)) => Closed
             Err(_) => 0
         }
     })
     let inner = ({
-        match ({ load(1)! }) {
+        match ({
+            load(1)!
+        }) {
             Ok(v) => v
             Err(_) => 7
         }
@@ -235,14 +305,18 @@ fn test_nested() {
 // expect: (Ok(-1), 8)
 fn test_closure_in_block() {
     let r = ({
-        let f = fn(n: Int) { load(n)! }
+        let f = fn(n: Int) {
+            load(n)!
+        }
         match f(0) {
             Ok(v) => v
             Err(_) => -1
         }
     })
     let later = fn(n: Int) {
-        match ({ load(n)! }) {
+        match ({
+            load(n)!
+        }) {
             Ok(v) => v
             Err(_) => 8
         }
@@ -285,9 +359,13 @@ fn test_remaining_errors() {
     )
 }
 
-fn sure() -> Result<Int, Never> { 3 }
+fn sure() -> Result<Int, Never> {
+    3
+}
 
-fn never_ok() -> Result<Never, Closed> { Closed }
+fn never_ok() -> Result<Never, Closed> {
+    Closed
+}
 
 // A case without values needs no arm.
 // expect: (3, 4, 5)
@@ -295,7 +373,9 @@ fn test_impossible_cases() {
     let a = match sure() {
         Ok(v) => v
     }
-    let b = match ({ 4 }) {
+    let b = match ({
+        4
+    }) {
         Ok(v) => v
     }
     let c = match never_ok() {
@@ -305,7 +385,9 @@ fn test_impossible_cases() {
 }
 
 fn generic<T>(x: T) {
-    match ({ x }) {
+    match ({
+        x
+    }) {
         Ok(v) => v
     }
 }
