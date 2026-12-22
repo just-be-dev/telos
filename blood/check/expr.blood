@@ -1,0 +1,906 @@
+/// Statements and expressions (port of telos-check/src/checker/expr.rs without calls,
+/// which are in call.blood). What Rust routes through typed evidence (canonical
+/// implementations, generic effects, member rows) is refused by the gate, so the
+/// `needs` a function value carries there are always empty and are not tracked here.
+namespace check
+
+fn dotted(e: ast.Expr) -> bool {
+    match e.kind {
+        .Var(n) => n.starts_with(".")
+        .Call { callee, .. } => dotted(callee.view())
+        _ => false
+    }
+}
+
+fn Checker.take_context(mut c: Checker) -> Option<Ty> { std.mem.replace(mut c.context, .None) }
+
+fn Checker.never(c: Checker, t: Ty) -> bool { c.store.is_never(t) }
+
+// --- statements and blocks --------------------------------------------------------
+
+/// A block. In tail position its final expression is a tail of the current destination,
+/// and the returned type is not meaningful.
+fn Checker.block(mut c: Checker, b: ast.Block, tail: bool) -> Ty {
+    let hint = c.take_context()
+    c.scope.enter()
+    let result: Ty = .Unit
+    let diverged = false
+    let n = b.stmts.len()
+    for i in 0..n {
+        let stmt = b.stmts[i]
+        let is_last = i + 1 == n
+        // A final expression after a statement that diverges is still the body's normal
+        // result, which must agree with the other tails (§7.1).
+        if is_last && tail {
+            if stmt.kind is .Expr(e) {
+                c.tail(e)
+                result = .Never
+            } else {
+                result = c.stmt(stmt, false)
+                c.push_tail(stmt.span, result)
+            }
+            continue
+        }
+        if is_last { if stmt.kind is .Expr(_) { c.context = std.mem.replace(mut hint, .None) } }
+        result = c.stmt(stmt, !is_last)
+        if c.never(result) { diverged = true }
+    }
+    if n == 0 && tail { c.push_tail(b.span, .Unit) }
+    c.scope.leave()
+    if diverged { .Never } else { result }
+}
+
+fn Checker.push_tail(mut c: Checker, span: core.Span, ty: Ty) {
+    let n = c.boundaries.len()
+    if n == 0 { return }
+    let tail = Tail { span, ty: ty.clone(), sites: c.tail_sites.clone(), equations: c.store.in_force() }
+    c.boundaries[n - 1].tails.push(move tail)
+}
+
+fn Checker.expected(c: Checker) -> Option<Ty> {
+    let n = c.boundaries.len()
+    if n == 0 { .None } else { c.boundaries[n - 1].expected.clone() }
+}
+
+/// An expression in return position (§8.3.2): blocks and the arms of paired conditionals
+/// and `match` pass it on; anything else is a tail.
+fn Checker.tail(mut c: Checker, e: ast.Expr) {
+    match e.kind {
+        .Block(b) => { let _ = c.block(b, true) }
+        .If(i) if i.view().otherwise.is_some() => { let _ = c.if_(i.view(), true, .None) }
+        .Match(m) => { let _ = c.match_(m.view(), e.span, true, .None) }
+        _ => {
+            c.context = c.expected()
+            let t = c.expr(e)
+            c.push_tail(e.span, t)
+        }
+    }
+}
+
+/// Conditional construction can hide a result under any number of options.
+fn Checker.discards_result(c: Checker, ty: Ty) -> bool {
+    let t = c.store.prune(ty)
+    match t {
+        .Option(i) => c.discards_result(i.view())
+        .Result(_, _) => true
+        _ => false
+    }
+}
+
+/// One statement; returns its value type (`()` for bindings, `Never` when it cannot
+/// complete). `discarded` statements must not drop a `Result` (§8.2).
+fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
+    match s.kind {
+        .Let { name, mutable, ty, init } => {
+            let declared: Option<Ty> = .None
+            if ty is .Some(t) { declared = .Some(c.resolve_at(s.span, t)) }
+            c.context = declared.clone()
+            let t = c.expr(init)
+            if declared is .Some(d) {
+                let context = if name.name.starts_with("#binding") { "The annotated pattern" } else { "let ${name.name}" }
+                let _ = c.flow(TYPE_MISMATCH, init.anchor(), context, t, d)
+                if !c.never(t) { t = d.clone() }
+            }
+            let never = c.never(t)
+            if mutable { c.define_cell(name.name, t) } else { c.scope.define(name.name, t) }
+            if never { .Never } else { .Unit }
+        }
+        .Assign { name, value } => {
+            if c.scope.lookup(name.name) is .Some(cell) { c.context = .Some(cell.ty.clone()) } else { c.context = .None }
+            let t = c.expr(value)
+            if c.scope.lookup(name.name) is .Some(cell) {
+                if cell.mutable {
+                    c.touch(cell, name.span)
+                    let _ = c.flow(TYPE_MISMATCH, s.span, "Assignment to ${name.name}", t, cell.ty)
+                } else { c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding ${name.name}", s.span) }
+            } else { c.unknown_target(name.name, s.span) }
+            if c.never(t) { .Never } else { .Unit }
+        }
+        .LetPattern { pattern, init } => {
+            let t = c.expr(init)
+            c.bind_irrefutable(pattern, t, s.span, "A binding pattern")
+            if c.never(t) { .Never } else { .Unit }
+        }
+        .SetField { root, path, value } => c.set_field(root, path, value, s.span)
+        .Expr(e) => {
+            let t = c.expr(e)
+            if discarded && c.discards_result(t) {
+                c.error(UNUSED_RESULT, "This ${c.fmt(t)} is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)", s.span)
+            }
+            t
+        }
+    }
+}
+
+// --- failures ---------------------------------------------------------------------
+
+/// Record a failure at the nearest boundary (§8.1).
+fn Checker.fail_at(mut c: Checker, row: u64, span: core.Span) {
+    let n = c.boundaries.len()
+    if n == 0 { return }
+    let i = n - 1
+    c.boundaries[i].fallible = true
+    if c.boundaries[i].dynamic.clone() is .Some(dynamic) {
+        if !c.boundaries[i].reported_dynamic {
+            c.boundaries[i].reported_dynamic = true
+            c.incomplete(dynamic.clone(), span)
+        }
+        return
+    }
+    if c.boundaries[i].no_layer.clone() is .Some(no_layer) {
+        c.error(NO_ERROR_LAYER, "$no_layer (fails with ${c.store.format_row(row)})", span)
+        return
+    }
+    let target = c.boundaries[i].row
+    let r = try c.store.flow_row(row, target)
+    let _ = c.check(UNDECLARED_ERROR, span, "This failure", r)
+}
+
+/// An error occurrence in ordinary position raises it (§8.1): type `Never`.
+fn Checker.raise_if_error(mut c: Checker, move t: Ty, span: core.Span, capture: bool) -> Ty {
+    if !capture { if c.store.prune(t) is .Error(row) {
+        c.fail_at(row, span)
+        return .Never
+    } }
+    t
+}
+
+// --- expressions ------------------------------------------------------------------
+
+fn Checker.expr(mut c: Checker, e: ast.Expr) -> Ty { c.expr_in(e, false) }
+
+fn Checker.exprs(mut c: Checker, items: Vec<ast.Expr>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for i in items { out.push(c.expr(i)) }
+    out
+}
+
+fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+    let t = c.expr_kind(e, capture)
+    c.expr_types.push_entry(expr_key(e), t.clone())
+    t
+}
+
+fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+    // Consume the hint once. Only explicit child positions inherit it.
+    let hint: Option<Ty> = .None
+    if c.take_context() is .Some(t) { hint = .Some(c.store.prune(t)) }
+    match e.kind {
+        .Int(_) => .Int
+        .Str(_) => .Str
+        .Bool(_) => .Bool
+        .Unit => .Unit
+        .Float(_) => .Float
+        .Tuple(items) => {
+            let types = c.exprs(items)
+            for t in types { if c.never(t) { return .Never } }
+            ty_tuple(types)
+        }
+        .Var(name) => {
+            if name.starts_with(".") { return c.contextual(name[1..name.len()].clone(), hint, e.span) }
+            let t = c.var_(name, e.span)
+            c.raise_if_error(t, e.span, capture)
+        }
+        .Block(b) => {
+            c.context = move hint
+            c.block(b, false)
+        }
+        .Lambda(l) => c.lambda(l.view(), e.span)
+        .If(i) => c.if_(i.view(), false, hint)
+        .Negate(x) => {
+            let t = c.expr(x.view())
+            let num: Ty = if c.store.prune(t) is .Float { .Float } else { .Int }
+            let _ = c.flow(TYPE_MISMATCH, e.anchor(), "Negation", t, num)
+            num
+        }
+        .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e.anchor())
+        .Member { object, name } => c.member(object.view(), name.name, e.anchor())
+        .TypePath(_, _) => {
+            c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
+            .Unknown
+        }
+        .Propagate { operand, .. } => c.propagate(operand.view(), e.anchor())
+        .Call { callee, args, .. } => c.call(callee.view(), args, e.anchor(), capture, hint)
+        .Index { object, index, open } => {
+            let o = c.expr(object.view())
+            let i = c.expr(index.view())
+            let item = c.store.fresh()
+            let never = c.never(o) || c.never(i)
+            let _ = c.flow(TYPE_MISMATCH, open, "Indexing", o, ty_list(item.clone()))
+            let _ = c.flow(TYPE_MISMATCH, index.view().anchor(), "Index", i, .Int)
+            if never { .Never } else { item }
+        }
+        .With(w) => c.with_(w.view(), e.span)
+        .Match(m) => c.match_(m.view(), e.span, false, hint)
+        .Capture(b) => c.capture(b, hint)
+        .CausedBy { error, cause, .. } => {
+            let t = c.caused_by(error.view(), cause.view())
+            c.raise_if_error(t, e.anchor(), capture)
+        }
+        .Record(entries) => c.record(entries, hint)
+        .Absent { operand, .. } => c.absent(operand.view(), e.span, e.anchor())
+        .OptionalMember { object, name, .. } => c.optional_member(object.view(), name.name, e.anchor())
+        .Coalesce { value, fallback, .. } => c.coalesce(value.view(), fallback.view(), e.anchor())
+        .Interp(parts) => c.interp(parts)
+        .List(items) => {
+            let item = c.store.fresh()
+            let expected: Option<Ty> = .None
+            if hint is .Some(h) { if h is .List(t) { expected = .Some(t.view().to_owned()) } }
+            c.list_(items, item, expected)
+        }
+        .Loop(l) => c.loop_(l.view())
+        .Break(value) => c.break_(value, e.span)
+        .Continue => {
+            if c.loops.is_empty() { c.error(CONTROL, "continue outside a loop", e.span) }
+            .Never
+        }
+        .Return(value) => c.return_(value, e.span)
+        .Forward { .. } => c.not_ported("full-row forwarding *")
+        .Provision(_) => c.not_ported("provision list")
+        .Impl(_) => c.not_ported("implementation expression")
+        .Request(_, _) => c.not_ported("request description")
+        .Evidence(_) | .Incoming { .. } => c.not_ported("named requirement")
+    }
+}
+
+/// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`.
+fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
+    let never = false
+    for part in parts {
+        if part is .Expr(e) {
+            let t = c.expr(e)
+            let q = c.store.prune(t)
+            match q {
+                .Int | .Float | .Str | .Bool | .Unknown => {}
+                .Never => { never = true }
+                .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", e.anchor())
+                _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only Int, Float, String and Bool display", e.anchor())
+            }
+        }
+    }
+    if never { .Never } else { .Str }
+}
+
+/// `[a, b, ...]`: every item has the list's item type.
+fn Checker.list_(mut c: Checker, items: Vec<ast.Expr>, item: Ty, expected: Option<Ty>) -> Ty {
+    let never = false
+    for i in items {
+        c.context = .Some(expected.clone() ?? item.clone())
+        let t = c.expr(i)
+        if c.never(t) { never = true }
+        let _ = c.flow(TYPE_MISMATCH, i.anchor(), "List item", t, item)
+    }
+    if never { .Never } else { ty_list(item.clone()) }
+}
+
+/// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without
+/// one); `while` and `for` complete with `()`.
+fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
+    c.scope.enter()
+    let carries_value = false
+    match l.kind {
+        .Loop => { carries_value = true }
+        .While(cond) => {
+            let t = c.expr(cond)
+            let _ = c.flow(TYPE_MISMATCH, cond.anchor(), "while condition", t, .Bool)
+        }
+        .For { binder, items, .. } => {
+            let t = c.expr(items)
+            let item = c.for_item(items, t)
+            c.loop_binder(binder, item)
+        }
+    }
+    c.loops.push(LoopCtx { carries_value, ty: .Never })
+    let body = c.block(l.body, false)
+    if c.discards_result(body) {
+        c.error(UNUSED_RESULT, "This ${c.fmt(body)} is discarded at the end of the loop body; handle it, propagate it with !, or write let _ = ... (§8.2)", l.body.span)
+    }
+    let result: Ty = .Unit
+    if (try c.loops.pop()).ok() is .Some(ctx) { if carries_value { result = ctx.ty.clone() } }
+    c.scope.leave()
+    result
+}
+
+/// The type of the items `for` binds from a source of type `t` (spec §2.2). Rust asks for
+/// `Iterate` evidence; for a list, a range or a view the evidence is the prelude's and
+/// its item type is the one Rust itself uses for an unelaborated loop. Any other source
+/// needs the evidence machinery, which is not ported; so does a list whose item type is
+/// still open, since the evidence would decide the item only when the group is complete.
+fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty) -> Ty {
+    let q = c.store.prune(t)
+    let vars: Set<u64> = Set.new()
+    c.store.free_vars(q, mut vars)
+    for v in vars.items_view() { if c.store.rigid_of(.Var(v)).is_none() { return c.not_ported("for over a source of undetermined type") } }
+    match q {
+        .Never | .Unknown => .Unknown
+        .Str => {
+            c.error(TYPE_MISMATCH, "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values", items.anchor())
+            .Unknown
+        }
+        .List(i) => i.view().to_owned()
+        .Range => .Int
+        .View(v) => v.item()
+        _ => c.not_ported("for over a source without a built-in traversal")
+    }
+}
+
+/// `break` or `break value`: leaves the innermost loop of this function.
+fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span) -> Ty {
+    let t: Ty = .Unit
+    let at = span
+    if value is .Some(v) {
+        t = c.expr(v.view())
+        at = v.view().anchor()
+    }
+    let n = c.loops.len()
+    if n == 0 {
+        c.error(CONTROL, "break outside a loop", span)
+        return .Never
+    }
+    if value.is_some() && !c.loops[n - 1].carries_value {
+        c.error(CONTROL, "Only loop can break with a value; while and for complete with ()", at)
+        return .Never
+    }
+    let before = c.loops[n - 1].ty.clone()
+    if c.joined(TYPE_MISMATCH, at, "This break disagrees with the loop's earlier breaks", before, t) is .Some(j) { c.loops[n - 1].ty = j.clone() }
+    .Never
+}
+
+/// Where a `return` or the absence exit of `expr?` goes: the innermost boundary that is
+/// not a capturing block (§8.4).
+fn Checker.transfer_boundary(c: Checker) -> Option<u64> {
+    let i = c.boundaries.len()
+    while i > 0 {
+        i -= 1
+        if !c.boundaries[i].capture { return .Some(i) }
+    }
+    .None
+}
+
+/// `return` or `return value`: completes the innermost function or closure like a tail of
+/// its body (§2.2, §8.3.2).
+fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span) -> Ty {
+    let b = c.transfer_boundary()
+    let t: Ty = .Unit
+    let at = span
+    if value is .Some(v) {
+        if b is .Some(i) { c.context = c.boundaries[i].expected.clone() } else { c.context = .None }
+        t = c.expr(v.view())
+        at = v.view().span
+    }
+    if b is .Some(i) && c.boundaries[i].returns {
+        let tail = Tail { span: at, ty: t, sites: [], equations: c.store.in_force() }
+        c.boundaries[i].tails.push(move tail)
+    } else { c.error(CONTROL, "return outside a function", span) }
+    .Never
+}
+
+/// No binding or declaration hides the prelude name `name`.
+fn Checker.is_prelude(c: Checker, name: str) -> bool { !c.scope.has(name) && !c.decls.contains(name) && !c.globals.contains(name) }
+
+fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
+    if c.scope.lookup(name) is .Some(local) {
+        c.touch(local, span)
+        return local.ty.clone()
+    }
+    if c.globals.lookup(name) is .Some(scheme) { return c.store.instantiate(scheme) }
+    if c.decls.lookup(name) is .Some(g) {
+        match g.kind {
+            .Effect => { return .Effect(name.clone()) }
+            .Error => {
+                let fields = c.store.error_fields(name)
+                let occurrence: Ty = .Error(c.store.row([name.clone()], false))
+                return if fields.is_empty() { occurrence } else { c.store.pure_fn(fields, occurrence) }
+            }
+            .ErrorSet => c.error(ERROR_TYPE_POSITION, "$name is a named error set, a type; it cannot be constructed or raised (§8.5)", span)
+            // Groups follow dependencies, so this does not happen for mentioned names.
+            _ => c.incomplete("$name is used before its type is known", span)
+        }
+        return .Unknown
+    }
+    c.prelude_value(name, span)
+}
+
+fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
+    if name == "Ok" || name == "Err" || name == "Some" || name == "None" {
+        let kind: CtorKind = if name == "Ok" { .Ok } else if name == "Err" { .Err } else if name == "Some" { .Some } else { .None }
+        return c.ctor_value(c.make_ctor(kind))
+    }
+    // Provisional (§9.5): a duration in whole seconds of the host's time.
+    if name == "seconds" { return c.store.pure_fn([.Int], .Int) }
+    if name == "actor" {
+        c.error(NOT_CALLABLE, "actor must be called directly: actor(implementation, fn { ... })", span)
+        return .Unknown
+    }
+    if name == "bracket" {
+        c.error(NOT_CALLABLE, "bracket must be called directly: bracket(acquire, release, use)", span)
+        return .Unknown
+    }
+    if name == "boundary" {
+        // fn(fn(fn(T) -> Never) -> T) -> T: the callback's requirements are the call's.
+        let t = c.store.fresh()
+        let exit = c.store.pure_fn([t.clone()], .Never)
+        let req = c.store.req()
+        let body = ty_fn([exit], t.clone(), req)
+        return ty_fn([body], t.clone(), req)
+    }
+    if c.union_ctor(name, span) is .Some(t) { return t.clone() }
+    c.error(UNKNOWN_NAME, "Unknown name $name", span)
+    .Unknown
+}
+
+/// The types of parameters; an unannotated one is a fresh variable.
+fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for q in params { if q.ty is .Some(t) { out.push(c.resolve(t)) } else { out.push(c.store.fresh()) } }
+    out
+}
+
+fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
+    let outer_site = c.type_site
+    c.type_site = .Some(span)
+    let params = c.param_types(l.params)
+    c.type_site = outer_site
+    let output: Option<Ty> = .None
+    let unit_context = false
+    if std.mem.replace(mut c.lambda_hint, .None) is .Some(h) { if c.store.prune(h) is .Fn(expected, result, _) {
+        output = .Some(result.view().to_owned())
+        if expected.len() == params.len() {
+            unit_context = c.store.prune(result.view()) is .Unit
+            for i in 0..params.len() {
+                if l.params[i].ty.is_none() { let _ = c.unify(TYPE_MISMATCH, l.params[i].name.span, "", params[i], expected[i]) }
+            }
+        }
+    } }
+    if l.reqs is .Some(r) { if r.effects is .Some(effects) {
+        let ignored: Set<u64> = Set.new()
+        c.type_site = .Some(span)
+        let _ = c.written_effects(effects, mut ignored)
+        c.type_site = outer_site
+    } }
+    let req = c.declared_row(l.reqs, "closure", span)
+    c.scope.enter()
+    c.scope.depth += 1
+    c.push_req_frame(req)
+    for i in 0..params.len() { c.scope.define(l.params[i].name.name, params[i].clone()) }
+    let declared: Option<Ty> = if unit_context { .Some(.Unit) } else { .None }
+    if l.ret is .Some(t) { declared = .Some(c.resolve_at(span, t)) }
+    let b = c.fn_boundary("This closure", declared)
+    b.returns = true
+    b.expected = if declared.is_some() { declared.clone() } else { output.clone() }
+    c.boundaries.push(move b)
+    // A transfer does not cross a function (§2.2).
+    let loops = std.mem.replace(mut c.loops, [])
+    let _ = c.block(l.body, true)
+    c.loops = move loops
+    let ret = c.complete(c.pop_boundary(), declared, "This closure", .Value, .Some(l.body.span))
+    c.pop_req_frame()
+    c.scope.depth -= 1
+    c.scope.leave()
+    ty_fn(params, ret, req)
+}
+
+fn Checker.if_(mut c: Checker, i: ast.If, tail: bool, hint: Option<Ty>) -> Ty {
+    let cond = c.expr(i.cond)
+    let _ = c.flow(TYPE_MISMATCH, i.cond.anchor(), "conditional predicate", cond, .Bool)
+    let .Some(otherwise) = i.otherwise else {
+        if hint is .Some(h) { if h is .Option(t) { c.context = .Some(t.view().to_owned()) } }
+        return ty_option(c.block(i.then, false))
+    }
+    if tail {
+        c.tail_sites.push(TailSite { key: i.span, at: i.span, is_if: true })
+        let _ = c.block(i.then, true)
+        match otherwise {
+            .Block(b) => { let _ = c.block(b, true) }
+            .If(inner) => {
+                if inner.view().otherwise.is_some() { let _ = c.if_(inner.view(), true, .None) } else {
+                    let t = c.if_(inner.view(), false, .None)
+                    c.push_tail(inner.view().span, t)
+                }
+            }
+        }
+        let _ = try c.tail_sites.pop()
+        return .Never
+    }
+    c.context = hint.clone()
+    let then = c.block(i.then, false)
+    let other: Ty = .Unit
+    match otherwise {
+        .Block(b) => {
+            c.context = hint.clone()
+            other = c.block(b, false)
+        }
+        .If(inner) => { other = c.if_(inner.view(), false, hint) }
+    }
+    c.joined(TYPE_MISMATCH, i.span, "The conditional branches disagree", then, other) ?? .Unknown
+}
+
+fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, at: core.Span) -> Ty {
+    let comparison = op == ast.BinaryOp.Eq || op == ast.BinaryOp.NotEq
+    let l: Ty = .Unit
+    let r: Ty = .Unit
+    if comparison && dotted(left) {
+        r = c.expr(right)
+        c.context = .Some(r.clone())
+        l = c.expr(left)
+    } else {
+        l = c.expr(left)
+        if comparison { c.context = .Some(l.clone()) }
+        r = c.expr(right)
+    }
+    let sym = op.as_str()
+    if comparison {
+        if c.never(l) || c.never(r) { return .Bool }
+        if !c.unify(TYPE_MISMATCH, at, "Cannot compare with $sym", l, r) { return .Bool }
+        if c.store.incomparable(l) is .Some(bad) { c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with $sym", at) } else {
+            c.store.require_comparable(l)
+            if c.store.contains_var(l) { c.deferred_compare.push(DeferredCompare { ty: l, at }) }
+        }
+        return .Bool
+    }
+    let operand: Ty = .Int
+    let result: Ty = .Bool
+    if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { operand = .Bool } else if op == ast.BinaryOp.Range { result = .Range } else {
+        // Both operands are Int, or (except for %) both Float. An undetermined operand
+        // defaults to Int.
+        if op != ast.BinaryOp.Rem && (c.store.prune(l) is .Float || c.store.prune(r) is .Float) { operand = .Float }
+        if op == ast.BinaryOp.Add || op == ast.BinaryOp.Sub || op == ast.BinaryOp.Mul || op == ast.BinaryOp.Div || op == ast.BinaryOp.Rem { result = operand.clone() }
+    }
+    let context = if op == ast.BinaryOp.Range { "$sym bound" } else { "$sym operand" }
+    let _ = c.flow(TYPE_MISMATCH, left.anchor(), context, l, operand)
+    let _ = c.flow(TYPE_MISMATCH, right.anchor(), context, r, operand)
+    result
+}
+
+/// `.Name`: a constructor of the expected type's family.
+fn Checker.contextual(mut c: Checker, name: str, hint: Option<Ty>, at: core.Span) -> Ty {
+    let result: Ty = .Unknown
+    if hint is .Some(h) { if h is .Fn(_, ret, _) { result = c.store.prune(ret.view()) } else { result = h.clone() } }
+    if result is .Union(_, _) || is_option(result) || is_result(result) { return c.selected_constructor(result, name, at) }
+    c.error(UNKNOWN_NAME, ".$name needs a known constructor family. Qualify it with its type", at)
+    .Unknown
+}
+
+fn Checker.selected_constructor(mut c: Checker, result: Ty, name: str, at: core.Span) -> Ty {
+    let fields: Option<Vec<Ty>> = .None
+    match result {
+        .Union(owner, args) => { for a in c.store.instantiate_alternatives(owner, args) { if a.name == name { fields = .Some(a.fields.clone()) } } }
+        .Option(x) => { if name == "Some" { fields = .Some([x.view().to_owned()]) } else if name == "None" { fields = .Some([]) } }
+        .Result(x, row) => { if name == "Ok" { fields = .Some([x.view().to_owned()]) } else if name == "Err" { fields = .Some([.Error(row)]) } }
+        _ => {}
+    }
+    if fields is .Some(f) { return c.ctor_value(CtorType { fields: f.clone(), result: result.clone() }) }
+    c.error(UNKNOWN_NAME, "${c.fmt(result)} has no constructor $name", at)
+    .Unknown
+}
+
+fn Checker.names_prelude(c: Checker, object: ast.Expr, name: str) -> bool { if object.kind is .Var(n) { n == name && c.is_prelude(name) } else { false } }
+
+fn starts_uppercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
+
+fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Ty {
+    if object.kind is .TypePath(_, _) { return c.not_ported("type-qualified member") }
+    if c.qualified_ctor(object, name, at) is .Some(t) { return t.clone() }
+    if c.names_prelude(object, "List") { return c.list_function(name, at) }
+    if c.names_prelude(object, "Range") {
+        if name == "by" { return c.store.pure_fn([.Range, .Int], .View(.Stepped)) }
+        c.error(UNKNOWN_NAME, "Range has no function $name; it has Range.by(range, step)", at)
+        return .Unknown
+    }
+    if c.names_prelude(object, "String") {
+        if name == "scalars" { return c.store.pure_fn([.Str], .View(.Scalars)) }
+        c.error(UNKNOWN_NAME, "String has no function $name; it has String.scalars(text)", at)
+        return .Unknown
+    }
+    let t = c.expr(object)
+    let o = c.store.prune(t)
+    let effect = ""
+    match o {
+        .Effect(e) | .Live(e) => { effect = e.clone() }
+        .Never | .Unknown => { return o.clone() }
+        .Record(_, _) => { return c.field(o, name, at) }
+        .Var(_) => {
+            let candidates: Vec<str> = []
+            for n in names_of(c.effects.keys()) { if c.effects.lookup(n) is .Some(s) { if s.op(name).is_some() { candidates.push(n.clone()) } } }
+            for n in c.prelude_ops { if n == name { candidates.push("") } }
+            if candidates.is_empty() {
+                // With no candidate operation, a lowercase name selects a field.
+                if !starts_uppercase(name) { return c.field(o, name, at) }
+                c.error(UNKNOWN_OPERATION, "No effect declares an operation $name", at)
+                return .Unknown
+            }
+            if candidates.len() > 1 {
+                // Decided at the end of the group.
+                c.deferred_receivers.push(Deferred { ty: o.clone(), message: "Cannot tell which effect's $name this selects; annotate the receiver with its effect", at })
+                return .Unknown
+            }
+            effect = candidates[0].clone()
+            if effect.is_empty() { return c.not_ported("operation of a prelude effect") }
+            let _ = c.unify(TYPE_MISMATCH, at, "", o, .Live(effect.clone()))
+        }
+        _ => {
+            c.error(NOT_CALLABLE, "Cannot select .$name from ${c.fmt(o)}", at)
+            return .Unknown
+        }
+    }
+    let op: Option<OpSig> = .None
+    if c.effects.lookup(effect) is .Some(s) { op = s.op(name) }
+    let .Some(sig) = op else {
+        c.error(UNKNOWN_OPERATION, "$effect has no operation $name", at)
+        return .Unknown
+    }
+    // Through the default route the request needs an implementation of the effect;
+    // through a live reference it goes to that installation (§5).
+    let ambient = o is .Effect(_)
+    // An operation without parameters executes when selected.
+    if sig.params.is_empty() {
+        if ambient { c.require(effect) }
+        return sig.answer.clone()
+    }
+    let req = c.store.req()
+    if ambient { c.store.reqs.add(req, [effect.clone()]) }
+    ty_fn(sig.params.clone(), sig.answer.clone(), req)
+}
+
+fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
+    let t = c.expr(operand)
+    let q = c.store.prune(t)
+    match q {
+        .Never | .Unknown => q.clone()
+        .Var(_) => {
+            let ok = c.store.fresh()
+            let row = c.store.open_row()
+            let _ = c.unify(TYPE_MISMATCH, at, "", t, ty_result(ok.clone(), row))
+            c.fail_at(row, at)
+            ok
+        }
+        .Result(ok, row) => {
+            // A statically infallible result (`Result<A, Never>`) still unwraps.
+            if !(c.store.row_fixed(row) && c.store.row_names(row).is_empty()) { c.fail_at(row, at) }
+            ok.view().to_owned()
+        }
+        _ => {
+            c.error(PROPAGATE_NON_RESULT, "! expects a Result, got ${c.fmt(q)}", at)
+            .Unknown
+        }
+    }
+}
+
+fn Checker.list_function(mut c: Checker, name: str, at: core.Span) -> Ty {
+    let item = c.store.fresh()
+    let req = c.store.req()
+    let items = ty_list(item.clone())
+    if name == "each" { return ty_fn([items, ty_fn([item.clone()], .Unit, req)], .Unit, req) }
+    if name == "map" {
+        let out = c.store.fresh()
+        return ty_fn([items, ty_fn([item.clone()], out.clone(), req)], ty_list(out.clone()), req)
+    }
+    if name == "filled" { return ty_fn([.Int, item.clone()], items, req) }
+    if name == "get" { return ty_fn([items, .Int], ty_option(item.clone()), req) }
+    if name == "length" { return ty_fn([items], .Int, req) }
+    c.error(UNKNOWN_NAME, "List has no function $name", at)
+    .Unknown
+}
+
+// --- installations ----------------------------------------------------------------
+
+/// Installing `name` runs its setup here: its failures propagate from this point (§6.1.8).
+fn Checker.install_fails(mut c: Checker, name: str, at: core.Span) {
+    let .Some(row) = c.setup_fails.lookup(name) else { return }
+    let names = c.store.row_names(row)
+    c.deferred_rows.push(DeferredRow { row, names: names.clone(), message: "A failure in the setup of $name propagates to the function that installs it; that destination is not checked", at })
+    if !names.is_empty() {
+        let fixed = c.store.row(names, true)
+        c.fail_at(fixed, at)
+    }
+}
+
+fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+    if w.implementation.kind is .Provision(_) { return c.not_ported("provision list") }
+    let t = c.expr(w.implementation)
+    let q = c.store.prune(t)
+    let at = w.implementation.anchor()
+    let effect: Option<str> = .None
+    let installed: Option<str> = .None
+    let answer: Option<Ty> = .None
+    let input: Option<Ty> = .None
+    let configured = !(q is .Handler(_))
+    match q {
+        .Config(b) | .Handler(b) => {
+            let h = b.view()
+            c.require_row(h.deps)
+            c.install_fails(h.name, at)
+            if !configured && !h.params.is_empty() {
+                c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)
+            }
+            effect = .Some(h.effect.clone())
+            installed = .Some(h.name.clone())
+            answer = h.answer.clone()
+            input = h.input.clone()
+        }
+        .Live(e) => { effect = .Some(e.clone()) }
+        .Never | .Unknown => {}
+        .Var(_) => c.incomplete("The implementation supplied here has a generic type; which effect it handles is not checked", at)
+        _ => c.error(HANDLER, "given expects a configured implementation or live reference, got ${c.fmt(q)}", at)
+    }
+    c.scope.enter()
+    if w.alias is .Some(a) { c.scope.define(a.name, if effect is .Some(e) { .Live(e.clone()) } else { .Unknown }) }
+    let body: Ty = .Unit
+    if c.current_req() is .Some(outer) {
+        let inner = c.store.req()
+        c.set_req(inner)
+        body = c.expr(w.body)
+        c.leave_install(outer, inner, effect, installed, at)
+    } else { body = c.expr(w.body) }
+    c.scope.leave()
+    if input is .Some(i) {
+        // The completion clause takes the body's value and produces the answer.
+        let _ = c.flow(TYPE_MISMATCH, w.body.anchor(), "The handled body's value does not fit the completion clause", body, i)
+        return answer ?? .Unknown
+    }
+    if answer is .Some(a) { return c.joined(TYPE_MISMATCH, w.with_span, "The handled body and the clauses that do not resume disagree", body, a) ?? .Unknown }
+    body
+}
+
+// --- matches ----------------------------------------------------------------------
+
+fn Checker.match_(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
+    let subject = c.expr(m.scrutinee)
+    let columns: Vec<Ty> = [subject.clone()]
+    let known = c.known_rows(columns)
+    // The error set of a matched result before the patterns name any.
+    let raised: Option<u64> = .None
+    let raised_names: Vec<str> = []
+    if c.store.prune(subject) is .Result(_, row) {
+        raised_names = c.store.row_names(row)
+        if c.store.row_fixed(row) || !raised_names.is_empty() { raised = .Some(row) }
+    }
+    let result: Ty = .Never
+    let patterns_ok = true
+    let rows: Vec<Vec<ast.Pattern>> = []
+    let guarded: Vec<bool> = []
+    for arm in m.arms {
+        c.scope.enter()
+        let mark = c.store.assumptions()
+        if !c.pattern_refining(arm.pattern, subject) { patterns_ok = false }
+        if raised is .Some(row) { c.narrow_errors(arm.pattern, rows, guarded, row, raised_names, columns) }
+        let _ = c.check_binders(PATTERN, [arm.pattern.clone()], arm.span)
+        if arm.guard is .Some(g) { c.guard(g) }
+        if tail {
+            c.tail_sites.push(TailSite { key: span, at: arm.body.anchor(), is_if: false })
+            c.tail(arm.body)
+            let _ = try c.tail_sites.pop()
+        } else {
+            c.context = hint.clone()
+            let body = c.expr(arm.body)
+            if c.joined(TYPE_MISMATCH, arm.body.anchor(), "This match arm disagrees with the earlier arms", result, body) is .Some(t) { result = t.clone() }
+        }
+        c.store.forget(mark)
+        c.scope.leave()
+        rows.push([arm.pattern.clone()])
+        guarded.push(arm.guard.is_some())
+    }
+    if patterns_ok && !m.arms.is_empty() {
+        let r = try c.exhaustiveness(CoverageInput { rows, guarded, columns, span, known, literals_complete: false })
+        match r {
+            .Err(e) => c.error(PATTERN, e.reason.clone(), span)
+            .Ok(r) => {
+                if !r.unreachable.is_empty() {
+                    let arm = m.arms[r.unreachable[0]]
+                    c.error(UNREACHABLE, "This match arm ${format_pattern(arm.pattern)} is unreachable; earlier arms match first", arm.span)
+                }
+                if r.missing is .Some(missing) { c.error(NON_EXHAUSTIVE, "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span) }
+            }
+        }
+    }
+    if tail { .Never } else { result }
+}
+
+/// `({ ... })` (§8.4): a local failure boundary whose value is always a result.
+fn Checker.capture(mut c: Checker, b: ast.Block, hint: Option<Ty>) -> Ty {
+    let row = c.store.open_row()
+    let expected: Option<Ty> = .None
+    if hint is .Some(h) { if is_result(h) { expected = .Some(h.clone()) } }
+    c.boundaries.push(Boundary { row, capture: true, expected })
+    let sites = std.mem.replace(mut c.tail_sites, [])
+    let _ = c.block(b, true)
+    c.tail_sites = move sites
+    c.complete(c.pop_boundary(), .None, "This block", .Value, .Some(b.span))
+}
+
+/// §8.4: the names an arm binds to the whole error of a result get the errors that no
+/// earlier unguarded arm fully covers.
+fn Checker.narrow_errors(mut c: Checker, pattern: ast.Pattern, earlier: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, row: u64, raised: Vec<str>, columns: Vec<Ty>) {
+    let names: Vec<str> = []
+    c.error_binders(pattern, mut names)
+    if names.is_empty() || earlier.is_empty() { return }
+    let span = pattern.span
+    let ctors = c.base_ctors(columns)
+    let rest: Vec<str> = []
+    for name in raised {
+        let args: Vec<ast.Pattern> = []
+        for _ in c.store.error_fields(name) { args.push(ast.Pattern { kind: .Wild, span }) }
+        let inner = ast.Pattern { kind: .Ctor { name: ast.Ident { name: name.clone(), span }, args }, span }
+        let probe = ast.Pattern { kind: .Ctor { name: ast.Ident { name: "Err", span }, args: [inner] }, span }
+        let rows = earlier.clone()
+        rows.push([probe])
+        let covered = false
+        if (try analyze(rows, guarded, ctors, false, true)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
+        if !covered { rest.push(name.clone()) }
+    }
+    if rest.len() == raised.len() { return }
+    if !c.store.row_fixed(row) {
+        c.deferred_rows.push(DeferredRow { row, names: c.store.row_names(row), message: "The errors remaining in this arm were taken from an error set that was still being inferred; annotate the matched result's type", at: span })
+    }
+    let fixed = c.store.row(rest, true)
+    for n in names { c.scope.define(n, .Error(fixed)) }
+}
+
+/// The names `p` binds to the whole error in `Err`, unless an alias of error constructors
+/// already says which errors it holds.
+fn Checker.error_binders(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
+    match p.kind {
+        .Alias { pattern, .. } => c.error_binders(pattern.view(), mut out)
+        .Or(alts) => { for a in alts { c.error_binders(a, mut out) } }
+        .Ctor { name, args } => { if name.name == "Err" && !args.is_empty() { c.whole_error(args[0], mut out) } }
+        _ => {}
+    }
+}
+
+fn Checker.whole_error(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
+    match p.kind {
+        .Bind(n) => out.push(n.name.clone())
+        .Alias { pattern, name, .. } => {
+            if c.error_names(pattern.view()).is_none() { out.push(name.name.clone()) }
+            c.whole_error(pattern.view(), mut out)
+        }
+        _ => {}
+    }
+}
+
+/// `if guard` on an arm: a pure, infallible `Bool`.
+fn Checker.guard(mut c: Checker, g: ast.Expr) {
+    let row = c.store.open_row()
+    let outer = c.current_req()
+    let level = c.store.level
+    let inner = c.store.reqs.bounded([], Origin { span: g.span, owner: "This guard" }, level)
+    if outer.is_some() { c.set_req(inner) }
+    c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail") })
+    let t = c.expr(g)
+    let _ = c.pop_boundary()
+    if outer is .Some(o) {
+        c.set_req(o)
+        c.store.reqs.edge(inner, o, [])
+    }
+    let _ = c.unify(TYPE_MISMATCH, g.anchor(), "A guard must be a Bool", t, .Bool)
+}
+
+/// `error caused_by cause` (§8.5): constructs `error`; the cause is diagnostic only.
+fn Checker.caused_by(mut c: Checker, error: ast.Expr, cause: ast.Expr) -> Ty {
+    let t = c.store.prune(c.expr_in(error, true))
+    let u = c.store.prune(c.expr_in(cause, true))
+    if !(u is .Error(_)) && is_normal(u) { c.error(TYPE_MISMATCH, "caused_by takes an error occurrence, got ${c.fmt(u)}", cause.anchor()) }
+    if t is .Error(_) || !is_normal(t) { return t }
+    c.error(TYPE_MISMATCH, "caused_by constructs an error, got ${c.fmt(t)}", error.anchor())
+    .Unknown
+}

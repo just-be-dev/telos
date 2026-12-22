@@ -1,0 +1,536 @@
+/// Data (port of telos-check/src/checker/data.rs): `type` declarations, union
+/// constructors, records, and absence (`T?`, `expr?`, `?.`, `??`).
+namespace check
+
+/// The coverage family of a union's constructors.
+fn union_family(name: str) -> str { "union $name" }
+
+fn is_builtin_type(name: str) -> bool { list_has(["Int", "String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) }
+
+// --- declarations -----------------------------------------------------------------
+
+/// Collect `type` declarations, then expand every union's spreads and resolve every
+/// alias once, so cycles and unknown names are reported at the declaration.
+fn Checker.declare_types(mut c: Checker, p: ast.Program) {
+    for d in p.decls {
+        if d is .Type(t) {
+            let name = t.name.name.clone()
+            // `type Option<T> = | Some(T) | None` restates the built-in (§2.3).
+            if name == "Option" || name == "Result" { continue }
+            if c.types.contains(name) || is_builtin_type(name) {
+                c.error(DUPLICATE_DECLARATION, "Duplicate type declaration $name", t.name.span)
+                continue
+            }
+            c.types.insert(name, t.clone())
+        }
+    }
+    for n in names_of(c.types.keys()) {
+        let .Some(d) = c.types.lookup(n) else { continue }
+        match d.body {
+            .Union(_) => {
+                let visiting: Vec<str> = []
+                let _ = c.union_def(d, mut visiting)
+            }
+            .Alias(body) => {
+                if d.params.is_empty() {
+                    let outer = c.type_site
+                    c.type_site = .Some(d.span)
+                    let _ = c.resolve_declared(d, [], d.span)
+                    c.type_site = outer
+                } else {
+                    // A generic alias is checked with its parameters as placeholders.
+                    let saved = std.mem.replace(mut c.decl_params, c.placeholders(d.params))
+                    c.expanding.push(n.clone())
+                    let _ = c.resolve_at(d.span, body)
+                    let _ = try c.expanding.pop()
+                    c.decl_params = move saved
+                }
+            }
+        }
+    }
+}
+
+fn Checker.placeholders(mut c: Checker, params: Vec<ast.Ident>) -> Vec<NamedTy> {
+    let out: Vec<NamedTy> = []
+    for q in params { out.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() }) }
+    out
+}
+
+/// Compute the alternatives of union `d` once into the store; false when it is broken.
+/// `visiting` holds the unions whose spreads are being expanded, to reject a cycle.
+fn Checker.union_def(mut c: Checker, d: ast.TypeDecl, mut visiting: Vec<str>) -> bool {
+    let name = d.name.name.clone()
+    if c.store.unions.contains(name) { return true }
+    if list_has(visiting, name) {
+        c.error(TYPE_DECLARATION, "Union $name expands to itself through spreads only (§2.3.5)", d.span)
+        return false
+    }
+    let .Union(alternatives) = d.body else { return false }
+    visiting.push(name.clone())
+    let scope = c.placeholders(d.params)
+    let params: Vec<u64> = []
+    for q in scope { if q.ty is .Var(v) { params.push(v) } }
+    let saved = std.mem.replace(mut c.decl_params, move scope)
+    let alts: Vec<Alt> = []
+    let failed = false
+    for a in alternatives {
+        match a {
+            .Ctor { name: ctor, fields, .. } => {
+                let types: Vec<Ty> = []
+                for f in fields { types.push(c.resolve_at(d.span, f.ty)) }
+                c.add_alt(mut alts, Alt { owner: name.clone(), name: ctor.name.clone(), fields: types }, d)
+            }
+            .Spread(ty) => {
+                if c.spread(ty, d, mut visiting) is .Some(more) {
+                    for m in more { c.add_alt(mut alts, m, d) }
+                } else { failed = true }
+            }
+        }
+    }
+    c.decl_params = move saved
+    let _ = try visiting.pop()
+    if failed { return false }
+    c.store.unions.insert(name, UnionDef { params, alts })
+    true
+}
+
+/// The instantiated alternatives a spread `..U<X>` contributes.
+fn Checker.spread(mut c: Checker, ty: ast.Type, d: ast.TypeDecl, mut visiting: Vec<str>) -> Option<Vec<Alt>> {
+    let .Name { name, args } = ty.kind else {
+        c.error(TYPE_DECLARATION, "Only a union can be spread into a union", ty.span)
+        return .None
+    }
+    let .Some(target) = c.types.lookup(name.name) else {
+        let known = named_ty(c.decl_params, name.name).is_some()
+        c.error(TYPE_DECLARATION, if known { "Spreading the variant row ${name.name} is not supported yet" } else { "Unknown union ${name.name}" }, ty.span)
+        return .None
+    }
+    if target.body is .Alias(_) {
+        c.error(TYPE_DECLARATION, "${name.name} is not a union and cannot be spread", ty.span)
+        return .None
+    }
+    if target.params.len() != args.len() {
+        c.error(UNKNOWN_TYPE, "${name.name} takes ${target.params.len()} type argument(s)", d.span)
+        return .None
+    }
+    let types: Vec<Ty> = []
+    for a in args { types.push(c.resolve_at(d.span, a)) }
+    if !c.union_def(target, mut visiting) { return .None }
+    .Some(c.store.instantiate_alternatives(name.name, types))
+}
+
+/// Add `alt` to a union under construction: the same identity twice is one case.
+fn Checker.add_alt(mut c: Checker, mut alts: Vec<Alt>, alt: Alt, d: ast.TypeDecl) {
+    for a in alts {
+        if a.owner == alt.owner && a.name == alt.name {
+            let same = a.fields.len() == alt.fields.len()
+            if same { for i in 0..a.fields.len() { if c.fmt(a.fields[i]) != c.fmt(alt.fields[i]) { same = false } } }
+            if !same { c.error(TYPE_DECLARATION, "${d.name.name} includes ${alt.name} twice with different payloads", d.span) }
+            return
+        }
+    }
+    for a in alts {
+        if a.name == alt.name {
+            c.error(TYPE_DECLARATION, "${d.name.name} includes two constructors named ${alt.name}", d.span)
+            return
+        }
+    }
+    alts.push(alt.clone())
+}
+
+/// Register the constructors each union declares for patterns, in declaration order.
+fn Checker.declare_ctors(mut c: Checker, p: ast.Program) {
+    for d in p.decls {
+        if d is .Type(t) { if t.body is .Union(alternatives) {
+            let owner = t.name.name.clone()
+            // Only the declaration that won the name counts.
+            let .Some(kept) = c.types.lookup(owner) else { continue }
+            if kept.span != t.span { continue }
+            for a in alternatives {
+                if a is .Ctor { name, fields, .. } {
+                    let info = CtorInfo { family: union_family(owner), arity: fields.len() }
+                    c.base.push(CtorSig { name: name.name.clone(), info, kind: .Union { owner: owner.clone(), name: name.name.clone() } })
+                }
+            }
+        } }
+    }
+}
+
+/// The declared unions with a constructor named `name`.
+fn Checker.owners_of(c: Checker, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { out.push(owner.clone()) } } }
+    out
+}
+
+// --- type annotations -------------------------------------------------------------
+
+/// A declared type name: an alias expands, a union names itself.
+fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>, span: core.Span) -> Ty {
+    let name = d.name.name.clone()
+    if d.params.len() != args.len() {
+        c.error(UNKNOWN_TYPE, "$name takes ${d.params.len()} type argument(s)", span)
+        return .Unknown
+    }
+    let types = c.resolve_all(args)
+    match d.body {
+        .Union(_) => .Union(name, types)
+        .Alias(body) => {
+            if list_has(c.expanding, name) {
+                c.error(TYPE_DECLARATION, "Type $name is defined in terms of itself (§2.3.5)", span)
+                return .Unknown
+            }
+            let scope: Vec<NamedTy> = []
+            for i in 0..types.len() { scope.push(NamedTy { name: d.params[i].name.clone(), ty: types[i].clone() }) }
+            let saved = std.mem.replace(mut c.decl_params, move scope)
+            c.expanding.push(name)
+            let t = c.resolve(body)
+            let _ = try c.expanding.pop()
+            c.decl_params = move saved
+            t
+        }
+    }
+}
+
+/// `{ name: T, ..R }`.
+fn Checker.resolve_record(mut c: Checker, fields: Vec<ast.FieldType>, rest: Option<ast.Ident>, span: core.Span) -> Ty {
+    let out: Vec<FieldTy> = []
+    for f in fields {
+        let t = c.resolve(f.ty)
+        if field_set(mut out, f.name.name, t) { c.error(RECORD, "Field ${f.name.name} is written twice", c.type_at(span)) }
+    }
+    if rest is .Some(r) {
+        let tail = c.store.fresh()
+        if named_ty(c.type_params, r.name) is .Some(t) { tail = t.clone() }
+        if named_ty(c.decl_params, r.name) is .Some(t) { tail = t.clone() }
+        return .Record(out, .Some(Box.new(tail)))
+    }
+    .Record(out, .None)
+}
+
+// --- constructors -----------------------------------------------------------------
+
+struct CtorType {
+    fields: Vec<Ty>
+    result: Ty
+}
+
+fn Checker.ctor_value(mut c: Checker, k: CtorType) -> Ty { if k.fields.is_empty() { k.result.clone() } else { c.store.pure_fn(k.fields.clone(), k.result.clone()) } }
+
+/// The value of the union constructor `name`, freshly instantiated.
+fn Checker.union_ctor(mut c: Checker, name: str, span: core.Span) -> Option<Ty> {
+    let owners = c.owners_of(name)
+    if owners.is_empty() { return .None }
+    if owners.len() > 1 {
+        c.error(TYPE_DECLARATION, "$name is declared by ${std.text.join(owners, " and ")}; write ${owners[0]}.$name (§2.3.3)", span)
+        return .Some(.Unknown)
+    }
+    if c.instantiate_ctor(owners[0], name) is .Some(k) { .Some(c.ctor_value(k)) } else { .None }
+}
+
+/// Fresh field types of `owner`'s constructor `name` and the union type.
+fn Checker.instantiate_ctor(mut c: Checker, owner: str, name: str) -> Option<CtorType> {
+    let .Some(def) = c.store.unions.lookup(owner) else { return .None }
+    let args: Vec<Ty> = []
+    for _ in def.params { args.push(c.store.fresh()) }
+    for a in c.store.instantiate_alternatives(owner, args) {
+        if a.name == name { return .Some(CtorType { fields: a.fields.clone(), result: .Union(owner.clone(), args.clone()) }) }
+    }
+    .None
+}
+
+/// `Union.Ctor`: a qualified constructor, if `object` names a union no value hides.
+fn Checker.qualified_ctor(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Option<Ty> {
+    let .Var(owner) = object.kind else { return .None }
+    if c.scope.has(owner) || c.globals.contains(owner) || c.decls.contains(owner) { return .None }
+    let .Some(d) = c.types.lookup(owner) else { return .None }
+    if d.body is .Alias(_) { return .None }
+    if c.instantiate_ctor(owner, name) is .Some(k) { return .Some(c.ctor_value(k)) }
+    c.error(UNKNOWN_NAME, "$owner has no constructor $name", at)
+    .Some(.Unknown)
+}
+
+/// A union constructor pattern against `ty`: the matched union decides which identity a
+/// short name means and instantiates its payload.
+fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, name: str, ty: Ty) -> Option<Vec<Ty>> {
+    let t = c.store.prune(ty)
+    if t is .Union(u, args) {
+        for a in c.store.instantiate_alternatives(u, args) { if a.name == name { return .Some(a.fields.clone()) } }
+        c.error(PATTERN, "$name is not a case of ${c.fmt(ty)}", p.span)
+        return .None
+    }
+    let owners = c.owners_of(name)
+    if owners.len() != 1 {
+        c.error(TYPE_DECLARATION, "$name is declared by ${std.text.join(owners, " and ")}; the matched type must say which (§2.3.3)", p.span)
+        return .None
+    }
+    let .Some(k) = c.instantiate_ctor(owners[0], name) else { return .None }
+    if !c.unify(PATTERN, p.span, "Pattern ${format_pattern(p)} cannot match", ty, k.result) { return .None }
+    .Some(k.fields.clone())
+}
+
+/// Give the constructors of every union in `columns` that union's family, in its order,
+/// so coverage compares against the matched union's alternatives (§2.3.4).
+fn Checker.union_families(c: Checker, columns: Vec<Ty>, mut out: Vec<NamedInfo>) {
+    let seen: Set<str> = Set.new()
+    let stack = columns.clone()
+    while (try stack.pop()).ok() is .Some(t) {
+        let q = c.store.prune(t)
+        match q {
+            .Union(name, args) => {
+                if !seen.insert(name.clone()) { continue }
+                let alts = c.store.alternatives(name, args)
+                let kept: Vec<NamedInfo> = []
+                for i in out {
+                    let mine = false
+                    for a in alts { if a.name == i.name { mine = true } }
+                    if !mine { kept.push(i.clone()) }
+                }
+                for a in alts {
+                    for f in a.fields { stack.push(f.clone()) }
+                    kept.push(NamedInfo { name: a.name.clone(), info: CtorInfo { family: union_family(name), arity: a.fields.len() } })
+                }
+                out = kept
+            }
+            .Tuple(items) => { for i in items { stack.push(i.clone()) } }
+            .Option(i) => stack.push(i.view().to_owned())
+            .Result(ok, _) => stack.push(ok.view().to_owned())
+            .Record(fields, _) => { for f in fields { stack.push(f.ty.clone()) } }
+            _ => {}
+        }
+    }
+}
+
+// --- absence ----------------------------------------------------------------------
+
+/// What `expr?` does in a function declared to return `d`.
+fn Checker.absence_target(c: Checker, d: Ty) -> Absence {
+    let t = c.store.prune(d)
+    if t is .Option(_) { return .Option }
+    if t is .Result(ok, _) { if c.store.prune(ok.view()) is .Option(_) { return .ResultOption } }
+    .Unavailable
+}
+
+/// The payload type of an option operand, or `.None` after reporting.
+fn Checker.option_payload(mut c: Checker, t: Ty, what: str, at: core.Span) -> Option<Ty> {
+    let q = c.store.prune(t)
+    match q {
+        .Option(i) => .Some(i.view().to_owned())
+        .Never | .Unknown => .None
+        .Var(_) => {
+            let item = c.store.fresh()
+            let _ = c.unify(TYPE_MISMATCH, at, "", t, ty_option(item.clone()))
+            .Some(item)
+        }
+        .Result(_, _) => {
+            c.error(ABSENCE, "$what expects an option, got ${c.fmt(t)}; use ! to propagate a Result's error (§8.2)", at)
+            .None
+        }
+        _ => {
+            c.error(ABSENCE, "$what expects an option, got ${c.fmt(q)}", at)
+            .None
+        }
+    }
+}
+
+/// `operand?` (§2.3.1), the expression spanning `span`.
+fn Checker.absent(mut c: Checker, operand: ast.Expr, span: core.Span, at: core.Span) -> Ty {
+    let t = c.expr(operand)
+    let payload = c.option_payload(t, "?", at)
+    let b = c.transfer_boundary()
+    let target: Absence = if b is .Some(i) { c.boundaries[i].absence } else { .Unavailable }
+    if target == Absence.Unavailable {
+        c.error(ABSENCE, "? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)", at)
+    }
+    if target == Absence.ResultOption { c.insertions.push(Insertion { span, wrap: .Ok, target: .Absence }) }
+    if target == Absence.Infer { if b is .Some(i) { c.boundaries[i].absence_sites.push(span) } }
+    if payload is .Some(x) { return x.clone() }
+    if c.store.is_never(t) { .Never } else { .Unknown }
+}
+
+/// `object?.name`.
+fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Ty {
+    let t = c.expr(object)
+    let .Some(item) = c.option_payload(t, "?.", at) else { return .Unknown }
+    let field = c.field(item, name, at)
+    let q = c.store.prune(field)
+    if q is .Option(_) || q is .Unknown { field } else { ty_option(field) }
+}
+
+/// `value ?? fallback`.
+fn Checker.coalesce(mut c: Checker, value: ast.Expr, fallback: ast.Expr, at: core.Span) -> Ty {
+    let t = c.expr(value)
+    let payload = c.option_payload(t, "??", at)
+    let f = c.expr(fallback)
+    let .Some(item) = payload else { return .Unknown }
+    c.joined(TYPE_MISMATCH, at, "The fallback of ??", item, f) ?? .Unknown
+}
+
+// --- records ----------------------------------------------------------------------
+
+fn open_record(name: str, field: Ty, rest: Ty) -> Ty { .Record([FieldTy { name: name.clone(), ty: field.clone() }], .Some(Box.new(rest.clone()))) }
+
+/// Field `name` of a value of type `t`; an unknown record gains the field.
+fn Checker.field(mut c: Checker, t: Ty, name: str, at: core.Span) -> Ty {
+    let q = c.store.prune(t)
+    match q {
+        .Never | .Unknown => q.clone()
+        .Var(_) => {
+            let f = c.store.fresh()
+            let rest = c.store.fresh()
+            let _ = c.unify(TYPE_MISMATCH, at, "", t, open_record(name, f, rest))
+            f
+        }
+        .Record(_, _) => {
+            let .Some(v) = c.store.record_view(q) else { return .Unknown }
+            if field_of(v.fields, name) is .Some(f) { return f.clone() }
+            if v.rest.is_some() {
+                let f = c.store.fresh()
+                let rest = c.store.fresh()
+                let _ = c.unify(RECORD, at, "", q, open_record(name, f, rest))
+                return f
+            }
+            c.error(RECORD, "${c.fmt(q)} has no field $name", at)
+            .Unknown
+        }
+        _ => {
+            c.error(NOT_CALLABLE, "Cannot read .$name from ${c.fmt(q)}", at)
+            .Unknown
+        }
+    }
+}
+
+/// `{ name: e, ..r }`: entries in source order; a later explicit field replaces a spread
+/// field, spreads must be disjoint and cannot overwrite an explicit field.
+fn Checker.record(mut c: Checker, entries: Vec<ast.RecordEntry>, hint: Option<Ty>) -> Ty {
+    let fields: Vec<FieldTy> = []
+    let explicit: Vec<str> = []
+    let spread_fields: Vec<str> = []
+    let spreads: u64 = 0
+    let rest: Option<Ty> = .None
+    let never = false
+    for entry in entries {
+        match entry {
+            .Field { name, value } => {
+                if hint is .Some(h) { if h is .Record(known, _) { c.context = field_of(known, name.name) } }
+                let t = c.expr(value)
+                if c.store.is_never(t) { never = true }
+                if !names_add(mut explicit, name.name) { c.error(RECORD, "Field ${name.name} is written twice", name.span) }
+                let _ = field_set(mut fields, name.name, t)
+            }
+            .Spread(e) => {
+                let t = c.expr(e)
+                if c.store.is_never(t) { never = true }
+                if c.store.is_var(t) {
+                    let r = c.store.fresh()
+                    let _ = c.unify(TYPE_MISMATCH, e.anchor(), "", t, .Record([], .Some(Box.new(r))))
+                }
+                let .Some(v) = c.store.record_view(t) else {
+                    let q = c.store.prune(t)
+                    if !(q is .Never) && !(q is .Unknown) { c.error(RECORD, "Only a record can be spread, got ${c.fmt(t)}", e.anchor()) }
+                    continue
+                }
+                spreads += 1
+                if spreads > 1 && (v.rest.is_some() || rest.is_some()) {
+                    c.error(RECORD, "The fields of these spreads are not known to be disjoint (§2.3.2)", e.anchor())
+                }
+                for f in v.fields {
+                    if names_has(explicit, f.name) {
+                        c.error(RECORD, "A spread cannot overwrite the explicit field ${f.name} (§2.3.2)", e.anchor())
+                        continue
+                    }
+                    if !names_add(mut spread_fields, f.name) { c.error(RECORD, "Field ${f.name} comes from two spreads (§2.3.2)", e.anchor()) }
+                    let _ = field_set(mut fields, f.name, f.ty.clone())
+                }
+                if v.rest.is_some() { rest = v.rest.clone() }
+            }
+        }
+    }
+    if never { return .Never }
+    if rest is .Some(r) { .Record(fields, .Some(Box.new(r.clone()))) } else { .Record(fields, .None) }
+}
+
+/// A record pattern against `ty`: its named fields, and the record of the others.
+fn Checker.record_pattern(mut c: Checker, p: ast.Pattern, fields: Vec<ast.FieldPattern>, rest: Option<ast.Ident>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
+    let named: Vec<FieldTy> = []
+    for f in fields {
+        if field_set(mut named, f.name.name, c.store.fresh()) {
+            c.error(PATTERN, "Field ${f.name.name} is named twice in one pattern", p.span)
+            return false
+        }
+    }
+    let tail = c.store.fresh()
+    let shape: Ty = .Record(named.clone(), .Some(Box.new(tail.clone())))
+    if !c.unify(PATTERN, p.span, "Pattern ${format_pattern(p)} cannot match", ty, shape) { return false }
+    let ok = true
+    for f in fields {
+        let t = field_of(named, f.name.name) ?? .Unknown
+        if f.pattern is .Some(sub) { if !c.pattern_into(sub, t, mut bound) { ok = false } } else { bound.push(NamedTy { name: f.name.name.clone(), ty: t }) }
+    }
+    if rest is .Some(r) { bound.push(NamedTy { name: r.name.clone(), ty: .Record([], .Some(Box.new(tail))) }) }
+    ok
+}
+
+// --- statements -------------------------------------------------------------------
+
+/// Check the pattern first so inferred tuple and constructor types are known.
+fn Checker.bind_irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, span: core.Span, place: str) {
+    if c.check_binders(PATTERN, [pattern.clone()], span) && c.pattern(pattern, ty) { c.irrefutable(pattern, ty, place) }
+}
+
+fn Checker.loop_binder(mut c: Checker, binder: ast.Pattern, item: Ty) {
+    match binder.kind {
+        .Wild => {}
+        .Bind(name) => c.scope.define(name.name, item.clone())
+        _ => c.bind_irrefutable(binder, item, binder.span, "A for loop pattern")
+    }
+}
+
+/// `root.a[i].b = value` (§5.3, §5.3.1). Indices are checked before the value.
+fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, value: ast.Expr, span: core.Span) -> Ty {
+    let never = false
+    let only_fields = true
+    for s in path {
+        if s is .Index { index, .. } {
+            only_fields = false
+            let i = c.expr(index)
+            if c.store.is_never(i) { never = true }
+            let _ = c.flow(TYPE_MISMATCH, index.anchor(), "Index", i, .Int)
+        }
+    }
+    let t = c.expr(value)
+    if c.store.is_never(t) { never = true }
+    let .Some(cell) = c.scope.lookup(root.name) else {
+        c.unknown_target(root.name, span)
+        return .Unknown
+    }
+    if !cell.mutable {
+        c.error(IMMUTABLE_ASSIGN, "Cannot update ${if only_fields { "a field" } else { "an element" }} of immutable binding ${root.name}; declare it with mut (§5.3)", span)
+        return .Unknown
+    }
+    c.touch(cell, root.span)
+    let current = cell.ty.clone()
+    let place = root.name.clone()
+    for s in path {
+        match s {
+            .Field(name) => {
+                current = c.field(current, name.name, name.span)
+                place.push(".")
+                place.push(name.name)
+            }
+            .Index { open, .. } => {
+                let item = c.store.fresh()
+                let _ = c.flow(TYPE_MISMATCH, open, "Indexing $place", current, ty_list(item.clone()))
+                current = move item
+                place.push("[_]")
+            }
+        }
+    }
+    let _ = c.flow(TYPE_MISMATCH, span, "Assignment to $place", t, current)
+    if never { .Never } else { .Unit }
+}
+
+/// Assignment to a name that is no local binding.
+fn Checker.unknown_target(mut c: Checker, name: str, span: core.Span) {
+    if c.globals.contains(name) || c.decls.contains(name) { c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding $name", span) } else { c.error(UNKNOWN_NAME, "Unknown variable $name", span) }
+}

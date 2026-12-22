@@ -1,0 +1,51 @@
+/// The result of checking (port of the parts of telos-check/src/report.rs that
+/// `check --types` needs; signatures and host interfaces are not ported).
+namespace check
+
+@derive(Copy, Eq)
+pub enum Status { Verified, Incomplete, Rejected }
+
+pub fn Status.of(diagnostics: Vec<core.Diagnostic>) -> Status {
+    let incomplete = false
+    for d in diagnostics {
+        if d.severity == core.Severity.Error { return .Rejected }
+        if d.severity == core.Severity.Incomplete { incomplete = true }
+    }
+    if incomplete { .Incomplete } else { .Verified }
+}
+
+pub fn Status.as_str(s: Status) -> str {
+    match s { .Verified => "verified", .Incomplete => "incomplete", .Rejected => "rejected" }
+}
+
+/// The constructors added around a completing value (§8.3.2).
+@derive(Copy, Eq)
+pub enum Wrap { Discard, Ok, Some, OkSome }
+
+/// Which part of the value at an insertion's span is wrapped.
+@derive(Copy, Eq)
+pub enum Target { Value, Reply, Absence }
+
+@derive(Copy, Eq)
+pub struct Insertion {
+    pub span: core.Span
+    pub wrap: Wrap
+    pub target: Target
+}
+
+/// `declaration: type`, sorted by name.
+@derive(Eq)
+pub struct DeclType {
+    pub name: str
+    pub ty: str
+}
+
+pub struct CheckReport {
+    pub status: Status
+    pub diagnostics: Vec<core.Diagnostic>
+    pub types: Vec<DeclType>
+    pub insertions: Vec<Insertion>
+    /// The first construct this port does not support, if one was met: the rest of
+    /// the report then means nothing.
+    pub unported: Option<str>
+}

@@ -1,0 +1,308 @@
+/// What this port does not support, found before checking starts. Everything here is
+/// something the Rust checker handles; a program that uses it gets no verdict.
+namespace check
+
+struct Gate {
+    found: Option<str>
+    aliases: Vec<str>
+    /// Declared types that are not also constructors or errors.
+    plain_types: Vec<str>
+}
+
+fn Gate.stop(mut g: Gate, what: str) { if g.found.is_none() { g.found = .Some(what.clone()) } }
+
+/// A name of the prelude whose typing needs machinery that is not ported.
+fn Gate.name(mut g: Gate, name: str) {
+    if name.contains(".") && !name.starts_with(".") { g.stop("module-qualified name") }
+    if name.starts_with("[") { g.stop("record label parameter") }
+    if name.contains("#row") { g.stop("member row") }
+    if name == "Iterate" || name == "Reverse" || name == "Reversed" || name == "reversed" { g.stop("traversal prelude") }
+    if name == "Wait" { g.stop("Wait") }
+    if name == "Task" { g.stop("Task") }
+    if name == "actor" { g.stop("actor") }
+    if name == "File" { g.stop("File") }
+}
+
+fn Gate.types(mut g: Gate, items: Vec<ast.Type>) { for t in items { g.type_(t) } }
+
+fn Gate.opt_type(mut g: Gate, t: Option<ast.Type>) { if t is .Some(x) { g.type_(x) } }
+
+fn Gate.type_(mut g: Gate, t: ast.Type) {
+    match t.kind {
+        .Name { name, args } => {
+            g.name(name.name)
+            if name.name == "Impl" { g.stop("installer type Impl<..>") }
+            if name.name == "Effect" { g.stop("request type Effect<..>") }
+            g.types(args)
+        }
+        .Tuple(items) | .Union(items) => g.types(items)
+        .Record { fields, .. } => {
+            for f in fields {
+                g.name(f.name.name)
+                g.type_(f.ty)
+            }
+        }
+        .Fn { params, ret, reqs } => {
+            g.types(params)
+            if ret is .Some(r) { g.type_(r.view()) }
+            g.reqs(reqs)
+        }
+        .Full { .. } => g.stop("full row ..R")
+        .Hole | .Spread(_) => {}
+    }
+}
+
+fn Gate.reqs(mut g: Gate, reqs: Option<ast.Requires>) {
+    if reqs is .Some(r) {
+        for a in r.args { if !a.is_empty() { g.stop("generic effect") } }
+        for b in r.bindings { if b.is_some() { g.stop("named requirement") } }
+        if r.effects is .Some(names) { for n in names { g.name(n.name) } }
+    }
+}
+
+fn Gate.params(mut g: Gate, params: Vec<ast.Param>) { for q in params { g.opt_type(q.ty) } }
+
+fn Gate.patterns(mut g: Gate, items: Vec<ast.Pattern>) { for i in items { g.pattern(i) } }
+
+fn Gate.pattern(mut g: Gate, p: ast.Pattern) {
+    match p.kind {
+        .Tuple(items) | .Or(items) => g.patterns(items)
+        .Ctor { name, args } => {
+            g.name(name.name)
+            // Rust's module linker, another crate, rejects this before checking.
+            if list_has(g.plain_types, name.name) { g.stop("module linker (type as a constructor)") }
+            g.patterns(args)
+        }
+        .Request { .. } => g.stop("request pattern")
+        .Alias { pattern, .. } => g.pattern(pattern.view())
+        .Record { fields, .. } => {
+            for f in fields {
+                g.name(f.name.name)
+                if f.pattern is .Some(q) { g.pattern(q) }
+            }
+        }
+        .Wild | .Bind(_) | .Lit(_) | .Range { .. } => {}
+    }
+}
+
+fn Gate.stmts(mut g: Gate, stmts: Vec<ast.Stmt>) {
+    for s in stmts {
+        match s.kind {
+            .Let { ty, init, .. } => {
+                g.opt_type(ty)
+                g.expr(init)
+            }
+            .Assign { name, value } => {
+                g.name(name.name)
+                g.expr(value)
+            }
+            .Expr(e) => g.expr(e)
+            .LetPattern { pattern, init } => {
+                g.pattern(pattern)
+                g.expr(init)
+            }
+            .SetField { root, path, value } => {
+                g.name(root.name)
+                for x in path { if x is .Index { index, .. } { g.expr(index) } }
+                g.expr(value)
+            }
+        }
+    }
+}
+
+fn Gate.block(mut g: Gate, b: ast.Block) { g.stmts(b.stmts) }
+
+fn Gate.exprs(mut g: Gate, items: Vec<ast.Expr>) { for i in items { g.expr(i) } }
+
+fn Gate.if_(mut g: Gate, i: ast.If) {
+    g.expr(i.cond)
+    g.block(i.then)
+    if i.otherwise is .Some(o) {
+        match o {
+            .Block(b) => g.block(b)
+            .If(inner) => g.if_(inner.view())
+        }
+    }
+}
+
+fn Gate.expr(mut g: Gate, e: ast.Expr) {
+    match e.kind {
+        .Var(n) => g.name(n)
+        .Tuple(items) | .List(items) => g.exprs(items)
+        .Block(b) | .Capture(b) => g.block(b)
+        .Lambda(l) => {
+            let l = l.view()
+            g.params(l.params)
+            g.opt_type(l.ret)
+            g.reqs(l.reqs)
+            g.block(l.body)
+        }
+        .If(i) => g.if_(i.view())
+        .Negate(x) => g.expr(x.view())
+        .Propagate { operand, .. } | .Absent { operand, .. } => g.expr(operand.view())
+        .Binary { left, right, .. } => {
+            g.expr(left.view())
+            g.expr(right.view())
+        }
+        .Index { object, index, .. } => {
+            g.expr(object.view())
+            g.expr(index.view())
+        }
+        .Member { object, name } => {
+            g.name(name.name)
+            if object.view().kind is .Var(n) { if list_has(g.aliases, n) { g.stop("constructor through a type alias") } }
+            g.expr(object.view())
+        }
+        .OptionalMember { object, name, .. } => {
+            g.name(name.name)
+            g.expr(object.view())
+        }
+        .Call { callee, args, .. } => {
+            g.expr(callee.view())
+            for a in args { if a is .Expr(x) { g.expr(x) } }
+        }
+        .With(w) => {
+            let w = w.view()
+            if w.only.is_some() { g.stop("member row") }
+            g.expr(w.implementation)
+            g.expr(w.body)
+        }
+        .Match(m) => {
+            let m = m.view()
+            if m.selected_row.is_some() || !m.impossible_operations.is_empty() { g.stop("member row") }
+            g.expr(m.scrutinee)
+            for arm in m.arms {
+                g.pattern(arm.pattern)
+                if arm.guard is .Some(x) { g.expr(x) }
+                g.expr(arm.body)
+            }
+        }
+        .CausedBy { error, cause, .. } => {
+            g.expr(error.view())
+            g.expr(cause.view())
+        }
+        .Record(entries) => {
+            for x in entries {
+                match x {
+                    .Field { name, value } => {
+                        g.name(name.name)
+                        g.expr(value)
+                    }
+                    .Spread(v) => g.expr(v)
+                }
+            }
+        }
+        .Coalesce { value, fallback, .. } => {
+            g.expr(value.view())
+            g.expr(fallback.view())
+        }
+        .Interp(parts) => { for x in parts { if x is .Expr(v) { g.expr(v) } } }
+        .Loop(l) => {
+            let l = l.view()
+            match l.kind {
+                .Loop => {}
+                .While(cond) => g.expr(cond)
+                .For { binder, items, .. } => {
+                    g.pattern(binder)
+                    g.expr(items)
+                }
+            }
+            g.block(l.body)
+        }
+        .Break(value) | .Return(value) => { if value is .Some(v) { g.expr(v.view()) } }
+        .TypePath(_, _) => g.stop("type-qualified member")
+        .Provision(_) => g.stop("provision list")
+        .Impl(_) => g.stop("implementation expression")
+        .Request(_, _) => g.stop("request description")
+        .Forward { .. } => g.stop("full-row forwarding *")
+        .Evidence(_) | .Incoming { .. } => g.stop("named requirement")
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Continue => {}
+    }
+}
+
+fn Gate.effect(mut g: Gate, e: ast.EffectDecl) {
+    if !e.type_params.is_empty() { g.stop("generic effect") }
+    for i in e.includes { g.name(i.name.name) }
+    for k in e.cases {
+        for q in k.params { g.type_(q.ty) }
+        g.opt_type(k.answer)
+    }
+}
+
+fn Gate.decl(mut g: Gate, d: ast.Decl) {
+    g.name(d.name().name)
+    match d {
+        .Effect(e) => g.effect(e)
+        .Error(e) => g.params(e.fields)
+        .ErrorSet(_) => {}
+        .Impl(i) => {
+            if i.kind == ast.ImplKind.Canonical { g.stop("canonical implementation") }
+            if i.row.is_some() { g.stop("member row") }
+            if !i.effect_args.is_empty() { g.stop("generic effect") }
+            g.name(i.effect.name)
+            g.params(i.params)
+            g.reqs(i.reqs)
+            g.stmts(i.init)
+            for k in i.clauses {
+                g.patterns(k.patterns)
+                g.expr(k.body)
+            }
+            if i.completion is .Some(k) {
+                g.pattern(k.pattern)
+                g.expr(k.body)
+            }
+        }
+        .Fn(f) => {
+            g.params(f.params)
+            g.opt_type(f.ret)
+            g.reqs(f.reqs)
+            g.block(f.body)
+        }
+        .Machine(m) => {
+            if m.inline_effect is .Some(e) { g.effect(e) }
+            g.name(m.effect.name)
+            g.params(m.params)
+            g.reqs(m.reqs)
+            if m.state is .Type(t) { g.type_(t) }
+            if m.state is .Cases(cases) { for k in cases { g.params(k.fields) } }
+            g.stmts(m.init)
+            g.expr(m.initial)
+            for k in m.clauses {
+                g.pattern(k.state)
+                g.patterns(k.patterns)
+                g.expr(k.body)
+            }
+        }
+        .Type(t) => {
+            match t.body {
+                .Alias(x) => g.type_(x)
+                .Union(alternatives) => {
+                    for a in alternatives {
+                        match a {
+                            .Ctor { fields, .. } => { for f in fields { g.type_(f.ty) } }
+                            .Spread(x) => g.type_(x)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The first construct of `p` that is not supported.
+fn gate(p: ast.Program) -> Option<str> {
+    let g = Gate { found: .None, aliases: [], plain_types: [] }
+    let ctors: Vec<str> = []
+    for d in p.decls {
+        if d is .Error(e) { ctors.push(e.name.name.clone()) }
+        if d is .Type(t) {
+            match t.body {
+                .Alias(_) => g.aliases.push(t.name.name.clone())
+                .Union(alternatives) => { for a in alternatives { if a is .Ctor { name, .. } { ctors.push(name.name.clone()) } } }
+            }
+        }
+    }
+    for d in p.decls { if d is .Type(t) { if !list_has(ctors, t.name.name) { g.plain_types.push(t.name.name.clone()) } } }
+    for d in p.decls { g.decl(d) }
+    g.found.clone()
+}

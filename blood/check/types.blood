@@ -1,0 +1,835 @@
+/// Types, type variables, error rows and unification (port of telos-check/src/types.rs).
+/// A type is an owned tree, as in Rust; variables and rows are indices into the Store,
+/// so a trial unification is undone by restoring a copy of the Store's mutable part.
+namespace check
+
+/// The type of a traversal view (spec §2.3.8).
+@derive(Copy, Eq)
+pub enum ViewTy { Stepped, Scalars }
+
+pub fn ViewTy.name(v: ViewTy) -> str { match v { .Stepped => "Stepped", .Scalars => "Scalars" } }
+
+pub fn ViewTy.item(v: ViewTy) -> Ty { match v { .Scalars => .Str, .Stepped => .Int } }
+
+@derive(Eq)
+pub struct FieldTy {
+    pub name: str
+    pub ty: Ty
+}
+
+/// A checker type; see the Rust enum of the same name for each case. Record fields are
+/// sorted by name.
+@derive(Eq)
+pub enum Ty {
+    Int
+    Float
+    Str
+    Bool
+    Unit
+    Never
+    Tuple(Vec<Ty>)
+    Result(Box<Ty>, u64)
+    Option(Box<Ty>)
+    List(Box<Ty>)
+    Range
+    View(ViewTy)
+    Error(u64)
+    Fn(Vec<Ty>, Box<Ty>, u64)
+    State(str)
+    Effect(str)
+    Live(str)
+    Handler(Box<HandlerTy>)
+    Config(Box<HandlerTy>)
+    Record(Vec<FieldTy>, Option<Box<Ty>>)
+    Union(str, Vec<Ty>)
+    Request(Box<Ty>, Box<Ty>)
+    Packed(Box<Ty>)
+    Interface(str, Vec<Ty>)
+    Full(Box<Ty>, Box<Ty>)
+    Shape(Option<u64>, bool)
+    Var(u64)
+    Unknown
+}
+
+/// An `impl` or `machine` before configuration; a configured one (Rust's `ConfigTy`)
+/// has no parameters left.
+@derive(Eq)
+pub struct HandlerTy {
+    pub name: str
+    pub effect: str
+    pub args: Vec<Ty>
+    pub params: Vec<Ty>
+    pub answer: Option<Ty>
+    pub input: Option<Ty>
+    pub deps: u64
+}
+
+pub fn ty_tuple(move items: Vec<Ty>) -> Ty { if items.is_empty() { .Unit } else { .Tuple(move items) } }
+pub fn ty_fn(move params: Vec<Ty>, move ret: Ty, req: u64) -> Ty { .Fn(move params, Box.new(move ret), req) }
+pub fn ty_result(move ok: Ty, row: u64) -> Ty { .Result(Box.new(move ok), row) }
+pub fn ty_option(move item: Ty) -> Ty { .Option(Box.new(move item)) }
+pub fn ty_list(move item: Ty) -> Ty { .List(Box.new(move item)) }
+
+/// A failed constraint; the checker turns it into a located diagnostic.
+pub struct Mismatch {
+    pub message: str
+    /// The failure came from an error set, not from the shape of a type.
+    pub row: bool
+}
+
+fn shape_error(move message: str) -> Mismatch { Mismatch { message: move message, row: false } }
+fn row_error(move message: str) -> Mismatch { Mismatch { message: move message, row: true } }
+
+struct VarSlot {
+    bound: Option<Ty>
+    level: u32
+    rigid: Option<str>
+}
+
+struct RowSlot {
+    link: Option<u64>
+    names: Vec<str>
+    fixed: bool
+    level: u32
+    comparable: bool
+}
+
+/// A generalized type: variables deeper than `level` are copied on each use.
+pub struct Scheme {
+    pub level: u32
+    pub ty: Ty
+}
+
+pub fn Scheme.mono(move ty: Ty) -> Scheme { Scheme { level: std.u32.MAX, ty: move ty } }
+
+@derive(Copy, Eq)
+enum Mode { Unify, Flow }
+
+/// The copies made by one instantiation.
+struct Maps {
+    tmap: Map<u64, Ty>
+    rmap: Map<u64, u64>
+    qmap: Map<u64, u64>
+}
+
+/// Names with lists, e.g. an effect's included effects.
+pub struct NameList {
+    pub name: str
+    pub all: Vec<str>
+}
+
+/// One alternative of a tagged union: its identity and its payload.
+pub struct Alt {
+    pub owner: str
+    pub name: str
+    pub fields: Vec<Ty>
+}
+
+pub struct UnionDef {
+    pub params: Vec<u64>
+    pub alts: Vec<Alt>
+}
+
+@derive(Eq)
+pub struct Equation {
+    pub id: u64
+    pub ty: Ty
+}
+
+/// What a trial unification can change. Rust clones the whole Store, whose declaration
+/// tables are shared by Rc; here they stay outside the copied part.
+pub struct Snapshot {
+    vars: Vec<VarSlot>
+    rows: Vec<RowSlot>
+    reqs: Reqs
+    equations: Vec<Equation>
+}
+
+pub struct Store {
+    vars: Vec<VarSlot>
+    rows: Vec<RowSlot>
+    pub reqs: Reqs
+    pub level: u32
+    equations: Vec<Equation>
+    refining: bool
+    /// The declared tagged unions.
+    pub unions: Map<str, UnionDef>
+    /// The declared errors' payload types.
+    pub errors: Map<str, Vec<Ty>>
+    /// Each effect's transitively included effects.
+    pub includes: Map<str, Vec<str>>
+}
+
+pub fn Store.new() -> Store {
+    Store { vars: [], rows: [], reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new() }
+}
+
+pub fn Store.save(s: Store) -> Snapshot {
+    Snapshot { vars: s.vars.clone(), rows: s.rows.clone(), reqs: s.reqs.clone(), equations: s.equations.clone() }
+}
+
+pub fn Store.restore(mut s: Store, move old: Snapshot) {
+    let Snapshot { vars, rows, reqs, equations } = move old
+    s.vars = move vars
+    s.rows = move rows
+    s.reqs = move reqs
+    s.equations = move equations
+}
+
+/// An implementation without a name a program can write.
+fn anonymous(name: str) -> bool { name.is_empty() || name.starts_with("impl ") }
+
+fn row_text(names: Vec<str>) -> str { if names.is_empty() { "Never" } else { std.text.join(names, " | ") } }
+
+/// Whether effect `outer` includes `inner`.
+pub fn Store.has_included(s: Store, outer: str, inner: str) -> bool {
+    if s.includes.get_view(outer) is .Some(all) { list_has(all, inner) } else { false }
+}
+
+fn Store.new_var(mut s: Store, level: u32, move rigid: Option<str>) -> Ty {
+    s.vars.push(VarSlot { bound: .None, level, rigid: move rigid })
+    .Var(s.vars.len() - 1)
+}
+
+pub fn Store.fresh(mut s: Store) -> Ty {
+    let level = s.level
+    s.new_var(level, .None)
+}
+
+pub fn Store.member_binder(mut s: Store, name: str) -> Ty { s.new_var(0, .Some(name.clone())) }
+
+/// A rigid variable for the written type parameter `name`.
+pub fn Store.rigid(mut s: Store, name: str) -> Ty {
+    let level = s.level
+    s.new_var(level, .Some(name.clone()))
+}
+
+pub fn Store.is_var(s: Store, t: Ty) -> bool { s.prune(t) is .Var(_) }
+pub fn Store.is_never(s: Store, t: Ty) -> bool { s.prune(t) is .Never }
+
+/// The rigid variable `t` is, if any.
+pub fn Store.rigid_of(s: Store, t: Ty) -> Option<u64> { s.is_rigid(s.prune(t)) }
+
+fn Store.is_rigid(s: Store, t: Ty) -> Option<u64> {
+    if t is .Var(v) && s.vars[v].rigid.is_some() { .Some(v) } else { .None }
+}
+
+/// Make a rigid variable an ordinary one, to be generalized like any variable.
+pub fn Store.release(mut s: Store, t: Ty) { if s.rigid_of(t) is .Some(v) { s.vars[v].rigid = .None } }
+
+/// Assume `id = t` until `forget` drops the assumptions made after a mark.
+pub fn Store.assume(mut s: Store, id: u64, move ty: Ty) { s.equations.push(Equation { id, ty: move ty }) }
+
+pub fn Store.assumptions(s: Store) -> u64 { s.equations.len() }
+
+pub fn Store.forget(mut s: Store, mark: u64) { if s.equations.len() > mark { s.equations.truncate(mark) } }
+
+pub fn Store.in_force(s: Store) -> Vec<Equation> { s.equations.clone() }
+
+pub fn Store.reassume(mut s: Store, saved: Vec<Equation>) -> u64 {
+    let mark = s.equations.len()
+    for e in saved { s.equations.push(e.clone()) }
+    mark
+}
+
+fn Store.equation(s: Store, v: u64) -> Option<Ty> {
+    let i = s.equations.len()
+    while i > 0 {
+        i -= 1
+        if s.equations[i].id == v { return .Some(s.equations[i].ty.clone()) }
+    }
+    .None
+}
+
+/// A fresh inferred requirement row.
+pub fn Store.req(mut s: Store) -> u64 {
+    let level = s.level
+    s.reqs.fresh(level)
+}
+
+pub fn Store.pure_fn(mut s: Store, move params: Vec<Ty>, move ret: Ty) -> Ty {
+    let req = s.req()
+    ty_fn(move params, move ret, req)
+}
+
+pub fn Store.row(mut s: Store, names: Vec<str>, fixed: bool) -> u64 {
+    let level = s.level
+    s.rows.push(RowSlot { link: .None, names: names_of(names), fixed, level, comparable: false })
+    s.rows.len() - 1
+}
+
+pub fn Store.open_row(mut s: Store) -> u64 { s.row([], false) }
+
+/// Follow bound variables to the type they stand for (one level deep).
+pub fn Store.prune(s: Store, t: Ty) -> Ty {
+    match t {
+        .Var(v) => {
+            if s.vars[v].bound is .Some(b) { return s.prune(b) }
+            .Var(v)
+        }
+        .Full(payload, row) => {
+            if s.prune(row.view()) is .Shape(fail_row, absent) {
+                let out = payload.view().to_owned()
+                if absent { out = ty_option(move out) }
+                if fail_row is .Some(r) { out = ty_result(move out, r) }
+                return s.prune(out)
+            }
+            t.clone()
+        }
+        _ => t.clone()
+    }
+}
+
+pub fn Store.find_row(s: Store, r: u64) -> u64 {
+    let at = r
+    while s.rows[at].link is .Some(next) { at = next }
+    at
+}
+
+pub fn Store.row_names(s: Store, r: u64) -> Vec<str> { s.rows[s.find_row(r)].names.clone() }
+
+pub fn Store.row_fixed(s: Store, r: u64) -> bool { s.rows[s.find_row(r)].fixed }
+
+/// Close an inferred error row to the errors it holds now.
+pub fn Store.fix_row(mut s: Store, r: u64) {
+    let root = s.find_row(r)
+    s.rows[root].fixed = true
+}
+
+pub fn Store.format_row(s: Store, r: u64) -> str { row_text(s.row_names(r)) }
+
+fn Store.lower_row_level(mut s: Store, r: u64, level: u32) {
+    let root = s.find_row(r)
+    if s.rows[root].level > level { s.rows[root].level = level }
+}
+
+/// Equate two rows. An inferred row may grow into a fixed one.
+pub fn Store.unify_rows(mut s: Store, a: u64, b: u64) fails { Mismatch } {
+    let x = s.find_row(a)
+    let y = s.find_row(b)
+    if x == y { return }
+    if s.rows[x].fixed && s.rows[y].fixed {
+        if s.rows[x].names != s.rows[y].names {
+            fail row_error("error sets differ: ${row_text(s.rows[x].names)} vs ${row_text(s.rows[y].names)}")
+        }
+        s.rows[y].link = .Some(x)
+        if s.rows[y].comparable { s.rows[x].comparable = true }
+        s.check_comparable_row(x)?
+        return
+    }
+    let keep = if s.rows[y].fixed { y } else { x }
+    let gone = if s.rows[y].fixed { x } else { y }
+    let gone_names = s.rows[gone].names.clone()
+    if s.rows[keep].fixed {
+        let extra = names_minus(gone_names, s.rows[keep].names)
+        if !extra.is_empty() { fail s.not_declared(extra, keep) }
+    } else { names_extend(mut s.rows[keep].names, gone_names) }
+    let gone_level = s.rows[gone].level
+    if gone_level < s.rows[keep].level { s.rows[keep].level = gone_level }
+    if s.rows[gone].comparable { s.rows[keep].comparable = true }
+    s.rows[gone].link = .Some(keep)
+    s.check_comparable_row(keep)?
+}
+
+/// A compared error set may hold only errors whose payloads are comparable.
+fn Store.check_comparable_row(s: Store, r: u64) fails { Mismatch } {
+    let root = s.find_row(r)
+    if !s.rows[root].comparable { return }
+    for name in s.rows[root].names {
+        for field in s.error_fields(name) {
+            if s.incomparable(field) is .Some(bad) {
+                fail row_error("error $name carries ${s.format(bad)} values, which cannot be compared with == or !=, and values of this error set are compared")
+            }
+        }
+    }
+}
+
+pub fn Store.error_fields(s: Store, name: str) -> Vec<Ty> {
+    s.errors.lookup(name) ?? []
+}
+
+fn Store.not_declared(s: Store, extra: Vec<str>, declared: u64) -> Mismatch {
+    row_error("${row_text(extra)} is not in the declared error set ${row_text(s.rows[declared].names)}")
+}
+
+/// Let `actual` flow into `expected`, widening allowed (§8.3.2).
+pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch } {
+    let a = s.find_row(actual)
+    let e = s.find_row(expected)
+    if a == e { return }
+    if s.rows[e].fixed {
+        let extra = names_minus(s.rows[a].names, s.rows[e].names)
+        if !extra.is_empty() { fail s.not_declared(extra, e) }
+        if !s.rows[a].fixed { s.unify_rows(a, e)? }
+        return
+    }
+    if s.rows[a].fixed {
+        let names = s.rows[a].names.clone()
+        names_extend(mut s.rows[e].names, names)
+        let level = s.rows[a].level
+        s.lower_row_level(e, level)
+        s.check_comparable_row(e)?
+        return
+    }
+    s.unify_rows(a, e)?
+}
+
+/// Add failures to an inferred row, or check them against a fixed one.
+pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch } {
+    let root = s.find_row(r)
+    let extra = names_minus(names, s.rows[root].names)
+    if extra.is_empty() { return }
+    if s.rows[root].fixed { fail s.not_declared(extra, root) }
+    names_extend(mut s.rows[root].names, names)
+    s.check_comparable_row(root)?
+}
+
+/// The types directly inside a pruned type, in the order Rust's walkers visit them.
+/// Rust repeats this match in seven functions; Blood has no callbacks in fields but
+/// needs none here.
+fn parts(t: Ty) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    match t {
+        .Tuple(items) | .Interface(_, items) | .Union(_, items) => { out = items.clone() }
+        .Result(ok, _) => out.push(ok.view().to_owned())
+        .Packed(i) | .Option(i) | .List(i) => out.push(i.view().to_owned())
+        .Record(fields, rest) => {
+            for f in fields { out.push(f.ty.clone()) }
+            if rest is .Some(r) { out.push(r.view().to_owned()) }
+        }
+        .Fn(params, ret, _) => {
+            out = params.clone()
+            out.push(ret.view().to_owned())
+        }
+        .Handler(h) | .Config(h) => {
+            let v = h.view()
+            for p in v.params { out.push(p.clone()) }
+            for p in v.args { out.push(p.clone()) }
+            if v.answer is .Some(a) { out.push(a.clone()) }
+            if v.input is .Some(a) { out.push(a.clone()) }
+        }
+        .Request(a, b) | .Full(a, b) => {
+            out.push(a.view().to_owned())
+            out.push(b.view().to_owned())
+        }
+        _ => {}
+    }
+    out
+}
+
+fn Store.occurs_adjust(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
+    let level = s.vars[v].level
+    let p = s.prune(t)
+    match p {
+        .Var(w) => {
+            if w == v { fail shape_error("a value would need an infinite type") }
+            if s.vars[w].level > level { s.vars[w].level = level }
+        }
+        .Result(ok, row) => {
+            s.occurs_adjust(v, ok.view())?
+            s.lower_row_level(row, level)
+        }
+        .Error(row) => s.lower_row_level(row, level)
+        .Shape(row, _) => { if row is .Some(r) { s.lower_row_level(r, level) } }
+        _ => { for i in parts(p) { s.occurs_adjust(v, i)? } }
+    }
+}
+
+fn Store.bind_var(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
+    let p = s.prune(t)
+    if p is .Var(w) && w == v { return }
+    s.occurs_adjust(v, p)?
+    s.vars[v].bound = .Some(move p)
+}
+
+fn Store.mismatch(s: Store, actual: Ty, expected: Ty) -> Mismatch {
+    shape_error("expected ${s.format(expected)}, found ${s.format(actual)}")
+}
+
+/// `Unify` equates two types. `Flow` lets a value of type `actual` be used where
+/// `expected` is required: `Never` flows anywhere and result error rows may widen.
+fn Store.relate(mut s: Store, actual: Ty, expected: Ty, mode: Mode) fails { Mismatch } {
+    let a = s.prune(actual)
+    let e = s.prune(expected)
+    let ra = s.is_rigid(a)
+    let re = s.is_rigid(e)
+    let flowing = mode == Mode.Flow
+    if a is .Unknown || e is .Unknown { return }
+    if a is .Var(x) {
+        if e is .Var(y) && x == y { return }
+        if ra.is_none() {
+            s.bind_var(x, e)?
+            return
+        }
+    }
+    if flowing && a is .Never { if e is .Var(_) { return } }
+    if e is .Var(y) && re.is_none() {
+        s.bind_var(y, a)?
+        return
+    }
+    if flowing && a is .Never { return }
+    // A rigid parameter equals only itself, or what a local equation makes it.
+    if ra is .Some(x) { if s.equation(x) is .Some(t) {
+        s.relate(t, e, mode)?
+        return
+    } }
+    if re is .Some(y) { if s.equation(y) is .Some(t) {
+        s.relate(a, t, mode)?
+        return
+    } }
+    if s.refining {
+        if ra is .Some(x) && !s.mentions(e, x) {
+            s.assume(x, e.clone())
+            return
+        }
+        if re is .Some(y) && !s.mentions(a, y) {
+            s.assume(y, a.clone())
+            return
+        }
+    }
+    if a is .Full(p, r) {
+        if e is .Full(q, t) {
+            s.relate_in(r.view(), t.view(), .Unify, a, e)?
+            s.relate_in(p.view(), q.view(), mode, a, e)?
+            return
+        }
+        if s.is_open_row(r.view()) {
+            s.decompose(e, p.view(), r.view(), mode, true)?
+            return
+        }
+    }
+    if e is .Full(q, t) { if s.is_open_row(t.view()) {
+        s.decompose(a, q.view(), t.view(), mode, false)?
+        return
+    } }
+    match (a, e) {
+        (.Int, .Int) | (.Float, .Float) | (.Str, .Str) | (.Bool, .Bool) | (.Unit, .Unit) | (.Range, .Range) | (.Never, .Never) => {}
+        (.View(x), .View(y)) if x == y => {}
+        (.Tuple(xs), .Tuple(ys)) if xs.len() == ys.len() => s.relate_all(xs, ys, mode, a, e)?
+        (.Result(xo, xr), .Result(yo, yr)) => {
+            s.relate_in(xo.view(), yo.view(), mode, a, e)?
+            let rows = if flowing { try s.flow_row(xr, yr) } else { try s.unify_rows(xr, yr) }
+            if rows is .Err(m) { fail row_error("${m.message} (expected ${s.format(e)}, found ${s.format(a)})") }
+        }
+        (.Option(x), .Option(y)) | (.List(x), .List(y)) => s.relate_in(x.view(), y.view(), mode, a, e)?
+        (.Error(x), .Error(y)) => { if flowing { s.flow_row(x, y)? } else { s.unify_rows(x, y)? } }
+        (.Fn(xp, xr, xq), .Fn(yp, yr, yq)) => {
+            if xp.len() != yp.len() {
+                fail shape_error("expected a function of ${yp.len()} argument(s), found one of ${xp.len()}")
+            }
+            s.relate_all(xp, yp, .Unify, a, e)?
+            s.relate_in(xr.view(), yr.view(), mode, a, e)?
+            let left = s.reqs.layout(xq) ?? []
+            let right = s.reqs.layout(yq) ?? []
+            if !left.is_empty() && !right.is_empty() {
+                if left.len() != right.len() { fail shape_error("incompatible callable requirements") }
+                for i in 0..left.len() {
+                    if left[i].name != right[i].name || left[i].args.len() != right[i].args.len() {
+                        fail shape_error("incompatible callable requirements")
+                    }
+                    s.relate_all(left[i].args, right[i].args, .Unify, a, e)?
+                }
+            }
+            s.reqs.join_layouts(xq, yq)
+            if flowing { s.reqs.flow(xq, yq) } else { s.reqs.equate(xq, yq) }
+        }
+        (.Record(_, _), .Record(_, _)) => s.relate_records(a, e, mode)?
+        (.Union(_, _), .Union(_, _)) => s.relate_unions(a, e, mode)?
+        (.State(x), .State(y)) if x == y => {}
+        (.Effect(x), .Effect(y)) | (.Effect(x), .Live(y)) | (.Live(x), .Effect(y)) if x == y => {}
+        (.Live(x), .Live(y)) if x == y || flowing && s.has_included(x, y) => {}
+        (.Request(x, _), .Packed(y)) if flowing => s.relate_in(x.view(), y.view(), .Unify, a, e)?
+        (.Packed(x), .Packed(y)) => {
+            if flowing {
+                let from_ty = s.prune(x.view())
+                let to_ty = s.prune(y.view())
+                if from_ty is .Interface(src, args) { if to_ty is .Interface(dst, _) {
+                    if src == "#empty_effect" { return }
+                    if proper_suffix(src, dst) {
+                        s.relate_in(.Interface(dst.clone(), args.clone()), y.view(), .Unify, a, e)?
+                        return
+                    }
+                } }
+            }
+            s.relate_in(x.view(), y.view(), .Unify, a, e)?
+        }
+        (.Request(x, p), .Request(y, q)) => {
+            s.relate_in(x.view(), y.view(), .Unify, a, e)?
+            s.relate_in(p.view(), q.view(), .Unify, a, e)?
+        }
+        (.Interface(x, p), .Interface(y, q)) if x == y && p.len() == q.len() => s.relate_all(p, q, .Unify, a, e)?
+        (.Shape(xf, xa), .Shape(yf, ya)) if xa == ya => {
+            if xf.is_none() && yf.is_none() { return }
+            if xf is .Some(x) && yf is .Some(y) {
+                if flowing { s.flow_row(x, y)? } else { s.unify_rows(x, y)? }
+                return
+            }
+            fail s.mismatch(a, e)
+        }
+        (.Handler(xb), .Handler(yb)) => {
+            let x = xb.view()
+            let y = yb.view()
+            if !same_handler(x, y) { fail s.mismatch(a, e) }
+            s.relate_handlers(x, y, a, e)?
+        }
+        (.Config(xb), .Config(yb)) => {
+            let x = xb.view()
+            let y = yb.view()
+            if !same_handler(x, y) { fail s.mismatch(a, e) }
+            s.relate_handlers(x, y, a, e)?
+        }
+        _ => fail s.mismatch(a, e)
+    }
+}
+
+fn Store.relate_all(mut s: Store, xs: Vec<Ty>, ys: Vec<Ty>, mode: Mode, a: Ty, e: Ty) fails { Mismatch } {
+    for i in 0..std.num.min(xs.len(), ys.len()) { s.relate_in(xs[i], ys[i], mode, a, e)? }
+}
+
+/// An installer type `Impl<A, E>` (empty name) admits any installer of `E` with those
+/// parameters (spec §6.1.8).
+fn same_handler(x: HandlerTy, y: HandlerTy) -> bool {
+    x.name == y.name || (anonymous(x.name) || anonymous(y.name)) && x.effect == y.effect && x.params.len() == y.params.len() && x.args.len() == y.args.len()
+}
+
+fn Store.relate_handlers(mut s: Store, x: HandlerTy, y: HandlerTy, a: Ty, e: Ty) fails { Mismatch } {
+    s.relate_all(x.params, y.params, .Unify, a, e)?
+    s.relate_all(x.args, y.args, .Unify, a, e)?
+    if x.answer is .Some(p) { if y.answer is .Some(q) { s.relate_in(p, q, .Unify, a, e)? } }
+    if x.input is .Some(p) { if y.input is .Some(q) { s.relate_in(p, q, .Unify, a, e)? } }
+    s.reqs.equate(x.deps, y.deps)
+}
+
+/// The declared family of a member row and its depth: `F#row2`.
+pub fn row_family(name: str) -> (str, u64) {
+    let at = name.find("#row") ?? name.len()
+    if at < name.len() {
+        let n = (try std.num.parse_u64(name[at + 4..name.len()].clone())).ok()
+        if n is .Some(i) { return (name[0..at].clone(), i) }
+    }
+    (name.clone(), 0)
+}
+
+pub fn proper_suffix(src: str, dst: str) -> bool {
+    let a = row_family(src)
+    let b = row_family(dst)
+    a.0 == b.0 && a.1 > b.1
+}
+
+/// Whether `row` is a full row variable that a concrete type may still bind.
+fn Store.is_open_row(s: Store, row: Ty) -> bool { s.is_var(row) && s.rigid_of(row).is_none() }
+
+/// Match a concrete type against `payload ..row` with `row` unbound: the maximal outer
+/// decomposition of §8.3.1.
+fn Store.decompose(mut s: Store, t: Ty, payload: Ty, row: Ty, mode: Mode, full_is_actual: bool) fails { Mismatch } {
+    let rest = s.prune(t)
+    let fail_row: Option<u64> = .None
+    let absent = false
+    if rest is .Result(ok, r) {
+        fail_row = .Some(r)
+        rest = s.prune(ok.view())
+    }
+    if rest is .Option(item) {
+        absent = true
+        rest = s.prune(item.view())
+    }
+    s.relate(row, .Shape(fail_row, absent), .Unify)?
+    if full_is_actual { s.relate(payload, rest, mode)? } else { s.relate(rest, payload, mode)? }
+}
+
+fn Store.relate_in(mut s: Store, actual: Ty, expected: Ty, mode: Mode, outer_a: Ty, outer_e: Ty) fails { Mismatch } {
+    let r = try s.relate(actual, expected, mode)
+    if r is .Err(m) {
+        if m.message.contains("(expected ") { fail m.clone() }
+        fail Mismatch { message: "${m.message} (expected ${s.format(outer_e)}, found ${s.format(outer_a)})", row: m.row }
+    }
+}
+
+pub fn Store.unify(mut s: Store, a: Ty, b: Ty) fails { Mismatch } { s.relate(a, b, .Unify)? }
+
+/// Unify, treating the written type parameters in scope as unknowns (spec §5.9.1).
+pub fn Store.refine(mut s: Store, a: Ty, b: Ty) fails { Mismatch } {
+    let was = s.refining
+    s.refining = true
+    let out = try s.relate(a, b, .Unify)
+    s.refining = was
+    if out is .Err(m) { fail m.clone() }
+}
+
+/// Whether `t` mentions the variable `v`, following the local equations.
+fn Store.mentions(s: Store, t: Ty, v: u64) -> bool {
+    let seen: Set<u64> = Set.new()
+    let todo: Vec<Ty> = [t.clone()]
+    while (try todo.pop()).ok() is .Some(t) {
+        let vars: Set<u64> = Set.new()
+        s.free_vars(t, mut vars)
+        for w in vars.items_view() {
+            if w == v { return true }
+            if seen.insert(w) { if s.equation(w) is .Some(eq) { todo.push(eq.clone()) } }
+        }
+    }
+    false
+}
+
+pub fn Store.flow(mut s: Store, actual: Ty, expected: Ty) fails { Mismatch } { s.relate(actual, expected, .Flow)? }
+
+/// The common type of two branches. `Never` gives way to the other branch. Two results
+/// join their error rows into a fresh inferred row.
+pub fn Store.join(mut s: Store, a: Ty, b: Ty) -> Ty fails { Mismatch } {
+    let x = s.prune(a)
+    let y = s.prune(b)
+    if x is .Never { return y }
+    if y is .Never { return x }
+    if x is .Result(xo, xr) { if y is .Result(yo, yr) {
+        s.unify(xo.view(), yo.view())?
+        let rx = s.find_row(xr)
+        let ry = s.find_row(yr)
+        if rx == ry { return x.clone() }
+        if !s.rows[rx].fixed && !s.rows[ry].fixed {
+            s.unify_rows(rx, ry)?
+            return x.clone()
+        }
+        let names = s.rows[rx].names.clone()
+        names_extend(mut names, s.rows[ry].names)
+        let merged = s.row(names, false)
+        if !s.rows[rx].fixed { s.unify_rows(rx, merged)? }
+        if !s.rows[ry].fixed { s.unify_rows(ry, merged)? }
+        return .Result(xo.clone(), merged)
+    } }
+    s.unify(x, y)?
+    x
+}
+
+pub struct Instantiated {
+    pub ty: Ty
+    /// The copied requirement rows by their originals.
+    pub rows: Map<u64, u64>
+}
+
+pub fn Store.instantiate(mut s: Store, scheme: Scheme) -> Ty {
+    let Instantiated { ty, rows } = s.instantiate_rows(scheme)
+    ty
+}
+
+fn Store.copy_insts(mut s: Store, mut insts: Vec<Inst>, level: u32, mut m: Maps) {
+    for i in 0..insts.len() {
+        let args = s.copy_all(insts[i].args, level, mut m)
+        insts[i].args = move args
+    }
+}
+
+pub fn Store.instantiate_rows(mut s: Store, scheme: Scheme) -> Instantiated {
+    let m = Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new() }
+    let level = scheme.level
+    let ty = s.copy_ty(scheme.ty, level, mut m)
+    // Rows can refer to callable keys, including a row already copied. The map keeps
+    // insertion order, so an index walks it while it grows.
+    let at: u64 = 0
+    while at < m.qmap.len() {
+        let old = m.qmap.keys_view()[at]
+        at += 1
+        let copy = m.qmap.lookup(old) ?? old
+        if s.reqs.layout(old) is .Some(l) {
+            let layout = l.clone()
+            s.copy_insts(mut layout, level, mut m)
+            s.reqs.set_layout(copy, layout)
+        }
+        if s.reqs.contract(old) is .Some(k) {
+            let c = k.clone()
+            for i in 0..c.folds.len() {
+                let family = s.copy_ty(c.folds[i].family, level, mut m)
+                c.folds[i].family = move family
+            }
+            s.copy_insts(mut c.instances, level, mut m)
+            for i in 0..c.parameters.len() { s.copy_insts(mut c.parameters[i].insts, level, mut m) }
+            for i in 0..c.folds.len() { s.copy_insts(mut c.folds[i].reqs, level, mut m) }
+            s.reqs.set_contract(copy, c)
+        }
+    }
+    let Maps { tmap, rmap, qmap } = move m
+    Instantiated { ty: move ty, rows: move qmap }
+}
+
+fn Store.copy_error_row(mut s: Store, r: u64, level: u32, mut rmap: Map<u64, u64>) -> u64 {
+    let root = s.find_row(r)
+    if s.rows[root].fixed || s.rows[root].level <= level { return root }
+    if rmap.lookup(root) is .Some(c) { return c }
+    let names = s.rows[root].names.clone()
+    let copy = s.row(names, false)
+    s.rows[copy].comparable = s.rows[root].comparable
+    rmap.insert(root, copy)
+    copy
+}
+
+fn Store.copy_all(mut s: Store, items: Vec<Ty>, level: u32, mut m: Maps) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for i in items { out.push(s.copy_ty(i, level, mut m)) }
+    out
+}
+
+fn Store.copy_box(mut s: Store, t: Box<Ty>, level: u32, mut m: Maps) -> Box<Ty> { Box.new(s.copy_ty(t.view(), level, mut m)) }
+
+fn Store.copy_opt(mut s: Store, t: Option<Ty>, level: u32, mut m: Maps) -> Option<Ty> {
+    if t is .Some(x) { .Some(s.copy_ty(x, level, mut m)) } else { .None }
+}
+
+fn Store.copy_handler(mut s: Store, h: HandlerTy, level: u32, mut m: Maps) -> HandlerTy {
+    let params = s.copy_all(h.params, level, mut m)
+    let args = s.copy_all(h.args, level, mut m)
+    let answer = s.copy_opt(h.answer, level, mut m)
+    let input = s.copy_opt(h.input, level, mut m)
+    let at = s.level
+    let deps = s.reqs.copy_row(h.deps, level, at, mut m.qmap)
+    HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, deps }
+}
+
+fn Store.copy_ty(mut s: Store, t: Ty, level: u32, mut m: Maps) -> Ty {
+    let p = s.prune(t)
+    match p {
+        .Var(v) => {
+            if s.vars[v].level <= level { return .Var(v) }
+            if m.tmap.lookup(v) is .Some(c) { return c.clone() }
+            let copy = s.fresh()
+            m.tmap.insert(v, copy.clone())
+            copy
+        }
+        .Tuple(items) => .Tuple(s.copy_all(items, level, mut m))
+        .Result(ok, row) => {
+            let ok = s.copy_box(ok, level, mut m)
+            .Result(move ok, s.copy_error_row(row, level, mut m.rmap))
+        }
+        .Option(i) => .Option(s.copy_box(i, level, mut m))
+        .List(i) => .List(s.copy_box(i, level, mut m))
+        .Packed(i) => .Packed(s.copy_box(i, level, mut m))
+        .Record(fields, rest) => {
+            let out: Vec<FieldTy> = []
+            for f in fields { out.push(FieldTy { name: f.name.clone(), ty: s.copy_ty(f.ty, level, mut m) }) }
+            let tail: Option<Box<Ty>> = .None
+            if rest is .Some(r) { tail = .Some(s.copy_box(r, level, mut m)) }
+            .Record(move out, move tail)
+        }
+        .Union(name, args) => .Union(name.clone(), s.copy_all(args, level, mut m))
+        .Interface(name, args) => .Interface(name.clone(), s.copy_all(args, level, mut m))
+        .Error(row) => .Error(s.copy_error_row(row, level, mut m.rmap))
+        .Fn(params, ret, req) => {
+            let ps = s.copy_all(params, level, mut m)
+            let r = s.copy_box(ret, level, mut m)
+            let at = s.level
+            .Fn(move ps, move r, s.reqs.copy_row(req, level, at, mut m.qmap))
+        }
+        .Handler(h) => .Handler(Box.new(s.copy_handler(h.view(), level, mut m)))
+        .Config(h) => .Config(Box.new(s.copy_handler(h.view(), level, mut m)))
+        .Request(a, b) => {
+            let x = s.copy_box(a, level, mut m)
+            .Request(move x, s.copy_box(b, level, mut m))
+        }
+        .Full(a, b) => {
+            let x = s.copy_box(a, level, mut m)
+            .Full(move x, s.copy_box(b, level, mut m))
+        }
+        .Shape(row, absent) => {
+            if row is .Some(r) { .Shape(.Some(s.copy_error_row(r, level, mut m.rmap)), absent) } else { .Shape(.None, absent) }
+        }
+        _ => p.clone()
+    }
+}

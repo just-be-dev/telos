@@ -1,0 +1,410 @@
+/// Functions, implementations and machines: their scopes, failure boundaries and clause
+/// checks (port of telos-check/src/checker/body.rs).
+namespace check
+
+fn Checker.pop_boundary(mut c: Checker) -> Boundary { (try c.boundaries.pop()).ok() ?? Boundary { row: 0 } }
+
+/// The failure boundary of a function or closure with an optional declared return type.
+fn Checker.fn_boundary(mut c: Checker, name: str, declared: Option<Ty>) -> Boundary {
+    let row = c.store.open_row()
+    let .Some(d) = declared else { return Boundary { row, absence: .Infer } }
+    let absence = c.absence_target(d)
+    let t = c.store.prune(d)
+    match t {
+        .Var(_) | .Unknown => Boundary { row, absence }
+        .Result(_, declared_row) => Boundary { row: declared_row, absence }
+        _ => {
+            let shown = c.fmt(t)
+            Boundary { row, absence, no_layer: .Some("$name fails, but its return type $shown has no error layer; declare Result<$shown, …>") }
+        }
+    }
+}
+
+fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
+    let .Fn(params, ret, req) = sig else { return }
+    let name = d.name.name.clone()
+    c.enter_type_params(name)
+    let saved = std.mem.replace(mut c.scope, Scope.root())
+    c.push_req_frame(req)
+    for i in 0..params.len() { c.scope.define(d.params[i].name.name, params[i].clone()) }
+    let declared: Option<Ty> = .None
+    if d.ret.is_some() { declared = .Some(ret.view().to_owned()) }
+    let b = c.fn_boundary(name, declared)
+    b.returns = true
+    b.expected = declared.clone()
+    c.boundaries.push(move b)
+    let _ = c.block(d.body, true)
+    let completed = c.complete(c.pop_boundary(), declared, name, .Value, .Some(d.body.span))
+    if declared.is_none() { let _ = c.unify(TYPE_MISMATCH, d.span, "", completed, ret.view()) }
+    c.pop_req_frame()
+    c.scope = move saved
+    c.type_params = []
+}
+
+fn Checker.enter_type_params(mut c: Checker, name: str) {
+    c.type_params = []
+    for f in c.fn_type_params { if f.name == name { c.type_params = f.types.clone() } }
+}
+
+// --- implementations --------------------------------------------------------------
+
+fn handler_of(sig: Ty) -> HandlerTy {
+    if sig is .Handler(h) { return h.view().to_owned() }
+    HandlerTy { name: "", effect: "", args: [], params: [], answer: .None, input: .None, deps: 0 }
+}
+
+fn handler_scope(params: Vec<ast.Param>, h: HandlerTy) -> Scope {
+    let s = Scope.root()
+    for i in 0..std.num.min(params.len(), h.params.len()) { s.define(params[i].name.name, h.params[i].clone()) }
+    s
+}
+
+/// The setup statements of an `impl` or machine: their failures go to the function that
+/// installs it (§6.1.8), so they are collected in the declaration's setup failure set.
+fn Checker.setup(mut c: Checker, stmts: Vec<ast.Stmt>, name: str) {
+    c.push_setup_boundary(name)
+    for s in stmts { let _ = c.stmt(s, false) }
+    let _ = c.pop_boundary()
+}
+
+fn Checker.push_setup_boundary(mut c: Checker, name: str) {
+    let row = c.setup_fails.lookup(name) ?? c.store.open_row()
+    c.boundaries.push(Boundary { row })
+}
+
+fn Checker.effect_sig(mut c: Checker, kind: str, name: str, effect: str, span: core.Span) -> Option<EffectSig> {
+    let found = c.effects.lookup(effect)
+    if found.is_none() { c.error(UNKNOWN_EFFECT, "$kind $name is for unknown effect $effect", span) }
+    found
+}
+
+fn Checker.clause_op(mut c: Checker, effect: EffectSig, op: str, patterns: u64, span: core.Span) -> Option<OpSig> {
+    let .Some(sig) = effect.op(op) else {
+        c.error(UNKNOWN_OPERATION, "${effect.name} has no operation $op", span)
+        return .None
+    }
+    if patterns != sig.params.len() {
+        c.error(ARITY, "Clause $op has $patterns patterns but ${effect.name}.$op takes ${sig.params.len()} arguments", span)
+        return .None
+    }
+    .Some(sig.clone())
+}
+
+/// The failure boundary of a returning clause for `op`.
+fn Checker.clause_boundary(mut c: Checker, op: OpSig, owner: str) -> Boundary {
+    if c.store.prune(op.answer) is .Result(_, row) { return Boundary { row } }
+    let row = c.store.open_row()
+    Boundary { row, no_layer: .Some("The ${op.name} clause of $owner fails, but ${op.name} declares no error") }
+}
+
+fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+    let name = d.name.name.clone()
+    let h = handler_of(sig)
+    c.enter_type_params(name)
+    let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
+    c.push_req_frame(h.deps)
+    let effect = c.effect_sig("impl", name, d.effect.name, d.span)
+    c.setup(d.init, name)
+    if effect is .Some(e) { c.impl_clauses(d, h, e) }
+    if d.completion is .Some(k) { c.completion_clause(k, h, name) }
+    c.pop_req_frame()
+    c.scope = move saved
+    c.type_params = []
+}
+
+fn Checker.or_fresh(mut c: Checker, t: Option<Ty>) -> Ty { if t is .Some(x) { x.clone() } else { c.store.fresh() } }
+
+/// `return(pattern) => body`: the pattern takes the handled expression's value and must be
+/// irrefutable; the body is the installation's answer.
+fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, name: str) {
+    let input = c.or_fresh(h.input)
+    let answer = c.or_fresh(h.answer)
+    c.scope.enter()
+    let ok = c.pattern(k.pattern, input)
+    if c.check_binders(PATTERN, [k.pattern.clone()], k.span) && ok { c.irrefutable(k.pattern, input, "The completion pattern of impl $name") }
+    let row = c.store.open_row()
+    c.boundaries.push(Boundary { row, dynamic: .Some("A failure in the completion clause of $name propagates to the function that installs it; that destination is not checked") })
+    let body = c.expr(k.body)
+    let _ = c.pop_boundary()
+    let _ = c.flow(TYPE_MISMATCH, k.body.anchor(), "The completion clause of $name", body, answer)
+    c.scope.leave()
+}
+
+struct OpRows {
+    op: str
+    rows: Vec<u64>
+    ok: bool
+}
+
+fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: EffectSig) {
+    let name = d.name.name.clone()
+    let by_op: Vec<OpRows> = []
+    for i in 0..d.clauses.len() {
+        let clause = d.clauses[i]
+        let .Some(op) = c.clause_op(effect, clause.op.name, clause.patterns.len(), clause.span) else { continue }
+        c.scope.enter()
+        let ok = true
+        for k in 0..op.params.len() { if !c.pattern(clause.patterns[k], op.params[k]) { ok = false } }
+        let all = clause.patterns.clone()
+        if clause.resume is .Some(k) && k.name != "_" { all.push(ast.Pattern { kind: .Bind(k.clone()), span: k.span }) }
+        let _ = c.check_binders(PATTERN, all, clause.span)
+        if clause.resume is .Some(resume) {
+            let result = c.or_fresh(h.answer)
+            let continuation = c.store.pure_fn([op.answer.clone()], result.clone())
+            c.scope.define(resume.name, continuation)
+            let row = c.store.open_row()
+            c.boundaries.push(Boundary { row, dynamic: .Some("A failure in the ${op.name} clause with an explicit continuation propagates to the function that installs $name; that destination is not checked") })
+            let body = c.expr(clause.body)
+            let _ = c.pop_boundary()
+            let _ = c.flow(TYPE_MISMATCH, clause.body.anchor(), "The ${op.name} clause", body, result)
+        } else {
+            c.boundaries.push(c.clause_boundary(op, "impl $name"))
+            c.tail(clause.body)
+            let _ = c.complete(c.pop_boundary(), .Some(op.answer.clone()), "The ${op.name} clause of impl $name answers", .Value, .None)
+        }
+        c.scope.leave()
+        let at = by_op.len()
+        for k in 0..by_op.len() { if by_op[k].op == op.name { at = k } }
+        if at == by_op.len() { by_op.push(OpRows { op: op.name.clone(), rows: [], ok: true }) }
+        by_op[at].rows.push(i)
+        if !ok { by_op[at].ok = false }
+    }
+    for op in effect.ops {
+        let found: Option<OpRows> = .None
+        for r in by_op { if r.op == op.name { found = .Some(r.clone()) } }
+        let .Some(r) = found else {
+            let written = false
+            for k in d.clauses { if k.op.name == op.name { written = true } }
+            if !written { c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}; performing it under this implementation fails at run time", d.span) }
+            continue
+        }
+        if !r.ok { continue }
+        let rows: Vec<Vec<ast.Pattern>> = []
+        let spans: Vec<core.Span> = []
+        for i in r.rows {
+            rows.push(d.clauses[i].patterns.clone())
+            spans.push(d.clauses[i].span)
+        }
+        c.impl_coverage(rows, op.params, spans, "impl $name", "${effect.name}.${op.name}", d.span)
+    }
+}
+
+/// Report `pattern` unless it matches every value of `ty`.
+fn Checker.irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, place: str) {
+    let columns: Vec<Ty> = [ty.clone()]
+    let known = c.known_rows(columns)
+    let r = try c.exhaustiveness(CoverageInput { rows: [[pattern.clone()]], guarded: [], columns, span: pattern.span, known, literals_complete: false })
+    match r {
+        .Ok(r) => { if r.missing is .Some(missing) { c.error(PATTERN, "$place must be irrefutable, but ${format_pattern(pattern)} does not match ${std.text.join(missing, ", ")}", pattern.span) } }
+        .Err(e) => c.error(PATTERN, e.reason.clone(), pattern.span)
+    }
+}
+
+/// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and `String`
+/// literals that leave values uncovered are a warning: they fail at dispatch.
+fn Checker.impl_coverage(mut c: Checker, rows: Vec<Vec<ast.Pattern>>, columns: Vec<Ty>, spans: Vec<core.Span>, place: str, request: str, span: core.Span) {
+    let known = c.known_rows(columns)
+    let q = CoverageInput { rows: rows.clone(), guarded: [], columns: columns.clone(), span, known, literals_complete: false }
+    let r = try c.exhaustiveness(q)
+    if r is .Err(e) { c.error(PATTERN, e.reason.clone(), span) }
+    let .Ok(strict) = r else { return }
+    if !strict.unreachable.is_empty() { c.error(UNREACHABLE, "$place: this clause is unreachable; earlier clauses match first", spans[strict.unreachable[0]]) }
+    let .Some(missing) = strict.missing else { return }
+    let args = if missing.is_empty() { "" } else { "(${std.text.join(missing, ", ")})" }
+    q.literals_complete = true
+    let lenient = try c.exhaustiveness(q)
+    let still = if lenient is .Ok(l) { l.missing.is_some() } else { false }
+    if still { c.error(NON_EXHAUSTIVE, "$place does not handle $request$args", span) } else {
+        c.report(NON_EXHAUSTIVE, .Warning, "$place does not handle $request$args; literal patterns leave values to fail at dispatch", span)
+    }
+}
+
+// --- machines ---------------------------------------------------------------------
+
+fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
+    let name = d.name.name.clone()
+    let h = handler_of(sig)
+    let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
+    c.push_req_frame(h.deps)
+    c.setup(d.init, name)
+    let state: Ty = .State(name.clone())
+    if d.state is .Type(t) { state = c.resolve_at(d.span, t) }
+    let ctors = c.base.clone()
+    let states: Vec<str> = []
+    if d.state is .Cases(cases) {
+        for k in cases {
+            let outer = c.type_site
+            c.type_site = .Some(d.span)
+            let fields = c.param_types(k.fields)
+            c.type_site = outer
+            for f in k.fields { if f.ty.is_none() { c.error(UNKNOWN_TYPE, "State ${k.name.name} of machine $name: every field needs a type", k.span) } }
+            let value = c.ctor_value(CtorType { fields: fields.clone(), result: state.clone() })
+            c.scope.define(k.name.name, value)
+            ctors = without_ctor(ctors, k.name.name)
+            let info = CtorInfo { family: "machine $name", arity: fields.len() }
+            ctors.push(CtorSig { name: k.name.name.clone(), info, kind: .State { fields, state: state.clone() } })
+            states.push(k.name.name.clone())
+        }
+    }
+    let saved_ctors = std.mem.replace(mut c.ctors, move ctors)
+    c.push_setup_boundary(name)
+    let initial = c.expr(d.initial)
+    let _ = c.pop_boundary()
+    let _ = c.flow(MACHINE, d.initial.anchor(), "machine $name: initial", initial, state)
+    if c.effect_sig("machine", name, d.effect.name, d.span) is .Some(e) { c.machine_clauses(d, e, state, states) }
+    // Replies are declared operation answers; the state stays inside the machine.
+    c.pop_req_frame()
+    c.ctors = move saved_ctors
+    c.scope = move saved
+}
+
+fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig, state: Ty, states: Vec<str>) {
+    let name = d.name.name.clone()
+    let place = "machine $name"
+    let structural_ok = true
+    let known: Vec<bool> = []
+    for clause in d.clauses {
+        let found = c.clause_op(effect, clause.op.name, clause.patterns.len(), clause.span)
+        known.push(found.is_some())
+        let .Some(op) = found else {
+            structural_ok = false
+            continue
+        }
+        c.scope.enter()
+        let ok = c.pattern(clause.state, state)
+        for k in 0..op.params.len() { if !c.pattern(clause.patterns[k], op.params[k]) { ok = false } }
+        if !states.is_empty() {
+            for alt in top_alternatives(clause.state) {
+                match alt.kind {
+                    // An unknown constructor was reported by the pattern check.
+                    .Ctor { name: ctor, .. } => {
+                        if !list_has(states, ctor.name) && find_ctor(c.ctors, ctor.name).is_some() {
+                            c.error(MACHINE, "${ctor.name} is not a state of $place", clause.span)
+                            ok = false
+                        }
+                    }
+                    .Wild | .Bind(_) => {}
+                    _ => {
+                        c.error(MACHINE, "$place: a state pattern names a state or is _", clause.span)
+                        ok = false
+                    }
+                }
+            }
+        }
+        let all: Vec<ast.Pattern> = [clause.state.clone()]
+        for q in clause.patterns { all.push(q.clone()) }
+        if !c.check_binders(MACHINE, all, clause.span) { ok = false }
+        if !ok { structural_ok = false }
+        c.boundaries.push(c.clause_boundary(op, place))
+        let body = c.expr(clause.body)
+        let _ = c.pop_boundary()
+        c.transition(name, op, state, body, clause.body.span, clause.body.anchor())
+        c.scope.leave()
+    }
+    if !structural_ok { return }
+    for op in effect.ops {
+        let rows: Vec<Vec<ast.Pattern>> = []
+        let at: Vec<u64> = []
+        for i in 0..d.clauses.len() {
+            if d.clauses[i].op.name == op.name && known[i] {
+                let row: Vec<ast.Pattern> = [d.clauses[i].state.clone()]
+                for q in d.clauses[i].patterns { row.push(q.clone()) }
+                rows.push(row)
+                at.push(i)
+            }
+        }
+        if rows.is_empty() {
+            c.error(NON_EXHAUSTIVE, "$place has no clause for ${effect.name}.${op.name}", d.span)
+            continue
+        }
+        let result = try analyze(rows, [], ctor_infos(c.ctors), true, true)
+        if result is .Err(e) { c.error(PATTERN, e.reason.clone(), d.clauses[at[0]].span) }
+        let .Ok(r) = result else { continue }
+        if !r.unreachable.is_empty() {
+            let clause = d.clauses[at[r.unreachable[0]]]
+            let described = if clause.group.is_some() { "${clause.op.name} clause in the group ${format_pattern(clause.state)} {…}" } else { "${clause.op.name} clause" }
+            c.error(UNREACHABLE, "$place: this $described is unreachable; earlier clauses match first", clause.span)
+        }
+        if r.missing is .Some(missing) {
+            let args: Vec<str> = []
+            for i in 1..missing.len() { args.push(missing[i].clone()) }
+            let request = if args.is_empty() { "${effect.name}.${op.name}" } else { "${effect.name}.${op.name}(${std.text.join(args, ", ")})" }
+            c.error(NON_EXHAUSTIVE, "$place does not handle $request in state ${if missing.is_empty() { "_" } else { missing[0].clone() }}", d.span)
+        }
+    }
+}
+
+/// Whether `actual` would flow into `expected`; the store is left as it was.
+fn Checker.would_flow(mut c: Checker, actual: Ty, expected: Ty) -> bool {
+    let saved = c.store.save()
+    let ok = (try c.store.flow(actual, expected)).is_ok()
+    c.store.restore(move saved)
+    ok
+}
+
+/// §6.5: a clause's value is the next state when the declared success payload is `Unit`,
+/// and `(next state, reply)` otherwise. The rule keys on the declaration.
+fn Checker.transition(mut c: Checker, machine: str, op: OpSig, state: Ty, body: Ty, span: core.Span, at: core.Span) {
+    let answer = c.store.prune(op.answer)
+    let payload = answer.clone()
+    if answer is .Result(ok, _) { payload = c.store.prune(ok.view()) }
+    if payload.clone() is .Option(item) { payload = c.store.prune(item.view()) }
+    let what = "$machine: the ${op.name} clause"
+    let b = c.store.prune(body)
+    if !is_normal(b) { return }
+    if payload is .Unit {
+        // Ordinary compatibility with the state type decides.
+        let saved = c.store.save()
+        if (try c.store.flow(body, state)).is_ok() { return }
+        c.store.restore(move saved)
+        if b is .Tuple(items) { if items.len() == 2 && c.would_flow(items[0], state) {
+            c.error(MACHINE, "$what must return the next state, not a pair; ${op.name} has no reply", at)
+            return
+        } }
+        let _ = c.flow(MACHINE, at, "$what must return the next state", body, state)
+        return
+    }
+    let next = c.store.fresh()
+    let reply = c.store.fresh()
+    let pair: Ty = .Tuple([next.clone(), reply.clone()])
+    // A bare state where a pair is required: name the missing reply.
+    let saved = c.store.save()
+    let pairs = (try c.store.unify(body, pair)).is_ok()
+    if pairs { pairs = (try c.store.flow(next, state)).is_ok() }
+    c.store.restore(move saved)
+    if !pairs && (!(b is .Tuple(_)) && !(b is .Var(_)) || c.would_flow(body, state)) {
+        c.error(MACHINE, "$what must return (next state, reply), got ${c.fmt(b)}", at)
+        return
+    }
+    if !c.unify(MACHINE, at, "$what must return (next state, reply)", body, pair) { return }
+    let _ = c.flow(MACHINE, at, "$what: the next state", next, state)
+    c.reply(what, answer, reply, span, at)
+}
+
+/// §6.5: the reply is the plain success payload of the declared answer, and the clause's
+/// `Ok`/`Some` layers are inserted for it.
+fn Checker.reply(mut c: Checker, what: str, answer: Ty, reply: Ty, span: core.Span, at: core.Span) {
+    let payload = c.store.prune(answer)
+    let wrap: Option<Wrap> = .None
+    if payload.clone() is .Result(ok, _) {
+        payload = c.store.prune(ok.view())
+        wrap = .Some(.Ok)
+        if payload.clone() is .Option(item) {
+            payload = item.view().to_owned()
+            wrap = .Some(.OkSome)
+        }
+    } else if payload.clone() is .Option(item) {
+        payload = item.view().to_owned()
+        wrap = .Some(.Some)
+    }
+    let r = c.store.prune(reply)
+    let q = c.store.prune(payload)
+    let layer = ""
+    if is_result(r) && !is_result(q) && !(q is .Var(_)) { layer = "Ok(…)" }
+    if is_option(r) && !is_option(q) && !(q is .Var(_)) { layer = "Some(…) or None" }
+    if !layer.is_empty() {
+        c.error(TYPE_MISMATCH, "$what must write the reply itself, not $layer; the answer is wrapped for it", at)
+        return
+    }
+    if c.flow(TYPE_MISMATCH, at, "$what: the reply", reply, payload) { if wrap is .Some(w) { c.insert(span, w, .Reply) } }
+}

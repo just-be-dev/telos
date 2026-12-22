@@ -1,0 +1,216 @@
+/// Calls, `Err(..)` and `bracket` (port of the call part of checker/expr.rs), without the
+/// evidence a call of a generic requirement carries.
+namespace check
+
+struct ArgTy {
+    ty: Ty
+    at: core.Span
+}
+
+fn names_var(e: ast.Expr, name: str) -> bool { if e.kind is .Var(n) { n == name } else { false } }
+
+fn is_lambda(e: ast.Expr) -> bool { e.kind is .Lambda(_) }
+
+/// `List.each`, `List.map`, ... of the prelude (not a user `List`).
+fn Checker.is_list_function(c: Checker, callee: ast.Expr) -> bool { if callee.kind is .Member { object, .. } { c.names_prelude(object.view(), "List") } else { false } }
+
+fn is_error_ctor(params: Vec<Ty>, ret: Ty) -> bool { params.len() == 1 && params[0] is .Error(_) && is_result(ret) }
+
+fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
+    if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
+    if callee.kind is .Var(n) { if n == "actor" && c.is_prelude(n) { return c.not_ported("actor") } }
+    if names_var(callee, "bracket") && c.is_prelude("bracket") { return c.bracket(args, at) }
+    if dotted(callee) { c.context = hint.clone() }
+    let f = c.store.prune(c.expr(callee))
+    let holes: u64 = 0
+    for a in args { if a is .Hole(_) { holes += 1 } }
+    // The types the arguments are expected to have, for their constructors and closures.
+    let expected: Option<Vec<Ty>> = .None
+    let captures_error = false
+    if f is .Fn(params, ret, _) {
+        captures_error = is_error_ctor(params, ret.view())
+        if params.len() == args.len() {
+            let hints = params.clone()
+            // In map-like signatures a callback's output variable also occurs in
+            // List<B>. Project the hint without constraining B.
+            if ret.view() is .List(b) { if b.view() is .Var(id) { if hint is .Some(h) { if h is .List(wanted) {
+                for i in 0..hints.len() {
+                    let project = false
+                    if hints[i] is .Fn(_, out, _) { if out.view() is .Var(v) && v == id { if args[i] is .Expr(x) { project = dotted(x) } } }
+                    if project { hints[i] = with_result(hints[i], wanted.view()) }
+                }
+            } } } }
+            expected = .Some(hints)
+        }
+    }
+    // A qualified or stored Err constructor captures its error just like bare Err.
+    if captures_error {
+        let direct = false
+        if holes == 0 && args.len() == 1 { if args[0] is .Expr(x) { direct = x.kind is .Var(_) || x.kind is .Call { .. } } }
+        if !direct { c.error(ERR_OPERAND, "Err expects a direct error construction or bound occurrence", at) }
+    }
+    let on_list = c.is_list_function(callee)
+    let given: Vec<Option<ArgTy>> = []
+    for i in 0..args.len() {
+        let .Expr(x) = args[i] else {
+            given.push(.None)
+            continue
+        }
+        let want: Option<Ty> = .None
+        if expected is .Some(ps) { want = .Some(ps[i].clone()) }
+        c.context = want.clone()
+        if captures_error {
+            given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.anchor() }))
+            continue
+        }
+        if is_lambda(x) { c.lambda_hint = want.clone() }
+        let ty = c.expr(x)
+        // List.map / List.each share their element variable with the callback. Give the
+        // lambda the whole item before its first field access infers a narrower record.
+        if i == 0 && on_list { if expected is .Some(ps) { if c.list_item_hint(ps, ty) is .Some(better) { expected = .Some(better.clone()) } } }
+        given.push(.Some(ArgTy { ty, at: x.anchor() }))
+    }
+    // The row a call runs: `.None` for configuring a handler, which runs nothing.
+    let params: Vec<Ty> = []
+    let ret: Ty = .Unknown
+    let what = "this function"
+    let req: Option<u64> = .None
+    match f {
+        .Never | .Unknown => { return f.clone() }
+        .Var(_) => {
+            for _ in args { params.push(c.store.fresh()) }
+            ret = c.store.fresh()
+            let row = c.store.req()
+            let _ = c.unify(TYPE_MISMATCH, at, "", f, ty_fn(params.clone(), ret.clone(), row))
+            req = .Some(row)
+        }
+        .Fn(ps, r, q) => {
+            if callee.kind is .Var(n) { what = n.clone() }
+            if callee.kind is .Member { name, .. } { what = "operation ${name.name}" }
+            params = ps.clone()
+            ret = r.view().to_owned()
+            req = .Some(q)
+        }
+        .Handler(b) => {
+            let h = b.view()
+            params = h.params.clone()
+            what = h.name.clone()
+            ret = .Config(Box.new(HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args: h.args.clone(), params: [], answer: h.answer.clone(), input: h.input.clone(), deps: h.deps }))
+        }
+        _ => {
+            c.error(NOT_CALLABLE, "${c.fmt(f)} is not callable", at)
+            return .Unknown
+        }
+    }
+    if params.len() != args.len() {
+        c.error(ARITY, if holes > 0 { "Invalid partial application: account for every parameter" } else { "$what expects ${params.len()} argument(s), got ${args.len()}" }, at)
+        return .Unknown
+    }
+    let rest: Vec<Ty> = []
+    let diverges = false
+    for i in 0..given.len() {
+        if given[i] is .Some(g) {
+            if c.never(g.ty) { diverges = true }
+            let context = "Argument ${i + 1} of $what"
+            let before = c.store.reqs.violation_count()
+            let _ = c.flow(TYPE_MISMATCH, g.at, context, g.ty, params[i])
+            c.store.reqs.relocate_since(before, Origin { span: g.at, owner: context })
+        } else { rest.push(params[i].clone()) }
+    }
+    if holes > 0 {
+        // A partial application runs nothing until it is called.
+        return ty_fn(rest, ret, req ?? c.store.req())
+    }
+    if req is .Some(q) { c.require_row(q) }
+    if diverges { return .Never }
+    c.raise_if_error(ret, at, capture)
+}
+
+fn with_result(f: Ty, ret: Ty) -> Ty { if f is .Fn(params, _, q) { ty_fn(params.clone(), ret.clone(), q) } else { f.clone() } }
+
+/// `[List<E>, fn(E) -> _]` with the callback's input replaced by the list's own item type.
+fn Checker.list_item_hint(c: Checker, ps: Vec<Ty>, first: Ty) -> Option<Vec<Ty>> {
+    if ps.len() != 2 { return .None }
+    if ps[0] is .List(element) { if ps[1] is .Fn(inputs, out, q) { if inputs.len() == 1 && c.store.prune(element.view()) == c.store.prune(inputs[0]) {
+        if c.store.prune(first) is .List(item) { return .Some([ps[0].clone(), ty_fn([item.view().to_owned()], out.view().to_owned(), q)]) }
+    } } }
+    .None
+}
+
+/// `Err(e)` captures an error construction or bound occurrence instead of raising it (§8.2).
+fn Checker.err_(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    let row = c.store.open_row()
+    let result = ty_result(c.store.fresh(), row)
+    let single = args.len() == 1 && args[0] is .Expr(_)
+    if !single {
+        c.error(ERR_OPERAND, "Err takes exactly one error operand, written directly (no partial application)", at)
+        for a in args { if a is .Expr(x) { let _ = c.expr(x) } }
+        return result
+    }
+    let .Expr(arg) = args[0] else { return result }
+    if !(arg.kind is .Var(_)) && !(arg.kind is .Call { .. }) {
+        let _ = c.expr(arg)
+        c.error(ERR_OPERAND, "Err expects an error construction or a bound error, not a computation", arg.anchor())
+        return result
+    }
+    let t = c.store.prune(c.expr_in(arg, true))
+    match t {
+        .Never | .Unknown => {}
+        .Var(_) => { let _ = c.unify(ERR_OPERAND, arg.anchor(), "", t, .Error(row)) }
+        .Error(r) => {
+            let same = try c.store.unify_rows(r, row)
+            let _ = c.check(ERR_OPERAND, arg.anchor(), "", same)
+        }
+        _ => c.error(ERR_OPERAND, "Err expects a declared error, got ${c.fmt(t)}", arg.anchor())
+    }
+    result
+}
+
+/// One callback of `bracket`: checked against `fn(params) -> _`; returns its result.
+fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, context: str) -> Ty {
+    let ret = c.store.fresh()
+    let expected = ty_fn(params.clone(), ret.clone(), req)
+    if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
+    let t = c.expr(x)
+    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
+    c.store.prune(ret)
+}
+
+/// `bracket(acquire, release, use)`: `acquire` gives the resource `R`, or `Result<R, E1>`;
+/// `release(r)` gives `()` or `Result<(), E2>`; `use(r)` gives `B`.
+fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    let parts: Vec<ast.Expr> = []
+    for a in args { if a is .Expr(x) { parts.push(x.clone()) } }
+    if args.len() != 3 || parts.len() != 3 {
+        c.error(ARITY, "bracket takes acquire, release and use, written out", at)
+        for x in parts { let _ = c.expr(x) }
+        return .Unknown
+    }
+    let req = c.store.req()
+    let fails_: Vec<u64> = []
+    let resource = c.bracket_part(parts[0], [], req, "The acquire of bracket")
+    if resource is .Var(_) {
+        c.error(TYPE_MISMATCH, "The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it", parts[0].anchor())
+        resource = .Unknown
+    } else if resource.clone() is .Result(ok, row) {
+        fails_.push(row)
+        resource = ok.view().to_owned()
+    }
+    let released = c.bracket_part(parts[1], [resource.clone()], req, "The release of bracket")
+    if released.clone() is .Result(ok, row) {
+        released = ok.view().to_owned()
+        fails_.push(row)
+    }
+    if is_normal(released) { let _ = c.flow(TYPE_MISMATCH, parts[1].anchor(), "The release of bracket", released, .Unit) }
+    let out = c.bracket_part(parts[2], [resource], req, "The use of bracket")
+    c.require_row(req)
+    for row in fails_ {
+        let wrapped = c.store.prune(out)
+        if !is_result(wrapped) { wrapped = ty_result(wrapped, c.store.open_row()) }
+        let ok: Ty = .Unknown
+        if wrapped is .Result(o, _) { ok = o.view().to_owned() }
+        let .Some(t) = c.joined(TYPE_MISMATCH, at, "bracket", wrapped, ty_result(ok, row)) else { return .Unknown }
+        out = t.clone()
+    }
+    out
+}

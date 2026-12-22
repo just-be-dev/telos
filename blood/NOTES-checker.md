@@ -1,0 +1,75 @@
+# Notes: porting telos-check
+
+Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
+
+## Results
+
+    blood test check                                         # 23 tests
+    blood build telos.check.main -o out/check
+    python3 tools/parity_check.py                            # the 340 conformance and example files
+    python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
+    python3 tools/parity_check.py /tmp/extracted/*.telos
+    python3 tools/fuzz_check.py --seed 21 --count 14000 FILE...   # token mutations, both binaries
+
+Parity means byte-identical standard output (diagnostics with positions and text, every
+declaration's type, the status) and the same exit status.
+
+## What is unported
+
+`check.gate` finds these before checking and prints `unported: <construct>` (exit 3); the few that
+need a type are found while checking and discard the report: generic effects, canonical
+implementations, the traversal prelude (`Iterate`, `Reverse`, `reversed`), `for` over a source
+whose type is open or is no list, range or view, request descriptions and patterns (`Effect<..>`),
+`Effect.perform`, `Task`, `actor`, `Wait`, `File.open`, provision lists, implementation
+expressions, `Impl<..>`, type-qualified members and constructors through an alias, record label
+parameters, member rows, full rows (`-> B ..R`, `*`), named requirements. Imports, module-qualified
+names and the visibility rules belong to telos-modules. Signatures, host interfaces and the
+elaborated program are not produced; completions (`insertions`) are computed but no output shows
+them, so they are NOT covered by the parity numbers.
+
+## Redesigns
+
+1. No references into the AST in checker state: indices into `program.decls`, or owned copies
+   (type declarations, effect signatures). Coverage rows own their patterns.
+2. `Store.save`/`restore` copy variables, rows, requirement rows and equations, not the declaration
+   tables Rust shares by `Rc`.
+3. `ConfigTy` and `HandlerTy` are one struct. The seven walkers over `Ty` share `parts()`.
+4. `Rc<Callable>` in the ownership pass is an index into an arena that only grows.
+5. The ownership pass's `dyn Fn(&Expr) -> bool` is a precomputed set of expression keys.
+6. Evidence bookkeeping (`Needs`, `Pending`, `SiteEnv`) is left out: without generic effects and
+   canonical implementations it is empty. `for` over a list, range or view uses the item type Rust
+   uses for an unelaborated loop. The fuzzer found the case where this is not the same (a list whose
+   item type is still open), which is now refused.
+
+## Blood limits met, each with a repro that was run
+
+**A struct holding a view of a tree cannot be passed `mut` beside a node of a tree.**
+
+    struct Node { name: str, kids: Vec<Node> }
+    struct Walker { program: view Node, seen: Vec<str> }
+    fn walk(mut w: Walker, n: Node) {
+        w.seen.push(n.name.clone())
+        for k in n.kids { walk(mut w, k) }
+    }
+
+    [lower] unsupported ownership: BIR ownership rule LenderKilled: lender was overwritten or dropped while a loan was live (r:r.walk) at a.blood:6:5 (expr 7)
+
+Without the `program` field it checks. This is the shape of nearly every method of the Rust
+checker, so it decided the design.
+
+**A payload matched in place keeps its owner borrowed** (Rust refuses this too): `match s.bound[0]
+{ .Pair(a, _) => step(mut s, a.view()) .. }` is `live_view`. Copy first, as Rust's `prune` does.
+
+**`.clone()` of a view is still a view.** With `fn g(move v: Vec<u64>)`, `g(b.view().clone())` for a
+`b: Box<Vec<u64>>` is `type_mismatch: expected std.Vec<u64>, found view std.Vec<u64>`; `.to_owned()` copies.
+
+**`try` takes a call with one failure type.** `let t = try std.sys.Fs.read_text("a")` is refused
+("this call names 2"); annotating `Option<str>` accepts it and loses the reason.
+
+**Closures cannot be stored or returned**, so Rust's helpers that take `impl FnOnce(&mut Self)` and
+the pass that keeps a `dyn Fn` had to change shape (`second-class closure`).
+
+**No panic with a message was found in std**; impossible cases return a neutral value or go through `let .. else`.
+
+No miscompilation and no compiler crash was met in this layer. A full check of the package takes
+about 5 s and a release build about 15 s.

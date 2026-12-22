@@ -1,0 +1,39 @@
+/// Whole programs through the parser and the checker. The expected texts are what
+/// `telos check --types` prints for the same programs; the broad comparison is
+/// tools/parity_check.py.
+namespace check
+
+fn verdict(text: str) -> str {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return "too large" }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { return d.render(source) }
+    let .Ok(program) = parsed else { return "" }
+    let r = check(program)
+    if r.unported is .Some(what) { return "unported: $what" }
+    let out: str = ""
+    for d in r.diagnostics { out.push("${d.render(source)}; ") }
+    for t in r.types { out.push("${t.name}: ${t.ty}; ") }
+    out.push(r.status.as_str())
+    out
+}
+
+test "generalizes and infers error rows" {
+    assert verdict("error Odd(n: Int)\nfn id(x) { x }\nfn f(n) { n == 3 ? { Odd(n) } ?? { id(n) * 2 } }\nfn g(n) { f(n)! + 1 }\n") == "f: fn(Int) -> Result<Int, Odd>; g: fn(Int) -> Result<Int, Odd>; id: fn('a) -> 'a; verified"
+}
+
+test "locates a mismatch and keeps the declared type" {
+    assert verdict("fn f(r: Range) -> List<Int> {\n    r\n}\n") == "t:1:29: error[type-mismatch]: f returns: expected List<Int>, found Range; f: fn(Range) -> List<Int>; rejected"
+}
+
+test "a missing case is named" {
+    assert verdict("type T = | A(Int) | B\nfn f(t: T) -> Int { match t { A(n) => n } }\n") == "t:2:21: error[non-exhaustive]: This match does not cover B; add an arm for it or a catch-all _; f: fn(T) -> Int; rejected"
+}
+
+test "a closure over a cell may not escape" {
+    assert verdict("fn f() { mut n = 0\n fn { n } }\n") == "t:1:8: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation; f: fn() -> fn() -> Int; rejected"
+}
+
+test "an unsupported construct gives no verdict" {
+    assert verdict("effect Show<T> = | Show(x: T) -> String\nfn f() { 1 }\n") == "unported: generic effect"
+}

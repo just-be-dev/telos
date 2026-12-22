@@ -1,0 +1,432 @@
+/// Types as users read them, and the structural questions asked of them (the second
+/// half of telos-check/src/types.rs).
+namespace check
+
+/// The type as users read it; variables are named `'a`, `'b`, ... in order of appearance.
+pub fn Store.format(s: Store, t: Ty) -> str {
+    let names: Map<u64, str> = Map.new()
+    let out: str = ""
+    s.write(t, mut names, mut out)
+    out
+}
+
+/// Several types named together: a variable has the same name in each.
+pub fn Store.format_many(s: Store, ts: Vec<Ty>) -> Vec<str> {
+    let names: Map<u64, str> = Map.new()
+    let all: Vec<str> = []
+    for t in ts {
+        let out: str = ""
+        s.write(t, mut names, mut out)
+        all.push(out)
+    }
+    all
+}
+
+/// The requirement rows a value of this type carries, nested ones included.
+pub fn Store.req_rows(s: Store, t: Ty, mut out: Vec<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Fn(params, ret, q) => {
+            out.push(q)
+            for i in params { s.req_rows(i, mut out) }
+            s.req_rows(ret.view(), mut out)
+        }
+        .Full(payload, _) => s.req_rows(payload.view(), mut out)
+        .Handler(h) | .Config(h) => out.push(h.view().deps)
+        .Request(_, _) => {}
+        _ => { for i in parts(p) { s.req_rows(i, mut out) } }
+    }
+}
+
+fn Store.write_list(s: Store, items: Vec<Ty>, mut names: Map<u64, str>, mut out: str) {
+    for i in 0..items.len() {
+        if i > 0 { out.push(", ") }
+        s.write(items[i], mut names, mut out)
+    }
+}
+
+fn var_name(next: u64) -> str {
+    if next >= 26 { return "'t$next" }
+    let letters = "abcdefghijklmnopqrstuvwxyz"
+    let one: str = letters[next..next + 1].clone()
+    "'$one"
+}
+
+pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
+    let p = s.prune(t)
+    match p {
+        .Int => out.push("Int")
+        .Float => out.push("Float")
+        .Range => out.push("Range")
+        .View(v) => out.push(v.name())
+        .List(i) => {
+            out.push("List<")
+            s.write(i.view(), mut names, mut out)
+            out.push(">")
+        }
+        .Str => out.push("String")
+        .Bool => out.push("Bool")
+        .Never => out.push("Never")
+        .Unit => out.push("()")
+        .Unknown => out.push("?unchecked")
+        .Tuple(items) => {
+            out.push("(")
+            s.write_list(items, mut names, mut out)
+            out.push(")")
+        }
+        .Result(ok, row) => {
+            out.push("Result<")
+            s.write(ok.view(), mut names, mut out)
+            out.push(", ")
+            out.push(s.format_row(row))
+            out.push(">")
+        }
+        .Option(i) => {
+            s.write(i.view(), mut names, mut out)
+            out.push("?")
+        }
+        .Record(_, _) => s.write_record(p, mut names, mut out)
+        .Interface(name, args) | .Union(name, args) => {
+            out.push(name)
+            if !args.is_empty() {
+                out.push("<")
+                s.write_list(args, mut names, mut out)
+                out.push(">")
+            }
+        }
+        .Error(row) => {
+            out.push("error ")
+            out.push(s.format_row(row))
+        }
+        .Fn(params, ret, _) => {
+            out.push("fn(")
+            s.write_list(params, mut names, mut out)
+            out.push(") -> ")
+            s.write(ret.view(), mut names, mut out)
+        }
+        .State(machine) => {
+            out.push("state of ")
+            out.push(machine)
+        }
+        .Effect(effect) => {
+            out.push("effect ")
+            out.push(effect)
+        }
+        .Live(effect) => out.push(effect)
+        .Packed(f) => {
+            out.push("Effect<")
+            s.write(f.view(), mut names, mut out)
+            out.push(">")
+        }
+        .Request(effect, answer) => {
+            out.push("Effect<")
+            s.write(effect.view(), mut names, mut out)
+            out.push(", ")
+            s.write(answer.view(), mut names, mut out)
+            out.push(">")
+        }
+        .Handler(b) => {
+            let h = b.view()
+            if h.name.is_empty() {
+                out.push("Impl<")
+                for q in h.params {
+                    s.write(q, mut names, mut out)
+                    out.push(", ")
+                }
+                out.push(h.effect)
+                out.push(">")
+            } else {
+                out.push(h.name)
+                out.push("(")
+                s.write_list(h.params, mut names, mut out)
+                out.push(") for ")
+                out.push(h.effect)
+            }
+        }
+        .Config(b) => {
+            let h = b.view()
+            out.push(h.name)
+            out.push("(…) for ")
+            out.push(h.effect)
+        }
+        .Full(payload, row) => {
+            s.write(payload.view(), mut names, mut out)
+            out.push(" ..")
+            s.write(row.view(), mut names, mut out)
+        }
+        .Shape(row, absent) => {
+            out.push("{")
+            if absent { out.push(if row.is_some() { "Absent, " } else { "Absent" }) }
+            if row is .Some(r) {
+                out.push("Fail<")
+                out.push(s.format_row(r))
+                out.push(">")
+            }
+            out.push("}")
+        }
+        .Var(v) => {
+            if s.vars[v].rigid is .Some(name) {
+                out.push(name)
+                return
+            }
+            if !names.contains(v) {
+                let next = names.len()
+                names.insert(v, var_name(next))
+            }
+            out.push(names.lookup(v) ?? "?")
+        }
+    }
+}
+
+/// True when the type, once resolved, mentions `Unknown`.
+pub fn Store.has_unknown(s: Store, t: Ty) -> bool {
+    let p = s.prune(t)
+    match p {
+        .Unknown => true
+        .Handler(b) | .Config(b) => {
+            let h = b.view()
+            for q in h.params { if s.has_unknown(q) { return true } }
+            if h.answer is .Some(a) { s.has_unknown(a) } else { false }
+        }
+        .Full(payload, _) => s.has_unknown(payload.view())
+        _ => {
+            for i in parts(p) { if s.has_unknown(i) { return true } }
+            false
+        }
+    }
+}
+
+/// True when the type mentions an unbound variable in a compared position.
+pub fn Store.contains_var(s: Store, t: Ty) -> bool {
+    let p = s.prune(t)
+    match p {
+        .Var(_) => true
+        .Record(fields, _) => {
+            for f in fields { if s.contains_var(f.ty) { return true } }
+            false
+        }
+        .Tuple(_) | .Result(_, _) | .Packed(_) | .Option(_) | .List(_) | .Interface(_, _) | .Union(_, _) => {
+            for i in parts(p) { if s.contains_var(i) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// Every unbound type variable a type mentions, in any position.
+pub fn Store.free_vars(s: Store, t: Ty, mut out: Set<u64>) {
+    let p = s.prune(t)
+    if p is .Var(v) { let _ = out.insert(v) }
+    for i in parts(p) { s.free_vars(i, mut out) }
+}
+
+/// A visited key for the equality checks below; lists share their element's key. Rust
+/// prints the remaining types with `{:?}`; here they are written structurally.
+fn Store.comparison_key(s: Store, t: Ty) -> str {
+    let out: str = ""
+    s.key_in(t, mut out)
+    out
+}
+
+fn Store.key_list(s: Store, items: Vec<Ty>, mut out: str) {
+    out.push("(")
+    for i in items {
+        s.key_in(i, mut out)
+        out.push(",")
+    }
+    out.push(")")
+}
+
+fn Store.key_in(s: Store, t: Ty, mut out: str) {
+    let p = s.prune(t)
+    match p {
+        .Var(v) => out.push("v$v")
+        .Result(_, row) => {
+            out.push("Result#${s.find_row(row)}")
+            s.key_list(parts(p), mut out)
+        }
+        .Error(row) => out.push("Error#${s.find_row(row)}")
+        .Tuple(items) => s.key_list(items, mut out)
+        .Option(_) => {
+            out.push("Option")
+            s.key_list(parts(p), mut out)
+        }
+        .List(i) => s.key_in(i.view(), mut out)
+        .Union(name, args) => {
+            out.push("U$name")
+            s.key_list(args, mut out)
+        }
+        .Interface(name, args) => {
+            out.push("I$name")
+            s.key_list(args, mut out)
+        }
+        .Record(fields, rest) => {
+            out.push("{")
+            for f in fields {
+                out.push("${f.name}:")
+                s.key_in(f.ty, mut out)
+                out.push(",")
+            }
+            if rest is .Some(r) {
+                out.push("..")
+                s.key_in(r.view(), mut out)
+            }
+            out.push("}")
+        }
+        .Fn(_, _, q) => {
+            out.push("Fn#$q")
+            s.key_list(parts(p), mut out)
+        }
+        _ => {
+            out.push(s.format(p))
+            s.key_list(parts(p), mut out)
+        }
+    }
+}
+
+/// The part of a type that cannot be compared with `==`, if any.
+pub fn Store.incomparable(s: Store, t: Ty) -> Option<Ty> {
+    let seen: Set<str> = Set.new()
+    s.incomparable_in(t, mut seen)
+}
+
+fn Store.incomparable_any(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> Option<Ty> {
+    for i in items { if s.incomparable_in(i, mut seen) is .Some(bad) { return .Some(bad.clone()) } }
+    .None
+}
+
+fn Store.alt_fields(s: Store, name: str, args: Vec<Ty>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for a in s.alternatives(name, args) { for f in a.fields { out.push(f.clone()) } }
+    out
+}
+
+fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
+    let p = s.prune(t)
+    match p {
+        .Fn(_, _, _) | .View(_) | .Handler(_) | .Config(_) | .Effect(_) | .Live(_) | .Packed(_) | .Request(_, _) | .Full(_, _) => .Some(p.clone())
+        .Tuple(items) => s.incomparable_any(items, mut seen)
+        .Result(ok, row) => {
+            if s.incomparable_in(ok.view(), mut seen) is .Some(bad) { return .Some(bad.clone()) }
+            s.incomparable_errors(row, mut seen)
+        }
+        .Error(row) => s.incomparable_errors(row, mut seen)
+        .Option(i) | .List(i) => s.incomparable_in(i.view(), mut seen)
+        .Record(fields, _) => {
+            for f in fields { if s.incomparable_in(f.ty, mut seen) is .Some(bad) { return .Some(bad.clone()) } }
+            .None
+        }
+        .Union(name, args) if s.unions.contains(name) => {
+            // Polymorphic recursion could instantiate a union without end: past a
+            // bound, give up and call it incomparable.
+            if seen.len() > 256 { return .Some(p.clone()) }
+            if !seen.insert(s.comparison_key(p)) { return .None }
+            s.incomparable_any(s.alt_fields(name, args), mut seen)
+        }
+        .Interface(_, args) | .Union(_, args) => s.incomparable_any(args, mut seen)
+        _ => .None
+    }
+}
+
+/// The incomparable part of a payload of an error in `row`, if any.
+fn Store.incomparable_errors(s: Store, row: u64, mut seen: Set<str>) -> Option<Ty> {
+    for name in s.row_names(row) {
+        if !seen.insert("error $name") { continue }
+        if s.incomparable_any(s.error_fields(name), mut seen) is .Some(bad) { return .Some(bad.clone()) }
+    }
+    .None
+}
+
+/// Whether every value of `t` is owned data (§5.2).
+pub fn Store.owned_data(s: Store, t: Ty) -> bool {
+    let seen: Set<str> = Set.new()
+    s.owned_in(t, mut seen)
+}
+
+fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool {
+    for i in items { if !s.owned_in(i, mut seen) { return false } }
+    true
+}
+
+fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
+    let p = s.prune(t)
+    match p {
+        .Int | .Float | .Str | .Bool | .Unit | .Never | .Range | .View(_) => true
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(p), mut seen)
+        .Result(ok, row) => s.owned_in(ok.view(), mut seen) && s.owned_errors(row, mut seen)
+        .Error(row) => s.owned_errors(row, mut seen)
+        .Union(name, args) if s.unions.contains(name) => {
+            if seen.len() > 256 { return false }
+            if !seen.insert(s.comparison_key(p)) { return true }
+            s.owned_all(s.alt_fields(name, args), mut seen)
+        }
+        _ => false
+    }
+}
+
+fn Store.owned_errors(s: Store, row: u64, mut seen: Set<str>) -> bool {
+    if !s.row_fixed(row) { return false }
+    for name in s.row_names(row) {
+        if !seen.insert("error $name") { continue }
+        if !s.errors.contains(name) || !s.owned_all(s.error_fields(name), mut seen) { return false }
+    }
+    true
+}
+
+/// Whether a compared value of type `t` may hold a value of a type parameter.
+pub fn Store.compares_var(s: Store, t: Ty, generic: Set<u64>) -> bool {
+    let seen: Set<str> = Set.new()
+    s.compares_in(t, generic, mut seen)
+}
+
+fn Store.compares_any(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    for i in items { if s.compares_in(i, generic, mut seen) { return true } }
+    false
+}
+
+fn Store.compares_in(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    let p = s.prune(t)
+    match p {
+        .Var(v) => generic.contains(v) || s.vars[v].rigid.is_some()
+        .Tuple(_) | .Interface(_, _) | .Result(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.compares_any(parts(p), generic, mut seen)
+        .Union(name, args) if s.unions.contains(name) => {
+            if seen.len() > 256 { return s.compares_any(args, generic, mut seen) }
+            if !seen.insert(s.comparison_key(p)) { return false }
+            s.compares_any(s.alt_fields(name, args), generic, mut seen)
+        }
+        .Union(_, args) => s.compares_any(args, generic, mut seen)
+        _ => false
+    }
+}
+
+/// Record that values of `t` are compared: every inferred error set they may carry
+/// admits only errors with comparable payloads from now on.
+pub fn Store.require_comparable(mut s: Store, t: Ty) {
+    let rows: Vec<u64> = []
+    let seen: Set<str> = Set.new()
+    s.compared_rows(t, mut seen, mut rows)
+    for r in rows {
+        let root = s.find_row(r)
+        if !s.rows[root].fixed { s.rows[root].comparable = true }
+    }
+}
+
+fn Store.compared_rows(s: Store, t: Ty, mut seen: Set<str>, mut out: Vec<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Tuple(items) | .Interface(_, items) => { for i in items { s.compared_rows(i, mut seen, mut out) } }
+        .Result(ok, row) => {
+            s.compared_rows(ok.view(), mut seen, mut out)
+            out.push(row)
+        }
+        .Error(row) => out.push(row)
+        .Option(i) | .List(i) => s.compared_rows(i.view(), mut seen, mut out)
+        .Record(fields, _) => { for f in fields { s.compared_rows(f.ty, mut seen, mut out) } }
+        .Union(name, args) => {
+            for a in args { s.compared_rows(a, mut seen, mut out) }
+            if seen.len() > 256 || !seen.insert(s.comparison_key(p)) { return }
+            for f in s.alt_fields(name, args) { s.compared_rows(f, mut seen, mut out) }
+        }
+        _ => {}
+    }
+}

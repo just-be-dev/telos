@@ -1,0 +1,79 @@
+/// The diagnostic codes of the checker (port of telos-check/src/codes.rs).
+namespace check
+
+/// A name is declared twice (also an inline machine effect, or an operation).
+pub const DUPLICATE_DECLARATION: str = "duplicate-declaration"
+/// A name that no binding, declaration or prelude constructor defines.
+pub const UNKNOWN_NAME: str = "unknown-name"
+/// A type annotation names an unknown type or gives a type the wrong arity.
+pub const UNKNOWN_TYPE: str = "unknown-type"
+/// An `impl` or `machine` for an effect that is not declared.
+pub const UNKNOWN_EFFECT: str = "unknown-effect"
+/// An operation the effect does not declare.
+pub const UNKNOWN_OPERATION: str = "unknown-operation"
+/// Two types that must agree do not.
+pub const TYPE_MISMATCH: str = "type-mismatch"
+/// A call or clause with the wrong number of arguments or patterns.
+pub const ARITY: str = "arity"
+/// A call of a value that is not a function, or `.Op` on a value that is not an effect.
+pub const NOT_CALLABLE: str = "not-callable"
+/// `==` or `!=` on functions, handlers or effects.
+pub const NOT_COMPARABLE: str = "not-comparable"
+/// Assignment to an immutable binding or a global.
+pub const IMMUTABLE_ASSIGN: str = "immutable-assign"
+/// An error used as an ordinary type, or a non-error in an error set (§8.1).
+pub const ERROR_TYPE_POSITION: str = "error-type-position"
+/// `Err(...)` around something that is not an error construction or occurrence (§8.2).
+pub const ERR_OPERAND: str = "err-operand"
+/// `!` on a value that is not a `Result` (§8.2).
+pub const PROPAGATE_NON_RESULT: str = "propagate-non-result"
+/// A failure, or a returned result, whose error is not in the declared error set.
+pub const UNDECLARED_ERROR: str = "undeclared-error"
+/// A failure in a function or clause whose return type has no `Result` layer.
+pub const NO_ERROR_LAYER: str = "no-error-layer"
+/// A `Result` discarded in statement position (§8.2, §12 "Discard a fallible statement").
+pub const UNUSED_RESULT: str = "unused-result"
+/// A pattern that cannot match its scrutinee, or bad binders.
+pub const PATTERN: str = "pattern"
+/// A match or clause set that misses a case (reserved for the coverage analysis).
+pub const NON_EXHAUSTIVE: str = "non-exhaustive"
+/// An arm or clause that earlier ones shadow (reserved for the coverage analysis).
+pub const UNREACHABLE: str = "unreachable"
+/// A `given` operand that is not a configured implementation.
+pub const HANDLER: str = "handler"
+/// A machine's `initial` state or a transition of the wrong shape.
+pub const MACHINE: str = "machine"
+/// A `requires` clause names something that is not an effect.
+pub const REQUIREMENTS: str = "requirements"
+/// `break`, `continue` or `return` without a target, or a `break` value a loop cannot
+/// carry (§2.2).
+pub const CONTROL: str = "control"
+/// A construct with more than one interpretation that nothing in its declaration group
+/// decides, such as `.Op` on a receiver of unknown effect when several effects declare
+/// `Op`: rejected at its source until annotated (§5 "Inference and interfaces" 3), or
+/// a requirement left to callers whose type arguments its signature does not
+/// determine (§5.6.3).
+pub const AMBIGUOUS: str = "ambiguous"
+/// Interface inclusion that is cyclic or gives one effect two operations with the
+/// same name from different interfaces (spec §5.6.5).
+pub const INCLUSION: str = "inclusion"
+/// Canonical implementations whose heads overlap, or a canonical implementation
+/// outside the rules of spec §5.6.2–§5.6.3.
+pub const CANONICAL: str = "canonical"
+/// Something the checker did not establish; always [`Severity::Incomplete`](telos_core::Severity).
+pub const UNCHECKED: str = "unchecked"
+/// A record names a field twice, lacks a field that is read, or a spread overlaps
+/// (spec §2.3.2).
+pub const RECORD: str = "record"
+/// A short constructor name that several unions declare, or a `type` declaration that
+/// is cyclic or malformed (spec §2.3.3, §2.3.5).
+pub const TYPE_DECLARATION: str = "type-declaration"
+/// `expr?` on something other than an option, or where the enclosing function cannot
+/// return absence (spec §2.3.1).
+pub const ABSENCE: str = "absence"
+/// A value retains a scoped instance, continuation or private cell beyond where it is
+/// valid (spec §5.2, §6.3, §6.4.2).
+pub const CAPTURE: str = "capture"
+/// A one-shot continuation is used more than once on some path, or escapes its clause
+/// (spec §7, §6.4.2 "Multiplicity").
+pub const AFFINE: str = "affine"

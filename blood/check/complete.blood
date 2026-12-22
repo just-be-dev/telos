@@ -1,0 +1,236 @@
+/// Completion of normally completing tails (§8.3.2) and inference of the outer shape of
+/// an unannotated return (§8.3.3): port of telos-check/src/checker/complete.rs, and the
+/// requirement frames of checker/rows.rs.
+namespace check
+
+fn Checker.insert(mut c: Checker, span: core.Span, wrap: Wrap, target: Target) { c.insertions.push(Insertion { span, wrap, target }) }
+
+/// The type a call of this destination returns; `what` names it in diagnostics.
+fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str, target: Target, body: Option<core.Span>) -> Ty {
+    if declared is .Some(d) {
+        for tail in b.tails {
+            let at = if tail.sites.is_empty() { body ?? tail.span } else { tail.span }
+            c.complete_tail(tail, d, "$what returns", target, at)
+        }
+        return d.clone()
+    }
+    c.infer_completion(b, what, target, body)
+}
+
+/// Check one tail against a declared destination, recording the insertion it needs.
+fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+    let t = c.store.prune(tail.ty)
+    if t is .Never || t is .Unknown { return }
+    let mark = c.store.reassume(tail.equations)
+    c.complete_tail_under(tail, declared, context, target, at)
+    c.store.forget(mark)
+}
+
+struct Attempt {
+    wrap: Option<Wrap>
+    ty: Ty
+}
+
+fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+    let t = c.store.prune(tail.ty)
+    let d = c.store.prune(declared)
+    if d is .Unit && !(t is .Unit) && !(t is .Never) && !(t is .Var(_)) && !(t is .Unknown) {
+        if c.discards_result(t) { c.error(UNUSED_RESULT, "Handle the discarded result, propagate it with !, or write let _ = ...", at) } else { c.insert(tail.span, .Discard, target) }
+        return
+    }
+    let attempts: Vec<Attempt> = [Attempt { wrap: .None, ty: declared.clone() }]
+    if d is .Result(ok, _) {
+        attempts.push(Attempt { wrap: .Some(.Ok), ty: ok.view().to_owned() })
+        if c.store.prune(ok.view()) is .Option(item) { attempts.push(Attempt { wrap: .Some(.OkSome), ty: item.view().to_owned() }) }
+    }
+    if d is .Option(item) { attempts.push(Attempt { wrap: .Some(.Some), ty: item.view().to_owned() }) }
+    if attempts.len() > 1 {
+        for a in attempts {
+            let saved = c.store.save()
+            if (try c.store.flow(t, a.ty)).is_ok() {
+                if a.wrap is .Some(w) { c.insert(tail.span, w, target) }
+                return
+            }
+            c.store.restore(move saved)
+        }
+    }
+    let _ = c.flow(TYPE_MISMATCH, at, context, t, declared)
+}
+
+fn is_result(t: Ty) -> bool { t is .Result(_, _) }
+fn is_option(t: Ty) -> bool { t is .Option(_) }
+fn is_normal(t: Ty) -> bool { !(t is .Never) && !(t is .Unknown) }
+
+/// §8.3.3: the least outer shape that admits every tail and failure of a destination
+/// without a declared type.
+fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: Target, body: Option<core.Span>) -> Ty {
+    let tails: Vec<Ty> = []
+    for t in b.tails { tails.push(c.store.prune(t.ty)) }
+    let absent = !b.absence_sites.is_empty()
+    let any_result = false
+    let any_plain = false
+    let any_bare = false
+    for t in tails {
+        if is_result(t) { any_result = true }
+        if is_normal(t) && !is_result(t) {
+            any_plain = true
+            if !is_option(t) { any_bare = true }
+        }
+    }
+    let result_layer = b.capture || b.fallible || any_result && (any_plain || absent)
+    // A forwarded Result<T?, E> supplies the option layer for plain siblings.
+    let any_option = false
+    for t in tails {
+        if is_option(t) { any_option = true }
+        if t is .Result(ok, _) { if result_layer && is_option(c.store.prune(ok.view())) { any_option = true } }
+    }
+    // A capturing block has only the result layer (§8.4): an option is a payload.
+    let option_layer = !b.capture && (absent || any_option && any_bare)
+    if result_layer { for s in b.absence_sites { c.insert(s, .Ok, .Absence) } }
+    let payload: Ty = .Never
+    // The sites of the last tail that contributed to `payload`.
+    let previous: Option<Vec<TailSite>> = .None
+    for i in 0..tails.len() {
+        let span = b.tails[i].span
+        let t = tails[i].clone()
+        if !is_normal(t) { continue }
+        let part = t.clone()
+        if t is .Result(ok, row) && result_layer {
+            let q = c.store.prune(ok.view())
+            if absent && !is_option(q) && !(q is .Unknown) {
+                c.error(ABSENCE, "This result needs an optional success type because `?` can exit with None. Use `!` to propagate the error and return the payload.", span)
+            }
+            let r = try c.store.flow_row(row, b.row)
+            let _ = c.check(UNDECLARED_ERROR, span, "$what forwards", r)
+            part = ok.view().to_owned()
+        } else {
+            if t is .Var(_) && (result_layer || option_layer) {
+                // A generic payload is wrapped like any plain one; the decision stands
+                // only if the variable is still generic when the group is generalized.
+                c.deferred_generic.push(Deferred { ty: t.clone(), message: "$what returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type", at: body ?? span })
+            }
+            if option_layer && !is_option(t) {
+                c.insert(span, if result_layer { .OkSome } else { .Some }, target)
+                part = ty_option(t.clone())
+            } else if result_layer { c.insert(span, .Ok, target) }
+        }
+        let r = try c.store.join(payload, part)
+        match r {
+            .Ok(j) => { payload = j.clone() }
+            .Err(m) => {
+                // Located at the innermost conditional or `match` arm whose branches
+                // disagree, as a non-tail expression would report it.
+                let at = span
+                let context = "$what: this result disagrees with the earlier ones"
+                if previous is .Some(p) { if common_site(p, b.tails[i].sites) is .Some(site) {
+                    at = site.at
+                    context = if site.is_if { "The conditional branches disagree" } else { "This match arm disagrees with the earlier arms" }
+                } }
+                let _ = c.check(TYPE_MISMATCH, at, context, .Err(m.clone()))
+            }
+        }
+        previous = .Some(b.tails[i].sites.clone())
+    }
+    if option_layer && c.store.is_never(payload) { payload = ty_option(c.store.fresh()) }
+    // Nothing reaches this boundary: `Result<T, Never>`.
+    if b.capture && !b.fallible && !any_result { c.store.fix_row(b.row) }
+    if result_layer { ty_result(payload, b.row) } else { payload }
+}
+
+/// The innermost site two tails both pass through.
+fn common_site(a: Vec<TailSite>, b: Vec<TailSite>) -> Option<TailSite> {
+    let site: Option<TailSite> = .None
+    for i in 0..std.num.min(a.len(), b.len()) {
+        if a[i].key != b[i].key { break }
+        site = .Some(b[i])
+        if a[i].at != b[i].at { break }
+    }
+    site
+}
+
+// --- requirement frames (§5) ------------------------------------------------------
+
+/// Start the requirement frame of a body whose callers see `sig`.
+fn Checker.push_req_frame(mut c: Checker, sig: u64) {
+    let body = c.store.req()
+    c.req_frames.push(ReqFrame { body, sig, owned: [] })
+}
+
+/// End the innermost frame, discharging its private cells.
+fn Checker.pop_req_frame(mut c: Checker) {
+    if (try c.req_frames.pop()).ok() is .Some(f) { c.store.reqs.edge(f.body, f.sig, names_of(f.owned)) }
+}
+
+/// The current body row.
+fn Checker.current_req(c: Checker) -> Option<u64> {
+    let n = c.req_frames.len()
+    if n == 0 { .None } else { .Some(c.req_frames[n - 1].body) }
+}
+
+fn Checker.set_req(mut c: Checker, row: u64) { c.req_frames[c.req_frames.len() - 1].body = row }
+
+fn Checker.require(mut c: Checker, effect: str) { if c.current_req() is .Some(r) { c.store.reqs.add(r, [effect.clone()]) } }
+
+/// The body here requires everything `row` requires (a call).
+fn Checker.require_row(mut c: Checker, row: u64) { if c.current_req() is .Some(r) { c.store.reqs.flow(row, r) } }
+
+/// The end of an installation's body: its requirements other than what `handled`
+/// discharges flow to the enclosing row.
+fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, name: Option<str>, at: core.Span) {
+    c.set_req(outer)
+    let except: Vec<str> = []
+    if handled is .Some(h) {
+        // An installation also discharges the interfaces its effect includes (§5.6.5).
+        let _ = names_add(mut except, h)
+        if c.store.includes.lookup(h) is .Some(all) { for e in all { let _ = names_add(mut except, e) } }
+        for e in except.clone() { let _ = names_add(mut except, "$FORKED$e") }
+        if name is .Some(n) { if list_has(c.stateful, n) { c.shared_installs.push(SharedInstall { row: inner, effect: h.clone(), name: n.clone(), at }) } }
+    }
+    c.store.reqs.edge(inner, outer, except)
+}
+
+/// A `mut` binding: a fresh cell owned by the innermost frame.
+fn Checker.define_cell(mut c: Checker, name: str, ty: Ty) {
+    c.cells += 1
+    let token = "$CELL${c.cells}"
+    c.cell_sites.insert(token.clone(), CellSite { name: name.clone(), captured: .None })
+    let n = c.req_frames.len()
+    if n > 0 { c.req_frames[n - 1].owned.push(token.clone()) }
+    let depth = c.scope.depth
+    c.scope.bind(name, Binding { ty: ty.clone(), mutable: true, cell: .Some(token), depth })
+}
+
+/// A read or write of `binding`: from a closure deeper than the cell, the closure's
+/// invocations touch a private location.
+fn Checker.touch(mut c: Checker, binding: Binding, at: core.Span) {
+    if binding.cell is .Some(token) && binding.depth < c.scope.depth {
+        if c.cell_sites.lookup(token) is .Some(site) && site.captured.is_none() { c.cell_sites.insert(token.clone(), CellSite { name: site.name.clone(), captured: .Some(at) }) }
+        c.require(token)
+    }
+}
+
+/// Report each `given` of an implementation with `mut` state whose body forks tasks
+/// that perform its effect (§9.2).
+fn Checker.report_shared_installs(mut c: Checker) {
+    for s in std.mem.replace(mut c.shared_installs, []) {
+        if names_has(c.store.reqs.raw(s.row), "$FORKED${s.effect}") {
+            c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform ${s.effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
+        }
+    }
+}
+
+/// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
+fn Checker.report_violations(mut c: Checker) {
+    for v in c.store.reqs.take_violations() {
+        let owner = v.origin.owner.clone()
+        // A captured cell: report where the closure captures it (§5.2).
+        if c.cell_sites.lookup(v.name) is .Some(site) { if site.captured is .Some(at) {
+            let shown = if owner == "callable type" || owner == "closure" { "the $owner" } else if owner.starts_with("This ") { "this ${owner[5..owner.len()]}" } else { owner }
+            c.error(REQUIREMENTS, "This closure captures `${site.name}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of $shown (§5.2)", at)
+            continue
+        } }
+        if owner.starts_with("Argument ") {
+            c.error(REQUIREMENTS, "$owner requires ${v.effect}, outside the requirements its parameter's callable type declares", v.origin.span)
+        } else { c.error(REQUIREMENTS, "$owner requires ${v.effect} outside its declared requirements", v.origin.span) }
+    }
+}

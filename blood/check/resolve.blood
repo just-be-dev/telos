@@ -1,0 +1,216 @@
+/// Type annotations (port of the annotation part of telos-check/src/checker/mod.rs).
+/// Type arguments of effects, installers (`Impl<..>`), request types and full rows are
+/// refused by the gate before checking starts (see gate.blood).
+namespace check
+
+/// Resolve `node` with diagnostics located at `site`, the construct that writes it.
+fn Checker.resolve_at(mut c: Checker, site: core.Span, node: ast.Type) -> Ty {
+    let outer = c.type_site
+    c.type_site = .Some(site)
+    let out = c.resolve(node)
+    c.type_site = outer
+    out
+}
+
+/// Where a diagnostic about the annotation node at `span` goes.
+fn Checker.type_at(c: Checker, span: core.Span) -> core.Span { c.type_site ?? span }
+
+fn Checker.resolve_all(mut c: Checker, nodes: Vec<ast.Type>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for n in nodes { out.push(c.resolve(n)) }
+    out
+}
+
+fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
+    match node.kind {
+        .Hole => c.store.fresh()
+        .Tuple(items) => ty_tuple(c.resolve_all(items))
+        .Union(_) => {
+            c.error(ERROR_TYPE_POSITION, "A union of types is only allowed as the error set of a Result", c.type_at(node.span))
+            .Unknown
+        }
+        .Name { name, args } => c.resolve_name(name.name, args, node.span)
+        .Record { fields, rest } => c.resolve_record(fields, rest, node.span)
+        .Fn { params, ret, reqs } => {
+            let ps = c.resolve_all(params)
+            let r: Ty = .Unit
+            if ret is .Some(t) { r = c.resolve(t.view()) }
+            let row = c.callable_row(reqs, node.span)
+            ty_fn(ps, r, row)
+        }
+        .Full { .. } => c.not_ported("full row")
+        .Spread(name) => {
+            c.error(UNKNOWN_TYPE, "Error-set spreads such as ..${name.name} are not supported by this prototype; spread rows in requires or after a return payload (-> B ..R)", c.type_at(node.span))
+            .Unknown
+        }
+    }
+}
+
+/// The requirement row of the written type parameter `name`, created rigid on first use
+/// (spec §5.8). `.None` when `name` is no parameter.
+fn Checker.row_param(mut c: Checker, name: str) -> Option<u64> {
+    if named_ty(c.type_params, name).is_none() { return .None }
+    for r in c.row_params { if r.name == name { return .Some(r.row) } }
+    let level = c.store.level
+    let origin = Origin { span: c.type_site ?? core.Span.new(0, 0), owner: "row $name" }
+    let row = c.store.reqs.bounded([], origin, level)
+    c.row_params.push(NamedRow { name: name.clone(), row })
+    c.rigid_rows.push(row)
+    .Some(row)
+}
+
+struct RowParts {
+    names: Option<Vec<str>>
+    spreads: Vec<u64>
+}
+
+/// The effect names and row variables a `requires` clause writes.
+fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>) -> RowParts {
+    let spreads: Set<u64> = Set.new()
+    let names: Option<Vec<str>> = .None
+    if reqs is .Some(r) {
+        for s in r.spreads {
+            if c.row_param(s.name) is .Some(q) { let _ = spreads.insert(q) } else {
+                c.error(REQUIREMENTS, "..${s.name} spreads a requirement row; declare it as a type parameter (spec §5.8)", c.type_at(s.span))
+            }
+        }
+        if r.effects is .Some(effects) { names = .Some(c.written_effects(effects, mut spreads)) }
+    }
+    let sorted = spreads.items()
+    sorted.sort()
+    RowParts { names, spreads: sorted }
+}
+
+fn Checker.written_effects(mut c: Checker, effects: Vec<ast.Ident>, mut spreads: Set<u64>) -> Vec<str> {
+    let set: Vec<str> = []
+    for e in effects {
+        if c.row_param(e.name) is .Some(q) {
+            let _ = spreads.insert(q)
+            continue
+        }
+        if !c.is_effect(e.name) { c.error(REQUIREMENTS, "requires names ${e.name}, which is not an effect", e.span) }
+        let _ = names_add(mut set, e.name)
+    }
+    set
+}
+
+/// The row of a callable type `fn(..) -> B requires ...`.
+fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, span: core.Span) -> u64 {
+    let parts = c.row_parts(reqs)
+    let spreads = parts.spreads.clone()
+    if parts.names is .Some(names) {
+        if spreads.is_empty() {
+            let level = c.store.level
+            return c.store.reqs.bounded(names, Origin { span: c.type_at(span), owner: "callable type" }, level)
+        }
+        if spreads.len() == 1 && names.is_empty() { return spreads[0] }
+        // `requires { Logger, ..R }`: what a callback needs beyond the listed effects
+        // goes to `R`.
+        let r = c.store.req()
+        c.store.reqs.add(r, names)
+        for q in spreads { c.store.reqs.flow(q, r) }
+        if spreads.len() == 1 { c.store.reqs.edge(r, spreads[0], names) }
+        return r
+    }
+    let plain = if reqs is .Some(r) { r.effects.is_some() } else { true }
+    if spreads.len() == 1 && plain { return spreads[0] }
+    let r = c.store.req()
+    for q in spreads { c.store.reqs.flow(q, r) }
+    r
+}
+
+/// The requirement row of a function with its written row variables (spec §5.8).
+fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, span: core.Span) -> u64 {
+    let parts = c.row_parts(reqs)
+    let row: u64 = 0
+    if parts.names is .Some(names) {
+        let level = c.store.level
+        row = c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
+        if !parts.spreads.is_empty() { c.rigid_rows.push(row) }
+    } else { row = c.store.req() }
+    for q in parts.spreads { c.store.reqs.flow(q, row) }
+    row
+}
+
+/// The requirement row of a machine or closure: bounded by its `requires` clause.
+fn Checker.declared_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, span: core.Span) -> u64 {
+    if reqs is .Some(r) { if r.effects is .Some(effects) {
+        let names: Vec<str> = []
+        for e in effects { let _ = names_add(mut names, e.name) }
+        let level = c.store.level
+        return c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
+    } }
+    c.store.req()
+}
+
+fn Checker.arity(mut c: Checker, name: str, args: Vec<ast.Type>, n: u64, span: core.Span) -> bool {
+    if args.len() == n { return true }
+    c.error(UNKNOWN_TYPE, "$name takes $n type argument(s)", span)
+    false
+}
+
+fn simple_type(name: str) -> Option<Ty> {
+    if name == "Int" { return .Some(.Int) }
+    if name == "Float" { return .Some(.Float) }
+    if name == "String" { return .Some(.Str) }
+    if name == "Bool" { return .Some(.Bool) }
+    if name == "Unit" { return .Some(.Unit) }
+    if name == "Never" { return .Some(.Never) }
+    if name == "Range" { return .Some(.Range) }
+    if name == "Stepped" { return .Some(.View(.Stepped)) }
+    if name == "Scalars" { return .Some(.View(.Scalars)) }
+    .None
+}
+
+fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: core.Span) -> Ty {
+    let span = c.type_at(node)
+    if simple_type(name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
+    if named_ty(c.type_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
+    if name == "Impl" { return c.not_ported("installer type Impl<..>") }
+    if name == "Effect" { return c.not_ported("request type Effect<..>") }
+    if name == "Option" { return if c.arity(name, args, 1, span) { ty_option(c.resolve(args[0])) } else { .Unknown } }
+    if name == "List" { return if c.arity(name, args, 1, span) { ty_list(c.resolve(args[0])) } else { .Unknown } }
+    if name == "Result" {
+        if args.is_empty() || args.len() > 2 {
+            c.error(UNKNOWN_TYPE, "Result takes a success type and an error set", span)
+            return .Unknown
+        }
+        let ok = c.resolve(args[0])
+        let names: Vec<str> = []
+        if args.len() == 2 { c.visit_error_set(args[1], mut names) }
+        return ty_result(ok, c.store.row(names, true))
+    }
+    if named_ty(c.decl_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
+    if c.types.lookup(name) is .Some(d) { return c.resolve_declared(d, args, span) }
+    if c.decls.lookup(name) is .Some(g) {
+        if g.kind == GlobalKind.Effect && args.is_empty() { return .Live(name.clone()) }
+        if g.kind == GlobalKind.Error || g.kind == GlobalKind.ErrorSet {
+            c.error(ERROR_TYPE_POSITION, "$name is an error; it can only appear in the error set of a Result (§8.1)", span)
+            return .Unknown
+        }
+    }
+    c.error(UNKNOWN_TYPE, "Unknown type $name", span)
+    .Unknown
+}
+
+/// The members of `Result<T, E>`'s error set: error names, `A | B`, or `Never`.
+fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
+    match t.kind {
+        .Union(items) => { for i in items { c.visit_error_set(i, mut names) } }
+        .Name { name, args } => {
+            if args.is_empty() {
+                if name.name == "Never" { return }
+                if c.store.errors.contains(name.name) {
+                    names.push(name.name.clone())
+                    return
+                }
+                if c.error_sets.lookup(name.name) is .Some(members) {
+                    for m in members { names.push(m.clone()) }
+                    return
+                }
+            }
+            c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; ${name.name} is not an error", c.type_at(t.span))
+        }
+        _ => c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; this type is not an error", c.type_at(t.span))
+    }
+}

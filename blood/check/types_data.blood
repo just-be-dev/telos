@@ -1,0 +1,219 @@
+/// Records and tagged unions (port of telos-check/src/types/data.rs): row unification of
+/// record fields and the widening of one union into another.
+namespace check
+
+pub struct RecordView {
+    /// Sorted by name.
+    pub fields: Vec<FieldTy>
+    pub rest: Option<Ty>
+}
+
+pub fn field_of(fields: Vec<FieldTy>, name: str) -> Option<Ty> {
+    for f in fields { if f.name == name { return .Some(f.ty.clone()) } }
+    .None
+}
+
+/// Insert or replace a field; true when the name was already there.
+pub fn field_set(mut fields: Vec<FieldTy>, name: str, move ty: Ty) -> bool {
+    let at: u64 = 0
+    while at < fields.len() && fields[at].name < name { at += 1 }
+    if at < fields.len() && fields[at].name == name {
+        fields[at].ty = move ty
+        return true
+    }
+    let _ = try fields.insert(at, FieldTy { name: name.clone(), ty: move ty })
+    false
+}
+
+/// A record type's fields with bound remainders merged in, and its open remainder (an
+/// unbound variable), or `.None` when `t` is not a record.
+pub fn Store.record_view(s: Store, t: Ty) -> Option<RecordView> {
+    let p = s.prune(t)
+    if p is .Record(known, tail) {
+        let fields = known.clone()
+        let rest: Option<Ty> = .None
+        if tail is .Some(r) { rest = .Some(r.view().to_owned()) }
+        while rest is .Some(r) {
+            let q = s.prune(r)
+            if q is .Record(more, next) {
+                for f in more { if field_of(fields, f.name).is_none() { let _ = field_set(mut fields, f.name, f.ty.clone()) } }
+                let after: Option<Ty> = .None
+                if next is .Some(n) { after = .Some(n.view().to_owned()) }
+                rest = move after
+            } else {
+                rest = .Some(q.clone())
+                break
+            }
+        }
+        return .Some(RecordView { fields: move fields, rest: move rest })
+    }
+    .None
+}
+
+/// A constructor and its pattern each instantiate the typed requirements in their payload.
+pub fn Store.instantiate_alternatives(mut s: Store, name: str, args: Vec<Ty>) -> Vec<Alt> {
+    let no_rows: Map<u64, u64> = Map.new()
+    let found = s.unions.lookup(name)
+    if found is .Some(def) {
+        if def.params.is_empty() { return s.alternatives_with(name, args, no_rows) }
+        let map: Map<u64, Ty> = Map.new()
+        for i in 0..std.num.min(def.params.len(), args.len()) { map.insert(def.params[i], args[i].clone()) }
+        let rows: Vec<u64> = []
+        for a in def.alts { for f in a.fields { s.req_rows(f, mut rows) } }
+        for q in rows {
+            if s.reqs.layout(q) is .Some(layout) {
+                let keys = layout.clone()
+                for i in 0..keys.len() {
+                    for j in 0..keys[i].args.len() {
+                        let t = s.subst(keys[i].args[j], map, no_rows)
+                        keys[i].args[j] = move t
+                    }
+                }
+                let level = s.level
+                let copy = s.reqs.specialize(q, level, keys)
+                no_rows.insert(q, copy)
+            }
+        }
+        return s.alternatives_with(name, args, no_rows)
+    }
+    []
+}
+
+/// The alternatives of union `name` instantiated with `args`.
+pub fn Store.alternatives(s: Store, name: str, args: Vec<Ty>) -> Vec<Alt> {
+    let none: Map<u64, u64> = Map.new()
+    s.alternatives_with(name, args, none)
+}
+
+fn Store.alternatives_with(s: Store, name: str, args: Vec<Ty>, rows: Map<u64, u64>) -> Vec<Alt> {
+    let out: Vec<Alt> = []
+    if s.unions.get_view(name) is .Some(def) {
+        let map: Map<u64, Ty> = Map.new()
+        for i in 0..std.num.min(def.params.len(), args.len()) { map.insert(def.params[i], args[i].clone()) }
+        for a in def.alts { out.push(Alt { owner: a.owner.clone(), name: a.name.clone(), fields: s.subst_all(a.fields, map, rows) }) }
+    }
+    out
+}
+
+fn Store.subst_all(s: Store, items: Vec<Ty>, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for i in items { out.push(s.subst(i, map, rows)) }
+    out
+}
+
+fn Store.subst_box(s: Store, t: Box<Ty>, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Box<Ty> { Box.new(s.subst(t.view(), map, rows)) }
+
+/// `t` with the variables of `map` replaced.
+fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
+    let p = s.prune(t)
+    match p {
+        .Var(v) => map.lookup(v) ?? p.clone()
+        .Tuple(items) => .Tuple(s.subst_all(items, map, rows))
+        .Option(i) => .Option(s.subst_box(i, map, rows))
+        .List(i) => .List(s.subst_box(i, map, rows))
+        .Result(ok, row) => .Result(s.subst_box(ok, map, rows), row)
+        .Fn(params, ret, req) => .Fn(s.subst_all(params, map, rows), s.subst_box(ret, map, rows), rows.lookup(req) ?? req)
+        .Record(fields, rest) => {
+            let out: Vec<FieldTy> = []
+            for f in fields { out.push(FieldTy { name: f.name.clone(), ty: s.subst(f.ty, map, rows) }) }
+            let tail: Option<Box<Ty>> = .None
+            if rest is .Some(r) { tail = .Some(s.subst_box(r, map, rows)) }
+            .Record(move out, move tail)
+        }
+        .Packed(i) => .Packed(s.subst_box(i, map, rows))
+        .Request(a, b) => .Request(s.subst_box(a, map, rows), s.subst_box(b, map, rows))
+        .Interface(n, args) => .Interface(n.clone(), s.subst_all(args, map, rows))
+        .Union(n, args) => .Union(n.clone(), s.subst_all(args, map, rows))
+        _ => p.clone()
+    }
+}
+
+fn only_in(a: Vec<FieldTy>, b: Vec<FieldTy>) -> Vec<FieldTy> {
+    let out: Vec<FieldTy> = []
+    for f in a { if field_of(b, f.name).is_none() { out.push(f.clone()) } }
+    out
+}
+
+fn open_var(t: Option<Ty>) -> Option<u64> { if t is .Some(x) { if x is .Var(v) { return .Some(v) } }
+    .None }
+
+fn Store.field_error(s: Store, what: str, field: str, a: Ty, e: Ty) -> Mismatch {
+    let head = if what == "missing" { "field $field is missing" } else { "unexpected field $field" }
+    shape_error("$head (expected ${s.format(e)}, found ${s.format(a)})")
+}
+
+/// Records relate field by field; a field one side lacks goes into the other side's open
+/// remainder, or is a mismatch when that side is closed.
+fn Store.relate_records(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch } {
+    let empty = RecordView { fields: [], rest: .None }
+    let ra = s.record_view(a) ?? empty.clone()
+    let re = s.record_view(e) ?? empty
+    for f in ra.fields { if field_of(re.fields, f.name) is .Some(y) { s.relate_in(f.ty, y, mode, a, e)? } }
+    let only_a = only_in(ra.fields, re.fields)
+    let only_e = only_in(re.fields, ra.fields)
+    let va = open_var(ra.rest)
+    let ve = open_var(re.rest)
+    let same = va.is_some() && va == ve
+    // A field the closed (or identical) actual side lacks, then one it has too many of.
+    if (va.is_none() || same) && !only_e.is_empty() { fail s.field_error("missing", only_e[0].name, a, e) }
+    if (ve.is_none() || same) && !only_a.is_empty() { fail s.field_error("extra", only_a[0].name, a, e) }
+    if same { return }
+    if va is .Some(v) {
+        if ve is .Some(w) {
+            if only_e.is_empty() && s.vars[v].rigid.is_some() {
+                s.bind_var(w, .Record(only_a.clone(), .Some(Box.new(.Var(v)))))?
+            } else if only_a.is_empty() && s.vars[w].rigid.is_some() {
+                s.bind_var(v, .Record(only_e.clone(), .Some(Box.new(.Var(w)))))?
+            } else {
+                let rest = s.fresh()
+                s.bind_var(v, .Record(only_e.clone(), .Some(Box.new(rest.clone()))))?
+                s.bind_var(w, .Record(only_a.clone(), .Some(Box.new(rest.clone()))))?
+            }
+        } else { s.bind_var(v, .Record(only_e.clone(), .None))? }
+    } else if ve is .Some(w) { s.bind_var(w, .Record(only_a.clone(), .None))? }
+}
+
+/// The same union relates its arguments. Flowing into another union (widening, §2.3.4)
+/// needs every alternative of the source in the target.
+fn Store.relate_unions(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch } {
+    if a is .Union(x, xs) { if e is .Union(y, ys) {
+        if x == y {
+            s.relate_all(xs, ys, .Unify, a, e)?
+            return
+        }
+        if mode == Mode.Unify { fail s.mismatch(a, e) }
+        let target = s.instantiate_alternatives(y, ys)
+        for alt in s.instantiate_alternatives(x, xs) {
+            let found = false
+            for t in target {
+                if !found && t.owner == alt.owner && t.name == alt.name {
+                    found = true
+                    s.relate_all(alt.fields, t.fields, .Flow, a, e)?
+                }
+            }
+            if !found { fail shape_error("${alt.name} is not a case of $y (expected ${s.format(e)}, found ${s.format(a)})") }
+        }
+        return
+    } }
+    fail s.mismatch(a, e)
+}
+
+fn Store.write_record(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
+    if s.record_view(t) is .Some(v) {
+        out.push("{ ")
+        let first = true
+        for f in v.fields {
+            if !first { out.push(", ") }
+            first = false
+            out.push(f.name)
+            out.push(": ")
+            s.write(f.ty, mut names, mut out)
+        }
+        if v.rest is .Some(rest) {
+            if !first { out.push(", ") }
+            out.push("..")
+            s.write(rest, mut names, mut out)
+        }
+        out.push(if v.fields.is_empty() && first { "}" } else { " }" })
+    }
+}

@@ -1,0 +1,53 @@
+/// `telos check --types FILE` over the Blood port of the parser and the checker.
+/// Prints `unported: <construct>` and exits with 3 when the file uses something the port
+/// does not support.
+namespace telos.check
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        std.sys.Stdio.write_out("usage: check FILE\n")?
+        return 2
+    }
+    let name = args[0].clone()
+    let read: Option<str> = try std.sys.Fs.read_text(name)
+    let .Some(text) = read else {
+        std.sys.Stdio.write_out("$name: error[read]\n$name: rejected\n")?
+        return 1
+    }
+    let made = try core.Source.new(name.clone(), text)
+    let .Ok(source) = made else { return 1 }
+    let parsed = try syntax.parse_module(source)
+    if parsed is .Err(d) {
+        std.sys.Stdio.write_out("${d.render(source)}\n$name: rejected\n")?
+        return 1
+    }
+    let .Ok(module) = parsed else { return 1 }
+    if !module.imports.is_empty() {
+        std.sys.Stdio.write_out("unported: imports\n")?
+        return 3
+    }
+    // The visibility rules of Rust's module linker, which runs before the checker.
+    for i in 0..module.visibility.len() {
+        let public_inclusion = false
+        if module.program.decls[i] is .Effect(e) { public_inclusion = !e.includes.is_empty() && module.visibility[i] is .Public { .. } }
+        if public_inclusion || module.visibility[i] is .Opaque { .. } {
+            std.sys.Stdio.write_out("unported: module linker (visibility)\n")?
+            return 3
+        }
+    }
+    let report = check.check(module.program)
+    if report.unported is .Some(what) {
+        std.sys.Stdio.write_out("unported: $what\n")?
+        return 3
+    }
+    let out: str = ""
+    for d in report.diagnostics {
+        out.push(d.render(source))
+        out.push("\n")
+    }
+    for t in report.types { out.push("  ${t.name}: ${t.ty}\n") }
+    out.push("$name: ${report.status.as_str()}\n")
+    std.sys.Stdio.write_out(out)?
+    match report.status { .Verified => 0, .Incomplete => 2, .Rejected => 1 }
+}

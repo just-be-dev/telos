@@ -1,0 +1,53 @@
+/// The unit tests of telos-check/src/requirements.rs.
+namespace check
+
+fn test_origin() -> Origin { Origin { span: core.Span.new(0, 1), owner: "f" } }
+
+fn shown(names: Vec<str>) -> str { std.text.join(names, " ") }
+
+test "names propagate along edges minus exclusions" {
+    let r = Reqs.new()
+    let body = r.fresh(1)
+    let outer = r.fresh(1)
+    r.edge(body, outer, ["Counter"])
+    r.add(body, ["Counter", "Log"])
+    assert shown(r.effects(outer)) == "Log"
+}
+
+test "a bound records violations" {
+    let r = Reqs.new()
+    let body = r.fresh(1)
+    let declared = r.bounded([], test_origin(), 1)
+    r.flow(body, declared)
+    r.add(body, ["Counter"])
+    let v = r.take_violations()
+    assert v.len() == 1
+    assert v[0].effect == "Counter"
+    assert r.raw(declared).is_empty()
+}
+
+test "a forking edge turns effects into fork tokens" {
+    let r = Reqs.new()
+    let child = r.fresh(1)
+    let site = r.fresh(1)
+    let outer = r.fresh(1)
+    r.fork_edge(child, site)
+    r.edge(site, outer, ["Forked#Log"])
+    r.add(child, ["Counter", "Log", "${CELL}1"])
+    assert shown(r.raw(site)) == "Forked#Counter Forked#Log"
+    assert shown(r.effects(site)) == "Counter Log"
+    assert shown(r.raw(outer)) == "Forked#Counter"
+}
+
+test "copies keep internal edges" {
+    let r = Reqs.new()
+    let param = r.fresh(1)
+    let result = r.fresh(1)
+    r.flow(param, result)
+    let map: Map<u64, u64> = Map.new()
+    let p2 = r.copy_row(param, 0, 1, mut map)
+    let r2 = r.copy_row(result, 0, 1, mut map)
+    r.add(p2, ["Counter"])
+    assert shown(r.effects(r2)) == "Counter"
+    assert r.raw(result).is_empty()
+}
