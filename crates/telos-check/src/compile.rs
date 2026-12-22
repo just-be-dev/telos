@@ -12,8 +12,6 @@ use telos_syntax::ast::Program;
 use crate::gate::Loaded;
 use crate::report::{CheckReport, Elaboration, RowShape, Target, Wrap};
 
-/// The runtime operation every runtime provides; never a host capability (§5.1).
-
 impl Loaded {
     /// The executable checked program: the checked tree with exactly the checker's
     /// completions (§8.3.2), row decisions (§5.8.1) and requirement rows.

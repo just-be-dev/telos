@@ -1329,10 +1329,8 @@ fn counter_result() -> HostValue {
 fn state_discharged(text: &str) -> Check {
     let p = load("ownership/state-counter-aliases.telos", text)?;
     let program = p.program();
-    for entry in ["main"] {
-        let s = program.signature(entry).map_err(|e| format!("signature of {entry}: {e}"))?;
-        ensure!(s.requirements.is_empty(), "{entry} advertises {:?}", s.requirements);
-    }
+    let s = program.signature("main").map_err(|e| format!("signature of main: {e}"))?;
+    ensure!(s.requirements.is_empty(), "main advertises {:?}", s.requirements);
     let value = program.call("main", &[]).map_err(|e| format!("call: {e}"))?;
     ensure!(value == counter_result(), "main returned {value:?}");
     let mut exec = program.start("main", &[], &[]).map_err(|e| format!("start: {e}"))?;
