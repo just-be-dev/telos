@@ -17,15 +17,14 @@ declaration's type, the status) and the same exit status.
 ## What is unported
 
 `check.gate` finds these before checking and prints `unported: <construct>` (exit 3); the few that
-need a type are found while checking and discard the report: generic effects, canonical
-implementations, the traversal prelude (`Iterate`, `Reverse`, `reversed`), `for` over a source
-whose type is open or is no list, range or view, request descriptions and patterns (`Effect<..>`),
-`Effect.perform`, `Task`, `actor`, `Wait`, `File.open`, provision lists, implementation
-expressions, `Impl<..>`, type-qualified members and constructors through an alias, record label
-parameters, member rows, full rows (`-> B ..R`, `*`), named requirements. Imports, module-qualified
-names and the visibility rules belong to telos-modules. Signatures, host interfaces and the
-elaborated program are not produced; completions (`insertions`) are computed but no output shows
-them, so they are NOT covered by the parity numbers.
+need a type are found while checking and discard the report: inclusion of a generic effect,
+request descriptions and patterns (`Effect<..>`), `Effect.perform`, `Task`, `actor`, `Wait`,
+`File.open`, provision lists, implementation expressions, type-qualified members and constructors
+through an alias, record label parameters, member rows, full rows (`-> B ..R`, `*`). Imports,
+module-qualified names and the visibility rules belong to telos-modules. Signatures, host
+interfaces and the elaborated program are not produced. Completions (`insertions`) and routed
+evidence (`canonical`) are not in the output of `check --types`; tools/parity_elaboration.py
+compares them with Rust's.
 
 ## Redesigns
 
@@ -35,11 +34,13 @@ them, so they are NOT covered by the parity numbers.
    tables Rust shares by `Rc`.
 3. `ConfigTy` and `HandlerTy` are one struct. The seven walkers over `Ty` share `parts()`.
 4. `Rc<Callable>` in the ownership pass is an index into an arena that only grows.
-5. The ownership pass's `dyn Fn(&Expr) -> bool` is a precomputed set of expression keys.
-6. Evidence bookkeeping (`Needs`, `Pending`, `SiteEnv`) is left out: without generic effects and
-   canonical implementations it is empty. `for` over a list, range or view uses the item type Rust
-   uses for an unelaborated loop. The fuzzer found the case where this is not the same (a list whose
-   item type is still open), which is now refused.
+5. The ownership pass's `dyn Fn(&Expr) -> bool` became the checker's store and expression types,
+   which the pass takes over (`CheckedTypes`). Asking for every expression beforehand took minutes
+   on `type Grow<T> = | Leaf(T) | Node(Grow<(T, T)>)`, whose instances double at each step.
+6. Trials: Rust clones the store and unifies in the copy, then again in the original. Here the
+   store is unified directly and restored from a snapshot when that fails, with the same result.
+7. The call's test whether a parameter is ever named needs the callee's body; it is answered for
+   every function before checking starts (`unused_params`).
 
 ## Blood limits met, each with a repro that was run
 

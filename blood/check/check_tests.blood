@@ -35,5 +35,5 @@ test "a closure over a cell may not escape" {
 }
 
 test "an unsupported construct gives no verdict" {
-    assert verdict("effect Show<T> = | Show(x: T) -> String\nfn f() { 1 }\n") == "unported: generic effect"
+    assert verdict("fn f() { Task.scope(fn { 1 }) }\n") == "unported: Task"
 }
