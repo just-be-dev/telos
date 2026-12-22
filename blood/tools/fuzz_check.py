@@ -27,6 +27,7 @@ p.add_argument("--elaboration", action="store_true")
 p.add_argument("--artifacts", action="store_true")
 p.add_argument("--completions", type=float, default=0, help="the share of programs that get edits aimed at completion instead")
 p.add_argument("--edits", type=int, default=3, help="at most this many edits in one program")
+p.add_argument("--words", action="store_true", help="replace names, types, literals and operators only, so that most programs parse")
 p.add_argument("corpus", nargs="+")
 a = p.parse_args()
 rng = random.Random(a.seed)
@@ -55,7 +56,7 @@ for i in range(a.count):
     text = rng.choice(texts)
     if rng.random() < a.completions:
         for _ in range(rng.randint(1, a.edits)): text = completion_edit(rng, text)
-    else: text = mutate(rng, text, a.edits)
+    else: text = mutate(rng, text, a.edits, a.words)
     if text is None: continue
     f = os.path.join(a.keep, "p.telos")
     open(f, "w").write(text)
