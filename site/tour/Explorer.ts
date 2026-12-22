@@ -63,19 +63,24 @@ const Model = Schema.Struct({
 
 type H = Html.H<typeof Message.Type>;
 
-/** What happened to a watched expression: its turn and value, or that it was skipped. */
-const statusOf = (result: Trace | null, mark: number) => {
-  if (!result?.ok) return { state: "unknown", turn: "", value: "" };
-  const at = result.steps.findIndex((step) => step.mark === mark);
-  const step = result.steps[at];
-  return step === undefined
-    ? { state: "skipped", turn: "–", value: "not evaluated" }
-    : { state: "ran", turn: String(at + 1), value: step.value };
+/** Whether a watched expression was evaluated. */
+const stateOf = (result: Trace | null, mark: number) => {
+  if (!result?.ok) return "unknown";
+  return result.steps.some((step) => step.mark === mark) ? "ran" : "skipped";
 };
 
 const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type) => {
   const code = pieces(example, model.values);
-  const watched = code.flatMap(({ text, mark }) => (mark === null ? [] : [{ text, mark }]));
+  const watched = code.flatMap(({ text, mark }) => (mark === null ? [] : [text]));
+  const row = (state: "ran" | "skipped", turn: string, text: string, value: string) =>
+    h.li.class(state).children(
+      h.span
+        .class("turn")
+        .attr("aria-label", state === "ran" ? `Step ${turn}` : undefined)
+        .children(turn),
+      h.code.children(text),
+      h.span.class("became").children(value),
+    );
   return h.div.class("explorer").children(
     h.div.class("inputs").children(
       example.inputs.map(({ name, values }) =>
@@ -99,29 +104,24 @@ const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type
         code.flatMap(({ text, mark }) =>
           mark === null
             ? highlighted(h, text)
-            : [
-                h.span
-                  .class("watched", statusOf(model.trace, mark).state)
-                  .children(highlighted(h, text)),
-              ],
+            : [h.span.class("watched", stateOf(model.trace, mark)).children(highlighted(h, text))],
         ),
       ),
     h.div
       .class("evaluation")
       .attrs({ "aria-live": "polite", "aria-busy": String(model.trace === null) })
       .children(
-        h.ul.attr("aria-label", "What was evaluated, in source order").children(
-          watched.map(({ text, mark }) => {
-            const { state, turn, value } = statusOf(model.trace, mark);
-            return h.li.class(state).children(
-              h.span
-                .class("turn")
-                .attr("aria-label", state === "ran" ? `Step ${turn}` : undefined)
-                .children(turn),
-              h.code.children(text),
-              h.span.class("became").children(value),
-            );
-          }),
+        // In evaluation order: a function body can run more than once, and its source
+        // often comes before the call. What never ran goes last.
+        h.ul.attr("aria-label", "What was evaluated, in order").children(
+          model.trace?.steps.map(({ mark, value }, at) =>
+            row("ran", String(at + 1), watched[mark] ?? "", value),
+          ),
+          watched.flatMap((text, mark) =>
+            stateOf(model.trace, mark) === "skipped"
+              ? [row("skipped", "–", text, "not evaluated")]
+              : [],
+          ),
         ),
         h.div
           .class("result", model.trace?.ok === false ? "failed" : "")

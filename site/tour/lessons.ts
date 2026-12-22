@@ -1,6 +1,7 @@
 import { LANDING_SOURCE } from "../source.ts";
-import { conditionals } from "./conditionals.ts";
+import { conditionals } from "./choices.ts";
 import type { Section } from "./Explorer.ts";
+import { functions } from "./functions.ts";
 
 export interface Lesson {
   readonly slug: string;
@@ -114,23 +115,48 @@ fn main() {
     group: "Basics",
     title: "Functions",
     intro:
-      "Define a function with `fn`. Each parameter has a type, and the return type follows `->`. Call it with arguments in parentheses.",
+      "Define a function with `fn`, a name, its parameters, and a body in braces. The type after `->` is what it returns. Call it with arguments in parentheses.",
     explanation:
-      "`add(2, 3)` returns `5`. `twice` applies the function `f` two times. When the last argument is a function, you can write it after the call: `twice(5) fn(x) { x * 3 }`. That is a trailing closure, and it means the same as `twice(5, fn(x) { x * 3 })`. A program that only defines functions runs `main()`.",
-    challenge: "Change the trailing closure to `fn(x) { x + 10 }`. What is the second value now?",
-    source: `fn add(a: Int, b: Int) -> Int {
-    a + b
+      "Functions are values, so you can write one without a name and pass it to another. `twice` takes a function and applies it two times. This program calls it in several ways, and the sections below explain each one. A program that only defines functions runs `main()`.",
+    challenge:
+      "Change the trailing closure to `fn(x) { x + 10 }`. Then swap `|>` for `<|` in `piped`. What changes?",
+    source: `fn minus(a: Int, b: Int) -> Int {
+    a - b
 }
 
 fn twice(n: Int, f: fn(Int) -> Int) -> Int {
     f(f(n))
 }
 
+fn attempt(ready: Bool, body: fn() -> String) -> String {
+    ready ? body() ?? "skipped"
+}
+
 fn main() {
-    (add(2, 3), twice(5) fn(x) {
+    // An anonymous function, saved in a name.
+    let triple = fn(x) {
         x * 3
-    })
+    }
+    // One with no arguments. It runs when called.
+    let greet = fn {
+        "hello"
+    }
+    {
+        named: minus(10, 3),
+        passed: twice(5, triple),
+        // A trailing closure is the last argument.
+        trailing: twice(5) fn(x) {
+            x * 3
+        },
+        // Leave an argument open with _.
+        partial: twice(10, minus(_, 1)),
+        // Pass a value in from the left.
+        piped: 10 |> minus(3),
+        // Pass in work that may never run.
+        delayed: greet() <- attempt(false),
+    }
 }`,
+    sections: functions,
   },
   {
     slug: "patterns",

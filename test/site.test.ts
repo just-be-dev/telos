@@ -5,7 +5,6 @@ import { EXAMPLES } from "../repl/examples.ts";
 import { TelosWasm } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
-import { conditionals } from "../site/tour/conditionals.ts";
 import { lessons, pathFor } from "../site/tour/lessons.ts";
 import { initialValues, sourceOf, trace, type Example, type Values } from "../site/tour/trace.ts";
 
@@ -39,7 +38,7 @@ describe("language tour", () => {
     values: "(42, false)",
     choices:
       '{ alert: "plenty left", perk: Some("free poster"), price: 12, queue: "almost there", seat: "come in", size: "small" }',
-    functions: "(5, 45)",
+    functions: '{ delayed: "skipped", named: 7, partial: 8, passed: 45, piped: 7, trailing: 45 }',
     patterns: '"discuss"',
     unions: "3",
     effects: "(42, true)",
@@ -74,52 +73,101 @@ describe("language tour", () => {
   }
 });
 
-describe("conditional forms", () => {
-  // Each form, its inputs, the watched expressions in the order they ran (by position
+describe("tour sections", () => {
+  // Each lesson's forms, their inputs, the watched expressions in the order they ran (by position
   // in the source; the ones left out never ran) and the result.
-  const expected: Record<
-    string,
-    ReadonlyArray<readonly [ReadonlyArray<string>, ReadonlyArray<number>, string]>
-  > = {
-    "condition ? value": [
-      [["3"], [0, 1], 'Some("selling fast")'],
-      [["8"], [0], "None"],
-    ],
-    "value ?> condition": [
-      [["3"], [1, 0], 'Some("selling fast")'],
-      [["8"], [1], "None"],
-    ],
-    "condition ? value ?? fallback": [
-      [["6", "4"], [0, 1], '"come in"'],
-      [["6", "7"], [0, 2], '"join the waitlist"'],
-      [["2", "4"], [0, 2], '"join the waitlist"'],
-      [["2", "7"], [0, 2], '"join the waitlist"'],
-    ],
-    "value ?> condition ?? fallback": [
-      [["8"], [1, 0], "72"],
-      [["2"], [1, 2], "24"],
-    ],
-    "optional ?? fallback": [
-      [["None", 'Some("Ada")'], [0, 1], '"Ada"'],
-      [["None", "None"], [0, 1, 2], '"Guest"'],
-      [['Some("Ace")', 'Some("Ada")'], [0], '"Ace"'],
-      [['Some("Ace")', "None"], [0], '"Ace"'],
-    ],
-    "condition ? return value": [
-      [["0"], [0, 1], '"sold out"'],
-      [["5"], [0, 2], '"5 seats left"'],
-    ],
-    "match { condition => value }": [
-      [["15"], [0, 2, 3], '"teen"'],
-      [["8"], [0, 1], '"child"'],
-      [["40"], [0, 2, 4], '"adult"'],
-    ],
-    "pattern ?> condition => value": [
-      [["Some(2)"], [0, 1], '"almost there"'],
-      [["Some(9)"], [0, 2], '"number 9 in line"'],
-      [["None"], [3], '"not in the queue"'],
-    ],
+  type Row = readonly [ReadonlyArray<string>, ReadonlyArray<number>, string];
+  const expected: Record<string, Record<string, ReadonlyArray<Row>>> = {
+    choices: {
+      "condition ? value": [
+        [["3"], [0, 1], 'Some("selling fast")'],
+        [["8"], [0], "None"],
+      ],
+      "value ?> condition": [
+        [["3"], [1, 0], 'Some("selling fast")'],
+        [["8"], [1], "None"],
+      ],
+      "condition ? value ?? fallback": [
+        [["6", "4"], [0, 1], '"come in"'],
+        [["6", "7"], [0, 2], '"join the waitlist"'],
+        [["2", "4"], [0, 2], '"join the waitlist"'],
+        [["2", "7"], [0, 2], '"join the waitlist"'],
+      ],
+      "value ?> condition ?? fallback": [
+        [["8"], [1, 0], "72"],
+        [["2"], [1, 2], "24"],
+      ],
+      "optional ?? fallback": [
+        [["None", 'Some("Ada")'], [0, 1], '"Ada"'],
+        [["None", "None"], [0, 1, 2], '"Guest"'],
+        [['Some("Ace")', 'Some("Ada")'], [0], '"Ace"'],
+        [['Some("Ace")', "None"], [0], '"Ace"'],
+      ],
+      "condition ? return value": [
+        [["0"], [0, 1], '"sold out"'],
+        [["5"], [0, 2], '"5 seats left"'],
+      ],
+      "match { condition => value }": [
+        [["15"], [0, 2, 3], '"teen"'],
+        [["8"], [0, 1], '"child"'],
+        [["40"], [0, 2, 4], '"adult"'],
+      ],
+      "pattern ?> condition => value": [
+        [["Some(2)"], [0, 1], '"almost there"'],
+        [["Some(9)"], [0, 2], '"number 9 in line"'],
+        [["None"], [3], '"not in the queue"'],
+      ],
+    },
+    functions: {
+      "fn name(param: Type) -> Type { body }": [
+        [["2"], [1, 2, 0], "12"],
+        [["5"], [1, 2, 0], "24"],
+      ],
+      "fn(param) { body }": [
+        [["20"], [1, 0], "17"],
+        [["12"], [1, 0], "9"],
+      ],
+      "fn { body }": [
+        [["6"], [1, 0, 2], '"6 seats left"'],
+        [["0"], [1, 3], '"sold out"'],
+      ],
+      "f(a, fn(x) { body })": [
+        [["5"], [0, 0], "45"],
+        [["2"], [0, 0], "18"],
+      ],
+      "f(a) { body }": [
+        [["true"], [1], '"sent"'],
+        [["false"], [0], '"skipped"'],
+      ],
+      "f(a) fn(x) { body }": [
+        [["5"], [0, 0], "45"],
+        [["2"], [0, 0], "18"],
+      ],
+      "f(a, _)": [
+        [["4"], [1, 2, 0], "8"],
+        [["9"], [1, 2, 0], "18"],
+      ],
+      "value |> f(a)": [
+        [["|>"], [1, 2, 0], "7"],
+        [["<|"], [1, 2, 0], "-7"],
+      ],
+      "body <- f(a)": [
+        [["true"], [2, 1], '"sent"'],
+        [["false"], [2, 0], '"skipped"'],
+      ],
+      "body -> f(a)": [
+        [["1"], [1, 0, 0], "43"],
+        [["10"], [1, 0, 0], "52"],
+      ],
+      "value |> f <- g": [
+        [["3"], [1, 0, 1, 0], "16"],
+        [["8"], [1, 0, 1, 0], "36"],
+      ],
+    },
   };
+  const sections = lessons.flatMap(({ slug, sections = [] }) =>
+    sections.map((section) => ({ slug, ...section })),
+  );
 
   const combinations = ({ inputs }: Example): ReadonlyArray<Values> =>
     inputs.reduce<ReadonlyArray<Values>>(
@@ -138,8 +186,12 @@ describe("conditional forms", () => {
   };
 
   it("covers every section, starting from the first inputs", () => {
-    expect(conditionals.map(({ form }) => form)).toEqual(Object.keys(expected));
-    for (const { example } of conditionals) {
+    expect(sections.map(({ slug, form }) => [slug, form])).toEqual(
+      Object.entries(expected).flatMap(([slug, forms]) =>
+        Object.keys(forms).map((form) => [slug, form]),
+      ),
+    );
+    for (const { example } of sections) {
       expect(combinations(example)[0]).toEqual(initialValues(example));
     }
   });
@@ -153,15 +205,15 @@ describe("conditional forms", () => {
       ),
     );
 
-  for (const { form, example } of conditionals) {
-    it(`\`${form}\` runs only what the page says it runs`, async () => {
+  for (const { slug, form, example } of sections) {
+    it(`${slug}: \`${form}\` runs only what the page says it runs`, async () => {
       const rows = [];
       for (const values of combinations(example)) {
         const traced = await Effect.runPromise(run(example, values));
         expect(plain(sourceOf(example, values))).toEqual({ type: "value", text: traced.result });
         rows.push([Object.values(values), traced.steps.map(({ mark }) => mark), traced.result]);
       }
-      expect(rows).toEqual(expected[form]);
+      expect(rows).toEqual(expected[slug]?.[form]);
     });
   }
 

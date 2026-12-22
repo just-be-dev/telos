@@ -317,7 +317,7 @@ const embeddedSources = (): Array<{
   // Written with marks and inputs, so they are checked but not rewritten in place.
   ...lessons.flatMap((lesson) =>
     (lesson.sections ?? []).map(({ form, example }) => ({
-      file: "site/tour/conditionals.ts",
+      file: `site/tour/${lesson.slug}.ts`,
       label: `lesson "${lesson.slug}" section "${form}"`,
       text: sourceOf(example, initialValues(example)),
     })),

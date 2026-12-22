@@ -9,7 +9,7 @@ import type { Outcome } from "../../repl/engine.ts";
 export const InputSchema = Schema.Struct({
   /** The name written `$name` in the example. */
   name: Schema.String,
-  /** The Telos expressions the reader picks from; the example starts with the first. */
+  /** The Telos source the reader picks from; the example starts with the first. */
   values: Schema.NonEmptyArray(Schema.String),
 });
 
