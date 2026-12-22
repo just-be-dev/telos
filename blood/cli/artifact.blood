@@ -1,0 +1,57 @@
+/// Decodes artifacts and encodes them again: one line per file,
+/// `ok`, `differs` or `refused: <message>`, then a tab and the path.
+///   telos.artifact.main FILE...   or   telos.artifact.main --list FILE-OF-PATHS
+///   --repeat N FILE...            decode and encode each file N times (for timing)
+namespace telos.artifact
+
+fn verdict(bytes: [u8], times: u64) -> str {
+    let last: str = "ok"
+    for _ in 0..times {
+        last = match (try ir.decode(bytes)) {
+            .Err(e) => "refused: ${e.message()}"
+            .Ok(program) => match (try ir.encode(program)) {
+                .Err(e) => "refused: ${e.message()}"
+                .Ok(again) => if again.view_of() == bytes { "ok" } else { "differs" }
+            }
+        }
+    }
+    move last
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let paths: Vec<str> = []
+    let times: u64 = 1
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--list" && i + 1 < args.len() {
+            let text = std.sys.Fs.read_text(args[i + 1])?
+            for line in text.lines() { if !line.is_empty() { paths.push(line.clone()) } }
+            i += 2
+        } else if args[i] == "--repeat" && i + 1 < args.len() {
+            times = std.num.parse_u64(args[i + 1])?
+            i += 2
+        } else {
+            paths.push(args[i].clone())
+            i += 1
+        }
+    }
+    if paths.is_empty() {
+        std.sys.Stdio.eprintln("usage: artifact [--repeat N] FILE... | --list FILE")
+        return 2
+    }
+    let out = std.bytes.Bytes.new()
+    let status: u8 = 0
+    for path in paths {
+        let bytes = std.sys.Fs.read(path)?
+        let line = verdict(bytes, times)
+        if line != "ok" { status = 1 }
+        out.push_str("$line\t$path\n")
+        if out.len() > 65536 {
+            std.sys.Stdio.write_out(out)?
+            out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    status
+}
