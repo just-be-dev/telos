@@ -112,7 +112,7 @@ fast path during one run (`telos-bench --fallbacks`, HEAD):
 
 | workload         | machine calls               | delegated to the tree walker            |
 | ---------------- | --------------------------- | --------------------------------------- |
-| `checkout`       | 4397 handler                | 403 `given`, 400 recovery                |
+| `checkout`       | 4397 handler                | 403 `given`, 400 recovery               |
 | `codec`          | 11816 handler, 1500 closure | 906 `given`, 602 evidence, 600 incoming |
 | `effects_resume` | 102100 handler              | 101 `given`                             |
 | `effects_state`  |                             | 1 `given`                               |
