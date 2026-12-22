@@ -8,6 +8,7 @@ A file is `identical` (same standard output and exit status), `unported` (the po
 so) or `wrong`; wrong files are grouped by how they differ.
 """
 import argparse, collections, glob, os, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -60,9 +61,10 @@ def main():
     verdicts = collections.Counter()
     slow = [0.0, 0.0]
     shown = 0
-    for f in files:
-        want, wcode, wt = run(a.rust, f, ("check", "--types"))
-        got, gcode, gt = run(a.binary, f)
+    both = lambda f: (run(a.rust, f, ("check", "--types")), run(a.binary, f))
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(both, files))
+    for f, ((want, wcode, wt), (got, gcode, gt)) in zip(files, results):
         if gcode == 3 and got.startswith("unported: "):
             count["unported"] += 1
             reasons[got.strip()[10:]] += 1
