@@ -64,3 +64,69 @@ and cleanup, cancellation, choices (winner, batch, loss mid-choice) and actors.
 record arguments, union, `Option` and `Result` answers with declared errors, a
 `caused_by` failure, refused ill-typed answers on a recovered run, and `verify` of the
 finished file.
+
+## Durable release
+
+[release.telos](examples/release.telos) starts a scan and a human review in
+the same `Task.scope`. The review races an inbox against a five-minute timer
+with `Wait.Choose`. Both tasks must succeed before publication. A failed
+scan, denial or timeout cancels outstanding sibling work.
+
+[release.rs](examples/release.rs) runs one worker per invocation. Try this
+from the repository root. Each command can run in a fresh process.
+
+```sh
+D=$(mktemp -d)
+mise run example:release "$D" start release-42 web@abc123
+# Copy the final field from each pending request.
+SCAN=$(mise run example:release "$D" poll | awk '/pass\/fail/ {print $NF}')
+REVIEW=$(mise run example:release "$D" poll | awk '/approve\/deny/ {print $NF}')
+mise run example:release "$D" pass "$SCAN"
+mise run example:release "$D" approve "$REVIEW" --crash-after-publish
+# The previous command deliberately exits with code 75 after the registry write.
+mise run example:release "$D" poll
+mise run example:release "$D" verify
+```
+
+The last two commands should both report `Ok("receipt-release-42/0/0")`.
+The recovering worker finds the publication in the registry by operation ID.
+`verify` replays the entire journal, including the outcome, without dispatch.
+Try a new directory and run ID for each variation.
+
+- Send `approve "$REVIEW"` first. This withdraws the timer. A later scan
+  result can still complete the release.
+- Try `deny "$REVIEW"`, `fail "$SCAN"` or `cancel "$SCAN"`. The first two
+  return declared errors. Cancellation ends the run as `Cancelled`. A stale
+  reply or a key for another operation cannot change the outcome.
+- Leave the review unanswered and `poll` after the printed deadline to see
+  `Err(Expired)`. Run `mise run test:rust -p telos-journal --example release`
+  for [clock-controlled tests](examples/release/tests.rs) without sleeping.
+
+### What survives a restart
+
+- **Telos** schedules the tasks, selects the winning wait and withdraws
+  losing requests. **The journal** records IDs, inputs, answers, withdrawals
+  and the terminal outcome in `release.journal`. Recovery reconstructs an
+  unfinished run by replay. A process exit leaves the run recoverable.
+- **The host** records the absolute Unix deadline in `timer` before showing
+  the approval. Each invocation checks it before processing a reply. At the
+  deadline the timer wins. A production host needs a clock and a scheduler
+  to wake workers. This example only advances when invoked.
+- The CLI stands in for the scanner and reviewer. Each correlation includes
+  the run, task, operation and digest of the exact request, including the
+  artifact. Use immutable artifact IDs and authenticate real senders separately.
+  The host must retract or reconcile any external work already sent on withdrawal.
+- The offline `registry` file models a provider with one conditional write
+  per release and authoritative lookup. Keep all three files together.
+  The worker marks dispatch before publishing. After a crash a real provider
+  must support lookup or safe redelivery under the same idempotency key.
+  Hold ambiguous writes for reconciliation. A single journal outcome alone
+  cannot guarantee exactly-once external effects.
+- Recovery checks the source, journal format, semantics, codec, build and
+  binding versions. Supply a unique `TELOS_BUILD_ID` at compile time for a
+  real build (the demo uses `release-demo-v1`). Keep the old worker for
+  existing runs when upgrading. There is no automatic migration, VM snapshot
+  or history compaction. Replay cost grows with the history.
+
+See [spec §10.1–10.5](../../spec/10a-embedding-contract.md) for the proposed
+durable host contract.
