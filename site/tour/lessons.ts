@@ -1,4 +1,6 @@
 import { LANDING_SOURCE } from "../source.ts";
+import { conditionals } from "./conditionals.ts";
+import type { Section } from "./Explorer.ts";
 
 export interface Lesson {
   readonly slug: string;
@@ -8,6 +10,8 @@ export interface Lesson {
   readonly explanation: string;
   readonly challenge: string;
   readonly source: string;
+  /** Pieces of syntax to step through, under the editor. */
+  readonly sections?: ReadonlyArray<Section>;
 }
 
 const greeter = `effect Host =
@@ -55,14 +59,55 @@ let seats = 7
     group: "Basics",
     title: "Conditionals",
     intro:
-      "`condition ? value ?? fallback` picks one of two values. When the condition is true the result is `value`. Otherwise it is `fallback`.",
+      "`condition ? value ?? fallback` picks one of two values. When the condition is true the result is `value`. Otherwise it is `fallback`, and the side that isn’t picked never runs.",
     explanation:
-      "Here the condition is `left >= party`, a `Bool`. Six seats are left for a party of four, so it is true and `message` is the first string. You can also put the value first: `value ?> condition ?? fallback` means the same.",
-    challenge: "Set `left` to `4`, then replace `>=` with `>`. Which message do you get?",
-    source: `let left = 6
-let party = 4
-let message = left >= party ? "come in" ?? "join the waitlist"
-message`,
+      "Every other conditional is built from the same pieces. Leave out the fallback and the result is optional. Write `value ?> condition` to put the value first. Use `match` when there are more than two cases. This program uses each form once, and the sections below take them one at a time.",
+    challenge:
+      "Set `left` to `0`, then to `3`. Which fields of the result change, and which form decided each one?",
+    source: `fn seat(left: Int, party: Int) -> String {
+    // Leave early.
+    left == 0 ? return "sold out"
+    // Choose between two values.
+    left >= party ? "come in" ?? "join the waitlist"
+}
+
+fn size(party: Int) -> String {
+    // The first true condition wins.
+    match {
+        party == 1 => "solo"
+        party < 6 => "small"
+        _ => "large"
+    }
+}
+
+fn queue(place: Int?) -> String {
+    // A guard adds a condition to a pattern.
+    match place {
+        Some(n) ?> n <= 3 => "almost there"
+        Some(_) => "waiting"
+        None => "not queued"
+    }
+}
+
+fn main() {
+    let left = 6
+    let party = 4
+    // Without a fallback, the result is optional.
+    let alert = left < 5 ? "selling fast"
+    let perk = "free poster" ?> party > 3
+    // Value first, with a fallback.
+    let price = 9 ?> party >= 6 ?? 12
+    {
+        seat: seat(left, party),
+        size: size(party),
+        queue: queue(Some(2)),
+        // Fill in a missing value.
+        alert: alert ?? "plenty left",
+        perk,
+        price,
+    }
+}`,
+    sections: conditionals,
   },
   {
     slug: "functions",

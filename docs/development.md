@@ -49,6 +49,7 @@ interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` comm
 `format:telos:check` fails when one is not formatted or does not parse (`-- --list`
 lists them all). Examples are the `.telos` files, the ` ```telos ` fences in Markdown
 and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
+`site/tour/conditionals.ts` (checked, but not rewritten: it holds marks and inputs),
 `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
 fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
 `tree-sitter-telos/test/` and `crates/*/tests/`

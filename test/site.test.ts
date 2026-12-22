@@ -1,10 +1,13 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { ReplEngine, isDefinition } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
 import { TelosWasm } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
+import { conditionals } from "../site/tour/conditionals.ts";
 import { lessons, pathFor } from "../site/tour/lessons.ts";
+import { initialValues, sourceOf, trace, type Example, type Values } from "../site/tour/trace.ts";
 
 // The page runs the Rust runtime (Wasm); the static checks use its checker too.
 const module = new WebAssembly.Module(readWasm());
@@ -34,7 +37,8 @@ describe("language tour", () => {
   const results: Record<string, string> = {
     "": '"Hello, Ada!"',
     values: "(42, false)",
-    choices: '"come in"',
+    choices:
+      '{ alert: "plenty left", perk: Some("free poster"), price: 12, queue: "almost there", seat: "come in", size: "small" }',
     functions: "(5, 45)",
     patterns: '"discuss"',
     unions: "3",
@@ -68,6 +72,103 @@ describe("language tour", () => {
       expect(out).toEqual({ type: "value", text: results[slug] });
     });
   }
+});
+
+describe("conditional forms", () => {
+  // Each form, its inputs, the watched expressions in the order they ran (by position
+  // in the source; the ones left out never ran) and the result.
+  const expected: Record<
+    string,
+    ReadonlyArray<readonly [ReadonlyArray<string>, ReadonlyArray<number>, string]>
+  > = {
+    "condition ? value": [
+      [["3"], [0, 1], 'Some("selling fast")'],
+      [["8"], [0], "None"],
+    ],
+    "value ?> condition": [
+      [["3"], [1, 0], 'Some("selling fast")'],
+      [["8"], [1], "None"],
+    ],
+    "condition ? value ?? fallback": [
+      [["6", "4"], [0, 1], '"come in"'],
+      [["6", "7"], [0, 2], '"join the waitlist"'],
+      [["2", "4"], [0, 2], '"join the waitlist"'],
+      [["2", "7"], [0, 2], '"join the waitlist"'],
+    ],
+    "value ?> condition ?? fallback": [
+      [["8"], [1, 0], "72"],
+      [["2"], [1, 2], "24"],
+    ],
+    "optional ?? fallback": [
+      [["None", 'Some("Ada")'], [0, 1], '"Ada"'],
+      [["None", "None"], [0, 1, 2], '"Guest"'],
+      [['Some("Ace")', 'Some("Ada")'], [0], '"Ace"'],
+      [['Some("Ace")', "None"], [0], '"Ace"'],
+    ],
+    "condition ? return value": [
+      [["0"], [0, 1], '"sold out"'],
+      [["5"], [0, 2], '"5 seats left"'],
+    ],
+    "match { condition => value }": [
+      [["15"], [0, 2, 3], '"teen"'],
+      [["8"], [0, 1], '"child"'],
+      [["40"], [0, 2, 4], '"adult"'],
+    ],
+    "pattern ?> condition => value": [
+      [["Some(2)"], [0, 1], '"almost there"'],
+      [["Some(9)"], [0, 2], '"number 9 in line"'],
+      [["None"], [3], '"not in the queue"'],
+    ],
+  };
+
+  const combinations = ({ inputs }: Example): ReadonlyArray<Values> =>
+    inputs.reduce<ReadonlyArray<Values>>(
+      (all, { name, values }) =>
+        all.flatMap((rest) => values.map((value) => ({ ...rest, [name]: value }))),
+      [{}],
+    );
+
+  /** What the source the reader sees gives, without any probes. */
+  const plain = (source: string) => {
+    const repl = ReplEngine.fromModule(module);
+    return source
+      .split("\n\n")
+      .map((input) => repl.submit(input))
+      .at(-1);
+  };
+
+  it("covers every section, starting from the first inputs", () => {
+    expect(conditionals.map(({ form }) => form)).toEqual(Object.keys(expected));
+    for (const { example } of conditionals) {
+      expect(combinations(example)[0]).toEqual(initialValues(example));
+    }
+  });
+
+  // The page's sections share one session, so these do too.
+  const shared = ReplEngine.fromModule(module);
+  const run = (example: Example, values: Values) =>
+    trace(example, values, (step) =>
+      Effect.sync(() =>
+        step.type === "submit" ? shared.submit(step.input) : shared.answer(step.text),
+      ),
+    );
+
+  for (const { form, example } of conditionals) {
+    it(`\`${form}\` runs only what the page says it runs`, async () => {
+      const rows = [];
+      for (const values of combinations(example)) {
+        const traced = await Effect.runPromise(run(example, values));
+        expect(plain(sourceOf(example, values))).toEqual({ type: "value", text: traced.result });
+        rows.push([Object.values(values), traced.steps.map(({ mark }) => mark), traced.result]);
+      }
+      expect(rows).toEqual(expected[form]);
+    });
+  }
+
+  it("reports an error in the example instead of a result", async () => {
+    const broken = { code: "‹1› ? 2", inputs: [] };
+    expect(await Effect.runPromise(run(broken, {}))).toMatchObject({ steps: [], ok: false });
+  });
 });
 
 describe("REPL starter examples", () => {

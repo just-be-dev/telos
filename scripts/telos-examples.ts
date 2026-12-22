@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import { EXAMPLES } from "../repl/examples.ts";
 import { LANDING_SOURCE } from "../site/source.ts";
 import { lessons } from "../site/tour/lessons.ts";
+import { initialValues, sourceOf } from "../site/tour/trace.ts";
 
 /**
  * Directories whose .telos and .md files are test fixtures, not examples. Their owners
@@ -313,6 +314,14 @@ const embeddedSources = (): Array<{
     label: `lesson "${lesson.slug}" source`,
     text: lesson.source,
   })),
+  // Written with marks and inputs, so they are checked but not rewritten in place.
+  ...lessons.flatMap((lesson) =>
+    (lesson.sections ?? []).map(({ form, example }) => ({
+      file: "site/tour/conditionals.ts",
+      label: `lesson "${lesson.slug}" section "${form}"`,
+      text: sourceOf(example, initialValues(example)),
+    })),
+  ),
   ...EXAMPLES.flatMap((example) =>
     example.steps.map((step, i) => ({
       file: "repl/examples.ts",

@@ -1,5 +1,6 @@
 import { Head } from "@effect/ui";
 import { GITHUB_URL, REPL_PATH } from "../source.ts";
+import { Explorer, type Section } from "./Explorer.ts";
 import { type Lesson, lessons, pathFor } from "./lessons.ts";
 import { Message, type Model } from "./Session.ts";
 import { type H, replLink, workbench, workspace } from "./Workbench.ts";
@@ -30,6 +31,16 @@ const contents = (h: H, current: Lesson, expanded: boolean) =>
           ),
         ),
       ),
+    );
+
+const section = (h: H, { form, title, text, example }: Section) =>
+  h.section
+    .class("form")
+    .children(
+      h.h2.children(title),
+      h.div.class("syntax").children(h.code.children(form)),
+      h.p.children(inline(h, text)),
+      Explorer(h, { key: form, props: { example } }),
     );
 
 const lessonPage = (h: H, model: Model, lesson: Lesson) => {
@@ -64,6 +75,7 @@ const lessonPage = (h: H, model: Model, lesson: Lesson) => {
         h.div
           .class("challenge")
           .children(h.strong.children("Try this"), h.span.children(inline(h, lesson.challenge))),
+        lesson.sections?.map((item) => section(h, item)),
         h.nav
           .class("paging")
           .attr("aria-label", "Lesson navigation")
