@@ -193,6 +193,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     }
     let bytes = std.sys.Fs.read(args[0])?
     let machine = rt.Machine.new()
+    if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "always" {
+        machine.limits.collect_always = true
+        machine.gc_at = 0
+    }
     let problem: str = ""
     let program = ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([]))
     try { program = ir.decode(bytes)? } catch { e => problem = e.message() }

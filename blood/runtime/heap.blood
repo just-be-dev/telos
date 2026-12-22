@@ -262,6 +262,7 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     sweep_slabs(mut m)
     let live = m.hp - m.pinned
     m.gc_at = m.hp + (if live > MIN_COLLECTION_WORDS { live } else { MIN_COLLECTION_WORDS })
+    if m.limits.collect_always { m.gc_at = 0 }
     m.scopes = m.live_scopes
     m.collections += 1
 }
