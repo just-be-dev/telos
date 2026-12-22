@@ -33,6 +33,84 @@ pub struct Insertion {
     pub target: Target
 }
 
+/// The completion projection a call passes for the full row of its callee (§5.8.1).
+@derive(Copy, Eq)
+pub enum RowShape {
+    Known(Option<Wrap>)
+    /// The row of the calling function itself, forwarded.
+    Inherited
+}
+
+/// The evidence a call of a full-row function passes, by the call's anchor.
+@derive(Copy, Eq)
+pub struct RowEvidence {
+    pub span: core.Span
+    pub shape: RowShape
+}
+
+/// Where a rebound evidence comes from.
+@derive(Eq)
+pub enum EvidenceSource {
+    /// The installation of `effect` by the `given` with this anchor.
+    With { at: core.Span, effect: str }
+    /// The implementation of `effect` supplied when the body starting here was entered.
+    Incoming { at: core.Span, effect: str }
+}
+
+/// One entry of an adapter: an incoming slot and the slot the function value expects.
+@derive(Eq)
+pub struct SlotPair {
+    pub incoming: str
+    pub expected: str
+}
+
+/// One installation the checker adds around a routed requirement (§5.6.1).
+@derive(Eq)
+pub enum EvidenceLayer {
+    /// A fresh installation of the canonical implementation with this declaration name.
+    Canonical(str)
+    /// Adapt a function value to a callable parameter's evidence layout.
+    Adapter { arity: u64, mapping: Vec<SlotPair> }
+    /// Capture a canonical installation once for all slots that share its key.
+    Bind { name: str, alias: str }
+    /// Tie a prerequisite to an enclosing canonical request once installed.
+    Recursive { alias: str, slot: str }
+    /// Supply a captured canonical installation to one implicit parameter.
+    Forward { alias: str, slot: str }
+    /// Rebind `effect` to evidence that a nearer installation would hide.
+    Rebind { source: EvidenceSource, effect: str }
+}
+
+/// A call or request whose evidence the checker routes: it runs inside `layers`, the
+/// first innermost.
+@derive(Eq)
+pub struct CanonicalWrap {
+    pub span: core.Span
+    pub layers: Vec<EvidenceLayer>
+}
+
+/// A concrete field selection for a canonical implementation or a direct call.
+@derive(Eq)
+pub struct LabelUse {
+    pub owner: str
+    pub field: str
+    pub call: Option<core.Span>
+}
+
+/// What checking decided about the program beyond accepting it.
+pub struct Elaboration {
+    /// Completions, sorted by span.
+    pub insertions: Vec<Insertion>
+    /// Functions declared `-> B ..R`.
+    pub row_functions: Vec<str>
+    pub evidence: Vec<RowEvidence>
+    pub row_tails: Vec<core.Span>
+    pub canonical: Vec<CanonicalWrap>
+    pub labels: Vec<LabelUse>
+}
+
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [] } }
+
 /// `declaration: type`, sorted by name.
 @derive(Eq)
 pub struct DeclType {
@@ -44,7 +122,7 @@ pub struct CheckReport {
     pub status: Status
     pub diagnostics: Vec<core.Diagnostic>
     pub types: Vec<DeclType>
-    pub insertions: Vec<Insertion>
+    pub elaboration: Elaboration
     /// The first construct this port does not support, if one was met: the rest of
     /// the report then means nothing.
     pub unported: Option<str>

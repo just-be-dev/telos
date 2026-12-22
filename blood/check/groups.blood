@@ -390,7 +390,7 @@ fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
 /// does not support and the other fields are not a verdict.
 pub fn check(written: ast.Program) -> CheckReport {
     let c = Checker.new()
-    if gate(written) is .Some(what) { return CheckReport { status: .Incomplete, diagnostics: [], types: [], insertions: [], unported: .Some(what.clone()) } }
+    if gate(written) is .Some(what) { return CheckReport { status: .Incomplete, diagnostics: [], types: [], elaboration: Elaboration.new(), unported: .Some(what.clone()) } }
     // Iterate, Reverse and Wait are always in scope.
     c.prelude_ops = ["Start", "Next", "Start", "Next", "Sleep", "Receive"]
     let lifted = lift(written)
@@ -423,5 +423,7 @@ pub fn check(written: ast.Program) -> CheckReport {
     let diagnostics = sort_diagnostics(found)
     let unported: Option<str> = .None
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
-    CheckReport { status: Status.of(diagnostics), diagnostics, types, insertions: c.insertions.clone(), unported }
+    let elaboration = Elaboration.new()
+    elaboration.insertions = c.insertions.clone()
+    CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }
 }
