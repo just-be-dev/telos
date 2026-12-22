@@ -18,6 +18,7 @@
 //! Sampling stops after `--time` seconds per workload once `--min-runs` samples exist,
 //! or at `--max-runs`; a run longer than `--run-limit` aborts its workload.
 
+mod alloc;
 mod cpu;
 mod options;
 mod report;
@@ -33,6 +34,10 @@ use telos_embed::{CallError, Execution, HostValue, Program, Progress};
 use crate::options::Options;
 use crate::report::{Measured, Stats};
 use crate::workload::Workload;
+
+/// Counts the heap traffic of each workload's untimed verification run.
+#[global_allocator]
+static ALLOCATOR: alloc::Counted = alloc::Counted;
 
 /// Evaluation steps per [`Execution::step`] in a timed run, as the CLI's slice; the
 /// slice only bounds how long the run goes between time-limit checks.
@@ -68,6 +73,9 @@ fn main() -> ExitCode {
     };
     if let Some(seconds) = options.profile {
         return profile(&options, &workloads, seconds);
+    }
+    if options.fallbacks {
+        return fallbacks(&options, &workloads);
     }
     let machine = system::Machine::read();
     println!("{}", machine.describe());
@@ -134,10 +142,13 @@ fn measure(options: &Options, w: &Workload) -> Measured {
     };
     m.load = Some(sample_load(&bytes));
 
-    // Verify the result, then count steps, before any timing.
+    // Verify the result and count its heap traffic, then count steps, before any
+    // timing.
     let limit = Duration::from_secs_f64(options.run_limit);
-    match run(&program, w, SLICE, limit) {
+    let (outcome, traffic) = alloc::count(|| run(&program, w, SLICE, limit));
+    match outcome {
         Ok(outcome) => {
+            m.traffic = Some(traffic);
             let got = outcome.value.to_string();
             if got != w.expect {
                 return m.failed(format!("expected {} but got {got}", w.expect));
@@ -279,6 +290,48 @@ fn compile(cli: &Path, source: &Path, artifact: &Path) -> Result<Duration, Strin
         ));
     }
     Ok(elapsed)
+}
+
+/// `--fallbacks`: what leaves the fast path, statically (rejected functions) and in
+/// one run of each workload (counted by the runtime's `fast_stats`).
+fn fallbacks(options: &Options, workloads: &[Workload]) -> ExitCode {
+    let limit = Duration::from_secs_f64(options.run_limit);
+    for w in workloads {
+        let artifact = options.out.join(format!("{}.telosc", w.name));
+        if let Err(e) = compile(&options.cli, &w.source, &artifact) {
+            eprintln!("telos-bench: {}: {e}", w.name);
+            return ExitCode::FAILURE;
+        }
+        let program = match std::fs::read(&artifact)
+            .map_err(|e| e.to_string())
+            .and_then(|b| Program::load(&b).map_err(|e| format!("load: {e:?}")))
+            .map(|p| if options.reference { p.reference() } else { p })
+        {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("telos-bench: {}: {e}", w.name);
+                return ExitCode::FAILURE;
+            }
+        };
+        let (compiled, total) = program.fast_coverage();
+        println!("{}: {compiled}/{total} functions compiled", w.name);
+        for (why, n) in program.fast_rejections() {
+            println!("  rejected {n:>4}  {why}");
+        }
+        telos_embed::fast_stats::begin();
+        let outcome = run(&program, w, SLICE, limit);
+        let counts = telos_embed::fast_stats::end();
+        if let Err(e) = outcome {
+            eprintln!("telos-bench: {}: {e}", w.name);
+            return ExitCode::FAILURE;
+        }
+        let mut counts = counts;
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        for (what, n) in counts {
+            println!("  run {n:>10}  {what}");
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// `--profile SECONDS`: run each selected workload's entry back to back for about

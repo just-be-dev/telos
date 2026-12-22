@@ -221,7 +221,11 @@ fn bind(
 }
 
 /// Link `modules` (entry first, then in source layout order).
-pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linked, Rejected> {
+pub(crate) fn link(
+    mut modules: Vec<Parsed>,
+    sources: SourceMap,
+    reference: &mut dyn FnMut(Span, &str),
+) -> Result<Linked, Rejected> {
     let mut out = Vec::new();
     let renamed = |m: &Parsed, name: &str| {
         if m.entry || m.builtin { name.to_owned() } else { format!("{name}@{}", m.id) }
@@ -367,6 +371,7 @@ pub(crate) fn link(mut modules: Vec<Parsed>, sources: SourceMap) -> Result<Linke
             add(decl.name());
         }
         let mut renamer = Renamer {
+            reference,
             me: m,
             rename_decls: !(parsed.entry || parsed.builtin),
             names: &names,
@@ -529,6 +534,7 @@ enum Path {
 }
 
 struct Renamer<'a> {
+    reference: &'a mut dyn FnMut(Span, &str),
     me: usize,
     rename_decls: bool,
     names: &'a [Names],
@@ -831,7 +837,10 @@ impl Renamer<'_> {
         if name.name.contains('.') {
             if let Some(b) = self.dotted(name) {
                 match (b.value, b.ty) {
-                    (Some(v), _) => name.name = v.linked,
+                    (Some(v), _) => {
+                        (self.reference)(name.span, &v.linked);
+                        name.name = v.linked;
+                    }
                     (None, Some(t)) => name.name = t.linked,
                     (None, None) => {
                         let message = format!("{} is not an effect, error or type", name.name);
@@ -845,7 +854,10 @@ impl Renamer<'_> {
             return;
         }
         match self.binding(&name.name) {
-            Some(Binding { value: Some(v), .. }) => name.name = v.linked,
+            Some(Binding { value: Some(v), .. }) => {
+                (self.reference)(name.span, &v.linked);
+                name.name = v.linked;
+            }
             Some(Binding { ty: Some(t), .. }) => name.name = t.linked,
             Some(b) if b.is_module_only() => {
                 let message = format!("{} is a module, not an effect or type", name.name);
@@ -1058,6 +1070,7 @@ impl Renamer<'_> {
     fn as_value(&mut self, e: &mut Expr, b: Binding, written: &str) {
         let at = e.span;
         let name = if let Some(v) = b.value {
+            (self.reference)(e.anchor(), &v.linked);
             v.linked
         } else if let Some(c) = b.ctor {
             c.name
@@ -1108,6 +1121,7 @@ impl Renamer<'_> {
                 Path::Found(b) => {
                     // `Effect.Op`, `Union.Ctor`, `Error.field`: rename the qualifier.
                     let linked = if let Some(v) = b.value {
+                        (self.reference)(object.anchor(), &v.linked);
                         v.linked
                     } else if let Some(t) = b.ty {
                         self.opaque_use(&t, &t.linked, object.span);

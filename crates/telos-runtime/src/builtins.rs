@@ -403,6 +403,37 @@ pub(crate) fn apply(
     }
 }
 
+/// The value of a call of built-in `b` that runs no code and touches no machine
+/// state, made without a machine transition (the register VM's calls); `None` for
+/// any other built-in or a wrong number of arguments, which [`apply`] reports. Each
+/// case is [`apply`]'s.
+pub(crate) fn pure(
+    b: &Builtin,
+    args: &[Value],
+    max_list_items: usize,
+    site: Option<Span>,
+) -> Option<Result<Value, Diagnostic>> {
+    if args.len() != b.arity() {
+        return None;
+    }
+    Some(match (b, args) {
+        (Builtin::ListFilled, [count, value]) => {
+            crate::lists::filled(count, value.clone(), max_list_items, site)
+        }
+        (Builtin::ListGet, [list, index]) => crate::lists::get(list, index, site),
+        (Builtin::ListLength, [list]) => crate::lists::length(list, site),
+        (Builtin::RangeBy, [range, step]) => crate::views::range_by(range, step, site),
+        (Builtin::StringScalars, [text]) => crate::views::scalars(text, site),
+        (Builtin::TraversalStart, [source]) => crate::views::traversal_start(source, site),
+        (Builtin::TraversalStep, [source, state]) => {
+            crate::views::traversal_step(source, state, site)
+        }
+        (Builtin::ReverseStart, [source]) => crate::views::reverse_start(source, site),
+        (Builtin::ReverseStep, [source, state]) => crate::views::reverse_step(source, state, site),
+        _ => return None,
+    })
+}
+
 /// Call `f` on item `next` of `list`, or complete.
 fn each(
     m: &mut Machine,

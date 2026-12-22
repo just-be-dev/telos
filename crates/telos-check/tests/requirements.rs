@@ -136,9 +136,9 @@ fn loop_(n: Int) -> Int { n == 0 ? { Counter.Next } ?? { loop_(n - 1) } }
 }
 
 #[test]
-fn private_cells_are_discharged_and_escaping_ones_require_heap() {
+fn private_cells_are_discharged_and_escaping_ones_are_rejected() {
     let r = verified(
-        "
+        r#"
 fn local() { mut n = 0
     n = n + 1
     n }
@@ -147,42 +147,32 @@ fn callback_finishes_locally() { mut n = 0
     bump()
     bump()
     n }
-fn counter() { mut count = 0
-    fn { count = count + 1
-        count } }
-fn uses_counter() { let c = counter()
-    c() }
 fn snapshot() { mut count = 0
     count = 5
     let s = count
     fn { s } }
-",
+"#,
     );
-    rows(
-        &r,
-        &[
-            ("local", &[]),
-            ("callback_finishes_locally", &[]),
-            ("counter", &["Heap"]),
-            ("uses_counter", &["Heap"]),
-            ("snapshot", &[]),
-        ],
-    );
+    rows(&r, &[("local", &[]), ("callback_finishes_locally", &[]), ("snapshot", &[])]);
+    for text in [
+        "fn counter() { mut count = 0\n fn { count += 1\n count } }",
+        "fn reader() { mut n = 0\n fn { n } }",
+        "fn nested() { mut n = 0\n { read: fn { n } } }",
+        "fn stash() { mut keep = fn { 0 }\n let inner = fn { mut n = 0\n keep = fn { n }\n n }\n inner()\n keep() }",
+    ] {
+        assert!(
+            errors(text).iter().any(|m| m.starts_with("capture:") && m.contains("cannot escape")),
+            "{text}"
+        );
+    }
 }
 
 #[test]
-fn a_closure_stored_in_an_outer_cell_escapes() {
-    let r = verified(
-        "
-fn stash() { mut keep = fn { 0 }
-    let inner = fn { mut n = 0
-        keep = fn { n }
-        n }
-    inner()
-    keep() }
-",
-    );
-    rows(&r, &[("stash", &["Heap"])]);
+fn heap_is_not_a_builtin_effect() {
+    let errs = errors("fn bad() requires Heap { () }");
+    assert!(errs.iter().any(|m| m.contains("Heap, which is not an effect")), "{errs:?}");
+    let r = verified("effect Heap = Ping -> Int\nfn ping() requires Heap { Heap.Ping }");
+    rows(&r, &[("ping", &["Heap"])]);
 }
 
 #[test]
@@ -214,7 +204,7 @@ fn a_declared_row_bounds_the_inferred_one() {
     let errs = errors(&with_effects("fn f() { let g = fn requires {} { Counter.Next }\n g() }"));
     assert_eq!(errs, ["requirements: closure requires Counter outside its declared requirements"]);
     let errs = errors("fn leak() requires {} { mut n = 0\n fn { n } }");
-    assert_eq!(errs, ["requirements: leak requires Heap outside its declared requirements"]);
+    assert!(errs.iter().any(|m| m.starts_with("capture:") && m.contains("cannot escape")));
 }
 
 #[test]
@@ -223,14 +213,9 @@ fn a_declared_row_is_what_callers_see() {
         "
 fn wide() -> Int requires { Counter, Log } { Counter.Next }
 fn caller() { wide() }
-fn heap() requires Heap { mut n = 0
-    fn { n } }
 ",
     ));
-    rows(
-        &r,
-        &[("wide", &["Counter", "Log"]), ("caller", &["Counter", "Log"]), ("heap", &["Heap"])],
-    );
+    rows(&r, &[("wide", &["Counter", "Log"]), ("caller", &["Counter", "Log"])]);
     assert_eq!(
         r.signatures["wide"].declared.as_deref(),
         Some(&["Counter".to_owned(), "Log".to_owned()][..])
@@ -317,44 +302,35 @@ fn main2() requires {} { b(3) given counting(4) }
 }
 
 #[test]
-fn list_callbacks_are_local_but_closures_they_return_escape() {
-    // §5.2: List.map and List.each run their callback during the call, so a callback
-    // over a `mut` is discharged; a closure the callback returns leaves through the
-    // result and keeps the cell alive.
+fn list_callbacks_are_local_but_closures_they_return_cannot_escape() {
     let r = verified(
-        "
-fn local_sum() -> Int requires {} { mut count = 0
+        r#"
+fn local_sum() -> Int requires {} {
+    mut count = 0
     let xs = List.map([1, 2], fn(x) { count + x })
     List.each(xs, fn(x) { count = count + x })
-    count }
-fn makers() -> List<fn() -> Int> { mut count = 0
-    List.map([1, 2], fn(x) { fn { count + x } }) }
-",
+    count
+}
+"#,
     );
-    rows(&r, &[("local_sum", &[]), ("makers", &["Heap"])]);
+    rows(&r, &[("local_sum", &[])]);
     let errs = errors(
-        "fn makers() -> List<fn() -> Int> requires {} { mut count = 0
-    List.map([1, 2], fn(x) { fn { count + x } }) }",
+        "fn makers() -> List<fn() -> Int> { mut count = 0\n List.map([1, 2], fn(x) { fn { count + x } }) }",
     );
-    assert_eq!(errs, ["requirements: makers requires Heap outside its declared requirements"]);
+    assert!(
+        errs.iter().any(|m| m.starts_with("capture:") && m.contains("cannot escape")),
+        "{errs:?}"
+    );
 }
 
 #[test]
-fn a_captured_cell_is_reported_where_the_closure_captures_it() {
-    // §5.2: the diagnostic names the cell and points at its use in the closure, not
-    // at the declaration whose callable type excludes Heap.
-    let text = "fn reader() -> (fn() -> Int requires {}) requires Heap {
-    mut count = 0
-    let g = fn { count }
-    g
-}";
-    let (s, r) = report(text);
-    let rendered: Vec<String> = r.errors().map(|d| d.render(&s)).collect();
-    assert_eq!(
-        rendered,
-        [
-            "test.telos:3:18: error[requirements]: This closure captures `count`, a `mut` declared outside it, so calling it requires Heap (§5.2), outside the declared requirements of the callable type"
-        ]
+fn a_captured_cell_cannot_satisfy_a_pure_callback_bound() {
+    let errs = errors(
+        "fn use_pure(f: fn() -> Int requires {}) { f() }\nfn reader() { mut count = 0\n use_pure(fn { count }) }",
+    );
+    assert!(
+        errs.iter().any(|m| m.contains("captures `count`") && m.contains("declared requirements")),
+        "{errs:?}"
     );
 }
 

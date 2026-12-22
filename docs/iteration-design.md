@@ -215,8 +215,7 @@ explicit stack as state; no place for cleanup; the state type must be hidden
 somehow.
 
 **6. Iterator objects** (`Next` on a mutable object). Telos has no mutable
-objects. The nearest thing is a cell, which needs `Heap` once it escapes
-(§5.2), so a pure loop over a list would require `Heap`. Rejected.
+objects. Confined mutable cells cannot escape (§5.2), so a pure traversal cannot expose mutable cursors through implicit state. Rejected.
 
 **7. Pure sequences** (`type Seq<T> = | Seq(fn() -> (T, Seq<T>)?)`, OCaml's
 `Seq`). Expressible today (verified). State is hidden in the closure, values

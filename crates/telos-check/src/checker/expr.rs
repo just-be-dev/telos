@@ -218,7 +218,6 @@ impl Checker<'_> {
                     }
                     Some(cell) => {
                         self.touch(&cell, name.span);
-                        self.escape(&t, Some(cell.depth));
                         let context = format!("Assignment to {}", name.name);
                         self.flow(codes::TYPE_MISMATCH, stmt.span, &context, &t, &cell.ty);
                     }
@@ -1883,13 +1882,6 @@ impl Checker<'_> {
             };
             self.error(codes::ARITY, message, at);
             return Ty::Unknown;
-        }
-        // An operation argument goes to a handler, which may keep it. `List.each` and
-        // `List.map` only call their callback during the call: it does not escape.
-        if matches!(callee.kind, ExprKind::Member { .. }) && !self.is_list_function(callee) {
-            for (ty, _) in arg_tys.iter().flatten() {
-                self.escape(ty, None);
-            }
         }
         let mut rest = Vec::new();
         let mut diverges = false;

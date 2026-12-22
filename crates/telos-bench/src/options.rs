@@ -19,7 +19,10 @@ usage: telos-bench [OPTIONS] SOURCE...
   --reference       time the runtime's reference tree walker instead of its
                     fast path (the same program and results)
   --profile SECS    no timing: run each selected workload back to back for SECS
-                    seconds (attach a sampling profiler)";
+                    seconds (attach a sampling profiler)
+  --fallbacks       no timing: for each workload, the functions the fast path
+                    rejects (by reason) and what left the fast path during one
+                    run (delegated nodes, tree-walker calls, machine calls)";
 
 /// Parsed options.
 pub(crate) struct Options {
@@ -37,6 +40,7 @@ pub(crate) struct Options {
     pub(crate) baseline: Option<PathBuf>,
     pub(crate) profile: Option<f64>,
     pub(crate) reference: bool,
+    pub(crate) fallbacks: bool,
 }
 
 impl Options {
@@ -56,6 +60,7 @@ impl Options {
             baseline: None,
             profile: None,
             reference: false,
+            fallbacks: false,
         };
         while let Some(arg) = args.next() {
             let mut value = |flag: &str| args.next().ok_or(format!("{flag} needs a value"));
@@ -70,6 +75,7 @@ impl Options {
                 "--run-limit" => o.run_limit = number("--run-limit", &value("--run-limit")?)?,
                 "--no-steps" => o.steps = false,
                 "--reference" => o.reference = true,
+                "--fallbacks" => o.fallbacks = true,
                 "--json" => o.json = Some(value("--json")?.into()),
                 "--baseline" => o.baseline = Some(value("--baseline")?.into()),
                 "--profile" => o.profile = Some(number("--profile", &value("--profile")?)?),

@@ -244,6 +244,13 @@ raw = true
 quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-journal --example recover --"
 
+[tasks."example:release"]
+description = "Durable release with a scan, approval deadline and publication (crates/telos-journal)"
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-journal --example release --"
+
 [tasks.checkers]
 description = "Play two-player checkers (examples/checkers) in the terminal"
 depends = ["deps", "build:wasm"]
@@ -440,6 +447,18 @@ depends = ["deps"]
 run = "alchemy plan --stage check --no-input"
 
 # --- editor support (tree-sitter-telos, syntaxes, editors/zed, editors/github) -------------
+
+[tasks."editor:lsp"]
+description = "Build the native Telos language server in target/debug"
+run = "cargo build --locked -p telos-lsp"
+
+[tasks."editor:lsp:check"]
+description = "Run the Telos language server protocol tests and a headless Neovim 0.11+ smoke test"
+depends = ["editor:lsp"]
+run = [
+  "cargo test --locked -p telos-lsp",
+  'PATH="${CARGO_TARGET_DIR:-target}/debug:$PATH" nvim --headless -u NONE -l editors/neovim/test.lua',
+]
 
 [tasks."grammar:generate"]
 description = "Regenerate tree-sitter-telos/src/parser.c from grammar.js (commit the result)"

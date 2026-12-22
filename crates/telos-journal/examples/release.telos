@@ -1,0 +1,45 @@
+// A release needs both a passing scan and a timely human approval.
+effect Scanner =
+    | Check(artifact: String) -> Bool
+
+effect Registry =
+    | Publish(artifact: String) -> String
+
+error UnsafeArtifact
+error Denied
+error Expired
+
+type Decision =
+    | Reply(String)
+    | Timeout(Unit)
+
+fn review(artifact: String) -> Result<Unit, Denied | Expired> requires Wait {
+    let reply = Effect<Wait>.Receive(artifact)
+        |> Effect<Wait>.Map(Reply)
+    let timeout = Effect<Wait>.Sleep(seconds(300)) |> Effect<Wait>.Map(Timeout)
+    match (Effect<Wait>.Choose([reply, timeout]) |> Effect.perform) {
+        Reply("approve") => ()
+        Reply(_) => Denied
+        Timeout(_) => Expired
+    }
+}
+
+fn scan(artifact: String) -> Result<Unit, UnsafeArtifact> requires Scanner {
+    Scanner.Check(artifact) ? () ?? UnsafeArtifact
+}
+
+fn release(artifact: String)
+    -> Result<String, UnsafeArtifact | Denied | Expired> requires { Scanner, Wait, Registry }
+{
+    // Scope exit waits for both tasks. A failed child cancels its sibling.
+    (Task.scope {
+        Task.Fork {
+            scan(artifact)
+        }
+        Task.Fork {
+            review(artifact)
+        }
+        ()
+    })!
+    Registry.Publish(artifact)
+}

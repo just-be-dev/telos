@@ -95,7 +95,9 @@ fn the_heap_limit_is_a_diagnostic() {
 fn a_step_budget_pauses_and_resumes_with_the_same_result() {
     let p = program("fn fib(n) { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }");
     let mut run = p.start("fib", vec![Value::int(20)]).expect("starts");
-    let (step, pauses) = finish(&mut run, 1_000);
+    // A step is one instruction on the fast path, and the optimizer removes some:
+    // a budget small enough to pause often whatever their number.
+    let (step, pauses) = finish(&mut run, 500);
     let Step::Done(v) = step else { panic!("{step:?}") };
     assert_eq!(format_value(&v), "6765");
     assert!(pauses > 100, "{pauses} pauses");

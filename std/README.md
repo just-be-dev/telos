@@ -32,15 +32,25 @@ checks every module and runs the tests in `test/std` and the examples in
 
 ## Conventions
 
+See the [consistency review](../docs/stdlib-consistency.md) for examples and
+recommendations for new APIs.
+
+- **Subject first, callback last.** `items |> list.prepend(x)` puts `x` at
+  the front. `items |> iterate.fold(0, add)` calls `add(accumulator, item)`.
+  Constructors such as `list.filled(count, item)` follow the prelude.
 - **Values in, values out.** Arguments are never changed; functions that build lists
   return new ones (spec §2 value semantics).
-- **Callbacks keep their effects.** A callback parameter is written
-  `fn(A) -> B requires R` and the function `requires R`: a callback that asks
-  `Counter` makes the call ask `Counter`, under whatever `given` is in scope. Each
+- **Fallback arguments are eager.** `option.unwrap_or(o, load())`,
+  `option.or(o, lookup())` and `result.unwrap_or(r, load())` evaluate both
+  arguments before the call. To defer work, use `o ?? load()`,
+  `option.or_else(o, lookup)` or `r catch { _ => load() }`.
+- **Callbacks keep their effects.** For an immediate callback of type
+  `fn(A) -> B requires R`, the call requires `R`. For a lazy `iterate.map` or
+  `iterate.filter` the traversal supplies `R` each time it runs. Each
   function says when and how often it calls a callback, and none is called more
   than documented (`option.unwrap_or_else` only for `None`, `list.partition` once
   per item in order, `traverse` stops at the first failure).
-- **A callback's whole answer is the payload.** `option.map(Some(1), f)` where `f`
+- **Map preserves the callback's whole answer.** `option.map(Some(1), f)` where `f`
   returns `Result<B, E>` gives `Some(Ok(..))` or `Some(Err(..))`; nothing
   propagates out of the combinator (spec §5.8.1). Use `traverse` to stop at the
   first failure, or `!` inside the callback's own function.
@@ -219,12 +229,12 @@ from either `None` or `?`.
 | --- | --- | --- |
 | `is_some(o)` | `fn(A?) -> Bool` | |
 | `is_none(o)` | `fn(A?) -> Bool` | |
-| `unwrap_or(o, fallback)` | `fn(A?, A) -> A` | |
+| `unwrap_or(o, fallback)` | `fn(A?, A) -> A` | `fallback` evaluated even for `Some` |
 | `unwrap_or_else(o, fallback)` | `fn(A?, fn() -> A requires R) -> A requires R` | `fallback` runs only for `None` |
 | `map(o, f)` | `fn(A?, fn(A) -> B requires R) -> B? requires R` | `f` runs only for `Some` |
 | `and_then(o, f)` | `fn(A?, fn(A) -> B? requires R) -> B? requires R` |
 | `filter(o, keep)` | `fn(A?, fn(A) -> Bool requires R) -> A? requires R` |
-| `or(o, other)` | `fn(A?, A?) -> A?` | |
+| `or(o, other)` | `fn(A?, A?) -> A?` | `other` evaluated even for `Some` |
 | `or_else(o, other)` | `fn(A?, fn() -> A? requires R) -> A? requires R` | `other` runs only for `None` |
 | `flatten(o)` | `fn(A??) -> A?` | `Some(None)` becomes `None` |
 | `zip(a, b)` | `fn(A?, B?) -> (A, B)?` | |
@@ -238,14 +248,14 @@ Return a plain value on success and raise an error directly on failure.
 For example, `price ?? UnknownItem(name)` turns a missing price into an error.
 Use these helpers for results held as values. To propagate write `r!`. To recover write
 `r catch { ... }`. An error occurrence is never handed to a callback (a bound
-occurrence used alone re-raises, §8.4), so there is no `map_err`: translate errors
+occurrence used alone re-raises, §8.1), so there is no `map_err`: translate errors
 with `catch` arms.
 
 | Function | Type | Notes |
 | --- | --- | --- |
 | `is_ok(r)` / `is_err(r)` | `fn(Result<A, E>) -> Bool` | |
 | `ok(r)` | `fn(Result<A, E>) -> A?` | drops the error |
-| `unwrap_or(r, fallback)` | `fn(Result<A, E>, A) -> A` | `r catch { _ => fallback }` |
+| `unwrap_or(r, fallback)` | `fn(Result<A, E>, A) -> A` | `fallback` evaluated even for `Ok` |
 | `map(r, f)` | `fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R` | `f` runs only for `Ok` |
 | `and_then(r, f)` | `fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E \| F> requires R` | error sets union |
 | `values(results)` | `fn(List<Result<A, E>>) -> List<A>` | skips errors |
@@ -329,9 +339,10 @@ the `division-by-zero` defect, as for the operators.
 
 ### `std/string`
 
-Strings cannot be taken apart yet (no length or slicing; `String.scalars(s)` traverses
-the scalar values, see `std/iterate`), so this module only builds strings and passes
-Unicode through untouched.
+These functions preserve Unicode text as given. To inspect a string, use
+`iterate.count(String.scalars(s))` or `list.collect(String.scalars(s))`.
+Each item is a Unicode scalar value. For example, an `e` followed by a combining
+acute accent gives two items even though it looks like a single letter.
 
 | Function | Type | Notes |
 | --- | --- | --- |
@@ -361,16 +372,21 @@ source's evidence determines.
 | `enumerate(source)` | `fn(S) -> Enumerated<S>` | items `(Int, T)`, from 0 |
 | `take(source, count)` | `fn(S, Int) -> Taken<S>` | count ≤ 0 takes nothing |
 | `drop(source, count)` | `fn(S, Int) -> Dropped<S>` | count ≤ 0 skips nothing |
-| `zip(first, second)` | `fn(A, B) -> Zipped<A, B>` | items `(T, U)`; ends with the shorter |
+| `zip(first, second)` | `fn(A, B) -> Zipped<A, B>` | items `(T, U)`, ends with the shorter |
 | `map(source, transform)` | `fn(S, F) -> Mapped<S, F>` | `F = fn(T) -> B requires R` |
 | `filter(source, keep)` | `fn(S, F) -> Filtered<S, F>` | `F = fn(T) -> Bool requires R` |
 
-A consumer traverses its source once, now; its callback's effects are the call's.
+The table abbreviates consumer types. Each consumer requires `Iterate` for its
+source and the requirements of its callback (see the [full signatures](iterate.telos)).
+It traverses its source once, immediately.
 A view is an opaque value that holds its source and traverses nothing until a `for`
 or a consumer runs it; it can be stored and traversed again, from the start each
 time. The consumer supplies the callback's requirements. Constructing the view
 calls neither callback. Each traversal repeats the effects for the items it
-requests. Use `list.map` to run the callback immediately and reuse its results.
+requests. A filter tests discarded items too. Each step of `zip`
+requests the left item first. If the right source ends first, the left callback
+may already have run for one extra item. Use `list.map` to run a callback
+immediately and reuse its results.
 
 ```telos
 import std/iterate
@@ -617,7 +633,7 @@ handles them; `telos:app` grants none.
   changes the CLI and the Wasm module at their next build. Adding a module means
   adding it to the list in `std_lib.rs` too.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
-  selective (`import std/list`) imports; functions passed as values across
+  selective (`import std/list.{get}`) imports; functions passed as values across
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`.
@@ -627,7 +643,7 @@ handles them; `telos:app` grants none.
   (`private-member`).
 - Inferred rows and error sets survive the module boundary: `std/result` is
   unannotated and relies on inference generalizing its error set.
-- Two modules export the same function names (`map`, `first`, `values`, ...);
+- Several modules export the same function names (`map`, `first`, `values`, ...);
   linked names such as `map@std/option` keep them apart, and a program may declare
   its own `map` beside them. Values print with source names
   (`NegativeExponent(-1)`), not linked ones.
@@ -636,4 +652,4 @@ handles them; `telos:app` grants none.
 
 - Generic ordering and list helpers such as `contains`, `index_of` and `dedup`.
   The latter can now use `Equal<T>`.
-- `Float` helpers, string inspection and parsing (need primitives first).
+- `Float` helpers, string slicing and a public number parser.

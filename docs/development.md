@@ -67,6 +67,7 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 | `example`, `example:effect`       | `examples/approval.telos` through the plain JS and the Effect API                |
 | `example:recovery`, `example:atm` | `examples/recovery.telos` and `examples/atm.telos` through the JS API            |
 | `example:journal DIR`             | The journal recovery worker ([telos-journal](../crates/telos-journal/README.md)) |
+| `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline                    |
 | `checkers`                        | Two-player checkers in the terminal                                              |
 
 ## Tests and checks
@@ -123,6 +124,8 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 
 | Task                    | What it does                                                                             |
 | ----------------------- | ---------------------------------------------------------------------------------------- |
+| `editor:lsp`            | Build the native language server (`target/debug/telos-lsp`)                              |
+| `editor:lsp:check`      | Protocol tests and a smoke test with Neovim 0.11+ on PATH                                |
 | `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
 | `grammar:wasm`          | Build the grammar as Wasm                                                                |
 | `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
@@ -132,5 +135,5 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages                |
 | `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`        |
 
-See the [Zed guide](../editors/zed/README.md) and the
+See the [language server guide](../crates/telos-lsp/README.md), the [Zed guide](../editors/zed/README.md) and the
 [GitHub extension guide](../editors/github/README.md).

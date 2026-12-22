@@ -126,7 +126,24 @@ pub(crate) struct Arm {
     body: NodeId,
 }
 
+impl Arm {
+    pub(crate) fn pattern(&self) -> &Pat {
+        &self.pattern
+    }
+
+    pub(crate) fn guard(&self) -> Option<NodeId> {
+        self.guard
+    }
+
+    pub(crate) fn body(&self) -> NodeId {
+        self.body
+    }
+}
+
 /// A lowered `match`, or a `catch` (§8.4).
+///
+/// The register VM compiles a `match` itself (`fast::Compiler::match_`): a change
+/// to [`select`] or [`run_arm`] must be made there too.
 #[derive(Debug)]
 pub(crate) struct PatternNode {
     scrutinee: NodeId,
@@ -136,6 +153,21 @@ pub(crate) struct PatternNode {
 }
 
 impl PatternNode {
+    /// Whether this is a `catch`, not a `match`.
+    pub(crate) fn is_catch(&self) -> bool {
+        self.catch.is_some()
+    }
+
+    /// The value matched.
+    pub(crate) fn scrutinee(&self) -> NodeId {
+        self.scrutinee
+    }
+
+    /// The arms, in order.
+    pub(crate) fn arms(&self) -> &[Arm] {
+        &self.arms
+    }
+
     /// The nodes this construct evaluates, for the fast path's analyses.
     pub(crate) fn children(&self, out: &mut Vec<NodeId>) {
         out.push(self.scrutinee);
@@ -544,6 +576,100 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
     if patterns.len() != values.len() {
         return false;
     }
+    let mark = out.len();
+    // Most patterns have no alternatives: match them directly, without work lists.
+    for (p, v) in patterns.iter().zip(values) {
+        match match_direct(p, v, out, DIRECT_DEPTH) {
+            Some(true) => {}
+            Some(false) => {
+                out.truncate(mark);
+                return false;
+            }
+            None => {
+                out.truncate(mark);
+                return match_choices(patterns, values, out);
+            }
+        }
+    }
+    true
+}
+
+/// How deep [`match_direct`] follows a pattern before leaving it to the work lists.
+const DIRECT_DEPTH: u32 = 32;
+
+/// Match `v` against `p` as [`match_all`] does, in the same order, recursing at most
+/// `depth` levels: `Some` the outcome, or `None` (with `out` partly extended) for a
+/// pattern with alternatives or nested deeper than that.
+fn match_direct(p: &Pat, v: &Value, out: &mut Vec<Binding>, depth: u32) -> Option<bool> {
+    let depth = depth.checked_sub(1)?;
+    let all = |pats: &mut dyn Iterator<Item = (&Pat, &Value)>, out: &mut Vec<Binding>| {
+        for (p, v) in pats {
+            if !match_direct(p, v, out, depth)? {
+                return Some(false);
+            }
+        }
+        Some(true)
+    };
+    match p {
+        Pat::Wild => Some(true),
+        Pat::Bind(name) => {
+            out.push(binding(name, v));
+            Some(true)
+        }
+        Pat::Lit(lit) => Some(values_equal(lit, v)),
+        Pat::Range(first, last) => Some(matches!(v, Value::Int(n) if first <= n && n <= last)),
+        Pat::Tuple(items) if items.is_empty() => Some(matches!(v, Value::Unit)),
+        Pat::Tuple(items) => match v {
+            Value::Tuple(t) if t.items().len() == items.len() => {
+                all(&mut items.iter().zip(t.items()), out)
+            }
+            _ => Some(false),
+        },
+        Pat::Ctor { family, tag, args } => match v {
+            Value::Variant(x)
+                if family.as_ref().is_none_or(|f| x.family() == f)
+                    && x.tag() == &**tag
+                    && x.fields().len() == args.len() =>
+            {
+                all(&mut args.iter().zip(x.fields()), out)
+            }
+            _ => Some(false),
+        },
+        Pat::Record { fields, rest } => {
+            let Value::Record(r) = v else { return Some(false) };
+            // Every field is looked up before anything binds, as `match_choices` does.
+            if fields.iter().any(|(name, _)| r.get(name).is_none()) {
+                return Some(false);
+            }
+            if let Some(rest) = rest {
+                let others = r
+                    .fields()
+                    .iter()
+                    .filter(|(n, _)| !fields.iter().any(|(f, _)| f == n))
+                    .cloned()
+                    .collect();
+                let value = Value::Record(Rc::new(Record::new(others)));
+                out.push(Binding { name: Rc::clone(rest), value, mutable: false });
+            }
+            let mut items = fields.iter().filter_map(|(name, pat)| Some((pat, r.get(name)?)));
+            all(&mut items, out)
+        }
+        Pat::Request { effect, op, args } => match crate::handlers::request_parts(v) {
+            Some((e, o, values)) if e == &**effect && o == &**op && values.len() == args.len() => {
+                all(&mut args.iter().zip(values), out)
+            }
+            _ => Some(false),
+        },
+        Pat::Alias(inner, name) => {
+            out.push(binding(name, v));
+            match_direct(inner, v, out, depth)
+        }
+        Pat::Or(_) => None,
+    }
+}
+
+/// [`match_all`] with work lists: patterns with alternatives, or nested deeply.
+fn match_choices(patterns: &[Pat], values: &[Value], out: &mut Vec<Binding>) -> bool {
     let mark = out.len();
     // Each choice point: the work left when it was taken and the bindings made so far.
     let mut choices: Vec<(Vec<(&Pat, &Value)>, usize)> =

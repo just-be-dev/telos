@@ -107,10 +107,16 @@ fn matches_run_with_the_collector_and_bounded_scopes() {
         fn main() { depth(walk(20000, None)) }";
     let p = program(text);
     let limits = Limits { max_scopes: 2_000, ..Limits::default() };
-    let mut r = p.start_with("main", vec![], limits).expect("starts");
-    let Step::Done(v) = r.step(u64::MAX) else { panic!("finishes") };
-    assert_eq!(format_value(&v), "20000");
-    assert!(r.machine().heap().collections() > 5);
+    // The tree walker gives each arm a scope; the register VM binds arms in
+    // registers, so it needs none.
+    for (p, collects) in [(p.reference(), true), (p, false)] {
+        let mut r = p.start_with("main", vec![], limits).expect("starts");
+        let Step::Done(v) = r.step(u64::MAX) else { panic!("finishes") };
+        assert_eq!(format_value(&v), "20000");
+        if collects {
+            assert!(r.machine().heap().collections() > 5);
+        }
+    }
 }
 
 // --- load-time checks ----------------------------------------------------------------

@@ -30,8 +30,9 @@
 //! false): it runs where the tree walker would evaluate the body, an expected error
 //! unwinds past it to the clause's function, `return`/`break` transfers pass it, and
 //! a call in tail position hands over to the machine without leaving a frame, so
-//! `k(x)` in a clause's tail is still a proper tail call. Bodies that complete their
-//! function (`return`, `?`, `!`, row forms) are rejected.
+//! `k(x)` in a clause's tail is still a proper tail call. `!` unwinds from it as an
+//! error does, as in the tree walker; bodies with `return` or the row forms (`*`,
+//! row completion), which leave through the enclosing function, are rejected.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -42,13 +43,78 @@ use telos_ir::ast::{BinaryOp, TRAVERSAL_SOURCE, TRAVERSAL_STATE};
 use crate::builtins::Builtin;
 use crate::codes;
 use crate::completion::{Apply as _, ROW_PARAM};
+use crate::data::{DataNode, Entry};
 use crate::heap::{Binding, Tracer};
 use crate::int::Int;
 use crate::ir::{Code, FnId, InterpNode, LoopNode, Node, NodeId, PlaceStep, StmtKind};
 use crate::lower::{Global, Globals};
 use crate::machine::{self, Frame, Machine, ReturnMode, defect, internal};
 use crate::patterns::Pat;
-use crate::value::{Family, Name, Partial, Tuple, Value, Variant, format_value};
+use crate::value::{Closure, Family, Name, Partial, Record, Tuple, Value, Variant, format_value};
+
+mod opt;
+
+/// Counters of what leaves the fast path, for measurement (`telos-bench
+/// --fallbacks`). Off unless [`stats::begin`] turned them on for this thread; the
+/// counted places are already slow paths, so the check costs nothing measurable.
+pub mod stats {
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+
+    thread_local! {
+        static ON: Cell<bool> = const { Cell::new(false) };
+        static COUNTS: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
+    }
+
+    /// Start counting on this thread, from zero.
+    pub fn begin() {
+        COUNTS.with(|c| c.borrow_mut().clear());
+        ON.with(|on| on.set(true));
+    }
+
+    /// Stop counting and return the counts, by kind.
+    #[must_use]
+    pub fn end() -> Vec<(String, u64)> {
+        ON.with(|on| on.set(false));
+        COUNTS.with(|c| std::mem::take(&mut *c.borrow_mut())).into_iter().collect()
+    }
+
+    #[inline]
+    pub(crate) fn on() -> bool {
+        ON.with(Cell::get)
+    }
+
+    /// Count one event of the kind `key` gives, when counting.
+    #[inline]
+    pub(crate) fn count(key: impl FnOnce() -> String) {
+        if on() {
+            let key = key();
+            COUNTS.with(|c| *c.borrow_mut().entry(key).or_default() += 1);
+        }
+    }
+}
+
+/// A short name of a node's kind, for [`stats`].
+pub(crate) fn kind(code: &Code, node: NodeId) -> String {
+    use crate::data::DataNode;
+    use crate::handlers::HandlerNode;
+    match code.node(node) {
+        Node::Lambda(_) => "lambda".into(),
+        Node::Pattern(p) if p.is_catch() => "catch".into(),
+        Node::Pattern(_) => "match".into(),
+        Node::Data(DataNode::Record(_)) => "record".into(),
+        Node::Data(DataNode::Field { .. }) => "field".into(),
+        Node::Data(DataNode::OptionalField { .. }) => "optional field".into(),
+        Node::Data(DataNode::Coalesce { .. }) => "??".into(),
+        Node::Data(DataNode::Absent { .. }) => "absent ?".into(),
+        Node::Handler(HandlerNode::Member { .. }) => "member".into(),
+        Node::Handler(HandlerNode::With { .. }) => "given".into(),
+        Node::Handler(HandlerNode::Evidence { .. }) => "evidence".into(),
+        Node::Handler(HandlerNode::Incoming { .. }) => "incoming".into(),
+        Node::Handler(HandlerNode::Installed) => "installed".into(),
+        other => format!("{other:?}").split([' ', '(', '{']).next().unwrap_or("?").to_owned(),
+    }
+}
 
 /// A register index.
 type Reg = u16;
@@ -73,11 +139,21 @@ pub(crate) struct Table {
     functions: usize,
     /// Why each function was not compiled, for coverage reports.
     rejected: Vec<(FnId, &'static str)>,
+    /// Whether the effect runtime takes its shortcuts (see
+    /// [`handlers`](crate::handlers)'s `tail_resume`). Off in the reference
+    /// ([`Table::default`]), which runs the protocol as specified, so the differential
+    /// tests compare the two.
+    pub(crate) shortcuts: bool,
 }
 
 impl Table {
     fn get(&self, id: FnId) -> Option<&FastFn> {
         self.fns.get(id as usize).and_then(Option::as_ref)
+    }
+
+    /// Why function `id` was not compiled.
+    fn why(&self, id: FnId) -> Option<&'static str> {
+        self.rejected.iter().find(|(f, _)| *f == id).map(|(_, why)| *why)
     }
 
     /// `(compiled, total)` functions, and the reasons for the rest.
@@ -138,8 +214,16 @@ impl Roots<'_> {
 }
 
 /// Rarely used operands, out of line so [`Op`] stays small.
+///
+/// The compiled [`Table`] is shared by every run of a program, one after another and
+/// interleaved, and every run has its own heap. So nothing here may cache what a run's
+/// heap holds (an `EnvPtr` or a `Location` means another binding in another run's
+/// heap): `Aux::Field`'s hint is only where a search by name starts.
 #[derive(Debug)]
 enum Aux {
+    /// The field of [`Op::GetField`], its read `node`, and the position in a
+    /// record's (sorted) fields where the read last found it.
+    Field { name: Name, node: NodeId, hint: std::cell::Cell<u32> },
     /// A free name: its global (for a closure without environment) and the `Var`.
     Free { name: Name, global: Option<u32>, node: NodeId },
     /// The locals a delegated node sees.
@@ -156,6 +240,10 @@ enum Aux {
     Global { k: u32, node: NodeId },
     /// The member of [`Op::Member`].
     Member { name: Name, construct: bool, node: NodeId },
+    /// The function of [`Op::Lambda`] and the locals its closure sees.
+    Lambda { fun: FnId, names: Box<[(Name, Reg)]> },
+    /// Arm `arm` of `match` `node` ([`Op::Match`]): the registers of its names.
+    Arm { node: NodeId, arm: u32, names: Box<[(Name, Reg)]> },
 }
 
 /// Where the pattern of [`Aux::Bind`] is.
@@ -190,6 +278,8 @@ enum Arith {
 enum CondKind {
     If,
     While,
+    /// A `match` arm's guard.
+    Guard,
 }
 
 /// One instruction. `node` operands give the spans of defects, as the tree walker
@@ -256,6 +346,22 @@ enum Op {
         node: NodeId,
     },
     BrCmpI {
+        op: Cmp,
+        a: Reg,
+        n: i32,
+        to: u32,
+        node: NodeId,
+    },
+    /// Jump to `to` if `a op b`: the test at the bottom of a rotated `while` loop,
+    /// so an iteration ends in one instruction instead of a jump and a test.
+    LoopCmp {
+        op: Cmp,
+        a: Reg,
+        b: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    LoopCmpI {
         op: Cmp,
         a: Reg,
         n: i32,
@@ -330,6 +436,18 @@ enum Op {
     CallGlobal {
         dst: Reg,
         aux: u32,
+        start: Reg,
+        n: u16,
+        cap: Cap,
+        tail: bool,
+    },
+    /// [`Op::CallGlobal`] once [`link`] has found that it always takes the fast
+    /// path: the callee is compiled function `fun` (with no environment, as a
+    /// global's), takes `n` arguments and is statically infallible, so the call
+    /// skips the closure and [`direct`]'s checks.
+    CallDirect {
+        dst: Reg,
+        fun: FnId,
         start: Reg,
         n: u16,
         cap: Cap,
@@ -430,6 +548,68 @@ enum Op {
     Defect {
         aux: u32,
     },
+    /// A closure of [`Aux::Lambda`], as the tree walker's `Node::Lambda` makes it.
+    Lambda {
+        dst: Reg,
+        aux: u32,
+    },
+    /// Record `node` from its entries' values in `start..`.
+    Record {
+        dst: Reg,
+        start: Reg,
+        node: NodeId,
+    },
+    /// A defect unless `reg` holds a record: spread entry `node` of a record.
+    Spread {
+        reg: Reg,
+        node: NodeId,
+    },
+    /// Field read `obj.name` ([`Aux::Field`]): a record's field found at the
+    /// position the read found it last (a check of one name), else by search;
+    /// anything else (a handler's member, a defect) as [`Op::Field`].
+    GetField {
+        dst: Reg,
+        obj: Reg,
+        aux: u32,
+    },
+    /// Field read (or optional field read) `node` of the object in `obj`.
+    Field {
+        dst: Reg,
+        obj: Reg,
+        node: NodeId,
+    },
+    /// The value of `??` `node` in `src`: its payload into `dst` and jump to `to` if
+    /// `Some`; fall through (to the fallback) if `None`.
+    Coalesce {
+        dst: Reg,
+        src: Reg,
+        to: u32,
+        node: NodeId,
+    },
+    /// Match `src` against an arm's pattern ([`Aux::Arm`]), binding its names; jump
+    /// to `to` if it does not match.
+    Match {
+        src: Reg,
+        aux: u32,
+        to: u32,
+    },
+    /// No arm of `match` `node` covers `src`.
+    NoMatch {
+        src: Reg,
+        node: NodeId,
+    },
+    /// A function's tail call of itself, from the optimizer ([`opt`]): what
+    /// [`Op::CallDirect`] in tail position does when the callee is the running
+    /// function (its arguments in `start..` move down, the other registers are
+    /// cleared, the frame forwards an `error` result), then it starts over at `pc`
+    /// 0, without looking the code up again.
+    Restart {
+        start: Reg,
+        n: u16,
+    },
+    /// The frame-limit check of a non-tail call whose callee the optimizer inlined
+    /// ([`opt`]), so the inlined call fails where the call would have.
+    FrameCheck,
 }
 
 // --- frames --------------------------------------------------------------------------
@@ -464,9 +644,9 @@ pub(crate) struct FastFrame {
 
 impl FastFrame {
     fn code(c: Compiler<'_>, params: usize) -> FastFn {
-        let live = liveness(&c);
         FastFn {
-            live,
+            // Set by [`compile_with`] once the code is final.
+            live: Live::default(),
             ops: c.ops.into_boxed_slice(),
             consts: c.consts.into_boxed_slice(),
             aux: c.aux.into_boxed_slice(),
@@ -528,14 +708,52 @@ pub(crate) fn prune(table: &Table, f: &mut FastFrame) {
     }
 }
 
+/// A few registers, inline (most instructions name at most four), on the heap past
+/// that: [`effect`] runs once per instruction per analysis, at load.
+#[derive(Default)]
+struct Regs {
+    len: usize,
+    inline: [usize; 4],
+    heap: Vec<usize>,
+}
+
+impl Regs {
+    fn push(&mut self, r: usize) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = r;
+            self.len += 1;
+        } else {
+            if self.heap.is_empty() {
+                self.heap.extend_from_slice(&self.inline);
+            }
+            self.heap.push(r);
+        }
+    }
+}
+
+impl Extend<usize> for Regs {
+    fn extend<I: IntoIterator<Item = usize>>(&mut self, items: I) {
+        for r in items {
+            self.push(r);
+        }
+    }
+}
+
+impl std::ops::Deref for Regs {
+    type Target = [usize];
+    fn deref(&self) -> &[usize] {
+        if self.heap.is_empty() { &self.inline[..self.len] } else { &self.heap }
+    }
+}
+
 /// What one instruction does to registers, for [`liveness`].
 #[derive(Default)]
 struct Effect {
-    uses: Vec<usize>,
+    uses: Regs,
     /// Written on every edge out.
-    kills: Vec<usize>,
+    kills: Regs,
     /// Written on the fall-through edge only.
-    kills_next: Vec<usize>,
+    kills_next: Regs,
     falls: bool,
     to: Option<u32>,
     /// Parks the frame for a value delivered at `pc + 1`.
@@ -546,7 +764,7 @@ struct Effect {
 /// are listed only where they always happen: a mistake keeps a value alive longer,
 /// never shorter.
 #[allow(clippy::too_many_lines, reason = "one arm per instruction")]
-fn effect(c: &Compiler<'_>, op: Op) -> Effect {
+fn effect(c: &Shape<'_>, op: Op) -> Effect {
     fn cap(e: &mut Effect, cap: Cap) {
         if cap != CAP_NO && cap != CAP_YES {
             e.uses.push(cap as usize);
@@ -582,11 +800,11 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
             e.uses.push(a as usize);
             e.kills.push(dst as usize);
         }
-        Op::BrCmp { a, b, to, .. } => {
+        Op::BrCmp { a, b, to, .. } | Op::LoopCmp { a, b, to, .. } => {
             e.uses.extend([a as usize, b as usize]);
             e.to = Some(to);
         }
-        Op::BrCmpI { a, to, .. } => {
+        Op::BrCmpI { a, to, .. } | Op::LoopCmpI { a, to, .. } => {
             e.uses.push(a as usize);
             e.to = Some(to);
         }
@@ -614,7 +832,8 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
                 e.parks = true;
             }
         }
-        Op::CallGlobal { dst, start, n, cap: k, tail, .. } => {
+        Op::CallGlobal { dst, start, n, cap: k, tail, .. }
+        | Op::CallDirect { dst, start, n, cap: k, tail, .. } => {
             range(&mut e, start, n as usize);
             cap(&mut e, k);
             if tail {
@@ -708,6 +927,51 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
         Op::CheckAssign { .. } => {}
         Op::Assign { src, .. } => e.uses.push(src as usize),
         Op::Defect { .. } => e.falls = false,
+        Op::Lambda { dst, aux } => {
+            match &c.aux[aux as usize] {
+                Aux::Lambda { names, .. } => e.uses.extend(names.iter().map(|(_, r)| *r as usize)),
+                _ => e.uses.extend(0..c.max),
+            }
+            e.kills.push(dst as usize);
+            // It may yield to the machine for a collection.
+            e.parks = true;
+        }
+        Op::Record { dst, start, node } => {
+            let n = match c.code.node(node) {
+                Node::Data(DataNode::Record(entries)) => entries.len(),
+                _ => c.max,
+            };
+            range(&mut e, start, n);
+            e.kills.push(dst as usize);
+        }
+        Op::Spread { reg, .. } => e.uses.push(reg as usize),
+        Op::Field { dst, obj, .. } | Op::GetField { dst, obj, .. } => {
+            e.uses.push(obj as usize);
+            e.kills.push(dst as usize);
+            // Selecting a handler's member runs something.
+            e.parks = true;
+        }
+        // `dst` is written on the jump only: not counted.
+        Op::Coalesce { src, to, .. } => {
+            e.uses.push(src as usize);
+            e.to = Some(to);
+        }
+        // The names it binds are not counted as written (conservative).
+        Op::Match { src, to, .. } => {
+            e.uses.push(src as usize);
+            e.to = Some(to);
+        }
+        Op::NoMatch { src, .. } => {
+            e.uses.push(src as usize);
+            e.falls = false;
+        }
+        // Every register is written (the arguments) or cleared: nothing else is live
+        // into the restart.
+        Op::Restart { start, n } => {
+            range(&mut e, start, n as usize);
+            e.falls = false;
+        }
+        Op::FrameCheck => {}
     }
     e
 }
@@ -715,14 +979,48 @@ fn effect(c: &Compiler<'_>, op: Op) -> Effect {
 /// The live registers of the compiled code at its resumption points, by a backward
 /// dataflow over the instructions. Code too large to analyse cheaply gets none
 /// (every register is traced).
-fn liveness(c: &Compiler<'_>) -> Live {
-    let n = c.ops.len();
+fn liveness(c: &Shape<'_>, ops: &[Op]) -> Live {
+    let effects: Vec<Effect> = ops.iter().map(|op| effect(c, *op)).collect();
+    parks(&effects, live_in(c, &effects))
+}
+
+/// The [`Live`] sets of the code `effects` describe, from its live-in sets
+/// ([`live_in`]; `None`: every register is a root).
+fn parks(effects: &[Effect], analysis: Option<(usize, Vec<u64>)>) -> Live {
+    let Some((words, live)) = analysis else {
+        return Live::default();
+    };
+    let mut at = Vec::new();
+    let mut bits = Vec::new();
+    for (pc, e) in effects.iter().enumerate() {
+        if e.parks {
+            let resume = pc + 1;
+            let index = u32::try_from(at.len()).unwrap_or(u32::MAX);
+            at.push((u32::try_from(resume).unwrap_or(u32::MAX), index));
+            bits.extend_from_slice(&live[resume * words..(resume + 1) * words]);
+        }
+    }
+    Live { words, at: at.into_boxed_slice(), bits: bits.into_boxed_slice() }
+}
+
+/// What [`effect`] and [`liveness`] need of a function besides its instructions.
+struct Shape<'a> {
+    code: &'a Code,
+    aux: &'a [Aux],
+    /// Registers per frame.
+    max: usize,
+}
+
+/// The registers live into each instruction of the code `effects` describe (and an
+/// empty set past its end), `words` `u64`s per instruction: a backward dataflow.
+/// `None` for code too large to analyse cheaply.
+fn live_in(c: &Shape<'_>, effects: &[Effect]) -> Option<(usize, Vec<u64>)> {
+    let n = effects.len();
     let regs = c.max.max(1);
     let words = regs.div_ceil(64);
     if n.saturating_mul(words) > 1 << 20 {
-        return Live::default();
+        return None;
     }
-    let effects: Vec<Effect> = c.ops.iter().map(|op| effect(c, *op)).collect();
     let bit = |r: usize| (r / 64, 1u64 << (r % 64));
     // Live-in sets, one per instruction, and an empty one past the end.
     let mut live = vec![0u64; (n + 1) * words];
@@ -761,17 +1059,7 @@ fn liveness(c: &Compiler<'_>) -> Live {
             }
         }
     }
-    let mut at = Vec::new();
-    let mut bits = Vec::new();
-    for (pc, e) in effects.iter().enumerate() {
-        if e.parks {
-            let resume = pc + 1;
-            let index = u32::try_from(at.len()).unwrap_or(u32::MAX);
-            at.push((u32::try_from(resume).unwrap_or(u32::MAX), index));
-            bits.extend_from_slice(&live[resume * words..(resume + 1) * words]);
-        }
-    }
-    Live { words, at: at.into_boxed_slice(), bits: bits.into_boxed_slice() }
+    Some((words, live))
 }
 
 /// Whether `closure` may run on the fast path: the compiled code assumes it never
@@ -811,13 +1099,29 @@ pub(crate) fn frame(
     args: Vec<Value>,
     mode: ReturnMode,
 ) -> Result<FastFrame, (Vec<Value>, ReturnMode)> {
-    let Some(f) = m.fast.get(closure.fun) else { return Err((args, mode)) };
+    let Some(f) = m.fast.get(closure.fun) else {
+        stats::count(|| {
+            let why = m.fast.why(closure.fun).unwrap_or("reference engine");
+            format!("tree-walker call: not compiled ({why})")
+        });
+        return Err((args, mode));
+    };
     // Values from a capture position (a host's arguments) may be `error` values,
     // which the compiled code assumes parameters are not.
     if args.len() != f.params
         || args.iter().any(Value::is_error)
         || !eligible(m, closure).unwrap_or(false)
     {
+        stats::count(|| {
+            let why = if args.len() != f.params {
+                "arity"
+            } else if args.iter().any(Value::is_error) {
+                "an error argument"
+            } else {
+                "may wrap its completion"
+            };
+            format!("tree-walker call: compiled but {why}")
+        });
         return Err((args, mode));
     }
     let n = f.regs;
@@ -838,13 +1142,25 @@ pub(crate) fn frame(
 
 fn take_regs(m: &mut Machine, n: usize) -> Vec<Value> {
     let mut regs = m.fast_pool.pop().unwrap_or_default();
-    regs.resize(n, Value::Unit);
+    fill(&mut regs, n);
     regs
+}
+
+/// Grow `regs` to `n` registers of `()`: written out, as `Vec::resize` clones its
+/// value through `Value::clone`, a call per register.
+#[inline(always)]
+fn fill(regs: &mut Vec<Value>, n: usize) {
+    regs.extend(std::iter::repeat_with(|| Value::Unit).take(n.saturating_sub(regs.len())));
 }
 
 fn recycle(m: &mut Machine, mut regs: Vec<Value>) {
     if m.fast_pool.len() < 256 && regs.capacity() <= 1024 {
-        regs.clear();
+        // Popped one by one, so a scalar register costs no call to `Value`'s drop.
+        while let Some(v) = regs.pop() {
+            if scalar(&v) {
+                std::mem::forget(v);
+            }
+        }
         m.fast_pool.push(regs);
     }
 }
@@ -998,23 +1314,66 @@ fn cmp_op(op: Cmp) -> BinaryOp {
     }
 }
 
+// The arithmetic and comparison instructions are guarded fast paths: two `Int`s
+// that fit an `i64` (and a result that does) are computed inline; anything else
+// (a big `Int`, an overflow to promote, a `Float`, a type error with its span)
+// goes to the tree walker's `machine::binary` out of line, so the dispatch loop
+// keeps only the inline case.
+
 /// `a op b` for any operands, as the tree walker computes it.
+#[inline(always)]
 fn compare(code: &Code, op: Cmp, a: &Value, b: &Value, node: NodeId) -> Result<bool, Diagnostic> {
-    if let Some((x, y)) = small_pair(a, b) {
-        return Ok(cmp_small(op, x, y));
+    match small_pair(a, b) {
+        Some((x, y)) => Ok(cmp_small(op, x, y)),
+        None => compare_slow(code, op, a, b, node),
     }
+}
+
+/// `a op n` for a small `Int` constant `n`.
+#[inline(always)]
+fn compare_imm(code: &Code, op: Cmp, a: &Value, n: i32, node: NodeId) -> Result<bool, Diagnostic> {
+    match small(a) {
+        Some(x) => Ok(cmp_small(op, x, i64::from(n))),
+        None => compare_slow(code, op, a, &Value::Int(Int::from(i64::from(n))), node),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn compare_slow(
+    code: &Code,
+    op: Cmp,
+    a: &Value,
+    b: &Value,
+    node: NodeId,
+) -> Result<bool, Diagnostic> {
     match machine::binary(cmp_op(op), a.clone(), b.clone(), code.span(node))? {
         Value::Bool(b) => Ok(b),
         _ => Err(internal("a comparison without a Bool")),
     }
 }
 
-fn arith(code: &Code, op: Arith, a: &Value, b: &Value, node: NodeId) -> Result<Value, Diagnostic> {
-    if let Some((x, y)) = small_pair(a, b)
-        && let Some(n) = arith_small(op, x, y)
-    {
-        return Ok(Value::Int(Int::from(n)));
-    }
+#[cold]
+#[inline(never)]
+fn arith_imm_slow(
+    code: &Code,
+    op: Arith,
+    a: &Value,
+    n: i32,
+    node: NodeId,
+) -> Result<Value, Diagnostic> {
+    arith_slow(code, op, a, &Value::Int(Int::from(i64::from(n))), node)
+}
+
+#[cold]
+#[inline(never)]
+fn arith_slow(
+    code: &Code,
+    op: Arith,
+    a: &Value,
+    b: &Value,
+    node: NodeId,
+) -> Result<Value, Diagnostic> {
     machine::binary(arith_op(op), a.clone(), b.clone(), code.span(node))
 }
 
@@ -1054,13 +1413,55 @@ fn take(v: &mut Value) -> Value {
     std::mem::replace(v, Value::Unit)
 }
 
+/// Whether the machine's next safe point would collect the heap or fail on its scope
+/// limit, so code that allocates scopes yields to it.
+fn collection_due(m: &Machine) -> bool {
+    let over = m.heap.live() > m.limits.max_scopes;
+    match m.limits.collection {
+        machine::Collection::Adaptive => over || m.heap.wants_collection(),
+        machine::Collection::EverySafePoint => true,
+        machine::Collection::Never => over,
+    }
+}
+
+/// The budget left while [`exec`] runs: a copy the dispatch loop keeps in a
+/// register, written back to the caller's counter however `exec` returns (a
+/// decrement through the `&mut` itself was a load and a store per instruction).
+struct Fuel<'a> {
+    left: u64,
+    out: &'a mut u64,
+}
+
+impl std::ops::Deref for Fuel<'_> {
+    type Target = u64;
+    fn deref(&self) -> &u64 {
+        &self.left
+    }
+}
+
+impl std::ops::DerefMut for Fuel<'_> {
+    fn deref_mut(&mut self) -> &mut u64 {
+        &mut self.left
+    }
+}
+
+impl Drop for Fuel<'_> {
+    fn drop(&mut self) {
+        *self.out = self.left;
+    }
+}
+
 /// Run `f` until the tree walker takes over, the budget runs out or the run's entry
 /// completes.
 #[allow(clippy::too_many_lines, reason = "one dispatch loop")]
 fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnostic> {
+    let mut fuel = Fuel { left: *fuel, out: fuel };
     let table = Rc::clone(&m.fast);
     let code = Rc::clone(&m.code);
     let mut fun = table.get(f.fun).ok_or_else(|| internal("not a compiled function"))?;
+    // The running frame's `pc`, kept out of `f` while it runs; written back before
+    // `f` is parked.
+    let mut pc = f.pc;
 
     // Complete the running frame with a value or an expected error, continuing with
     // the fast frame below it, if any.
@@ -1071,6 +1472,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
             match deliver(m, outcome) {
                 Some(next) => {
                     f = next;
+                    pc = f.pc;
                     fun = table.get(f.fun).ok_or_else(|| internal("not compiled"))?;
                     continue;
                 }
@@ -1112,7 +1514,11 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 for r in &mut regs[n..] {
                     set(r, Value::Unit);
                 }
-                regs.resize(next.regs, Value::Unit);
+                if regs.len() < next.regs {
+                    fill(regs, next.regs);
+                } else {
+                    regs.truncate(next.regs);
+                }
                 f.fun = callee_fun;
                 f.env = callee_env;
                 f.mode = ReturnMode::Forward;
@@ -1132,6 +1538,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     *slot = take(a);
                 }
                 f.then = Then::Store($dst);
+                f.pc = pc;
                 let caller = std::mem::replace(
                     &mut f,
                     FastFrame {
@@ -1146,7 +1553,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 );
                 m.push(Frame::Fast(caller));
             }
-            f.pc = 0;
+            pc = 0;
             fun = next;
             continue;
         }};
@@ -1155,13 +1562,14 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
     loop {
         if *fuel == 0 {
             f.then = Then::Ignore;
+            f.pc = pc;
             m.push(Frame::Fast(f));
             m.give(Value::Unit);
             return Ok(());
         }
         *fuel -= 1;
-        let op = fun.ops[f.pc as usize];
-        f.pc += 1;
+        let op = fun.ops[pc as usize];
+        pc += 1;
         let regs = &mut f.regs;
         match op {
             Op::Const { dst, k } => set(&mut regs[dst as usize], dup(&fun.consts[k as usize])),
@@ -1177,7 +1585,14 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 let found = match (f.env, global) {
                     (None, Some(k)) => Some(fun.consts[*k as usize].clone()),
                     (None, None) => None,
-                    (env @ Some(_), _) => m.lookup(env, name)?,
+                    (Some(env), _) => match m
+                        .heap
+                        .lookup(Some(env), name)
+                        .map_err(|()| internal("stale environment"))?
+                    {
+                        Some(at) => m.heap.binding(at).map(|b| b.value.clone()),
+                        None => m.lookup(None, name)?,
+                    },
                 };
                 let Some(value) = found else {
                     return Err(m.unknown(name, "name", Some(code.span(*node))));
@@ -1200,20 +1615,19 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 }
             }
             Op::Arith { op, dst, a, b, node } => {
-                let v = arith(&code, op, &regs[a as usize], &regs[b as usize], node)?;
+                let (x, y) = (&regs[a as usize], &regs[b as usize]);
+                let v = match small_pair(x, y).and_then(|(x, y)| arith_small(op, x, y)) {
+                    Some(r) => Value::Int(Int::from(r)),
+                    None => arith_slow(&code, op, x, y, node)?,
+                };
                 set(&mut regs[dst as usize], v);
             }
             Op::ArithI { op, dst, a, n, node } => {
-                let fast = small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n)));
-                let v = match (fast, &regs[a as usize]) {
-                    (Some(r), _) => Value::Int(Int::from(r)),
-                    (None, other) => machine::binary(
-                        arith_op(op),
-                        other.clone(),
-                        Value::Int(Int::from(i64::from(n))),
-                        code.span(node),
-                    )?,
-                };
+                let v =
+                    match small(&regs[a as usize]).and_then(|x| arith_small(op, x, i64::from(n))) {
+                        Some(r) => Value::Int(Int::from(r)),
+                        None => arith_imm_slow(&code, op, &regs[a as usize], n, node)?,
+                    };
                 set(&mut regs[dst as usize], v);
             }
             Op::Cmp { op, dst, a, b, node } => {
@@ -1221,28 +1635,29 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::CmpI { op, dst, a, n, node } => {
-                let v = match (small(&regs[a as usize]), &regs[a as usize]) {
-                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
-                    (None, other) => {
-                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
-                    }
-                };
+                let v = compare_imm(&code, op, &regs[a as usize], n, node)?;
                 set(&mut regs[dst as usize], Value::Bool(v));
             }
             Op::BrCmp { op, a, b, to, node } => {
                 if !compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
-                    f.pc = to;
+                    pc = to;
                 }
             }
             Op::BrCmpI { op, a, n, to, node } => {
-                let holds = match (small(&regs[a as usize]), &regs[a as usize]) {
-                    (Some(x), _) => cmp_small(op, x, i64::from(n)),
-                    (None, other) => {
-                        compare(&code, op, other, &Value::Int(Int::from(i64::from(n))), node)?
-                    }
-                };
+                let holds = compare_imm(&code, op, &regs[a as usize], n, node)?;
                 if !holds {
-                    f.pc = to;
+                    pc = to;
+                }
+            }
+            Op::LoopCmp { op, a, b, to, node } => {
+                if compare(&code, op, &regs[a as usize], &regs[b as usize], node)? {
+                    pc = to;
+                }
+            }
+            Op::LoopCmpI { op, a, n, to, node } => {
+                let holds = compare_imm(&code, op, &regs[a as usize], n, node)?;
+                if holds {
+                    pc = to;
                 }
             }
             Op::Binary { op, dst, a, b, node } => {
@@ -1268,14 +1683,15 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 };
                 set(&mut regs[dst as usize], v);
             }
-            Op::Jump { to } => f.pc = to,
+            Op::Jump { to } => pc = to,
             Op::JumpIfNot { cond, to, node, kind } => match &regs[cond as usize] {
                 Value::Bool(true) => {}
-                Value::Bool(false) => f.pc = to,
+                Value::Bool(false) => pc = to,
                 other => {
                     let what = match kind {
                         CondKind::If => "conditional predicate must be a Bool",
                         CondKind::While => "while condition must be a Bool",
+                        CondKind::Guard => "A guard must be a Bool",
                     };
                     return Err(defect(
                         codes::TYPE_MISMATCH,
@@ -1285,7 +1701,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 }
             },
             Op::Short { reg, or, to, node } => match &regs[reg as usize] {
-                Value::Bool(b) if *b == or => f.pc = to,
+                Value::Bool(b) if *b == or => pc = to,
                 Value::Bool(_) => {}
                 _ => {
                     let op = if or { BinaryOp::Or } else { BinaryOp::And };
@@ -1328,6 +1744,24 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     let callee = (c.fun, c.env);
                     enter!(callee, next, s, n, dst, cap, tail);
                 }
+                let pure = match &regs[callee as usize] {
+                    Value::Builtin(b) => crate::builtins::pure(
+                        b,
+                        &regs[s..s + n],
+                        m.limits.max_list_items,
+                        Some(code.span(node)),
+                    ),
+                    _ => None,
+                };
+                if let Some(result) = pure {
+                    // As `builtins::apply` would give it, without a transition.
+                    let v = result?;
+                    if tail {
+                        complete_with!(returned(&f.mode, v));
+                    }
+                    set(&mut regs[dst as usize], v);
+                    continue;
+                }
                 match &regs[callee as usize] {
                     Value::Constructor(ctor) => {
                         let site = code.span(node);
@@ -1364,6 +1798,13 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     _ => {
                         // The callee may be a local's own register.
                         let callee_value = regs[callee as usize].clone();
+                        stats::count(|| match &callee_value {
+                            Value::Builtin(b) => format!("machine call: builtin {b:?}"),
+                            Value::Closure(_) => "machine call: closure".into(),
+                            Value::Partial(_) => "machine call: partial".into(),
+                            Value::Handler(_) => "machine call: handler".into(),
+                            _ => "machine call: other".into(),
+                        });
                         let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
                         let capture = capturing(regs, cap) || cap_of(&callee_value, cap);
                         let site = Some(code.span(node));
@@ -1378,10 +1819,15 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                             return m.call_closure_tail(c, args, site);
                         }
                         f.then = if tail { Then::Return } else { Then::Store(dst) };
+                        f.pc = pc;
                         m.push(Frame::Fast(f));
                         return m.apply(callee_value, args, site, capture);
                     }
                 }
+            }
+            Op::CallDirect { dst, fun: callee, start, n, cap, tail } => {
+                let next = table.get(callee).ok_or_else(|| internal("not compiled"))?;
+                enter!((callee, None), next, start as usize, n as usize, dst, cap, tail);
             }
             Op::CallGlobal { dst, aux, start, n, cap, tail } => {
                 let Aux::Global { k, node } = &fun.aux[aux as usize] else {
@@ -1396,6 +1842,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     enter!(callee, next, s, n, dst, cap, tail);
                 }
                 let callee_value = Value::Closure(Rc::clone(c));
+                stats::count(|| "machine call: global closure".into());
                 let site = Some(code.span(*node));
                 let args: Vec<Value> = regs[s..s + n].iter_mut().map(take).collect();
                 m.fuel = *fuel;
@@ -1405,6 +1852,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     return m.call_closure_tail(c, args, site);
                 }
                 f.then = Then::Store(dst);
+                f.pc = pc;
                 m.push(Frame::Fast(f));
                 return m.apply(callee_value, args, site, false);
             }
@@ -1423,6 +1871,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     let object = regs[obj as usize].clone();
                     f.then = Then::Store(dst);
                     m.fuel = *fuel;
+                    f.pc = pc;
                     m.push(Frame::Fast(f));
                     return crate::handlers::select_member(m, object, name, *construct, span);
                 }
@@ -1465,6 +1914,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 let Aux::Snapshot(names) = &fun.aux[aux as usize] else {
                     return Err(internal("bad snapshot"));
                 };
+                stats::count(|| format!("delegated {}", kind(&code, node)));
                 let capture = capturing(regs, cap);
                 let env = if names.is_empty() {
                     f.env
@@ -1485,6 +1935,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     recycle(m, std::mem::take(&mut f.regs));
                 } else {
                     f.then = if tail { Then::Return } else { Then::Store(dst) };
+                    f.pc = pc;
                     m.push(Frame::Fast(f));
                 }
                 m.eval_next(node, env, capture);
@@ -1646,7 +2097,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     Some(item) => regs[dst as usize] = item,
                     None => {
                         regs[s] = Value::Unit;
-                        f.pc = to;
+                        pc = to;
                     }
                 }
             }
@@ -1663,7 +2114,7 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                     _ => return Err(bad_step(&code, node, &answer)),
                 };
                 match step {
-                    None => f.pc = to,
+                    None => pc = to,
                     Some((i, s)) => {
                         regs[item as usize] = i;
                         regs[state as usize] = s;
@@ -1693,8 +2144,9 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         (binder, "for", code.span(node))
                     }
                 };
-                let mut out = Vec::new();
+                let mut out = std::mem::take(&mut m.fast_bindings);
                 if !crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
+                    m.fast_bindings = out;
                     return Err(defect(
                         codes::NON_EXHAUSTIVE,
                         format!(
@@ -1704,11 +2156,12 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                         Some(span),
                     ));
                 }
-                for b in out {
+                for b in out.drain(..) {
                     if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
                         regs[*r as usize] = b.value;
                     }
                 }
+                m.fast_bindings = out;
             }
             Op::Place { root, start, aux } => {
                 let Aux::Place { node, index } = &fun.aux[aux as usize] else {
@@ -1757,6 +2210,177 @@ fn exec(m: &mut Machine, mut f: FastFrame, fuel: &mut u64) -> Result<(), Diagnos
                 };
                 return Err(d.clone());
             }
+            Op::Lambda { dst, aux } => {
+                let Aux::Lambda { fun: id, names } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad lambda"));
+                };
+                // The scope the tree walker's lambda would close over, as `Op::Eval`
+                // builds it.
+                let env = if names.is_empty() {
+                    f.env
+                } else {
+                    let bindings = names
+                        .iter()
+                        .map(|(name, r)| Binding {
+                            name: Rc::clone(name),
+                            value: regs[*r as usize].clone(),
+                            mutable: false,
+                        })
+                        .collect();
+                    Some(m.heap.alloc(f.env, bindings))
+                };
+                regs[dst as usize] = Value::Closure(Rc::new(Closure {
+                    fun: *id,
+                    name: None,
+                    arity: code.fun(*id).params.len(),
+                    env,
+                    fallible: std::cell::Cell::new(None),
+                }));
+                if !names.is_empty() && collection_due(m) {
+                    // A safe point: the machine collects (or enforces the scope
+                    // limit) before the frame continues, as after a delegation.
+                    f.then = Then::Ignore;
+                    m.fuel = *fuel;
+                    f.pc = pc;
+                    m.push(Frame::Fast(f));
+                    m.give(Value::Unit);
+                    return Ok(());
+                }
+            }
+            Op::Record { dst, start, node } => {
+                let Node::Data(DataNode::Record(entries)) = code.node(node) else {
+                    return Err(internal("not a record"));
+                };
+                let s = start as usize;
+                let mut fields = Vec::with_capacity(entries.len());
+                for (entry, slot) in entries.iter().zip(&mut regs[s..s + entries.len()]) {
+                    match (entry, take(slot)) {
+                        (Entry::Field(name, _), v) => fields.push((Rc::clone(name), v)),
+                        (Entry::Spread(_), Value::Record(r)) => {
+                            fields.extend(r.fields().iter().cloned());
+                        }
+                        _ => return Err(internal("spread of no record")),
+                    }
+                }
+                regs[dst as usize] = Value::Record(Rc::new(Record::new(fields)));
+            }
+            Op::Spread { reg, node } => {
+                if !matches!(regs[reg as usize], Value::Record(_)) {
+                    let message = format!(
+                        "Only a record can be spread, got {}",
+                        format_value(&regs[reg as usize])
+                    );
+                    return Err(defect(codes::TYPE_MISMATCH, message, Some(code.span(node))));
+                }
+            }
+            Op::GetField { dst, obj, aux } => {
+                let Aux::Field { name, node, hint } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad field read"));
+                };
+                if let Value::Record(r) = &regs[obj as usize]
+                    && let Some((i, v)) = r.find(name, hint.get() as usize)
+                {
+                    let v = dup(v);
+                    hint.set(u32::try_from(i).unwrap_or(0));
+                    set(&mut regs[dst as usize], v);
+                    continue;
+                }
+                let span = Some(code.span(*node));
+                if matches!(regs[obj as usize], Value::Handler(_)) {
+                    // As the tree walker's field frame: select the member.
+                    let object = regs[obj as usize].clone();
+                    f.then = Then::Store(dst);
+                    m.fuel = *fuel;
+                    f.pc = pc;
+                    m.push(Frame::Fast(f));
+                    return crate::handlers::select_member(m, object, name, false, span);
+                }
+                // A defect, as the tree walker reports it.
+                let v = crate::data::field(&regs[obj as usize], name, span)?;
+                set(&mut regs[dst as usize], v);
+            }
+            Op::Field { dst, obj, node } => {
+                let span = Some(code.span(node));
+                let v = match code.node(node) {
+                    Node::Data(DataNode::Field { name, .. }) => {
+                        if matches!(regs[obj as usize], Value::Handler(_)) {
+                            // As the tree walker's field frame: select the member.
+                            let object = regs[obj as usize].clone();
+                            f.then = Then::Store(dst);
+                            m.fuel = *fuel;
+                            f.pc = pc;
+                            m.push(Frame::Fast(f));
+                            return crate::handlers::select_member(m, object, name, false, span);
+                        }
+                        crate::data::field(&regs[obj as usize], name, span)?
+                    }
+                    Node::Data(DataNode::OptionalField { name, .. }) => {
+                        match crate::data::option(&regs[obj as usize], "?.", span)? {
+                            None => Value::none(),
+                            Some(object) => {
+                                let v = crate::data::field(&object, name, span)?;
+                                if crate::data::is_option(&v) { v } else { Value::some(v) }
+                            }
+                        }
+                    }
+                    _ => return Err(internal("not a field read")),
+                };
+                set(&mut regs[dst as usize], v);
+            }
+            Op::Coalesce { dst, src, to, node } => {
+                if let Some(v) =
+                    crate::data::option(&regs[src as usize], "??", Some(code.span(node)))?
+                {
+                    set(&mut regs[dst as usize], v);
+                    pc = to;
+                }
+            }
+            Op::Match { src, aux, to } => {
+                let Aux::Arm { node, arm, names } = &fun.aux[aux as usize] else {
+                    return Err(internal("bad arm"));
+                };
+                let Node::Pattern(p) = code.node(*node) else {
+                    return Err(internal("not a match"));
+                };
+                let mut out = std::mem::take(&mut m.fast_bindings);
+                let pattern = p.arms()[*arm as usize].pattern();
+                if crate::patterns::match_pattern(pattern, &regs[src as usize], &mut out) {
+                    for b in out.drain(..) {
+                        if let Some((_, r)) = names.iter().find(|(n, _)| *n == b.name) {
+                            regs[*r as usize] = b.value;
+                        }
+                    }
+                } else {
+                    pc = to;
+                }
+                m.fast_bindings = out;
+            }
+            Op::Restart { start, n } => {
+                // As `enter!` for a tail call of this function.
+                let (s, n) = (start as usize, n as usize);
+                for i in 0..n {
+                    regs.swap(i, s + i);
+                }
+                for r in &mut regs[n..] {
+                    set(r, Value::Unit);
+                }
+                f.env = None;
+                f.mode = ReturnMode::Forward;
+                pc = 0;
+            }
+            Op::FrameCheck => {
+                // As `enter!` before a non-tail call.
+                if m.frames.len() + 2 > m.limits.max_frames {
+                    return Err(frame_limit(m));
+                }
+            }
+            Op::NoMatch { src, node } => {
+                return Err(defect(
+                    codes::NON_EXHAUSTIVE,
+                    format!("Defect: no match arm covers {}", format_value(&regs[src as usize])),
+                    Some(code.span(node)),
+                ));
+            }
         }
     }
 }
@@ -1802,7 +2426,11 @@ fn outer_binding(
     name: &str,
     span: Span,
 ) -> Result<crate::heap::Location, Diagnostic> {
-    let at = match m.heap.lookup(env, name).map_err(|()| internal("stale environment"))? {
+    let found = match env {
+        Some(env) => m.heap.lookup(Some(env), name),
+        None => Ok(None),
+    };
+    let at = match found.map_err(|()| internal("stale environment"))? {
         Some(at) => at,
         None if m.globals.contains_key(name) => {
             return Err(defect(
@@ -1827,7 +2455,14 @@ fn outer_binding(
 
 /// Compile every function of `code` the fast path can run.
 pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
-    let mut table = Table::default();
+    // `TELOS_FAST_NO_OPT` skips the optimizer, to compare (as `TELOS_FAST_DUMP`, a
+    // diagnostic).
+    compile_with(code, globals, std::env::var_os("TELOS_FAST_NO_OPT").is_none())
+}
+
+/// [`compile`], with or without the bytecode optimizer ([`opt`]).
+pub(crate) fn compile_with(code: &Code, globals: &Globals, optimize: bool) -> Table {
+    let mut table = Table { shortcuts: true, ..Table::default() };
     let mut global_ids: HashMap<&str, ()> = HashMap::new();
     for name in globals.keys() {
         global_ids.insert(name, ());
@@ -1844,19 +2479,7 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         let id = FnId::try_from(id).unwrap_or(FnId::MAX);
         let mut compiler = Compiler::new(code, globals);
         compiler.top_level = top.contains(&id);
-        let result = compiler.function(fun);
-        if std::env::var_os("TELOS_FAST_DUMP").is_some() {
-            match &result {
-                Ok(f) => {
-                    eprintln!("fn {id} ({} regs):", f.regs);
-                    for (i, op) in f.ops.iter().enumerate() {
-                        eprintln!("  {i:3} {op:?}");
-                    }
-                }
-                Err(why) => eprintln!("fn {id}: rejected: {why}"),
-            }
-        }
-        match result {
+        match compiler.function(fun) {
             Ok(f) => table.fns.push(Some(f)),
             Err(why) => {
                 table.fns.push(None);
@@ -1865,23 +2488,79 @@ pub(crate) fn compile(code: &Code, globals: &Globals) -> Table {
         }
     }
     table.functions = table.fns.len();
+    link(code, &mut table);
+    let dump = std::env::var_os("TELOS_FAST_DUMP").is_some();
     for body in crate::handlers::clause_bodies(globals) {
         if table.bodies.contains_key(&body) {
             continue;
         }
-        if let Ok(f) = Compiler::new(code, globals).clause_body(body) {
-            let id = FnId::try_from(table.fns.len()).unwrap_or(FnId::MAX);
-            table.fns.push(Some(f));
-            table.bodies.insert(body, id);
+        match Compiler::new(code, globals).clause_body(body) {
+            Ok(f) => {
+                let id = FnId::try_from(table.fns.len()).unwrap_or(FnId::MAX);
+                table.fns.push(Some(f));
+                table.bodies.insert(body, id);
+            }
+            Err(why) => {
+                if dump {
+                    eprintln!("clause body {body:?}: rejected: {why}");
+                }
+            }
+        }
+    }
+    if optimize {
+        opt::optimize(code, &mut table);
+    } else {
+        for f in table.fns.iter_mut().flatten() {
+            f.live = liveness(&Shape { code, aux: &f.aux, max: f.regs }, &f.ops);
+        }
+    }
+    if dump {
+        for (id, f) in table.fns.iter().enumerate() {
+            match f {
+                Some(f) => {
+                    eprintln!("fn {id} ({} regs):", f.regs);
+                    for (i, op) in f.ops.iter().enumerate() {
+                        eprintln!("  {i:3} {op:?}");
+                    }
+                }
+                None => eprintln!("fn {id}: rejected: {}", table.why(id as FnId).unwrap_or("?")),
+            }
         }
     }
     table
 }
 
+/// Turn each [`Op::CallGlobal`] whose callee [`direct`] would always accept into
+/// an [`Op::CallDirect`]: a compiled function with no environment, taking that
+/// many arguments, that is statically
+/// [`Fallible::No`](crate::fallible::Fallible::No), so [`eligible`] holds whatever
+/// the machine's state. Clause bodies are compiled later and call nothing directly.
+fn link(code: &Code, table: &mut Table) {
+    let params: Vec<Option<usize>> =
+        table.fns.iter().map(|f| f.as_ref().map(|f| f.params)).collect();
+    for f in table.fns.iter_mut().flatten() {
+        for i in 0..f.ops.len() {
+            if let Op::CallGlobal { dst, aux, start, n, cap, tail } = f.ops[i]
+                && let Aux::Global { k, .. } = &f.aux[aux as usize]
+                && let Value::Closure(c) = &f.consts[*k as usize]
+                && c.env.is_none()
+                && c.arity == usize::from(n)
+                && params.get(c.fun as usize).copied().flatten() == Some(usize::from(n))
+                && matches!(code.fun(c.fun).fallible, crate::fallible::Fallible::No)
+            {
+                f.ops[i] = Op::CallDirect { dst, fun: c.fun, start, n, cap, tail };
+            }
+        }
+    }
+}
+
 /// Run clause body `node` in `env` on the fast path, if it is compiled: the frame
 /// starts once the machine delivers the `()` given here.
 pub(crate) fn enter_clause(m: &mut Machine, node: NodeId, env: machine::Env) -> bool {
-    let Some(&fun) = m.fast.bodies.get(&node) else { return false };
+    let Some(&fun) = m.fast.bodies.get(&node) else {
+        stats::count(|| "tree-walker clause body".into());
+        return false;
+    };
     let Some(code) = m.fast.get(fun) else { return false };
     let regs = take_regs(m, code.regs);
     m.push(Frame::Fast(FastFrame {
@@ -2034,8 +2713,12 @@ impl<'a> Compiler<'a> {
             | Op::Short { to, .. }
             | Op::BrCmp { to, .. }
             | Op::BrCmpI { to, .. }
+            | Op::LoopCmp { to, .. }
+            | Op::LoopCmpI { to, .. }
             | Op::ForNext { to, .. }
-            | Op::Stepped { to, .. } => *to = target,
+            | Op::Stepped { to, .. }
+            | Op::Coalesce { to, .. }
+            | Op::Match { to, .. } => *to = target,
             _ => {}
         }
     }
@@ -2166,7 +2849,29 @@ impl<'a> Compiler<'a> {
                 self.next = mark;
                 Ok(())
             }
-            n if !natively(n) => {
+            Node::Pattern(p) if !(p.is_catch() || self.clause && leaves(code, node)) => {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.match_(node, r, true)?;
+                self.next = mark;
+                Ok(())
+            }
+            // The fallback is in tail position, as in the tree walker.
+            Node::Data(DataNode::Coalesce { value, fallback })
+                if !(self.clause && leaves(code, node)) =>
+            {
+                let mark = self.next;
+                let r = self.alloc()?;
+                self.expr(*value, r, CAP_NO)?;
+                let j = self.emit(Op::Coalesce { dst: r, src: r, to: 0, node });
+                self.tail(*fallback)?;
+                let here = self.here();
+                self.patch(j, here);
+                self.emit(Op::Ret { src: r });
+                self.next = mark;
+                Ok(())
+            }
+            n if !natively(n) || (self.clause && leaves(code, node)) => {
                 let mark = self.next;
                 let r = self.alloc()?;
                 self.delegate(node, r, CAP_NO, true)?;
@@ -2211,14 +2916,58 @@ impl<'a> Compiler<'a> {
             return Ok(j);
         }
         let r = self.operand(cond, &[])?;
-        let kind = if matches!(self.code.node(at), Node::Loop { .. }) {
-            CondKind::While
-        } else {
-            CondKind::If
+        let kind = match self.code.node(at) {
+            Node::Loop { .. } => CondKind::While,
+            Node::Pattern(_) => CondKind::Guard,
+            _ => CondKind::If,
         };
         let j = self.emit(Op::JumpIfNot { cond: r, to: 0, node: at, kind });
         self.next = mark;
         Ok(j)
+    }
+
+    /// Whether `cond` compiles to a compare-and-branch, so a `while` loop testing it
+    /// can be rotated (see [`Op::LoopCmp`]).
+    fn compares(&self, cond: NodeId) -> bool {
+        matches!(self.code.node(cond), Node::Binary { op, .. } if cmp_of(*op).is_some())
+    }
+
+    /// The bottom test of a rotated `while` loop: compare as [`Compiler::cond`]
+    /// does, jumping back to `body` while the comparison holds.
+    fn loop_test(&mut self, cond: NodeId, body: u32) -> Result<(), Reject> {
+        let Node::Binary { op, left, right } = self.code.node(cond) else {
+            return Err("not a comparison");
+        };
+        let c = cmp_of(*op).ok_or("not a comparison")?;
+        let mark = self.next;
+        let a = self.operand(*left, &[*right])?;
+        match self.small(*right) {
+            Some(n) => self.emit(Op::LoopCmpI { op: c, a, n, to: body, node: cond }),
+            None => {
+                let b = self.operand(*right, &[])?;
+                self.emit(Op::LoopCmp { op: c, a, b, to: body, node: cond })
+            }
+        };
+        self.next = mark;
+        Ok(())
+    }
+
+    /// Compile `node` for its effects only: a block's statements without the `()`
+    /// it would yield, anything else into a temporary.
+    fn discard(&mut self, node: NodeId) -> Result<(), Reject> {
+        if let Node::Block(b) = self.code.node(node) {
+            let saved = (self.locals.len(), self.next);
+            for i in 0..b.stmts.len() {
+                self.stmt(node, i)?;
+            }
+            self.restore(saved);
+            return Ok(());
+        }
+        let mark = self.next;
+        let t = self.alloc()?;
+        self.expr(node, t, CAP_NO)?;
+        self.next = mark;
+        Ok(())
     }
 
     /// Statement `index` of block `node`, not in tail position.
@@ -2444,10 +3193,11 @@ impl<'a> Compiler<'a> {
                 let idx = self.operand(*index, &[])?;
                 self.emit(Op::Index { dst, obj, idx, node });
             }
-            // These complete the enclosing function, which a clause body is not.
-            Node::Propagate(_) | Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)
-                if self.clause =>
-            {
+            // `*` and row completion complete the enclosing function with its row
+            // evidence, which a clause body does not have. (The checker rejects
+            // `return` in a clause body; `!` needs no case: an `Err` unwinds the
+            // machine from a clause body, see `fail!`.)
+            Node::Forward(_) | Node::RowComplete(_) | Node::Return(_) if self.clause => {
                 return Err("a clause body leaves through its function");
             }
             Node::Propagate(operand) => {
@@ -2557,7 +3307,49 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Member { dst, obj, aux });
                 }
             }
-            Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
+            Node::Lambda(fun) => {
+                let names = self.snapshot(node)?;
+                let aux = self.aux(Aux::Lambda { fun: *fun, names });
+                self.emit(Op::Lambda { dst, aux });
+            }
+            // In a clause body, one that leaves through its function stays delegated.
+            Node::Pattern(_) | Node::Data(_) if self.clause && leaves(code, node) => {
+                self.delegate(node, dst, cap, false)?;
+            }
+            Node::Pattern(p) if !p.is_catch() => self.match_(node, dst, false)?,
+            Node::Data(DataNode::Record(entries)) => {
+                let start = self.alloc_n(entries.len().max(1))?;
+                for (i, entry) in entries.iter().enumerate() {
+                    let r = start + Reg::try_from(i).unwrap_or(0);
+                    match entry {
+                        Entry::Field(_, value) => self.expr(*value, r, CAP_NO)?,
+                        Entry::Spread(value) => {
+                            self.expr(*value, r, CAP_NO)?;
+                            self.emit(Op::Spread { reg: r, node: *value });
+                        }
+                    }
+                }
+                self.emit(Op::Record { dst, start, node });
+            }
+            Node::Data(DataNode::Field { object, name }) => {
+                let obj = self.operand(*object, &[])?;
+                let hint = std::cell::Cell::new(0);
+                let aux = self.aux(Aux::Field { name: Rc::clone(name), node, hint });
+                self.emit(Op::GetField { dst, obj, aux });
+            }
+            Node::Data(DataNode::OptionalField { object, .. }) => {
+                let obj = self.operand(*object, &[])?;
+                self.emit(Op::Field { dst, obj, node });
+            }
+            Node::Data(DataNode::Coalesce { value, fallback }) => {
+                let src = self.alloc()?;
+                self.expr(*value, src, CAP_NO)?;
+                let j = self.emit(Op::Coalesce { dst, src, to: 0, node });
+                self.expr(*fallback, dst, CAP_NO)?;
+                let here = self.here();
+                self.patch(j, here);
+            }
+            Node::Handler(_) | Node::Pattern(_) | Node::Data(_) => {
                 self.delegate(node, dst, cap, false)?;
             }
         }
@@ -2627,6 +3419,65 @@ impl<'a> Compiler<'a> {
 
     /// Delegate `node` to the tree walker.
     fn delegate(&mut self, node: NodeId, dst: Reg, cap: Cap, tail: bool) -> Result<(), Reject> {
+        let names = self.snapshot(node)?;
+        let aux = self.aux(Aux::Snapshot(names));
+        self.emit(Op::Eval { dst, node, cap, aux, tail });
+        Ok(())
+    }
+
+    /// Compile `match` `node` (no `catch`) into `dst`, or completing the function
+    /// with `tail`: as `patterns::select` and `run_arm` evaluate it. The scrutinee
+    /// first; then each arm in order: its pattern, binding its names, then its
+    /// guard with them, the first that holds running its body.
+    fn match_(&mut self, node: NodeId, dst: Reg, tail: bool) -> Result<(), Reject> {
+        let Node::Pattern(p) = self.code.node(node) else { return Err("not a match") };
+        let mark = self.next;
+        let src = self.alloc()?;
+        self.expr(p.scrutinee(), src, CAP_NO)?;
+        let mut ends = Vec::new();
+        for (i, arm) in p.arms().iter().enumerate() {
+            let saved = (self.locals.len(), self.next);
+            let mut names = Vec::new();
+            arm.pattern().names(&mut names);
+            let mut binds = Vec::new();
+            let mut fresh = Vec::new();
+            for n in names {
+                let r = self.alloc()?;
+                binds.push((Rc::clone(&n), r));
+                fresh.push(Local { name: n, reg: r, mutable: false, may_err: true });
+            }
+            let arm_index = u32::try_from(i).map_err(|_| "too many arms")?;
+            let aux = self.aux(Aux::Arm { node, arm: arm_index, names: binds.into_boxed_slice() });
+            let skip = self.emit(Op::Match { src, aux, to: 0 });
+            self.locals.extend(fresh);
+            let guard = match arm.guard() {
+                Some(g) => Some(self.cond(g, node)?),
+                None => None,
+            };
+            if tail {
+                self.tail(arm.body())?;
+            } else {
+                self.expr(arm.body(), dst, CAP_NO)?;
+                ends.push(self.emit(Op::Jump { to: 0 }));
+            }
+            self.restore(saved);
+            let here = self.here();
+            self.patch(skip, here);
+            if let Some(j) = guard {
+                self.patch(j, here);
+            }
+        }
+        self.emit(Op::NoMatch { src, node });
+        let here = self.here();
+        for j in ends {
+            self.patch(j, here);
+        }
+        self.next = mark;
+        Ok(())
+    }
+
+    /// The locals delegated node (or lambda) `node` sees, checking it may see copies.
+    fn snapshot(&mut self, node: NodeId) -> Result<Box<[(Name, Reg)]>, Reject> {
         let mut scan = Scan::default();
         scan.walk(self.code, node);
         if scan.escapes {
@@ -2655,9 +3506,7 @@ impl<'a> Compiler<'a> {
                 names.push((Rc::clone(&l.name), l.reg));
             }
         }
-        let aux = self.aux(Aux::Snapshot(names.into_boxed_slice()));
-        self.emit(Op::Eval { dst, node, cap, aux, tail });
-        Ok(())
+        Ok(names.into_boxed_slice())
     }
 
     fn loop_(
@@ -2678,10 +3527,23 @@ impl<'a> Compiler<'a> {
                     cont: Some(top),
                     conts: Vec::new(),
                 });
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(None)?;
+            }
+            // Rotated: the test once before the first iteration and then at the
+            // bottom of each, as often and in the same order as at the top.
+            LoopNode::While(cond) if self.compares(*cond) => {
+                let exit = self.cond(*cond, node)?;
+                let top = self.here();
+                self.loops.push(LoopCtx { res, breaks: Vec::new(), cont: None, conts: Vec::new() });
+                self.discard(body)?;
+                let test = self.here();
+                if let Some(l) = self.loops.last_mut() {
+                    l.cont = Some(test);
+                }
+                self.loop_test(*cond, top)?;
+                self.end_loop(Some(exit))?;
             }
             LoopNode::While(cond) => {
                 let top = self.here();
@@ -2692,8 +3554,7 @@ impl<'a> Compiler<'a> {
                     cont: Some(top),
                     conts: Vec::new(),
                 });
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
@@ -2712,8 +3573,7 @@ impl<'a> Compiler<'a> {
                     conts: Vec::new(),
                 });
                 self.binder(binder, item, node)?;
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
@@ -2746,8 +3606,7 @@ impl<'a> Compiler<'a> {
                     conts: Vec::new(),
                 });
                 self.binder(binder, item, node)?;
-                let t = self.alloc()?;
-                self.expr(body, t, CAP_NO)?;
+                self.discard(body)?;
                 self.emit(Op::Jump { to: top });
                 self.end_loop(Some(exit))?;
             }
@@ -2835,8 +3694,12 @@ fn arith_of(op: BinaryOp) -> Option<Arith> {
 
 /// Whether the compiler handles `node` itself (rather than delegating it).
 fn natively(node: &Node) -> bool {
-    matches!(node, Node::Handler(crate::handlers::HandlerNode::Member { .. }))
-        || !matches!(node, Node::Lambda(_) | Node::Handler(_) | Node::Pattern(_) | Node::Data(_))
+    match node {
+        Node::Handler(h) => matches!(h, crate::handlers::HandlerNode::Member { .. }),
+        Node::Pattern(p) => !p.is_catch(),
+        Node::Data(d) => !matches!(d, DataNode::Absent { .. }),
+        _ => true,
+    }
 }
 
 /// The nodes `id` evaluates directly; with `lambdas`, also lambda bodies.
@@ -2902,6 +3765,23 @@ fn children(code: &Code, id: NodeId, out: &mut Vec<NodeId>, lambdas: bool) {
             out.push(*body);
         }
     }
+}
+
+/// Whether `node` may complete the enclosing function (`return`, `*`, row
+/// completion), which a clause body compiled on its own cannot (outside lambdas).
+/// (`!` it compiles: an `Err` unwinds from a clause body, see `fail!`.)
+fn leaves(code: &Code, node: NodeId) -> bool {
+    let mut stack = vec![node];
+    let mut kids = Vec::new();
+    while let Some(id) = stack.pop() {
+        if matches!(code.node(id), Node::Forward(_) | Node::RowComplete(_) | Node::Return(_)) {
+            return true;
+        }
+        kids.clear();
+        children(code, id, &mut kids, false);
+        stack.extend(kids.iter().copied());
+    }
+    false
 }
 
 /// Whether evaluating `node` may assign a binding (outside lambdas).

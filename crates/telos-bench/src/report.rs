@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::alloc::Traffic;
 use crate::options::Options;
 use crate::system::Machine;
 use crate::workload::Workload;
@@ -60,6 +61,8 @@ pub(crate) struct Measured {
     pub(crate) steps: Option<u64>,
     pub(crate) collections: u64,
     pub(crate) requests: u64,
+    /// The verification run's heap traffic.
+    pub(crate) traffic: Option<Traffic>,
     pub(crate) warmup_runs: usize,
     pub(crate) cpu: Option<Stats>,
     pub(crate) wall: Option<Stats>,
@@ -78,6 +81,7 @@ impl Measured {
             steps: None,
             collections: 0,
             requests: 0,
+            traffic: None,
             warmup_runs: 0,
             cpu: None,
             wall: None,
@@ -102,7 +106,7 @@ fn ms(d: Duration) -> String {
 
 pub(crate) fn header(compare: bool) -> String {
     let mut h = format!(
-        "{:<15}{:<10}{:>5}{:>12}{:>7}{:>12}{:>12}{:>10}{:>10}{:>13}{:>9}{:>6}",
+        "{:<15}{:<10}{:>5}{:>12}{:>7}{:>12}{:>12}{:>10}{:>10}{:>13}{:>9}{:>6}{:>11}{:>10}",
         "workload",
         "kind",
         "runs",
@@ -114,7 +118,9 @@ pub(crate) fn header(compare: bool) -> String {
         "comp ms",
         "steps",
         "ns/step",
-        "gcs"
+        "gcs",
+        "allocs",
+        "peak KB"
     );
     if compare {
         h.push_str(&format!("{:>11}", "vs base"));
@@ -136,7 +142,7 @@ pub(crate) fn row(m: &Measured, baseline: Option<&Baseline>) -> String {
         _ => "-".to_owned(),
     };
     let mut r = format!(
-        "{:<15}{:<10}{:>5}{:>12}{:>6.1}%{:>12}{:>12}{:>10.1}{:>10.1}{:>13}{:>9}{:>6}",
+        "{:<15}{:<10}{:>5}{:>12}{:>6.1}%{:>12}{:>12}{:>10.1}{:>10.1}{:>13}{:>9}{:>6}{:>11}{:>10}",
         m.name,
         m.kind,
         cpu.map_or(0, |s| s.runs),
@@ -149,6 +155,8 @@ pub(crate) fn row(m: &Measured, baseline: Option<&Baseline>) -> String {
         m.steps.map_or("-".to_owned(), |s| s.to_string()),
         ns_per_step,
         m.collections,
+        m.traffic.map_or("-".to_owned(), |t| t.allocs.to_string()),
+        m.traffic.map_or("-".to_owned(), |t| format!("{:.0}", t.peak as f64 / 1024.0)),
     );
     if let Some(b) = baseline {
         r.push_str(&match (b.figures.get(&m.name), m.figure()) {
@@ -223,6 +231,11 @@ pub(crate) fn json(
                 "artifact_bytes": m.artifact_bytes,
                 "load_median_ns": m.load.map(|d| d.as_nanos() as u64),
                 "steps": m.steps,
+                "allocations": m.traffic.map(|t| json!({
+                    "count": t.allocs,
+                    "bytes": t.bytes,
+                    "peak_live_bytes": t.peak,
+                })),
                 "collections": m.collections,
                 "host_requests": m.requests,
                 "warmup_runs": m.warmup_runs,

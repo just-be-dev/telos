@@ -12,8 +12,8 @@
 //! edges between them, which makes a function polymorphic in its callbacks' rows: the
 //! row of `fn apply(f) { f() }` is whatever `f` requires at each call.
 //!
-//! Private mutable cells captured by a closure are tracked as `Heap#n` tokens (shown
-//! as `Heap`, §5.1–5.2), one per `mut` declaration.
+//! Private mutable cells captured by a closure are tracked with internal lexical
+//! tokens, one per `mut` declaration. These are not source-language effects.
 //!
 //! A forked child's requirements reach the fork site twice: as themselves (the child
 //! inherits the handler context, §9 rule 2) and as `Forked#E` tokens (shown as `E`)
@@ -27,28 +27,21 @@ use telos_core::Span;
 /// A requirement row (an index into [`Reqs`]).
 pub(crate) type ReqId = usize;
 
-/// The built-in effect of persistent mutable state (§5.2).
-pub(crate) const HEAP: &str = "Heap";
+/// Internal prefix for a captured mutable binding, not an effect name.
+pub(crate) const CELL: &str = "#cell:";
 
 /// The prefix of a token for an effect that forked children perform.
 pub(crate) const FORKED: &str = "Forked#";
 
-/// The effect a row name stands for: a cell token `Heap#n` is `Heap`, a fork token
-/// `Forked#E` is `E`.
+/// The effect a row name stands for; local cell tokens are not effects.
 pub(crate) fn effect_of(name: &str) -> &str {
-    if name.starts_with("Heap#") {
-        HEAP
-    } else if let Some(e) = name.strip_prefix(FORKED) {
-        e
-    } else {
-        name
-    }
+    if let Some(e) = name.strip_prefix(FORKED) { e } else { name }
 }
 
 /// What a name becomes across a forking edge: cells are checked by the ownership
 /// pass, effects become fork tokens.
 fn forked(name: &str) -> Option<String> {
-    if name.starts_with("Heap#") {
+    if name.starts_with(CELL) {
         None
     } else if name.starts_with(FORKED) {
         Some(name.to_owned())
@@ -69,9 +62,9 @@ pub(crate) struct Origin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Violation {
     pub(crate) origin: Origin,
-    /// The effect (cell tokens are reported as `Heap`).
+    /// The effect or internal lexical cell token.
     pub(crate) effect: String,
-    /// The row name that arrived: a cell token `Heap#n` names the captured cell.
+    /// The row name that arrived: a cell token names the captured cell.
     pub(crate) name: String,
 }
 
@@ -218,9 +211,14 @@ impl Reqs {
         &self.slots[r].names
     }
 
-    /// The effects of a row as users read them (cell tokens become `Heap`), sorted.
+    /// The real effects of a row, sorted; lexical cell tokens are omitted.
     pub(crate) fn effects(&self, r: ReqId) -> Vec<String> {
-        let set: BTreeSet<&str> = self.slots[r].names.iter().map(|n| effect_of(n)).collect();
+        let set: BTreeSet<&str> = self.slots[r]
+            .names
+            .iter()
+            .filter(|n| !n.starts_with(CELL))
+            .map(|n| effect_of(n))
+            .collect();
         set.into_iter().map(str::to_owned).collect()
     }
 
@@ -428,7 +426,7 @@ mod tests {
         let outer = r.fresh(1);
         r.fork_edge(child, site);
         r.edge(site, outer, BTreeSet::from(["Forked#Log".to_owned()]));
-        r.add(child, ["Counter".to_owned(), "Log".to_owned(), "Heap#1".to_owned()]);
+        r.add(child, ["Counter".to_owned(), "Log".to_owned(), format!("{CELL}1")]);
         let raw: Vec<&str> = r.raw(site).iter().map(String::as_str).collect();
         assert_eq!(raw, ["Forked#Counter", "Forked#Log"]);
         assert_eq!(r.effects(site), ["Counter", "Log"]);

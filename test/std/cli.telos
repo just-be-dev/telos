@@ -108,7 +108,7 @@ fn has_line(text: String, line: String) -> Bool {
 
 // --- the tests ---------------------------------------------------------------
 
-// expect: Ok("36 passed, 0 failed, 0 skipped, 36 total")
+// expect: Ok("37 passed, 0 failed, 0 skipped, 37 total")
 fn test_cli() -> Result<String, TestsFailed> {
     run([
         suite("command blocks", [
@@ -148,6 +148,16 @@ fn test_cli() -> Result<String, TestsFailed> {
                 expect_equal(cli.run(root, []).code, 2)
                 expect_equal(cli.run(root, ["--n=4"]), cli.print("8"))
                 expect_equal(cli.run(root, ["--n=3", "--by=5", "--label=x"]), cli.print("x15"))
+            },
+            test("short and long options preserve Unicode scalar sequences") {
+                let root = cli.leaf("echo", "Echo") {
+                    let value = cli.option("mot", "Word") |> cli.short("λ") |> cli.word()
+                    cli.action {
+                        cli.print(value())
+                    }
+                }
+                expect_equal(cli.run(root, ["-λé🙂"]), cli.print("é🙂"))
+                expect_equal(cli.run(root, ["--mot=é🙂"]), cli.print("é🙂"))
             },
             test("help and usage errors skip the action") {
                 let root = cli.leaf("divide", "Divide") {

@@ -19,8 +19,8 @@ use telos_syntax::ast::{
 };
 
 use super::affine::{Conflict, State};
+use super::codes_for;
 use super::value::{Callable, Ctx, Path, RootId, RootInfo, RootKind, Val, step};
-use super::{Promotion, codes_for};
 
 /// How many times summaries of mutually recursive functions are recomputed before
 /// the last result is used.
@@ -80,7 +80,6 @@ struct LoopEntry {
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) promoted: BTreeMap<Span, Promotion>,
 }
 
 /// The analyzer.
@@ -401,7 +400,11 @@ impl<'p> Analyzer<'p> {
             }
             if matches!(
                 info.kind,
-                RootKind::Incoming | RootKind::Instance | RootKind::Handle | RootKind::Continuation
+                RootKind::Incoming
+                    | RootKind::Instance
+                    | RootKind::Handle
+                    | RootKind::Continuation
+                    | RootKind::Cell
             ) {
                 reported.insert(r);
             }
@@ -436,7 +439,7 @@ RootKind::Instance => self.diag(
                     ),
                     site,
                 ),
-                RootKind::Cell => self.promote(r, &info, &path, site, what),
+                RootKind::Cell => self.diag("capture", format!("{what} retains a local mutable binding `{}`{via}, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation", info.name), site),
                 RootKind::Param(i) => {
                     if let Some(f) = self.frames.iter_mut().rev().find(|f| f.id == info.frame()) {
                         f.keeps.push((i, dest.clone(), site));
@@ -458,19 +461,6 @@ RootKind::Instance => self.diag(
             f.keeps.truncate(keeps);
         }
         reported
-    }
-
-    /// A cell outlives its frame: it becomes a persistent cell (§5.2). Row inference
-    /// adds and checks the frame's `Heap` requirement; this records why.
-    fn promote(&mut self, _r: RootId, info: &RootInfo, path: &Path, site: Span, what: &str) {
-        if !self.report {
-            return;
-        }
-        let via = Self::render_path(path);
-        self.found.promoted.entry(info.intro).or_insert_with(|| Promotion {
-            escape: site,
-            reason: format!("{what} retains `{}`{via}", info.name),
-        });
     }
 
     /// Consume the affine roots `v` reaches at `at` (§7).
@@ -573,10 +563,8 @@ RootKind::Instance => self.diag(
         let reported = self.transfer_result(&body, &dest, span, what);
         let body = body.without(&reported);
         let frame = self.frames.pop().expect("a frame was pushed");
-        let mut ret = body;
-        for r in &frame.rets {
-            ret = ret.join(r);
-        }
+        let tail = (!self.state.diverged).then_some(&body);
+        let ret = Val::join_all(tail.into_iter().chain(&frame.rets));
         let mut flat = ret.clone();
         flat.roots = self.reach(&ret);
         Rc::new(Callable {
@@ -718,7 +706,8 @@ RootKind::Instance => self.diag(
                     }
                 }
                 let v = self.expr(value);
-                self.store(&root.name, &v, s.span);
+                // A field update does not replace the entire cell.
+                self.store(&root.name, &v.opaque(), s.span);
                 Val::owned()
             }
             StmtKind::Expr(e) => self.expr(e),
@@ -733,7 +722,7 @@ RootKind::Instance => self.diag(
         self.consume(v, at, "This assignment");
         self.transfer(v, &info.ctx, at, &format!("The value stored in `{name}`"));
         let old = self.contents.remove(&r).unwrap_or_default();
-        self.contents.insert(r, old.join(&v.opaque()));
+        self.contents.insert(r, old.join(v));
     }
 
     fn bind_pattern(&mut self, p: &Pattern, v: &Val) {
@@ -953,11 +942,13 @@ RootKind::Instance => self.diag(
         let mut state: Option<State> = None;
         let mut vals = Vec::new();
         for (s, v) in out {
+            if !s.diverged {
+                vals.push(v);
+            }
             state = Some(match state {
                 None => s,
                 Some(acc) => acc.join(&s),
             });
-            vals.push(v);
         }
         self.state = state.unwrap_or_default();
         Val::join_all(&vals)
@@ -998,7 +989,16 @@ RootKind::Instance => self.diag(
     fn var(&mut self, name: &str) -> Val {
         match self.lookup(name) {
             Some(Binding::Val(v)) => v,
-            Some(Binding::Cell(r)) => self.contents.get(&r).cloned().unwrap_or_default(),
+            Some(Binding::Cell(r)) => {
+                let contents = self.contents.get(&r).cloned().unwrap_or_default();
+                // A nested frame can execute after a later write to the cell.
+                // It cannot rely on the callable contract seen at creation.
+                if self.frames.last().is_some_and(|f| f.id != self.info(r).frame()) {
+                    contents.opaque()
+                } else {
+                    contents
+                }
+            }
             None => match self.summaries.get(name) {
                 Some(s) => Val { call: Some(s.clone()), ..Val::default() },
                 None => Val::owned(),
@@ -1279,6 +1279,44 @@ RootKind::Instance => self.diag(
         if let ExprKind::Var(n) = &callee.kind
             && !self.scopes.iter().any(|e| &e.name == n)
         {
+            if n == "bracket"
+                && !self.fns.contains_key("bracket")
+                && let [Arg::Expr(_), Arg::Expr(_), Arg::Expr(_)] = args
+            {
+                // Acquisition, use and release execute locally. The bracket returns
+                // their completion, not the callbacks themselves (which can borrow
+                // local cells for cleanup). Track the callback results and retention.
+                let vals = self.args(args);
+                let acquire = vals[0].clone().unwrap_or_default();
+                let release = vals[1].clone().unwrap_or_default();
+                let body = vals[2].clone().unwrap_or_default();
+                let acquired = self.apply(
+                    &acquire,
+                    acquire.call.as_deref(),
+                    &[],
+                    &[],
+                    open,
+                    "bracket acquire",
+                );
+                let supplied = [Some(acquired.clone())];
+                let result = self.apply(
+                    &body,
+                    body.call.as_deref(),
+                    &supplied,
+                    &args[..1],
+                    open,
+                    "bracket body",
+                );
+                let cleanup = self.apply(
+                    &release,
+                    release.call.as_deref(),
+                    &supplied,
+                    &args[..1],
+                    open,
+                    "bracket release",
+                );
+                return result.join(&cleanup).join(&acquired).opaque();
+            }
             if n == "boundary"
                 && !self.fns.contains_key("boundary")
                 && let [Arg::Expr(f)] = args

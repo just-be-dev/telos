@@ -334,17 +334,12 @@ fn mutant_fails(program: &str, scenario: &str, from: &str, to: &str) {
 #[test]
 fn scenarios_reject_mutated_programs() {
     // Aliases that are not aliases: (1, 1, 1).
+    mutant_fails("ownership/state-counter-aliases", "discharged", "let alias = a", "let alias = b");
     mutant_fails(
-        "ownership/heap-counter-aliases",
-        "discharged",
-        "let alias = a",
-        "let alias = counter()",
-    );
-    mutant_fails(
-        "ownership/heap-counter-aliases",
+        "ownership/state-counter-aliases",
         "collected-and-journaled",
         "let alias = a",
-        "let alias = counter()",
+        "let alias = b",
     );
     // Both children asking the same thing; a result of the wrong shape.
     let (a, b) = ("fn { Log.Ev(\"a\") }", "fn { Log.Ev(\"b\") }");

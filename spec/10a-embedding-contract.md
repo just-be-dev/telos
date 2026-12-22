@@ -75,7 +75,7 @@ Record the exact draft before exposing it for approval. Bind the approval event 
 
 Journal the external boundary once. A script wrapper such as `retry` or `file_logger` runs again during replay, so any emitted logs or metrics must also be deduplicated or explicitly suppressed on replay. A streaming model or tool can commit a final response when the script observes only that response. If the script acts on partial chunks, record the observed chunks and their order before acting on them.
 
-Ordinary local cells and promoted `Heap` cells created within the replayed run can be reconstructed. Pre-existing mutable host state and cross-run cells require recorded operations. Determinism covers iteration order, numeric behavior, scheduling decisions, generated identities and any other behavior visible to the program. Forbid untracked native calls. A serializable string containing the name of a live connection does not establish a recoverable connection.
+Ordinary local cells, including state owned by scoped installations, can be reconstructed within the replayed run. Pre-existing mutable host state and cross-run cells require recorded operations. Determinism covers iteration order, numeric behavior, scheduling decisions, generated identities and any other behavior visible to the program. Forbid untracked native calls. A serializable string containing the name of a live connection does not establish a recoverable connection.
 
 ### 10.3 History, dispatch and crash recovery
 

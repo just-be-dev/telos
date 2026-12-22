@@ -7,7 +7,7 @@
 //
 // The error set `E` passes through unchanged; `and_then` unions the two sets. An
 // error occurrence is never passed to a callback (an occurrence used alone re-raises
-// it, §8.4), so there is no `map_err` here: write `r catch { NotFound(id) => ... }`.
+// it, §8.1), so there is no `map_err` here: write `r catch { NotFound(id) => ... }`.
 //
 // Signatures are not annotated because a generic error-set parameter cannot be
 // written in this revision (`error-type-position`); the inferred types are the
@@ -42,7 +42,8 @@ pub fn ok(r) {
     }
 }
 
-// The success value, or `fallback` for any error. Same as `r catch { _ => fallback }`.
+// The success value, or `fallback` for any error. The argument is evaluated even
+// on success. Use `r catch { _ => fallback() }` to run recovery only on failure.
 // unwrap_or: fn(Result<A, E>, A) -> A
 pub fn unwrap_or(r, fallback) {
     match r {

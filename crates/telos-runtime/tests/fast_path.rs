@@ -195,6 +195,154 @@ fn effects_and_handlers_agree_with_the_reference() {
         "effect Ask =\n    | Get(n: Int) -> Int\neffect Inner =\n    | Twice(n: Int) -> Int\nimpl twice() for Inner {\n    Twice(n) => Ask.Get(n) + Ask.Get(n + 1)\n}\nfn main() -> Int requires Ask { (Inner.Twice(3) + Inner.Twice(10)) given twice() }",
         "effect Div =\n    | By(n: Int) -> Int\nimpl dividing() for Div {\n    By(n) => {\n        let q = 10 / n\n        q\n    }\n}\nfn main() -> Int { (Div.By(5) + Div.By(0)) given dividing() }",
         "error Oops\neffect Try =\n    | Go(n: Int) -> Result<Int, Oops>\nimpl trying() for Try {\n    Go(n) => n > 2 ? { Oops } ?? { Ok(n) }\n}\nfn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0\n mut i = 0\n while i < n { t = t + Try.Go(i)!\n i = i + 1 }\n Ok(t) }\nfn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }",
+        // `!` in a compiled clause body: `Ok` continues, `Err` unwinds through the
+        // clause, also from a match arm, after a resumption and with a host request.
+        "error Oops\neffect Try =\n    | Go(n: Int) -> Result<Int, Oops>\nfn check(n: Int) -> Result<Int, Oops> { n > 2 ? { Err(Oops) } ?? { Ok(n * 10) } }\nimpl trying() for Try {\n    Go(n) => {\n        let v = check(n)!\n        Ok(v + 1)\n    }\n}\nfn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0\n mut i = 0\n while i < n { t = t + Try.Go(i)!\n i = i + 1 }\n Ok(t) }\nfn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }",
+        "error Bad\neffect Parse =\n    | Item(s: Int) -> Result<Int, Bad>\nfn ok(n: Int) -> Result<Int, Bad> { n < 0 ? { Err(Bad) } ?? { Ok(n) } }\nimpl parser() for Parse {\n    Item(s) => match s {\n        0 => Ok(0)\n        n => Ok(ok(n - 5)! * 2)\n    }\n}\nfn all(xs: List<Int>) -> Result<Int, Bad> requires Parse { mut t = 0\n for x in xs { t = t + Parse.Item(x)! }\n Ok(t) }\nfn main() -> (Result<Int, Bad>, Result<Int, Bad>) { (all([0, 6, 9]) given parser(), all([7, 2, 8]) given parser()) }",
+        "error Oops\neffect Ask =\n    | Get(n: Int) -> Int\neffect Emit =\n    | Yield(value: Int) -> Result<Int, Oops>\nfn check(n: Int) -> Result<Int, Oops> { n > 40 ? { Err(Oops) } ?? { Ok(n) } }\nimpl relay() for Emit {\n    Yield(value) => {\n        let h = check(Ask.Get(value))!\n        Ok(h * 2)\n    }\n}\nfn produce(n: Int) -> Result<Int, Oops> requires { Emit, Ask } { mut t = 0\n mut i = 0\n while i < n { t = t + Emit.Yield(i * 10)!\n i = i + 1 }\n Ok(t) }\nfn main() -> Result<Int, Oops> requires Ask { produce(8) given relay() }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => agree(&p, "main", &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+/// Records, variants, `match`, `??`, `?.` and lambdas, which the register VM compiles
+/// itself: values, defects with their spans, evaluation order with effects, tail
+/// calls through arms and fallbacks, and loops left from inside arms.
+#[test]
+fn structured_programs_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        // Records: construction, spreads (later fields win), reads, defects.
+        "fn main() { let p = { x: 1, y: 2 }\n let q = { ..p, x: 10, z: 3 }\n (p.x, q.x, q.y, q.z, { a: p }.a.y) }",
+        "fn main() { let p = { x: 1 }\n let q = { x: 0, ..p }\n q.x }",
+        "fn spread(v) { { a: 1, ..v } }\nfn main() { spread(5) }",
+        "fn get(r) { r.missing }\nfn main() { get({ x: 1 }) }",
+        "fn get(r) { r.x }\nfn main() { get(3) }",
+        // Optional fields and `??`, also on non-options.
+        "fn f(r) { r?.x ?? 0 }\nfn main() { (f(Some({ x: 4 })), f(None), f(Some({ x: Some(7) }))) }",
+        "fn f(r) { r?.x }\nfn main() { f(3) }",
+        "fn f(o) { o ?? 9 }\nfn main() { (f(Some(1)), f(None)) }",
+        "fn f(o) { o ?? 9 }\nfn main() { f(1) }",
+        "fn first(o, p, q) { o ?? p ?? q }\nfn main() { (first(None, None, 3), first(None, Some(2), 3)) }",
+        // `??` fallbacks and match arms in tail position: proper tail calls.
+        "fn count(n, acc) { n == 0 ? { acc } ?? { None ?? count(n - 1, acc + 1) } }\nfn main() { count(200000, 0) }",
+        "fn walk(n, acc) { match n {\n 0 => acc\n _ => walk(n - 1, acc + 1)\n } }\nfn main() { walk(200000, 0) }",
+        // Match: arm order, guards (with their names), or-patterns, aliases, nested
+        // ctor, tuple, record and literal patterns, ranges.
+        "fn c(v) { match v {\n (0, _) => \"zero\"\n (n, m) ?> n > m => \"down\"\n (n, m) ?> n == m => \"flat\"\n _ => \"up\"\n } }\nfn main() { (c((0, 1)), c((3, 1)), c((2, 2)), c((1, 2))) }",
+        "fn c(v) { match v {\n 1 | 2 | 3 => \"small\"\n 4..9 => \"medium\"\n n => \"big {n}\"\n } }\nfn main() { (c(2), c(7), c(40)) }",
+        "fn c(v) { match v {\n Some(Some(x)) as whole => (x, whole)\n Some(None) => (-1, None)\n None => (0, None)\n } }\nfn main() { (c(Some(Some(5))), c(Some(None)), c(None)) }",
+        "fn c(v) { match v {\n { kind: \"pt\", x, ..rest } => (x, rest)\n { kind } => (0, { k: kind })\n } }\nfn main() { (c({ kind: \"pt\", x: 3, y: 4 }), c({ kind: \"other\" })) }",
+        "type Shape =\n    | Circle(Int)\n    | Rect(Int, Int)\nfn area(s) { match s {\n Circle(r) => 3 * r * r\n Rect(w, h) => w * h\n } }\nfn main() { (area(Circle(2)), area(Rect(3, 4))) }",
+        // Defects: no arm covers, a guard that is no Bool, a defect in an arm.
+        "error NotFound\nerror Denied\nfn f(r) { match r {\n Err(NotFound) => 1\n Ok(x) => x\n } }\nfn main() { f(Err(Denied)) }",
+        "fn f(n) { match n {\n x ?> x => 1\n _ => 2\n } }\nfn main() { f(3) }",
+        "fn f(n) { match n {\n x => x / 0\n } }\nfn main() { f(3) }",
+        // Matches as values, nested, inside loops left by `break` and `continue`, and
+        // assigning `mut` locals from arms.
+        "fn main() { mut t = 0\n for x in [Some(1), None, Some(3), Some(-1), Some(5)] {\n match x {\n None => { continue }\n Some(n) ?> n < 0 => { break }\n Some(n) => { t = t + n }\n }\n }\n t }",
+        "fn main() { let v = match (1, Some(2)) {\n (a, Some(b)) => match a + b {\n 3 => \"three\"\n _ => \"other\"\n }\n _ => \"none\"\n }\n v }",
+        "fn f(n) { for x in 1..10 { match x {\n m ?> m == n => { return m * 100 }\n _ => {}\n } }\n -1 }\nfn main() { (f(4), f(20)) }",
+        // Lambdas: capturing arm bindings, loop variables, parameters; churned enough
+        // to collect.
+        "fn main() { let fs = [Some(1), Some(2)]\n mut out = []\n for o in fs { match o {\n Some(n) => { let g = fn(k) { n * k }\n out = [g(10)] }\n None => {}\n } }\n out }",
+        "fn churn(n, acc) { n == 0 ? { acc } ?? { let f = fn(x) { x + n }\n churn(n - 1, f(acc) - n + 1) } }\nfn main() { churn(30000, 0) }",
+        "fn compose(f, g) { fn(x) { g(f(x)) } }\nfn main() { let h = compose(fn(x) { x + 1 }, fn(y) { y * 2 })\n (h(3), h(10)) }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => {
+                agree(&p, "main", &[], source);
+                let (compiled, total, _) = p.fast_coverage();
+                assert_eq!(compiled, total, "{source}: every function compiles");
+            }
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+/// The same constructs where order is observable: requests made from record
+/// entries, `??` operands, scrutinees, guards and arms, and a clause body whose
+/// `match` returns through the clause's function (delegated) or not (compiled).
+#[test]
+fn structured_effects_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn main() -> Int requires Ask { let r = { a: Ask.Get(1), b: Ask.Get(2), ..{ c: Ask.Get(3) } }\n r.a + r.b + r.c }",
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn pick(n: Int) -> Int requires Ask { match Ask.Get(n) {\n x ?> x > Ask.Get(100) => x\n x ?> x == Ask.Get(x) - 1 => -x\n _ => Ask.Get(0)\n } }\nfn main() -> Int requires Ask { pick(1) + pick(200) }",
+        "effect Ask =\n    | Get(n: Int) -> Int\nfn opt(n: Int) -> Int? requires Ask { Ask.Get(n) > 3 ? { Some(n) } ?? { None } }\nfn main() -> Int requires Ask { (opt(5) ?? Ask.Get(50)) + (opt(1) ?? Ask.Get(60)) }",
+        "effect Classify =\n    | Of(n: Int) -> String\nimpl classes() for Classify {\n    Of(n) => match n {\n        0 => \"zero\"\n        m ?> m < 0 => \"negative\"\n        _ => \"positive\"\n    }\n}\nfn main() -> (String, String, String) { (Classify.Of(0), Classify.Of(-3), Classify.Of(9)) given classes() }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        match try_program(source) {
+            Ok(p) => agree(&p, "main", &[], source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn specialized_instructions_agree_with_the_reference() {
+    // Rotated `while` loops (a test before the first iteration, then at the
+    // bottom), the inline small-`Int` arithmetic and comparisons with their
+    // out-of-line promotion and defects, linked direct calls and field reads
+    // checked at a remembered position.
+    let cases: &[&str] = &[
+        // Rotated loops: no iteration, `continue` to the bottom test, `break`
+        // values, nested loops, and an operand that changes type or size mid-loop.
+        "fn main() { mut i = 5\n while i < 3 { i = i + 1 }\n i }",
+        "fn main() { mut i = 0\n mut t = 0\n while i < 10 { i = i + 1\n i % 3 == 0 ? { continue }\n t = t + i }\n (i, t) }",
+        "fn main() { mut i = 0\n while i < 10 { i = i + 1\n i == 4 ? { break } }\n i }",
+        "fn main() { mut i = 0\n mut t = 0\n while i < 4 { mut j = i\n while j > 0 { t = t + j\n j = j - 1 }\n i = i + 1 }\n t }",
+        "fn main() { mut i = 0\n mut x = 1\n while i < 3 { i = i + 1\n i == 2 ? { x = \"s\" } }\n x }",
+        "fn main() { mut i = 0\n while i < 3 { i = i == 1 ? { \"one\" } ?? { i + 1 } }\n i }",
+        "fn main() { mut i = 9223372036854775805\n mut n = 0\n while i < 9223372036854775809 { i = i + 1\n n = n + 1 }\n (i, n) }",
+        "fn main() { mut i = 0.5\n while i < 3 { i = i + 1 }\n i }",
+        "fn main() { mut i = 0\n while i != 3 { i = i + 1 }\n mut j = 10\n while j >= 3 { j = j - 2 }\n (i, j) }",
+        "fn main() { mut i = 0\n while i < true { i = i + 1 }\n i }",
+        "fn main() { mut fs = [fn { 0 }, fn { 0 }, fn { 0 }]\n mut i = 0\n while i < 3 { let k = i * 2\n fs[i] = fn { k }\n i = i + 1 }\n (fs[0](), fs[1](), fs[2]()) }",
+        // Arithmetic at the edges of the inline case: promotion, `i64::MIN`,
+        // division and remainder by zero and of negatives, floats and type errors.
+        "fn main() { mut x = 9223372036854775800\n mut i = 0\n while i < 20 { x = x + 1\n i = i + 1 }\n (x, x - 30, x * 2) }",
+        "fn main() { let m = -9223372036854775807 - 1\n (m - 1, m * -1, m / -1, m % -1, -m) }",
+        "fn main() { let a = 3037000500\n (a * a, a * -a, 4611686018427387904 * 2) }",
+        "fn main() { let x = 7\n (x / 2, -x / 2, x % -3, -x % 3, x / -2) }",
+        "fn main() { let x = 7\n x % 0 }",
+        "fn main() { let x = 7\n let z = 0\n x / z }",
+        "fn main() { let x = 7\n x + 1.5 }",
+        "fn main() { let x = 2.5\n (x + 1.0, x * 2.0, x - 1.0, x < 3.0, x == 2.5) }",
+        "fn main() { let x = \"a\"\n x - 1 }",
+        "fn main() { let x = \"a\"\n x < 1 }",
+        "fn main() { let big = 99999999999999999999\n (big + 1, big - big, big < 1, big > 1, big == big, big % 7) }",
+        // Known calls: recursion, mutual tail recursion, arity defects, a local
+        // shadowing a global, error results and fallible callees, deep tails.
+        "fn fib(n: Int) -> Int { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }\nfn main() -> Int { fib(15) }",
+        "fn ev(n: Int) -> Bool { n == 0 ? { true } ?? { od(n - 1) } }\nfn od(n: Int) -> Bool { n == 0 ? { false } ?? { ev(n - 1) } }\nfn main() -> (Bool, Bool) { (ev(30001), od(30001)) }",
+        "fn s(n: Int, a: Int) -> Int { n == 0 ? { a } ?? { s(n - 1, a + n) } }\nfn main() -> Int { s(200000, 9223372036854775000) }",
+        "fn g(a, b) { a + b }\nfn main() { g(1) }",
+        "fn g(a) { a }\nfn main() { g(1, 2, 3) }",
+        "fn g() { 1 }\nfn main() { let g = fn { 2 }\n g() }",
+        "fn g() { 1 }\nfn main() { mut t = 0\n for g in [fn { 3 }] { t = g() }\n t }",
+        "error Oops\nfn f(n: Int) -> Result<Int, Oops> { n > 0 ? { Ok(n) } ?? { Oops } }\nfn g(n: Int) -> Result<Int, Oops> { let a = f(n)!\n Ok(a + f(n - 1)!) }\nfn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (g(2), g(1)) }",
+        "error Oops\nfn f(n: Int) -> Int { n }\nfn g() { f(Oops) }\nfn main() { g() }",
+        "fn f(n: Int) -> Int { n / 0 }\nfn g(n: Int) -> Int { 1 + f(n) }\nfn main() -> Int { g(3) }",
+        // Field reads: one shape, shapes that move the field, a missing field, a
+        // non-record, a nested read and an update between reads.
+        "fn n(p) { p.x + p.y }\nfn main() { mut t = 0\n mut i = 0\n while i < 5 { t = t + n({ x: i, y: 1 })\n i = i + 1 }\n t }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x({ a: 0, x: 2 }), x({ a: 0, b: 0, x: 3, z: 9 }), x({ x: 4, y: 5 })) }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x({ y: 2 })) }",
+        "fn x(p) { p.x }\nfn main() { (x({ x: 1 }), x(3)) }",
+        "fn main() { let p = { a: { b: { c: 7 } } }\n p.a.b.c }",
+        "fn main() { mut p = { x: 1, y: 2 }\n let a = p.y\n p.y = 20\n (a, p.y, p.x) }",
+        "fn main() { let p = { x: [1, 2], y: \"s\" }\n (p.x, p.y, p.x[1]) }",
     ];
     let mut bad = Vec::new();
     for source in cases {
@@ -392,4 +540,39 @@ fn live_registers_survive_suspension_and_collection() {
             assert!(got.last().is_some_and(|l| l.starts_with("done")), "{what} n={n}: {got:?}");
         }
     }
+}
+
+/// Patterns matched without work lists and with them (alternatives, deep nesting),
+/// places updated in place or copied when shared, single-field variants, record
+/// construction with repeated names, and structural equality past its recursion
+/// depth: the shapes the allocation work (phase 3) changed.
+#[test]
+fn value_representations_agree_with_the_reference() {
+    let cases: &[&str] = &[
+        "fn f(v) { match v {\n (1, x) | (x, 1) => x\n (a, b) => a * b\n } }\nfn main() { (f((1, 5)), f((7, 1)), f((3, 4))) }",
+        "fn f(v) { match v {\n Some((a, Some(b))) => a + b\n Some((a, None)) => a\n None => 0\n } }\nfn main() { (f(Some((1, Some(2)))), f(Some((3, None))), f(None)) }",
+        "fn f(v) { match v {\n { x: 1, y } => y\n { x, y: 2 } => x * 10\n _ => -1\n } }\nfn main() { (f({ x: 1, y: 9 }), f({ x: 4, y: 2 }), f({ x: 0, y: 0 }), f(3)) }",
+        "fn f(v) { match v {\n Some(x) as whole => (x, whole)\n None => (0, None)\n } }\nfn main() { (f(Some(2)), f(None)) }",
+        "fn f(v) { match v {\n 1..5 => \"low\"\n 7 => \"seven\"\n _ => \"other\"\n } }\nfn g(v) { match v {\n \"s\" => 1\n _ => 0\n } }\nfn main() { (f(3), f(7), f(9), g(\"s\"), g(\"t\")) }",
+        "fn f(v) { match v {\n DEEPPAT => x\n _ => 0\n } }\nfn wrap(v, n) { n == 0 ? { v } ?? { wrap(Some(v), n - 1) } }\nfn main() { (f(wrap(1, 40)), f(wrap(1, 39)), f(Some(1))) }",
+        "fn main() { let a = DEEPTUP\n let b = DEEPTUP\n (a == b, a != (0, 0), Some(a) == Some(b)) }",
+        "fn main() { let p = { x: [1, 2], y: { z: 3 } }\n mut q = p\n q.x[1] = 20\n q.y.z = 30\n mut r = q\n r.y.z = 300\n (p, q, r) }",
+        "fn main() { mut xs = [[1, 2], [3, 4]]\n let keep = xs[0]\n xs[0][1] = 9\n mut t = 0\n for i in 0..100 { xs[1][0] = i\n t = t + xs[1][0] }\n (xs, keep, t) }",
+        "fn main() { mut r = { f: fn(x) { x + 1 }, n: 1 }\n r.f = fn(x) { x * 2 }\n r.n = r.f(5)\n r.n }",
+        "fn main() { let n = 3\n mut r = { a: fn(u) { u }, b: fn(u) { n } }\n r.b = fn(u) { 2 }\n r.a = fn(u) { n + u }\n (r.b(0), r.a(1)) }",
+        "fn main() { let r = { b: 2, a: 1, ..{ c: 3, a: 0 } }\n (r, { a: 1, a: 2 }) }",
+        "fn main() { (Ok(1), Err(2), Some(3), None, Some(None) == Some(None), Ok(Some(1)) == Ok(Some(1))) }",
+    ];
+    let mut bad = Vec::new();
+    for source in cases {
+        // Nested past the depth that pattern matching and equality recurse to.
+        let deep_pat = (0..40).fold("x".to_string(), |p, _| format!("Some({p})"));
+        let deep_tup = (0..20).fold("1".to_string(), |t, _| format!("({t}, 0)"));
+        let source = source.replace("DEEPPAT", &deep_pat).replace("DEEPTUP", &deep_tup);
+        match try_program(&source) {
+            Ok(p) => agree(&p, "main", &[], &source),
+            Err(e) => bad.push(format!("{source}\n  {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "cases that do not load:\n{}", bad.join("\n"));
 }
