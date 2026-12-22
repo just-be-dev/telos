@@ -1,0 +1,126 @@
+/// Source text, byte spans and line/column positions (port of telos-core/src/source.rs).
+namespace core
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Span {
+    pub start: u32 = 0
+    pub end: u32 = 0
+}
+
+pub fn Span.new(start: u32, end: u32) -> Span {
+    assert start <= end
+    Span { start, end }
+}
+
+pub fn Span.empty(offset: u32) -> Span { Span { start: offset, end: offset } }
+
+pub fn Span.len(s: Span) -> u32 { s.end - s.start }
+
+pub fn Span.is_empty(s: Span) -> bool { s.start == s.end }
+
+/// The smallest span covering both.
+pub fn Span.cover(a: Span, b: Span) -> Span {
+    Span {
+        start: if a.start < b.start { a.start } else { b.start }
+        end: if a.end > b.end { a.end } else { b.end }
+    }
+}
+
+@derive(Copy, Eq)
+pub struct Position {
+    pub offset: u32
+    pub line: u32
+    pub utf8_column: u32
+    pub utf16_column: u32
+    pub utf16_offset: u32
+}
+
+pub struct SourceTooLarge {
+    pub len: u64
+}
+
+pub struct Source {
+    pub name: str
+    pub text: str
+    pub line_starts: Vec<u32>
+    pub utf16_line_starts: Vec<u32>
+    pub utf16_len: u32
+}
+
+/// UTF-16 units and UTF-8 bytes of the character whose first byte is `lead`.
+fn lead_utf16(lead: u8) -> u32 { if lead >= 0xF0 { 2 } else { 1 } }
+
+fn is_continuation(b: u8) -> bool { b & 0xC0 == 0x80 }
+
+pub fn Source.new(move name: str, move text: str) -> Source fails { SourceTooLarge } {
+    let n = text.len()
+    if n > 0xFFFF_FFFF { fail SourceTooLarge { len: n } }
+    let line_starts: Vec<u32> = [0]
+    let utf16_line_starts: Vec<u32> = [0]
+    let utf16: u32 = 0
+    for i in 0..n {
+        let b = text.byte(i)
+        if !is_continuation(b) { utf16 += lead_utf16(b) }
+        if b == '\n' {
+            line_starts.push((i + 1).to_u32())
+            utf16_line_starts.push(utf16)
+        }
+    }
+    Source { name: move name, text: move text, line_starts: move line_starts, utf16_line_starts: move utf16_line_starts, utf16_len: utf16 }
+}
+
+pub fn Source.len(s: Source) -> u32 { s.text.len().to_u32() }
+
+pub fn Source.line_count(s: Source) -> u32 { s.line_starts.len().to_u32() }
+
+/// How many leading entries are `<= offset`.
+fn partition_point(starts: Vec<u32>, offset: u32) -> u64 {
+    let lo: u64 = 0
+    let hi: u64 = starts.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if starts[mid] <= offset { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// The text of `span`, or `.None` when out of bounds or inside a character.
+pub fn Source.slice(s: Source, span: Span) -> Option<str> {
+    if span.end.to_u64() > s.text.len() || span.start > span.end { return .None }
+    if !s.text.is_char_boundary(span.start.to_u64()) || !s.text.is_char_boundary(span.end.to_u64()) { return .None }
+    let part: str = s.text[span.start.to_u64()..span.end.to_u64()].clone()
+    .Some(move part)
+}
+
+pub fn Source.position(s: Source, at: u32) -> Position {
+    let offset: u32 = if at < s.len() { at } else { s.len() }
+    while !s.text.is_char_boundary(offset.to_u64()) { offset -= 1 }
+    let line = partition_point(s.line_starts, offset) - 1
+    let start = s.line_starts[line]
+    let utf16_column: u32 = 0
+    for i in start..offset {
+        let b = s.text.byte(i.to_u64())
+        if !is_continuation(b) { utf16_column += lead_utf16(b) }
+    }
+    Position {
+        offset
+        line: (line + 1).to_u32()
+        utf8_column: offset - start + 1
+        utf16_column: utf16_column + 1
+        utf16_offset: s.utf16_line_starts[line] + utf16_column
+    }
+}
+
+pub fn Source.offset_from_utf16(s: Source, utf16_offset: u32) -> Option<u32> {
+    if utf16_offset > s.utf16_len { return .None }
+    let line = partition_point(s.utf16_line_starts, utf16_offset) - 1
+    let byte = s.line_starts[line]
+    let utf16 = s.utf16_line_starts[line]
+    let n = s.len()
+    while byte < n && utf16 < utf16_offset {
+        utf16 += lead_utf16(s.text.byte(byte.to_u64()))
+        byte += 1
+        while byte < n && is_continuation(s.text.byte(byte.to_u64())) { byte += 1 }
+    }
+    if utf16 == utf16_offset { .Some(byte) } else { .None }
+}

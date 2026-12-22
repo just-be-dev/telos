@@ -1,0 +1,664 @@
+/// The syntax tree (port of telos-ir/src/ast.rs, type for type).
+/// `String` is `str`, `Box<[T]>` is `Vec<T>`, a `BTreeSet<String>` is a sorted `Vec<str>`.
+namespace ast
+
+pub const PIPE_INPUT: str = "#input"
+pub const TRAVERSAL_SOURCE: str = "#source"
+pub const TRAVERSAL_STATE: str = "#state"
+
+@derive(Eq)
+pub struct Ident {
+    pub name: str
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Type {
+    pub kind: TypeKind
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum TypeKind {
+    Name {
+        name: Ident
+        args: Vec<Type>
+    }
+    Tuple(Vec<Type>)
+    Hole
+    Union(Vec<Type>)
+    Record {
+        fields: Vec<FieldType>
+        rest: Option<Ident>
+    }
+    Fn {
+        params: Vec<Type>
+        ret: Option<Box<Type>>
+        reqs: Option<Requires>
+    }
+    Spread(Ident)
+    Full {
+        payload: Box<Type>
+        rows: Vec<Ident>
+    }
+}
+
+@derive(Eq)
+pub struct FieldType {
+    pub name: Ident
+    pub ty: Type
+}
+
+@derive(Eq)
+pub enum Literal {
+    Int(IntLiteral)
+    Str(str)
+    Bool(bool)
+}
+
+@derive(Eq)
+pub struct Pattern {
+    pub kind: PatternKind
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum PatternKind {
+    Wild
+    Bind(Ident)
+    Lit(Literal)
+    Range {
+        start: IntLiteral
+        end: IntLiteral
+    }
+    Tuple(Vec<Pattern>)
+    Ctor {
+        name: Ident
+        args: Vec<Pattern>
+    }
+    Request {
+        effect: Ident
+        op: Ident
+        args: Vec<Pattern>
+    }
+    Alias {
+        pattern: Box<Pattern>
+        name: Ident
+        as_span: core.Span
+    }
+    Or(Vec<Pattern>)
+    Record {
+        fields: Vec<FieldPattern>
+        rest: Option<Ident>
+    }
+}
+
+@derive(Eq)
+pub struct FieldPattern {
+    pub name: Ident
+    pub pattern: Option<Pattern>
+}
+
+@derive(Eq)
+pub struct Param {
+    pub name: Ident
+    pub ty: Option<Type>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Requires {
+    pub effects: Option<Vec<Ident>>
+    pub args: Vec<Vec<Type>>
+    pub bindings: Vec<Option<Ident>>
+    pub spreads: Vec<Ident>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Block {
+    pub stmts: Vec<Stmt>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Lambda {
+    pub params: Vec<Param>
+    pub ret: Option<Type>
+    pub reqs: Option<Requires>
+    pub body: Block
+}
+
+@derive(Eq)
+pub struct If {
+    pub cond: Expr
+    pub then: Block
+    pub otherwise: Option<Else>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum Else {
+    Block(Block)
+    If(Box<If>)
+}
+
+@derive(Eq)
+pub struct MatchArm {
+    pub pattern: Pattern
+    pub guard: Option<Expr>
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Copy, Eq)
+pub enum BinaryOp {
+    Or
+    And
+    Eq
+    NotEq
+    Lt
+    LtEq
+    Gt
+    GtEq
+    Add
+    Sub
+    Mul
+    Div
+    Rem
+    Range
+}
+
+@derive(Eq)
+pub enum Arg {
+    Expr(Expr)
+    Hole(core.Span)
+}
+
+@derive(Eq)
+pub struct Expr {
+    pub kind: ExprKind
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum ExprKind {
+    Int(IntLiteral)
+    Float(str)
+    Str(str)
+    Interp(Vec<InterpPart>)
+    List(Vec<Expr>)
+    Bool(bool)
+    Unit
+    Tuple(Vec<Expr>)
+    Var(str)
+    Block(Block)
+    Lambda(Box<Lambda>)
+    If(Box<If>)
+    Negate(Box<Expr>)
+    Binary {
+        op: BinaryOp
+        op_span: core.Span
+        left: Box<Expr>
+        right: Box<Expr>
+    }
+    Member {
+        object: Box<Expr>
+        name: Ident
+    }
+    Capture(Block)
+    CausedBy {
+        error: Box<Expr>
+        cause: Box<Expr>
+        keyword: core.Span
+    }
+    Propagate {
+        operand: Box<Expr>
+        bang: core.Span
+    }
+    Forward {
+        operand: Box<Expr>
+        star: core.Span
+    }
+    Call {
+        callee: Box<Expr>
+        args: Vec<Arg>
+        open: core.Span
+    }
+    Index {
+        object: Box<Expr>
+        index: Box<Expr>
+        open: core.Span
+    }
+    With(Box<With>)
+    Provision(Vec<Expr>)
+    Impl(Box<ImplDecl>)
+    Match(Box<Match>)
+    Record(Vec<RecordEntry>)
+    Absent {
+        operand: Box<Expr>
+        question: core.Span
+    }
+    OptionalMember {
+        object: Box<Expr>
+        name: Ident
+        question: core.Span
+    }
+    Coalesce {
+        value: Box<Expr>
+        fallback: Box<Expr>
+        op_span: core.Span
+    }
+    Loop(Box<Loop>)
+    Break(Option<Box<Expr>>)
+    Continue
+    Return(Option<Box<Expr>>)
+    TypePath(Box<Type>, str)
+    Request(Box<Expr>, Option<Box<Type>>)
+    Evidence(str)
+    Incoming {
+        effect: Ident
+        slot: u64
+    }
+}
+
+@derive(Eq)
+pub enum RecordEntry {
+    Field {
+        name: Ident
+        value: Expr
+    }
+    Spread(Expr)
+}
+
+@derive(Eq)
+pub enum InterpPart {
+    Text(str)
+    Expr(Expr)
+}
+
+@derive(Eq)
+pub struct Loop {
+    pub kind: LoopKind
+    pub body: Block
+}
+
+@derive(Eq)
+pub enum LoopKind {
+    Loop
+    While(Expr)
+    For {
+        binder: Pattern
+        items: Expr
+        traversal: Option<Box<Traversal>>
+    }
+}
+
+@derive(Eq)
+pub struct Traversal {
+    pub anchor: core.Span
+    pub start: Expr
+    pub next: Expr
+}
+
+@derive(Eq)
+pub struct With {
+    pub body: Expr
+    pub implementation: Expr
+    pub alias: Option<Ident>
+    pub with_span: core.Span
+    pub only: Option<str>
+}
+
+@derive(Eq)
+pub struct Match {
+    pub selected_row: Option<(str, Option<core.Span>)>
+    pub impossible_operations: Vec<str>
+    pub scrutinee: Expr
+    pub arms: Vec<MatchArm>
+}
+
+@derive(Eq)
+pub struct Stmt {
+    pub kind: StmtKind
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum StmtKind {
+    Let {
+        name: Ident
+        mutable: bool
+        ty: Option<Type>
+        init: Expr
+    }
+    Assign {
+        name: Ident
+        value: Expr
+    }
+    Expr(Expr)
+    LetPattern {
+        pattern: Pattern
+        init: Expr
+    }
+    SetField {
+        root: Ident
+        path: Vec<Selector>
+        value: Expr
+    }
+}
+
+@derive(Eq)
+pub enum Selector {
+    Field(Ident)
+    Index {
+        index: Expr
+        open: core.Span
+    }
+}
+
+@derive(Eq)
+pub struct OpParam {
+    pub name: Option<Ident>
+    pub ty: Type
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct OpCase {
+    pub name: Ident
+    pub params: Vec<OpParam>
+    pub answer: Option<Type>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct EffectDecl {
+    pub name: Ident
+    pub type_params: Vec<Ident>
+    pub keys: u64
+    pub cases: Vec<OpCase>
+    pub includes: Vec<Include>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Include {
+    pub name: Ident
+    pub args: Vec<Type>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct ErrorDecl {
+    pub name: Ident
+    pub fields: Vec<Param>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct ErrorSetDecl {
+    pub name: Ident
+    pub members: Vec<ErrorSetMember>
+    pub grouped: bool
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct ErrorSetMember {
+    pub name: Ident
+    pub spread: bool
+}
+
+@derive(Eq)
+pub struct Clause {
+    pub op: Ident
+    pub patterns: Vec<Pattern>
+    pub resume: Option<Ident>
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Copy, Eq)
+pub enum ImplKind {
+    Named
+    Canonical
+    Expression
+}
+
+@derive(Eq)
+pub struct ImplDecl {
+    pub row: Option<Box<RowPattern>>
+    pub kind: ImplKind
+    pub name: Ident
+    pub params: Vec<Param>
+    pub type_params: Vec<Ident>
+    pub effect: Ident
+    pub effect_args: Vec<Type>
+    pub reqs: Option<Requires>
+    pub spreads: Vec<Ident>
+    pub init: Vec<Stmt>
+    pub clauses: Vec<Clause>
+    pub completion: Option<Completion>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Completion {
+    pub pattern: Pattern
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct FnDecl {
+    pub name: Ident
+    pub type_params: Vec<Ident>
+    pub params: Vec<Param>
+    pub ret: Option<Type>
+    pub reqs: Option<Requires>
+    pub body: Block
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct StateCase {
+    pub name: Ident
+    pub fields: Vec<Param>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum MachineState {
+    Cases(Vec<StateCase>)
+    Type(Type)
+}
+
+@derive(Eq)
+pub struct MachineClause {
+    pub state: Pattern
+    pub op: Ident
+    pub patterns: Vec<Pattern>
+    pub body: Expr
+    pub span: core.Span
+    pub group: Option<core.Span>
+}
+
+@derive(Eq)
+pub struct MachineDecl {
+    pub name: Ident
+    pub params: Vec<Param>
+    pub effect: Ident
+    pub inline_effect: Option<EffectDecl>
+    pub reqs: Option<Requires>
+    pub state: MachineState
+    pub init: Vec<Stmt>
+    pub initial: Expr
+    pub clauses: Vec<MachineClause>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct TypeDecl {
+    pub name: Ident
+    pub params: Vec<Ident>
+    pub body: TypeBody
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum TypeBody {
+    Alias(Type)
+    Union(Vec<Alternative>)
+}
+
+@derive(Eq)
+pub enum Alternative {
+    Ctor {
+        name: Ident
+        fields: Vec<OpParam>
+        span: core.Span
+    }
+    Spread(Type)
+}
+
+@derive(Eq)
+pub enum Decl {
+    Effect(EffectDecl)
+    Error(ErrorDecl)
+    ErrorSet(ErrorSetDecl)
+    Impl(ImplDecl)
+    Fn(FnDecl)
+    Machine(MachineDecl)
+    Type(TypeDecl)
+}
+
+@derive(Eq)
+pub struct Program {
+    pub decls: Vec<Decl>
+}
+
+@derive(Eq)
+pub struct Module {
+    pub imports: Vec<Import>
+    pub program: Program
+    pub visibility: Vec<Visibility>
+}
+
+@derive(Copy, Eq)
+pub enum Visibility {
+    Private
+    Public {
+        span: core.Span
+    }
+    Opaque {
+        span: core.Span
+    }
+}
+
+@derive(Eq)
+pub struct Import {
+    pub public: Option<core.Span>
+    pub path: Vec<Ident>
+    pub alias: Option<Ident>
+    pub items: Option<Vec<ImportItem>>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct ImportItem {
+    pub name: Ident
+    pub alias: Option<Ident>
+}
+
+@derive(Eq)
+pub enum RowMember {
+    Field
+    Constructor
+    Operation(Ident)
+}
+
+@derive(Eq)
+pub struct RowPattern {
+    pub payload_requirements: Vec<u64>
+    pub hidden: Vec<str>
+    pub member: RowMember
+    pub alias: Option<Ident>
+}
+
+
+pub fn BinaryOp.as_str(op: BinaryOp) -> str {
+    match op {
+        .Or => "||"
+        .And => "&&"
+        .Eq => "=="
+        .NotEq => "!="
+        .Lt => "<"
+        .LtEq => "<="
+        .Gt => ">"
+        .GtEq => ">="
+        .Add => "+"
+        .Sub => "-"
+        .Mul => "*"
+        .Div => "/"
+        .Rem => "%"
+        .Range => ".."
+    }
+}
+
+pub fn BinaryOp.precedence(op: BinaryOp) -> u8 {
+    match op {
+        .Or => 1
+        .And => 2
+        .Eq | .NotEq => 3
+        .Lt | .LtEq | .Gt | .GtEq => 4
+        .Range => 5
+        .Add | .Sub => 6
+        .Mul | .Div | .Rem => 7
+    }
+}
+
+pub fn Pattern.anchor(p: Pattern) -> core.Span {
+    if p.kind is .Alias { as_span, .. } { as_span } else { p.span }
+}
+
+pub fn Expr.anchor(e: Expr) -> core.Span {
+    match e.kind {
+        .Binary { op_span, .. } => op_span
+        .Member { name, .. } => name.span
+        .Propagate { bang, .. } => bang
+        .Forward { star, .. } => star
+        .CausedBy { keyword, .. } => keyword
+        .Absent { question, .. } => question
+        .OptionalMember { name, .. } => name.span
+        .Coalesce { op_span, .. } => op_span
+        .Call { open, .. } => open
+        .Index { open, .. } => open
+        .With(w) => w.view().with_span
+        _ => e.span
+    }
+}
+
+pub fn Decl.span(d: Decl) -> core.Span {
+    match d {
+        .Effect(x) => x.span
+        .Error(x) => x.span
+        .ErrorSet(x) => x.span
+        .Impl(x) => x.span
+        .Fn(x) => x.span
+        .Machine(x) => x.span
+        .Type(x) => x.span
+    }
+}
+
+pub fn Decl.name(d: Decl) -> Ident {
+    match d {
+        .Effect(x) => x.name.clone()
+        .Error(x) => x.name.clone()
+        .ErrorSet(x) => x.name.clone()
+        .Impl(x) => x.name.clone()
+        .Fn(x) => x.name.clone()
+        .Machine(x) => x.name.clone()
+        .Type(x) => x.name.clone()
+    }
+}
