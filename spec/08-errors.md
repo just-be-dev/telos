@@ -189,11 +189,11 @@ fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
 
 The `NotFound` arm exits `display_name`. The last arm re-raises the original `Unavailable` (§8.1). A failure raised in an arm belongs to the surrounding computation and cannot re-enter the same match.
 
-**Proposed. Remaining errors.** A binding in the error position of `Err`, plain or introduced with `as`, has the error alternatives that no earlier unguarded arm fully covers. In the example `err` can only be `Unavailable`, so evaluating it adds only `Unavailable` to the enclosing error set. `Err(err)` captures it with the same narrowed set. A guarded arm or a partial payload pattern leaves its alternative in the remainder. If the operand's error set is still unknown, the binding keeps that whole set.
+**Core. Remaining errors.** A binding in the error position of `Err`, plain or introduced with `as`, has the error alternatives that no earlier unguarded arm fully covers. In the example `err` can only be `Unavailable`, so evaluating it adds only `Unavailable` to the enclosing error set. `Err(err)` captures it with the same narrowed set. A guarded arm or a partial payload pattern leaves its alternative in the remainder. If the operand's error set is still unknown, the binding keeps that whole set.
 
 Omit an arm for a case that has no values. `Ok(value) => value` alone covers `Result<A, Never>`, and the `Err` arms alone cover `Result<Never, E>`.
 
-**Proposed. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence.
+**Core. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence.
 
 ```telos
 let label = match ({
