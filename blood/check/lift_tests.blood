@@ -1,0 +1,89 @@
+/// The rewrites around checking. tools/parity_lift.py compares every one with Rust on whole
+/// programs; these tests keep one small case of each at hand.
+namespace check
+
+fn parsed(text: str) -> ast.Program {
+    let made = try core.Source.new("t", text.clone())
+    if made is .Ok(source) { if (try syntax.parse(source)).ok() is .Some(p) { return p.clone() } }
+    ast.Program { decls: [] }
+}
+
+test "an included interface gets its type arguments" {
+    let out = lift(parsed("effect Read<T> =\n    | Get(at: List<T>) -> T\neffect Both =\n    | ..Read<Int>\n    | Put(n: Int) -> Unit\n"))
+    assert out.errors.is_empty()
+    assert out.includes.lookup("Both") == Option.Some(["Read"])
+    let types: Vec<str> = []
+    if out.program.decls[1] is .Effect(e) { for k in e.cases { types.push(k.name.name.clone()) } }
+    assert types == ["Put", "Get"]
+    let argument = ""
+    if out.program.decls[1] is .Effect(e) { if e.cases[1].params[0].ty.kind is .Name { args, .. } { argument = plain_type_name(args[0]) ?? "" } }
+    assert argument == "Int"
+}
+
+test "an implementation expression becomes a declaration over what it captures" {
+    let out = lift(parsed("effect Log =\n    | Level -> Int\nfn f(n: Int) {\n    let m = n\n    Log.Level given impl Log { Level => m }\n}\n"))
+    assert out.errors.is_empty()
+    let names: Vec<str> = []
+    for d in out.program.decls { if d is .Impl(i) { if i.kind == ast.ImplKind.Expression { for p in i.params { names.push(p.name.name.clone()) } } } }
+    assert names == ["m"]
+}
+
+test "a mutable binding is not captured" {
+    let out = lift(parsed("effect Log =\n    | Level -> Int\nfn f() {\n    mut m = 1\n    Log.Level given impl Log { Level => m }\n}\n"))
+    assert out.errors.len() == 1
+    assert out.errors[0].message.starts_with("impl Log captures the mutable binding m;")
+}
+
+test "a provision list is installed after what it needs" {
+    assert verdict("effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl a() for A { Go => B.Run }\nimpl b() for B { Run => A.Go }\nfn f() { A.Go given { a(), b() } }\n") == "t:7:21: error[handler]: Cyclic implementation dependencies in provision; a: a() for A; b: b() for B; f: fn() -> Int; rejected"
+    let text = "effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl a() for A { Go => B.Run }\nimpl b() for B { Run => 1 }\nfn f() { A.Go given { a(), b() } }\n"
+    let v = check_rows(lift(parsed(text)))
+    let plans = v.run.plans.values()
+    assert plans.len() == 1
+    assert plans[0].effects == ["B", "A"]
+    assert plans[0].order == [1, 0]
+}
+
+test "a label arm covers the members that remain" {
+    let types = "type T = | A(Int) | B(Int, Int) | C\n"
+    assert verdict("${types}fn f(t: T) { match t { A(_) => \"a\"\n [k](p) => k } }\n") == "f: fn(T) -> String; verified"
+    assert verdict("${types}fn f(t: T) { match t { _ => 1\n [k] => 2 } }\n").contains("error[unreachable]")
+    assert verdict("fn f(t: Int) { match t { [k] => 2 } }\n").contains("A label arm needs a known tagged union or effect interface")
+}
+
+test "a function over members is specialized for its caller's family" {
+    let text = "type T = | A(Int) | B\nfn name<X>(x: X) { match x { [k] => k } }\nfn f(t: T) { name(t) }\n"
+    let v = check_rows(lift(parsed(text)))
+    assert v.run.report.status == Status.Verified
+    let names: Vec<str> = []
+    for d in check_lifted(lift(parsed(text))).program.decls { if d is .Fn(f) { names.push(f.name.name.clone()) } }
+    assert names == ["f", "reversed", "#members:name:X:T"]
+}
+
+test "a callback is adapted without losing a permuted slot" {
+    let e = syntax.var("f", core.Span.new(4, 5))
+    adapt_callback(mut e, 1, [SlotPair { incoming: "S", expected: "S#1" }, SlotPair { incoming: "S#1", expected: "S" }])
+    let slots: Vec<str> = []
+    walk_expr(mut e) { x =>
+        if x.kind is .Evidence(n) { slots.push("read $n") }
+        if x.kind is .With(w) { slots.push("bind ${w.view().only ?? ""}") }
+    }
+    assert slots == ["read S", "read S#1", "bind S#1", "bind S"]
+}
+
+test "a loop over a list runs the built-in traversal" {
+    let p = parsed("fn f() { for x in [1] { let _ = x } }\n")
+    let kept = (try admit(p, .RequireVerified)).ok()
+    let traversals: u64 = 0
+    if kept is .Some(l) {
+        let q = l.program.clone()
+        syntax.visit_expressions(mut q) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal, .. } { if traversal.is_some() { traversals += 1 } } } }
+    }
+    assert kept.is_some() && traversals == 0
+}
+
+test "a refused program says why" {
+    let refused = (try admit(parsed("fn f() { x }\n"), .RequireVerified)).err()
+    assert refused.is_some()
+    if refused is .Some(e) { assert e.message() == "Type check failed with 1 error(s); first: Unknown name x" }
+}

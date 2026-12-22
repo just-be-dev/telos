@@ -1,0 +1,290 @@
+/// The program after each AST-to-AST pass of the checker, for the comparison of
+/// tools/parity_lift.py with tools/reference/lift-ref (whose documentation describes the lines).
+///
+///     lift DUMP [--hex]
+///     lift --admit DUMP [--hex]     what `admit` and `prepare` return for the same files
+///
+/// DUMP is the reference's output. Its `<` lines are what the checker decided; this program runs the
+/// passes on them and prints the `>` lines. The programs themselves are read and parsed here.
+namespace telos.lift
+
+struct Session {
+    hex: bool
+    out: std.bytes.Bytes
+    parsed: ast.Program
+    /// Whether the file was read and parsed.
+    readable: bool
+    state: check.Lifted
+    members: check.MemberExpansion
+    plans: Map<core.Span, check.Plan>
+    wraps: Vec<check.CanonicalWrap>
+    labels: Vec<check.LabelUse>
+    /// The program the last passes work on.
+    program: ast.Program
+    /// Inside the unchecked entry point (`prepare_provisions`).
+    unchecked: bool
+}
+
+fn Session.program_line(mut s: Session, stage: str, p: ast.Program) { s.artifact_line(stage, ir.CheckedProgram.new(p.clone(), .Checked([]))) }
+
+fn Session.artifact_line(mut s: Session, stage: str, p: ir.CheckedProgram) {
+    let encoded = (try ir.encode(p)).ok() ?? []
+    if s.hex {
+        s.out.push_str("> $stage\t${std.enc.hex_str(encoded)}\n")
+        return
+    }
+    s.out.push_str("> $stage\t${encoded.len()}\t${std.hash.fnv1a(encoded)}\n")
+}
+
+fn show(s: core.Span) -> str { "${s.start}:${s.end}" }
+
+fn Session.errors(mut s: Session, errors: Vec<check.LiftError>) { for e in errors { s.out.push_str("> diagnostic\t${e.code}\t${show(e.at)}\t${e.message}\n") } }
+
+/// The bookkeeping of synthetic sites, which decides the spans of later copies.
+fn Session.sites(mut s: Session) {
+    let keys = s.state.members.origins.keys()
+    keys.sort()
+    let shown: Vec<str> = []
+    for k in keys { shown.push("${show(k)}=${show(s.state.members.origins.lookup(k) ?? k)}") }
+    s.out.push_str("> sites\t${s.state.members.count}\t${std.text.join(shown, " ")}\n")
+}
+
+fn Session.lift(mut s: Session) {
+    let linked = s.parsed.clone()
+    let _ = syntax.link(mut linked)
+    s.state = check.lift(linked)
+    let state = s.state.clone()
+    s.program_line("lift", state.program)
+    s.errors(state.errors)
+    for name in check.names_of(state.includes.keys()) { s.out.push_str("> includes\t$name\t${std.text.join(state.includes.lookup(name) ?? [], " ")}\n") }
+    s.out.push_str("> library\t${std.text.join(state.library, ", ")}\n")
+    s.sites()
+}
+
+fn Session.specialize(mut s: Session) {
+    if !s.state.errors.is_empty() { return }
+    if !s.members.specialize_rows(mut s.state) { return }
+    let state = s.state.clone()
+    s.out.push_str("> again\n")
+    s.program_line("specialized", state.program)
+    s.errors(state.errors)
+    s.sites()
+}
+
+/// The passes that follow the last check.
+fn Session.finish(mut s: Session) {
+    if s.unchecked {
+        s.program = s.parsed.clone()
+        for d in s.state.program.decls { if d.name().name.starts_with("#members:") { s.program = s.state.program.clone() } }
+        s.members.remove_templates(mut s.program)
+        return
+    }
+    s.program = s.state.program.clone()
+    s.members.remove_templates(mut s.program)
+    s.members.apply(mut s.program)
+    check.lower_provisions(mut s.program, s.plans)
+    let p = s.program.clone()
+    s.program_line("lowered", p)
+}
+
+fn Session.elaborate(mut s: Session) {
+    check.install_canonical(mut s.program, s.wraps)
+    let routed = s.program.clone()
+    s.program_line("canonical", routed)
+    check.specialize_labels(mut s.program, s.labels)
+    let p = s.program.clone()
+    s.program_line("labels", p)
+}
+
+fn Session.constructors(mut s: Session) {
+    if s.unchecked {
+        s.members.apply(mut s.program)
+        check.lower_provisions(mut s.program, s.plans)
+    } else { s.program = s.parsed.clone() }
+    let errors: Vec<check.LiftError> = []
+    check.expand_constructors(mut s.program, mut errors)
+    if errors.is_empty() {
+        let p = s.program.clone()
+        s.program_line("prepared", p)
+    } else { s.errors([errors[0].clone()]) }
+}
+
+/// The entry points as a whole.
+fn Session.admit(mut s: Session) {
+    if !s.readable { return }
+    match (try check.admit(s.parsed, .AllowIncomplete)) {
+        .Ok(loaded) => {
+            let insertions: Vec<ir.Insertion> = []
+            for i in loaded.report.elaboration.insertions { insertions.push(ir_insertion(i)) }
+            s.artifact_line("admitted", ir.CheckedProgram.new(loaded.program.clone(), .Checked(insertions)))
+        }
+        .Err(e) => {
+            if e.unported is .Some(what) {
+                s.out.push_str("< unported $what\n")
+                return
+            }
+            s.out.push_str("> refused\t${e.message()}\n")
+        }
+    }
+    match (try check.prepare_provisions(s.parsed)) {
+        .Ok(p) => s.program_line("prepared", p)
+        .Err(e) => s.out.push_str("> refused\t${if e.unported is .Some(what) { "unported: $what" } else { e.diagnostics[0].message.clone() }}\n")
+    }
+}
+
+fn ir_insertion(i: check.Insertion) -> ir.Insertion {
+    let wrap: ir.Wrap = match i.wrap {
+        .Discard => .Discard
+        .Ok => .Ok
+        .Some => .Some
+        .OkSome => .OkSome
+    }
+    let target: ir.Target = match i.target {
+        .Value => .Value
+        .Reply => .Reply
+        .Absence => .Absence
+    }
+    ir.Insertion { span: i.span, wrap, target }
+}
+
+fn number(text: str) -> u64 { (try std.num.parse_u64(text)).ok() ?? 0 }
+
+fn span(text: str) -> core.Span {
+    let parts = text.split(":")
+    if parts.len() != 2 { return core.Span {} }
+    core.Span { start: number(parts[0]).to_u32(), end: number(parts[1]).to_u32() }
+}
+
+fn spans(text: str) -> Vec<core.Span> {
+    let out: Vec<core.Span> = []
+    for p in text.split(" ") { if !p.is_empty() { out.push(span(p)) } }
+    out
+}
+
+fn words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in text.split(" ") { if !p.is_empty() { out.push(p.clone()) } }
+    out
+}
+
+/// The trees among the checker's decisions: expanded arms by the span of their match, and the
+/// prerequisites of canonical implementations.
+fn Session.trees(mut s: Session, text: str) {
+    let bytes: Vec<u8> = []
+    let _ = try bytes.push_hex_decoded(text)
+    let .Ok(p) = (try ir.decode(bytes)) else { return }
+    for d in p.program.decls {
+        if d is .Fn(f) {
+            if f.name.name.is_empty() {
+                if f.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) { s.members.arms.insert(f.span, m.view().to_owned()) } }
+            } else if f.reqs is .Some(r) {
+                let list: Vec<check.Need> = []
+                let effects = r.effects ?? []
+                for i in 0..effects.len() { list.push(check.Need { effect: effects[i].name.clone(), args: r.args[i].clone() }) }
+                s.members.rows.inferred.insert(f.name.name.clone(), list)
+            }
+        }
+    }
+}
+
+fn Session.layer(mut s: Session, move l: check.EvidenceLayer) {
+    let n = s.wraps.len()
+    if n > 0 { s.wraps[n - 1].layers.push(move l) }
+}
+
+fn Session.input(mut s: Session, f: Vec<str>) {
+    match f[0] {
+        "< lift" => s.lift()
+        "< checked" => { s.members = check.MemberExpansion.new() }
+        "< count" => { s.members.count = number(f[1]) }
+        "< origin" => { s.members.origins.insert(span(f[1]), span(f[2])) }
+        "< dot" => s.members.select(span(f[1]), f[2], f[3])
+        "< request" => { s.members.requests.insert(span(f[1]), f[2].clone()) }
+        "< template" => { s.members.rows.templates.insert(f[1].clone(), 0) }
+        "< call" => { s.members.rows.calls.insert(f[1].clone(), check.Demand { name: f[2].clone(), family: f[3].clone(), key: f[4].clone(), sites: spans(f[5]) }) }
+        "< trees" => s.trees(f[1])
+        "< specialize" => s.specialize()
+        "< plan" => {
+            let order: Vec<u64> = []
+            for w in words(f[2]) { order.push(number(w)) }
+            s.plans.insert(span(f[1]), check.Plan { order, effects: words(f[3]) })
+        }
+        "< finish" => s.finish()
+        "< wrap" => s.wraps.push(check.CanonicalWrap { span: span(f[1]), layers: [] })
+        "< canonical" => s.layer(.Canonical(f[1].clone()))
+        "< adapter" => {
+            let mapping: Vec<check.SlotPair> = []
+            let i: u64 = 2
+            while i + 1 < f.len() {
+                mapping.push(check.SlotPair { incoming: f[i].clone(), expected: f[i + 1].clone() })
+                i += 2
+            }
+            s.layer(.Adapter { arity: number(f[1]), mapping })
+        }
+        "< bind" => s.layer(.Bind { name: f[1].clone(), alias: f[2].clone() })
+        "< recursive" => s.layer(.Recursive { alias: f[1].clone(), slot: f[2].clone() })
+        "< forward" => s.layer(.Forward { alias: f[1].clone(), slot: f[2].clone() })
+        "< rebind" => {
+            let source: check.EvidenceSource = if f[1] == "with" { .With { at: span(f[2]), effect: f[3].clone() } } else { .Incoming { at: span(f[2]), effect: f[3].clone() } }
+            s.layer(.Rebind { source, effect: f[4].clone() })
+        }
+        "< label" => s.labels.push(check.LabelUse { owner: f[1].clone(), field: f[2].clone(), call: if f[3].is_empty() { .None } else { .Some(span(f[3])) } })
+        "< elaborate" => s.elaborate()
+        "< prepare" => {
+            s.unchecked = true
+            s.plans = Map.new()
+            s.state = check.lift(s.parsed)
+        }
+        "< constructors" => s.constructors()
+        _ => {}
+    }
+}
+
+fn Session.open(mut s: Session, path: str) needs { std.sys.Fs } {
+    s.out.push_str("file\t$path\n")
+    s.unchecked = false
+    s.readable = false
+    s.plans = Map.new()
+    s.wraps = []
+    s.labels = []
+    s.parsed = ast.Program { decls: [] }
+    let read: Option<str> = try std.sys.Fs.read_text(path)
+    let made = try core.Source.new(path.clone(), read ?? "")
+    if made is .Ok(source) {
+        let parsed = try syntax.parse(source)
+        if parsed is .Ok(p) {
+            s.parsed = p.clone()
+            s.readable = true
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let whole = !args.is_empty() && args[0] == "--admit"
+    let at: u64 = if whole { 1 } else { 0 }
+    if args.len() <= at {
+        std.sys.Stdio.eprintln("usage: lift [--admit] DUMP [--hex]")
+        return 2
+    }
+    let none = ast.Program { decls: [] }
+    let s = Session {
+        hex: args.len() > at + 1 && args[at + 1] == "--hex", out: std.bytes.Bytes.new(), parsed: none.clone(), state: check.lift(none), members: check.MemberExpansion.new()
+        plans: Map.new(), wraps: [], labels: [], program: none, unchecked: false, readable: false
+    }
+    let text = std.sys.Fs.read_text(args[at])?
+    for line in text.lines() {
+        if line.starts_with(">") || line.is_empty() { continue }
+        let fields = line.split("\t")
+        if fields[0] == "file" {
+            s.open(fields[1])
+            if whole { s.admit() }
+        } else if !whole { s.input(fields) }
+        if s.out.len() > 65536 {
+            std.sys.Stdio.write_out(s.out)?
+            s.out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(s.out)?
+    0
+}

@@ -74,3 +74,23 @@ the pass that keeps a `dyn Fn` had to change shape (`second-class closure`).
 
 No miscompilation and no compiler crash was met in this layer. A full check of the package takes
 about 5 s and a release build about 15 s.
+
+## The rewrites around checking
+
+`tools/parity_lift.py` compares every AST-to-AST pass with Rust by the artifact encoding of the whole program: after the lift, after each
+specialization of member rows, after lowering, after the evidence and after the labels. The reference (`tools/reference/lift-ref`) compiles a copy
+of telos-check's sources as its own modules, because the passes are private, and prints the checker's decisions they consume. With `--admit`
+the Blood checker decides everything itself and the programs `admit` and `prepare` return are compared, completions included.
+
+- Rust edits nodes through `&mut`. Here a pass takes a node's kind out with `std.mem.replace`, edits the payload and puts a kind back.
+- Two post-order walks exist, as in Rust, and their orders differ (`check/visit.blood`): passes number what they make in visiting order, so the
+  order shows in the result.
+- The prelude is linked into every program, but `run_checker` takes it out again while generic effects are not ported, and `Checker.builtin_loop`
+  records the evidence Rust finds for a loop over a list, a range or a view.
+
+More limits, each with a repro that was run:
+
+- Inside `for c in mut clauses`, a second loop `for p in c.pats { w.pattern(p) }` is `live_view` although `w` is another parameter. An index loop is accepted.
+- `if m.lookup(k) ?? .None is .Some(r) { r.clone() }` leaves `r` unbound (`unbound_name`): bind the left side to a `let` first.
+- `type Names = Map<str, u64>` is refused (`needs a rule after where`); there are no type aliases.
+- `ident(n[1..n.len()])`, where `ident` clones its argument, is `view_escapes` when `n` comes from a matched payload; clone the slice first.

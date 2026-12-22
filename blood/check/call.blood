@@ -69,6 +69,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let on_list = c.is_list_function(callee)
     let given: Vec<Option<ArgTy>> = []
     let callbacks: Vec<CallbackArg> = []
+    // Functions over members among the callbacks, whose family the call can fix.
+    let member_args: Vec<PendingRow> = []
     for i in 0..args.len() {
         let .Expr(x) = args[i] else {
             given.push(.None)
@@ -94,10 +96,14 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             given.push(.Some(ArgTy { ty: c.consumed(x).ty, at: x.anchor() }))
             continue
         }
+        // A function over members among the callbacks learns its family from the call.
+        if inferred.is_some() || declared.is_some() { c.members.rows.callback = .Some(x.span) }
         if declared is .Some(insts) {
             // A callback argument is also a storage boundary. Adapt this occurrence without
             // changing the producer's layout.
             let got = c.consumed(x)
+            c.members.rows.callback = .None
+            if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
             let t = got.ty.clone()
             if got.needs is .Some(v) {
                 t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
@@ -107,7 +113,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             continue
         }
         if inferred is .Some(input) {
-            given.push(.Some(ArgTy { ty: c.callback_argument(x, input, mut callbacks), at: x.anchor() }))
+            given.push(.Some(ArgTy { ty: c.callback_argument(x, input, at, mut callbacks, mut member_args), at: x.anchor() }))
             continue
         }
         let ty = c.expr(x)
@@ -174,6 +180,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             c.store.reqs.relocate_since(before, Origin { span: g.at, owner: context })
         } else { rest.push(params[i].clone()) }
     }
+    for m in member_args { c.row_call(m.name, m.site, m.at, m.row) }
+    if c.member_function(callee) is .Some(n) { if req is .Some(q) { c.row_call(n, callee.span, at, q) } }
     if holes > 0 {
         // A partial application runs nothing until it is called; its requirements stay in
         // its row and its generic keys go with the value.
@@ -224,8 +232,10 @@ fn Checker.unused_param(c: Checker, named: Option<str>, i: u64) -> bool {
 
 /// A callback whose row flows into the call: its keyed instances are routed separately, so
 /// discharging one key never erases a sibling of that effect.
-fn Checker.callback_argument(mut c: Checker, x: ast.Expr, input: u64, mut callbacks: Vec<CallbackArg>) -> Ty {
+fn Checker.callback_argument(mut c: Checker, x: ast.Expr, input: u64, at: core.Span, mut callbacks: Vec<CallbackArg>, mut member_args: Vec<PendingRow>) -> Ty {
     let got = c.consumed(x)
+    c.members.rows.callback = .None
+    if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
     let .Some(v) = got.needs else { return got.ty.clone() }
     let t = c.store.prune(got.ty)
     let .Fn(ps, ret, q) = t else { return c.store_value(got.ty, v) }

@@ -1,0 +1,219 @@
+/// The post-order walk of the lift passes (`visit` of telos-check/src/lift.rs). It differs from
+/// `syntax.visit_expressions` in two ways that show in the result, because passes number what they
+/// make in visiting order: an implementation is visited before the body it handles, and an
+/// implementation expression is not entered.
+namespace check
+
+fn walk_exprs(mut items: Vec<ast.Expr>, f: (mut ast.Expr) -> ()) { for e in mut items { walk_expr(mut e, f) } }
+
+fn walk_box(move b: Box<ast.Expr>, f: (mut ast.Expr) -> ()) -> Box<ast.Expr> {
+    let held = move b
+    let e = held.take()
+    walk_expr(mut e, f)
+    held.set(move e)
+    held
+}
+
+fn walk_opt_box(move b: Option<Box<ast.Expr>>, f: (mut ast.Expr) -> ()) -> Option<Box<ast.Expr>> {
+    match move b {
+        .Some(x) => .Some(walk_box(move x, f))
+        .None => .None
+    }
+}
+
+/// Every expression of `stmts`.
+fn walk_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> ()) {
+    for s in mut stmts {
+        s.kind = match move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) {
+            .Let { name, mutable, ty, init } => .Let { name: move name, mutable, ty: move ty, init: walked(move init, f) }
+            .LetPattern { pattern, init } => .LetPattern { pattern: move pattern, init: walked(move init, f) }
+            .Assign { name, value } => .Assign { name: move name, value: walked(move value, f) }
+            .SetField { root, path, value } => {
+                let out: Vec<ast.Selector> = []
+                for selector in move path {
+                    match move selector {
+                        .Field(name) => out.push(.Field(move name))
+                        .Index { index, open } => out.push(.Index { index: walked(move index, f), open })
+                    }
+                }
+                .SetField { root: move root, path: move out, value: walked(move value, f) }
+            }
+            .Expr(e) => .Expr(walked(move e, f))
+        }
+    }
+}
+
+fn walked(move e: ast.Expr, f: (mut ast.Expr) -> ()) -> ast.Expr {
+    let x = move e
+    walk_expr(mut x, f)
+    x
+}
+
+fn walked_block(move b: ast.Block, f: (mut ast.Expr) -> ()) -> ast.Block {
+    let x = move b
+    walk_stmts(mut x.stmts, f)
+    x
+}
+
+fn walk_if(mut i: ast.If, f: (mut ast.Expr) -> ()) {
+    walk_expr(mut i.cond, f)
+    walk_stmts(mut i.then.stmts, f)
+    i.otherwise = match move std.mem.take(mut i.otherwise) {
+        .None => .None
+        .Some(other) => match move other {
+            .Block(b) => .Some(.Block(walked_block(move b, f)))
+            .If(boxed) => {
+                let held = move boxed
+                let inner = held.take()
+                walk_if(mut inner, f)
+                held.set(move inner)
+                .Some(.If(move held))
+            }
+        }
+    }
+}
+
+fn walk_loop(mut l: ast.Loop, f: (mut ast.Expr) -> ()) {
+    l.kind = match move std.mem.replace(mut l.kind, .Loop) {
+        .Loop => .Loop
+        .While(c) => .While(walked(move c, f))
+        .For { binder, items, traversal } => {
+            let walked = walked(move items, f)
+            let next: Option<Box<ast.Traversal>> = .None
+            if move traversal is .Some(boxed) {
+                let held = move boxed
+                let t = held.take()
+                walk_expr(mut t.start, f)
+                walk_expr(mut t.next, f)
+                held.set(move t)
+                next = .Some(move held)
+            }
+            .For { binder: move binder, items: move walked, traversal: move next }
+        }
+    }
+    walk_stmts(mut l.body.stmts, f)
+}
+
+/// Every expression under `e`, children first, then `e`.
+fn walk_expr(mut e: ast.Expr, f: (mut ast.Expr) -> ()) {
+    e.kind = walk_kind(std.mem.replace(mut e.kind, .Unit), f)
+    f(mut e)
+}
+
+fn walk_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> ()) -> ast.ExprKind {
+    match move kind {
+        .Interp(parts) => {
+            let out: Vec<ast.InterpPart> = []
+            for part in move parts {
+                match move part {
+                    .Text(t) => out.push(.Text(move t))
+                    .Expr(e) => out.push(.Expr(walked(move e, f)))
+                }
+            }
+            .Interp(move out)
+        }
+        .List(items) => {
+            let xs = move items
+            walk_exprs(mut xs, f)
+            .List(move xs)
+        }
+        .Tuple(items) => {
+            let xs = move items
+            walk_exprs(mut xs, f)
+            .Tuple(move xs)
+        }
+        .Provision(items) => {
+            let xs = move items
+            walk_exprs(mut xs, f)
+            .Provision(move xs)
+        }
+        .Block(b) => .Block(walked_block(move b, f))
+        .Capture(b) => .Capture(walked_block(move b, f))
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            walk_stmts(mut l.body.stmts, f)
+            held.set(move l)
+            .Lambda(move held)
+        }
+        .If(boxed) => {
+            let held = move boxed
+            let i = held.take()
+            walk_if(mut i, f)
+            held.set(move i)
+            .If(move held)
+        }
+        .Negate(x) => .Negate(walk_box(move x, f))
+        .Member { object, name } => .Member { object: walk_box(move object, f), name: move name }
+        .Propagate { operand, bang } => .Propagate { operand: walk_box(move operand, f), bang }
+        .Forward { operand, star } => .Forward { operand: walk_box(move operand, f), star }
+        .Absent { operand, question } => .Absent { operand: walk_box(move operand, f), question }
+        .OptionalMember { object, name, question } => .OptionalMember { object: walk_box(move object, f), name: move name, question }
+        .Request(x, t) => .Request(walk_box(move x, f), move t)
+        .Binary { op, op_span, left, right } => .Binary { op, op_span, left: walk_box(move left, f), right: walk_box(move right, f) }
+        .Index { object, index, open } => .Index { object: walk_box(move object, f), index: walk_box(move index, f), open }
+        .CausedBy { error, cause, keyword } => .CausedBy { error: walk_box(move error, f), cause: walk_box(move cause, f), keyword }
+        .Call { callee, args, open } => {
+            let target = walk_box(move callee, f)
+            let out: Vec<ast.Arg> = []
+            for a in move args {
+                match move a {
+                    .Expr(x) => out.push(.Expr(walked(move x, f)))
+                    .Hole(span) => out.push(.Hole(span))
+                }
+            }
+            .Call { callee: move target, args: move out, open }
+        }
+        .With(boxed) => {
+            let held = move boxed
+            let w = held.take()
+            walk_expr(mut w.implementation, f)
+            walk_expr(mut w.body, f)
+            held.set(move w)
+            .With(move held)
+        }
+        .Match(boxed) => {
+            let held = move boxed
+            let m = held.take()
+            walk_expr(mut m.scrutinee, f)
+            for a in mut m.arms {
+                if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(walked(move g, f)) }
+                walk_expr(mut a.body, f)
+            }
+            held.set(move m)
+            .Match(move held)
+        }
+        .Record(entries) => {
+            let out: Vec<ast.RecordEntry> = []
+            for entry in move entries {
+                match move entry {
+                    .Field { name, value } => out.push(.Field { name: move name, value: walked(move value, f) })
+                    .Spread(value) => out.push(.Spread(walked(move value, f)))
+                }
+            }
+            .Record(move out)
+        }
+        .Coalesce { value, fallback, op_span } => .Coalesce { value: walk_box(move value, f), fallback: walk_box(move fallback, f), op_span }
+        .Loop(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            walk_loop(mut l, f)
+            held.set(move l)
+            .Loop(move held)
+        }
+        .Break(v) => .Break(walk_opt_box(move v, f))
+        .Return(v) => .Return(walk_opt_box(move v, f))
+        // No expressions inside, or none that this walk enters.
+        .Impl(d) => .Impl(move d)
+        .TypePath(t, member) => .TypePath(move t, move member)
+        .Int(x) => .Int(move x)
+        .Float(x) => .Float(move x)
+        .Str(x) => .Str(move x)
+        .Bool(x) => .Bool(x)
+        .Unit => .Unit
+        .Var(x) => .Var(move x)
+        .Incoming { effect, slot } => .Incoming { effect: move effect, slot }
+        .Evidence(x) => .Evidence(move x)
+        .Continue => .Continue
+    }
+}

@@ -4,7 +4,6 @@ namespace check
 
 struct Gate {
     found: Option<str>
-    aliases: Vec<str>
     /// Declared types that are not also constructors or errors.
     plain_types: Vec<str>
 }
@@ -147,7 +146,6 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
         }
         .Member { object, name } => {
             g.name(name.name)
-            if object.view().kind is .Var(n) { if list_has(g.aliases, n) { g.stop("constructor through a type alias") } }
             g.expr(object.view())
         }
         .OptionalMember { object, name, .. } => {
@@ -169,7 +167,8 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
             if m.selected_row.is_some() || !m.impossible_operations.is_empty() { g.stop("member row") }
             g.expr(m.scrutinee)
             for arm in m.arms {
-                g.pattern(arm.pattern)
+                // The checker expands a label arm over the members of a known family.
+                if label_arm(arm).is_some() { if match_core(arm.pattern).kind is .Ctor { args, .. } { g.patterns(args) } } else { g.pattern(arm.pattern) }
                 if arm.guard is .Some(x) { g.expr(x) }
                 g.expr(arm.body)
             }
@@ -207,9 +206,9 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
             g.block(l.body)
         }
         .Break(value) | .Return(value) => { if value is .Some(v) { g.expr(v.view()) } }
-        .TypePath(_, _) => g.stop("type-qualified member")
-        .Provision(_) => g.stop("provision list")
-        .Impl(_) => g.stop("implementation expression")
+        .TypePath(t, _) => g.type_(t.view())
+        .Provision(items) => g.exprs(items)
+        .Impl(d) => g.impl_(d.view())
         .Request(_, _) => g.stop("request description")
         .Forward { .. } => g.stop("full-row forwarding *")
         .Evidence(_) | .Incoming { .. } => {}
@@ -220,12 +219,27 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
 fn Gate.effect(mut g: Gate, e: ast.EffectDecl) {
     for i in e.includes {
         g.name(i.name.name)
-        // Substituting them is part of the lift.
-        if !i.args.is_empty() { g.stop("inclusion of a generic effect") }
     }
     for k in e.cases {
         for q in k.params { g.type_(q.ty) }
         g.opt_type(k.answer)
+    }
+}
+
+fn Gate.impl_(mut g: Gate, i: ast.ImplDecl) {
+    if i.row.is_some() { g.stop("member row") }
+    g.types(i.effect_args)
+    g.name(i.effect.name)
+    g.params(i.params)
+    g.reqs(i.reqs)
+    g.stmts(i.init)
+    for k in i.clauses {
+        g.patterns(k.patterns)
+        g.expr(k.body)
+    }
+    if i.completion is .Some(k) {
+        g.pattern(k.pattern)
+        g.expr(k.body)
     }
 }
 
@@ -235,22 +249,7 @@ fn Gate.decl(mut g: Gate, d: ast.Decl) {
         .Effect(e) => g.effect(e)
         .Error(e) => g.params(e.fields)
         .ErrorSet(_) => {}
-        .Impl(i) => {
-            if i.row.is_some() { g.stop("member row") }
-            g.types(i.effect_args)
-            g.name(i.effect.name)
-            g.params(i.params)
-            g.reqs(i.reqs)
-            g.stmts(i.init)
-            for k in i.clauses {
-                g.patterns(k.patterns)
-                g.expr(k.body)
-            }
-            if i.completion is .Some(k) {
-                g.pattern(k.pattern)
-                g.expr(k.body)
-            }
-        }
+        .Impl(i) => g.impl_(i)
         .Fn(f) => {
             g.params(f.params)
             g.opt_type(f.ret)
@@ -290,13 +289,13 @@ fn Gate.decl(mut g: Gate, d: ast.Decl) {
 
 /// The first construct of `p` that is not supported.
 fn gate(p: ast.Program) -> Option<str> {
-    let g = Gate { found: .None, aliases: [], plain_types: [] }
+    let g = Gate { found: .None, plain_types: [] }
     let ctors: Vec<str> = []
     for d in p.decls {
         if d is .Error(e) { ctors.push(e.name.name.clone()) }
         if d is .Type(t) {
             match t.body {
-                .Alias(_) => g.aliases.push(t.name.name.clone())
+                .Alias(_) => {}
                 .Union(alternatives) => { for a in alternatives { if a is .Ctor { name, .. } { ctors.push(name.name.clone()) } } }
             }
         }

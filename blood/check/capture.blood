@@ -93,6 +93,8 @@ struct Analyzer {
     frames: Vec<Frame> = []
     withs: Vec<WithEntry> = []
     checked: CheckedTypes
+    /// What each provision list installs.
+    plans: Map<core.Span, Plan>
     loops: Vec<LoopEntry> = []
     next_id: u64 = 1
     state: Paths = Paths {}
@@ -121,8 +123,8 @@ fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
 }
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
-fn analyze_ownership(p: ast.Program, move checked: CheckedTypes) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, seen: Set.new() }
+fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
+    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
@@ -828,7 +830,25 @@ fn handler_name(e: ast.Expr) -> str {
     }
 }
 
+/// `given [..]`: the surviving entries are installations around the body.
+fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
+    for e in entries { let _ = a.expr(e) }
+    let outside = a.ctx()
+    let base = a.withs.len()
+    let effects: Vec<Option<str>> = []
+    if a.plans.lookup(w.implementation.span) is .Some(plan) { for e in plan.effects { effects.push(.Some(e.clone())) } } else { for e in entries { effects.push(a.handlers.lookup(handler_name(e))) } }
+    for effect in effects {
+        let id = a.fresh_id()
+        a.withs.push(WithEntry { id, effect: effect.clone() })
+    }
+    let v = a.expr(w.body)
+    a.withs.truncate(base)
+    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    without(mut a.calls, v, reported)
+}
+
 fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
+    if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
     let _ = a.expr(w.implementation)
     let effect = a.handlers.lookup(handler_name(w.implementation))
     let outside = a.ctx()

@@ -259,6 +259,8 @@ struct CoverageInput {
     span: core.Span
     known: Vec<KnownRow>
     literals_complete: bool
+    /// Constructors left out of coverage (§5.9.1).
+    impossible: Vec<str> = []
 }
 
 /// Reachability and exhaustiveness of the rows of a `match`, a handler clause set or an
@@ -348,7 +350,7 @@ fn Checker.empty_case(c: Checker, q: CoverageInput) -> Option<str> {
 
 fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Option<str>) -> CoverageResult fails { Mixed } {
     let ctors: Vec<NamedInfo> = []
-    for i in c.base_ctors(q.columns) { if impossible != Option.Some(i.name.clone()) { ctors.push(i.clone()) } }
+    for i in c.base_ctors(q.columns) { if impossible != Option.Some(i.name.clone()) && !list_has(q.impossible, i.name) { ctors.push(i.clone()) } }
     let .Some(row) = c.named_error_row(q) else { return analyze(q.rows, q.guarded, ctors, q.literals_complete, true)? }
     // Make the members of the row one closed coverage family.
     let names = c.store.row_names(row)

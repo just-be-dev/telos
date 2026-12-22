@@ -1,0 +1,447 @@
+/// Implementation expressions (the second half of telos-check/src/lift.rs, spec §6.1.5-§6.1.7):
+/// `impl E { ... }` in expression position becomes a declaration whose parameters are the local
+/// bindings it captures, and the expression a call to it with those bindings.
+/// `impl(params) for E { ... }` becomes a reference to the declaration. A `for` loop gets the
+/// requests of its traversal here.
+namespace check
+
+struct LocalName {
+    name: str
+    mutable: bool
+}
+
+struct Lifter {
+    /// The enclosing declaration's type parameters.
+    type_params: Vec<ast.Ident>
+    /// Local bindings in scope, innermost last.
+    scope: Vec<LocalName>
+    /// The names mentioned inside each implementation expression being walked.
+    mentions: Vec<Set<str>>
+    lifted: Vec<ast.ImplDecl>
+    errors: Vec<LiftError>
+}
+
+/// `Iterate.<op>(args)` at the `for` keyword.
+fn traversal_request(op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr {
+    let callee = syntax.node(.Member { object: Box.new(syntax.var(syntax.ITERATE, keyword)), name: syntax.ident(op, keyword) }, keyword)
+    let list: Vec<ast.Expr> = []
+    for a in args { list.push(syntax.var(a, keyword)) }
+    syntax.call(move callee, move list, keyword, keyword)
+}
+
+/// The requests of a `for` loop over evidence (spec §2.2): `Iterate.Start(#source)` and
+/// `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the checker records one
+/// resolution site for the loop and routes them alike.
+fn traversal_requests(keyword: core.Span) -> ast.Traversal {
+    ast.Traversal {
+        anchor: keyword
+        start: traversal_request("Start", [ast.TRAVERSAL_SOURCE], keyword)
+        next: traversal_request("Next", [ast.TRAVERSAL_SOURCE, ast.TRAVERSAL_STATE], keyword)
+    }
+}
+
+fn lift_expressions(mut out: Lifted) {
+    let decls = std.mem.replace(mut out.program.decls, [])
+    for decl in move decls {
+        let w = Lifter { type_params: [], scope: [], mentions: [], lifted: [], errors: [] }
+        let next: ast.Decl = match move decl {
+            .Fn(moved) => {
+                let d = move moved
+                w.type_params = d.type_params.clone()
+                w.params(d.params)
+                w.stmts(mut d.body.stmts)
+                .Fn(move d)
+            }
+            .Impl(moved) => {
+                let d = move moved
+                w.type_params = d.type_params.clone()
+                w.impl_body(mut d)
+                .Impl(move d)
+            }
+            .Machine(moved) => {
+                let d = move moved
+                w.params(d.params)
+                w.stmts(mut d.init)
+                w.expr(mut d.initial)
+                for c in mut d.clauses {
+                    let mark = w.scope.len()
+                    w.pattern(c.state)
+                    for i in 0..c.patterns.len() { w.pattern(c.patterns[i]) }
+                    w.expr(mut c.body)
+                    w.scope.truncate(mark)
+                }
+                .Machine(move d)
+            }
+            .Effect(d) => .Effect(move d)
+            .Error(d) => .Error(move d)
+            .ErrorSet(d) => .ErrorSet(move d)
+            .Type(d) => .Type(move d)
+        }
+        out.program.decls.push(move next)
+        for d in move std.mem.replace(mut w.lifted, []) { out.program.decls.push(.Impl(move d)) }
+        for e in move std.mem.replace(mut w.errors, []) { out.errors.push(move e) }
+    }
+}
+
+fn Lifter.bind(mut w: Lifter, name: str, mutable: bool) { w.scope.push(LocalName { name: name.clone(), mutable }) }
+
+fn Lifter.mention(mut w: Lifter, name: str) {
+    let n = w.mentions.len()
+    if n > 0 { let _ = w.mentions[n - 1].insert(name.clone()) }
+}
+
+fn Lifter.params(mut w: Lifter, params: Vec<ast.Param>) { for p in params { w.bind(p.name.name, false) } }
+
+fn Lifter.pattern(mut w: Lifter, p: ast.Pattern) {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => {}
+        .Bind(n) => w.bind(n.name, false)
+        .Ctor { name, args } => {
+            if name.label() is .Some(k) { w.bind(k, false) }
+            for i in args { w.pattern(i) }
+        }
+        .Tuple(items) | .Request { args: items, .. } => { for i in items { w.pattern(i) } }
+        .Alias { pattern, name, .. } => {
+            w.pattern(pattern.view())
+            w.bind(name.name, false)
+        }
+        // Every alternative binds the same names.
+        .Or(alts) => { if !alts.is_empty() { w.pattern(alts[0]) } }
+        .Record { fields, rest } => {
+            for f in fields { if f.pattern is .Some(q) { w.pattern(q) } else { w.bind(f.name.name, false) } }
+            if rest is .Some(r) { w.bind(r.name, false) }
+        }
+    }
+}
+
+fn Lifter.stmts(mut w: Lifter, mut stmts: Vec<ast.Stmt>) {
+    let mark = w.scope.len()
+    w.stmts_open(mut stmts)
+    w.scope.truncate(mark)
+}
+
+/// Statements whose bindings stay in scope after them (a setup, for the clauses).
+fn Lifter.stmts_open(mut w: Lifter, mut stmts: Vec<ast.Stmt>) {
+    for s in mut stmts {
+        s.kind = match move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) {
+            .Let { name, mutable, ty, init } => {
+                let value = w.walked(move init)
+                w.bind(name.name, mutable)
+                .Let { name: move name, mutable, ty: move ty, init: move value }
+            }
+            .LetPattern { pattern, init } => {
+                let value = w.walked(move init)
+                w.pattern(pattern)
+                .LetPattern { pattern: move pattern, init: move value }
+            }
+            .Assign { name, value } => {
+                w.mention(name.name)
+                .Assign { name: move name, value: w.walked(move value) }
+            }
+            .SetField { root, path, value } => {
+                w.mention(root.name)
+                let steps: Vec<ast.Selector> = []
+                for selector in move path {
+                    match move selector {
+                        .Field(name) => steps.push(.Field(move name))
+                        .Index { index, open } => steps.push(.Index { index: w.walked(move index), open })
+                    }
+                }
+                .SetField { root: move root, path: move steps, value: w.walked(move value) }
+            }
+            .Expr(e) => .Expr(w.walked(move e))
+        }
+    }
+}
+
+fn Lifter.impl_body(mut w: Lifter, mut d: ast.ImplDecl) {
+    let mark = w.scope.len()
+    w.params(d.params)
+    for s in d.spreads { w.mention(s.name) }
+    w.stmts_open(mut d.init)
+    for c in mut d.clauses {
+        let inner = w.scope.len()
+        for i in 0..c.patterns.len() { w.pattern(c.patterns[i]) }
+        let resume: str = if c.resume is .Some(r) { r.name.clone() } else { "_" }
+        if resume != "_" { w.bind(resume, false) }
+        w.expr(mut c.body)
+        w.scope.truncate(inner)
+    }
+    if move std.mem.take(mut d.completion) is .Some(moved) {
+        let c = move moved
+        let inner = w.scope.len()
+        w.pattern(c.pattern)
+        w.expr(mut c.body)
+        w.scope.truncate(inner)
+        d.completion = .Some(move c)
+    }
+    w.scope.truncate(mark)
+}
+
+fn Lifter.walked(mut w: Lifter, move e: ast.Expr) -> ast.Expr {
+    let x = move e
+    w.expr(mut x)
+    x
+}
+
+fn Lifter.boxed(mut w: Lifter, move b: Box<ast.Expr>) -> Box<ast.Expr> {
+    let held = move b
+    let e = held.take()
+    w.expr(mut e)
+    held.set(move e)
+    held
+}
+
+fn Lifter.optional(mut w: Lifter, move b: Option<Box<ast.Expr>>) -> Option<Box<ast.Expr>> {
+    match move b {
+        .Some(x) => .Some(w.boxed(move x))
+        .None => .None
+    }
+}
+
+fn Lifter.exprs(mut w: Lifter, move items: Vec<ast.Expr>) -> Vec<ast.Expr> {
+    let xs = move items
+    for x in mut xs { w.expr(mut x) }
+    xs
+}
+
+fn Lifter.block(mut w: Lifter, move b: ast.Block) -> ast.Block {
+    let x = move b
+    w.stmts(mut x.stmts)
+    x
+}
+
+fn Lifter.if_expr(mut w: Lifter, mut i: ast.If) {
+    w.expr(mut i.cond)
+    w.stmts(mut i.then.stmts)
+    i.otherwise = match move std.mem.take(mut i.otherwise) {
+        .None => .None
+        .Some(other) => match move other {
+            .Block(b) => .Some(.Block(w.block(move b)))
+            .If(boxed) => {
+                let held = move boxed
+                let inner = held.take()
+                w.if_expr(mut inner)
+                held.set(move inner)
+                .Some(.If(move held))
+            }
+        }
+    }
+}
+
+fn Lifter.expr(mut w: Lifter, mut e: ast.Expr) { e.kind = w.kind(std.mem.replace(mut e.kind, .Unit), e.span) }
+
+fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.ExprKind {
+    match move kind {
+        .Var(name) => {
+            w.mention(name)
+            .Var(move name)
+        }
+        .Interp(parts) => {
+            let out: Vec<ast.InterpPart> = []
+            for part in move parts {
+                match move part {
+                    .Text(t) => out.push(.Text(move t))
+                    .Expr(x) => out.push(.Expr(w.walked(move x)))
+                }
+            }
+            .Interp(move out)
+        }
+        .List(items) => .List(w.exprs(move items))
+        .Tuple(items) => .Tuple(w.exprs(move items))
+        .Provision(items) => .Provision(w.exprs(move items))
+        .Block(b) => .Block(w.block(move b))
+        .Capture(b) => .Capture(w.block(move b))
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            let mark = w.scope.len()
+            w.params(l.params)
+            w.stmts(mut l.body.stmts)
+            w.scope.truncate(mark)
+            held.set(move l)
+            .Lambda(move held)
+        }
+        .If(boxed) => {
+            let held = move boxed
+            let i = held.take()
+            w.if_expr(mut i)
+            held.set(move i)
+            .If(move held)
+        }
+        .Negate(x) => .Negate(w.boxed(move x))
+        .Member { object, name } => .Member { object: w.boxed(move object), name: move name }
+        .Propagate { operand, bang } => .Propagate { operand: w.boxed(move operand), bang }
+        .Forward { operand, star } => .Forward { operand: w.boxed(move operand), star }
+        .Absent { operand, question } => .Absent { operand: w.boxed(move operand), question }
+        .OptionalMember { object, name, question } => .OptionalMember { object: w.boxed(move object), name: move name, question }
+        .Request(x, t) => .Request(w.boxed(move x), move t)
+        .Binary { op, op_span, left, right } => {
+            let l = w.boxed(move left)
+            .Binary { op, op_span, left: move l, right: w.boxed(move right) }
+        }
+        .Index { object, index, open } => {
+            let o = w.boxed(move object)
+            .Index { object: move o, index: w.boxed(move index), open }
+        }
+        .Coalesce { value, fallback, op_span } => {
+            let v = w.boxed(move value)
+            .Coalesce { value: move v, fallback: w.boxed(move fallback), op_span }
+        }
+        .CausedBy { error, cause, keyword } => {
+            let x = w.boxed(move error)
+            .CausedBy { error: move x, cause: w.boxed(move cause), keyword }
+        }
+        .Call { callee, args, open } => {
+            let target = w.boxed(move callee)
+            let out: Vec<ast.Arg> = []
+            for a in move args {
+                match move a {
+                    .Expr(x) => out.push(.Expr(w.walked(move x)))
+                    .Hole(at) => out.push(.Hole(at))
+                }
+            }
+            .Call { callee: move target, args: move out, open }
+        }
+        .With(boxed) => {
+            let held = move boxed
+            let x = held.take()
+            w.expr(mut x.implementation)
+            let mark = w.scope.len()
+            if x.alias is .Some(a) { w.bind(a.name, false) }
+            w.expr(mut x.body)
+            w.scope.truncate(mark)
+            held.set(move x)
+            .With(move held)
+        }
+        .Match(boxed) => {
+            let held = move boxed
+            let m = held.take()
+            w.expr(mut m.scrutinee)
+            for arm in mut m.arms {
+                let mark = w.scope.len()
+                w.pattern(arm.pattern)
+                if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(w.walked(move g)) }
+                w.expr(mut arm.body)
+                w.scope.truncate(mark)
+            }
+            held.set(move m)
+            .Match(move held)
+        }
+        .Record(entries) => {
+            let out: Vec<ast.RecordEntry> = []
+            for entry in move entries {
+                match move entry {
+                    .Field { name, value } => out.push(.Field { name: move name, value: w.walked(move value) })
+                    .Spread(value) => out.push(.Spread(w.walked(move value)))
+                }
+            }
+            .Record(move out)
+        }
+        .Loop(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            let mark = w.scope.len()
+            l.kind = w.loop_kind(std.mem.replace(mut l.kind, .Loop), span)
+            w.stmts(mut l.body.stmts)
+            w.scope.truncate(mark)
+            held.set(move l)
+            .Loop(move held)
+        }
+        .Break(v) => .Break(w.optional(move v))
+        .Return(v) => .Return(w.optional(move v))
+        .Impl(boxed) => {
+            let held = move boxed
+            w.lift_impl(held.take(), span)
+        }
+        .TypePath(t, member) => .TypePath(move t, move member)
+        .Int(x) => .Int(move x)
+        .Float(x) => .Float(move x)
+        .Str(x) => .Str(move x)
+        .Bool(x) => .Bool(x)
+        .Unit => .Unit
+        .Incoming { effect, slot } => .Incoming { effect: move effect, slot }
+        .Evidence(x) => .Evidence(move x)
+        .Continue => .Continue
+    }
+}
+
+/// The head of a loop; the binder of a `for` stays in scope for the body.
+fn Lifter.loop_kind(mut w: Lifter, move kind: ast.LoopKind, span: core.Span) -> ast.LoopKind {
+    match move kind {
+        .Loop => .Loop
+        .While(c) => .While(w.walked(move c))
+        .For { binder, items, traversal } => {
+            let source = w.walked(move items)
+            w.pattern(binder)
+            // The keyword `for`.
+            let requests: Option<Box<ast.Traversal>> = match move traversal {
+                .Some(t) => .Some(move t)
+                .None => .Some(Box.new(traversal_requests(core.Span.new(span.start, span.start + 3))))
+            }
+            .For { binder: move binder, items: move source, traversal: move requests }
+        }
+    }
+}
+
+/// Lift the implementation expression at `at` to a declaration; returns what replaces it.
+fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) -> ast.ExprKind {
+    let decl = move written
+    // The bindings visible here, innermost binding of each name.
+    let visible: Vec<LocalName> = []
+    let seen: Set<str> = Set.new()
+    let i = w.scope.len()
+    while i > 0 {
+        i -= 1
+        if seen.insert(w.scope[i].name.clone()) { visible.push(w.scope[i].clone()) }
+    }
+    visible.reverse()
+    w.mentions.push(Set.new())
+    let outer = std.mem.replace(mut w.scope, [])
+    w.impl_body(mut decl)
+    w.scope = move outer
+    let mentioned = (try w.mentions.pop()).unwrap_or(Set.new())
+    // A capture is a mention of the enclosing scope too.
+    for n in mentioned.items_view() { w.mention(n) }
+    let captures: Vec<LocalName> = []
+    for v in visible {
+        let own = false
+        for p in decl.params { if p.name.name == v.name { own = true } }
+        if mentioned.contains(v.name) && !own { captures.push(v.clone()) }
+    }
+    let shown = decl.display_name()
+    for v in captures {
+        if v.mutable {
+            w.errors.push(LiftError { code: HANDLER, message: "$shown captures the mutable binding ${v.name}; an implementation expression may capture only immutable bindings in this implementation", at })
+            return .Unit
+        }
+    }
+    let callee: ast.ExprKind = .Var(decl.name.name.clone())
+    if !decl.params.is_empty() {
+        if !captures.is_empty() {
+            let names: Vec<str> = []
+            for v in captures { names.push(v.name.clone()) }
+            w.errors.push(LiftError { code: HANDLER, message: "$shown takes parameters and captures local bindings (${std.text.join(names, ", ")}); a parameterized implementation expression capturing locals is not supported by this implementation", at })
+            return .Unit
+        }
+        w.lifted.push(move decl)
+        return callee
+    }
+    // `impl E { ... }`: a configuration, made with the captured bindings.
+    let args: Vec<ast.Arg> = []
+    for v in captures {
+        decl.params.push(ast.Param { name: syntax.ident(v.name, at), ty: .None, span: at })
+        args.push(.Expr(syntax.var(v.name, at)))
+    }
+    decl.type_params = w.type_params.clone()
+    w.lifted.push(move decl)
+    .Call { callee: Box.new(syntax.node(move callee, at)), args: move args, open: at }
+}
+
+/// How a diagnostic names an implementation (`ImplDecl::display_name`).
+pub fn ast.ImplDecl.display_name(d: ast.ImplDecl) -> str {
+    match d.kind {
+        .Named => d.name.name.clone()
+        .Canonical | .Expression => "impl ${d.effect.name}"
+    }
+}

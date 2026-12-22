@@ -1,0 +1,170 @@
+/// Provision lists while checking (the provision part of telos-check/src/checker/expr.rs): which
+/// entries survive, in what order they are installed, and the body inside them.
+namespace check
+
+/// The keys of a generic effect's entry, to compare once inference has finished.
+struct KeyedEntry {
+    effect: str
+    keys: Vec<Ty>
+    at: core.Span
+}
+
+/// The configured implementation `t` is, if it can be installed as it stands.
+fn installable(t: Ty) -> Option<HandlerTy> {
+    match t {
+        .Config(h) => .Some(h.view().to_owned())
+        .Handler(h) => if h.view().params.is_empty() { .Some(h.view().to_owned()) } else { .None }
+        _ => .None
+    }
+}
+
+fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, span: core.Span) -> Ty {
+    let at = w.implementation.span
+    // Evaluate and configure all entries in the enclosing requirement context.
+    let types: Vec<Ty> = []
+    for e in entries { types.push(c.store.prune(c.expr(e))) }
+    let diverges = false
+    let survivors: Vec<PlanEntry> = []
+    for i in 0..types.len() {
+        let effect: str = ""
+        let args: Vec<Ty> = []
+        let deps: Option<u64> = .None
+        if types[i] is .Never {
+            diverges = true
+            continue
+        }
+        if installable(types[i]) is .Some(h) {
+            effect = h.effect.clone()
+            args = h.args.clone()
+            deps = .Some(h.deps)
+        } else if types[i] is .Live(e) { effect = e.clone() } else {
+            c.error(HANDLER, "A provision entry must be a configured implementation or live reference, got ${c.fmt(types[i])}", entries[i].anchor())
+            continue
+        }
+        // Last entry wins per key. Determined arguments never select a handler.
+        let keys = (c.key_count(effect) ?? 0)
+        let kept: Vec<PlanEntry> = []
+        let replaced = false
+        for s in survivors {
+            let same = s.effect == effect && !replaced
+            if same && keys > 0 {
+                same = false
+                if installable(types[s.index]) is .Some(h) { same = h.args.len() >= keys && args.len() >= keys && same_args(c.store, h.args.slice(0, keys), args.slice(0, keys)) }
+            }
+            if same { replaced = true } else { kept.push(s.clone()) }
+        }
+        kept.push(PlanEntry { index: i, effect, deps })
+        survivors = move kept
+    }
+    let planned = try c.provision_order(survivors)
+    if planned is .Err(e) {
+        c.error(HANDLER, e.message.clone(), at)
+        return c.expr(w.body)
+    }
+    let order = planned.ok() ?? []
+    let effects: Vec<str> = []
+    for i in order { for s in survivors { if s.index == i { effects.push(s.effect.clone()) } } }
+    c.note_provision_keys(survivors, types, entries)
+    c.provision_checks.push(DeferredPlan { at, entries: survivors.clone(), order: order.clone() })
+    c.provision_plans.insert(at, Plan { order: order.clone(), effects })
+    // Check the same nesting used by the runtime, using the already evaluated operand types; no
+    // setup is checked for overwritten entries.
+    c.scope.enter()
+    for i in 0..types.len() { c.scope.define(provision_name(at, i), types[i].clone()) }
+    let body = provision_body(w, entries, order, span)
+    let result = c.expr(body)
+    c.scope.leave()
+    if diverges { .Never } else { result }
+}
+
+/// Remember the keys of the entries when two of them install one generic effect.
+fn Checker.note_provision_keys(mut c: Checker, survivors: Vec<PlanEntry>, types: Vec<Ty>, entries: Vec<ast.Expr>) {
+    let keyed: Vec<KeyedEntry> = []
+    let repeated = false
+    for s in survivors {
+        let keys = (c.key_count(s.effect) ?? 0)
+        let .Some(h) = installable(types[s.index]) else { continue }
+        if keys == 0 || h.args.len() < keys { continue }
+        for k in keyed { if k.effect == s.effect { repeated = true } }
+        keyed.push(KeyedEntry { effect: s.effect.clone(), keys: h.args.slice(0, keys), at: entries[s.index].anchor() })
+    }
+    if repeated { c.provision_keys.push(keyed) }
+}
+
+struct NoOrder {
+    message: str
+}
+
+fn Checker.provides(c: Checker, effect: str, need: str) -> bool { effect == need || c.store.has_included(effect, need) }
+
+/// The entries in the order they are installed: an entry after those it needs. Distinct effect
+/// interfaces must not overlap on this backend: nested scopes dispatch by proximity, unlike the
+/// spec's exact-key-first rule.
+fn Checker.provision_order(c: Checker, entries: Vec<PlanEntry>) -> Vec<u64> fails { NoOrder } {
+    for i in 0..entries.len() {
+        for j in 0..i {
+            let e = entries[i].effect.clone()
+            let other = entries[j].effect.clone()
+            if e == other { continue }
+            let overlap = c.provides(e, other) || c.provides(other, e)
+            for x in c.store.includes.lookup(e) ?? [] { if c.provides(other, x) { overlap = true } }
+            if overlap { fail NoOrder { message: "Overlapping effect projections in a provision are not supported yet; use explicit nesting" } }
+        }
+    }
+    let remaining: Vec<u64> = []
+    for i in 0..entries.len() { remaining.push(i) }
+    let order: Vec<u64> = []
+    while !remaining.is_empty() {
+        let ready: Option<u64> = .None
+        for k in 0..remaining.len() {
+            if ready.is_some() { break }
+            let waits = false
+            if entries[remaining[k]].deps is .Some(row) {
+                for need in c.store.reqs.effects(row) { for j in remaining { if j != remaining[k] && c.provides(entries[j].effect, need) { waits = true } } }
+            }
+            if !waits { ready = .Some(k) }
+        }
+        let .Some(k) = ready else { fail NoOrder { message: "Cyclic implementation dependencies in provision" } }
+        order.push(entries[remaining[k]].index)
+        let _ = try remaining.remove(k)
+    }
+    order
+}
+
+/// Requirements in recursive declaration groups can grow after the first encounter. Never emit a
+/// plan that is stale once inference has finished.
+fn Checker.validate_provisions(mut c: Checker) {
+    // Last entry wins per key, decided when the provision was checked. Keys that inference made
+    // equal, or that are still open and may be equal, would leave both entries installed, in
+    // dependency order rather than written order.
+    for keyed in std.mem.replace(mut c.provision_keys, []) {
+        for i in 0..keyed.len() {
+            for j in 0..i {
+                let a = keyed[j].clone()
+                let b = keyed[i].clone()
+                if a.effect != b.effect || a.keys.len() != b.keys.len() { continue }
+                let equal = same_args(c.store, a.keys, b.keys)
+                if !c.unifiable(a.keys, b.keys) { continue }
+                let shown = "${b.effect}<${std.text.join(c.store.format_many(b.keys), ", ")}>"
+                let message = if equal { "Two entries of this provision install $shown, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)" } else { "Two entries of this provision install ${b.effect} with keys that are not known to differ; annotate the entries' types so that each installs a distinct instance (spec §5.6.1)" }
+                c.error(HANDLER, message, b.at)
+                break
+            }
+        }
+    }
+    for d in std.mem.replace(mut c.provision_checks, []) {
+        match (try c.provision_order(d.entries)) {
+            .Ok(order) => { if order != d.order { c.error(HANDLER, "Provision dependency order is not known until after recursive inference; annotate dependencies explicitly", d.at) } }
+            .Err(e) => c.error(HANDLER, e.message.clone(), d.at)
+        }
+    }
+}
+
+/// Whether the types can be made equal pair by pair; nothing is bound.
+fn Checker.unifiable(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
+    let saved = c.store.save()
+    let ok = true
+    for i in 0..a.len() { if ok && (try c.store.unify(a[i], b[i])).is_err() { ok = false } }
+    c.store.restore(move saved)
+    ok
+}

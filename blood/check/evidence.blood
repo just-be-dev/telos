@@ -390,7 +390,14 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>) {
                         plan.requests.push(SiteRequest { start: 0, effect: name.clone(), destination, goal: .Incoming(0), rebind: .None })
                         continue
                     }
-                    // member rows: an owner with a row learns the need instead (row_need).
+                    if site.env.inferred_owner is .Some(owner) { if c.members.rows.has(owner) {
+                        let key: Option<str> = .None
+                        for f in c.fn_type_params { if f.name == owner { for t in f.types { if t.ty is .Var(w) { if w == v && key.is_none() { key = .Some(t.name.clone()) } } } } }
+                        if key is .Some(k) {
+                            c.row_need(owner, k, k, .None, span)
+                            continue
+                        }
+                    } }
                     c.error(AMBIGUOUS, "Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires", span)
                     return
                 }
@@ -583,8 +590,21 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         c.dynamic(env, effect, start, .Incoming(d.slot), mut plan, mut leftover)
         return
     }
-    // member rows: a key that mentions a hidden member becomes the owner's need
-    // (member_need), and `#members:` templates defer theirs (rows.deferred).
+    // A key that mentions a hidden member becomes the need of the owner's row.
+    if c.has_member(args) {
+        if env.inferred_owner is .Some(owner) { if c.members.rows.has(owner) {
+            c.member_need(owner, effect, args, span)
+            return
+        } }
+        c.unroutable("This label arm requires $effect for each member outside the declared requirements", span, mut plan)
+        return
+    }
+    // A specialization leaves what its template learned from members to its callers.
+    if env.inferred_owner is .Some(owner) { if owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() }) {
+        let slot = c.residual_slot(env, effect, args, span)
+        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+        return
+    } }
     if env.kind == BodyKind.Canonical && env.inferred_owner.is_some() {
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)

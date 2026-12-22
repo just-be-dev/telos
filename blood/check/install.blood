@@ -1,0 +1,285 @@
+/// Routed requirements (`install_canonical` of telos-check/src/lift.rs, spec §5.6.1): each call or
+/// request whose evidence the checker routed evaluates its operands first, then runs inside its
+/// layers, the first innermost. A canonical layer installs the implementation; a rebinding layer
+/// rebinds, for one effect only, evidence captured where a body started (the body of a `given`, a
+/// function or an implementation clause):
+///
+///     fn f() requires Display<Int> {         fn f() { let #ev0 = <evidence Display>
+///         Display.Show(1) with optd     =>       { let #arg0 = 1; Display.Show(#arg0) with #ev0 only Display } with optd
+///     }                                       }
+namespace check
+
+struct EvidenceCapture {
+    name: str
+    slot: str
+}
+
+struct Installer {
+    layers: Map<core.Span, Vec<EvidenceLayer>>
+    /// The evidence to capture at the start of each body, by where it starts.
+    captures: Map<core.Span, Vec<EvidenceCapture>>
+    /// The name bound to each captured evidence.
+    sources: Vec<EvidenceSource>
+    temps: u64
+}
+
+fn source_place(s: EvidenceSource) -> (core.Span, str) {
+    match s {
+        .With { at, effect } => (at, effect.clone())
+        .Incoming { at, effect } => (at, effect.clone())
+    }
+}
+
+fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
+    for i in 0..x.sources.len() { if x.sources[i] == s { return .Some("#ev$i") } }
+    .None
+}
+
+fn install_canonical(mut program: ast.Program, wraps: Vec<CanonicalWrap>) {
+    if wraps.is_empty() { return }
+    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0 }
+    for w in wraps {
+        for l in w.layers {
+            if l is .Rebind { source, .. } {
+                if x.source_name(source).is_some() { continue }
+                let place = source_place(source)
+                x.captures.push_entry(place.0, EvidenceCapture { name: "#ev${x.sources.len()}", slot: place.1 })
+                x.sources.push(source.clone())
+            }
+        }
+        x.layers.insert(w.span, w.layers.clone())
+    }
+    let decls: Vec<ast.Decl> = []
+    for decl in move std.mem.replace(mut program.decls, []) {
+        let next: ast.Decl = match move decl {
+            .Fn(moved) => {
+                let d = move moved
+                walk_stmts(mut d.body.stmts) { e => x.wrap(mut e) }
+                x.capture_at_start(mut d.body)
+                .Fn(move d)
+            }
+            .Impl(moved) => {
+                let d = move moved
+                walk_stmts(mut d.init) { e => x.wrap(mut e) }
+                for c in mut d.clauses {
+                    walk_expr(mut c.body) { e => x.wrap(mut e) }
+                    let at = c.body.span
+                    if x.captures.contains(at) { x.surround(mut c.body, at) }
+                }
+                if move std.mem.take(mut d.completion) is .Some(kept) {
+                    let c = move kept
+                    walk_expr(mut c.body) { e => x.wrap(mut e) }
+                    d.completion = .Some(move c)
+                }
+                .Impl(move d)
+            }
+            .Machine(moved) => {
+                let d = move moved
+                walk_stmts(mut d.init) { e => x.wrap(mut e) }
+                walk_expr(mut d.initial) { e => x.wrap(mut e) }
+                for c in mut d.clauses { walk_expr(mut c.body) { e => x.wrap(mut e) } }
+                .Machine(move d)
+            }
+            .Effect(d) => .Effect(move d)
+            .Error(d) => .Error(move d)
+            .ErrorSet(d) => .ErrorSet(move d)
+            .Type(d) => .Type(move d)
+        }
+        decls.push(move next)
+    }
+    program.decls = move decls
+}
+
+/// `let #evN = <evidence slot>`, at `at`, for each evidence captured at `entry`.
+fn Installer.capture_stmts(x: Installer, entry: core.Span, at: core.Span) -> Vec<ast.Stmt> {
+    let out: Vec<ast.Stmt> = []
+    for c in x.captures.lookup(entry) ?? [] { out.push(syntax.let_stmt(syntax.ident(c.name, at), false, syntax.node(.Evidence(c.slot.clone()), at), at)) }
+    out
+}
+
+fn Installer.capture_at_start(x: Installer, mut b: ast.Block) {
+    if !x.captures.contains(b.span) { return }
+    let stmts = x.capture_stmts(b.span, b.span)
+    stmts.append_move(std.mem.replace(mut b.stmts, []))
+    b.stmts = move stmts
+}
+
+/// `body` as a block that starts with the captures at `entry`.
+fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
+    let at = body.span
+    let stmts = x.capture_stmts(entry, at)
+    let inner = std.mem.replace(mut body, syntax.node(.Unit, at))
+    stmts.push(ast.Stmt { kind: .Expr(move inner), span: at })
+    body.kind = .Block(ast.Block { stmts: move stmts, span: at })
+}
+
+fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
+    // A loop whose evidence is the standard implementation for its source runs the runtime's
+    // built-in traversal (iteration design D.9).
+    let traversal: Option<core.Span> = .None
+    if e.kind is .Loop(l) { if l.view().kind is .For { traversal: requests, .. } { if requests is .Some(t) { traversal = .Some(t.view().anchor) } } }
+    if traversal is .Some(at) {
+        if x.layers.get_view(at) is .Some(layers) { if builtin_traversal(layers) { drop_traversal(mut e) } }
+        return
+    }
+    if e.kind is .Lambda(_) { if move std.mem.replace(mut e.kind, .Unit) is .Lambda(boxed) {
+        let held = move boxed
+        let l = held.take()
+        x.capture_at_start(mut l.body)
+        held.set(move l)
+        e.kind = .Lambda(move held)
+    } }
+    // A `given` whose installation is rebound: capture it where its body starts.
+    let entry: Option<core.Span> = .None
+    if e.kind is .With(w) { if x.captures.contains(w.view().with_span) { entry = .Some(w.view().with_span) } }
+    if entry is .Some(at) {
+        if move std.mem.replace(mut e.kind, .Unit) is .With(boxed) {
+            let held = move boxed
+            let w = held.take()
+            x.surround(mut w.body, at)
+            held.set(move w)
+            e.kind = .With(move held)
+        }
+        return
+    }
+    let .Some(layers) = x.layers.lookup(e.anchor()) else { return }
+    if layers.len() == 1 { if layers[0] is .Adapter { arity, mapping } {
+        adapt_callback(mut e, arity, mapping)
+        return
+    } }
+    if !(e.kind is .Call { .. } | .Member { .. }) { return }
+    x.route(mut e, layers)
+}
+
+fn drop_traversal(mut e: ast.Expr) {
+    if move std.mem.replace(mut e.kind, .Unit) is .Loop(boxed) {
+        let held = move boxed
+        let l = held.take()
+        if move std.mem.replace(mut l.kind, .Loop) is .For { binder, items, .. } { l.kind = .For { binder: move binder, items: move items, traversal: .None } }
+        held.set(move l)
+        e.kind = .Loop(move held)
+    }
+}
+
+/// Whether a loop whose evidence is `layers` runs the runtime's built-in traversal: the standard
+/// implementation for a list, a range, a `Range.by` view or the scalars of a string, or the reversal
+/// of a range or a `Range.by` view (iteration design D.9). Its trace is the same as through the
+/// evidence: none of these makes a request.
+fn builtin_traversal(layers: Vec<EvidenceLayer>) -> bool {
+    if layers.len() == 1 { return if layers[0] is .Canonical(n) { n.starts_with(syntax.STANDARD_ITERATE) } else { false } }
+    if layers.len() != 2 { return false }
+    if layers[0] is .Canonical(outer) { if layers[1] is .Canonical(inner) {
+        return outer == "${syntax.STANDARD_ITERATE}Reversed" && (inner == "${syntax.STANDARD_REVERSE}Range" || inner == "${syntax.STANDARD_REVERSE}Stepped")
+    } }
+    false
+}
+
+/// Whether evaluating `e` is a use of a binding or a literal, which needs no temporary.
+fn is_atom(e: ast.Expr) -> bool { e.kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit }
+
+/// Operands run outside the layers: only the call itself is routed. Returns the `let`s before it.
+fn Installer.operands(mut x: Installer, mut e: ast.Expr, performs: bool) -> Vec<ast.Stmt> {
+    let lets: Vec<ast.Stmt> = []
+    if !(e.kind is .Call { .. }) { return lets }
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+        let held = move callee
+        if performs {
+            let c = held.take()
+            c.kind = .Var(syntax.PERFORM_SLOT.clone())
+            held.set(move c)
+        }
+        let out: Vec<ast.Arg> = []
+        for arg in move args {
+            let routed = if arg is .Expr(a) { !is_atom(a) } else { false }
+            if !routed {
+                out.push(move arg)
+                continue
+            }
+            if move arg is .Expr(a) {
+                let at = a.span
+                let name = "#arg${x.temps}"
+                x.temps += 1
+                out.push(.Expr(syntax.var(name, at)))
+                lets.push(syntax.let_stmt(syntax.ident(name, at), false, move a, at))
+            }
+        }
+        e.kind = .Call { callee: move held, args: move out, open }
+    }
+    lets
+}
+
+fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>) {
+    // The concrete interface is hidden here. Read only the evidence selected for this invocation,
+    // never a nearer concrete installation.
+    let performs = false
+    for l in layers {
+        if l is .Rebind { effect, .. } { if effect == syntax.PERFORM_SLOT { performs = true } }
+        if l is .Forward { slot, .. } { if slot == syntax.PERFORM_SLOT { performs = true } }
+    }
+    let span = e.span
+    let at = core.Span.empty(span.start)
+    let lets = x.operands(mut e, performs)
+    for l in layers {
+        let implementation: ast.ExprKind = .Unit
+        let alias: Option<ast.Ident> = .None
+        let only: Option<str> = .None
+        match l {
+            // Handled by the caller: an adapter is the only layer of its site.
+            .Adapter { .. } => { continue }
+            .Canonical(name) => { implementation = .Var(name.clone()) }
+            .Bind { name, alias: binding } => {
+                implementation = .Var(name.clone())
+                alias = .Some(syntax.ident(binding, at))
+            }
+            // Only compiler-generated recursive links carry both an alias and a restricted slot
+            // with a unit operand.
+            .Recursive { alias: target, slot } => {
+                alias = .Some(syntax.ident(target, at))
+                only = .Some(slot.clone())
+            }
+            .Forward { alias: source, slot } => {
+                implementation = .Var(source.clone())
+                only = .Some(slot.clone())
+            }
+            .Rebind { source, effect } => {
+                let .Some(name) = x.source_name(source) else { continue }
+                implementation = .Var(name)
+                only = .Some(effect.clone())
+            }
+        }
+        let body = std.mem.replace(mut e, syntax.node(.Unit, span))
+        e.kind = .With(Box.new(ast.With { body: move body, implementation: syntax.node(move implementation, at), alias: move alias, with_span: at, only: move only }))
+    }
+    if !lets.is_empty() {
+        let routed = std.mem.replace(mut e, syntax.node(.Unit, span))
+        lets.push(ast.Stmt { kind: .Expr(move routed), span })
+        e.kind = .Block(ast.Block { stmts: move lets, span })
+    }
+}
+
+/// Evaluate a callback once. On invocation, capture the parameter's slots before rebinding any of
+/// them, so a permutation cannot overwrite its input.
+fn adapt_callback(mut e: ast.Expr, arity: u64, mapping: Vec<SlotPair>) {
+    let span = e.span
+    let at = core.Span.empty(span.start)
+    let params: Vec<ast.Param> = []
+    let args: Vec<ast.Expr> = []
+    for i in 0..arity {
+        params.push(ast.Param { name: syntax.ident("#p$i", at), ty: .None, span: at })
+        args.push(syntax.var("#p$i", at))
+    }
+    let body = syntax.call(syntax.var("#callback", at), move args, at, at)
+    let stmts: Vec<ast.Stmt> = []
+    for i in 0..mapping.len() {
+        if mapping[i].incoming == mapping[i].expected { continue }
+        stmts.push(syntax.let_stmt(syntax.ident("#slot$i", at), false, syntax.node(.Evidence(mapping[i].incoming.clone()), at), at))
+        body = syntax.node(.With(Box.new(ast.With { body: move body, implementation: syntax.var("#slot$i", at), alias: .None, with_span: at, only: .Some(mapping[i].expected.clone()) })), at)
+    }
+    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+    let lambda = syntax.node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at } })), at)
+    let value = std.mem.replace(mut e, syntax.node(.Unit, span))
+    let outer: Vec<ast.Stmt> = []
+    outer.push(syntax.let_stmt(syntax.ident("#callback", at), false, move value, at))
+    outer.push(ast.Stmt { kind: .Expr(move lambda), span: at })
+    e.kind = .Block(ast.Block { stmts: move outer, span })
+}

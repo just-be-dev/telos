@@ -14,6 +14,10 @@ Rust code lines below exclude blanks, comments and unit tests (17,180 in `src/`)
 | lift/rows.rs, lift/constructors.rs | 644 | AST rewrite | - | not ported |
 | checker/kinds.rs | 254 | walk | kinds.blood | done |
 | checker/mod.rs | 2,055 | state holding `&'p` AST references; SCCs | checker, resolve, effect_args, groups .blood | done without full rows, signatures |
+| lift.rs | 1,144 | AST rewrite | lift, lift_expressions, install, visit .blood | done |
+| lift/rows.rs, lift/constructors.rs | 644 | AST rewrite | lift_rows, lift_constructors .blood | done |
+| checker/kinds.rs | 254 | walk | kinds.blood | done except interface arguments |
+| checker/mod.rs | 2,055 | state holding `&'p` AST references; SCCs | checker, resolve, groups .blood | done without generic effects, `Impl<..>`, full rows, signatures |
 | checker/data.rs | 682 | walk + unification | data.blood | done |
 | checker/coverage.rs | 485 | pure algorithm over `Vec<Vec<&Pattern>>` | coverage.blood | done |
 | checker/pattern.rs | 608 | walk + unification | pattern.blood | done except request patterns |
@@ -23,8 +27,11 @@ Rust code lines below exclude blanks, comments and unit tests (17,180 in `src/`)
 | capture/* | 1,797 | separate walk; `Rc<Callable>`, a stored `dyn Fn` | capture, capture_value .blood | done without tasks, provisions, descriptions |
 | checker/canonical.rs | 1,885 | typed evidence search, decided per group | canonical, evidence, evidence_types .blood | done; the calls into member rows are marked `member rows:` |
 | checker/conditional.rs, members.rs | 802 | member rows: re-check to a fixed point, AST rewrite | - | not ported |
+| checker/canonical.rs | 1,885 | typed evidence search, decided per group | - | not ported |
+| checker/conditional.rs, members.rs | 802 | member rows: re-check to a fixed point, AST rewrite | conditional, members .blood | done, but folds with needs (they come from canonical.rs) and `member_reports` |
 | checker/task.rs, wait.rs | 254 | walk | - | not ported |
-| checker/export.rs, gate, compile, labels, provisions, lib | 701 | signatures; elaboration of the program | - | not ported |
+| labels.rs, provisions.rs, gate.rs, lib.rs | 340 | elaboration of the program | labels, provisions, provision_check, pipeline .blood | done |
+| checker/export.rs, compile.rs | 361 | signatures | - | not ported |
 
 Next, in order: requests, tasks and `Wait`, provisions, implementation expressions, member
 rows, signatures and elaboration.

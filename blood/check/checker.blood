@@ -286,6 +286,11 @@ struct Checker {
     stateful: Vec<str> = []
     /// The types every expression was checked at, for the ownership pass.
     expr_types: Map<ExprKey, Vec<Ty>>
+    members: MemberExpansion
+    provision_plans: Map<core.Span, Plan>
+    provision_checks: Vec<DeferredPlan> = []
+    /// Per list with several surviving entries of one generic effect: their keys.
+    provision_keys: Vec<Vec<KeyedEntry>> = []
     /// Constructs this port cannot check, in the order they were met.
     unported: Vec<str> = []
     // --- implementation selection (canonical.blood, evidence.blood) ---
@@ -368,6 +373,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()
         unused_params: Map.new()
+        members: MemberExpansion.new(), provision_plans: Map.new()
     }
 }
 

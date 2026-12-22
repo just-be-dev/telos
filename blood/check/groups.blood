@@ -305,7 +305,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     }
     c.decide_sites()
     c.route_group_calls()
-    // member rows: export_prerequisites of each implementation of the group.
+    for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) { c.export_prerequisites(d, sigs[k]) } }
     c.check_deferred()
     c.report_violations()
     c.report_shared_installs()
@@ -440,14 +440,12 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 
 fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
 
-/// Check a parsed program. When `unported` is set, the program uses something this port
-/// does not support and the other fields are not a verdict.
-pub fn check(written: ast.Program) -> CheckReport {
+/// One run of the checker over a desugared program (`Checker::run`).
+fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
-    if gate(written) is .Some(what) { return CheckReport { status: .Incomplete, diagnostics: [], types: [], elaboration: Elaboration.new(), unported: .Some(what.clone()) } }
     // Wait is always in scope.
     c.prelude_ops = ["Sleep", "Receive"]
-    let lifted = lift(written)
+    c.members = lifted.members.clone()
     for n in lifted.library { let _ = c.library.insert(n.clone()) }
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
     c.store.includes = lifted.includes.clone()
@@ -458,11 +456,12 @@ pub fn check(written: ast.Program) -> CheckReport {
     c.collect_canonicals(p)
     c.check_groups(p)
     c.report_consequential()
+    c.validate_provisions()
     let types: Vec<DeclType> = []
     let has_error = Status.of(c.diags) == Status.Rejected
     for n in c.order.clone() {
         // The prelude's declarations are the library's, not the program's.
-        if c.library.contains(n) || n.starts_with(syntax.STANDARD_ITERATE) { continue }
+        if n.starts_with("#members:") || c.library.contains(n) || n.starts_with(syntax.STANDARD_ITERATE) { continue }
         let .Some(g) = c.decls.lookup(n) else { continue }
         let .Some(scheme) = c.globals.lookup(n) else { continue }
         if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
@@ -472,20 +471,25 @@ pub fn check(written: ast.Program) -> CheckReport {
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
+    let analyzed = if c.members.is_empty() { p.clone() } else { c.members.program(p) }
     let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()) }
-    for d in analyze_ownership(p, move checked) { found.push(d.clone()) }
+    for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
+    for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(found)
     let unported: Option<str> = .None
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
     let elaboration = Elaboration.new()
-    let insertions = c.insertions.clone()
-    insertions.sort_by { a, b => a.span.cmp(b.span) }
-    for i in insertions {
-        let n = elaboration.insertions.len()
-        if n == 0 || elaboration.insertions[n - 1] != i { elaboration.insertions.push(i) }
-    }
+    elaboration.insertions = sorted_insertions(c.insertions)
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
-    CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }, plans: c.provision_plans.clone(), members: c.members.clone() }
+}
+
+/// By span, each once.
+fn sorted_insertions(items: Vec<Insertion>) -> Vec<Insertion> {
+    let out = items.clone()
+    out.sort_by { a, b => a.span.cmp(b.span) }
+    out.dedup()
+    out
 }

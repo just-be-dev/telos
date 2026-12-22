@@ -1,7 +1,7 @@
-/// Desugaring before checking (port of telos-check/src/lift.rs): the traversal prelude and
-/// the requests of `for` loops, interface inclusion (spec §5.6.5) and implementation spreads
-/// (§6.1.2). Inclusion with type arguments is gated. Implementation expressions, constructor
-/// paths and member rows are not ported.
+/// Desugaring before checking (port of telos-check/src/lift.rs): the traversal prelude, interface
+/// inclusion (spec §5.6.5), member rows (lift_rows.blood), constructor paths
+/// (lift_constructors.blood), implementation expressions (lift_expressions.blood) and spreads
+/// (§6.1.2). The rewrites that need the checker's evidence are in install.blood.
 namespace check
 
 struct LiftError {
@@ -17,6 +17,7 @@ struct Lifted {
     includes: Map<str, Vec<str>>
     /// The declarations of the traversal prelude linked into the program.
     library: Vec<str>
+    members: MemberExpansion
 }
 
 /// An operation with the interface declaring it.
@@ -36,55 +37,111 @@ struct Expansion {
     errors: Vec<LiftError>
 }
 
-fn lift(written: ast.Program) -> Lifted {
-    let p = written.clone()
-    let library = syntax.link_iterate(mut p)
-    syntax.visit_expressions(mut p) { e => add_traversal(mut e) }
-    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library }
+/// Desugar `p`. Idempotent.
+fn lift(p: ast.Program) -> Lifted {
+    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library: [], members: MemberExpansion.new() }
+    out.library = syntax.link_iterate(mut out.program)
+    expand_inclusions(mut out)
+    expand_member_rows(mut out)
+    expand_constructors(mut out.program, mut out.errors)
+    lift_expressions(mut out)
+    expand_spreads(mut out)
+    out
+}
+
+fn expand_inclusions(mut out: Lifted) {
     let x = Expansion { effects: Map.new(), done: Map.new(), errors: [] }
-    for d in p.decls { if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
+    for d in out.program.decls { if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
     // Source order, so a cycle is reported from its first declaration.
-    for d in p.decls {
+    for d in out.program.decls {
         if d is .Effect(e) {
             let path: Vec<str> = []
             let _ = x.expand(e.name.name, mut path)
         }
     }
     for i in 0..out.program.decls.len() {
-        let ready: Option<Expanded> = .None
-        if p.decls[i] is .Effect(e) { if !e.includes.is_empty() { ready = x.done.lookup(e.name.name) ?? .None } }
-        if ready is .Some(r) { if p.decls[i] is .Effect(e) {
-            let decl = e.clone()
-            decl.cases = []
-            for o in r.ops { decl.cases.push(o.op.clone()) }
-            out.includes.insert(e.name.name.clone(), r.included.clone())
-            out.program.decls[i] = .Effect(decl)
-        } }
+        let next: Option<ast.EffectDecl> = .None
+        if out.program.decls[i] is .Effect(e) {
+            let ready: Option<Expanded> = .None
+            if !e.includes.is_empty() { ready = x.done.lookup(e.name.name) ?? .None }
+            if ready is .Some(r) {
+                let decl = e.clone()
+                decl.cases = []
+                for o in r.ops { decl.cases.push(o.op.clone()) }
+                out.includes.insert(e.name.name.clone(), r.included.clone())
+                next = .Some(move decl)
+            }
+        }
+        if move next is .Some(decl) { out.program.decls[i] = .Effect(move decl) }
     }
-    out.errors = x.errors.clone()
-    expand_spreads(mut out)
+    out.errors.append_move(std.mem.replace(mut x.errors, []))
+}
+
+fn same_types(a: Vec<ast.Type>, b: Vec<ast.Type>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !same_type(a[i], b[i]) { return false } }
+    true
+}
+
+/// Equality of annotations but for their spans.
+fn same_type(a: ast.Type, b: ast.Type) -> bool {
+    if a.kind is .Name { name, args } { if b.kind is .Name { name: other, args: others } { return name.name == other.name && same_types(args, others) } }
+    if a.kind is .Tuple(xs) { if b.kind is .Tuple(ys) { return same_types(xs, ys) } }
+    if a.kind is .Union(xs) { if b.kind is .Union(ys) { return same_types(xs, ys) } }
+    if a.kind is .Record { fields, rest } { if b.kind is .Record { fields: others, rest: other } {
+        let tails = match rest {
+            .Some(x) => if other is .Some(y) { x.name == y.name } else { false }
+            .None => other.is_none()
+        }
+        if !tails || fields.len() != others.len() { return false }
+        for i in 0..fields.len() { if fields[i].name.name != others[i].name.name || !same_type(fields[i].ty, others[i].ty) { return false } }
+        return true
+    } }
+    // Unresolved holes and computation rows stay distinct.
+    a == b
+}
+
+/// Whether two paths reach the same operation. Both must start at the same declaration;
+/// substituted arguments can be written at different include sites, so their spans need not agree.
+fn same_operation(a: ast.OpCase, b: ast.OpCase) -> bool {
+    if a.name != b.name || a.params.len() != b.params.len() { return false }
+    for i in 0..a.params.len() { if a.params[i].name != b.params[i].name || !same_type(a.params[i].ty, b.params[i].ty) { return false } }
+    match a.answer {
+        .Some(x) => if b.answer is .Some(y) { same_type(x, y) } else { false }
+        .None => b.answer.is_none()
+    }
+}
+
+fn substitute_types(items: Vec<ast.Type>, map: Map<str, ast.Type>) -> Vec<ast.Type> {
+    let out: Vec<ast.Type> = []
+    for t in items { out.push(substitute_type(t, map)) }
     out
 }
 
-/// Give a `for` loop its requests (spec §2.2): `Iterate.Start(#source)` and
-/// `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the checker
-/// records one resolution site for the loop and routes them alike.
-fn add_traversal(mut e: ast.Expr) {
-    let next: Option<ast.Loop> = .None
-    if e.kind is .Loop(l) { if l.view().kind is .For { traversal, .. } { if traversal.is_none() { next = .Some(l.view().to_owned()) } } }
-    let .Some(found) = next else { return }
-    let l = found.clone()
-    let anchor = core.Span.new(e.span.start, e.span.start + 3)
-    let made = ast.Traversal { anchor, start: iterate_request("Start", [ast.TRAVERSAL_SOURCE], anchor), next: iterate_request("Next", [ast.TRAVERSAL_SOURCE, ast.TRAVERSAL_STATE], anchor) }
-    if found.kind is .For { binder, items, .. } { l.kind = .For { binder: binder.clone(), items: items.clone(), traversal: .Some(Box.new(made)) } }
-    e.kind = .Loop(Box.new(l))
-}
-
-fn iterate_request(op: str, names: Vec<str>, at: core.Span) -> ast.Expr {
-    let args: Vec<ast.Arg> = []
-    for n in names { args.push(.Expr(ast.Expr { kind: .Var(n.clone()), span: at })) }
-    let callee = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(syntax.ITERATE), span: at }), name: ast.Ident { name: op.clone(), span: at } }, span: at }
-    ast.Expr { kind: .Call { callee: Box.new(callee), args, open: at }, span: at }
+/// `t` with the names of `map` replaced.
+fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
+    if map.is_empty() { return t.clone() }
+    let kind: ast.TypeKind = match t.kind {
+        .Name { name, args } => {
+            if args.is_empty() { return map.lookup(name.name) ?? t.clone() }
+            .Name { name: name.clone(), args: substitute_types(args, map) }
+        }
+        .Tuple(items) => .Tuple(substitute_types(items, map))
+        .Union(items) => .Union(substitute_types(items, map))
+        .Record { fields, rest } => {
+            let out: Vec<ast.FieldType> = []
+            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute_type(f.ty, map) }) }
+            .Record { fields: move out, rest: rest.clone() }
+        }
+        .Fn { params, ret, reqs } => {
+            let result: Option<Box<ast.Type>> = .None
+            if ret is .Some(r) { result = .Some(Box.new(substitute_type(r.view(), map))) }
+            .Fn { params: substitute_types(params, map), ret: move result, reqs: reqs.clone() }
+        }
+        .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: rows.clone() }
+        .Hole | .Spread(_) => t.kind.clone()
+    }
+    ast.Type { kind: move kind, span: t.span }
 }
 
 fn Expansion.fail_(mut x: Expansion, code: str, move message: str, at: core.Span) { x.errors.push(LiftError { code: code.clone(), message: move message, at }) }
@@ -122,17 +179,22 @@ fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<E
             failed = true
             continue
         }
+        let map: Map<str, ast.Type> = Map.new()
+        for i in 0..inner.type_params.len() { map.insert(inner.type_params[i].name.clone(), inc.args[i].clone()) }
         for o in e.ops {
-            let op = o.op.name.name.clone()
-            let other: Option<str> = .None
-            for q in ops { if q.op.name.name == op { other = .Some(q.origin.clone()) } }
-            if other is .Some(prior) {
+            let case = o.op.clone()
+            for q in mut case.params { q.ty = substitute_type(q.ty, map) }
+            if o.op.answer is .Some(t) { case.answer = .Some(substitute_type(t, map)) }
+            let op = case.name.name.clone()
+            let other: Option<u64> = .None
+            for i in 0..ops.len() { if ops[i].op.name.name == op && other.is_none() { other = .Some(i) } }
+            if other is .Some(i) {
                 // A diamond is the same nominal operation along two paths.
-                if prior != o.origin {
-                    x.fail_(INCLUSION, "$name has two operations named $op ($prior.$op and ${o.origin}.$op); qualified clauses are not supported by this implementation", inc.span)
+                if ops[i].origin != o.origin || !same_operation(ops[i].op, case) {
+                    x.fail_(INCLUSION, "$name has two operations named $op (${ops[i].origin}.$op and ${o.origin}.$op); qualified clauses are not supported by this implementation", inc.span)
                     failed = true
                 }
-            } else { ops.push(o.clone()) }
+            } else { ops.push(OpOrigin { op: move case, origin: o.origin.clone() }) }
         }
         if !list_has(included, target) { included.push(target) }
         for n in e.included { if !list_has(included, n) { included.push(n.clone()) } }
@@ -143,7 +205,6 @@ fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<E
     result
 }
 
-/// `impl E#offset` is how an implementation expression is shown; a declared one shows its name.
 fn expand_spreads(mut out: Lifted) {
     let effects: Map<str, Vec<ast.OpCase>> = Map.new()
     for d in out.program.decls { if d is .Effect(e) { effects.insert(e.name.name.clone(), e.cases.clone()) } }
@@ -163,9 +224,9 @@ fn expand_spreads(mut out: Lifted) {
             }
         }
         if unknown is .Some(s) {
-            out.errors.push(LiftError { code: UNKNOWN_NAME, message: "..${s.name} spreads ${s.name}, which is not a parameter of ${d.name.name}", at: s.span })
+            out.errors.push(LiftError { code: UNKNOWN_NAME, message: "..${s.name} spreads ${s.name}, which is not a parameter of ${d.display_name()}", at: s.span })
         } else if spreads.len() > 1 {
-            out.errors.push(LiftError { code: HANDLER, message: "${d.name.name} spreads more than one source; only one spread is supported by this implementation", at: spreads[1].span })
+            out.errors.push(LiftError { code: HANDLER, message: "${d.display_name()} spreads more than one source; only one spread is supported by this implementation", at: spreads[1].span })
         } else {
             for op in effects.lookup(d.effect.name) ?? [] {
                 let written = false

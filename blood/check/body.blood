@@ -23,6 +23,7 @@ fn Checker.fn_boundary(mut c: Checker, name: str, declared: Option<Ty>) -> Bound
 fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     let .Fn(params, ret, req) = sig else { return }
     let name = d.name.name.clone()
+    c.begin_rows(name, params, req)
     c.enter_type_params(name)
     let written = c.effect_args_here.clone()
     let saved_env = c.enter_body(name, d.reqs, written, .Fn, .Some(d.body.span))
@@ -40,6 +41,7 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     let completed = c.complete(c.pop_boundary(), declared, name, .Value, .Some(d.body.span))
     if declared.is_none() { let _ = c.unify(TYPE_MISMATCH, d.span, "", completed, ret.view()) }
     c.pop_req_frame()
+    c.end_rows(sig, d.span)
     c.scope = move saved
     c.site_env = move saved_env
     c.type_params = []

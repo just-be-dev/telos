@@ -67,6 +67,10 @@ fn Checker.tail(mut c: Checker, e: ast.Expr) {
         .Block(b) => { let _ = c.block(b, true) }
         .If(i) if i.view().otherwise.is_some() => { let _ = c.if_(i.view(), true, .None) }
         .Match(m) => { let _ = c.match_(m.view(), e.span, true, .None) }
+        .With(w) if is_empty_list(w.view().implementation) => {
+            c.provision_plans.insert(w.view().implementation.span, Plan { order: [], effects: [] })
+            c.tail(w.view().body)
+        }
         _ => {
             c.context = c.expected()
             let t = c.expr(e)
@@ -74,6 +78,9 @@ fn Checker.tail(mut c: Checker, e: ast.Expr) {
         }
     }
 }
+
+/// Whether `e` is `[]` as a provision, which installs nothing.
+fn is_empty_list(e: ast.Expr) -> bool { if e.kind is .Provision(items) { items.is_empty() } else { false } }
 
 /// Conditional construction can hide a result under any number of options.
 fn Checker.discards_result(c: Checker, ty: Ty) -> bool {
@@ -99,8 +106,14 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             if declared is .Some(d) { if d is .Fn(_, _, _) { follow = false } }
             let needs: Option<Needs> = .None
             c.consuming = follow
+            let over: Option<str> = if follow { c.member_function(init) } else { .None }
+            if over.is_some() { c.members.rows.callback = .Some(init.span) }
             let t = c.expr(init)
             c.consuming = false
+            if over is .Some(n) {
+                c.members.rows.callback = .None
+                if t is .Fn(_, _, q) { c.row_call(n, init.span, init.anchor(), q) }
+            }
             if follow { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { needs = .Some(v.needs.clone()) } }
             if declared is .Some(d) {
                 let context = if name.name.starts_with("#binding") { "The annotated pattern" } else { "let ${name.name}" }
@@ -297,8 +310,13 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Return(value) => c.return_(value, e.span)
         .Forward { .. } => c.not_ported("full-row forwarding *")
-        .Provision(_) => c.not_ported("provision list")
-        .Impl(_) => c.not_ported("implementation expression")
+        // Checked by `with_`.
+        .Provision(_) => .Unknown
+        // `lift` replaced every implementation expression before checking.
+        .Impl(d) => {
+            c.error(HANDLER, "This implementation expression could not be lifted to a declaration", d.view().span)
+            .Unknown
+        }
         .Request(_, _) => c.not_ported("request description")
         // Added by the elaboration after checking.
         .Evidence(_) => .Unknown
@@ -460,6 +478,7 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
         if local.needs is .Some(n) { c.value_needs = .Some(ValueNeeds { needs: n.clone(), span }) }
         return local.ty.clone()
     }
+    if !c.want_callee_args && c.members.rows.callback != Option.Some(span) && c.members.rows.has(name) && c.globals.contains(name) { c.error(PATTERN, "Call a member-polymorphic function directly", span) }
     if c.globals.lookup(name) is .Some(scheme) { return c.global_value(name, scheme, span) }
     if c.decls.lookup(name) is .Some(g) {
         match g.kind {
@@ -686,7 +705,11 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
 fn Checker.contextual(mut c: Checker, name: str, hint: Option<Ty>, at: core.Span) -> Ty {
     let result: Ty = .Unknown
     if hint is .Some(h) { if h is .Fn(_, ret, _) { result = c.store.prune(ret.view()) } else { result = h.clone() } }
-    if result is .Union(_, _) || is_option(result) || is_result(result) { return c.selected_constructor(result, name, at) }
+    if result is .Union(_, _) || is_option(result) || is_result(result) {
+        let family: str = if result is .Union(n, _) { n.clone() } else if is_option(result) { OPTION_FAMILY.clone() } else { RESULT_FAMILY.clone() }
+        c.members.select(at, family, name)
+        return c.selected_constructor(result, name, at)
+    }
     c.error(UNKNOWN_NAME, ".$name needs a known constructor family. Qualify it with its type", at)
     .Unknown
 }
@@ -861,7 +884,7 @@ fn Checker.install_fails(mut c: Checker, name: str, at: core.Span) {
 }
 
 fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
-    if w.implementation.kind is .Provision(_) { return c.not_ported("provision list") }
+    if w.implementation.kind is .Provision(entries) { return c.with_provision(w, entries, span) }
     let t = c.expr(w.implementation)
     let q = c.store.prune(t)
     let at = w.implementation.anchor()
@@ -918,6 +941,30 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
 
 fn Checker.match_(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
     let subject = c.expr(m.scrutinee)
+    if c.open_row(m, subject, span) { return c.match_arms(m, subject, span, true, tail, hint) }
+    if c.expand_members(m, subject, span) is .Some(expanded) { return c.match_arms(expanded, subject, span, false, tail, hint) }
+    c.match_arms(m, subject, span, false, tail, hint)
+}
+
+/// The type `arm` matches. In a match over the selected row of a family, the remainder arm has the
+/// row without its first member.
+fn Checker.row_subject(mut c: Checker, m: ast.Match, arm: ast.MatchArm, subject: Ty) -> Ty {
+    let .Some(selected) = m.selected_row else { return subject.clone() }
+    let owner = selected.0.clone()
+    let narrow = selected.1 == Option.Some(arm.pattern.span)
+    let at = row_family(owner)
+    let tail = "${at.0}#row${at.1 + 1}"
+    let q = c.store.prune(subject)
+    if q is .Union(n, args) { if n == owner { return if narrow { .Union(tail, args.clone()) } else { subject.clone() } } }
+    if q is .Packed(f) { if c.store.prune(f.view()) is .Interface(n, args) { if n == owner {
+        return if narrow { .Packed(Box.new(.Interface(tail, args.clone()))) } else { subject.clone() }
+    } } }
+    c.error(PATTERN, "A bound label must match its own family", arm.span)
+    subject.clone()
+}
+
+/// `open`: the family of the label arms is the caller's (`Checker.open_row`).
+fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span, open: bool, tail: bool, hint: Option<Ty>) -> Ty {
     let columns: Vec<Ty> = [subject.clone()]
     let known = c.known_rows(columns)
     // The error set of a matched result before the patterns name any.
@@ -934,7 +981,8 @@ fn Checker.match_(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hin
     for arm in m.arms {
         c.scope.enter()
         let mark = c.store.assumptions()
-        if !c.pattern_refining(arm.pattern, subject) { patterns_ok = false }
+        let matched = c.row_subject(m, arm, subject)
+        if !open || !c.bind_member(arm, matched) { if !c.pattern_refining(arm.pattern, matched) { patterns_ok = false } }
         if raised is .Some(row) { c.narrow_errors(arm.pattern, rows, guarded, row, raised_names, columns) }
         let _ = c.check_binders(PATTERN, [arm.pattern.clone()], arm.span)
         if arm.guard is .Some(g) { c.guard(g) }
@@ -952,8 +1000,9 @@ fn Checker.match_(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hin
         rows.push([arm.pattern.clone()])
         guarded.push(arm.guard.is_some())
     }
-    if patterns_ok && !m.arms.is_empty() {
-        let r = try c.exhaustiveness(CoverageInput { rows, guarded, columns, span, known, literals_complete: false })
+    if open && c.has_member([result.clone()]) { c.error(PATTERN, "A hidden member type cannot escape a label match", span) }
+    if !open && patterns_ok && !m.arms.is_empty() {
+        let r = try c.exhaustiveness(CoverageInput { rows, guarded, columns, span, known, literals_complete: false, impossible: m.impossible_operations.clone() })
         match r {
             .Err(e) => c.error(PATTERN, e.reason.clone(), span)
             .Ok(r) => {
