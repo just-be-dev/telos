@@ -7,8 +7,15 @@ binary with it and judges the result as `conformance/src/runner.rs` does. The Ru
 is unclear, run a command through it.
 
     blood build telos.runtime.main -o out/telos-run        # whatever namespace your main is in
-    ~/work/conformance.py --bin out/telos-run              # every run of the corpora
-    ~/work/conformance.py --bin out/telos-run --against ~/work/tools/run-ref/target/release/telos-run-ref
+    REF=~/work/tools/run-ref/target/release/telos-run-ref
+    python3 -I ~/work/conformance.py --bin out/telos-run                  # 438 normative runs, 20 signatures
+    python3 -I ~/work/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
+    python3 -I ~/work/conformance.py --bin out/telos-run --against $REF   # also code, message, span, display
+    python3 -I ~/work/conformance.py --bin out/telos-run --against $REF --sweep test/lang/
+                                       # 255 pure entries of test/, std/, examples/, bench/
+
+The reference passes all of them. An `unsupported` event counts as pending, so partial ports get
+a true score; the harness lists the reasons by frequency.
 
 (Blood 0.0.19 refuses any `main` with `needs` other than the manifest's `entry:`, with the
 misleading `[solve] unsupported generics`. Delete the `entry:` line from `package.blood` and
@@ -34,7 +41,7 @@ every `main` builds by name.)
 | `{"resume": v}` | answer the pending request |
 | `{"cancel": true}` | cancel the pending request |
 | `{"reuse": "resume", "resume": v}`, `{"reuse": "cancel"}` | use the token consumed last again. Always a host failure; it changes nothing else. (4 steps in the corpus) |
-| `{"signature": name}` | the entry's parameter names and requirement row, in order (35 in the corpus). Optional: `unsupported` counts as pending |
+| `{"signature": name}` | the entry's parameter names and requirement row, in order (20 in the corpus). Optional: `unsupported` counts as pending |
 
 ## Events
 
