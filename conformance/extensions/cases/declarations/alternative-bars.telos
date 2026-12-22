@@ -1,0 +1,53 @@
+// The `|` before the first alternative of a type, a machine state or an error set
+// is optional on the line of the `=` (§2.3.3, §6.5, §8.5). A lone name is the
+// exception: `type Count = Int` is an alias, `type Only = | One` a constructor.
+type Answer = Text(String) | Number(Int) | Nothing
+type Barred = | Letters(String) | Digits(Int)
+type Boxed<T> = Box(T)
+type Pair = Left | Right
+    | Neither
+type All = ..Pair | Extra
+type Only = | One
+type Count = Int
+
+error Missing
+error Busy
+error Trouble = | Missing | Busy
+
+machine door() {
+    effect = Push -> Int
+    state = Closed | Open(times: Int)
+    initial Closed
+    Closed, Push => (Open(1), 0)
+    Open(n), Push => (Open(n + 1), n)
+}
+
+fn weight(answer: Answer) -> Int {
+    match answer {
+        Text(_) => 1
+        Number(n) => n
+        Nothing => 0
+    }
+}
+
+fn side(all: All) -> Int {
+    match all {
+        Left => 1
+        Right => 2
+        Neither => 3
+        Extra => 4
+    }
+}
+
+fn main() -> (Int, Int, Int, Int) {
+    let Box(count) = Box(5)
+    let same: Count = count
+    let one = match One {
+        One => 1
+    }
+    (weight(Text("a")) + weight(Number(6)) + weight(Nothing), side(Neither) + side(Extra), same, one)
+}
+
+fn pushed() -> (Int, Int, Int) {
+    (Door.Push, Door.Push, Door.Push) given door()
+}

@@ -192,6 +192,44 @@ mod tests {
         assert!(format_one(&program, "fn f(){ g( // retain\n) {} }").contains("// retain"));
     }
 
+    #[test]
+    fn leading_bars() {
+        let program = formatter();
+        for (input, expected) in [
+            ("type T = | A(Int) | B", "type T = A(Int) | B\n"),
+            ("type T = A(Int) | B", "type T = A(Int) | B\n"),
+            ("pub opaque type T<X> =|A(X)", "pub opaque type T<X> = A(X)\n"),
+            ("type T = | ..U | A", "type T = ..U | A\n"),
+            // A lone name without its bar would be an alias.
+            ("type T = | A", "type T = | A\n"),
+            ("type T = A", "type T = A\n"),
+            ("type T =\n| A", "type T =\n    | A\n"),
+            ("type T =\n| A | B", "type T =\n    | A | B\n"),
+            // One alternative on its own line puts the first there too.
+            ("type T = | A\n| B", "type T =\n    | A\n    | B\n"),
+            ("type T = A // a\n| B // b", "type T =\n    | A // a\n    | B // b\n"),
+            // The layout of one declaration does not reach its neighbours.
+            (
+                "type T = | A | B\ntype U = | C\ntype V = | D\n| E",
+                "type T = A | B\ntype U = | C\ntype V =\n    | D\n    | E\n",
+            ),
+            ("type T = // why\n| A | B", "type T = // why\n    | A | B\n"),
+            ("effect E = | Go(Int) -> Int | Stop", "effect E = Go(Int) -> Int | Stop\n"),
+            ("effect E = | Stop", "effect E = Stop\n"),
+            ("effect E = Go\n| Stop", "effect E =\n    | Go\n    | Stop\n"),
+            ("error E = | A | ..B", "error E = A | ..B\n"),
+            ("error E =\nA\n| B", "error E =\n    | A\n    | B\n"),
+            (
+                "machine m() {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}",
+                "machine m() {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n",
+            ),
+        ] {
+            assert_eq!(format_one(&program, input), expected, "{input}");
+        }
+        // Dropping this bar would leave the name on a line of its own.
+        assert!(format_one(&program, "type T = | // why\nA | B").contains("= | // why\n"));
+    }
+
     // Regression for the report from the std/cli work (telos-172): a trailing
     // closure whose body has several lines lost its indentation. Every body
     // line sits one level below the line that opens the closure, whatever the

@@ -319,6 +319,14 @@ type EditorEvent =
     | Save
 ```
 
+```ebnf
+type_decl     = "type" Constructor [ type_parameters ] "=" ( union | type )
+union         = [ "|" ] alternative { "|" alternative }
+alternative   = Constructor [ "(" operation_param { "," operation_param } ")" ] | ".." type
+```
+
+Only the first `|` is optional, and only when the first alternative follows the `=` on the same line, as for operation cases (§5). An alternative that starts its own line begins with `|`, the first one included. A single name after the `=` is a type: `type T = A` is an alias of `A`, and `type T = | A` declares a constructor `A`. Keep the `|` in that one case. The `|` changes nothing else, so `type T = A | B` and `type T = | A | B` declare the same union, and so do `type T = A(Int)` and `type T = | A(Int)`.
+
 A `Click(p)` can inhabit all three unions containing that constructor. Two declarations named `Open` in `DoorState` and `ConnectionState` remain distinct even with identical payloads. Use `DoorState.Open` when the short name is ambiguous. Repeated expansion of the same identity with the same payload contributes one case. Reject incompatible instantiations of one identity in the same row. Opaque types preserve their abstraction boundary.
 
 **Qualified selection.** A named type may qualify a visible constructor. An applied effect interface may qualify an operation (§5.6.1). In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.

@@ -117,11 +117,15 @@ export const grammar = {
     },
 
     "type-declaration": {
-      comment: "type is contextual: a declaration keyword only before an upper-case name.",
-      match: R`(?:^|(?<=\bpub\s|\bopaque\s))\s*(type)\s+(${UP})`,
+      comment:
+        "type is contextual: a declaration keyword only before an upper-case name. The tail is a first case without its |, which ( or | tells from a type.",
+      match: R`(?:^|(?<=\bpub\s|\bopaque\s))\s*(type)\s+(${UP})(?:(<[^<>=]*>)?\s*(=)\s*(${UP})(?=\(|\s*\|))?`,
       captures: {
         1: { name: "storage.type.type.telos" },
         2: { name: "entity.name.type.telos" },
+        3: { patterns: [{ include: "#type-arguments" }] },
+        4: { name: "keyword.operator.assignment.telos" },
+        5: { name: "entity.name.type.variant.telos" },
       },
     },
 
@@ -338,8 +342,12 @@ export const grammar = {
       comment: "state = ... and initial ... inside a machine; both words are contextual.",
       patterns: [
         {
-          match: R`^\s*(state)\s*(?==(?!=))`,
-          captures: { 1: { name: "storage.type.state.telos" } },
+          match: R`^\s*(state)\s*(?:(=)\s*(${UP})(?=\(|\s*\|)|(?==(?!=)))`,
+          captures: {
+            1: { name: "storage.type.state.telos" },
+            2: { name: "keyword.operator.assignment.telos" },
+            3: { name: "entity.name.type.variant.telos" },
+          },
         },
         {
           comment:
@@ -349,7 +357,7 @@ export const grammar = {
         },
         {
           comment:
-            "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line.",
+            "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line. A first case without its | is matched with type or state.",
           match: R`(?:^\s*|(?<==)\s*)(\|)\s*(${UP})\b|(\|)\s*(${UP})\b(?=\s*(?:\(|\||$|//))`,
           captures: {
             1: { name: "punctuation.separator.alternative.telos" },

@@ -81,6 +81,9 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Declare `effect Default<T> = Value -> T` (§5) | Accept. Identical to `effect Default<T> = \| Value -> T`. |
 | Declare `effect E =` with `A -> Int` on the next line (§5) | Reject the syntax. A case on its own line starts with `\|`. |
 | Declare `effect E = A B`, `effect E = \| \| A`, `effect E = A \| \| B` or `effect E = A \|` | Reject the syntax. Only the first `\|` is optional. |
+| Declare `type T = A(Int) \| B` or `type T = \| A(Int) \| B` (§2.3.3) | Accept. Both declare the same union. |
+| Declare `type T = Int` and `type U = \| Int` | `T` is an alias of `Int`. `U` is a union whose constructor is named `Int`. |
+| Declare `type T =` with `A(Int)` on the next line, or `type T = \| \| A` | Reject the syntax. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
 | Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |
 | Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |

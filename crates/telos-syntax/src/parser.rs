@@ -366,6 +366,13 @@ impl Parser<'_> {
         token
     }
 
+    /// Give the token at `pos`, already consumed, a layout role.
+    fn mark(&mut self, pos: usize, role: LayoutRole) {
+        if let Some(slot) = self.roles.get_mut(pos) {
+            *slot = role;
+        }
+    }
+
     fn text(&self, token: &Token) -> &str {
         let span = Span::new(token.span.start - self.base, token.span.end - self.base);
         self.source.slice(span).unwrap_or("")
@@ -772,9 +779,10 @@ impl Parser<'_> {
     ) -> PResult<Vec<OpCase>> {
         let mut cases: Vec<OpCase> = Vec::new();
         let mut first = true;
+        let mut unmarked = None;
         loop {
             if self.is_sym(Symbol::Bar) {
-                self.next_as(LayoutRole::Variant);
+                self.next_as(if first { LayoutRole::VariantFirst } else { LayoutRole::Variant });
             } else if first
                 && (self.is_ident() || self.is_upper_at(0) || self.is_sym(Symbol::DotDot))
             {
@@ -783,6 +791,7 @@ impl Parser<'_> {
                         self.error_here("An operation case on its own line starts with `|`")
                     );
                 }
+                unmarked = Some(self.pos);
             } else {
                 break;
             }
@@ -837,6 +846,9 @@ impl Parser<'_> {
             let span = self.span_from(name.span.start);
             cases.push(OpCase { name, params, answer, span });
         }
+        if let Some(pos) = unmarked {
+            self.mark(pos, LayoutRole::VariantName);
+        }
         Ok(cases)
     }
 
@@ -847,9 +859,12 @@ impl Parser<'_> {
         let name = self.expect_upper()?;
         if self.is_sym(Symbol::Eq) && !self.peek().newline_before {
             self.next();
-            if self.is_sym(Symbol::Bar) {
-                self.next();
-            }
+            let unmarked = if self.is_sym(Symbol::Bar) {
+                self.next_as(LayoutRole::VariantFirst);
+                None
+            } else {
+                Some(self.pos)
+            };
             let mut members = Vec::new();
             loop {
                 let spread = self.is_sym(Symbol::DotDot);
@@ -860,7 +875,10 @@ impl Parser<'_> {
                 if !self.is_sym(Symbol::Bar) {
                     break;
                 }
-                self.next();
+                self.next_as(LayoutRole::Variant);
+            }
+            if let Some(pos) = unmarked {
+                self.mark(pos, LayoutRole::VariantName);
             }
             let span = self.span_from(start);
             let set = ErrorSetDecl { name, members, grouped: false, span };
@@ -900,7 +918,7 @@ impl Parser<'_> {
 
     // --- type declarations (spec §2.3) ---------------------------------------
 
-    /// `type Name<T, ...> = Type` or `type Name<T, ...> = | Ctor(T, ...) | ..Union<X>`.
+    /// `type Name<T, ...> = Type` or `type Name<T, ...> = Ctor(T, ...) | ..Union<X>`.
     fn type_decl(&mut self) -> PResult<TypeDecl> {
         let start = self.next().span.start; // `type`
         let name = self.expect_upper()?;
@@ -916,7 +934,7 @@ impl Parser<'_> {
             self.expect_as(Symbol::Gt, LayoutRole::GenericClose)?;
         }
         self.expect_sym(Symbol::Eq)?;
-        let body = if self.is_sym(Symbol::Bar) {
+        let body = if self.is_sym(Symbol::Bar) || self.at_alternatives(0) {
             TypeBody::Union(self.alternatives()?)
         } else {
             TypeBody::Alias(self.ty()?)
@@ -924,36 +942,80 @@ impl Parser<'_> {
         Ok(TypeDecl { name, params, body, span: self.span_from(start) })
     }
 
-    fn alternatives(&mut self) -> PResult<Vec<Alternative>> {
-        let mut alternatives = Vec::new();
-        while self.is_sym(Symbol::Bar) {
-            self.next_as(LayoutRole::Variant);
-            if self.is_sym(Symbol::DotDot) {
-                self.next();
-                alternatives.push(Alternative::Spread(self.ty()?));
-                continue;
-            }
-            let name = self.expect_upper()?;
-            let fields = if self.at_same_line_paren() {
-                self.comma_list(|p| {
-                    let start = p.start();
-                    let name = if p.is_ident() && p.is_sym_at(Symbol::Colon, 1) {
-                        let name = p.expect_ident()?;
-                        p.next();
-                        Some(name)
-                    } else {
-                        None
-                    };
-                    let ty = p.ty()?;
-                    Ok(OpParam { name, ty, span: p.span_from(start) })
-                })?
+    /// Whether the tokens `k` ahead can only start alternatives, never a type, so
+    /// that no `|` is needed to tell the two apart: `..Union`, `Ctor(` or `Ctor |`.
+    /// A single `Ctor` is a type name; as an alternative it is written `| Ctor`.
+    fn at_alternatives(&self, k: usize) -> bool {
+        self.is_sym_at(Symbol::DotDot, k)
+            || (self.is_upper_at(k)
+                && (self.is_sym_at(Symbol::Bar, k + 1)
+                    || (self.is_sym_at(Symbol::LParen, k + 1)
+                        && !self.peek_at(k + 1).newline_before)))
+    }
+
+    /// The `|` of the first alternative, optional where [`Self::at_alternatives`]
+    /// holds and that alternative is on the line of the `=`. Returns the position of
+    /// a first alternative written without it, to mark once it is parsed.
+    fn first_bar(&mut self) -> PResult<Option<usize>> {
+        if self.is_sym(Symbol::Bar) {
+            self.next_as(if self.at_alternatives(1) {
+                LayoutRole::VariantFirst
             } else {
-                Vec::new()
-            };
-            let span = self.span_from(name.span.start);
-            alternatives.push(Alternative::Ctor { name, fields, span });
+                LayoutRole::VariantOnly
+            });
+            return Ok(None);
+        }
+        if self.peek().newline_before {
+            return Err(self.error_here("An alternative on its own line starts with `|`"));
+        }
+        Ok(Some(self.pos))
+    }
+
+    /// The `|` before a later alternative, if there is one.
+    fn next_bar(&mut self) -> bool {
+        let bar = self.is_sym(Symbol::Bar);
+        if bar {
+            self.next_as(LayoutRole::Variant);
+        }
+        bar
+    }
+
+    fn alternatives(&mut self) -> PResult<Vec<Alternative>> {
+        let unmarked = self.first_bar()?;
+        let mut alternatives = vec![self.alternative()?];
+        while self.next_bar() {
+            alternatives.push(self.alternative()?);
+        }
+        if let Some(pos) = unmarked {
+            self.mark(pos, LayoutRole::VariantName);
         }
         Ok(alternatives)
+    }
+
+    fn alternative(&mut self) -> PResult<Alternative> {
+        if self.is_sym(Symbol::DotDot) {
+            self.next();
+            return Ok(Alternative::Spread(self.ty()?));
+        }
+        let name = self.expect_upper()?;
+        let fields = if self.at_same_line_paren() {
+            self.comma_list(|p| {
+                let start = p.start();
+                let name = if p.is_ident() && p.is_sym_at(Symbol::Colon, 1) {
+                    let name = p.expect_ident()?;
+                    p.next();
+                    Some(name)
+                } else {
+                    None
+                };
+                let ty = p.ty()?;
+                Ok(OpParam { name, ty, span: p.span_from(start) })
+            })?
+        } else {
+            Vec::new()
+        };
+        let span = self.span_from(name.span.start);
+        Ok(Alternative::Ctor { name, fields, span })
     }
 
     // --- machines (spec §6.5) ------------------------------------------------
@@ -1027,10 +1089,10 @@ impl Parser<'_> {
         }
         self.next();
         self.next();
-        let state = if self.is_sym(Symbol::Bar) {
+        let state = if self.is_sym(Symbol::Bar) || self.at_alternatives(0) {
+            let unmarked = self.first_bar()?;
             let mut cases: Vec<StateCase> = Vec::new();
-            while self.is_sym(Symbol::Bar) {
-                self.next_as(LayoutRole::Variant);
+            loop {
                 let case = self.expect_upper()?;
                 if cases.iter().any(|c| c.name.name == case.name) {
                     return Err(syntax_error(format!("Duplicate state {}", case.name), case.span));
@@ -1039,6 +1101,12 @@ impl Parser<'_> {
                     if self.at_same_line_paren() { self.param_list()? } else { Vec::new() };
                 let span = self.span_from(case.span.start);
                 cases.push(StateCase { name: case, fields, span });
+                if !self.next_bar() {
+                    break;
+                }
+            }
+            if let Some(pos) = unmarked {
+                self.mark(pos, LayoutRole::VariantName);
             }
             MachineState::Cases(cases)
         } else {

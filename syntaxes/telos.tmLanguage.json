@@ -197,14 +197,27 @@
       ]
     },
     "type-declaration": {
-      "comment": "type is contextual: a declaration keyword only before an upper-case name.",
-      "match": "(?:^|(?<=\\bpub\\s|\\bopaque\\s))\\s*(type)\\s+([A-Z][A-Za-z0-9_]*)",
+      "comment": "type is contextual: a declaration keyword only before an upper-case name. The tail is a first case without its |, which ( or | tells from a type.",
+      "match": "(?:^|(?<=\\bpub\\s|\\bopaque\\s))\\s*(type)\\s+([A-Z][A-Za-z0-9_]*)(?:(<[^<>=]*>)?\\s*(=)\\s*([A-Z][A-Za-z0-9_]*)(?=\\(|\\s*\\|))?",
       "captures": {
         "1": {
           "name": "storage.type.type.telos"
         },
         "2": {
           "name": "entity.name.type.telos"
+        },
+        "3": {
+          "patterns": [
+            {
+              "include": "#type-arguments"
+            }
+          ]
+        },
+        "4": {
+          "name": "keyword.operator.assignment.telos"
+        },
+        "5": {
+          "name": "entity.name.type.variant.telos"
         }
       }
     },
@@ -548,10 +561,16 @@
       "comment": "state = ... and initial ... inside a machine; both words are contextual.",
       "patterns": [
         {
-          "match": "^\\s*(state)\\s*(?==(?!=))",
+          "match": "^\\s*(state)\\s*(?:(=)\\s*([A-Z][A-Za-z0-9_]*)(?=\\(|\\s*\\|)|(?==(?!=)))",
           "captures": {
             "1": {
               "name": "storage.type.state.telos"
+            },
+            "2": {
+              "name": "keyword.operator.assignment.telos"
+            },
+            "3": {
+              "name": "entity.name.type.variant.telos"
             }
           }
         },
@@ -565,7 +584,7 @@
           }
         },
         {
-          "comment": "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line.",
+          "comment": "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line. A first case without its | is matched with type or state.",
           "match": "(?:^\\s*|(?<==)\\s*)(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b|(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b(?=\\s*(?:\\(|\\||$|//))",
           "captures": {
             "1": {

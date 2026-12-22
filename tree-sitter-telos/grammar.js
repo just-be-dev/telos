@@ -156,25 +156,35 @@ module.exports = grammar({
 
     // --- type declarations (spec 5.3) ---------------------------------------
 
-    // type Plugin = { name: String }   type UserId = | UserId(String)
+    // type Plugin = { name: String }   type UserId = UserId(String)
     type_declaration: ($) => seq(
       'type',
       field('name', $.type_identifier),
       optional(field('type_parameters', $.type_parameters)),
       '=',
-      choice(repeat1($.type_alternative), field('type', $._type)),
+      choice($._type_alternatives, seq(optional($._same_line), field('type', $._type))),
     ),
 
-    type_alternative: ($) => seq(
-      '|',
-      choice(
-        seq('..', field('spread', $._type)),
-        seq(
-          field('name', $.type_identifier),
-          optional(field('fields', alias($._alternative_fields, $.fields))),
-        ),
+    // The `|` before the first alternative may be left out on the line of the `=`
+    // (_same_line), except before a lone `Ctor`, which is a type: `type T = | A`
+    // declares a constructor, `type T = A` an alias.
+    _type_alternatives: ($) => choice(
+      repeat1($.type_alternative),
+      seq($._same_line, alias($._lone_alternative, $.type_alternative), repeat($.type_alternative)),
+      seq($._same_line, alias($._nullary_case, $.type_alternative), repeat1($.type_alternative)),
+    ),
+
+    type_alternative: ($) => seq('|', choice($._lone_alternative, $._nullary_case)),
+
+    _lone_alternative: ($) => choice(
+      seq('..', field('spread', $._type)),
+      seq(
+        field('name', $.type_identifier),
+        field('fields', alias($._alternative_fields, $.fields)),
       ),
     ),
+
+    _nullary_case: ($) => field('name', $.type_identifier),
 
     // Same-line `(` only, like a state's fields.
     _alternative_fields: ($) => seq(
@@ -363,18 +373,27 @@ module.exports = grammar({
       repeat1(choice($.machine_clause, $.machine_group)),
     ),
 
-    // state = | Locked | Authenticated(account: Account)
+    // state = Locked | Authenticated(account: Account)
+    // state = | Locked      (one case; without the `|` it is a type)
     // state = Board
     state_declaration: ($) => seq(
       'state',
       '=',
-      choice(repeat1($.state_case), field('type', $._type)),
+      choice($._state_cases, seq(optional($._same_line), field('type', $._type))),
     ),
 
-    state_case: ($) => seq(
-      '|',
+    // The first `|` is optional as in _type_alternatives.
+    _state_cases: ($) => choice(
+      repeat1($.state_case),
+      seq($._same_line, alias($._payload_case, $.state_case), repeat($.state_case)),
+      seq($._same_line, alias($._nullary_case, $.state_case), repeat1($.state_case)),
+    ),
+
+    state_case: ($) => seq('|', choice($._payload_case, $._nullary_case)),
+
+    _payload_case: ($) => seq(
       field('name', $.type_identifier),
-      optional(field('fields', alias($._state_fields, $.fields))),
+      field('fields', alias($._state_fields, $.fields)),
     ),
 
     // Same-line `(` only: a setup statement may start with `(` on the next line.

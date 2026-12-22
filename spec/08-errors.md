@@ -248,7 +248,7 @@ Bare `err` and postfix `!` preserve an occurrence. `NotFound(id)` creates a new 
 
 **Proposed cause syntax.** Write `NewError(args) caused_by err` (or `ServiceUnavailable caused_by err` for a nullary error). This is a single error construction. Attach the bound occurrence on the right as a diagnostic cause without raising it. The construction raises only the fresh replacement, or captures it in `Err(ServiceUnavailable caused_by err)`. Only the replacement enters the error set. Captured outcomes and causes obey lifetime and sharing checks. Trace collection is host-configurable. Inspection of origin, trace and occurrence identity requires a diagnostic capability to preserve purity.
 
-**Core.** Named error unions are transparent aliases. Expand a named set with `..Name` in a union. Repeated identities merge. The alias cannot be constructed or matched as an additional error. Expansion adds no wrapper and preserves occurrence identity on forwarding. Grouped declarations introduce individual nominal identities and a union of those identities.
+**Core.** Named error unions are transparent aliases. Expand a named set with `..Name` in a union. Repeated identities merge. The alias cannot be constructed or matched as an additional error. A `|` before the first member is allowed and changes nothing. Expansion adds no wrapper and preserves occurrence identity on forwarding. Grouped declarations introduce individual nominal identities and a union of those identities.
 
 ```telos
 error LookupError = NotFound | Unavailable

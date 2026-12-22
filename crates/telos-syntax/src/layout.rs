@@ -40,8 +40,14 @@ pub enum LayoutRole {
     Infix,
     /// Second character of a multi-token operator.
     Joined,
-    /// Initial bar of an effect case or tagged union alternative.
+    /// Bar before a later alternative of a type, effect, error set or machine state.
     Variant,
+    /// Bar before the first alternative, which may be left out on the line of the `=`.
+    VariantFirst,
+    /// Bar before the only alternative, without which it would be a type: `type T = | A`.
+    VariantOnly,
+    /// First token of a first alternative written without its bar.
+    VariantName,
     /// Opening parenthesis of arguments or parameters.
     CallOpen,
     /// Redundant delimiter of an empty argument list before a trailing closure.
@@ -72,6 +78,9 @@ impl LayoutRole {
             Self::Infix => "Infix",
             Self::Joined => "Joined",
             Self::Variant => "Variant",
+            Self::VariantFirst => "VariantFirst",
+            Self::VariantOnly => "VariantOnly",
+            Self::VariantName => "VariantName",
             Self::CallOpen => "CallOpen",
             Self::ClosureParen => "ClosureParen",
             Self::IndexOpen => "IndexOpen",
@@ -149,7 +158,8 @@ fn push<'a>(
     });
 }
 
-/// Verify a rewrite of whitespace and optional closure parentheses.
+/// Verify a rewrite of whitespace, optional closure parentheses and the optional
+/// bar before a first alternative.
 /// All other lexemes and comments must survive
 /// verbatim, including adjacency at the grammar's multi-token operators.
 /// Reparse with the candidate's newline flags and the original spans, then
@@ -180,6 +190,12 @@ pub fn preserves(original: &Source, candidate: &Source) -> bool {
         }
         text.push_str(&original.text()[start..]);
         return Source::new(original.name(), text).is_ok_and(|short| preserves(&short, candidate));
+    }
+    // Give the original's first alternatives the bars the candidate's have. Where
+    // dropping or adding one changes the meaning, the edited text no longer parses
+    // or its tree differs.
+    if let Some(text) = with_bars_of(original, (&before, &roles), &new_roles) {
+        return Source::new(original.name(), text).is_ok_and(|same| preserves(&same, candidate));
     }
     // Compare roles with the real whitespace before replaying the original
     // spans. In particular, `x?>0` and `x? > 0` both compare after propagation,
@@ -213,6 +229,40 @@ pub fn preserves(original: &Source, candidate: &Source) -> bool {
         a.newline_before = b.newline_before;
     }
     parser::reparse(original, before).is_ok_and(|tree| tree == module)
+}
+
+/// The original with a bar before exactly those first alternatives that have one in
+/// the candidate, or `None` when they already agree (or cannot be paired up).
+fn with_bars_of(
+    original: &Source,
+    (tokens, roles): (&[Token], &[LayoutRole]),
+    candidate: &[LayoutRole],
+) -> Option<String> {
+    let first = |role: &LayoutRole| {
+        matches!(role, LayoutRole::VariantFirst | LayoutRole::VariantName).then_some(*role)
+    };
+    let wanted: Vec<_> = candidate.iter().filter_map(first).collect();
+    let found: Vec<_> =
+        tokens.iter().zip(roles).filter_map(|(t, role)| Some((t.span, first(role)?))).collect();
+    if found.len() != wanted.len() || found.iter().map(|(_, role)| role).eq(&wanted) {
+        return None;
+    }
+    let mut text = String::with_capacity(original.text().len() + 2 * wanted.len());
+    let mut copied = 0;
+    for ((span, role), wanted) in found.iter().zip(&wanted) {
+        if role == wanted {
+            continue;
+        }
+        text.push_str(&original.text()[copied..span.start as usize]);
+        if *wanted == LayoutRole::VariantFirst {
+            text.push_str("| ");
+            copied = span.start as usize;
+        } else {
+            copied = span.end as usize;
+        }
+    }
+    text.push_str(&original.text()[copied..]);
+    Some(text)
 }
 
 #[cfg(test)]
@@ -287,6 +337,13 @@ fn f<T>(x:List<T>) { // after brace
         assert!(!preserves(&source("fn f(){ x ? -1 }"), &source("fn f(){ x? - 1 }")));
         assert!(!preserves(&source("fn f(){ //keep\n1 }"), &source("fn f(){ 1 }")));
         assert!(!preserves(&source("fn f(){ 01 }"), &source("fn f(){ 1 }")));
+        assert!(preserves(&source("type T = | A | B"), &source("type T = A | B")));
+        assert!(preserves(&source("type T = A | B"), &source("type T =\n| A\n| B")));
+        assert!(preserves(&source("type T = | A(Int)"), &source("type T = A(Int)")));
+        assert!(!preserves(&source("type T = | A"), &source("type T = A")));
+        assert!(!preserves(&source("type T = A"), &source("type T = | A")));
+        assert!(!preserves(&source("type T = | A | B"), &source("type T = A | C")));
+        assert!(!preserves(&source("type T = | // c\nA | B"), &source("type T = A | B")));
         assert!(preserves(
             &source("// café\r\nfn f(){ 1 }"),
             &source("// café\nfn f() {\n    1\n}\n")

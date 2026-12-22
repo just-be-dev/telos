@@ -60,7 +60,7 @@
     "}" @close .)) @item
 
 (state_case
-  "|" @context
+  "|"? @context
   name: (type_identifier) @name) @item
 
 (machine_clause

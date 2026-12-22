@@ -1,0 +1,61 @@
+{
+  "format": "telos-conformance/1",
+  "title": "The leading | of a type's, state's or error set's alternatives is optional",
+  "source": "alternative-bars.telos",
+  "tier": "normative",
+  "spec": [
+    "§2.3.3",
+    "§6.5",
+    "§8.5",
+    "12a"
+  ],
+  "note": "Only the first | may be left out, only on the line of the `=`, and not before a lone name, which is a type.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "unions with and without the leading |, a lone constructor and an alias",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "7"
+            },
+            {
+              "int": "5"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a machine state without the leading |",
+      "mode": "call",
+      "entry": "pushed",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

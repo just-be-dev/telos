@@ -141,8 +141,8 @@ machine_decl     = "machine" identifier parameters "for" effect_interface "{" ma
 inline_effect    = "effect" "=" [ "|" ] operation_case { "|" operation_case }
 machine_body     = state_decl { statement } initial_decl machine_item { machine_item }
 machine_item     = machine_clause | clause_group
-state_decl       = "state" "=" ( state_case { state_case } | type )
-state_case       = "|" Constructor [ "(" field { "," field } ")" ]
+state_decl       = "state" "=" ( [ "|" ] state_case { "|" state_case } | type )
+state_case       = Constructor [ "(" field { "," field } ")" ]
 initial_decl     = "initial" expression
 machine_clause   = state_patterns "," operation_pattern "=>" ( expression | block )
 state_patterns   = state_pattern { "|" state_pattern }
@@ -154,7 +154,7 @@ group_clause     = operation_pattern "=>" ( expression | block )
 
 `operation_case` and `operation_pattern` are the forms of §§5 and 6. As in §5, the first `|` of `inline_effect` may be left out only when the first case is on the line of `effect =`. `machine atm() for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name with an upper-case first letter, so `machine atm()` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
 
-**State.** `state = | A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
+**State.** `state = A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. The first `|` is optional as in a type declaration (§2.3.3): a single name is a type unless a `|` precedes it. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
 
 **Initialization.** Evaluate arguments, then run the statements between `state` and `initial` once, then evaluate `initial` once. All of this happens in the outer environment of the `given` (§3.4.2). Parameters and setup bindings are visible in `initial` and in clauses. Setup and `initial` cannot select the new instance as their own default or read its state. Failure in any of them skips the left operand and releases acquisitions. Each installation initializes its own state, so `machine` instances never share state unless a live reference is supplied.
 

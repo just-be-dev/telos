@@ -21,6 +21,11 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
   need not expand.
 - Omit empty parentheses before a trailing closure on a name or member.
   Keep them when they contain comments or when removing them changes the call.
+- Write alternatives (`type`, `effect`, `error` and machine `state`) on one line
+  without a leading `|`: `type T = A(Int) | B`. When a later alternative starts a
+  line, put the first one on its own line too, each with its `|`. Keep the `|` of
+  `type T = | A`, which without it is an alias of the type `A`, and of a `|`
+  separated from its alternative by a comment or a line break.
 - Normalize horizontal spaces around operators, arrows, colons and commas.
   Keep calls, indexing, type arguments, paths, range operators, prefix minus
   and postfix propagation tight.
@@ -53,7 +58,7 @@ this contract; we do not yet expose a browser or editor formatter API.
 
 The CLI validates the result before emitting or writing it:
 
-1. Normalize parser-marked optional closure parentheses, then re-lex and compare
+1. Normalize parser-marked optional closure parentheses and first `|`, then re-lex and compare
    the ordered raw token and comment text.
 2. Verify the physical adjacency used by compound assignments, `??` and `?.`.
 3. Reparse the candidate's newline flags with the original tokens and spans,

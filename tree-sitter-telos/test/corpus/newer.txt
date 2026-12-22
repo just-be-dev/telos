@@ -310,3 +310,74 @@ fn g() {
                   (identifier)
                   (integer))
                 (break_expression)))))))))
+
+==================
+Alternatives without the leading bar
+==================
+
+type A = X(Int) | Y
+type B = X | Y
+type C = ..A | Z
+type D = | X
+type E = X
+
+machine m() {
+    effect = Go
+    state = On | Off(n: Int)
+    initial On
+    On, Go => On
+}
+
+---
+
+(source_file
+  (type_declaration
+    (type_identifier)
+    (type_alternative
+      (type_identifier)
+      (fields
+        (type_identifier)))
+    (type_alternative
+      (type_identifier)))
+  (type_declaration
+    (type_identifier)
+    (type_alternative
+      (type_identifier))
+    (type_alternative
+      (type_identifier)))
+  (type_declaration
+    (type_identifier)
+    (type_alternative
+      (type_identifier))
+    (type_alternative
+      (type_identifier)))
+  (type_declaration
+    (type_identifier)
+    (type_alternative
+      (type_identifier)))
+  (type_declaration
+    (type_identifier)
+    (type_identifier))
+  (machine_declaration
+    (identifier)
+    (parameters)
+    (inline_machine_body
+      (inline_effect
+        (operation_declaration
+          (type_identifier)))
+      (state_declaration
+        (state_case
+          (type_identifier))
+        (state_case
+          (type_identifier)
+          (fields
+            (parameter
+              (identifier)
+              (type_identifier)))))
+      (initial_declaration
+        (type_identifier))
+      (machine_clause
+        (constructor_pattern
+          (type_identifier))
+        (type_identifier)
+        (type_identifier)))))

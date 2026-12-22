@@ -1,0 +1,26 @@
+// The | before a first alternative is optional on the line of the =.
+type A = X(Int) | Y
+type B = P | Q
+    | R
+type C = ..A | Z
+type D = | Only
+type E = A
+type F<T> = Node(T)
+type G = List<Int>
+type H = fn(Int) -> Int
+
+machine m() {
+    effect = Go -> Int
+    state = On | Off(n: Int)
+    let (a, b) = (1, 2)
+    initial On
+    On, Go => (a, Off(b))
+    Off(n), Go => (n, On)
+}
+
+machine k() {
+    effect = Go -> Int
+    state = Int
+    initial 0
+    n, Go => (n, n + 1)
+}

@@ -18,6 +18,9 @@ pub type Role =
     | Infix
     | Joined
     | Variant
+    | VariantFirst
+    | VariantOnly
+    | VariantName
     | CallOpen
     | ClosureParen
     | IndexOpen
@@ -28,6 +31,42 @@ pub type Token = {
     role: Role,
     breaks: Int,
     adjacent: Bool,
+}
+
+// What to do with the first alternative of a type, effect, error set or
+// machine state. Its bar is optional on the line of the `=`.
+type Lead =
+    | Kept
+    | Dropped
+    | Broken
+
+// Decide every first alternative before laying out the text. On one line the
+// list has no leading bar. When a later alternative starts a line, so does the
+// first one, and an alternative that starts a line has a bar.
+fn leads(tokens: List<Token>) -> List<Lead> {
+    mut n = List.length(tokens)
+    mut leads = List.filled(n, Kept)
+    mut multiline = false
+    while n > 0 {
+        n -= 1
+        let token = tokens[n]
+        token.role == Variant && token.breaks > 0 ? {
+            multiline = true
+        }
+        token.role == VariantFirst ? {
+            leads[n] = token.breaks > 0 ? Kept ?? multiline ? Broken ?? {
+                // Without its bar, a name on the next line would not parse.
+                let next = tokens[n + 1]
+                next.breaks > 0 || next.role == Comment ? Kept ?? Dropped
+            }
+            multiline = false
+        }
+        token.role == VariantName ? {
+            leads[n] = token.breaks > 0 || multiline ? Broken ?? Kept
+            multiline = false
+        }
+    }
+    leads
 }
 
 fn opening(t: Token) -> Bool {
@@ -120,15 +159,19 @@ pub fn format(tokens: List<Token>) -> String {
     mut body_level = 0
     mut i = 0
     mut previous = tokens[0]
+    let leads = leads(tokens)
+    mut n = 0
     for token in tokens {
-        token.role == ClosureParen ? {
+        let lead = leads[n]
+        n += 1
+        token.role == ClosureParen || lead == Dropped ? {
             continue
         }
         mut separator = ""
         i > 0 ? {
             let empty = previous.role == BlockOpen && token.role == BlockClose
             let body_break = (previous.role == BlockOpen && token.role != Comment || token.role == BlockClose) && empty == false
-            let line_break = token.breaks > 0 || body_break
+            let line_break = token.breaks > 0 || body_break || lead == Broken
             closing(token) && depth > 0 ? {
                 depth -= 1
             }
@@ -145,7 +188,8 @@ pub fn format(tokens: List<Token>) -> String {
                 }
                 let signature = token.text == "requires" || token.text == "->"
                 let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
-                let continuation = token.role == Variant || signature || operator || previous.text == "=" || previous.text == "=>" || previous.text == "->"
+                let variant = token.role == Variant || token.role == VariantFirst || token.role == VariantOnly
+                let continuation = variant || signature || operator || previous.text == "=" || previous.text == "=>" || previous.text == "->"
                 line_level = continuation && closing(token) == false ? {
                     closing_level + 1
                 } ?? {
@@ -185,7 +229,8 @@ pub fn format(tokens: List<Token>) -> String {
             depth += 1
         }
         previous = token
-        parts[i] = "{separator}{token.text}"
+        let bar = token.role == VariantName && lead == Broken ? "| " ?? ""
+        parts[i] = "{separator}{bar}{token.text}"
         i += 1
     }
     let body = join(parts, 0, i)
