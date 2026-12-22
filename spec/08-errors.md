@@ -26,7 +26,7 @@ Executing `Users.Find` returns an option inside a result. Postfix `!` propagates
 
 **Core.** Failure is intrinsic to evaluating a declared error. In ordinary expression position a nullary error such as `DivisionByZero`, a payload construction such as `NotFound(id)` and a bound error occurrence such as `err` all have type `Never`. Evaluate payload arguments once in source order, then raise a fresh occurrence. Evaluating a bound occurrence raises the original instead. Patterns inspect occurrences without raising them.
 
-The transfer targets the nearest enclosing failure boundary: a block with `catch`, a function (including a callback) or a returning operation clause. Infer or check failures there. Reject an unhandled alternative rather than skipping an incompatible boundary to reach an outer one. An ordinary block, binding or `return` creates no failure boundary.
+The transfer targets the nearest enclosing failure boundary: a capturing block (§8.4), a function (including a callback) or a returning operation clause. Infer or check failures there. Reject an unhandled alternative rather than skipping an incompatible boundary to reach an outer one. An ordinary block, binding or `return` creates no failure boundary.
 
 Reject `fn f() -> NotFound` and `Err("missing")`. A regular type with the same spelling or layout cannot forge the error. A trace, message renderer or causal chain is optional diagnostic information whose precise representation is open.
 
@@ -174,47 +174,72 @@ The first body inserts `Some` around the callback result. The second forwards it
 
 ### 8.4 Recovery
 
-**Core.** Postfix `catch` matches error occurrences against patterns in order. On success it yields the success value without evaluating any recovery arm. Each normally completing arm produces a compatible success value. Exhaustive recovery removes the error layer. Partial recovery yields a result with the uncovered alternatives. A final `!` propagates that residual set. A guarded pattern eliminates an alternative only if all cases are covered.
+**Core.** Recover by matching the result. `match` has no separate error form: an `Ok(value)` arm supplies the success value and `Err(pattern)` arms inspect the occurrence, with the evaluation order, guards, coverage and typing of any other match (§§2.2, 2.3.4).
 
 ```telos
 fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
-    let user = (require_user(id)) catch {
-        NotFound(_) => return "Guest"
-    }!
+    let user = match require_user(id) {
+        Ok(user) => user
+        Err(NotFound(_)) => return "Guest"
+        Err(err) => err
+    }
     user.name
 }
 ```
 
-The `NotFound` arm exits `display_name`. An unmatched `Unavailable` propagates through the final `!`. A failure raised in a recovery arm belongs to the surrounding computation and cannot re-enter the same recovery arms.
+The `NotFound` arm exits `display_name`. The last arm re-raises the original `Unavailable` (§8.1). A failure raised in an arm belongs to the surrounding computation and cannot re-enter the same match.
 
-A block followed by `catch` establishes a local failure boundary around the block. This catches both bare errors and failures propagated with `!`, including after a scoped call. To recover a single call, attach `catch` to the call before any postfix `!`, as in `(require_user(id)) catch { ... }`. No `try` keyword is needed.
+**Proposed. Remaining errors.** A binding in the error position of `Err`, plain or introduced with `as`, has the error alternatives that no earlier unguarded arm fully covers. In the example `err` can only be `Unavailable`, so evaluating it adds only `Unavailable` to the enclosing error set. `Err(err)` captures it with the same narrowed set. A guarded arm or a partial payload pattern leaves its alternative in the remainder. If the operand's error set is still unknown, the binding keeps that whole set.
+
+Omit an arm for a case that has no values. `Ok(value) => value` alone covers `Result<A, Never>`, and the `Err` arms alone cover `Result<Never, E>`.
+
+**Proposed. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence.
 
 ```telos
-let label = {
+let label = match ({
     File.open(path, fn(file) {
         let contents = file.ReadAll!
         let id = parse_int(contents)!
         display_name(id)!
     })!
-} catch {
-    FileNotFound(_) => "Missing file"
-    _ => "Unavailable"
+}) {
+    Ok(name) => name
+    Err(FileNotFound(_)) => "Missing file"
+    Err(_) => "Unavailable"
 }
 ```
 
-**Proposed.** A block boundary follows §8.3 for a result-valued tail. A `catch` on an ordinary call inspects its returned result. To catch failures propagated while evaluating its arguments as well, enclose the operations in a block.
+The parentheses are significant only directly around a block. Parentheses around any other expression only group: `require_user(id)` and `(require_user(id))` are the same result, and `(NotFound(id))` still raises.
+
+| Form | Meaning |
+| --- | --- |
+| `({ load()! })` | Capture. The value is a result. |
+| `{ load()! }` | An ordinary block. The failure leaves it. |
+| `f({ load()! })`, `Some({ load()! })` | Argument parentheses. The block is ordinary. |
+| `f(({ load()! }))` | Pass the captured result. |
+| `({ load()! }, 1)` | A tuple. The block is ordinary. |
+| `({ load()! } given files())` | Grouped `given`. The block is ordinary. Write `({ { load()! } given files() })` to capture it. |
+| `({ x: 1 })`, `({ x, y })` | A grouped record. |
+| `({ load()! })!` | Capture, then propagate. Equivalent to the ordinary block. |
+
+The type is `Result<T, E>`, where `E` collects the failures that reach the boundary. Complete the block under §8.3 with only the result layer available. A tail that is already a result is forwarded and its errors join `E`; any other normal value is wrapped in `Ok`, including an option. A block that cannot fail has type `Result<T, Never>`.
+
+A capturing block is not a function. `return`, `break`, `continue` and the absence exit of `?` keep the targets they have outside the parentheses and leave the block without producing a result. Assignments update enclosing `mut` locations directly. An explicit `fn` inside the block remains its own boundary. Leaving the block cleans up the scopes opened within it before any arm of a surrounding match runs. The boundary installs no handler, adds no requirement, never resumes the failed work and never captures cancellation or a defect.
+
+In the header of a `match`, `match { ... } { ... }` still matches the value of an ordinary block whose failures propagate.
 
 ### 8.5 Reification, forwarding and diagnostics
 
-**Proposed.** Bind the original occurrence in an error context with `as`. A bare catch-all binding such as `err` receives the remaining error alternatives. Use the binding alone to re-raise it, inside `Err` to capture it or as a diagnostic cause below. The payload fields can be used as ordinary values.
+**Proposed.** Bind the original occurrence in an error context with `as`. A bare binding such as `err` in `Err(err)` receives the remaining error alternatives (§8.4). Use the binding alone to re-raise it, inside `Err` to capture it or as a diagnostic cause below. The payload fields can be used as ordinary values.
 
 ```telos
 error ServiceUnavailable
 
 fn translated(id: Int) -> Result<User, NotFound | ServiceUnavailable> requires Users {
-    (require_user(id)) catch {
-        NotFound(_) as err => err
-        Unavailable(_) as err => ServiceUnavailable caused_by err
+    match require_user(id) {
+        Ok(user) => user
+        Err(NotFound(_) as err) => err
+        Err(Unavailable(_) as err) => ServiceUnavailable caused_by err
     }
 }
 ```
@@ -239,7 +264,16 @@ Recovering `FileNotFound` exhaustively from `FileError` leaves `PermissionDenied
 
 ### 8.6 Capturing several operations
 
-Use a nested function to retain the outcome of a sequence. Its execution boundary reifies failures. A standalone block would propagate them to the surrounding boundary.
+Use a capturing block (§8.4) to retain the outcome of a sequence that runs now.
+
+```telos
+let outcome = ({
+    let user = require_user(id)!
+    user.name
+})
+```
+
+`outcome` has type `Result<String, NotFound | Unavailable>`. Use a nested function when the sequence is delayed or repeated.
 
 ```telos
 let load_name = fn {
@@ -249,7 +283,7 @@ let load_name = fn {
 let outcome = load_name()
 ```
 
-`outcome` has type `Result<String, NotFound | Unavailable>`. Writing `load_name()!` would instead propagate the outer failure. This requires no additional library combinator.
+Its execution boundary also reifies failures, but only if its body can fail. It also receives any `return` or `?` in its body and hides enclosing loops. This requires no additional library combinator.
 
 
 <!-- spec-nav:start -->

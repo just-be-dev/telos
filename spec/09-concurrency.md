@@ -58,7 +58,7 @@ Reject the fork even though the handle is discarded. The database could close fi
 
 **Proposed.** A normal fork treats the outer `Err` returned by a child as a failed task. To keep an error as successful task data, add an explicit success layer. For example, a child returning `Ok((require_user(id)))` with declared outcome `Result<Result<User, LookupError>, Never>` succeeds with the inner lookup result. The task API for expressing a successful result-valued child ergonomically remains open.
 
-For coincident failures, preserve all occurrences in a structured cause with separate concurrent and sequential branches. Ordinary recovery can inspect a primary expected error. A host-level exit report also preserves defects, cancellation and cleanup failures. Selecting a primary error and handling mixed causes remain open. Ordinary `catch` must never suppress a defect or cancellation.
+For coincident failures, preserve all occurrences in a structured cause with separate concurrent and sequential branches. Ordinary recovery can inspect a primary expected error. A host-level exit report also preserves defects, cancellation and cleanup failures. Selecting a primary error and handling mixed causes remain open. Matching a result or a capturing block (§8.4) must never suppress a defect or cancellation.
 
 ### 9.2 Mutation across fibers
 

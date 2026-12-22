@@ -10,7 +10,7 @@
 
 **Core.** Every executable construct is an expression. Normal completion produces a value, including `Unit` (written `()`). An expression that cannot complete normally has type `Never`. Named functions, handlers, types and effects are declarations.
 
-A block evaluates expressions in order and yields its final result. Intermediate expressions are subject to the unused-result check (§8.2). An empty block yields `()`. Braces in expression position enclose an immediately evaluated block. Use an explicit `fn` to delay execution (§3).
+A block evaluates expressions in order and yields its final result. Intermediate expressions are subject to the unused-result check (§8.2). An empty block yields `()`. Braces in expression position enclose an immediately evaluated block. Use an explicit `fn` to delay execution (§3). A block directly inside grouping parentheses, `({ ... })`, also captures its failures as a result (§8.4).
 
 `let` and `mut` take the remainder of the nearest enclosing block as their body. Their lexical scope ends at that block’s closing brace.
 
@@ -96,8 +96,7 @@ infer the value type as usual. Discarding a `Result`, including one under
 optional layers, requires an explicit `let _ = ...` (§8.2). Discarding never
 catches a transfer or failure.
 
-Write a pattern guard as `pattern ?> condition => value` in a `match` or
-`catch` arm. As in a value-first conditional, put whitespace on both sides of
+Write a pattern guard as `pattern ?> condition => value` in a `match` arm. As in a value-first conditional, put whitespace on both sides of
 `?>`. A false guard continues with the next arm. Guards must be pure, infallible predicates and do not count
 toward exhaustiveness.
 
@@ -436,7 +435,7 @@ Use stable logical constructor identities across modules and durable schemas. A 
 
 #### 2.3.6 Alias patterns
 
-**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns, including single bindings (§2.1), `match` arms, `catch` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
+**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns, including single bindings (§2.1), `match` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
 
 ```ebnf
 pattern       = alternatives

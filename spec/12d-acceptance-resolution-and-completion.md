@@ -50,8 +50,10 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Check the same body against `Result<Int?, E>`, `Result<Option<Int>, E>` and an alias | Make the same insertion and forwarding choices. |
 | Return `42`, `None` or `Ok(Some(42))` at that boundary | Produce `Ok(Some(42))`, `Ok(None)` or the unchanged result respectively. |
 | Return `Ok(42)` there or return `42` at `Int??` | Reject implicit mapping or repeated optional wrapping. |
-| In a function returning `Result<Int, NotFound>`, evaluate `let n = { flag ? { return NotFound(1) } ?? NotFound(2) } catch { NotFound(_) => 7 }` with `flag` true, then return `n + 1` | The operand fails before the lexical return. Recover locally and return `Ok(8)`. |
+| In a function returning `Result<Int, NotFound>`, match `({ flag ? { return NotFound(1) } ?? NotFound(2) })` with `Ok(n) => n` and `Err(NotFound(_)) => 7`, bind the value to `n` with `flag` true, then return `n + 1` | The operand fails before the lexical return. Recover locally and return `Ok(8)`. |
 | Replace the `return` operand above with `Err(NotFound(1))` | Return `Err(NotFound(1))` directly. Skip recovery and the addition. |
+| Evaluate `break`, `continue` or `?` on `None` in a capturing block inside a loop | Transfer to the enclosing loop or function. Produce no result. |
+| Assign to an enclosing `mut` in a capturing block and then fail | Keep the assignment. |
 | Initialize `let x: Int? = 42` | Require `Some(42)`. |
 | Reverse the branches of an integer and `None` in tail position | Infer `Int?` in either order. |
 | Forward `Result<Int, E>` alongside a propagated failure of type `F` | Infer one result with the union of both error sets. |

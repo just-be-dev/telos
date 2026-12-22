@@ -100,7 +100,7 @@ These cases are provisional (§2.3.6 is **Proposed**).
 | Alias an affine value and also bind an owned part | Reject. An alias of a reusable value is accepted. |
 | Add `as` to an arm that is otherwise unreachable or non-exhaustive | The coverage result is unchanged. |
 | Use `as` in an `impl` clause such as `Find(Id(n) as id) => …` | Accept. Binders are local to the clause. |
-| Use `as` in a `catch` arm | Accept with the same scoping as `match`. |
+| Use `as` inside an `Err` pattern | Accept. The alias names the occurrence. |
 | Use `as` in the state pattern of a machine clause | Accept. It names the whole matched state. |
 | `e given x as a` in an arm body, and `Foo as f` in the arm's pattern | Both accepted and unrelated: one names an instance, the other a matched value. |
 | `given` inside a pattern, or `as` after an expression that is not a `given` operand | Reject. |

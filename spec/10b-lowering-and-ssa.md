@@ -12,7 +12,7 @@ The compiler preserves the source semantics in §§2–9. The notation below is 
 
 | Stage | Information retained | Main work |
 | --- | --- | --- |
-| Typed high-level IR | Lexical regions, source locations, error kinds, effect identities, scoped captures | Resolve control targets, check callback arguments, elaborate `?`, `!` and `catch`, check lifetimes |
+| Typed high-level IR | Lexical regions, source locations, error kinds, effect identities, scoped captures | Resolve control targets, check callback arguments, elaborate `?`, `!` and capturing blocks, check lifetimes |
 | Continuation-based SSA | Typed values, local destinations, calls, prompts, ordered operations and cleanup edges | Verify, inline, specialize handlers, eliminate private cells and classify transfers |
 | Lowered execution IR | Resume labels, frame layouts, GC roots, unwind obligations and logical operation sites | Choose direct calls or resumable frames and emit bytecode or Wasm |
 
@@ -64,7 +64,7 @@ fn @name(%id: Int) -> Result<^ok(String), ^err(LookupError)> requires Users {
 }
 ```
 
-The error edge can forward directly here because there is no intervening handler or cleanup. For `let r = (require_user(id))`, both edges instead construct the appropriate `Ok` or `Err` at a common join if `r` must be materialized. A `catch` supplies a local error destination. Passing the same occurrence through a destination preserves its identity. An uncaught `Fail` crosses any required cleanup before the function's error destination receives it.
+The error edge can forward directly here because there is no intervening handler or cleanup. For `let r = (require_user(id))`, both edges instead construct the appropriate `Ok` or `Err` at a common join if `r` must be materialized. A capturing block (§8.4) supplies a local error destination. When a `match` consumes its result directly, both edges can enter the selected arms without constructing the result. Passing the same occurrence through a destination preserves its identity. An uncaught `Fail` crosses any required cleanup before the function's error destination receives it.
 
 Lower `NotFound(id)` by evaluating the payload, creating a fresh occurrence and transferring to the nearest failure destination through cleanup. A bare bound `err` uses the same edge with the existing occurrence. Neither has a normal successor: emit no binding or lexical return on that path even in `let x = err` or `return err`. In `Err(err)` instead, construct a result on the normal path. For §8.5’s proposed `caused_by`, retain the original as a diagnostic link on the new occurrence before transfer or capture.
 

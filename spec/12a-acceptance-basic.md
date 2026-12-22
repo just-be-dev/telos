@@ -44,7 +44,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Evaluate `let x = NotFound(1)` inside a fallible function | The initializer has type `Never`. Raise `NotFound(1)` without binding `x` or running the body. |
 | Initialize `let r: Result<Int, NotFound> = Err(NotFound(1))` | Bind the result and continue without a transfer. |
 | Evaluate `Err(NotFound(read_id()!))` when `read_id` fails | Propagate the original failure once. Construct no `NotFound`. |
-| Evaluate `NotFound(1)` inside a callback declared to return `Int` within an outer block with `catch` | Reject the callback. Its failure cannot skip the callback boundary. |
+| Evaluate `NotFound(1)` inside a callback declared to return `Int` within an outer capturing block | Reject the callback. Its failure cannot skip the callback boundary. |
 | Use `NotFound` as an ordinary return type or construct `Err("missing")` | Reject the kind mismatch. |
 | Match two distinct error declarations with identical fields | Dispatch by nominal identity. |
 | Run `display_name` for a missing user | Return `"Guest"`. An unavailable service still propagates `Unavailable`. |
@@ -59,8 +59,18 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Compare `work()` and `work()!` for a fallible callback | Retain the outcome or propagate failure respectively. |
 | Evaluate `retry(3, fetch)!` | Retry failed attempts and propagate a final failure. |
 | Discard a fallible statement under §8.2 | Require explicit discard or handling. |
-| Guard a single recovery arm without covering its complement | Retain the corresponding error alternative. |
-| Evaluate `err` in an `Err(err)` match arm or recovery arm | Type as `Never` and re-raise the same occurrence to the surrounding boundary. |
+| Match a `Result<Int, NotFound \| Unavailable>` with `Ok(n) => n`, `Err(NotFound(_)) => 0` and `Err(err) => err` | `err` has only `Unavailable`. The match raises only that error. |
+| Guard the `NotFound` arm above without covering its complement | `err` has both alternatives. |
+| Omit the `Err(err)` arm above | Reject the match as not covering `Err(Unavailable)`. |
+| Match `Result<Int, Never>` with only `Ok(n) => n` | Accept. |
+| Bind `let r = ({ require_user(id)!.name })` for a missing user | Store `Err(NotFound(id))` and continue. |
+| Evaluate `({ 1 })` | `Ok(1)` of type `Result<Int, Never>`. |
+| Evaluate `({ require_user(id) })` | Forward the result with one result layer. |
+| Compare `f({ load()! })`, `({ load()! }, 1)` and `({ load()! } given files())` | None captures. Each failure propagates to the surrounding boundary. |
+| Evaluate `(NotFound(1))` or `match { load()! } { ... }` | The parentheses or header block capture nothing. The failure propagates. |
+| Raise in a recovery arm | The failure leaves the match and is not matched by its arms. |
+| Parse `load() catch { ... }` | Reject. Suggest a `match` on the result. |
+| Evaluate `err` in an `Err(err)` match arm | Type as `Never` and re-raise the same occurrence to the surrounding boundary. |
 | Capture that binding with `Err(err)` | Produce a result normally, preserving occurrence and source. |
 | Translate `Unavailable` with `ServiceUnavailable caused_by err` under §8.5’s proposal | Raise only a fresh `ServiceUnavailable` with the original occurrence as diagnostic cause. |
 | Drop a failed child handle | The owning scope still accounts for failure. |
