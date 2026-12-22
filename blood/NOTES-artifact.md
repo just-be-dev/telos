@@ -24,8 +24,8 @@ The Rust sides live outside the repository, as cargo projects with path dependen
     python3 -I tools/parity_artifact.py --mutations 9000    # and --seed 7
 
 - 226 of the repository's 502 `.telos` files compile; 226/226 round trip byte for byte.
-- 18000 damaged artifacts (2 seeds; most resealed with a right checksum so the damage reaches
-  the codec): 18000 get the same verdict line as Rust, offset and reason included. No trap.
+- 27000 damaged artifacts (seeds 20261222, 7 and 99; most resealed with a right checksum so the damage reaches
+  the codec): 27000 get the same verdict line as Rust, offset and reason included. No trap.
 - That comparison found one bug the round trips could not: `RowPattern.hidden` is a `BTreeSet` in
   Rust and a `Vec` in the Blood tree, so its order was not checked. Fixed.
 - Decode + encode + compare of the 226 artifacts, 50 times (179 MB, 4-core shared machine):
@@ -96,7 +96,6 @@ Workarounds: read the slot (`x.slot[0]`), or call a function `f<T: Put>(x: T)` w
   generated lines. Rust's exhaustive `let Self { .. }` also fails to compile when a field is added;
   the generated `put` does not notice a new field (the decoder's struct literal does).
 - A `test "one"` and an `fn one` in one namespace are a `duplicate_definition`.
-- `Set` and `Map` have no `Eq`, so `CheckedProgram` has none; the tests compare its parts.
 - `Codec`'s methods share a name with `Map.put`, so a dot call finds the std one: write
   `Codec.put(map, ..)`.
 - `std.Map` hashes without a seed. Artifacts are trusted input, so this is noted, not worked around.

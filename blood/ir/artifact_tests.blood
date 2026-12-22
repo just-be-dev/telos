@@ -27,13 +27,8 @@ test "round trips exactly" {
     for i in 0..8 { assert bytes[i] == MAGIC[i] }
     assert version(bytes) == Option.Some(FORMAT_VERSION)
     let back = decode(bytes)?
-    assert back.program == checked.program
-    assert back.completion == checked.completion
-    assert back.rows.functions.contains("main") && back.rows.functions.len() == 1
-    assert back.rows.evidence.lookup(core.Span.new(0, 3)) == Option.Some(RowArg.Known(.Some(.OkSome)))
+    assert back == checked
     assert back.rows.evidence.lookup(core.Span.new(5, 9)) == Option.Some(RowArg.Inherited)
-    assert back.rows.evidence.len() == 2
-    assert back.rows.tails.contains(core.Span.new(0, 3)) && back.rows.tails.len() == 1
     let main = back.requirements_of("main")
     assert main.len() == 1 && main[0] == "Log"
     assert back.requirements_of("other").is_empty()
