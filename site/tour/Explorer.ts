@@ -28,12 +28,12 @@ export interface Section {
 
 const ValuesSchema = Schema.Record(Schema.String, Schema.String);
 
-const Message = UiSchema.TaggedEnum({
+export const Message = UiSchema.TaggedEnum({
   Pick: { name: Schema.String, value: Schema.String },
   Traced: { id: Schema.Finite, trace: TraceSchema },
 });
 
-class Evaluate extends Command.Service<Evaluate>()("tour/Explorer/Evaluate", {
+export class Evaluate extends Command.Service<Evaluate>()("tour/Explorer/Evaluate", {
   args: { id: Schema.Finite, example: ExampleSchema, values: ValuesSchema },
   success: Message,
   mode: "switch",
@@ -64,9 +64,12 @@ class Evaluate extends Command.Service<Evaluate>()("tour/Explorer/Evaluate", {
 
 const Model = Schema.Struct({
   id: Schema.Finite,
+  /** What the reader picked. */
   values: ValuesSchema,
-  /** Null while the example runs. */
-  trace: Schema.NullOr(TraceSchema),
+  /** The latest finished run and its inputs; null before the first. It stays on screen
+      while the next one runs, so the section never collapses in between. */
+  shown: Schema.NullOr(Schema.Struct({ values: ValuesSchema, trace: TraceSchema })),
+  busy: Schema.Boolean,
 });
 
 type H = Html.H<typeof Message.Type>;
@@ -78,7 +81,9 @@ const stateOf = (result: Trace | null, mark: number) => {
 };
 
 const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type) => {
-  const code = pieces(example, model.values);
+  const run = model.shown?.trace ?? null;
+  // The source belongs to the run on screen: both change together.
+  const code = pieces(example, model.shown?.values ?? model.values);
   const watched = code.flatMap(({ text, mark }) => (mark === null ? [] : [text]));
   const row = (state: "ran" | "skipped", turn: string, text: string, value: string) =>
     h.li.class(state).children(
@@ -112,28 +117,28 @@ const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type
         code.flatMap(({ text, mark }) =>
           mark === null
             ? highlighted(h, text)
-            : [h.span.class("watched", stateOf(model.trace, mark)).children(highlighted(h, text))],
+            : [h.span.class("watched", stateOf(run, mark)).children(highlighted(h, text))],
         ),
       ),
     h.div
       .class("evaluation")
-      .attrs({ "aria-live": "polite", "aria-busy": String(model.trace === null) })
+      .attrs({ "aria-live": "polite", "aria-busy": String(model.busy) })
       .children(
         // In evaluation order: a function body can run more than once, and its source
         // often comes before the call. What never ran goes last.
         h.ul.attr("aria-label", "What was evaluated, in order").children(
-          model.trace?.steps.map(({ mark, value }, at) =>
+          run?.steps.map(({ mark, value }, at) =>
             row("ran", String(at + 1), watched[mark] ?? "", value),
           ),
           watched.flatMap((text, mark) =>
-            stateOf(model.trace, mark) === "skipped"
+            stateOf(run, mark) === "skipped"
               ? [row("skipped", "–", text, isArm(text) ? "not chosen" : "not evaluated")]
               : [],
           ),
         ),
         h.div
-          .class("result", model.trace?.ok === false ? "failed" : "")
-          .children(h.strong.children("Result"), h.pre.children(model.trace?.result ?? "…")),
+          .class("result", run?.ok === false ? "failed" : "")
+          .children(h.strong.children("Result"), h.pre.children(run?.result ?? "…")),
       ),
   );
 };
@@ -148,18 +153,23 @@ export const Explorer = Html.component({
     init: ($) => {
       const { example } = $.props;
       const values = initialValues(example);
-      return $.set({ id: 0, values, trace: null }).run(Evaluate.make({ id: 0, example, values }));
+      return $.set({ id: 0, values, shown: null, busy: true }).run(
+        Evaluate.make({ id: 0, example, values }),
+      );
     },
     update: {
       Pick: ($, { name, value }) => {
         if ($.model.values[name] === value) return $.model;
         const id = $.model.id + 1;
         const values = { ...$.model.values, [name]: value };
-        return $.evolve({ id, values, trace: null }).run(
+        return $.evolve({ id, values, busy: true }).run(
           Evaluate.make({ id, example: $.props.example, values }),
         );
       },
-      Traced: ($, { id, trace }) => (id === $.model.id ? $.evolve({ trace }) : $.model),
+      Traced: ($, { id, trace }) =>
+        id === $.model.id
+          ? $.evolve({ shown: { values: $.model.values, trace }, busy: false })
+          : $.model,
     },
     view: (h, model) => view(h, h.props.example, model),
   })
