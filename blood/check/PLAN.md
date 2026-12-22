@@ -10,31 +10,24 @@ Rust code lines below exclude blanks, comments and unit tests (17,180 in `src/`)
 | requirements.rs | 281 | algorithm over index arenas; `BTreeSet<String>` order is output | requirements.blood, names.blood | done, with its tests |
 | types.rs, types/data.rs | 1,714 | algorithm; `Rc` tables; snapshot by clone | types, format, types_data .blood | done except `term()` (host contracts), with its tests |
 | report.rs, interface.rs | 377 | data | report.blood | only what `check --types` prints |
-| lift.rs | 1,144 | AST rewrite | lift.blood | inclusion, spreads and the traversal prelude; not implementation expressions |
-| lift/rows.rs, lift/constructors.rs | 644 | AST rewrite | - | not ported |
-| checker/kinds.rs | 254 | walk | kinds.blood | done |
-| checker/mod.rs | 2,055 | state holding `&'p` AST references; SCCs | checker, resolve, effect_args, groups .blood | done without full rows, signatures |
 | lift.rs | 1,144 | AST rewrite | lift, lift_expressions, install, visit .blood | done |
 | lift/rows.rs, lift/constructors.rs | 644 | AST rewrite | lift_rows, lift_constructors .blood | done |
-| checker/kinds.rs | 254 | walk | kinds.blood | done except interface arguments |
-| checker/mod.rs | 2,055 | state holding `&'p` AST references; SCCs | checker, resolve, groups .blood | done without generic effects, `Impl<..>`, full rows, signatures |
+| checker/kinds.rs | 254 | walk | kinds.blood | done |
+| checker/mod.rs | 2,055 | state holding `&'p` AST references; SCCs | checker, resolve, effect_args, full_rows, groups .blood | done without signatures |
 | checker/data.rs | 682 | walk + unification | data.blood | done |
 | checker/coverage.rs | 485 | pure algorithm over `Vec<Vec<&Pattern>>` | coverage.blood | done |
-| checker/pattern.rs | 608 | walk + unification | pattern.blood | done except request patterns |
+| checker/pattern.rs | 608 | walk + unification | pattern, request .blood | done |
 | checker/complete.rs, rows.rs | 395 | trial unification; callbacks taking `&mut Self` | complete.blood | done |
 | checker/body.rs | 700 | walk | body.blood | done |
-| checker/expr.rs | 2,369 | the centre; `&'p` AST + `&mut self` everywhere | expr, call .blood | done without requests, provisions, tasks |
-| capture/* | 1,797 | separate walk; `Rc<Callable>`, a stored `dyn Fn` | capture, capture_value .blood | done without tasks, provisions, descriptions |
-| checker/canonical.rs | 1,885 | typed evidence search, decided per group | canonical, evidence, evidence_types .blood | done; the calls into member rows are marked `member rows:` |
-| checker/conditional.rs, members.rs | 802 | member rows: re-check to a fixed point, AST rewrite | - | not ported |
-| checker/canonical.rs | 1,885 | typed evidence search, decided per group | - | not ported |
-| checker/conditional.rs, members.rs | 802 | member rows: re-check to a fixed point, AST rewrite | conditional, members .blood | done, but folds with needs (they come from canonical.rs) and `member_reports` |
-| checker/task.rs, wait.rs | 254 | walk | - | not ported |
+| checker/expr.rs | 2,369 | the centre; `&'p` AST + `&mut self` everywhere | expr, call, request, provision_check .blood | done |
+| capture/* | 1,797 | separate walk; `Rc<Callable>`, a stored `dyn Fn` | capture, capture_task, capture_value .blood | done |
+| checker/canonical.rs | 1,885 | typed evidence search, decided per group | canonical, evidence, evidence_types .blood | done |
+| checker/conditional.rs, members.rs | 802 | member rows: re-check to a fixed point, AST rewrite | conditional, members .blood | done except `member_reports` |
+| checker/task.rs, wait.rs | 254 | walk | task.blood | done |
 | labels.rs, provisions.rs, gate.rs, lib.rs | 340 | elaboration of the program | labels, provisions, provision_check, pipeline .blood | done |
 | checker/export.rs, compile.rs | 361 | signatures | - | not ported |
 
-Next, in order: requests, tasks and `Wait`, provisions, implementation expressions, member
-rows, signatures and elaboration.
+Next: signatures.
 
 ## What was expected to resist, and how it maps
 

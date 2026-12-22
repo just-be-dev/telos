@@ -36,7 +36,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
             return 3
         }
     }
-    let report = check.check(module.program)
+    // `File.open` is lowered before checking, as in Rust.
+    let program = module.program.clone()
+    let _ = syntax.link(mut program)
+    let report = check.check(program)
     if report.unported is .Some(what) {
         std.sys.Stdio.write_out("unported: $what\n")?
         return 3

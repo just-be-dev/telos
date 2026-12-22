@@ -100,6 +100,8 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             let declared: Option<Ty> = .None
             if ty is .Some(t) { declared = .Some(c.resolve_at(s.span, t)) }
             c.context = declared.clone()
+            let packed: Option<Ty> = .None
+            if init.kind is .List(_) { if declared is .Some(d) { if d is .List(item) { if item.view() is .Packed(_) { packed = .Some(item.view().to_owned()) } } } }
             // An immutable binding follows a function value's generic requirements to its
             // calls (spec §5.6.1); a cell could be reassigned.
             let follow = !mutable
@@ -108,7 +110,12 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             c.consuming = follow
             let over: Option<str> = if follow { c.member_function(init) } else { .None }
             if over.is_some() { c.members.rows.callback = .Some(init.span) }
-            let t = c.expr(init)
+            let t: Ty = .Unit
+            if packed is .Some(item) {
+                // Use an explicit packed item type before the first element fixes the answer.
+                c.context = .None
+                if init.kind is .List(items) { t = c.list_(items, item, packed) }
+            } else { t = c.expr(init) }
             c.consuming = false
             if over is .Some(n) {
                 c.members.rows.callback = .None
@@ -236,6 +243,12 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
     // Consume the hint once. Only explicit child positions inherit it.
     let hint: Option<Ty> = .None
     if c.take_context() is .Some(t) { hint = .Some(c.store.prune(t)) }
+    // Only an expected description can select an operation.
+    let owner = c.request_owner(hint)
+    if !owner.is_empty() && dotted(e) { if request_operand(e, owner) is .Some(operand) {
+        c.members.requests.insert(e.span, owner)
+        return c.request(operand, e.anchor(), true)
+    } }
     match e.kind {
         .Int(_) => .Int
         .Str(_) => .Str
@@ -309,7 +322,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             .Never
         }
         .Return(value) => c.return_(value, e.span)
-        .Forward { .. } => c.not_ported("full-row forwarding *")
+        .Forward { operand, .. } => c.forward_(operand.view(), e.anchor())
         // Checked by `with_`.
         .Provision(_) => .Unknown
         // `lift` replaced every implementation expression before checking.
@@ -317,7 +330,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.error(HANDLER, "This implementation expression could not be lifted to a declaration", d.view().span)
             .Unknown
         }
-        .Request(_, _) => c.not_ported("request description")
+        .Request(operand, path) => c.request_expr(operand.view(), path, e.anchor())
         // Added by the elaboration after checking.
         .Evidence(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
@@ -479,7 +492,12 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
         return local.ty.clone()
     }
     if !c.want_callee_args && c.members.rows.callback != Option.Some(span) && c.members.rows.has(name) && c.globals.contains(name) { c.error(PATTERN, "Call a member-polymorphic function directly", span) }
-    if c.globals.lookup(name) is .Some(scheme) { return c.global_value(name, scheme, span) }
+    if c.globals.lookup(name) is .Some(scheme) {
+        if c.is_full_row(name) && !c.direct_callee {
+            c.error(TYPE_MISMATCH, "$name spreads a full row in its result; this prototype passes the row's evidence only to direct calls, so it cannot be used as a value", span)
+        }
+        return c.global_value(name, scheme, span)
+    }
     if c.decls.lookup(name) is .Some(g) {
         match g.kind {
             .Effect => { return .Effect(name.clone()) }
@@ -705,8 +723,8 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
 fn Checker.contextual(mut c: Checker, name: str, hint: Option<Ty>, at: core.Span) -> Ty {
     let result: Ty = .Unknown
     if hint is .Some(h) { if h is .Fn(_, ret, _) { result = c.store.prune(ret.view()) } else { result = h.clone() } }
-    if result is .Union(_, _) || is_option(result) || is_result(result) {
-        let family: str = if result is .Union(n, _) { n.clone() } else if is_option(result) { OPTION_FAMILY.clone() } else { RESULT_FAMILY.clone() }
+    let family = if result is .Union(n, _) { n.clone() } else if is_option(result) { OPTION_FAMILY } else if is_result(result) { RESULT_FAMILY } else { "" }
+    if !family.is_empty() {
         c.members.select(at, family, name)
         return c.selected_constructor(result, name, at)
     }
@@ -755,8 +773,13 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         c.error(UNKNOWN_NAME, "String has no function $name; it has String.scalars(text)", at)
         return .Unknown
     }
+    if c.names_prelude(object, "Effect") {
+        c.error(UNKNOWN_NAME, if name == "perform" { "Effect.perform must be called directly with one request description" } else { "Effect has no function $name; it has Effect.perform(request)" }, at)
+        return .Unknown
+    }
     let t: Ty = if explicit.is_some() { .Effect(qualified) } else { c.expr(object) }
     let o = c.store.prune(t)
+    if c.task_value_member(o, name, at) is .Some(t) { return t.clone() }
     let effect = ""
     match o {
         .Effect(e) | .Live(e) => { effect = e.clone() }

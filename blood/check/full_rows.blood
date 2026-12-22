@@ -1,0 +1,126 @@
+/// Full computation rows (spec §5.8.1, §5.8.2): `-> B ..R`, the evidence a direct call of
+/// such a function passes, and `operand*` (port of those parts of checker/mod.rs and
+/// checker/expr.rs).
+namespace check
+
+/// A call of a full-row function, with the instantiated row and the caller's own, decided at
+/// the end of the group.
+struct DeferredEvidence {
+    at: core.Span
+    row: Ty
+    enclosing: Option<Ty>
+}
+
+/// The full row variables a return annotation spreads (`-> B ..R`).
+fn full_rows_of(t: ast.Type) -> Vec<ast.Ident> { if t.kind is .Full { rows, .. } { rows.clone() } else { [] } }
+
+/// The rigid variable of the written type parameter `name` used as a full row, or an error
+/// when it is not one.
+fn Checker.row_type_var(mut c: Checker, name: ast.Ident) -> Option<Ty> {
+    if named_ty(c.type_params, name.name) is .Some(t) { return .Some(t.clone()) }
+    c.error(UNKNOWN_TYPE, "..${name.name} spreads a row variable; declare it as a type parameter (spec §5.8)", c.type_at(name.span))
+    .None
+}
+
+fn Checker.resolve_full(mut c: Checker, payload: ast.Type, rows: Vec<ast.Ident>, span: core.Span) -> Ty {
+    let inner = c.resolve(payload)
+    if rows.len() != 1 {
+        c.error(UNKNOWN_TYPE, "More than one full row spread around one payload is not supported by this prototype", c.type_at(span))
+        return .Unknown
+    }
+    let .Some(row) = c.row_type_var(rows[0]) else { return .Unknown }
+    .Full(Box.new(inner), Box.new(row.clone()))
+}
+
+/// Remember a function declared `-> B ..R`.
+fn Checker.note_full_row(mut c: Checker, name: str, ret: Ty) { if ret is .Full(_, _) { c.full_rows.push(name.clone()) } }
+
+fn Checker.is_full_row(c: Checker, name: str) -> bool { list_has(c.full_rows, name) }
+
+/// `-> B ..R`: each tail is a payload; the runtime adds the layers of the call's evidence
+/// around it.
+fn Checker.full_tails(mut c: Checker, b: Boundary, payload: Ty, name: str, body: core.Span) {
+    for tail in b.tails {
+        let at = if tail.sites.is_empty() { body } else { tail.span }
+        if is_normal(c.store.prune(tail.ty)) {
+            let _ = c.flow(TYPE_MISMATCH, at, "$name returns", tail.ty, payload)
+            c.row_tails.push(tail.span)
+        }
+    }
+}
+
+/// Defer the evidence of the direct call at `at` of a full-row function of type `f`.
+fn Checker.defer_evidence(mut c: Checker, f: Ty, at: core.Span) {
+    if f is .Fn(_, ret, _) { if ret.view() is .Full(_, row) { c.deferred_evidence.push(DeferredEvidence { at, row: row.view().to_owned(), enclosing: c.current_full.clone() }) } }
+}
+
+/// Decide the evidence each call of a full-row function passes (spec §5.8.1): the completion
+/// projection its row was bound to, or the caller's own row.
+fn Checker.decide_evidence(mut c: Checker) {
+    for d in std.mem.replace(mut c.deferred_evidence, []) {
+        let q = c.store.prune(d.row)
+        if q is .Shape(fail_row, absent) {
+            let wrap: Option<Wrap> = if fail_row.is_some() { .Some(if absent { .OkSome } else { .Ok }) } else if absent { .Some(.Some) } else { .None }
+            c.evidence.push(RowEvidence { span: d.at, shape: .Known(wrap) })
+            continue
+        }
+        let own = c.store.rigid_of(q)
+        if q is .Var(_) && own.is_none() {
+            c.evidence.push(RowEvidence { span: d.at, shape: .Known(.None) })
+            continue
+        }
+        let inherited = false
+        if d.enclosing is .Some(e) { inherited = c.store.rigid_of(e).is_some() && c.store.rigid_of(e) == own }
+        if inherited { c.evidence.push(RowEvidence { span: d.at, shape: .Inherited }) } else {
+            c.error(TYPE_MISMATCH, "This call's full row ${c.fmt(q)} is neither a concrete completion projection nor the caller's own row; not supported by this prototype", d.at)
+        }
+    }
+}
+
+/// `operand*` (spec §5.8.2): consume the completion projection of an execution checked against
+/// the full row of the enclosing function, keeping the payload. Its transfers go to that
+/// function's return, which re-adds them as its own.
+fn Checker.forward_(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
+    let t = c.expr(operand)
+    let q = c.store.prune(t)
+    if !is_normal(q) { return q }
+    let payload: Ty = .Unknown
+    let row: Ty = .Unknown
+    if q is .Full(p, r) {
+        payload = p.view().to_owned()
+        row = r.view().to_owned()
+    }
+    if c.store.rigid_of(row).is_none() {
+        c.error(PROPAGATE_NON_RESULT, "* propagates an execution whose result spreads a full row variable (spec §5.8.2); for ${c.fmt(q)} use !, ? or !?", at)
+        return .Unknown
+    }
+    let .Some(own) = c.current_full else {
+        c.error(CONTROL, "* transfers to the enclosing function's return, whose signature spreads no full row (write -> B ..R)", at)
+        return payload
+    }
+    let mine = own.clone()
+    if c.scope.depth > 0 {
+        c.error(CONTROL, "* inside a closure is not supported by this prototype; its transfers would cross the closure", at)
+        return payload
+    }
+    if c.store.rigid_of(mine) != c.store.rigid_of(row) {
+        c.error(TYPE_MISMATCH, "* forwards the row ${c.fmt(row)}, but the enclosing function's return spreads ${c.fmt(mine)}", at)
+    }
+    payload
+}
+
+/// What checking decided, sorted as the runtime and the artifact expect it.
+fn Checker.elaboration(c: Checker) -> Elaboration {
+    let out = Elaboration.new()
+    let insertions = c.insertions.clone()
+    insertions.sort_by { a, b => a.span.cmp(b.span) }
+    for i in insertions { if out.insertions.is_empty() || out.insertions[out.insertions.len() - 1] != i { out.insertions.push(i) } }
+    out.row_functions = names_of(c.full_rows)
+    let evidence = c.evidence.clone()
+    evidence.sort_by { a, b => a.span.cmp(b.span) }
+    for e in evidence { if out.evidence.is_empty() || out.evidence[out.evidence.len() - 1] != e { out.evidence.push(e) } }
+    let tails = c.row_tails.clone()
+    tails.sort()
+    for s in tails { if out.row_tails.is_empty() || out.row_tails[out.row_tails.len() - 1] != s { out.row_tails.push(s) } }
+    out
+}

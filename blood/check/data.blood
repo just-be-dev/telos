@@ -87,6 +87,12 @@ fn Checker.union_def(mut c: Checker, d: ast.TypeDecl, mut visiting: Vec<str>) ->
             }
         }
     }
+    if name.contains("#row") {
+        // The rest of a member row: the alternatives by name, without the first ones.
+        alts.sort_by { a, b => a.name.cmp(b.name) }
+        let depth = std.num.min(row_family(name).1, alts.len())
+        alts = alts.slice(depth, alts.len())
+    }
     c.decl_params = move saved
     let _ = try visiting.pop()
     if failed { return false }

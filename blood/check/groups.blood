@@ -309,6 +309,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.check_deferred()
     c.report_violations()
     c.report_shared_installs()
+    c.decide_evidence()
     // Type parameters are rigid only inside their declaration; generalized after.
     for f in std.mem.replace(mut c.fn_type_params, []) { for t in f.types { c.store.release(t.ty) } }
     for t in std.mem.replace(mut c.omitted_rigid, []) { c.store.release(t) }
@@ -395,7 +396,9 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             c.param_needs_here = []
             if !needs.is_empty() { c.decl_param_needs.insert(f.name.name.clone(), needs) }
             let ret = if f.ret is .Some(t) { c.resolve(t) } else { c.store.fresh() }
-            let req = c.decl_row(f.reqs, f.name.name, f.span)
+            c.note_full_row(f.name.name, ret)
+            let full: Vec<ast.Ident> = if f.ret is .Some(t) { full_rows_of(t) } else { [] }
+            let req = c.decl_row(f.reqs, full, f.name.name, f.span)
             sig = ty_fn(params, ret, req)
         }
         .Impl(i) => {
@@ -413,7 +416,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             let input: Option<Ty> = .None
             if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
-            let deps = c.decl_row(i.reqs, "impl $name", i.span)
+            let deps = c.decl_row(i.reqs, [], "impl $name", i.span)
             // The header's own arguments are first.
             sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps }))
         }
@@ -443,8 +446,6 @@ fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
 /// One run of the checker over a desugared program (`Checker::run`).
 fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
-    // Wait is always in scope.
-    c.prelude_ops = ["Sleep", "Receive"]
     c.members = lifted.members.clone()
     for n in lifted.library { let _ = c.library.insert(n.clone()) }
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
@@ -478,18 +479,9 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let diagnostics = sort_diagnostics(found)
     let unported: Option<str> = .None
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
-    let elaboration = Elaboration.new()
-    elaboration.insertions = sorted_insertions(c.insertions)
+    let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
     CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, elaboration, unported }, plans: c.provision_plans.clone(), members: c.members.clone() }
-}
-
-/// By span, each once.
-fn sorted_insertions(items: Vec<Insertion>) -> Vec<Insertion> {
-    let out = items.clone()
-    out.sort_by { a, b => a.span.cmp(b.span) }
-    out.dedup()
-    out
 }

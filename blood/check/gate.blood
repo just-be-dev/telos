@@ -10,15 +10,9 @@ struct Gate {
 
 fn Gate.stop(mut g: Gate, what: str) { if g.found.is_none() { g.found = .Some(what.clone()) } }
 
-/// A name of the prelude whose typing needs machinery that is not ported.
+/// Names of other modules are for the linker.
 fn Gate.name(mut g: Gate, name: str) {
     if name.contains(".") && !name.starts_with(".") { g.stop("module-qualified name") }
-    if name.starts_with("[") { g.stop("record label parameter") }
-    if name.contains("#row") { g.stop("member row") }
-    if name == "Wait" { g.stop("Wait") }
-    if name == "Task" { g.stop("Task") }
-    if name == "actor" { g.stop("actor") }
-    if name == "File" { g.stop("File") }
 }
 
 fn Gate.types(mut g: Gate, items: Vec<ast.Type>) { for t in items { g.type_(t) } }
@@ -29,7 +23,6 @@ fn Gate.type_(mut g: Gate, t: ast.Type) {
     match t.kind {
         .Name { name, args } => {
             g.name(name.name)
-            if name.name == "Effect" { g.stop("request type Effect<..>") }
             g.types(args)
         }
         .Tuple(items) | .Union(items) => g.types(items)
@@ -44,7 +37,7 @@ fn Gate.type_(mut g: Gate, t: ast.Type) {
             if ret is .Some(r) { g.type_(r.view()) }
             g.reqs(reqs)
         }
-        .Full { .. } => g.stop("full row ..R")
+        .Full { payload, .. } => g.type_(payload.view())
         .Hole | .Spread(_) => {}
     }
 }
@@ -69,7 +62,10 @@ fn Gate.pattern(mut g: Gate, p: ast.Pattern) {
             if list_has(g.plain_types, name.name) { g.stop("module linker (type as a constructor)") }
             g.patterns(args)
         }
-        .Request { .. } => g.stop("request pattern")
+        .Request { op, args, .. } => {
+            g.name(op.name)
+            g.patterns(args)
+        }
         .Alias { pattern, .. } => g.pattern(pattern.view())
         .Record { fields, .. } => {
             for f in fields {
@@ -135,7 +131,7 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
         }
         .If(i) => g.if_(i.view())
         .Negate(x) => g.expr(x.view())
-        .Propagate { operand, .. } | .Absent { operand, .. } => g.expr(operand.view())
+        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => g.expr(operand.view())
         .Binary { left, right, .. } => {
             g.expr(left.view())
             g.expr(right.view())
@@ -158,13 +154,11 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
         }
         .With(w) => {
             let w = w.view()
-            if w.only.is_some() { g.stop("member row") }
             g.expr(w.implementation)
             g.expr(w.body)
         }
         .Match(m) => {
             let m = m.view()
-            if m.selected_row.is_some() || !m.impossible_operations.is_empty() { g.stop("member row") }
             g.expr(m.scrutinee)
             for arm in m.arms {
                 // The checker expands a label arm over the members of a known family.
@@ -209,8 +203,10 @@ fn Gate.expr(mut g: Gate, e: ast.Expr) {
         .TypePath(t, _) => g.type_(t.view())
         .Provision(items) => g.exprs(items)
         .Impl(d) => g.impl_(d.view())
-        .Request(_, _) => g.stop("request description")
-        .Forward { .. } => g.stop("full-row forwarding *")
+        .Request(operand, path) => {
+            g.expr(operand.view())
+            if path is .Some(t) { g.type_(t.view()) }
+        }
         .Evidence(_) | .Incoming { .. } => {}
         .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Continue => {}
     }
@@ -227,7 +223,6 @@ fn Gate.effect(mut g: Gate, e: ast.EffectDecl) {
 }
 
 fn Gate.impl_(mut g: Gate, i: ast.ImplDecl) {
-    if i.row.is_some() { g.stop("member row") }
     g.types(i.effect_args)
     g.name(i.effect.name)
     g.params(i.params)

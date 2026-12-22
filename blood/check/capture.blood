@@ -1,6 +1,6 @@
 /// The capture, lifetime and affine-use walk over one program (§5.2, §6.3-6.4, §7): port
-/// of telos-check/src/capture/walk.rs without tasks, provisions and request descriptions,
-/// which the gate refuses.
+/// of telos-check/src/capture/walk.rs. Tasks, request descriptions and provision lists are in
+/// capture_task.blood.
 ///
 /// Rust hands the pass a closure over the checker (`owned_data`); Blood closures cannot be
 /// stored, so the pass takes over the checker's store and expression types.
@@ -50,7 +50,7 @@ struct Frame {
     params: Vec<u64> = []
     keeps: Vec<Keep> = []
     multi: Vec<u64> = []
-    /// Values leaving through `return` and `!`.
+    /// Values leaving through `return`, `!`, `?` and `*`.
     rets: Vec<Val> = []
     with_base: u64
     /// Roots of bindings from enclosing frames that the body uses.
@@ -78,6 +78,10 @@ struct Analyzer {
     fns: Vec<str> = []
     /// `impl` and `machine` names, with the effect they handle.
     handlers: Map<str, str>
+    /// `impl` names whose setup declares a `mut` (§9.2).
+    stateful: Vec<str> = []
+    /// Instance roots of stateful implementations (`given counting_from(1) as c`).
+    stateful_instances: Set<u64>
     nullary_ops: Vec<str> = []
     effects: Vec<str> = []
     types: Map<str, ast.TypeBody>
@@ -93,14 +97,24 @@ struct Analyzer {
     frames: Vec<Frame> = []
     withs: Vec<WithEntry> = []
     checked: CheckedTypes
-    /// What each provision list installs.
-    plans: Map<core.Span, Plan>
     loops: Vec<LoopEntry> = []
     next_id: u64 = 1
     state: Paths = Paths {}
     report: bool = false
     found: Vec<core.Diagnostic> = []
     seen: Set<str>
+    /// The plans of the provision lists, by the list's span.
+    plans: Map<core.Span, Plan>
+    /// What the first parameter of the lambda about to be walked is.
+    lambda_role: Role = .None
+    /// Parameter roots that are `boundary` exits.
+    exit_roots: Set<u64>
+    /// Roots of `Task.scope` scopes.
+    scope_roots: Set<u64>
+    /// The contexts of the `Task.scope` calls around the code, innermost last.
+    task_scopes: Vec<Ctx> = []
+    /// What joining each task handle gives.
+    join_results: Map<u64, Val>
 }
 
 fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
@@ -124,13 +138,17 @@ fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new() }
+    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
+        stateful_instances: Set.new(), exit_roots: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
         match p.decls[i] {
             .Fn(f) => fns.insert(f.name.name.clone(), i)
-            .Impl(x) => a.handlers.insert(x.name.name.clone(), x.effect.name.clone())
+            .Impl(x) => {
+                a.handlers.insert(x.name.name.clone(), x.effect.name.clone())
+                for s in x.init { if s.kind is .Let { mutable, .. } && mutable { a.stateful.push(x.name.name.clone()) } }
+            }
             .Machine(m) => {
                 a.handlers.insert(m.name.name.clone(), m.effect.name.clone())
                 if m.inline_effect is .Some(e) { note_effect(mut a, e) }
@@ -304,6 +322,11 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
             .Incoming => {
                 reported.push(r.root)
                 a.diag(CAPTURE, "$what retains the incoming requirement $name beyond this call", site)
+            }
+            .Handle => {
+                reported.push(r.root)
+                let held = if name == TASK_HANDLE { "$TASK_HANDLE$via, which" } else { "the task scope `$name`$via, which" }
+                a.diag(CAPTURE, "$what retains $held is valid only inside its `Task.scope` call (§9)", site)
             }
             .Instance => {
                 reported.push(r.root)
@@ -640,6 +663,13 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             a.leave_frame(v, bang, "The error propagated here")
             v
         }
+        .Forward { operand, star } => {
+            let v = a.expr(operand.view())
+            a.leave_frame(v, star, "The error propagated here")
+            v
+        }
+        .Request(x, _) => a.request(x.view())
+        .Incoming { effect, .. } => Val.root(a.new_root(.Incoming, effect.name, a.ctx()))
         .Absent { operand, .. } => a.expr(operand.view())
         .Call { callee, args, open } => a.call(callee.view(), args, open)
         // An element carries what its list carries (lists are opaque).
@@ -697,15 +727,11 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             a.state = Paths { diverged: true }
             Val {}
         }
-        .Incoming { effect, .. } => {
-            let r = a.new_root(.Incoming, effect.name, a.ctx())
-            Val.root(r)
-        }
         _ => Val {}
     }
 }
 
-/// `v` leaves the innermost frame early (`return`, `!`).
+/// `v` leaves the innermost frame early (`return`, `!`, `?`, `*`).
 fn Analyzer.leave_frame(mut a: Analyzer, v: Val, at: core.Span, what: str) {
     let dest = a.outside_frame()
     a.consume(v, at, what)
@@ -767,9 +793,24 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
 
 fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     let saved = std.mem.replace(mut a.state, Paths {})
+    let role = std.mem.replace(mut a.lambda_role, .None)
     let fi = a.push_frame()
     let base = a.scopes.len()
-    a.handler_params(fi, l.params)
+    for n in 0..l.params.len() {
+        let name = l.params[n].name.name.clone()
+        let r = a.new_root(.Param(n), name, a.ctx())
+        if role == Role.Exit && n == 0 { let _ = a.exit_roots.insert(r) }
+        a.frames[fi].params.push(r)
+        if role == Role.Scope && n == 0 {
+            // The scope lives in the `Task.scope` call, outside this frame.
+            let h = a.new_root(.Handle, name, a.outside_frame())
+            let _ = a.scope_roots.insert(h)
+            a.bind_val(name, Val.root(h))
+        } else {
+            let v = a.param_val(l.params[n], r)
+            a.bind_val(name, v)
+        }
+    }
     let loops = std.mem.replace(mut a.loops, [])
     let body = a.block(l.body)
     a.loops = move loops
@@ -830,23 +871,6 @@ fn handler_name(e: ast.Expr) -> str {
     }
 }
 
-/// `given [..]`: the surviving entries are installations around the body.
-fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
-    for e in entries { let _ = a.expr(e) }
-    let outside = a.ctx()
-    let base = a.withs.len()
-    let effects: Vec<Option<str>> = []
-    if a.plans.lookup(w.implementation.span) is .Some(plan) { for e in plan.effects { effects.push(.Some(e.clone())) } } else { for e in entries { effects.push(a.handlers.lookup(handler_name(e))) } }
-    for effect in effects {
-        let id = a.fresh_id()
-        a.withs.push(WithEntry { id, effect: effect.clone() })
-    }
-    let v = a.expr(w.body)
-    a.withs.truncate(base)
-    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
-    without(mut a.calls, v, reported)
-}
-
 fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
     let _ = a.expr(w.implementation)
@@ -857,6 +881,7 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     let base = a.scopes.len()
     if w.alias is .Some(alias) {
         let r = a.new_root(.Instance, alias.name, a.ctx())
+        if list_has(a.stateful, handler_name(w.implementation)) { let _ = a.stateful_instances.insert(r) }
         a.bind_val(alias.name, Val.root(r))
     }
     let v = a.expr(w.body)
@@ -886,6 +911,7 @@ fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
         // retaining its receiver (§6.1.3).
         let receiver = a.receiver(object)
         if list_has(a.nullary_ops, name) { return Val {} }
+        if name == "Join" { if a.joined_child(receiver) is .Some(v) { return v.clone() } }
         let op = receiver.via("the operation `$name`")
         op.call = .Some(add_call(mut a.calls, Callable {}))
         return op
@@ -915,22 +941,26 @@ fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Arg>) -> Val {
 }
 
 fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
-    // Prelude `List`, operations, qualified constructors.
+    // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
     if callee.kind is .Member { object, name } {
         let object = object.view()
+        if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(args) } }
         if object.kind is .Var(n) { if !a.is_bound(n) {
+            if n == "Task" && !list_has(a.fns, "Task") && name.name == "scope" { return a.task_scope(callee, args) }
             if n == "List" && !list_has(a.fns, "List") { return a.list_call(name.name, args) }
             // Traversal views (§2.3.8) hold only their source's data.
             if n == "Range" || n == "String" {
                 let _ = a.args(args)
                 return Val {}
             }
+            if n == "Effect" && name.name == "perform" { return a.perform(args) }
             if a.types.contains(n) { return a.construct(name.name, args) }
         } }
         if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args) }
     }
     if callee.kind is .Var(n) { if !a.is_bound(n) {
         if n == "bracket" && !list_has(a.fns, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
+        if n == "boundary" && !list_has(a.fns, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
         if a.summaries.lookup(n) is .Some(summary) {
             let vals = a.args(args)
             return a.apply(Val {}, .Some(summary), vals, args, open, "`$n`")

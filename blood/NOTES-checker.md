@@ -17,14 +17,22 @@ declaration's type, the status) and the same exit status.
 ## What is unported
 
 `check.gate` finds these before checking and prints `unported: <construct>` (exit 3); the few that
-need a type are found while checking and discard the report: inclusion of a generic effect,
-request descriptions and patterns (`Effect<..>`), `Effect.perform`, `Task`, `actor`, `Wait`,
-`File.open`, provision lists, implementation expressions, type-qualified members and constructors
-through an alias, record label parameters, member rows, full rows (`-> B ..R`, `*`). Imports,
-module-qualified names and the visibility rules belong to telos-modules. Signatures, host
-interfaces and the elaborated program are not produced. Completions (`insertions`) and routed
-evidence (`canonical`) are not in the output of `check --types`; tools/parity_elaboration.py
-compares them with Rust's.
+need more are found while checking and discard the report. Imports, module-qualified names and the
+visibility rules belong to telos-modules. Signatures and host interfaces are not produced. No output
+of `telos check` shows the completions, the routed evidence, the row functions, their evidence and
+their tails: `tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py`
+compare those with Rust separately.
+
+## Exponential summaries, in Rust too
+
+The ownership pass recomputes the summaries of recursive functions at most 12 times, and a returned
+tuple of two recursive calls doubles the summary each time (this program is ill-typed, its type is infinite; no accepted program of this kind was found, but only a few were tried):
+
+    fn pair() { (next(), next()) }
+    fn next() { (next(), pair()) }
+
+`telos check` runs out of memory at 2 GB on this. The port follows the same algorithm: it answers
+this one in 5 s, and also runs out of memory on a larger program of this shape.
 
 ## Redesigns
 

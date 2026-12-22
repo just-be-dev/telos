@@ -1,5 +1,5 @@
 /// Pattern typing and binders (§2.3): port of telos-check/src/checker/pattern.rs. Request
-/// patterns are refused by the gate.
+/// patterns are in request.blood.
 namespace check
 
 /// Type a pattern against `ty` and bind its names in the current frame. False if it
@@ -54,6 +54,7 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             c.patterns_into(items, types, mut bound)
         }
         .Alias { pattern, name, .. } => {
+            if pattern.view().kind is .Request { .. } { if c.store.prune(ty) is .Packed(_) { return c.request_pattern(pattern.view(), .Some(name.name.clone()), ty, mut bound) } }
             let ok = c.pattern_into(pattern.view(), ty, mut bound)
             // An alias of error constructors binds just those errors (§8.5).
             let narrowed = ty.clone()
@@ -61,10 +62,7 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             bound.push(NamedTy { name: name.name.clone(), ty: narrowed })
             ok
         }
-        .Request { .. } => {
-            let _ = c.not_ported("request pattern")
-            false
-        }
+        .Request { .. } => c.request_pattern(p, .None, ty, mut bound)
         .Or(alts) => {
             let sets: Vec<Vec<NamedTy>> = []
             let ok = true
@@ -165,7 +163,17 @@ fn Checker.make_ctor(mut c: Checker, kind: CtorKind) -> CtorType {
         }
         .State { fields, state } => CtorType { fields: fields.clone(), result: state.clone() }
         .Union { owner, name } => c.instantiate_ctor(owner, name) ?? CtorType { fields: [], result: .Unknown }
-        .Request { .. } => CtorType { fields: [], result: c.not_ported("request pattern") }
+        .Request { effect, op } => {
+            let fields: Vec<Ty> = []
+            let keys: Vec<Ty> = []
+            if c.effect_use(effect) is .Some(u) {
+                if u.sig.op(op) is .Some(sig) {
+                    fields = sig.params.clone()
+                    keys = u.args.clone()
+                }
+            }
+            CtorType { fields, result: request_ty(.Interface(effect.clone(), keys), c.store.fresh()) }
+        }
     }
 }
 
@@ -259,7 +267,7 @@ struct CoverageInput {
     span: core.Span
     known: Vec<KnownRow>
     literals_complete: bool
-    /// Constructors left out of coverage (§5.9.1).
+    /// Operations left out of coverage (§5.9.1).
     impossible: Vec<str> = []
 }
 
@@ -269,9 +277,12 @@ struct CoverageInput {
 /// values needs no row (§8.4).
 fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fails { Mixed } {
     let empty = c.empty_case(q)
-    let result = c.covers(q, .None)?
-    if result.missing.is_none() || empty.is_none() { return result }
-    let again = c.covers(q, empty)?
+    let impossible = q.impossible.clone()
+    let result = c.covers(q, impossible)?
+    let .Some(unneeded) = empty else { return result }
+    if result.missing.is_none() { return result }
+    impossible.push(unneeded.clone())
+    let again = c.covers(q, impossible)?
     CoverageResult { unreachable: result.unreachable.clone(), missing: again.missing.clone() }
 }
 
@@ -348,9 +359,9 @@ fn Checker.empty_case(c: Checker, q: CoverageInput) -> Option<str> {
     .None
 }
 
-fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Option<str>) -> CoverageResult fails { Mixed } {
+fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> CoverageResult fails { Mixed } {
     let ctors: Vec<NamedInfo> = []
-    for i in c.base_ctors(q.columns) { if impossible != Option.Some(i.name.clone()) && !list_has(q.impossible, i.name) { ctors.push(i.clone()) } }
+    for i in c.base_ctors(q.columns) { if !list_has(impossible, i.name) { ctors.push(i.clone()) } }
     let .Some(row) = c.named_error_row(q) else { return analyze(q.rows, q.guarded, ctors, q.literals_complete, true)? }
     // Make the members of the row one closed coverage family.
     let names = c.store.row_names(row)

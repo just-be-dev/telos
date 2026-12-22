@@ -34,14 +34,18 @@ fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
         .Fn { params, ret, reqs } => {
             let ps = c.resolve_all(params)
             let r: Ty = .Unit
-            if ret is .Some(t) { r = c.resolve(t.view()) }
+            let full: Vec<ast.Ident> = []
+            if ret is .Some(t) {
+                r = c.resolve(t.view())
+                full = full_rows_of(t.view())
+            }
             let mark = c.effect_args_here.len()
-            let row = c.callable_row(reqs, node.span)
+            let row = c.callable_row(reqs, full, node.span)
             let written = c.split_written(mark)
             if !written.is_empty() { c.store.reqs.set_layout(row, written) }
             ty_fn(ps, r, row)
         }
-        .Full { .. } => c.not_ported("full row")
+        .Full { payload, rows } => c.resolve_full(payload.view(), rows, node.span)
         .Spread(name) => {
             c.error(UNKNOWN_TYPE, "Error-set spreads such as ..${name.name} are not supported by this prototype; spread rows in requires or after a return payload (-> B ..R)", c.type_at(node.span))
             .Unknown
@@ -67,8 +71,9 @@ struct RowParts {
     spreads: Vec<u64>
 }
 
-/// The effect names and row variables a `requires` clause writes.
-fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>) -> RowParts {
+/// The effect names and row variables a `requires` clause writes, plus the requirement
+/// projections of `full` rows.
+fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>) -> RowParts {
     let spreads: Set<u64> = Set.new()
     let names: Option<Vec<str>> = .None
     if reqs is .Some(r) {
@@ -79,14 +84,15 @@ fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>) -> RowParts {
         }
         if r.effects.is_some() { names = .Some(c.written_effects(r, mut spreads)) }
     }
+    for id in full { if c.row_param(id.name) is .Some(q) { let _ = spreads.insert(q) } }
     let sorted = spreads.items()
     sorted.sort()
     RowParts { names, spreads: sorted }
 }
 
 /// The row of a callable type `fn(..) -> B requires ...`.
-fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, span: core.Span) -> u64 {
-    let parts = c.row_parts(reqs)
+fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, span: core.Span) -> u64 {
+    let parts = c.row_parts(reqs, full)
     let spreads = parts.spreads.clone()
     if parts.names is .Some(names) {
         if spreads.is_empty() {
@@ -110,8 +116,8 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, span: core.S
 }
 
 /// The requirement row of a function with its written row variables (spec §5.8).
-fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, span: core.Span) -> u64 {
-    let parts = c.row_parts(reqs)
+fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, owner: str, span: core.Span) -> u64 {
+    let parts = c.row_parts(reqs, full)
     let row: u64 = 0
     if parts.names is .Some(names) {
         let level = c.store.level
@@ -157,7 +163,16 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     if simple_type(name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if named_ty(c.type_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if name == "Impl" { return c.resolve_installer(args, span) }
-    if name == "Effect" { return c.not_ported("request type Effect<..>") }
+    // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
+    if name == "Effect" {
+        if args.len() == 1 { return .Packed(Box.new(c.interface_arg(args[0]))) }
+        if args.len() != 2 {
+            c.error(UNKNOWN_TYPE, "Effect takes one or two type arguments", span)
+            return .Unknown
+        }
+        let effect = c.interface_arg(args[0])
+        return request_ty(effect, c.resolve(args[1]))
+    }
     if name == "Option" { return if c.arity(name, args, 1, span) { ty_option(c.resolve(args[0])) } else { .Unknown } }
     if name == "List" { return if c.arity(name, args, 1, span) { ty_list(c.resolve(args[0])) } else { .Unknown } }
     if name == "Result" {

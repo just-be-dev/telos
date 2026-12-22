@@ -17,7 +17,15 @@ fn is_error_ctor(params: Vec<Ty>, ret: Ty) -> bool { params.len() == 1 && params
 
 fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
     if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
-    if callee.kind is .Var(n) { if n == "actor" && c.is_prelude(n) { return c.not_ported("actor") } }
+    if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
+    let member = c.task_member(callee)
+    if member == "scope" { return c.task_scope(args, at) }
+    if member == "Fork" { return c.task_fork(args, at) }
+    if c.is_scope_fork(callee) {
+        if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
+        return c.task_fork(args, at)
+    }
+    if names_var(callee, "actor") && c.is_prelude("actor") { return c.actor(args, at) }
     if names_var(callee, "bracket") && c.is_prelude("bracket") { return c.bracket(args, at) }
     if callee.kind is .Var(n) { if standard_native(n) is .Some(step) { return c.standard_traversal(step, args, at) } }
     let named: Option<str> = .None
@@ -25,17 +33,21 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     c.op_callee = callee.kind is .Member { .. }
     c.want_callee_args = named.is_some()
     c.callee_param_needs = []
+    let direct = if named.clone() is .Some(n) { c.is_full_row(n) } else { false }
+    c.direct_callee = direct
     if dotted(callee) { c.context = hint.clone() }
     // A called function value's generic requirements are resolved at this call.
     let made = c.consumed(callee)
     c.op_callee = false
     c.want_callee_args = false
+    c.direct_callee = false
     let ambient = std.mem.replace(mut c.pending_ambient, .None)
     let tracked = std.mem.replace(mut c.callee_req_args, .None)
     let param_needs = std.mem.replace(mut c.callee_param_needs, [])
     let closure: Option<Needs> = .None
     if made.needs is .Some(v) { if v.needs is .Fixed(needs) { tracked = .Some(needs.clone()) } else { closure = .Some(v.needs.clone()) } }
     let f = c.store.prune(made.ty)
+    if direct { c.defer_evidence(f, at) }
     let holes: u64 = 0
     for a in args { if a is .Hole(_) { holes += 1 } }
     // The types the arguments are expected to have, for their constructors and closures.

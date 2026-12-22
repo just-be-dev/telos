@@ -37,8 +37,16 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     b.returns = true
     b.expected = declared.clone()
     c.boundaries.push(move b)
+    let full: Option<Ty> = .None
+    if declared is .Some(t) { if c.store.prune(t) is .Full(payload, row) {
+        full = .Some(payload.view().to_owned())
+        c.current_full = .Some(row.view().to_owned())
+    } }
     let _ = c.block(d.body, true)
-    let completed = c.complete(c.pop_boundary(), declared, name, .Value, .Some(d.body.span))
+    c.current_full = .None
+    let completed: Ty = ret.view().to_owned()
+    let done = c.pop_boundary()
+    if full is .Some(payload) { c.full_tails(done, payload, name, d.body.span) } else { completed = c.complete(done, declared, name, .Value, .Some(d.body.span)) }
     if declared.is_none() { let _ = c.unify(TYPE_MISMATCH, d.span, "", completed, ret.view()) }
     c.pop_req_frame()
     c.end_rows(sig, d.span)
@@ -118,6 +126,11 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     c.enter_type_params(name)
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
     c.push_req_frame(h.deps)
+    if d.row.is_some() && !c.effect_args_here.is_empty() {
+        // A structural step is written for the interface its head selects.
+        let head = c.effect_args_here[0].args.clone()
+        if head.len() == 1 { if c.store.prune(head[0]) is .Interface(n, keys) { c.selected_effect = .Some(Inst { name: n.clone(), args: keys.clone() }) } }
+    }
     // Clause patterns use the head even when the prerequisites have the same interface.
     let all = c.effect_args_here.clone()
     c.effect_args_here.truncate(1)
@@ -136,6 +149,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     if infer_members { c.site_env.inferred_owner = .Some(name.clone()) }
     c.setup(d.init, name)
     if effect is .Some(e) { c.impl_clauses(d, h, e) }
+    c.selected_effect = .None
     c.site_env.entry = .None
     if d.completion is .Some(k) { c.completion_clause(k, h, name) }
     c.site_env = move saved_env

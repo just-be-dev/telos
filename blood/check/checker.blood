@@ -282,6 +282,21 @@ struct Checker {
     loops: Vec<LoopCtx> = []
     context: Option<Ty> = .None
     lambda_hint: Option<Ty> = .None
+    /// The `Task.scope` callbacks around the expression being checked, innermost last: the
+    /// error rows of the children forked into each (§9.1).
+    task_scopes: Vec<Vec<u64>> = []
+    /// The functions declared `-> B ..R` (spec §5.8.1): their calls pass the row's completion
+    /// projection to the runtime as evidence, so only a direct call can use them.
+    full_rows: Vec<str> = []
+    /// The full row variable of the function whose body is being checked, if any.
+    current_full: Option<Ty> = .None
+    /// The callee being checked may be a full-row function.
+    direct_callee: bool = false
+    deferred_evidence: Vec<DeferredEvidence> = []
+    evidence: Vec<RowEvidence> = []
+    row_tails: Vec<core.Span> = []
+    /// The interface a structural step is written for (`impl ... for F as { .. }`).
+    selected_effect: Option<Inst> = .None
     /// The `impl`s whose setup declares a `mut`.
     stateful: Vec<str> = []
     /// The types every expression was checked at, for the ownership pass.
@@ -464,6 +479,7 @@ fn Checker.index_of(c: Checker, name: str) -> u64 { if c.decls.lookup(name) is .
 
 /// The effect declaration behind an effect global (a machine may declare one inline).
 fn effect_decl(p: ast.Program, index: u64) -> Option<ast.EffectDecl> {
+    if index == PRELUDE_DECL { return .Some(syntax.wait()) }
     match p.decls[index] {
         .Effect(e) => .Some(e.clone())
         .Machine(m) => m.inline_effect.clone()
@@ -496,6 +512,11 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
                 c.add_global(d.name, d.span, .Machine, i)
             }
         }
+    }
+    // The provisional prelude `Wait` effect (§9.5), unless the program names its own.
+    if !c.decls.contains(WAIT_EFFECT) {
+        c.decls.insert("Wait", Global { kind: .Effect, index: PRELUDE_DECL })
+        c.order.push("Wait")
     }
     for n in c.of_kind(.Effect) { if effect_decl(p, c.index_of(n)) is .Some(d) { c.effect_arity.insert(n.clone(), d.type_params.len()) } }
     let errors = c.of_kind(.Error)
@@ -574,11 +595,12 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
         c.base.push(CtorSig { name: n.clone(), info: CtorInfo { family: ERROR_FAMILY, arity }, kind: .Error(n.clone()) })
     }
     c.declare_ctors(p)
-    // Request patterns are gated, but their constructors take part in lookups by name.
+    // Request patterns: one constructor per operation, so a match on `Effect<F, A>` is
+    // exhaustive when it names every operation of F.
     for n in names_of(c.effects.keys()) {
         if c.effects.lookup(n) is .Some(e) {
             for o in e.ops {
-                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: "Effect/$n", arity: o.params.len() }, kind: .Request { effect: n.clone(), op: o.name.clone() } })
+                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request { effect: n.clone(), op: o.name.clone() } })
             }
         }
     }

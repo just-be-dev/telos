@@ -1,0 +1,182 @@
+/// `Task.scope`, `Task.Fork`, `handle.Join`, `actor` (port of telos-check/src/checker/task.rs;
+/// spec §9, §9.1, §9.4) and the combinators of the prelude `Wait` (checker/wait.rs; §9.5).
+namespace check
+
+/// The nominal name of a task handle type, `Task<T>`.
+const TASK: str = "Task"
+/// The nominal name of the scope a `Task.scope` callback receives.
+const TASK_SCOPE: str = "TaskScope"
+/// The effect the combinators of selective waiting belong to.
+const WAIT_EFFECT: str = "Wait"
+
+/// The index of a global that is a prelude declaration, not one of `program.decls`.
+const PRELUDE_DECL: u64 = 0xffff_ffff
+
+/// The member of the prelude `Task` that `callee` names; empty when it names none.
+fn Checker.task_member(c: Checker, callee: ast.Expr) -> str {
+    if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), TASK) { return name.name.clone() } }
+    ""
+}
+
+/// Whether `callee` is `tasks.Fork` on a scope value.
+fn Checker.is_scope_fork(c: Checker, callee: ast.Expr) -> bool {
+    let .Member { object, name } = callee.kind else { return false }
+    if name.name != "Fork" { return false }
+    let .Var(n) = object.view().kind else { return false }
+    let .Some(local) = c.scope.lookup(n) else { return false }
+    if c.store.prune(local.ty) is .Union(u, _) { u == TASK_SCOPE } else { false }
+}
+
+struct Callback {
+    req: u64
+    ret: Ty
+}
+
+/// Check the callback `x` against `fn(params) -> ret` requiring the row given back.
+fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: str) -> Callback {
+    let req = c.store.req()
+    let ret = c.store.fresh()
+    let expected = ty_fn(params.clone(), ret.clone(), req)
+    if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
+    let t = c.expr(x)
+    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
+    c.require_row(req)
+    Callback { req, ret: c.store.prune(ret) }
+}
+
+/// Whether `args` is one callback, reporting it otherwise.
+fn Checker.one_callback(mut c: Checker, args: Vec<ast.Arg>, what: str, at: core.Span) -> bool {
+    if args.len() == 1 && args[0] is .Expr(_) { return true }
+    c.error(ARITY, "$what takes one callback, written directly", at)
+    c.discard_args(args)
+    false
+}
+
+/// Check the arguments of a call whose shape was already reported.
+fn Checker.discard_args(mut c: Checker, args: Vec<ast.Arg>) { for a in args { if a is .Expr(x) { let _ = c.expr(x) } } }
+
+/// `Task.scope(callback)`.
+fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    if !c.one_callback(args, "Task.scope", at) { return .Unknown }
+    let .Expr(body) = args[0] else { return .Unknown }
+    let params: Vec<Ty> = []
+    if body.kind is .Lambda(l) { if l.view().params.len() == 1 { params.push(.Union(TASK_SCOPE, [])) } }
+    c.task_scopes.push([])
+    let done = c.task_callback(body, params, "The callback of Task.scope")
+    let children = (try c.task_scopes.pop()).ok() ?? []
+    let out = done.ret.clone()
+    if !is_result(out) {
+        let none = c.store.row([], true)
+        out = ty_result(done.ret.clone(), none)
+    }
+    for row in children {
+        let ok: Ty = .Unknown
+        if c.store.prune(out) is .Result(t, _) { ok = t.view().to_owned() } else { break }
+        let .Some(t) = c.joined(TYPE_MISMATCH, at, "Task.scope", out, ty_result(ok, row)) else { return .Unknown }
+        out = t.clone()
+    }
+    out
+}
+
+/// `Task.Fork(callback)` or `tasks.Fork(callback)`.
+fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    if !c.one_callback(args, "Fork", at) { return .Unknown }
+    let .Expr(f) = args[0] else { return .Unknown }
+    if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
+    let done = c.task_callback(f, [], "The callback of Fork")
+    // The child's effects also reach the fork site as fork tokens (§9.2).
+    if c.current_req() is .Some(site) { c.store.reqs.fork_edge(done.req, site) }
+    let n = c.task_scopes.len()
+    if done.ret is .Result(_, row) { if n > 0 { c.task_scopes[n - 1].push(row) } }
+    .Union(TASK, [done.ret.clone()])
+}
+
+/// `object.name` on a task handle or a scope value, if `o` is one.
+fn Checker.task_value_member(mut c: Checker, o: Ty, name: str, at: core.Span) -> Option<Ty> {
+    let .Union(n, args) = o else { return .None }
+    if n == TASK {
+        if name == "Join" { return .Some(if args.is_empty() { .Unknown } else { args[0].clone() }) }
+        c.error(UNKNOWN_OPERATION, "A task has no member $name; it has Join", at)
+        return .Some(.Unknown)
+    }
+    if n != TASK_SCOPE { return .None }
+    if name == "Fork" { c.error(NOT_CALLABLE, "tasks.Fork must be called directly with one callback", at) } else { c.error(UNKNOWN_OPERATION, "A task scope has no member $name; it has Fork", at) }
+    .Some(.Unknown)
+}
+
+/// `actor(implementation, callback)`.
+fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    let pair = args.len() == 2 && args[0] is .Expr(_) && args[1] is .Expr(_)
+    if !pair {
+        c.error(ARITY, "actor takes an implementation and a callback: actor(implementation, fn { ... })", at)
+        c.discard_args(args)
+        return .Unknown
+    }
+    let .Expr(config) = args[0] else { return .Unknown }
+    let .Expr(body) = args[1] else { return .Unknown }
+    let t = c.expr(config)
+    let q = c.store.prune(t)
+    let cat = config.anchor()
+    let effect: Option<str> = .None
+    match q {
+        .Config(b) | .Handler(b) => {
+            let h = b.view()
+            c.require_row(h.deps)
+            c.install_fails(h.name, cat)
+            if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", cat) }
+            effect = .Some(h.effect.clone())
+            if h.answer.is_some() || h.input.is_some() {
+                c.error(HANDLER, "actor runs implementations whose clauses return their answers; ${h.name} has an explicit continuation or completion clause (§9.4.2)", cat)
+            }
+        }
+        .Never | .Unknown => {}
+        _ => c.error(HANDLER, "actor expects a configured implementation, got ${c.fmt(q)}", cat)
+    }
+    let .Some(outer) = c.current_req() else { return c.task_callback(body, [], "The callback of actor").ret.clone() }
+    let inner = c.store.req()
+    c.set_req(inner)
+    let done = c.task_callback(body, [], "The callback of actor")
+    c.leave_install(outer, inner, effect, .None, cat)
+    done.ret.clone()
+}
+
+/// Whether `effect` is the prelude `Wait` (the program declares none).
+fn Checker.is_prelude_wait(c: Checker, effect: str) -> bool {
+    if effect != WAIT_EFFECT { return false }
+    if c.decls.lookup(effect) is .Some(g) { g.index == PRELUDE_DECL } else { false }
+}
+
+fn wait_request(answer: Ty) -> Ty { .Request(Box.new(.Interface(WAIT_EFFECT, [])), Box.new(answer.clone())) }
+
+/// `Effect<Wait>.Choose(...)` or `Effect<Wait>.Map(...)`.
+fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    let given: Vec<ast.Expr> = []
+    for a in args {
+        match a {
+            .Expr(x) => given.push(x.clone())
+            .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
+        }
+    }
+    let want: u64 = if name == "Choose" { 1 } else { 2 }
+    if given.len() != want || args.len() != want {
+        c.error(ARITY, "Wait.$name takes $want argument(s) but the constructor received ${args.len()}", at)
+        for x in given { let _ = c.expr(x) }
+        return .Unknown
+    }
+    let answer = c.store.fresh()
+    let request = wait_request(answer)
+    let first = given[0].anchor()
+    if name == "Choose" {
+        let t = c.expr(given[0])
+        let _ = c.flow(TYPE_MISMATCH, first, "The requests of Wait.Choose", t, ty_list(request))
+        return wait_request(c.store.prune(answer))
+    }
+    let t = c.expr(given[0])
+    let _ = c.flow(TYPE_MISMATCH, first, "The request of Wait.Map", t, request)
+    let mapped = c.store.fresh()
+    let expected = c.store.pure_fn([answer], mapped.clone())
+    if is_lambda(given[1]) { c.lambda_hint = .Some(expected.clone()) }
+    let f = c.expr(given[1])
+    let _ = c.flow(TYPE_MISMATCH, given[1].anchor(), "The transform of Wait.Map", f, expected)
+    wait_request(c.store.prune(mapped))
+}
