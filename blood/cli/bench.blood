@@ -22,6 +22,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
         std.sys.Stdio.eprintln(problem)
         return 1
     }
+    // `TELOS_COLLECT=never`: what a run costs without its collections.
+    if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "never" {
+        m.gc_at = std.u64.MAX
+        m.str_at = std.u64.MAX
+    }
     let load = std.perf.now_ns() - t0
     let line: str = ""
     let last: str = ""

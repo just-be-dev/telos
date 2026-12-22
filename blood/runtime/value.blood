@@ -302,12 +302,32 @@ pub fn show_float(x: f64) -> str {
     if x == 0.0 { return if x.to_bits() >> 63 == 1 { "-0.0" } else { "0.0" } }
     let digits: str = ""
     std.text.push_f64_shortest(mut digits, x)
-    float_digits(digits)
+    float_digits(digits, x)
+}
+
+/// Whether |x| is exactly halfway between `d` and its successor, `d` being digits with the
+/// decimal point after `before` of them. Rust then rounds up and Blood's std to even.
+fn is_tie(x: f64, d: str, before: i64) -> bool {
+    // The decimal `d5` times 10^p against m * 2^e.
+    let p = before - d.len().to_i64() - 1
+    let bits = x.to_bits() & 0x7FFF_FFFF_FFFF_FFFF
+    let field = (bits >> 52).to_i64()
+    let m = (bits & 0xF_FFFF_FFFF_FFFF) | (if field == 0 { 0 } else { 1 << 52 })
+    let e = (if field == 0 { 1 } else { field }) - 1075
+    // Fewer digits are too coarse to round-trip off by half, and further out m has not the
+    // factors of such a decimal.
+    if d.len() < 14 || p > 24 || p < -60 { return false }
+    let a = std.bigint.BigInt.parse("${d}5") ?? std.bigint.BigInt.zero()
+    let b = std.bigint.BigInt.from_u64(m)
+    let ten = std.bigint.BigInt.from_u64(10)
+    if p >= 0 { a = a.mul(ten.pow(p.to_u32())) } else { b = b.mul(ten.pow((0 - p).to_u32())) }
+    if e >= 0 { b = b.shl(e.to_u64()) } else { a = a.shl((0 - e).to_u64()) }
+    a == b
 }
 
 /// Lay out the digits and exponent of a decimal number as Rust's `Debug` does: plain between
-/// 1e-5 and 1e16, else `d.ddde±x`.
-fn float_digits(text: str) -> str {
+/// 1e-4 and 1e16, else `d.ddde±x`.
+fn float_digits(text: str, x: f64) -> str {
     let mant: str = ""
     let exp: i64 = 0
     let point: i64 = -1
@@ -332,8 +352,12 @@ fn float_digits(text: str) -> str {
     let d: str = mant[lead..end].clone()
     let before: i64 = point - lead.to_i64() + exp
     let n = d.len().to_i64()
+    if is_tie(x, d, before) && d.byte(d.len() - 1) != '9' {
+        let last = d.byte(d.len() - 1) - '0' + 1
+        d = "${d[0..d.len() - 1]}$last"
+    }
     let out: str = if neg { "-" } else { "" }
-    if before > -5 && before <= 16 {
+    if before > -4 && before <= 16 {
         if before <= 0 {
             out.push("0.")
             for _ in 0..(0 - before).to_u64() { out.push("0") }

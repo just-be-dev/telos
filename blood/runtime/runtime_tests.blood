@@ -1,0 +1,117 @@
+/// Unit tests of the runtime's own parts (from telos-runtime's int.rs and scheduler/tests.rs).
+/// Whole programs are compared with the Rust runtime instead: see NOTES-runtime.md.
+namespace rt
+
+fn int(mut m: Machine, text: str) -> u64 {
+    let neg = text.starts_with("-")
+    let from: u64 = if neg { 1 } else { 0 }
+    let digits: str = text[from..text.len()].clone()
+    int_parse(mut m, neg, digits)
+}
+
+test "integers promote and demote at the edge of a word" {
+    let m = Machine.new()
+    // 2^60 is the first integer that does not fit beside the tag.
+    let max = int(mut m, "1152921504606846975")
+    let one = int(mut m, "1")
+    let big = int_add(mut m, max, one)
+    assert(is_small(max) && !is_small(big))
+    assert(int_show(m, big) == "1152921504606846976")
+    let back = int_sub(mut m, big, one)
+    assert(back == max)
+    let min = int(mut m, "-1152921504606846976")
+    assert(is_small(min))
+    let n = int_neg(mut m, min)
+    assert(int_eq(m, n, big))
+    let a = int(mut m, "123456789012345678901234567890")
+    let b = int_mul(mut m, a, a)
+    assert(int_show(m, b) == "15241578753238836750495351562536198787501905199875019052100")
+    assert(int_lt(m, a, b) && int_lt(m, max, a))
+    assert(int(mut m, "-0") == 0)
+}
+
+test "floats print as Rust's Debug" {
+    assert(show_float(999999999999997.25) == "999999999999997.3")
+    assert(show_float(0.0001) == "0.0001")
+    assert(show_float(0.00003) == "3e-5")
+    assert(show_float(1e16) == "1e16")
+    assert(show_float(-1234.5) == "-1234.5")
+}
+
+/// A root that opened a scope and forked `n` children.
+fn family(mut m: Machine, n: u64) -> u64 fails { Trap } {
+    ensure_tasks(mut m)?
+    let scope = open_scope(mut m)?
+    for _ in 0..n { let _ = fork_into(mut m, scope, idle_fiber())? }
+    scope
+}
+
+fn parks(mut m: Machine) -> u64 fails { Trap } {
+    let t = coordinate(mut m)?
+    let key = t.me
+    assert(commit(mut m, move t).kind == W_NONE)
+    key
+}
+
+fn completes(mut m: Machine, key: u64, value: u64) { m.sched.inbox.push(HostEvent { key, task: 0, branch: 0, value }) }
+
+test "requests resume in the order the host answers and stale keys settle nothing" {
+    let m = Machine.new()
+    let scope = family(mut m, 2)?
+    let failures: Vec<u64> = []
+    assert(!close_scope(mut m, scope, mut failures)?)
+    assert(next_turn(mut m)? == 1)
+    let a = parks(mut m)?
+    assert(next_turn(mut m)? == 2)
+    let b = parks(mut m)?
+    assert(next_turn(mut m)? == NO_TASK)
+    completes(mut m, b, raw(7))
+    completes(mut m, b, raw(8))
+    completes(mut m, a, raw(9))
+    assert(next_turn(mut m)? == 2)
+    assert(take_resume(mut m, 2).value == raw(7))
+    assert(!is_pending(m, b))
+    exit_current(mut m, EX_SUCCESS, UNIT)?
+    assert(next_turn(mut m)? == 1)
+    exit_current(mut m, EX_SUCCESS, UNIT)?
+    assert(next_turn(mut m)? == 0)
+    assert(take_resume(mut m, 0).kind == W_SETTLED)
+    assert(close_scope(mut m, scope, mut failures)?)
+    assert(failures.is_empty())
+}
+
+test "a failing child cancels its waiting sibling, once" {
+    let m = Machine.new()
+    let scope = family(mut m, 2)?
+    let failures: Vec<u64> = []
+    let _ = close_scope(mut m, scope, mut failures)?
+    let _ = next_turn(mut m)?
+    let key = parks(mut m)?
+    assert(next_turn(mut m)? == 2)
+    exit_current(mut m, EX_FAILURE, raw(5))?
+    assert(!is_pending(m, key))
+    assert(next_turn(mut m)? == 1)
+    assert(take_resume(mut m, 1).kind == W_CANCELLED)
+    assert(!take_cancellation(mut m, 1))
+    exit_current(mut m, EX_CANCELLED, UNIT)?
+    let _ = next_turn(mut m)?
+    assert(close_scope(mut m, scope, mut failures)?)
+    assert(failures.len() == 1 && failures[0] == raw(5))
+}
+
+test "a queued call is withdrawn when its caller is cancelled" {
+    let m = Machine.new()
+    let _ = family(mut m, 2)?
+    let mb = open_mailbox(mut m)
+    let _ = parks(mut m)?
+    let _ = next_turn(mut m)?
+    let t = coordinate(mut m)?
+    stage_submit(m, mut t, mb, raw(1), true)
+    assert(commit(mut m, move t).kind == W_NONE)
+    request_cancel(mut m, 1)
+    flush(mut m)
+    assert(next_turn(mut m)? == 2)
+    let r = coordinate(mut m)?
+    offer_receive(m, mut r, mb, 0)
+    assert(commit(mut m, move r).kind == W_NONE)
+}
