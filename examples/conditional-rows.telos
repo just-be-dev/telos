@@ -1,4 +1,4 @@
-effect Show<T> = | show(value: T) -> String
+effect Show<T> = show(value: T) -> String
 
 impl Show<Int> {
     show(n) => "{n}"
@@ -7,7 +7,7 @@ impl Show<String> {
     show(s) => s
 }
 
-type Event = | Count(Int) | Message(String)
+type Event = Count(Int) | Message(String)
 
 fn display<T>(value: T) -> String {
     match value {
@@ -22,7 +22,7 @@ impl<k, T, R> Show<{ [k](T), ..R }> {
     show(value) => display(value)
 }
 
-effect Feed = | latest -> Event | size -> Int
+effect Feed = latest -> Event | size -> Int
 
 impl feed() for Feed {
     latest => Message("hello")
@@ -39,7 +39,7 @@ fn main() requires {} {
     (perform_and_show(Effect<Feed>.latest), perform_and_show(Effect<Feed>.size)) given feed()
 }
 
-type Status = | Ready(String) | Queued(Int)
+type Status = Ready(String) | Queued(Int)
 
 fn display_all<T>(values: List<T>) {
     values |> List.map(display)

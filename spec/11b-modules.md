@@ -76,7 +76,7 @@ special access to its descendants. A host may designate a private entry function
 as `main` in the entry module.
 
 A public transparent type exposes its definition, including its constructors. Use
-`pub opaque type UserId = | UserId(String)` to export a nominal type while reserving
+`pub opaque type UserId = UserId(String)` to export a nominal type while reserving
 construction, representation access and pattern matching to its defining module.
 A public contract must be expressible through public types and interfaces. Reject a
 private type leaking through an inferred signature. A public opaque type may hide a

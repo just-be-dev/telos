@@ -13,7 +13,7 @@ impl strd() for Display<String> {
     Show(value) => "str"
 }
 
-effect Default<T> = | Value -> T
+effect Default<T> = Value -> T
 
 impl five() for Default<Int> {
     Value => 5
@@ -24,7 +24,7 @@ fn pair<A, B>(a: A, b: B) -> (String, String) requires { Display<A>, Display<B> 
 }
 
 fn pairs() -> ((String, String), (String, String), (String, String)) {
-    (pair(1, "s"), pair("s", 1), pair(1, 2)) given {intd, strd}
+    (pair(1, "s"), pair("s", 1), pair(1, 2)) given { intd, strd }
 }
 
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
@@ -36,7 +36,7 @@ fn g(n: Int) -> String requires { Display<String>, Display<Int> } {
 }
 
 fn recursion() -> (String, String) {
-    (f(1), f(7)) given {intd, strd}
+    (f(1), f(7)) given { intd, strd }
 }
 
 fn closure() -> Int requires Default<Int> {

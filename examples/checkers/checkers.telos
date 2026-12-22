@@ -13,8 +13,8 @@ fn say(text: String) -> Unit requires Terminal {
 
 // Black starts at the top and moves toward row 1; White moves toward row 8.
 // Files a..h are columns 1..8. Dark squares have even row + column.
-type Player = | Black | White
-type Piece = | Man(Player) | King(Player)
+type Player = Black | White
+type Piece = Man(Player) | King(Player)
 type Square = { row: Int, col: Int }
 
 // A board is an immutable snapshot. Only the game machine can commit a move.
@@ -112,7 +112,7 @@ fn new_board() -> Board {
 
 // --- searching the dark squares -----------------------------------------------
 
-type Search = | AnyMove | JumpsOnly
+type Search = AnyMove | JumpsOnly
 
 // Generate diagonal candidates, then use the same path checks as a typed move.
 fn can_move_from(board: Board, player: Player, from: Square, search: Search) -> Bool {
@@ -151,7 +151,7 @@ fn check_squares(from: Square, to: Square) -> Result<Unit, IllegalMove> {
 }
 
 // Both live states check the same path. Only the turn decides whether a step is allowed.
-type Path = | Step | Jump(captured: Square)
+type Path = Step | Jump(captured: Square)
 
 fn check_path(board: Board, player: Player, from: Square, to: Square) -> Result<Path, IllegalMove> {
     let piece = owned_piece(board, player, from) ?? IllegalMove("You have no piece on that square.")
@@ -174,9 +174,9 @@ fn check_path(board: Board, player: Player, from: Square, to: Square) -> Result<
     Jump(captured)
 }
 
-type EndReason = | NoLegalMoves | Resignation
-type Outcome = | Won(winner: Player, reason: EndReason)
-type MoveResult = | Moved | Crowned
+type EndReason = NoLegalMoves | Resignation
+type Outcome = Won(winner: Player, reason: EndReason)
+type MoveResult = Moved | Crowned
 
 type TurnState =
     | Choosing(player: Player)
@@ -332,7 +332,7 @@ fn rank(ch: String) -> Int {
     }
 }
 
-type Notation = | EitherMove | CaptureOnly
+type Notation = EitherMove | CaptureOnly
 
 // Keep only the part of the command seen so far. In particular, "h" may
 // mean help, start "help", or name a file as in "h6-g5".

@@ -73,7 +73,7 @@ Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved ev
 **Stored callables.** A function value keeps the typed keys of its invocation requirements when returned, assigned to a cell, or stored in a record, collection or variant. When the destination declares a callable contract, match the producer's requirements by key, independent of slot order. A producer may use a subset of the declared requirements. Substitute type arguments in the keys along with the parameters and result. Storing the callable does not select an implementation for an incoming requirement.
 
 ```telos
-type Action<A> = | Local(fn() -> A requires Read<A>)
+type Action<A> = Local(fn() -> A requires Read<A>)
 effect Read<T> = Get -> T
 impl number(n: Int) for Read<Int> {
     Get => n
@@ -144,7 +144,7 @@ Resolve the prerequisites of a selected implementation in the usual order. If a 
 
 Finish checking every other prerequisite. A missing leaf instance remains a requirement, and a scoped installation still takes precedence. Reject recursive expansion that grows the arguments of the same union family on that path. A requirement written against the whole input alias earns no payload step, even when that alias and the payload specialize to the same type.
 
-For example, for `type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
+For example, for `type Tree<T> = Leaf(T) | Node(List<Tree<T>>)`, deriving `Display<Tree<Int>>` needs `Display<Int>` and `Display<List<Tree<Int>>>`. The list implementation uses the original tree evidence for its elements. This creates a finite set of implementations. The methods run only when called on a value. As with ordinary recursive functions, termination of the method bodies is the author's responsibility. The restrictions on self-requests to stateful machines are unchanged.
 
 **Forwarding a stored callable’s requirements.** A canonical prerequisite may forward a row determined by a callable in the implementation key. The variable must represent the callable’s whole requirement row. A variable appearing only in a determined output or as the tail of a mixed row is insufficient. For example, `std/iterate` stores the entire function type in `Mapped<S, F>`.
 
@@ -197,7 +197,7 @@ Select the first spelling in ascending byte order after expanding spreads or inc
 In the prerequisites of a structural implementation, `R` denotes the entire remaining type. For a record, `Codec<R>` and `Codec<{ ..R }>` select the same prerequisite. Each recursive step consumes one member. An implementation can therefore enumerate a family without receiving a value of that type.
 
 ```telos
-effect Names<T> = | names -> String
+effect Names<T> = names -> String
 impl Names<Never> {
     names => ""
 }
@@ -209,7 +209,7 @@ impl<k, T, R> Names<{ [k](T), ..R }> requires rest: Names<R> {
 Inside the implementation, a match using the already bound `[k]` tests only that member. A final `..other` after its unguarded arm binds the exact remaining alternatives. Omit this arm during specialization when no alternatives remain. An unbound label in an ordinary match retains the expansion behavior of §2.3.3.
 
 ```telos
-effect Copy<T> = | copy(value: T) -> T
+effect Copy<T> = copy(value: T) -> T
 impl Copy<Never> {
     copy(value) => value
 }
@@ -226,7 +226,7 @@ A qualified computed constructor `U.[k]` or `Effect<F>.[k]` is a unary function.
 For operations the bound argument record uses the declared parameter names. Positional parameters use `arg0`, `arg1` and so on by position. A nullary operation takes an empty record. In `Effect<F>.[k](args)`, evaluate the record once and project its fields in declaration order. A suffix of an interface retains the original request identity and execution requirement. Its packed requests may flow back to the parent. The reverse conversion requires a match. The empty interface has no operations.
 
 ```telos
-effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
+effect Rebuild<F> = rebuild(value: Effect<F>) -> Effect<F>
 impl Rebuild<{}> {
     rebuild(value) => value
 }
@@ -244,7 +244,7 @@ Specialization respects module visibility and opaque declarations. Constructing 
 **Conditional requirements over members.** A label arm can range over the members of a type parameter. Check its body with a fresh rigid payload type. For a packed request, an alias also introduces a fresh rigid answer type. Neither type may escape the arm. An unguarded label or catch-all must cover the remaining members.
 
 ```telos
-effect Codec<T> = | encode(value: T) -> String
+effect Codec<T> = encode(value: T) -> String
 
 fn perform_encoded<F>(request: Effect<F>) -> String {
     match request {
@@ -262,7 +262,7 @@ Performing the selected request requires `F`. Encoding its answer requires `Code
 At the first direct call with a known family, substitute the member types. Merge equal keys and resolve the resulting instances using the usual priority, including scoped installations before canonical implementations. Export any residual requirements. A written bound must suffice for the generic body. Writing only `requires F` on `perform_encoded` would leave the answer codecs uncovered.
 
 ```telos
-effect Show<T> = | show(value: T) -> String
+effect Show<T> = show(value: T) -> String
 
 fn display<T>(value: T) -> String {
     match value {
@@ -353,7 +353,7 @@ effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
 
-type Countdown = | Countdown(Int)
+type Countdown = Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
@@ -406,8 +406,8 @@ fn execute<F, A>(request: Effect<F, A>) -> A requires F {
     Effect.perform(request)
 }
 
-type Job<F> = | Request(Effect<F, String>)
-effect Model<F> = | Generate -> Job<F>
+type Job<F> = Request(Effect<F, String>)
+effect Model<F> = Generate -> Job<F>
 
 fn agent<F>() -> String requires { Model<F>, F } {
     match Model.Generate {
@@ -549,7 +549,7 @@ Restrict this form to executions with a symbolic full-row contract. For concrete
 The qualifier `Effect<F>` selects from the whole interface. The result retains its answer index until packed (§5.9.3). A qualifier `Effect<F, B>` selects only operations whose full answer is compatible with `B`. Apply the same rules through transparent aliases. Supply all interface type arguments, even if a handler is in scope. Reject instance receivers, unknown operations and holes in a direct request construction. A constructor can be passed as a value without applying it.
 
 ```telos
-effect Database = | Get(key: String) -> String | Count -> Int
+effect Database = Get(key: String) -> String | Count -> Int
 type Lookup = Effect<Database, String>
 
 fn prepare(keys: List<String>) -> List<Lookup> requires {} {

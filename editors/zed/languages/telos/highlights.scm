@@ -61,7 +61,7 @@
 (machine_declaration
   effect: (_) @type)
 
-; state = | Locked | Authenticated(account: Account)
+; state = Locked | Authenticated(account: Account)
 (state_case
   name: (type_identifier) @constructor)
 
@@ -75,7 +75,7 @@
 (constructor_pattern
   name: (type_identifier) @constructor)
 
-; type UserId = | UserId(String)     type Plugin = { name: String }
+; type UserId = UserId(String)     type Plugin = { name: String }
 (type_declaration
   name: (type_identifier) @type.definition)
 

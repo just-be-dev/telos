@@ -2,7 +2,7 @@ import std/list
 import std/display.{Display, display}
 import std/equal.{Equal, equal}
 
-type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
+type Tree<T> = Leaf(T) | Node(List<Tree<T>>)
 
 impl hidden() for Display<Int> {
     display(n) => "x"
@@ -23,7 +23,7 @@ fn test_independent_instances() requires {} {
     (display(Node([Leaf(1)])), display(Node([Leaf("hello")])))
 }
 
-type Binary<T> = | Item(T) | Pair(Binary<T>, Binary<T>)
+type Binary<T> = Item(T) | Pair(Binary<T>, Binary<T>)
 
 // expect: ("Pair((Item(1), Pair((Item(2), Item(3)))))", true, false)
 fn test_recursive_tuples() requires {} {
@@ -31,7 +31,7 @@ fn test_recursive_tuples() requires {} {
     (display(x), equal(x, x), equal(x, Pair(Item(1), Item(2))))
 }
 
-type Nat = | Next(Nat) | Zero
+type Nat = Next(Nat) | Zero
 
 // expect: ("Next(Next(Zero(())))", true, false)
 fn test_direct_recursion() requires {} {
@@ -39,8 +39,8 @@ fn test_direct_recursion() requires {} {
     (display(n), equal(n, n), equal(n, Next(Zero)))
 }
 
-type Expr = | Num(Int) | Sum(Terms)
-type Terms = | Done | More(Expr, Terms)
+type Expr = Num(Int) | Sum(Terms)
+type Terms = Done | More(Expr, Terms)
 
 // expect: ("Sum(More((Num(1), More((Sum(Done(())), Done(()))))))", true, false)
 fn test_mutual_recursion() requires {} {
@@ -61,7 +61,7 @@ fn test_beyond_resolution_depth() requires {} {
 }
 
 // Expanding this instance would fail. Importing the defaults is safe.
-type Grow<T> = | End(T) | Wrap(Grow<List<T>>)
+type Grow<T> = End(T) | Wrap(Grow<List<T>>)
 
 fn show_tree<T>(tree: Tree<T>) -> String requires leaf: Display<T> {
     display(tree)

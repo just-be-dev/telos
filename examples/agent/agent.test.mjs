@@ -49,7 +49,7 @@ test("the derived catalog flattens includes and hides internal capabilities", as
 const mathSource = `import agent.{agent}
 import std/protocol.{Protocol}
 
-effect Math = | Double(Int) -> Int | Positive(value: Int) -> Bool
+effect Math = Double(Int) -> Int | Positive(value: Int) -> Bool
 impl local() for Math {
     Double(x) => x + x
     Positive(value) => value > 0
@@ -307,8 +307,8 @@ test("two protocols in one scope select their own catalogs and requests", async 
   const both = build(`import agent.{agent}
 import std/protocol.{Protocol}
 
-effect Numbers = | Count -> Int
-effect Words = | Greet -> String
+effect Numbers = Count -> Int
+effect Words = Greet -> String
 impl numbers() for Numbers { Count => 42 }
 impl words() for Words { Greet => "hello" }
 

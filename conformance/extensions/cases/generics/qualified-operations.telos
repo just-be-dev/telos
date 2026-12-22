@@ -20,16 +20,20 @@ impl custom() for Label<Int> {
 fn labels() requires { Label<Int>, Label<String> } {
     let tag = Label<Int>.tag
     (Label<Int>.name, Label<String>.name, Label<String>.tag("yes"),
-     tag(1), tag(2) given custom(), tag(3))
+        tag(1), tag(2) given custom(), tag(3))
 }
 
 fn selected() requires {} {
     labels() given words()
 }
 
-effect Find<K -> V> = | get(key: K) -> V
-impl Find<Int, String> { get(key) => "yes" }
-impl local() for Find<Int, Bool> { get(key) => false }
+effect Find<K -> V> = get(key: K) -> V
+impl Find<Int, String> {
+    get(key) => "yes"
+}
+impl local() for Find<Int, Bool> {
+    get(key) => false
+}
 
 fn determined() requires {} {
     (Find<Int>.get(1), Find<Int>.get(2) given local())

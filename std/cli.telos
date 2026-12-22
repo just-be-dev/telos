@@ -21,12 +21,12 @@ import std/string
 // What a parameter's value must look like. `Switch` takes no value (a flag);
 // `Integer` accepts an optional sign and decimal digits; `Choice` one of the
 // listed words.
-pub type Kind = | Text | Integer | Choice(List<String>) | Switch
+pub type Kind = Text | Integer | Choice(List<String>) | Switch
 
 // Where a parameter's value comes from: a `--name` (`Named`), the next
 // positional argument (`Positional`) or every positional argument left over,
 // including everything after `--` (`Rest`).
-pub type Role = | Named | Positional | Rest
+pub type Role = Named | Positional | Rest
 
 pub type Param = {
     name: String,
@@ -302,7 +302,7 @@ pub fn word(p: Param) -> Reader<String> requires Parameters {
 // --- parsing -----------------------------------------------------------------
 
 // A converted value. Flags are `Present`; `Integer` options hold their number.
-pub type Value = | Word(String) | Number(Int) | Present
+pub type Value = Word(String) | Number(Int) | Present
 
 pub type Entry = { name: String, value: Value }
 
@@ -331,11 +331,11 @@ type State<A> = {
     positionals: List<String>,
 }
 
-type Step<A> = | Continue(State<A>, Int) | Finish(Resolved<A>) | Wrong(String, State<A>)
+type Step<A> = Continue(State<A>, Int) | Finish(Resolved<A>) | Wrong(String, State<A>)
 
 // A parse that went through: the chosen command with its handler, or text to
 // print.
-type Resolved<A> = | Call(Matches, fn(Matches) -> A) | HelpText(String) | VersionText(String)
+type Resolved<A> = Call(Matches, fn(Matches) -> A) | HelpText(String) | VersionText(String)
 
 // Reads `args` (the arguments after the program name) against `root`.
 pub fn parse<A>(root: Command<A>, args: List<String>) -> Result<Parsed, UsageError> {
@@ -405,7 +405,7 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
     }
 }
 
-pub type Outcome<A> = | Done(A) | Help(String) | Version(String)
+pub type Outcome<A> = Done(A) | Help(String) | Version(String)
 
 // --- running -----------------------------------------------------------------
 

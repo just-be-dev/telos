@@ -169,9 +169,9 @@ fn first<k, T, R>(r: { [k]: T, ..R }) {
     (k, value, r[k], rest)
 }
 
-type Change = | Created | Renamed(String)
+type Change = Created | Renamed(String)
 
-effect Storage = | read(key: String) -> String | clear -> Unit
+effect Storage = read(key: String) -> String | clear -> Unit
 
 fn change_tag(change: Change) {
     match change {

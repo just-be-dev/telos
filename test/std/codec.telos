@@ -35,7 +35,7 @@ fn test_invalid_records() requires {} {
         row(Object([("a", Text("1")), ("b", Text("ok"))])))
 }
 
-type Event = | Count(Int) | Stop | Move(Int, String)
+type Event = Count(Int) | Stop | Move(Int, String)
 
 fn event(v: Json) -> Result<Event, DecodeError> {
     decode(v)
@@ -71,7 +71,7 @@ fn test_scoped_codec() requires {} {
     (inspect({ flags: [true, false] }) given yes_no(), encode(true))
 }
 
-type Tree<T> = | Leaf(T) | Branch(List<Tree<T>>)
+type Tree<T> = Leaf(T) | Branch(List<Tree<T>>)
 
 // expect: (Ok(Branch([Leaf(1), Branch([Leaf(2)])])), SUnion([("Branch", SList(Truncated)), ("Leaf", SInt)]))
 fn test_recursion() requires {} {

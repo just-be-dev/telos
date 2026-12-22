@@ -217,7 +217,7 @@ somehow.
 **6. Iterator objects** (`Next` on a mutable object). Telos has no mutable
 objects. Confined mutable cells cannot escape (§5.2), so a pure traversal cannot expose mutable cursors through implicit state. Rejected.
 
-**7. Pure sequences** (`type Seq<T> = | Seq(fn() -> (T, Seq<T>)?)`, OCaml's
+**7. Pure sequences** (`type Seq<T> = Seq(fn() -> (T, Seq<T>)?)`, OCaml's
 `Seq`). Expressible today (verified). State is hidden in the closure, values
 are reusable, adapters are ordinary functions. Costs: a closure, a tuple and
 an option per element (about 4.4 times a built-in step, 8.8 with one `map`),
@@ -455,7 +455,7 @@ Nothing new beyond §5.6.3, applied to keys:
 - Another module may write `impl Iterate<X, ...>` only if it owns the outer
   nominal type of `X`. `type Board = { rows: List<List<Piece?>> }` is a
   transparent alias for a record and owns nothing;
-  `type Board = | Board(List<List<Piece?>>)` does.
+  `type Board = Board(List<List<Piece?>>)` does.
 - Two canonical implementations with unifiable keys are rejected, whatever
   their `Item` and `State`.
 - Named implementations are unrestricted and never selected automatically.
@@ -615,7 +615,7 @@ caller passes a list.
 ```telos
 // N1, N2. The same program with the three-parameter stand-in and a
 // hand-written loop runs today and prints 5, 4, 3 (appendix, e-given).
-type Countdown = | Countdown(Int)
+type Countdown = Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
@@ -807,7 +807,7 @@ type Tree<T> =
     | Empty
     | Node(Tree<T>, T, Tree<T>)
 
-type Pending<T> = | Done | Visit(Tree<T>, Pending<T>) | Emit(T, Pending<T>)
+type Pending<T> = Done | Visit(Tree<T>, Pending<T>) | Emit(T, Pending<T>)
 
 impl<T> Iterate<Tree<T>, T, Pending<T>> {
     Start(tree) => Visit(tree, Done)
@@ -907,9 +907,9 @@ and the closure parameter is a `Square`.
 
 ```telos nofmt (elided bodies)
 // 14. Several views of one collection. N1, N2.
-type Board = | Board(List<List<Piece?>>)
-type OccupiedSquares = | OccupiedSquares(Board)
-type Pieces = | Pieces(Board)
+type Board = Board(List<List<Piece?>>)
+type OccupiedSquares = OccupiedSquares(Board)
+type Pieces = Pieces(Board)
 
 impl Iterate<Board, Square, Int> { ... }              // every square
 impl Iterate<OccupiedSquares, Square, Int> { ... }    // squares holding a piece
@@ -1015,7 +1015,7 @@ type Board = { rows: List<List<Piece?>> }
 impl Iterate<Board, Square, Int> { ... }
 // board.telos:5:1: error[canonical]: This module owns neither Iterate nor the type
 // it is implemented for: Board is an alias for a record, which no module owns.
-// Declare a nominal type, for example type Board = | Board(List<List<Piece?>>)
+// Declare a nominal type, for example type Board = Board(List<List<Piece?>>)
 // (spec §5.6.3)
 ```
 
@@ -1128,7 +1128,7 @@ must be pure (`requires {}`). See [laziness](#laziness-and-effect-lifetimes).
 ```telos nofmt (not parseable yet)
 // 26. Private traversal state. N1, N2, N5.
 pub type DarkSquares = | DarkSquares
-pub opaque type DarkCursor = | DarkCursor(Int)
+pub opaque type DarkCursor = DarkCursor(Int)
 
 impl Iterate<DarkSquares, Square, DarkCursor> {
     Start(_) => DarkCursor(0)
@@ -1511,7 +1511,7 @@ effect Iterate<Source, State, Item> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
 
-type Countdown = | Countdown(Int)
+type Countdown = Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
@@ -1574,7 +1574,7 @@ The type parameter `F` carries the entire function type. The requirement row
 occurs inside that type.
 
 ```telos
-effect Counter = | Next -> Int
+effect Counter = Next -> Int
 
 impl counting(start: Int) for Counter {
     mut n = start
@@ -1584,7 +1584,7 @@ impl counting(start: Int) for Counter {
     }
 }
 
-type Saved<F> = | Saved(F)
+type Saved<F> = Saved(F)
 
 fn store<R>(f: fn(Int) -> Int requires R) -> Saved<fn(Int) -> Int requires R> requires {} {
     Saved(f)

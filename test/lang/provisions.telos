@@ -6,8 +6,8 @@
 
 import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
 
-effect A = | Get -> Int
-effect B = | Get -> Int
+effect A = Get -> Int
+effect B = Get -> Int
 
 // --- dependencies before consumers ---------------------------------------------------
 
@@ -30,8 +30,8 @@ fn dependencies_first() {
 
 // --- source order and replacement ----------------------------------------------------
 
-effect Log = | Next -> Int
-effect Missing = | Get -> Int
+effect Log = Next -> Int
+effect Missing = Get -> Int
 
 impl unused(n: Int) for A {
     let value = Missing.Get
@@ -83,7 +83,7 @@ fn wrapped_second() -> Int? {
     (4) given {}
 }
 
-effect G<T> = | Get(value: T) -> Int
+effect G<T> = Get(value: T) -> Int
 
 impl g_same() for G<Int> {
     Get(v) => v

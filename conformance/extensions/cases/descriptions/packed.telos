@@ -1,5 +1,5 @@
-effect Reader = | Read(path: String) -> String
-effect Workspace = | ..Reader | Write(value: String) -> Unit
+effect Reader = Read(path: String) -> String
+effect Workspace = ..Reader | Write(value: String) -> Unit
 
 impl approved() for Workspace {
     Read(path) => "read {path}"

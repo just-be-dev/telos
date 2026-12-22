@@ -17,7 +17,7 @@ fn test_records() requires {} {
     display({ z: "", b: [Some(1)], a: { x: true } }) == "\{a: \{x: true}, b: [Some(1)], z: }"
 }
 
-type Event<T> = | Data(T) | Move(Int, String) | End
+type Event<T> = Data(T) | Move(Int, String) | End
 
 // expect: ["Data(1)", "Move((2, hi))", "End(())"]
 fn test_variants() requires {} {
@@ -43,4 +43,4 @@ fn test_replace_union_display() requires {} {
 }
 
 // An unrelated union with an unsupported payload must not block the import.
-type Choice = | Number(Int) | Callback(fn(Int) -> Int)
+type Choice = Number(Int) | Callback(fn(Int) -> Int)

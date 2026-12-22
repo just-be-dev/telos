@@ -115,7 +115,7 @@ for every level, including any scoped choices for its leaves.
 import std/display.{display}
 import std/equal.{equal}
 
-type Tree<T> = | Leaf(T) | Node(List<Tree<T>>)
+type Tree<T> = Leaf(T) | Node(List<Tree<T>>)
 
 fn main() requires {} {
     let tree = Node([Leaf(1), Node([Leaf(2)])])
@@ -125,7 +125,7 @@ fn main() requires {} {
 
 **Limits.** Tuple arities need individual implementations. Functions have
 no default equality or display. Derivation rejects growing type arguments
-such as `type Grow<T> = | End(T) | More(Grow<List<T>>)` when the instance
+such as `type Grow<T> = End(T) | More(Grow<List<T>>)` when the instance
 is requested. An unused definition does not prevent importing either module.
 
 ### `std/json` and `std/codec`
@@ -392,7 +392,7 @@ immediately and reuse its results.
 import std/iterate
 import std/list
 
-effect Offset = | get -> Int
+effect Offset = get -> Int
 impl offset(n: Int) for Offset {
     get => n
 }

@@ -1,8 +1,8 @@
-type Job<F> = | Request(Effect<F, String>)
-effect Model<F> = | Generate -> Job<F>
-effect Workspace = | Read(path: String) -> String
-effect Coding = | ..Workspace | Count -> Int
-effect Reader<T> = | Read -> T
+type Job<F> = Request(Effect<F, String>)
+effect Model<F> = Generate -> Job<F>
+effect Workspace = Read(path: String) -> String
+effect Coding = ..Workspace | Count -> Int
+effect Reader<T> = Read -> T
 
 impl project() for Coding {
     Read(path) => path
@@ -13,8 +13,12 @@ impl model() for Model<Coding> {
     Generate => Request(Effect<Coding>.Read("notes"))
 }
 
-impl number() for Reader<Int> { Read => 42 }
-impl word() for Reader<String> { Read => "hello" }
+impl number() for Reader<Int> {
+    Read => 42
+}
+impl word() for Reader<String> {
+    Read => "hello"
+}
 
 fn execute<F, A>(request: Effect<F, A>) -> A requires F {
     Effect.perform(request)

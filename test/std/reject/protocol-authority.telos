@@ -1,7 +1,7 @@
 // expect-rejected: requirements
 import std/json.{Object}
 import std/protocol.{Protocol, perform_encoded}
-effect Store = | reset -> Unit
+effect Store = reset -> Unit
 
 fn bad() requires p: Protocol<Store> {
     let request = p.request("reset", Object([]))!

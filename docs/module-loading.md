@@ -104,7 +104,7 @@ import counters/local as provider // binds `provider`
 import counters/local.{counting_from} // binds `counting_from`
 import shapes.{Shape, Circle as Round} // selective, renamed
 pub import counters/local.{counting_from} // re-export: binds and exports
-pub opaque type UserId = | UserId(String) // exported type, private constructors
+pub opaque type UserId = UserId(String) // exported type, private constructors
 ```
 
 - Declarations and imports are private unless `pub`.

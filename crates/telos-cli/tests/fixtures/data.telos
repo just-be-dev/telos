@@ -7,8 +7,8 @@ type Shape =
     | Rect(w: Float, h: Float)
     | Dot
 
-type Door = | Open | Closed
-type Valve = | Open | Shut
+type Door = Open | Closed
+type Valve = Open | Shut
 
 type Tree<A> =
     | Leaf(A)
@@ -31,16 +31,24 @@ fn area(s: Shape) -> Float {
     }
 }
 
-fn shift(p: Point, by: Int?) -> Point { { x: p.x + (by ?? 1), y: p.y } }
-fn door(d: Door) -> Door { d }
+fn shift(p: Point, by: Int?) -> Point {
+    { x: p.x + (by ?? 1), y: p.y }
+}
+fn door(d: Door) -> Door {
+    d
+}
 fn leaves(t: Tree<Int>) -> Int {
     match t {
         Leaf(_) => 1
         Node(l, r) => leaves(l) + leaves(r)
     }
 }
-fn echo(s: String) -> String { s }
-fn same(x: Float) -> Float { x }
+fn echo(s: String) -> String {
+    s
+}
+fn same(x: Float) -> Float {
+    x
+}
 
 fn survey() -> (Shape, Option<Point>, Result<Int, Fault>) requires Ask {
     let shape = Ask.Shape("say \"hi\" \{ok}")

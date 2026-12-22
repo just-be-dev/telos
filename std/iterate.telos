@@ -119,7 +119,7 @@ pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
 // A new traversal repeats the callback effects for the items it requests.
 
 // Each item of `source` paired with its position from 0: `(0, a), (1, b), ...`.
-pub opaque type Enumerated<S> = | Enumerated(S)
+pub opaque type Enumerated<S> = Enumerated(S)
 
 pub fn enumerate<S>(source: S) -> Enumerated<S> requires {} {
     Enumerated(source)
@@ -136,7 +136,7 @@ impl<S, T, St> Iterate<Enumerated<S>, (Int, T), (Int, St)> requires Iterate<S, T
 // The first `count` items of `source`, or all of them when it has fewer. A count
 // of 0 or less takes nothing. The source is not asked for an item past the last
 // one taken, so `take(naturals, 3)` ends.
-pub opaque type Taken<S> = | Taken(S, Int)
+pub opaque type Taken<S> = Taken(S, Int)
 
 pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
     Taken(source, count)
@@ -158,7 +158,7 @@ impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
 
 // The items of `source` after its first `count`, which are visited and skipped
 // when the traversal asks for its first item. A count of 0 or less skips nothing.
-pub opaque type Dropped<S> = | Dropped(S, Int)
+pub opaque type Dropped<S> = Dropped(S, Int)
 
 pub fn drop<S>(source: S, count: Int) -> Dropped<S> requires {} {
     Dropped(source, count)
@@ -194,7 +194,7 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // The pairs of the items of `first` and `second` in step: `(a1, b1), (a2, b2), ...`,
 // ending with the shorter source. Each step asks `first` for its next item, then
 // `second`; once `first` has ended, `second` is not asked again.
-pub opaque type Zipped<A, B> = | Zipped(A, B)
+pub opaque type Zipped<A, B> = Zipped(A, B)
 
 pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires {} {
     Zipped(first, second)
@@ -213,7 +213,7 @@ impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
 }
 
 // `transform` applied to each item of `source`, when the traversal reaches it.
-pub opaque type Mapped<S, F> = | Mapped(S, F)
+pub opaque type Mapped<S, F> = Mapped(S, F)
 
 pub fn map<S, A, B, R>(source: S, transform: fn(A) -> B requires R) -> Mapped<S, fn(A) -> B requires R>
     requires {} {
@@ -231,7 +231,7 @@ impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
 
 // The items of `source` for which `keep` answers true, in order. `keep` is called
 // once per item the traversal visits.
-pub opaque type Filtered<S, F> = | Filtered(S, F)
+pub opaque type Filtered<S, F> = Filtered(S, F)
 
 pub fn filter<S, T, R>(source: S, keep: fn(T) -> Bool requires R) -> Filtered<S, fn(T) -> Bool requires R>
     requires {} {

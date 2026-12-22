@@ -2,10 +2,10 @@ import std/json.{Json, Object, Text, Integer, Null}
 import std/protocol.{Protocol, perform_encoded}
 import std/codec.{Codec, DecodeError, SStringEnum}
 
-effect Reader<T> = | read(key: String) -> T
-effect Left = | ..Reader<Int>
-effect Right = | ..Reader<Int>
-effect Store = | ..Left | ..Right | reset -> Unit | has(key: String) -> Bool
+effect Reader<T> = read(key: String) -> T
+effect Left = ..Reader<Int>
+effect Right = ..Reader<Int>
+effect Store = ..Left | ..Right | reset -> Unit | has(key: String) -> Bool
 
 impl store() for Store {
     read(key) => 42
@@ -53,7 +53,7 @@ fn test_dispatch() requires {} {
     (answer("read", args), answer("has", args), answer("reset", Object([]))) given store()
 }
 
-effect Toggle = | flip(enabled: Bool) -> Bool
+effect Toggle = flip(enabled: Bool) -> Bool
 impl toggle() for Toggle {
     flip(enabled) => enabled == false
 }

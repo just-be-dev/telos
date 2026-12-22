@@ -4,7 +4,7 @@
 // state types, so the loop variable's type never depends on the body. break,
 // continue and return leave the loop without another Next, and an infinite
 // traversal ends when the body leaves it.
-type Countdown = | Countdown(Int)
+type Countdown = Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
@@ -68,7 +68,7 @@ type Tree =
     | Empty
     | Node(Tree, Int, Tree)
 
-type Pending = | Done | Visit(Tree, Pending) | Emit(Int, Pending)
+type Pending = Done | Visit(Tree, Pending) | Emit(Int, Pending)
 
 impl Iterate<Tree, Int, Pending> {
     Start(tree) => Visit(tree, Done)
@@ -91,7 +91,7 @@ fn in_order() -> String {
 }
 
 // Views: a wrapper type selects another traversal of the same data.
-type Evens = | Evens(List<Int>)
+type Evens = Evens(List<Int>)
 
 impl Iterate<Evens, Int, Int> {
     Start(_) => 0
@@ -130,7 +130,7 @@ fn nested() -> Int {
 }
 
 // N7: the binder is an irrefutable pattern.
-type Indexed = | Indexed(List<String>)
+type Indexed = Indexed(List<String>)
 
 impl Iterate<Indexed, (Int, String), Int> {
     Start(_) => 0

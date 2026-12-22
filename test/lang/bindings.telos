@@ -28,9 +28,9 @@ fn nested_patterns() {
     }, pairs, records, plus((a, b)), f((c, d)))
 }
 
-type Box = | Box(Int)
+type Box = Box(Int)
 
-effect Count = | get -> Int
+effect Count = get -> Int
 
 impl count((x, y): (Int, Int)) for Count {
     let Box(n) = Box(x)
@@ -38,7 +38,7 @@ impl count((x, y): (Int, Int)) for Count {
 }
 
 machine counter({ x, y }: { x: Int, y: Int }) for Count {
-    state = | At(value: Int)
+    state = At(value: Int)
     initial At(x + y)
     At(n), get => (At(n), n)
 }

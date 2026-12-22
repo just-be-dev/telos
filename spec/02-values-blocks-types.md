@@ -177,7 +177,7 @@ fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U> requi
 Each traverses its source once, in order, like a `for` loop in its body, and calls its callback once per item it visits. `any`, `all`, `first`, `is_empty` and `find` return at the first item that decides the answer and request no further item. The evidence is resolved at the call like any requirement's, so the source's type fixes the callback's item type. The callback's requirements are the call's. A consumer is visible only where its module is imported, as `iterate.count` or by a selective import.
 
 ```telos
-type Countdown = | Countdown(Int)
+type Countdown = Countdown(Int)
 
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
@@ -332,7 +332,7 @@ A `Click(p)` can inhabit all three unions containing that constructor. Two decla
 **Qualified selection.** A named type may qualify a visible constructor. An applied effect interface may qualify an operation (§5.6.1). In expression position, a type path with type arguments must end in a member selection. Parse the angle brackets as type arguments only when a complete type path is followed by a dot. Ordinary comparisons keep their meaning. The path is resolved statically and has no runtime value.
 
 ```telos
-type Event<T> = | Received(T) | Closed
+type Event<T> = Received(T) | Closed
 type Incoming = Event<String>
 type Maybe<T> = Option<T>
 
@@ -349,9 +349,9 @@ The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§
 **Contextual selection.** In an expression or pattern, `.Case` selects the visible constructor of the expected family. Resolve aliases, type arguments and included alternatives just as for qualified selection. Never search lexical bindings or available operations by case name. A direct call can supply the expected family through a declared requirement. For example, given `click<M>(message: M) requires View<M>` inside a function declaring `requires View<Msg>`, `click(.Save)` expects a `Msg`. This also applies to constructor callbacks and closure results, including the payload of an optional result. The family must be unambiguous before considering the case name. A local installation of that effect, a partial call or competing families prevent this inference. The hint does not select an implementation or bypass ordinary type checking. Without a known family, write the qualifier. Existing bare names retain their meaning.
 
 ```text
-type Size = | Small | Medium
-type Weight = | Medium | Bold
-type Action = | Resize(Size) | Reset
+type Size = Small | Medium
+type Weight = Medium | Bold
+type Action = Resize(Size) | Reset
 
 fn start() -> Action { .Resize(.Medium) }
 fn small(action: Action) -> Bool {
@@ -400,7 +400,7 @@ The illustrative capabilities above have infallible operations returning `Unit`.
 **Polymorphic constructor labels.** An unbound label in a match on a known tagged union can bind the constructor spelling and payload in one arm. For example, the following function produces `"Moved"` for `Moved(2, 3)`.
 
 ```telos
-type Change = | Created | Renamed(String) | Moved(Int, Int)
+type Change = Created | Renamed(String) | Moved(Int, Int)
 
 fn change_name(change: Change) -> String {
     match change {

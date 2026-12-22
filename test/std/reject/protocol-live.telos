@@ -1,7 +1,7 @@
 // expect-rejected: requirements
 import std/protocol.{Protocol}
-effect Session = | close -> Unit
-effect Store = | open -> Session
+effect Session = close -> Unit
+effect Store = open -> Session
 fn catalog() requires p: Protocol<Store> {
     p.catalog(2)
 }
