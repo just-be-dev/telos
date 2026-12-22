@@ -483,7 +483,12 @@ pub fn check(written: ast.Program) -> CheckReport {
     let unported: Option<str> = .None
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }
     let elaboration = Elaboration.new()
-    elaboration.insertions = c.insertions.clone()
+    let insertions = c.insertions.clone()
+    insertions.sort_by { a, b => a.span.cmp(b.span) }
+    for i in insertions {
+        let n = elaboration.insertions.len()
+        if n == 0 || elaboration.insertions[n - 1] != i { elaboration.insertions.push(i) }
+    }
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()

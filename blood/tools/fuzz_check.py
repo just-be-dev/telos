@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Differential test of the checker on mutated programs.
 
-    python3 tools/fuzz_check.py [--seed N] [--count N] [--keep DIR] CORPUS_FILE...
+    python3 tools/fuzz_check.py [--seed N] [--count N] [--keep DIR] [--elaboration] CORPUS_FILE...
+
+`--elaboration` also compares what tools/parity_elaboration.py compares.
 
 Each round takes a program and makes one to three token edits (replace a token by another
 of the program or of a fixed list, delete, duplicate or swap), so most results still parse
@@ -34,6 +36,7 @@ p = argparse.ArgumentParser()
 p.add_argument("--seed", type=int, default=1)
 p.add_argument("--count", type=int, default=2000)
 p.add_argument("--keep", default="/tmp/fuzz")
+p.add_argument("--elaboration", action="store_true")
 p.add_argument("corpus", nargs="+")
 a = p.parse_args()
 rng = random.Random(a.seed)
@@ -70,7 +73,13 @@ for i in range(a.count):
         os.rename(f, os.path.join(a.keep, f"timeout-{a.seed}-{i}.telos"))
         continue
     if b.returncode == 3: stats["unported"] += 1; continue
-    if b.stdout == r.stdout and b.returncode == r.returncode:
+    routed = True
+    if a.elaboration and "[syntax]" not in r.stdout:
+        here = os.path.dirname(os.path.abspath(__file__))
+        one, two = (subprocess.run([os.path.join(here, x), f], capture_output=True, text=True, timeout=20) for x in ("../out/elaboration", "reference/elaboration/target/release/elaboration-ref"))
+        routed = one.stdout == two.stdout
+        stats["routed evidence compared"] += "evidence" in two.stdout
+    if b.stdout == r.stdout and b.returncode == r.returncode and routed:
         cs = re.findall(r"^\S+: \w+\[([\w-]+)\]", r.stdout, re.M)
         stats["same: syntax error" if cs == ["syntax"] else "same: checked, clean" if not cs else "same: checked, diagnostics"] += 1
         codes.update(cs)

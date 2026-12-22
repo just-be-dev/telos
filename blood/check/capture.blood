@@ -1,6 +1,6 @@
 /// The capture, lifetime and affine-use walk over one program (§5.2, §6.3-6.4, §7): port
-/// of telos-check/src/capture/walk.rs without tasks, provisions, request descriptions and
-/// named requirements, which the gate refuses.
+/// of telos-check/src/capture/walk.rs without tasks, provisions and request descriptions,
+/// which the gate refuses.
 ///
 /// Rust hands the pass a closure over the checker (`owned_data`); Blood closures cannot be
 /// stored, so the answers are computed beforehand as a set of expression keys.
@@ -285,6 +285,10 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
         let via = render_path(r.path)
         let name = info.name.clone()
         match info.kind {
+            .Incoming => {
+                reported.push(r.root)
+                a.diag(CAPTURE, "$what retains the incoming requirement $name beyond this call", site)
+            }
             .Instance => {
                 reported.push(r.root)
                 a.diag(CAPTURE, "$what retains `$name`$via, but `$name` is valid only inside its installation `given ... as $name` (§6.3)", site)
@@ -677,6 +681,10 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             a.state = Paths { diverged: true }
             Val {}
         }
+        .Incoming { effect, .. } => {
+            let r = a.new_root(.Incoming, effect.name, a.ctx())
+            Val.root(r)
+        }
         _ => Val {}
     }
 }
@@ -832,7 +840,7 @@ fn Analyzer.operation_receiver(a: Analyzer, object: ast.Expr) -> bool {
     while i > 0 {
         i -= 1
         if a.scopes[i].name != n { continue }
-        if a.scopes[i].held is .Value(v) { for r in v.roots { if a.roots[r.root].kind == RootKind.Instance && r.path.is_empty() { return true } } }
+        if a.scopes[i].held is .Value(v) { for r in v.roots { if (a.roots[r.root].kind == RootKind.Instance || a.roots[r.root].kind == RootKind.Incoming) && r.path.is_empty() { return true } } }
         return false
     }
     list_has(a.effects, n)
