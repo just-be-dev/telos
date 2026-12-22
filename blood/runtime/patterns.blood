@@ -215,6 +215,9 @@ pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Spa
             return emit_const(mut m, UNIT, span)
         }
     }
+    try { check_match(m, lw, x, span)? } catch {
+        core.Diagnostic { phase, severity, code, message, span: at } => reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span: at })
+    }
     let scrutinee = lower_expr(mut m, mut lw, x.scrutinee)
     let ids: Vec<u64> = []
     for i in 0..x.arms.len() {

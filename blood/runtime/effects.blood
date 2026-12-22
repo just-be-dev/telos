@@ -307,7 +307,7 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
         let _ = check_binders(all, c.span)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume: NO_SYM, body: 0, state, at: c.body.anchor() })
     }
-    check_transitions(mut m, lw, d, effect, clauses)?
+    check_transitions(m, lw, d, effect, clauses)?
     let setup = setup_block(mut m, mut lw, d.init, d.span, d.params.len() > 0)
     let initial = lower_expr(mut m, mut lw, d.initial)
     // The checker records a reply completion at the clause body itself: its value is one
