@@ -1,0 +1,17 @@
+// Explicit state operations under two independently installed counters.
+effect Counter = Next -> Int
+
+impl counter() for Counter {
+    mut count = 0
+    Next => {
+        count += 1
+        count
+    }
+}
+
+fn main() requires {} {
+    ({
+        let alias = a
+        (a.Next, alias.Next, b.Next)
+    } given counter as b) given counter as a
+}

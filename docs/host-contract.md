@@ -150,7 +150,7 @@ string.
 
 - `requires`: the effects the host grants to start the entry, as
   `Program#signature` reports them: the written row in its order (`row: "declared"`)
-  or the inferred row sorted (`row: "inferred"`); `Heap` is never listed.
+  or the inferred row sorted (`row: "inferred"`).
 - `instances`: the type arguments of each generic effect in the row
   (`requires Store<Sku, Int>`, or exported by inference).
 - `callback_params`: parameter indexes whose callbacks' requirements become the

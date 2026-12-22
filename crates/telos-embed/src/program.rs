@@ -19,7 +19,7 @@ pub struct Signature {
     /// Parameter names, in order.
     pub params: Vec<String>,
     /// The effects the host must grant: the written `requires` row in its order, or
-    /// the inferred row sorted (`Heap`, a runtime operation, is not listed).
+    /// the inferred row sorted.
     pub requirements: Vec<String>,
 }
 

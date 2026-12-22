@@ -49,7 +49,7 @@ mod types;
 
 use telos_syntax::ast::Program;
 
-pub use capture::{Ownership, Promotion, analyze as analyze_ownership};
+pub use capture::{Ownership, analyze as analyze_ownership};
 pub use compile::prepare;
 pub use gate::{LoadError, LoadPolicy, Loaded, admit, load};
 pub use report::{

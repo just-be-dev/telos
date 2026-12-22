@@ -241,10 +241,10 @@ fn pending_durability_programs_run_as_host_checks() {
         assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
     }
 
-    // The runtime discharges Heap: the counter-aliases program passes strict.
-    let o = run(&["--strict", "--extensions", "ownership/heap-counter-aliases"]);
+    // Explicit scoped counters pass strict.
+    let o = run(&["--strict", "--extensions", "ownership/state-counter-aliases"]);
     assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
-    assert!(stdout(&o).contains("host pass    ownership/heap-counter-aliases#discharged"));
+    assert!(stdout(&o).contains("host pass    ownership/state-counter-aliases#discharged"));
 
     // A pending program without host checks keeps --strict failing, and says so as JSON.
     let root = unchecked_root();

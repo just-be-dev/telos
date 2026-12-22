@@ -167,39 +167,40 @@ A callback may access the location repeatedly within its lifetime. Each executio
 
 ### 5.2 Escaping state
 
-**Core.** If the location must survive its declaring block, the compiler automatically promotes it to a persistent, garbage-collected cell. Use the same `mut` syntax in both cases. The effect `Heap` tracks persistent mutable state. It covers creation of a fresh persistent cell and all its reads and writes, including reads through apparently read-only callbacks. Ordinary allocation of immutable data carries no `Heap` requirement.
+**Core.** A `mut` location is confined to its declaring execution frame. A closure may borrow it while that frame is active, but no returned value, retained callback, operation argument or assignment may make that location outlive the frame. Reject a value whose confinement cannot be established, naming the captured binding and escape path. Inferred private mutable captures are tracked for checking, not exposed as effect requirements. A callback with an explicitly closed effect contract cannot silently observe captured mutation.
+
+For longer-lived state, use ordinary effects and scoped implementations. There is no implicit promotion or built-in persistent-state effect.
 
 ```telos
-fn counter() -> (fn() -> Int requires Heap) requires Heap {
+effect Counter = Next -> Int
+
+impl counting() for Counter {
     mut count = 0
-    let step = fn -> Int requires Heap {
+    Next => {
         count += 1
         count
     }
-    step
+}
+
+fn main() requires {} {
+    ({
+        let alias = a
+        (a.Next, alias.Next, b.Next)
+    } given counting as b) given counting as a
 }
 ```
 
-The outer row records creation. The inner row records invocation. Each execution of `counter()` creates a fresh cell. Copying the resulting closure preserves its cell.
+The two installations own separate state. Aliases of an explicit receiver preserve its identity; operations are dispatched normally. The result is `(1, 2, 1)`. The receivers must stay within their installations (§6.3).
 
-```telos
-let a = counter()
-let alias = a
-let b = counter()
-(a(), alias(), b()) // (1, 2, 1)
-```
-
-| Use of a binding | Effect at the enclosing boundary |
+| Use of a binding | Rule |
 | --- | --- |
-| Return the current integer value | Private state is discharged. |
-| Capture a mutable location in a callback that finishes locally | Private state is discharged if no alias escapes. |
-| Return a closure that only reads the location | Creation and subsequent reads require `Heap`. |
-| Return a closure over an immutable snapshot | No state requirement from the snapshot. |
-| Store a capturing closure in a longer-lived location | Promote the captured cell and account for the store separately. |
+| Return the current integer value | Allowed; the value is owned. |
+| Capture a mutable location in a callback that finishes locally | Allowed if confinement is established. |
+| Return a closure that reads the location | Rejected, even if it never writes. |
+| Return a closure over an immutable snapshot | Allowed. |
+| Store a capturing closure in a longer-lived location | Rejected. |
 
-Promotion applies to compiler-created variable cells only. It cannot extend a database lifetime, make a continuation reusable or make a fiber-local capture shareable. Reject an escape that would retain a shorter-lived capability, including through an alias or a nested record. A scoped reference stored temporarily in a local variable remains subject to §6.3.
-
-**Core.** Track reachable captures through results, stores, operation arguments and callback contracts. Require `Heap` when a mutable location may escape and confinement cannot be established. If a closed requirement row rules out promotion, report the capture site and the path by which it escapes. Check effects before optimization, so inlining and storage choices cannot change an exported signature. A VM may use registers, shared upvalues or heap cells for private state.
+The runtime may use registers, shared upvalues or heap cells to represent private state. Storage choice does not change a checked program's effects. Ordinary allocation of immutable data carries no state requirement. Use an explicit effect interface for state that must remain available across calls.
 
 ### 5.3 Records, collections and aliases
 
@@ -370,9 +371,9 @@ A handler removes the requests it implements. Its implementation must account fo
 | A deterministic seeded generator returning two owned integers | `-> (Int, Int)` when its helpers are pure |
 | A logger that forwards to `Console.Print` | `Console` until further handled |
 | A native console that writes to the terminal | An external I/O requirement at the host boundary |
-| A closure reading a persistent mutable cell | `Heap` on invocation |
+| A closure invoking an explicit counter operation | `Counter` until handled |
 
-`Heap` represents a trusted runtime operation. A script cannot declare persistent mutation pure by installing an empty handler. Host operations that read time, mutate persistent state or perform I/O must expose the corresponding observable effects (§10). The host can satisfy these requirements to run a program. Doing so does not change the script's inferred signature.
+Host operations that read time, mutate persistent state or perform I/O must expose the corresponding observable effects (§10). The host can satisfy these requirements to run a program. Doing so does not change the script's inferred signature.
 
 ### 5.5 Derived constraints
 

@@ -565,7 +565,7 @@ The guarantee applies to every run, including a host that keeps no history. It i
 | Scheduling | Given the same ordered host inputs, choose the same logical task transitions (§9.3). |
 | External observations | Time, entropy, environment, native I/O, model output and process statistics require explicit host capabilities. |
 
-Determinism and purity answer different questions. A counter backed by a promoted cell can be deterministic and still require `Heap`. A script that sends a report can issue the same request on every replay. The durable host is responsible for preventing duplicate dispatch.
+Determinism and purity answer different questions. A counter backed by an explicit state effect can be deterministic and still require that effect. A script that sends a report can issue the same request on every replay. The durable host is responsible for preventing duplicate dispatch.
 
 ### 2.5 Garbage collection and observable lifetimes
 

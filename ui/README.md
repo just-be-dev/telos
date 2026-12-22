@@ -264,7 +264,7 @@ The prototype needed no runtime or language changes. It ran into the following
    The parser gives the generated closure and its call the same span, the `<-`
    operator's (`lower_pipe` in `crates/telos-syntax/src/parser.rs`). That may be
    the cause, but I have not confirmed it.
-7. **A view's closures cannot capture a `mut`** (that needs `Heap`, §5.2). Copy it
+7. **A view's closures cannot retain an escaping `mut`** (§5.2). Copy it
    into a `let` first, as `task_list` does with the filtered tasks.
 
 Capabilities that would make the library closer to Effect UI:

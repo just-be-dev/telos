@@ -28,7 +28,6 @@ pub const CONTRACT: &str = "telos.host-contract";
 pub const VERSION: u64 = 1;
 
 /// The runtime operation every runtime provides; never a host capability (§5.1).
-const HEAP: &str = "Heap";
 /// The module named for declarations the implementation provides (the prelude `Wait`,
 /// the traversal effects, the `File` library) rather than a module of the program.
 pub const BUILTIN_MODULE: &str = "telos";
@@ -328,9 +327,7 @@ impl Reach<'_> {
     }
 
     fn effect(&mut self, name: &str) {
-        if name != HEAP {
-            self.add(Ref::Effect(name.to_owned()));
-        }
+        self.add(Ref::Effect(name.to_owned()));
     }
 
     fn signature(&mut self, sig: &Signature) {
@@ -449,11 +446,11 @@ fn hidden(name: &str, origins: &Origins) -> bool {
 }
 
 /// The effects a host grants to start `sig`: the written row in its order, or the
-/// inferred row sorted, without `Heap` (as `telos::Program::requirements`).
+/// inferred row sorted (as `telos::Program::requirements`).
 fn host_requirements(sig: &Signature) -> Vec<String> {
     let row = sig.declared.as_ref().unwrap_or(&sig.requires);
     let mut seen = BTreeSet::new();
-    row.iter().filter(|r| r.as_str() != HEAP && seen.insert(r.as_str())).cloned().collect()
+    row.iter().filter(|r| seen.insert(r.as_str())).cloned().collect()
 }
 
 fn origin_fields(name: &str, origins: &Origins) -> Vec<(&'static str, Json)> {
@@ -607,7 +604,7 @@ pub fn type_json_term(t: &TypeTerm) -> Json {
             kind("function"),
             ("params", Json::Array(params.iter().map(type_json_term).collect())),
             ("result", type_json_term(result)),
-            ("requires", Json::strings(requires.iter().filter(|r| r.as_str() != HEAP))),
+            ("requires", Json::strings(requires.iter())),
         ]),
         TypeTerm::Capability(e) => Json::object([kind("capability"), ("effect", Json::str(e))]),
         TypeTerm::Internal { kind: k, text } => {

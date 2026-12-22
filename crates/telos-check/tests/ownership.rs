@@ -83,12 +83,6 @@ fn snapshot() -> fn() -> Int {
     fn { s }
 }
 
-fn counter() {
-    mut count = 0
-    fn { count = count + 1
-    count }
-}
-
 fn project() -> Int {
     let n = Counter.Next given counting_from(1) as c
     n

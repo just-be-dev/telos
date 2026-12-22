@@ -746,7 +746,6 @@ impl Checker<'_> {
             return Ty::Unknown;
         }
         self.touch(&cell, root.span);
-        self.escape(&t, Some(cell.depth));
         let mut current = cell.ty.clone();
         let mut place = root.name.clone();
         for step in path {

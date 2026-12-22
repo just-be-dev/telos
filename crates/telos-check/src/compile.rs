@@ -13,7 +13,6 @@ use crate::gate::Loaded;
 use crate::report::{CheckReport, Elaboration, RowShape, Target, Wrap};
 
 /// The runtime operation every runtime provides; never a host capability (§5.1).
-const HEAP: &str = "Heap";
 
 impl Loaded {
     /// The executable checked program: the checked tree with exactly the checker's
@@ -53,8 +52,7 @@ fn compile(program: Program, report: &CheckReport) -> CheckedProgram {
 }
 
 /// The host-facing requirement row of every function: a written row in its written
-/// order (§5.7.1, "Declared contract"), otherwise the inferred row, sorted; `Heap` left
-/// out.
+/// order (§5.7.1, "Declared contract"), otherwise the inferred row, sorted.
 fn requirements(report: &CheckReport) -> BTreeMap<String, Vec<String>> {
     report
         .signatures
@@ -62,11 +60,7 @@ fn requirements(report: &CheckReport) -> BTreeMap<String, Vec<String>> {
         .map(|(name, signature)| {
             let row = signature.declared.as_ref().unwrap_or(&signature.requires);
             let mut seen = BTreeSet::new();
-            let row = row
-                .iter()
-                .filter(|r| r.as_str() != HEAP && seen.insert(r.as_str()))
-                .cloned()
-                .collect();
+            let row = row.iter().filter(|r| seen.insert(r.as_str())).cloned().collect();
             (name.clone(), row)
         })
         .collect()

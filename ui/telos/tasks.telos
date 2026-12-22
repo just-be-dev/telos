@@ -189,7 +189,7 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
             matching = list.append(matching, t)
         }
     }
-    // A view's closures may not capture a `mut` (that would need Heap).
+    // A view's closures must not retain local mutable bindings.
     let shown = matching
     List.length(shown) == 0 ? {
         ui.p {
