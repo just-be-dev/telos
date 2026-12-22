@@ -8,6 +8,8 @@ import re
 import sys
 
 RENAME = {"requires": "reqs"}
+# Fields that are a BTreeSet in Rust and a sorted Vec here.
+SETS = {("ast.RowPattern", "hidden")}
 
 
 def field(name):
@@ -16,12 +18,15 @@ def field(name):
 
 def record(ty, fields, nested):
     out = [f"impl Codec for {ty} {{", f"    fn put(x: {ty}, mut out: std.bytes.Bytes) {{"]
-    out += [f"        Codec.put(x.{field(f)}, mut out)" for f in fields]
+    out += [
+        f"        put_sorted(x.{f}.clone(), mut out)" if (ty, f) in SETS else f"        Codec.put(x.{field(f)}, mut out)"
+        for f in fields
+    ]
     out += ["    }", f"    fn get(src: [u8], mut r: Reader) -> {ty} fails {{ ArtifactError }} {{"]
     if nested:
         out.append("        r.enter()?")
     out.append(f"        let x = {ty} {{")
-    out += [f"            {field(f)}: Codec.get(src, mut r)?" for f in fields]
+    out += [f"            {field(f)}: {'get_sorted' if (ty, f) in SETS else 'Codec.get'}(src, mut r)?" for f in fields]
     out.append("        }")
     if nested:
         out.append("        r.leave()")

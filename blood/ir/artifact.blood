@@ -337,19 +337,24 @@ impl<A: Codec, B: Codec> Codec for (A, B) {
 }
 
 /// Sorted elements, strictly ascending: one encoding per set.
-impl<T: Codec + std.Ord + std.Eq + std.Hash + std.Clone> Codec for Set<T> {
-    fn put(x: Self, mut w: std.bytes.Bytes) {
-        let items = x.items()
-        items.sort()
-        items.put(mut w)
+fn put_sorted<T: Codec + std.Ord>(move items: Vec<T>, mut w: std.bytes.Bytes) {
+    items.sort()
+    Codec.put(items, mut w)
+}
+
+fn get_sorted<T: Codec + std.Ord>(src: [u8], mut r: Reader) -> Vec<T> fails { ArtifactError } {
+    let items: Vec<T> = Codec.get(src, mut r)?
+    for i in 1..items.len() {
+        if items[i - 1].cmp(items[i]) != .Less { fail r.malformed("set or map not strictly ascending") }
     }
+    move items
+}
+
+impl<T: Codec + std.Ord + std.Eq + std.Hash + std.Clone> Codec for Set<T> {
+    fn put(x: Self, mut w: std.bytes.Bytes) { put_sorted(x.items(), mut w) }
     fn get(src: [u8], mut r: Reader) -> Set<T> fails { ArtifactError } {
-        let items: Vec<T> = Codec.get(src, mut r)?
-        for i in 1..items.len() {
-            if items[i - 1].cmp(items[i]) != .Less { fail r.malformed("set or map not strictly ascending") }
-        }
         let out = Set.new<T>()
-        for item in move items { out.insert(move item) }
+        for item in move get_sorted<T>(src, mut r)? { out.insert(move item) }
         move out
     }
 }

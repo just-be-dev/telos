@@ -501,14 +501,14 @@ impl Codec for ast.Program {
 impl Codec for ast.RowPattern {
     fn put(x: ast.RowPattern, mut out: std.bytes.Bytes) {
         Codec.put(x.payload_requirements, mut out)
-        Codec.put(x.hidden, mut out)
+        put_sorted(x.hidden.clone(), mut out)
         Codec.put(x.member, mut out)
         Codec.put(x.alias, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.RowPattern fails { ArtifactError } {
         let x = ast.RowPattern {
             payload_requirements: Codec.get(src, mut r)?
-            hidden: Codec.get(src, mut r)?
+            hidden: get_sorted(src, mut r)?
             member: Codec.get(src, mut r)?
             alias: Codec.get(src, mut r)?
         }
