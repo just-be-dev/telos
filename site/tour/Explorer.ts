@@ -7,7 +7,15 @@ import { Html } from "@effect/ui/html";
 import { Effect, Layer, Schema, Semaphore } from "effect";
 import { Interpreter, layer } from "../../repl/Interpreter.ts";
 import { highlighted } from "../highlight.ts";
-import { ExampleSchema, initialValues, pieces, trace, TraceSchema, type Trace } from "./trace.ts";
+import {
+  ExampleSchema,
+  initialValues,
+  isArm,
+  pieces,
+  trace,
+  TraceSchema,
+  type Trace,
+} from "./trace.ts";
 
 export interface Section {
   /** The syntax, as the reader would write it. */
@@ -119,7 +127,7 @@ const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type
           ),
           watched.flatMap((text, mark) =>
             stateOf(model.trace, mark) === "skipped"
-              ? [row("skipped", "–", text, "not evaluated")]
+              ? [row("skipped", "–", text, isArm(text) ? "not chosen" : "not evaluated")]
               : [],
           ),
         ),

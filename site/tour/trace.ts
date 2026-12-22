@@ -15,7 +15,8 @@ export const InputSchema = Schema.Struct({
 
 /**
  * An example to step through. In `code`, `‹...›` marks an expression to watch (marks
- * do not nest) and `$name` stands for an input. A blank line separates what is
+ * do not nest), or a whole `pattern => result` arm to see whether it was chosen, and
+ * `$name` stands for an input. A blank line separates what is
  * submitted one after the other: definitions first, then an expression.
  */
 export const ExampleSchema = Schema.Struct({
@@ -67,11 +68,15 @@ fn saw<T>(mark: Int, value: T) -> T {
     value
 }`;
 
+/** Whether a watched piece is a whole match arm rather than an expression. */
+export const isArm = (text: string) => text.includes(" => ");
+
 const probe = ({ text, mark }: Piece) => {
   if (mark === null) return text;
   // `saw(0, return x)` would leave before it reports, so watch what is returned.
-  const [, transfer = "", value = text] = text.match(/^(return )(.*)$/s) ?? [];
-  return `${transfer}saw(${mark}, ${value})`;
+  // Of an arm, watch the result: it is evaluated exactly when the arm is chosen.
+  const [, before = "", value = text] = text.match(/^(return |.*? => )(.*)$/s) ?? [];
+  return `${before}saw(${mark}, ${value})`;
 };
 
 const ARM = /^(\s*)(.+?) \?> (saw\(.*\)) => .*$/;

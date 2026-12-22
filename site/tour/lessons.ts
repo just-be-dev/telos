@@ -2,6 +2,7 @@ import { LANDING_SOURCE } from "../source.ts";
 import { conditionals } from "./choices.ts";
 import type { Section } from "./Explorer.ts";
 import { functions } from "./functions.ts";
+import { patterns } from "./patterns.ts";
 
 export interface Lesson {
   readonly slug: string;
@@ -163,17 +164,44 @@ fn main() {
     group: "Basics",
     title: "Pattern matching",
     intro:
-      "`match` compares a value with a list of patterns, top to bottom. The first pattern that fits decides the result.",
+      "`match` compares a value with a list of patterns, top to bottom. The first pattern that fits decides the result, and the other results never run.",
     explanation:
-      'Here the value is a tuple of two votes, and each pattern spells out one possible pair. `|` lets two patterns share a result, so a split vote gives `"discuss"` whichever way round it is.',
+      "A pattern describes the shape of a value and can give names to its parts. Between them, the arms must cover every possible value, or Telos rejects the program. Add a condition to an arm with `?>`, or leave the value out and match on conditions alone. This program uses each kind of match once, and the sections below take them one at a time.",
     challenge:
-      "Change the votes so the result is unanimous. Then replace the last pattern with `_`, which matches anything.",
-    source: `let votes = (true, false)
-match votes {
-    (true, true) => "ship"
-    (true, false) | (false, true) => "discuss"
-    (false, false) => "hold"
+      "Change the votes to `(true, true)` and `place` to `Some(8)`. Then delete the `None` arm in `queue`. What does Telos say?",
+    source: `fn decide(votes: (Bool, Bool)) -> String {
+    // Match a value. | lets patterns share a result.
+    match votes {
+        (true, true) => "ship"
+        (true, false) | (false, true) => "discuss"
+        (false, false) => "hold"
+    }
+}
+
+fn queue(place: Int?) -> String {
+    // A guard adds a condition to an arm.
+    match place {
+        Some(n) ?> n <= 3 => "almost there"
+        Some(n) => "number {n}"
+        None => "not queued"
+    }
+}
+
+fn pack(raining: Bool, degrees: Int) -> String {
+    // A bare match has conditions instead of patterns.
+    match {
+        raining => "umbrella"
+        degrees > 25 => "sunglasses"
+        _ => "jacket"
+    }
+}
+
+fn main() {
+    let votes = (true, false)
+    let place = Some(2)
+    { decision: decide(votes), queue: queue(place), pack: pack(false, 31) }
 }`,
+    sections: patterns,
   },
   {
     slug: "unions",

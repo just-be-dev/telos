@@ -39,7 +39,7 @@ describe("language tour", () => {
     choices:
       '{ alert: "plenty left", perk: Some("free poster"), price: 12, queue: "almost there", seat: "come in", size: "small" }',
     functions: '{ delayed: "skipped", named: 7, partial: 8, passed: 45, piped: 7, trailing: 45 }',
-    patterns: '"discuss"',
+    patterns: '{ decision: "discuss", pack: "sunglasses", queue: "almost there" }',
     unions: "3",
     effects: "(42, true)",
     handlers: '"Hello, Ada!"',
@@ -162,6 +162,62 @@ describe("tour sections", () => {
       "value |> f <- g": [
         [["3"], [1, 0, 1, 0], "16"],
         [["8"], [1, 0, 1, 0], "36"],
+      ],
+    },
+    patterns: {
+      "match value { pattern => result }": [
+        [['"amber"'], [1], '"slow down"'],
+        [['"red"'], [0], '"stop"'],
+        [['"blue"'], [3], '"call for repairs"'],
+      ],
+      "match { condition => result }": [
+        [["false", "31"], [0, 2, 3], '"sunglasses"'],
+        [["false", "12"], [0, 2, 4], '"jacket"'],
+        [["true", "31"], [0, 1], '"umbrella"'],
+        [["true", "12"], [0, 1], '"umbrella"'],
+      ],
+      "pattern ?> condition => result": [
+        [['("tea", 12)'], [0, 1], '"12 teas, in an urn"'],
+        [['("tea", 2)'], [0, 2], '"2 teas, in cups"'],
+        [['("cake", 12)'], [3], '"no cake today"'],
+      ],
+      "low..high => result": [
+        [["9"], [1], '"take the stairs"'],
+        [["0"], [0], '"lobby"'],
+        [["14"], [2], '"take the lift to 14"'],
+      ],
+      "pattern | pattern => result": [
+        [["(0, 3)"], [0], '"a shutout, by 3"'],
+        [["(2, 0)"], [0], '"a shutout, by 2"'],
+        [["(1, 1)"], [1], '"both sides scored"'],
+      ],
+      "(pattern, pattern) => result": [
+        [["true", "3"], [1], '"borrow 3"'],
+        [["true", "0"], [0], '"nothing to borrow"'],
+        [["false", "3"], [2], '"join first"'],
+        [["false", "0"], [0], '"nothing to borrow"'],
+      ],
+      "Variant(pattern) => result": [
+        [["Shipped(3)"], [1], '"3 days away"'],
+        [["Packed"], [0], '"waiting for the van"'],
+        [['Returned("torn")'], [2], '"came back: torn"'],
+      ],
+      "{ field, field: pattern, ..rest } => result": [
+        [['{ name: "Ada", vip: true, seat: 4 }'], [0], '("front row, Ada", { seat: 4 })'],
+        [['{ name: "Bo", vip: false, seat: 9 }'], [1], '("welcome, Bo", { seat: 9 })'],
+      ],
+      "Some((pattern, pattern)) => result": [
+        [['Some(("key", 1))'], [0], '"one key"'],
+        [['Some(("coin", 5))'], [1], '"5 of coin"'],
+        [["None"], [2], '"nothing"'],
+      ],
+      "pattern as name => result": [
+        [["Some((3, 4))"], [0], "(3, (3, 4))"],
+        [["None"], [1], "(0, (0, 0))"],
+      ],
+      "let pattern = value": [
+        [["(6, 7)"], [0, 1], '(210, { currency: "EUR" })'],
+        [["(2, 9)"], [0, 1], '(90, { currency: "EUR" })'],
       ],
     },
   };

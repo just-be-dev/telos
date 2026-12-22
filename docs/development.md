@@ -49,9 +49,8 @@ interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` comm
 `format:telos:check` fails when one is not formatted or does not parse (`-- --list`
 lists them all). Examples are the `.telos` files, the ` ```telos ` fences in Markdown
 and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
-`site/tour/choices.ts` and `functions.ts` (checked, but not rewritten: they hold marks and
-inputs),
-`repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
+`site/tour/choices.ts`, `functions.ts` and `patterns.ts` (checked, but not rewritten: they
+hold marks and inputs), `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
 fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
 `tree-sitter-telos/test/` and `crates/*/tests/`
 ([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
@@ -69,7 +68,7 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 | `example`, `example:effect`       | `examples/approval.telos` through the plain JS and the Effect API                |
 | `example:recovery`, `example:atm` | `examples/recovery.telos` and `examples/atm.telos` through the JS API            |
 | `example:journal DIR`             | The journal recovery worker ([telos-journal](../crates/telos-journal/README.md)) |
-| `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline                    |
+| `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline                   |
 | `checkers`                        | Two-player checkers in the terminal                                              |
 
 ## Tests and checks
