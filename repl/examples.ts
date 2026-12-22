@@ -303,6 +303,7 @@ fn safe(n: Int) -> Result<Int, Gone> {
         Err(Missing(p)) ?> p == "notes.txt" => -1
         Err(Missing(_)) => -2
         Err(Denied as e) => Gone caused_by e
+        Err(e) => e
     }
 }`,
       "(safe(4), safe(0), safe(1), safe(2))",

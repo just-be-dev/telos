@@ -542,7 +542,7 @@ describe("answers", () => {
       'fn open(n: Int) -> Result<Int, Lookup> {\n    match n {\n        0 => Missing("x")\n        1 => Denied\n        2 => Gone\n        _ => n\n    }\n}',
     );
     repl.submit(
-      'fn safe(n: Int) -> Result<Int, Gone> {\n    match ({\n        let v = open(n)!\n        v * 10\n    }) {\n        Ok(v) => v\n        Err(Missing(p)) ?> p == "x" => -1\n        Err(Missing(_)) => -2\n        Err(Denied as e) => Gone caused_by e\n    }\n}',
+      'fn safe(n: Int) -> Result<Int, Gone> {\n    match ({\n        let v = open(n)!\n        v * 10\n    }) {\n        Ok(v) => v\n        Err(Missing(p)) ?> p == "x" => -1\n        Err(Missing(_)) => -2\n        Err(Denied as e) => Gone caused_by e\n        Err(e) => e\n    }\n}',
     );
     expect(text(repl.submit("safe(4)"))).toBe("Ok(40)");
     expect(text(repl.submit("safe(0)"))).toBe("Ok(-1)");

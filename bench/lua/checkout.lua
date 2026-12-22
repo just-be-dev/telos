@@ -5,7 +5,7 @@
 -- Telos features become their Lua idioms: the Catalog handler installed with `given`
 -- is a function the body calls through an upvalue (the handler only answers, so this
 -- is the same work minus effect dispatch); an error is a returned (nil, error) pair
--- and `catch` a test of it; tuples and errors are tables; `?? None` is nil.
+-- and matching the result a test of it; tuples and errors are tables; `?? None` is nil.
 -- match: ported
 
 local catalog -- the installed Catalog handler (`given shop()`)
