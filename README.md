@@ -9,8 +9,12 @@ deterministic by default, with algebraic effects and scoped handlers.
 [Checked artifacts](docs/artifacts.md) ·
 [Language spec](spec/README.md)
 
-Telos is pre-release. See [implementation status](docs/implementation.md)
-for which parts of the draft spec work today.
+> **Status:** Telos is an experimental project. The language will change, and
+> the syntax is not stable. The compiler is in the middle of a rewrite.
+> Contributions may or may not be accepted.
+
+See [implementation status](docs/implementation.md) for which parts of the
+draft spec work today.
 
 ## Effects and handlers
 
