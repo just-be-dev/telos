@@ -81,3 +81,17 @@ test "payload damage is refused without trapping" {
     }
     assert refused > 0
 }
+
+test "the limits are enforced" {
+    let bytes = encode(sample())?
+    let n = bytes.len()
+    let err = refusal(bytes, Limits { max_bytes: n - 1 })
+    assert err == Option.Some(ArtifactError.TooLarge { len: n, limit: n - 1 })
+    // A header that declares more than the limit is refused before the bytes run out.
+    assert refusal(bytes[..HEADER_LEN], Limits { max_bytes: n - 1 }) == Option.Some(ArtifactError.TooLarge { len: n, limit: n - 1 })
+    // main's block, statement and expression nest three deep.
+    assert refusal(bytes, Limits { max_depth: 2 }) == Option.Some(ArtifactError.TooDeep(2))
+    assert refusal(bytes, Limits { max_depth: 3 }).is_none()
+}
+
+fn refusal(bytes: [u8], limits: Limits) -> Option<ArtifactError> { (try decode_with(bytes, limits)).err() }
