@@ -1,0 +1,180 @@
+/// The lowered program (port of ir.rs): nodes, patterns, statements and functions as
+/// records in one `Vec<u32>`, named by the index of their first word.
+///
+/// The Rust table holds enums that own boxes, and evaluation borrows them (`Rc<Code>`)
+/// while it changes the machine. In Blood a view of `m.code` blocks every call taking
+/// `mut m`, so a record is flat words read by copy.
+///
+/// A node is `[op, span start, span end, operands...]`; the operands are listed below.
+/// Node 0 means "none".
+namespace rt
+
+/// "No name" in a symbol operand.
+pub const NO_SYM: u64 = 0xFFFF_FFFF
+
+pub const N_CONST: u32 = 1      // [constant]
+pub const N_TUPLE: u32 = 2      // [n, items...]
+pub const N_LIST: u32 = 3       // [n, items...]
+pub const N_VAR: u32 = 4        // [symbol]
+pub const N_BLOCK: u32 = 5      // [n, statements...]
+pub const N_LAMBDA: u32 = 6     // [function]
+pub const N_IF: u32 = 7         // [cond, then, else or 0]
+pub const N_NEGATE: u32 = 8     // [operand]
+pub const N_BINARY: u32 = 9     // [operator, left, right]
+pub const N_PROPAGATE: u32 = 10 // [operand]
+pub const N_FORWARD: u32 = 11   // [operand]
+pub const N_ROW: u32 = 12       // [inner]
+pub const N_CALL: u32 = 13      // [callee, n, lends, arguments or 0...]
+pub const N_CAPTURE: u32 = 14   // [body]
+pub const N_MATCH: u32 = 15     // [scrutinee, n, (pattern, guard or 0, body)...]
+pub const N_RECORD: u32 = 16    // [n, (symbol or NO_SYM for a spread, node)...]
+pub const N_FIELD: u32 = 17     // [object, symbol]
+pub const N_OPT_FIELD: u32 = 18 // [object, symbol]
+pub const N_COALESCE: u32 = 19  // [value, fallback]
+pub const N_ABSENT: u32 = 20    // [operand, wrap]
+pub const N_COMPLETE: u32 = 21  // [inner, wrap, reply]
+pub const N_INDEX: u32 = 22     // [object, index, lends]
+pub const N_INTERP: u32 = 23    // [n, expressions, (0, constant) or (1, node)...]
+pub const N_LOOP: u32 = 24      // [body, kind, condition or items, pattern, start or 0, next or 0]
+pub const N_BREAK: u32 = 25     // [value or 0]
+pub const N_CONTINUE: u32 = 26  // []
+pub const N_RETURN: u32 = 27    // [value or 0]
+pub const N_MEMBER: u32 = 28    // [object, symbol, construct]
+pub const N_WITH: u32 = 29      // [body, implementation, alias, only]
+pub const N_EVIDENCE: u32 = 30  // [effect symbol]
+pub const N_INCOMING: u32 = 31  // [effect, slot symbol]
+pub const N_INSTALLED: u32 = 32 // []
+
+pub const LOOP_LOOP: u64 = 0
+pub const LOOP_WHILE: u64 = 1
+pub const LOOP_FOR: u64 = 2
+
+// Statements: `[op, span start, span end, first expression, ...]`.
+pub const S_EXPR: u32 = 40   // [expression]
+pub const S_LET: u32 = 41    // [init, symbol or NO_SYM, mutable, first]
+pub const S_PATTERN: u32 = 42 // [init, pattern, first]
+pub const S_ASSIGN: u32 = 43 // [value, symbol]
+pub const S_PLACE: u32 = 44  // [value, symbol, n, (0, symbol, 0, 0) or (1, index, open start, open end)...]
+
+// Patterns: `[op, operands...]`, without a span.
+pub const P_WILD: u32 = 50
+pub const P_BIND: u32 = 51   // [symbol]
+pub const P_LIT: u32 = 52    // [constant]
+pub const P_RANGE: u32 = 53  // [first, last] constants
+pub const P_UNIT: u32 = 54
+pub const P_TUPLE: u32 = 55  // [n, patterns...]
+pub const P_CTOR: u32 = 56   // [constructor, n, patterns...]
+pub const P_TAG: u32 = 57    // [tag symbol, n, patterns...]: a short name of several unions
+pub const P_REQUEST: u32 = 58 // [effect symbol, operation symbol, n, patterns...]
+pub const P_ALIAS: u32 = 59  // [pattern, symbol]
+pub const P_OR: u32 = 60     // [n, patterns...]
+pub const P_RECORD: u32 = 61 // [n, rest or NO_SYM, (symbol, pattern)...]
+
+// Functions: `[parameters, name or NO_SYM, body, symbols...]`.
+pub const FN_ARITY: u64 = 0
+pub const FN_NAME: u64 = 1
+pub const FN_BODY: u64 = 2
+pub const FN_PARAMS: u64 = 3
+
+// Binary operators, in the order of `ast.BinaryOp`.
+pub const OP_OR: u64 = 0
+pub const OP_AND: u64 = 1
+pub const OP_EQ: u64 = 2
+pub const OP_NOT_EQ: u64 = 3
+pub const OP_LT: u64 = 4
+pub const OP_LT_EQ: u64 = 5
+pub const OP_GT: u64 = 6
+pub const OP_GT_EQ: u64 = 7
+pub const OP_ADD: u64 = 8
+pub const OP_SUB: u64 = 9
+pub const OP_MUL: u64 = 10
+pub const OP_DIV: u64 = 11
+pub const OP_REM: u64 = 12
+pub const OP_RANGE: u64 = 13
+
+pub fn op_text(op: u64) -> str {
+    if op == OP_OR { "||" } else if op == OP_AND { "&&" } else if op == OP_EQ { "==" } else if op == OP_NOT_EQ { "!=" } else if op == OP_LT { "<" } else if op == OP_LT_EQ { "<=" } else if op == OP_GT { ">" } else if op == OP_GT_EQ { ">=" } else if op == OP_ADD { "+" } else if op == OP_SUB { "-" } else if op == OP_MUL { "*" } else if op == OP_DIV { "/" } else if op == OP_REM { "%" } else { ".." }
+}
+
+// How a completed tail is wrapped (`Option<ir.Wrap>`).
+pub const WRAP_NONE: u64 = 0
+pub const WRAP_OK: u64 = 1
+pub const WRAP_SOME: u64 = 2
+pub const WRAP_OK_SOME: u64 = 3
+pub const WRAP_DISCARD: u64 = 4
+
+pub fn wrap_code(w: ir.Wrap) -> u64 {
+    match w { .Ok => WRAP_OK, .Some => WRAP_SOME, .OkSome => WRAP_OK_SOME, .Discard => WRAP_DISCARD }
+}
+
+pub fn wrap_value(mut m: Machine, wrap: u64, v: u64) -> u64 {
+    if wrap == WRAP_OK { return ok_value(mut m, v) }
+    if wrap == WRAP_SOME { return some_value(mut m, v) }
+    if wrap == WRAP_OK_SOME {
+        let inner = some_value(mut m, v)
+        return ok_value(mut m, inner)
+    }
+    if wrap == WRAP_DISCARD { UNIT } else { v }
+}
+
+/// Word `i` of the record at `at`, past a node's op and span.
+pub fn arg(m: Machine, node: u64, i: u64) -> u64 { m.code[node + 3 + i].to_u64() }
+
+pub fn node_span(m: Machine, node: u64) -> Option<core.Span> {
+    if node == 0 { return .None }
+    .Some(core.Span { start: m.code[node + 1], end: m.code[node + 2] })
+}
+
+/// Start a node record; the caller pushes its operands.
+pub fn emit(mut m: Machine, op: u32, span: core.Span) -> u64 {
+    let id = m.code.len()
+    m.code.push(op)
+    m.code.push(span.start)
+    m.code.push(span.end)
+    id
+}
+
+pub fn operand(mut m: Machine, w: u64) { m.code.push(w.to_u32()) }
+pub fn operands(mut m: Machine, ws: Vec<u64>) { for w in ws { m.code.push(w.to_u32()) } }
+
+pub fn constant(mut m: Machine, v: u64) -> u64 {
+    m.consts.push(v)
+    m.consts.len() - 1
+}
+
+pub fn emit_const(mut m: Machine, v: u64, span: core.Span) -> u64 {
+    let c = constant(mut m, v)
+    let id = emit(mut m, N_CONST, span)
+    operand(mut m, c)
+    id
+}
+
+pub fn emit1(mut m: Machine, op: u32, span: core.Span, a: u64) -> u64 {
+    let id = emit(mut m, op, span)
+    operand(mut m, a)
+    id
+}
+
+pub fn emit2(mut m: Machine, op: u32, span: core.Span, a: u64, b: u64) -> u64 {
+    let id = emit1(mut m, op, span, a)
+    operand(mut m, b)
+    id
+}
+
+pub fn emit3(mut m: Machine, op: u32, span: core.Span, a: u64, b: u64, c: u64) -> u64 {
+    let id = emit2(mut m, op, span, a, b)
+    operand(mut m, c)
+    id
+}
+
+/// Whether evaluating `node` can neither assign nor call a function: a value lent to an
+/// enclosing read then cannot change under it (see lists.blood on edit tokens).
+pub fn is_simple(m: Machine, node: u64) -> bool {
+    let op = m.code[node]
+    if op == N_CONST || op == N_VAR { return true }
+    if op == N_NEGATE || op == N_FIELD { return is_simple(m, arg(m, node, 0)) }
+    if op == N_BINARY { return is_simple(m, arg(m, node, 1)) && is_simple(m, arg(m, node, 2)) }
+    if op == N_INDEX { return is_simple(m, arg(m, node, 0)) && is_simple(m, arg(m, node, 1)) }
+    if op == N_CALL { return arg(m, node, 2) == 1 && is_simple(m, arg(m, node, 3)) }
+    false
+}

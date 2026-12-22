@@ -1,0 +1,472 @@
+/// Values: constructors, equality, comparability and printing (port of value.rs).
+/// Everything walks explicit work lists, so nesting never becomes native recursion.
+namespace rt
+
+pub const FAM_RESULT: u32 = 0
+pub const FAM_OPTION: u32 = 1
+pub const FAM_ERROR: u32 = 2
+/// `Family::Named(n)` is `FAM_NAMED + symbol`.
+pub const FAM_NAMED: u32 = 3
+
+/// A constructor: `Variant` objects name one by its index in `Machine.ctors`, where each
+/// (family, tag) pair has one entry, so equal indices are equal families and tags.
+@derive(Copy, Eq)
+pub struct Ctor {
+    pub family: u32
+    pub tag: u32
+    pub arity: u32
+}
+
+pub const C_OK: u64 = 0
+pub const C_ERR: u64 = 1
+pub const C_SOME: u64 = 2
+pub const C_NONE: u64 = 3
+/// `None`: `imm(IMM_VAR0, C_NONE)`.
+pub const NONE: u64 = 818
+
+pub fn sym(mut m: Machine, name: str) -> u64 {
+    if m.sym_ix.get_cloned_str(name) is .Some(i) { return i.to_u64() }
+    let i = m.syms.len()
+    m.syms.push(name.clone())
+    m.sym_ix.insert(name.clone(), i.to_u32())
+    m.globals.push(HOLE)
+    i
+}
+
+pub fn name_of(m: Machine, s: u64) -> view str { m.syms[s] }
+
+pub fn ctor(mut m: Machine, family: u32, tag: u64, arity: u64) -> u64 {
+    let key = (family.to_u64() << 32) | tag
+    if m.ctor_ix.get_cloned(key) is .Some(i) { return i.to_u64() }
+    let i = m.ctors.len()
+    m.ctors.push(Ctor { family, tag: tag.to_u32(), arity: arity.to_u32() })
+    m.ctor_ix.insert(key, i.to_u32())
+    i
+}
+
+pub fn text_value(mut m: Machine, s: str) -> u64 { str_new(mut m, s.clone()) }
+
+pub fn variant1(mut m: Machine, c: u64, v: u64) -> u64 { alloc1(mut m, O_VARIANT, c, v) }
+pub fn ok_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_OK, v) }
+pub fn err_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_ERR, v) }
+pub fn some_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_SOME, v) }
+pub fn pair(mut m: Machine, a: u64, b: u64) -> u64 { alloc2(mut m, O_TUPLE, 0, a, b) }
+
+/// The constructor index of a variant, or `NO_CTOR`.
+pub const NO_CTOR: u64 = 0xFFFF_FFFF
+pub fn ctor_of(m: Machine, v: u64) -> u64 {
+    if v & 7 == TAG_PTR {
+        let h = m.heap[v >> 3]
+        if h & 255 == O_VARIANT { return h >> 40 }
+        return NO_CTOR
+    }
+    if is_imm(v, IMM_VAR0) { v >> 8 } else { NO_CTOR }
+}
+
+/// The family of a variant, or `NO_FAMILY`.
+pub const NO_FAMILY: u32 = 0xFFFF_FFFF
+pub fn family_of(m: Machine, v: u64) -> u32 {
+    let c = ctor_of(m, v)
+    if c == NO_CTOR { NO_FAMILY } else { m.ctors[c].family }
+}
+
+pub fn is_error(m: Machine, v: u64) -> bool {
+    let c = ctor_of(m, v)
+    c != NO_CTOR && m.ctors[c].family == FAM_ERROR
+}
+
+pub fn is_result(m: Machine, v: u64) -> bool { ctor_of(m, v) <= C_ERR }
+
+pub fn field_count(m: Machine, v: u64) -> u64 { if v & 7 == TAG_PTR { size_of_obj(m, v) } else { 0 } }
+
+pub fn is_str(v: u64) -> bool { v & 7 == TAG_STR }
+pub fn text_of(m: Machine, v: u64) -> view str { m.strs[v >> 3] }
+pub fn float_of(m: Machine, v: u64) -> f64 { std.f64.from_bits(m.heap[(v >> 3) + 1]) }
+pub fn float_new(mut m: Machine, x: f64) -> u64 { alloc1(mut m, O_FLOAT, 0, x.to_bits()) }
+
+// Lists and records carry an edit token in word 0; items follow (lists.blood).
+pub fn list_len(m: Machine, l: u64) -> u64 { size_of_obj(m, l) - 1 }
+pub fn list_item(m: Machine, l: u64, i: u64) -> u64 { m.heap[(l >> 3) + 2 + i] }
+pub fn list_new(mut m: Machine, n: u64) -> u64 {
+    let p = alloc(mut m, O_LIST, n + 1, 0)
+    m.heap[(p >> 3) + 1] = 0
+    p
+}
+pub fn record_len(m: Machine, r: u64) -> u64 { (size_of_obj(m, r) - 1) / 2 }
+pub fn record_name(m: Machine, r: u64, i: u64) -> u64 { m.heap[(r >> 3) + 2 + 2 * i] >> 3 }
+pub fn record_value(m: Machine, r: u64, i: u64) -> u64 { m.heap[(r >> 3) + 3 + 2 * i] }
+
+/// The position of field `name`, or `record_len`.
+pub fn record_find(m: Machine, r: u64, name: u64) -> u64 {
+    let n = record_len(m, r)
+    let i = (r >> 3) + 2
+    let k = raw(name)
+    for j in 0..n { if m.heap[i + 2 * j] == k { return j } }
+    n
+}
+
+/// A record of the `(name, value)` pairs in `m.rec` from `base` on, which are removed:
+/// sorted by name, a later field replacing an earlier one of the same name.
+pub fn record_new(mut m: Machine, base: u64) -> u64 {
+    let n = m.rec.len() - base
+    let sorted = true
+    for i in 1..n {
+        if !before(m, m.rec[base + i - 1].0, m.rec[base + i].0) {
+            sorted = false
+            break
+        }
+    }
+    if !sorted {
+        // A stable insertion sort: records are small and their fields nearly sorted.
+        for i in 1..n {
+            let x = m.rec[base + i]
+            let j = i
+            while j > 0 && before(m, x.0, m.rec[base + j - 1].0) {
+                m.rec[base + j] = m.rec[base + j - 1]
+                j -= 1
+            }
+            m.rec[base + j] = x
+        }
+        let kept: u64 = 0
+        for i in 0..n {
+            let x = m.rec[base + i]
+            if kept > 0 && m.rec[base + kept - 1].0 == x.0 { m.rec[base + kept - 1] = x } else {
+                m.rec[base + kept] = x
+                kept += 1
+            }
+        }
+        n = kept
+    }
+    let p = alloc(mut m, O_RECORD, 1 + 2 * n, 0)
+    let i = (p >> 3) + 1
+    m.heap[i] = 0
+    for j in 0..n {
+        let x = m.rec[base + j]
+        m.heap[i + 1 + 2 * j] = raw(x.0)
+        m.heap[i + 2 + 2 * j] = x.1
+    }
+    m.rec.truncate(base)
+    p
+}
+
+fn before(m: Machine, a: u64, b: u64) -> bool { a != b && m.syms[a] < m.syms[b] }
+
+// --- equality and comparability ----------------------------------------------------------------
+
+/// Whether `==` and `!=` accept the value (`is_comparable`).
+pub fn is_comparable(mut m: Machine, v: u64) -> bool {
+    if is_leaf(m, v) { return true }
+    let base = m.work.len()
+    m.work.push(v)
+    while m.work.len() > base {
+        let x = m.work[m.work.len() - 1]
+        m.work.truncate(m.work.len() - 1)
+        if is_leaf(m, x) { continue }
+        if x & 7 != TAG_PTR {
+            m.work.truncate(base)
+            return false
+        }
+        let i = x >> 3
+        let h = m.heap[i]
+        let n = (h >> 8) & 0xFFFF_FFFF
+        let kind = h & 255
+        if kind == O_TUPLE || kind == O_VARIANT {
+            for j in 0..n { m.work.push(m.heap[i + 1 + j]) }
+        } else if kind == O_LIST {
+            for j in 1..n { m.work.push(m.heap[i + 1 + j]) }
+        } else if kind == O_RECORD {
+            for j in 0..(n - 1) / 2 { m.work.push(m.heap[i + 3 + 2 * j]) }
+        } else {
+            m.work.truncate(base)
+            return false
+        }
+    }
+    true
+}
+
+/// Unit, Bool, Int, Float, String, Range or a nullary variant.
+fn is_leaf(m: Machine, v: u64) -> bool {
+    let tag = v & 7
+    if tag == 0 || tag == TAG_STR || tag == TAG_BIG { return true }
+    if tag == TAG_IMM {
+        let s = (v >> 3) & 31
+        return s <= IMM_BOOL || s == IMM_VAR0
+    }
+    let k = m.heap[v >> 3] & 255
+    k == O_FLOAT || k == O_RANGE
+}
+
+/// Structural equality of comparable values (`values_equal`).
+pub fn values_equal(mut m: Machine, a0: u64, b0: u64) -> bool {
+    let base = m.work.len()
+    m.work.push(a0)
+    m.work.push(b0)
+    while m.work.len() > base {
+        let n = m.work.len()
+        let a = m.work[n - 2]
+        let b = m.work[n - 1]
+        m.work.truncate(n - 2)
+        if !equal_step(mut m, a, b) {
+            m.work.truncate(base)
+            return false
+        }
+    }
+    true
+}
+
+/// Whether `a` and `b` are equal provided the pairs pushed on the work list are.
+fn equal_step(mut m: Machine, a: u64, b: u64) -> bool {
+    let tag = a & 7
+    if tag != b & 7 { return false }
+    if tag == TAG_STR { return a == b || m.strs[a >> 3] == m.strs[b >> 3] }
+    if tag == TAG_BIG { return int_eq(m, a, b) }
+    if tag != TAG_PTR { return a == b }
+    let i = a >> 3
+    let j = b >> 3
+    let h = m.heap[i]
+    // Kind, size and (for a variant) constructor all sit in the header.
+    if h != m.heap[j] { return false }
+    let kind = h & 255
+    let n = (h >> 8) & 0xFFFF_FFFF
+    if kind == O_FLOAT { return float_of(m, a) == float_of(m, b) }
+    if kind == O_TUPLE || kind == O_VARIANT || kind == O_RANGE {
+        for x in 1..n + 1 { push_pair(mut m, i + x, j + x) }
+        return true
+    }
+    if kind == O_LIST {
+        if i == j && !has_float(m, i, n) { return true }
+        for x in 2..n + 1 { push_pair(mut m, i + x, j + x) }
+        return true
+    }
+    if kind == O_RECORD {
+        for x in 0..(n - 1) / 2 {
+            if m.heap[i + 2 + 2 * x] != m.heap[j + 2 + 2 * x] { return false }
+            push_pair(mut m, i + 3 + 2 * x, j + 3 + 2 * x)
+        }
+        return true
+    }
+    a == b
+}
+
+/// NaN is not equal to itself, so only a list without objects may skip the comparison.
+fn has_float(m: Machine, i: u64, n: u64) -> bool {
+    for x in 2..n + 1 { if m.heap[i + x] & 7 == TAG_PTR { return true } }
+    false
+}
+
+fn push_pair(mut m: Machine, i: u64, j: u64) {
+    let a = m.heap[i]
+    let b = m.heap[j]
+    if a == b && a & 7 != TAG_PTR { return }
+    m.work.push(a)
+    m.work.push(b)
+}
+
+// --- printing ---------------------------------------------------------------------------------
+
+/// `JSON.stringify` of a string.
+pub fn push_json(mut out: str, s: str) {
+    let b: [u8] = s
+    out.push("\"")
+    let from: u64 = 0
+    for i in 0..b.len() {
+        let c = b[i]
+        if c >= 32 && c != '"' && c != '\\' { continue }
+        if i > from { out.push(s[from..i]) }
+        from = i + 1
+        if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") } else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else if c == 8 { out.push("\\b") } else if c == 12 { out.push("\\f") } else {
+            out.push("\\u00")
+            out.push(HEX[(c >> 4).to_u64()..(c >> 4).to_u64() + 1])
+            out.push(HEX[(c & 15).to_u64()..(c & 15).to_u64() + 1])
+        }
+    }
+    if from < b.len() { out.push(s[from..b.len()]) }
+    out.push("\"")
+}
+
+const HEX: str = "0123456789abcdef"
+
+/// A name as written: without its module (`map@std/iterate`) and the `#` of a prelude
+/// constructor no program can write.
+pub fn source_name(name: str) -> str {
+    let from: u64 = if name.starts_with("#") { 1 } else { 0 }
+    let to: u64 = name.find("@") ?? name.len()
+    let end: u64 = if to < from { name.len() } else { to }
+    name[from..end].clone()
+}
+
+/// Rust's `{:?}` of an `f64`: the shortest round-trip digits, with a fraction or exponent.
+pub fn show_float(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if x.is_infinite() { return if x > 0.0 { "inf" } else { "-inf" } }
+    if x == 0.0 { return if x.to_bits() >> 63 == 1 { "-0.0" } else { "0.0" } }
+    let digits: str = ""
+    std.text.push_f64_shortest(mut digits, x)
+    float_digits(digits)
+}
+
+/// Lay out the digits and exponent of a decimal number as Rust's `Debug` does: plain between
+/// 1e-5 and 1e16, else `d.ddde±x`.
+fn float_digits(text: str) -> str {
+    let mant: str = ""
+    let exp: i64 = 0
+    let point: i64 = -1
+    let neg = false
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '-' { neg = true } else if c == '.' { point = mant.len().to_i64() } else if c == 'e' || c == 'E' {
+            let t: str = text[i + 1..text.len()].clone()
+            let u: str = if t.starts_with("+") { t[1..t.len()].clone() } else { move t }
+            exp = std.num.parse_i64(u) ?? 0
+            break
+        } else { mant.push(text[i..i + 1]) }
+        i += 1
+    }
+    if point < 0 { point = mant.len().to_i64() }
+    // Drop leading and trailing zeros; `point` counts digits before the decimal point.
+    let lead: u64 = 0
+    while lead + 1 < mant.len() && mant.byte(lead) == '0' { lead += 1 }
+    let end = mant.len()
+    while end > lead + 1 && mant.byte(end - 1) == '0' { end -= 1 }
+    let d: str = mant[lead..end].clone()
+    let before: i64 = point - lead.to_i64() + exp
+    let n = d.len().to_i64()
+    let out: str = if neg { "-" } else { "" }
+    if before > -5 && before <= 16 {
+        if before <= 0 {
+            out.push("0.")
+            for _ in 0..(0 - before).to_u64() { out.push("0") }
+            out.push(d)
+        } else if before >= n {
+            out.push(d)
+            for _ in 0..(before - n).to_u64() { out.push("0") }
+            out.push(".0")
+        } else {
+            out.push(d[0..before.to_u64()])
+            out.push(".")
+            out.push(d[before.to_u64()..d.len()])
+        }
+        return out
+    }
+    out.push(d[0..1])
+    if n > 1 {
+        out.push(".")
+        out.push(d[1..d.len()])
+    }
+    out.push("e${before - 1}")
+    out
+}
+
+/// A piece still to print: a value, or text to put between values.
+@derive(Copy)
+enum Piece {
+    Value(u64)
+    Comma
+    Close(u8)
+    Label(u64)
+}
+
+/// The reference's `formatValue`.
+pub fn show_value(m: Machine, v: u64) -> str {
+    let out: str = ""
+    push_value(m, mut out, v)
+    out
+}
+
+pub fn push_value(m: Machine, mut out: str, v0: u64) {
+    let stack: Vec<Piece> = [.Value(v0)]
+    while (try stack.pop()).ok() is .Some(p) {
+        match p {
+            .Comma => out.push(", ")
+            .Close(c) => out.push(if c == ')' { ")" } else if c == ']' { "]" } else if c == '>' { ")>" } else { " }" })
+            .Label(s) => {
+                out.push(m.syms[s])
+                out.push(": ")
+            }
+            .Value(v) => show_step(m, mut out, mut stack, v)
+        }
+    }
+}
+
+fn push_items(m: Machine, mut stack: Vec<Piece>, from: u64, n: u64, close: u8) {
+    stack.push(.Close(close))
+    for r in 0..n {
+        let i = n - 1 - r
+        stack.push(.Value(m.heap[from + i]))
+        if i > 0 { stack.push(.Comma) }
+    }
+}
+
+fn show_step(m: Machine, mut out: str, mut stack: Vec<Piece>, v: u64) {
+    let tag = v & 7
+    if tag == 0 || tag == TAG_BIG {
+        out.push(int_show(m, v))
+        return
+    }
+    if tag == TAG_STR {
+        push_json(mut out, m.strs[v >> 3])
+        return
+    }
+    if tag == TAG_IMM {
+        show_imm(m, mut out, v)
+        return
+    }
+    let i = v >> 3
+    let h = m.heap[i]
+    let kind = h & 255
+    let n = (h >> 8) & 0xFFFF_FFFF
+    let aux = h >> 40
+    if kind == O_TUPLE {
+        out.push("(")
+        push_items(m, mut stack, i + 1, n, ')')
+    } else if kind == O_LIST {
+        out.push("[")
+        push_items(m, mut stack, i + 2, n - 1, ']')
+    } else if kind == O_VARIANT {
+        out.push(source_name(m.syms[m.ctors[aux].tag.to_u64()]))
+        out.push("(")
+        push_items(m, mut stack, i + 1, n, ')')
+    } else if kind == O_RECORD {
+        let c = (n - 1) / 2
+        if c == 0 {
+            out.push("{}")
+            return
+        }
+        out.push("{ ")
+        stack.push(.Close('}'))
+        for r in 0..c {
+            let j = c - 1 - r
+            stack.push(.Value(m.heap[i + 3 + 2 * j]))
+            stack.push(.Label(m.heap[i + 2 + 2 * j] >> 3))
+            if j > 0 { stack.push(.Comma) }
+        }
+    } else if kind == O_FLOAT { out.push(show_float(float_of(m, v))) } else if kind == O_CLOSURE { out.push("<closure>") } else if kind == O_PARTIAL { out.push("<partial>") } else if kind == O_RANGE { out.push("${int_show(m, m.heap[i + 1])}..${int_show(m, m.heap[i + 2])}") } else if kind == O_STEPPED {
+        out.push("Range.by(${int_show(m, m.heap[i + 1])}..${int_show(m, m.heap[i + 2])}, ${int_show(m, m.heap[i + 3])})")
+    } else if kind == O_SCALARS {
+        out.push("String.scalars(")
+        push_json(mut out, text_of(m, m.heap[i + 1]))
+        out.push(")")
+    } else if kind == O_CONFIG { out.push("<impl ${m.syms[m.defs[aux].name]}(...)>") } else if kind == O_RECCELL { out.push("<recursive evidence>") } else if kind == O_INST { out.push("<installation ${m.syms[m.defs[aux].name]}>") } else if kind == O_OPREF { push_op(m, mut out, "op constructor", aux, m.heap[i + 1] >> 3, ">") } else if kind == O_RESUME { out.push("<resume>") } else if kind == O_REQUEST {
+        push_op(m, mut out, "request", aux, m.heap[i + 1] >> 3, "(")
+        push_items(m, mut stack, i + 2, n - 1, '>')
+    } else { out.push("<internal object $kind>") }
+}
+
+fn push_op(m: Machine, mut out: str, what: str, effect: u64, op: u64, close: str) {
+    out.push("<$what ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}$close")
+}
+
+fn show_imm(m: Machine, mut out: str, v: u64) {
+    let s = (v >> 3) & 31
+    let p = v >> 8
+    if s == IMM_UNIT { out.push("()") } else if s == IMM_BOOL { out.push(if p == 1 { "true" } else { "false" }) } else if s == IMM_VAR0 { out.push(source_name(m.syms[m.ctors[p].tag.to_u64()])) } else if s == IMM_CTOR { out.push("<constructor ${source_name(m.syms[m.ctors[p].tag.to_u64()])}>") } else if s == IMM_FN {
+        let name = m.code[p + FN_NAME].to_u64()
+        if name == NO_SYM { out.push("<closure>") } else { out.push("<fn ${source_name(m.syms[name])}>") }
+    } else if s == IMM_BUILTIN { out.push("<fn ${builtin_name(p & 63)}>") } else if s == IMM_EFFECT { out.push("<effect ${m.syms[m.effects[p].name]}>") } else if s == IMM_HANDLER { out.push("<impl ${m.syms[m.defs[p].name]}>") } else if s == IMM_OP { push_op(m, mut out, "op constructor", (p >> 17) & 0xFFFFFF, (p >> 1) & 0xFFFF, ">") } else { out.push("<internal immediate>") }
+}
+
+/// How an interpolated value displays: a string as its text, anything else as it prints.
+pub fn display(m: Machine, mut out: str, v: u64) {
+    if v & 7 == TAG_STR { out.push(m.strs[v >> 3]) } else { push_value(m, mut out, v) }
+}

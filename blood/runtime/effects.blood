@@ -1,0 +1,341 @@
+/// Loading `effect`, `impl` and `machine` declarations (port of the loading half of
+/// handlers.rs).
+namespace rt
+
+/// An `effect` declaration.
+pub struct EffectDef {
+    /// Its name, a symbol.
+    pub name: u64
+    /// Its operations, those of included interfaces among them (spec §5.6.5).
+    pub ops: Vec<OpDef>
+    /// The interfaces it includes, transitively.
+    pub includes: Vec<u64>
+    /// A host receiver captured by `Incoming`: its requests bypass every installation.
+    pub host_only: bool
+    /// The prelude `Wait` (§9.5): its `Choose` and `Map` are built in.
+    pub prelude_wait: bool
+}
+
+/// One operation of an effect.
+pub struct OpDef {
+    pub name: u64
+    pub arity: u64
+    /// The declared answer; `.None` is `Unit`.
+    pub answer: Option<ast.Type>
+    /// Whether the answer is a `Result`.
+    pub fallible: bool
+    /// Whether the success payload is `Unit`: a machine transition then returns the next
+    /// state alone (spec §6.5).
+    pub unit_payload: bool
+    /// The layers of the answer around a `Unit` payload, a wrap code.
+    pub unit_wrap: u64
+}
+
+/// An `impl` or `machine` declaration.
+pub struct HandlerDef {
+    pub name: u64
+    pub effect: u64
+    pub params: Vec<u64>
+    /// A block of the setup statements ending in `N_INSTALLED`.
+    pub setup: u64
+    pub machine: bool
+    /// Operation clauses or transitions, tried in source order.
+    pub clauses: Vec<ClauseDef>
+    pub canonical: bool
+    /// The completion clause: its pattern (0 for none), body and span.
+    pub done_pattern: u64
+    pub done_body: u64
+    pub done_at: core.Span
+    /// A machine's state constructors, unless its state is a type.
+    pub has_states: bool
+    pub states: Vec<(u64, u64)>
+    pub family: u32
+    /// A machine's `initial` expression, evaluated in the setup scope plus the states.
+    pub initial: u64
+}
+
+pub struct ClauseDef {
+    pub op: u64
+    pub patterns: Vec<u64>
+    /// The name of an explicit continuation, or `NO_SYM`.
+    pub resume: u64
+    pub body: u64
+    /// A transition's state pattern.
+    pub state: u64
+    /// Where a malformed transition value is reported.
+    pub at: core.Span
+}
+
+// --- effects --------------------------------------------------------------------------------
+
+/// `ty` with the aliases at its head expanded and their parameters substituted.
+fn expand(ty0: ast.Type, p: ast.Program, aliases: Map<str, u64>) -> ast.Type {
+    let ty = ty0.clone()
+    for _ in 0..64 {
+        let next: Option<ast.Type> = .None
+        if ty.kind is .Name { name, args } && aliases.get_cloned(name.name) is .Some(i) && p.decls[i] is .Type(d) && d.body is .Alias(body) {
+            if d.params.len() == args.len() { next = .Some(substitute(body, d.params, args)) }
+        }
+        if next is .Some(t) { ty = t.clone() } else { break }
+    }
+    ty
+}
+
+/// `ty` with the alias parameters in `params` replaced by their arguments.
+fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> ast.Type {
+    match ty.kind {
+        .Name { name, args: inner } => {
+            if inner.is_empty() {
+                // A later parameter of the same name hides an earlier one, as in a map.
+                let i = params.len()
+                while i > 0 {
+                    i -= 1
+                    if params[i].name == name.name { return args[i].clone() }
+                }
+                return ty.clone()
+            }
+            ast.Type { kind: .Name { name: name.clone(), args: substitute_all(inner, params, args) }, span: ty.span }
+        }
+        .Tuple(items) => ast.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
+        .Union(items) => ast.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
+        _ => ty.clone()
+    }
+}
+
+fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> {
+    let out: Vec<ast.Type> = []
+    for t in ts { out.push(substitute(t, params, args)) }
+    out
+}
+
+/// The first argument of a built-in layer `name` (`Result`, `Option`), if `ty` is one.
+fn layer(ty: Option<ast.Type>, name: str) -> Option<ast.Type> {
+    if ty is .Some(t) && t.kind is .Name { name: n, args } && n.name == name && args.len() > 0 { return .Some(args[0].clone()) }
+    .None
+}
+
+fn op_def(mut m: Machine, c: ast.OpCase, p: ast.Program, aliases: Map<str, u64>) -> OpDef {
+    let answer: Option<ast.Type> = if c.answer is .Some(t) { .Some(expand(t, p, aliases)) } else { .None }
+    let result = layer(answer, "Result")
+    let payload: Option<ast.Type> = if result is .Some(t) { .Some(expand(t, p, aliases)) } else { answer.clone() }
+    // §8.3.1: under at most one `Result`, then at most one `Option`.
+    let option = layer(payload, "Option")
+    if option is .Some(t) { payload = .Some(expand(t, p, aliases)) }
+    let unit = true
+    if payload is .Some(t) {
+        unit = match t.kind {
+            .Name { name, args } => name.name == "Unit" && args.is_empty()
+            .Tuple(items) => items.is_empty()
+            _ => false
+        }
+    }
+    let wrap = if result.is_some() { if option.is_some() { WRAP_OK_SOME } else { WRAP_OK } } else if option.is_some() { WRAP_SOME } else { WRAP_NONE }
+    OpDef { name: sym(mut m, c.name.name), arity: c.params.len(), answer: c.answer.clone(), fallible: result.is_some(), unit_payload: unit, unit_wrap: wrap }
+}
+
+/// Collect the program's effects; declarations are mutually visible.
+fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
+    let aliases: Map<str, u64> = Map.new()
+    let direct: Map<str, Vec<str>> = Map.new()
+    let wait = false
+    for i in 0..p.decls.len() {
+        let d = p.decls[i]
+        if d.name().name == "Wait" { wait = true }
+        if d is .Type(t) && t.body is .Alias(_) { aliases.insert(t.name.name.clone(), i) }
+        if d is .Effect(e) {
+            let names: Vec<str> = []
+            for x in e.includes { names.push(x.name.name.clone()) }
+            direct.insert(e.name.name.clone(), move names)
+        }
+    }
+    for d in p.decls {
+        if d is .Effect(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
+        if d is .Machine(x) && x.inline_effect is .Some(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
+    }
+    if !wait { load_wait(mut m, mut lw) }
+}
+
+fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Program, aliases: Map<str, u64>, direct: Map<str, Vec<str>>) {
+    // The transitive inclusions (the checker rejects a cycle).
+    let includes: Vec<str> = []
+    let work: Vec<str> = direct.lookup(e.name.name) ?? []
+    while (try work.pop()).ok() is .Some(next) {
+        if next == e.name.name || includes.contains(next) { continue }
+        includes.push(next.clone())
+        for x in direct.lookup(next) ?? [] { work.push(x.clone()) }
+    }
+    let inc: Vec<u64> = []
+    for n in includes { inc.push(sym(mut m, n)) }
+    let ops: Vec<OpDef> = []
+    let family = FAM_NAMED + sym(mut m, "Effect/${e.name.name}").to_u32()
+    for c in e.cases {
+        // The request-pattern constructor `Effect.Op` (spec §5.9.1).
+        let tag = sym(mut m, "${e.name.name}.${c.name.name}").to_u32()
+        lw.ctors.push(Named { name: tag, info: CtorInfo { family, arity: c.params.len().to_u32(), union: false } })
+        ops.push(op_def(mut m, c, p, aliases))
+    }
+    let name = sym(mut m, e.name.name)
+    lw.effects.insert(name.to_u32(), m.effects.len().to_u32())
+    m.effects.push(EffectDef { name, ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
+}
+
+fn named_type(name: str) -> Option<ast.Type> {
+    let span = core.Span.empty(0)
+    .Some(ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span }, args: [] }, span })
+}
+
+fn wait_op(mut m: Machine, name: str, arity: u64, answer: str) -> OpDef {
+    let ty: Option<ast.Type> = if answer == "" { .None } else { named_type(answer) }
+    OpDef { name: sym(mut m, name), arity, answer: move ty, fallible: false, unit_payload: answer != "String", unit_wrap: WRAP_NONE }
+}
+
+/// The provisional prelude `Wait` (§9.5).
+fn load_wait(mut m: Machine, mut lw: Lowerer) {
+    let ops: Vec<OpDef> = [wait_op(mut m, "Sleep", 1, "Unit"), wait_op(mut m, "Receive", 1, "String"), wait_op(mut m, "Choose", 1, ""), wait_op(mut m, "Map", 2, "")]
+    let i = m.effects.len()
+    lw.effects.insert(m.sym_wait.to_u32(), i.to_u32())
+    m.effects.push(EffectDef { name: m.sym_wait, ops: move ops, includes: [], host_only: false, prelude_wait: true })
+    m.globals[m.sym_wait] = imm(IMM_EFFECT, i)
+}
+
+fn declare_effect(mut m: Machine, lw: Lowerer, name: str) {
+    let s = sym(mut m, name)
+    if find_effect(lw, s) is .Some(e) { m.globals[s] = imm(IMM_EFFECT, e) }
+}
+
+pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
+    for i in 0..m.effects[effect].ops.len() { if m.effects[effect].ops[i].name == name { return .Some(i) } }
+    .None
+}
+
+// --- implementations -----------------------------------------------------------------------------
+
+fn param_syms(mut m: Machine, ps: Vec<ast.Param>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for p in ps { out.push(sym(mut m, p.name.name)) }
+    out
+}
+
+/// The setup statements as a block whose final statement is `N_INSTALLED`: it runs with
+/// the scope the statements built.
+fn setup_block(mut m: Machine, mut lw: Lowerer, init: Vec<ast.Stmt>, span: core.Span, owned: bool) -> u64 {
+    let block = lower_stmts(mut m, mut lw, init, span, T_NONE, owned)
+    let installed = emit(mut m, N_INSTALLED, span)
+    let last = emit1(mut m, S_EXPR, span, installed)
+    let n = arg(m, block, 0)
+    let id = emit1(mut m, N_BLOCK, span, n + 1)
+    for i in 0..n { m.code.push(m.code[block + 4 + i]) }
+    operand(mut m, last)
+    id
+}
+
+fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { core.Diagnostic } {
+    let es = sym(mut m, d.effect.name)
+    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "impl ${d.name.name} is for unknown effect ${d.effect.name}", d.span) }
+    let clauses: Vec<ClauseDef> = []
+    for c in d.clauses {
+        let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
+        let patterns = lower_patterns(mut m, lw, c.patterns)?
+        let names = check_binders(c.patterns, c.span)?
+        let resume: u64 = NO_SYM
+        if c.resume is .Some(k) {
+            if names.contains(k.name) { fail load_error("pattern", "${k.name} is bound twice in one pattern; use a different name", k.span) }
+            resume = sym(mut m, k.name)
+        }
+        let body = tail_expr(mut m, mut lw, c.body, T_VALUE)
+        take_error(mut lw)?
+        clauses.push(ClauseDef { op, patterns: move patterns, resume, body, state: 0, at: c.span })
+    }
+    let done_pattern: u64 = 0
+    let done_body: u64 = 0
+    let done_at = d.span
+    if d.completion is .Some(c) {
+        done_pattern = lower_pattern(mut m, lw, c.pattern)?
+        let _ = check_binders([c.pattern.clone()], c.span)?
+        check_irrefutable(m, lw, c.pattern, "impl ${d.name.name}")?
+        done_body = lower_expr(mut m, mut lw, c.body)
+        done_at = c.span
+        take_error(mut lw)?
+    }
+    let setup = setup_block(mut m, mut lw, d.init, d.span, d.params.len() > 0)
+    let params = param_syms(mut m, d.params)
+    let name = sym(mut m, d.name.name)
+    m.defs.push(HandlerDef {
+        name, effect, params: move params, setup, machine: false, clauses: move clauses
+        canonical: d.kind is .Canonical, done_pattern, done_body, done_at
+        has_states: false, states: [], family: 0, initial: 0
+    })
+    m.defs.len() - 1
+}
+
+fn clause_op(mut m: Machine, effect: u64, ename: str, op_name: str, given: u64, span: core.Span) -> u64 fails { core.Diagnostic } {
+    let os = sym(mut m, op_name)
+    let .Some(op) = find_op(m, effect, os) else { fail load_error("unknown-operation", "$ename has no operation $op_name", span) }
+    let arity = m.effects[effect].ops[op].arity
+    if given != arity {
+        fail load_error("arity-mismatch", "Clause $op_name has $given patterns but $ename.$op_name takes $arity arguments", span)
+    }
+    op
+}
+
+/// `machine name(params) for Effect { ... }`, lowered with the state constructors visible to
+/// the patterns and `match`es in its setup, `initial` and clause bodies.
+fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails { core.Diagnostic } {
+    let es = sym(mut m, d.effect.name)
+    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "machine ${d.name.name} is for unknown effect ${d.effect.name}", d.span) }
+    let family = FAM_NAMED + sym(mut m, "machine ${d.name.name}").to_u32()
+    let scope = lw.ctors.len()
+    let states: Vec<(u64, u64)> = []
+    let has_states = false
+    if d.state is .Cases(cases) {
+        has_states = true
+        for c in cases {
+            let s = sym(mut m, c.name.name)
+            let info = CtorInfo { family, arity: c.fields.len().to_u32(), union: false }
+            lw.ctors.push(Named { name: s.to_u32(), info })
+            states.push((s, ctor_value(mut m, s, info)))
+        }
+    }
+    let clauses: Vec<ClauseDef> = []
+    for c in d.clauses {
+        let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
+        let state = lower_pattern(mut m, lw, c.state)?
+        let patterns = lower_patterns(mut m, lw, c.patterns)?
+        if has_states { check_state_pattern(mut m, states, c.state, d.name.name, c.span)? }
+        let all: Vec<ast.Pattern> = [c.state.clone()]
+        for p in c.patterns { all.push(p.clone()) }
+        let _ = check_binders(all, c.span)?
+        clauses.push(ClauseDef { op, patterns: move patterns, resume: NO_SYM, body: 0, state, at: c.body.anchor() })
+    }
+    check_transitions(mut m, lw, d, effect, clauses)?
+    let setup = setup_block(mut m, mut lw, d.init, d.span, d.params.len() > 0)
+    let initial = lower_expr(mut m, mut lw, d.initial)
+    // The checker records a reply completion at the clause body itself: its value is one
+    // (next state, reply) pair.
+    for i in 0..d.clauses.len() { clauses[i].body = completed(mut m, mut lw, d.clauses[i].body, T_REPLY) }
+    lw.ctors.truncate(scope)
+    take_error(mut lw)?
+    let params = param_syms(mut m, d.params)
+    let name = sym(mut m, d.name.name)
+    m.defs.push(HandlerDef {
+        name, effect, params: move params, setup, machine: true, clauses: move clauses
+        canonical: false, done_pattern: 0, done_body: 0, done_at: d.span
+        has_states, states: move states, family, initial
+    })
+    m.defs.len() - 1
+}
+
+/// The top-level alternatives of a state pattern, under any alias, name states or are `_`.
+fn check_state_pattern(mut m: Machine, states: Vec<(u64, u64)>, p: ast.Pattern, machine: str, span: core.Span) fails { core.Diagnostic } {
+    match p.kind {
+        .Alias { pattern, .. } => check_state_pattern(mut m, states, pattern.view(), machine, span)?
+        .Or(alts) => { for a in alts { check_state_pattern(mut m, states, a, machine, span)? } }
+        .Wild | .Bind(_) => {}
+        .Ctor { name, .. } => {
+            let s = sym(mut m, name.name)
+            for x in states { if x.0 == s { return } }
+            fail load_error("pattern", "${name.name} is not a state of machine $machine", span)
+        }
+        _ => fail load_error("pattern", "machine $machine: a state pattern names a state or is _", span)
+    }
+}
