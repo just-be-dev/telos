@@ -40,6 +40,17 @@ use crate::report::{CheckReport, DeclKind, Elaboration, Insertion, Signature, St
 use crate::requirements::{Origin, ReqId};
 use crate::types::{HandlerTy, Mismatch, RowId, Scheme, Store, Ty, ViewTy};
 
+/// Identifies an expression to a later pass: its span and its kind, since an
+/// expression can cover exactly the text of one it wraps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ExprKey(Span, std::mem::Discriminant<ExprKind>);
+
+impl ExprKey {
+    fn of(e: &Expr) -> Self {
+        Self(e.span, std::mem::discriminant(&e.kind))
+    }
+}
+
 // --- scopes ------------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -447,6 +458,8 @@ pub(crate) struct Checker<'p> {
     /// The source text a request anchor stands for: a call's whole expression, a
     /// `for` loop's source expression. See [`Checker::extend_site`].
     site_extents: HashMap<Span, Span>,
+    /// The types every expression was checked at, for the ownership pass.
+    expr_types: HashMap<ExprKey, Vec<Ty>>,
     /// The same, found as a prerequisite of a canonical implementation (a view's
     /// `Iterate` needing its source's), with the message to report at the outer
     /// site. See [`Checker::report_consequential`].
@@ -603,6 +616,7 @@ impl<'p> Checker<'p> {
             seen: HashSet::new(),
             traversal_misses: Vec::new(),
             site_extents: HashMap::new(),
+            expr_types: HashMap::new(),
             consequential: Vec::new(),
             decls: BTreeMap::new(),
             order: Vec::new(),
@@ -698,8 +712,9 @@ impl<'p> Checker<'p> {
         }
         let interfaces = self.export_interfaces();
         let mut diagnostics = self.diags;
-        // The ownership pass reads only the syntax tree, so it runs on ill-typed
-        // programs too: a load is rejected at the first error of either kind.
+        // The ownership pass walks the syntax tree and asks for types only to rule an
+        // escape out, so it runs on ill-typed programs too: a load is rejected at the
+        // first error of either kind.
         let expanded;
         let program = if self.members.is_empty() {
             self.program
@@ -707,7 +722,13 @@ impl<'p> Checker<'p> {
             expanded = self.members.program(self.program);
             &expanded
         };
-        let ownership = crate::capture::analyze_with_plans(program, &self.provision_plans);
+        let owned_data = |e: &Expr| {
+            self.expr_types
+                .get(&ExprKey::of(e))
+                .is_some_and(|types| types.iter().all(|t| self.store.owned_data(t)))
+        };
+        let ownership =
+            crate::capture::analyze_with(program, &self.provision_plans, Some(&owned_data));
         diagnostics.extend(ownership.diagnostics);
         for d in &mut diagnostics {
             if let Some(span) = &mut d.span {

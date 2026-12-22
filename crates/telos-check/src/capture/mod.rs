@@ -14,13 +14,15 @@
 //! retain, which they keep, and which they may use more than once, computed to a
 //! fixed point over the whole program. Unknown callees are treated conservatively:
 //! their result may retain every argument and they may use an argument many times.
-//!
+//! A value whose checked type is owned data (`List<Int>`) retains no cell, whatever
+//! the callees that built it did with their arguments ([`OwnedData`]).
+
 mod affine;
 mod value;
 mod walk;
 
 use telos_core::{Code, Diagnostic};
-use telos_syntax::ast::Program;
+use telos_syntax::ast::{Expr, Program};
 
 use crate::codes;
 
@@ -31,14 +33,24 @@ pub struct Ownership {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Run the pass over `program`, which should have type checked.
+/// Whether the type checker found that an expression's value is owned data, which
+/// cannot hold a closure.
+pub(crate) type OwnedData<'a> = &'a dyn Fn(&Expr) -> bool;
+
+/// Run the pass over `program`, which should have type checked. Without the checker's
+/// types it relies on the function summaries alone; [`crate::check`] supplies them.
 #[must_use]
 pub fn analyze(program: &Program) -> Ownership {
-    analyze_with_plans(program, &Default::default())
+    analyze_with(program, &Default::default(), None)
 }
 
-pub(crate) fn analyze_with_plans(program: &Program, plans: &crate::provisions::Plans) -> Ownership {
-    let found = walk::Analyzer::new(program).with_provisions(plans).run(program);
+pub(crate) fn analyze_with(
+    program: &Program,
+    plans: &crate::provisions::Plans,
+    owned_data: Option<OwnedData<'_>>,
+) -> Ownership {
+    let found =
+        walk::Analyzer::new(program).with_provisions(plans).with_types(owned_data).run(program);
     let mut diagnostics = found.diagnostics;
     diagnostics.sort_by_key(|d| d.span.map(|s| (s.start, s.end)));
     Ownership { diagnostics }

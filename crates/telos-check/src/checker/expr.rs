@@ -9,7 +9,9 @@ use telos_syntax::ast::{
 
 use super::body::BoundaryOpts;
 use super::coverage::{self, format_pattern};
-use super::{Checker, Deferred, DeferredSetup, Global, LoopCtx, Omit, SiteKind, Tail, TailSite};
+use super::{
+    Checker, Deferred, DeferredSetup, ExprKey, Global, LoopCtx, Omit, SiteKind, Tail, TailSite,
+};
 use crate::codes;
 use crate::report::{Insertion, Target, Wrap};
 use crate::requirements::Origin;
@@ -295,6 +297,7 @@ impl Checker<'_> {
     fn expr_in(&mut self, e: &Expr, capture: bool) -> Ty {
         let consuming = std::mem::take(&mut self.consuming);
         let t = self.expr_kind(e, capture);
+        self.expr_types.entry(ExprKey::of(e)).or_default().push(t.clone());
         if self.value_needs.is_none()
             && let Ty::Fn(_, _, q) = self.store.prune(&t)
             && self.store.reqs.layout(q).is_some()

@@ -19,8 +19,8 @@ use telos_syntax::ast::{
 };
 
 use super::affine::{Conflict, State};
-use super::codes_for;
 use super::value::{Callable, Ctx, Path, RootId, RootInfo, RootKind, Val, step};
+use super::{OwnedData, codes_for};
 
 /// How many times summaries of mutually recursive functions are recomputed before
 /// the last result is used.
@@ -109,6 +109,7 @@ pub(crate) struct Analyzer<'p> {
     frames: Vec<Frame>,
     withs: Vec<WithEntry>,
     provisions: Option<&'p crate::provisions::Plans>,
+    owned_data: Option<OwnedData<'p>>,
     loops: Vec<LoopEntry>,
     next_id: u32,
     pub(super) state: State,
@@ -156,6 +157,7 @@ impl<'p> Analyzer<'p> {
             frames: Vec::new(),
             withs: Vec::new(),
             provisions: None,
+            owned_data: None,
             loops: Vec::new(),
             next_id: 1,
             state: State::default(),
@@ -211,13 +213,18 @@ impl<'p> Analyzer<'p> {
 
     // --- driver -------------------------------------------------------------------------
 
-    /// Summarize every function to a fixed point, then analyze every declaration once
-    /// more and report.
     pub(crate) fn with_provisions(mut self, plans: &'p crate::provisions::Plans) -> Self {
         self.provisions = Some(plans);
         self
     }
 
+    pub(crate) fn with_types(mut self, owned_data: Option<OwnedData<'p>>) -> Self {
+        self.owned_data = owned_data;
+        self
+    }
+
+    /// Summarize every function to a fixed point, then analyze every declaration once
+    /// more and report.
     pub(crate) fn run(mut self, program: &'p Program) -> Found {
         let fns: Vec<&FnDecl> = self.fns.values().copied().collect();
         for f in &fns {
@@ -772,8 +779,21 @@ RootKind::Instance => self.diag(
 
     // --- expressions --------------------------------------------------------------------
 
-    #[allow(clippy::too_many_lines)]
+    /// The value of `e`. Summaries are untyped, so a generic callee seems to return
+    /// whatever its arguments hold; the checked type settles that owned data retains
+    /// no `mut` cell (§5.2: "the value is owned").
     pub(super) fn expr(&mut self, e: &Expr) -> Val {
+        let v = self.expr_val(e);
+        let cells: BTreeSet<RootId> =
+            v.roots.keys().copied().filter(|r| self.info(*r).kind == RootKind::Cell).collect();
+        if !cells.is_empty() && self.owned_data.is_some_and(|owned| owned(e)) {
+            return v.without(&cells);
+        }
+        v
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn expr_val(&mut self, e: &Expr) -> Val {
         match &e.kind {
             ExprKind::Int(_)
             | ExprKind::Float(_)

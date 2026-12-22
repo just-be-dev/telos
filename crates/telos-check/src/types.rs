@@ -1554,6 +1554,60 @@ impl Store {
         }
     }
 
+    /// Whether every value of `t` is owned data, which holds no function, reference or
+    /// other value that can retain a `mut` cell (§5.2). Anything not known, such as a
+    /// type variable or an error set that can still grow, is not.
+    pub(crate) fn owned_data(&self, t: &Ty) -> bool {
+        self.owned_data_in(t, &mut std::collections::HashSet::new())
+    }
+
+    /// [`Self::owned_data`]; `seen` holds the unions (with their arguments) and errors
+    /// already looked through, so a recursive type ends.
+    fn owned_data_in(&self, t: &Ty, seen: &mut std::collections::HashSet<String>) -> bool {
+        match self.prune(t) {
+            Ty::Int
+            | Ty::Float
+            | Ty::Str
+            | Ty::Bool
+            | Ty::Unit
+            | Ty::Never
+            | Ty::Range
+            | Ty::View(_) => true,
+            Ty::Tuple(items) => items.iter().all(|i| self.owned_data_in(i, seen)),
+            Ty::Option(item) | Ty::List(item) => self.owned_data_in(&item, seen),
+            Ty::Result(ok, row) => self.owned_data_in(&ok, seen) && self.owned_errors(row, seen),
+            Ty::Error(row) => self.owned_errors(row, seen),
+            Ty::Record(fields, rest) => {
+                rest.is_none_or(|r| self.owned_data_in(&r, seen))
+                    && fields.values().all(|f| self.owned_data_in(f, seen))
+            }
+            Ty::Union(name, args) if self.unions.contains_key(&name) => {
+                // Polymorphic recursion could instantiate a union without end.
+                if seen.len() > 256 {
+                    return false;
+                }
+                !seen.insert(self.comparison_key(&Ty::Union(name.clone(), args.clone())))
+                    || self
+                        .alternatives(&name, &args)
+                        .iter()
+                        .flat_map(|a| &a.fields)
+                        .all(|f| self.owned_data_in(f, seen))
+            }
+            _ => false,
+        }
+    }
+
+    fn owned_errors(&self, row: RowId, seen: &mut std::collections::HashSet<String>) -> bool {
+        self.row_fixed(row)
+            && self.row_names(row).iter().all(|name| {
+                !seen.insert(format!("error {name}"))
+                    || self
+                        .errors
+                        .get(name)
+                        .is_some_and(|fields| fields.iter().all(|f| self.owned_data_in(f, seen)))
+            })
+    }
+
     /// Whether a compared value of type `t` may hold a value of a type parameter: a
     /// rigid variable or one of `generic`, which the declarations' signatures mention.
     /// A caller may instantiate it with a function type, so [`Self::incomparable`]

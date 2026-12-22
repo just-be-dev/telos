@@ -323,6 +323,52 @@ fn local_sum() -> Int requires {} {
     );
 }
 
+/// §5.2: a value is owned when its type cannot hold a closure, even if a generic callee
+/// that built it was given one; a value that may hold the closure is still rejected.
+#[test]
+fn owned_results_of_generic_callees_do_not_retain_cells() {
+    const LAZY: &str = "
+type View<T, U> = | View(T, fn(T) -> U)
+error Bad(at: Int)
+error Held(f: fn() -> Int)
+fn view<T, U>(x: T, f: fn(T) -> U) -> View<T, U> { View(x, f) }
+fn force<T, U>(v: View<T, U>) -> List<U> { match v { View(x, f) => [f(x)] } }
+fn same<T>(x: T) -> T { x }
+";
+    let ok = |body: &str| {
+        verified(&format!("{LAZY}{body}"));
+    };
+    ok("fn main() requires {} { mut n = 0
+    let v = view(1, fn(x) { n += x
+        x })
+    let xs = force(v)
+    (xs, n) }");
+    // Early exits and stores into an outer cell are moves too.
+    ok("fn main() requires {} { mut n = 0
+    let xs = force(view(1, fn(x) { n + x }))
+    xs[0] > 0 ? { return xs }
+    [] }");
+    ok("fn main() requires {} { mut out = [0]
+    let inner = fn { mut n = 0
+        out = force(view(1, fn(x) { n + x })) }
+    inner()
+    out }");
+
+    let escapes = |body: &str| {
+        let errs = errors(&format!("{LAZY}{body}"));
+        assert!(
+            errs.iter().any(|m| m.starts_with("capture:") && m.contains("cannot escape")),
+            "{body}: {errs:?}"
+        );
+    };
+    escapes("fn main() { mut n = 0\n view(1, fn(x) { n + x }) }");
+    escapes("fn main() { mut n = 0\n same(fn { n }) }");
+    escapes("fn main() { mut n = 0\n force(view(1, fn(x) { fn { n + x } })) }");
+    escapes("fn main() { mut n = 0\n (1, { f: same(fn { n }) }) }");
+    escapes("fn main() { mut n = 0\n Err(Held(same(fn { n }))) }");
+    escapes("fn main<T>(x: T) { mut n = 0\n view(x, fn(y) { n\n y }) }");
+}
+
 #[test]
 fn a_captured_cell_cannot_satisfy_a_pure_callback_bound() {
     let errs = errors(
