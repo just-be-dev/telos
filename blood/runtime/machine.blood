@@ -20,6 +20,8 @@ pub const OUT_FAILED: u64 = 4
 /// Take up to `budget` transitions. After `OUT_DONE` the value is `m.val`; after
 /// `OUT_FAILED` the diagnostic is `m.defect`.
 pub fn run(mut m: Machine, budget: u64) -> u64 {
+    // A request the host has not settled (a masked cancellation) is reported again.
+    if m.pending && !m.sched.forked { return OUT_SUSPENDED }
     m.fuel = budget
     loop {
         let out: u64 = try { burst(mut m)? } catch { Trap {} => OUT_FAILED }
