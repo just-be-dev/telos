@@ -1,0 +1,70 @@
+/// Several sources in one span space, those of a module graph (port of telos-core/src/source_map.rs).
+///
+/// Each source gets a base offset, and a span of the linked program is a span of the source whose
+/// range contains it, shifted by that base. The first source has base 0, so a one-source map renders
+/// exactly as the source does on its own. One unused byte separates two sources.
+namespace core
+
+pub struct SourceMap {
+    /// Ordered by base.
+    pub files: Vec<PlacedSource>
+}
+
+pub struct PlacedSource {
+    pub base: u32
+    pub source: Source
+}
+
+/// Where a span starts within the sources: a file's index and the offset in it.
+@derive(Copy)
+pub struct Located {
+    pub file: u64
+    pub offset: u32
+}
+
+pub fn SourceMap.new() -> SourceMap { SourceMap { files: [] } }
+
+/// Add `source` after the others; returns its base.
+pub fn SourceMap.add(mut m: SourceMap, move source: Source) -> u32 fails { SourceTooLarge } {
+    let base: u64 = 0
+    if m.files.len() > 0 {
+        let last = m.files.len() - 1
+        base = m.files[last].base.to_u64() + m.files[last].source.len().to_u64() + 1
+    }
+    let len = source.len().to_u64()
+    if base > 0xFFFF_FFFF { fail SourceTooLarge { len: 0xFFFF_FFFF + len } }
+    if base + len > 0xFFFF_FFFF { fail SourceTooLarge { len: base + len } }
+    m.files.push(PlacedSource { base: base.to_u32(), source: move source })
+    base.to_u32()
+}
+
+/// The source containing linked offset `offset` and the offset within it. An offset in the gap after
+/// a source belongs to that source (its end).
+pub fn SourceMap.locate(m: SourceMap, offset: u32) -> Option<Located> {
+    let lo: u64 = 0
+    let hi = m.files.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if m.files[mid].base <= offset { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return .None }
+    let file = lo - 1
+    let within = offset - m.files[file].base
+    let len = m.files[file].source.len()
+    .Some(Located { file, offset: if within < len { within } else { len } })
+}
+
+/// The name of the first source, the entry of a module graph.
+pub fn SourceMap.entry_name(m: SourceMap) -> str { if m.files.is_empty() { "<program>" } else { m.files[0].source.name.clone() } }
+
+/// `Diagnostic.render` against the source the span falls in; without a span, against the first.
+pub fn SourceMap.render(m: SourceMap, d: Diagnostic) -> str {
+    let severity = d.severity.as_str()
+    if d.span is .Some(span) {
+        if m.locate(span.start) is .Some(at) {
+            let p = m.files[at.file].source.position(at.offset)
+            return "${m.files[at.file].source.name}:${p.line}:${p.utf16_column}: $severity[${d.code}]: ${d.message}"
+        }
+    }
+    "${m.entry_name()}: $severity[${d.code}]: ${d.message}"
+}

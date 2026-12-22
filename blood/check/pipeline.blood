@@ -64,7 +64,6 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
 /// Check a parsed program. When `unported` is set, the program uses something this port does not
 /// support and the other fields are not a verdict.
 pub fn check(written: ast.Program) -> CheckReport {
-    if gate(written) is .Some(what) { return unported_report(what) }
     check_lifted(lift(written)).report.clone()
 }
 
@@ -126,7 +125,6 @@ pub fn LoadError.render(e: LoadError, source: core.Source) -> str {
 /// Admit a parsed program: link the library it uses (`File.open`), check it and apply the policy.
 /// The admitted program is the linked, lifted one, with the checker's evidence installed.
 pub fn admit(written: ast.Program, policy: LoadPolicy) -> Loaded fails { LoadError } {
-    if gate(written) is .Some(what) { fail LoadError { status: .Incomplete, diagnostics: [], unported: .Some(what.clone()) } }
     // Link the library first, so its lowering (`File.open` to `bracket`) is lifted and checked like
     // the program's own code; the runtime loads the desugared program the report describes.
     let linked = written.clone()
@@ -155,7 +153,6 @@ pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError
 pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError } {
     let result = written.clone()
     if has_provisions(mut result) || members_present(mut result) {
-        if gate(result) is .Some(what) { fail LoadError { status: .Incomplete, diagnostics: [], unported: .Some(what.clone()) } }
         let checked = check_rows(lift(result))
         if checked.run.report.unported is .Some(what) { fail LoadError { status: .Incomplete, diagnostics: [], unported: .Some(what.clone()) } }
         let expanded = false

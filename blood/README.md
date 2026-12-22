@@ -8,10 +8,11 @@ implementation; nothing in them changed. Ported from Telos `58c2e1f` with the Bl
 | `core/`, `ir/` | telos-core without its one-shot token table, telos-ir without `constructor_path` | done |
 | `syntax/` | telos-syntax | done |
 | `runtime/`, `cli/run.blood` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
+| `modules/`, `cli/load.blood` | telos-modules, the module host and `check` of telos-cli | done (`NOTES-modules.md`) |
 | `check/` | telos-check | about 58% by lines; reports `unported: ...` for the rest |
 | `cli/wasm.blood` | a small WebAssembly module over the above | trial |
 
-Not started: telos-modules (imports), telos-journal, telos-contract, the bindgen crates, telos-lsp, most of telos-cli and
+Not started: telos-journal, telos-contract, the bindgen crates, telos-lsp, most of telos-cli and
 telos-embed, the JS ABI of telos-wasm. The checker does not yet produce the elaborated program, so a program still has to be
 compiled by the Rust `telos compile` before the Blood runtime can run it.
 
@@ -20,6 +21,7 @@ compiled by the Rust `telos compile` before the Blood runtime can run it.
     blood check && blood test
     blood build telos.dump.main -o out/dump          # parser        python3 -I tools/parity_syntax.py --mutants 5000
     blood build telos.artifact.main -o out/artifact  # artifacts     python3 -I tools/parity_artifact.py --mutations 3000
+    blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
     blood build telos.check.main -o out/check        # checker       python3 tools/parity_check.py
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
     BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
@@ -56,4 +58,4 @@ The Blood runtime lays values out differently (words in one slab with a copying 
 WebAssembly, stripped (gzip): runtime 1.08 MB (398 KB) in Blood, 1.19 MB (399 KB) in Rust, which also holds the fast VM and the full JS ABI.
 With the parser and checker: 2.28 MB (834 KB) and 3.10 MB (975 KB), where Blood's checker is the unfinished one.
 
-What Blood itself got in the way of, with examples: `NOTES-syntax.md`, `NOTES-artifact.md`, `NOTES-runtime.md`, `NOTES-checker.md`, `check/PLAN.md`.
+What Blood itself got in the way of, with examples: `NOTES-syntax.md`, `NOTES-artifact.md`, `NOTES-runtime.md`, `NOTES-modules.md`, `NOTES-checker.md`, `check/PLAN.md`.

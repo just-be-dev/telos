@@ -33,7 +33,7 @@ for i in range(a.count):
     f = os.path.join(a.keep, "p.telos")
     open(f, "w").write(text)
     try:
-        b = subprocess.run([os.path.join(ROOT, "blood/out/check"), f], capture_output=True, text=True, timeout=20)
+        b = subprocess.run([os.path.join(ROOT, "blood/out/check"), "--types", f], capture_output=True, text=True, timeout=20)
         r = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/telos"), "check", "--types", f], capture_output=True, text=True, timeout=20)
     except subprocess.TimeoutExpired as e:
         stats["timeout " + os.path.basename(e.cmd[0])] += 1

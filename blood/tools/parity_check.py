@@ -61,7 +61,7 @@ def main():
     verdicts = collections.Counter()
     slow = [0.0, 0.0]
     shown = 0
-    both = lambda f: (run(a.rust, f, ("check", "--types")), run(a.binary, f))
+    both = lambda f: (run(a.rust, f, ("check", "--types")), run(a.binary, f, ("--types",)))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(both, files))
     for f, ((want, wcode, wt), (got, gcode, gt)) in zip(files, results):

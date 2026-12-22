@@ -1,56 +1,94 @@
-/// `telos check --types FILE` over the Blood port of the parser and the checker.
-/// Prints `unported: <construct>` and exits with 3 when the file uses something the port
-/// does not support.
+/// `telos check [--types] [--allow-incomplete] FILE...` over the Blood port of the parser, the module
+/// linker and the checker (port of telos-cli/src/check.rs and the `check` part of cli.rs). Prints
+/// `unported: <construct>` for a file that uses something the port does not support, and then exits
+/// with 3.
 namespace telos.check
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let args = std.os.args()
-    if args.is_empty() {
-        std.sys.Stdio.write_out("usage: check FILE\n")?
-        return 2
-    }
-    let name = args[0].clone()
-    let read: Option<str> = try std.sys.Fs.read_text(name)
-    let .Some(text) = read else {
-        std.sys.Stdio.write_out("$name: error[read]\n$name: rejected\n")?
-        return 1
-    }
-    let made = try core.Source.new(name.clone(), text)
-    let .Ok(source) = made else { return 1 }
-    let parsed = try syntax.parse_module(source)
-    if parsed is .Err(d) {
-        std.sys.Stdio.write_out("${d.render(source)}\n$name: rejected\n")?
-        return 1
-    }
-    let .Ok(module) = parsed else { return 1 }
-    if !module.imports.is_empty() {
-        std.sys.Stdio.write_out("unported: imports\n")?
-        return 3
-    }
-    // The visibility rules of Rust's module linker, which runs before the checker.
-    for i in 0..module.visibility.len() {
-        let public_inclusion = false
-        if module.program.decls[i] is .Effect(e) { public_inclusion = !e.includes.is_empty() && module.visibility[i] is .Public { .. } }
-        if public_inclusion || module.visibility[i] is .Opaque { .. } {
-            std.sys.Stdio.write_out("unported: module linker (visibility)\n")?
-            return 3
+struct Options {
+    types: bool = false
+    allow_incomplete: bool = false
+    files: Vec<str>
+}
+
+/// What one file came to. A syntax or read error counts as rejected.
+@derive(Copy, Eq)
+enum Outcome { Verified, Incomplete, Rejected, Unported }
+
+struct Usage {
+    message: str
+}
+
+/// Flags may come anywhere; `--` ends them.
+fn parse(args: Vec<str>) -> Options fails { Usage } {
+    let o = Options { files: [] }
+    let flags = true
+    let stdins: u64 = 0
+    for a in args {
+        if flags && a == "--" { flags = false } else if flags && a == "--types" { o.types = true } else if flags && a == "--allow-incomplete" { o.allow_incomplete = true } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail Usage { message: "unknown flag `$a` for check" } } else {
+            if a == telos.load.STDIN { stdins += 1 }
+            o.files.push(a.clone())
         }
     }
-    // `File.open` is lowered before checking, as in Rust.
-    let program = module.program.clone()
+    if o.files.is_empty() { fail Usage { message: "check needs at least one FILE" } }
+    if stdins > 1 { fail Usage { message: "standard input (-) can be read only once" } }
+    o
+}
+
+fn check_file(file: str, types: bool, mut out: str) -> Outcome needs { std.sys.Fs, std.sys.Stdio } {
+    let loaded = try telos.load.load(file)
+    let graph: Option<telos.load.Graph> = .None
+    match move loaded {
+        .Ok(g) => graph = .Some(move g)
+        .Err(e) => {
+            out.push("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")
+            return .Rejected
+        }
+    }
+    match move graph {
+        .Some(.Linked(l)) => report(move l, types, mut out)
+        .Some(.Rejected(r)) => {
+            for d in r.diagnostics { out.push("${r.sources.render(d)}\n") }
+            out.push("${r.sources.entry_name()}: rejected\n")
+            .Rejected
+        }
+        .None => .Rejected
+    }
+}
+
+fn report(move moved: modules.Linked, types: bool, mut out: str) -> Outcome {
+    let linked = move moved
+    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
     let _ = syntax.link(mut program)
     let report = check.check(program)
     if report.unported is .Some(what) {
-        std.sys.Stdio.write_out("unported: $what\n")?
-        return 3
+        out.push("unported: $what\n")
+        return .Unported
     }
-    let out: str = ""
-    for d in report.diagnostics {
-        out.push(d.render(source))
-        out.push("\n")
+    for d in report.diagnostics { out.push("${linked.render(d)}\n") }
+    if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
+    out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
+    match report.status { .Verified => .Verified, .Incomplete => .Incomplete, .Rejected => .Rejected }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let parsed = try parse(std.os.args())
+    if parsed is .Err(e) {
+        std.sys.Stdio.eprintln("telos: ${e.message}\nusage: telos check [--types] [--allow-incomplete] FILE...")
+        return 64
     }
-    for t in report.types { out.push("  ${t.name}: ${t.ty}\n") }
-    out.push("$name: ${report.status.as_str()}\n")
-    std.sys.Stdio.write_out(out)?
-    match report.status { .Verified => 0, .Incomplete => 2, .Rejected => 1 }
+    let .Ok(options) = parsed else { return 64 }
+    let rejected = false
+    let incomplete = false
+    let unported = false
+    for file in options.files {
+        let out: str = ""
+        match check_file(file, options.types, mut out) {
+            .Verified => {}
+            .Incomplete => incomplete = true
+            .Rejected => rejected = true
+            .Unported => unported = true
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+    if unported { 3 } else if rejected { 1 } else if incomplete && !options.allow_incomplete { 2 } else { 0 }
 }

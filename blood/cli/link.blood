@@ -1,0 +1,64 @@
+/// Links files and writes what the checker would get: the protocol of tools/reference/link-ref, which
+/// does the same with telos-modules.
+///   telos.link.main FILE...   or   telos.link.main --list FILE-OF-PATHS
+namespace telos.link
+
+fn declaration(l: modules.Linked, d: modules.Declaration) -> str {
+    let role = match d.role { .Entry => "entry", .Import => "import", .Builtin => "builtin" }
+    let visibility = match d.visibility { .Private => "private", .Public { .. } => "public", .Opaque { .. } => "opaque" }
+    let line = "decl ${d.linked} ${d.name} ${d.owner} $role $visibility"
+    for f in l.sources.files {
+        line.push(" ")
+        line.push(l.source_names(d.linked, .Some(f.base)))
+    }
+    line
+}
+
+fn write(path: str, mut out: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Stdio } {
+    out.push_str("file $path\n")
+    let loaded = try telos.load.load(path)
+    match move loaded {
+        .Err(e) => out.push_str("read ${e.reason}\n")
+        .Ok(graph) => match move graph {
+            .Rejected(r) => {
+                out.push_str("rejected ${r.diagnostics.len()}\n")
+                for d in r.diagnostics { out.push_str("${r.sources.render(d)}\n") }
+            }
+            .Linked(moved) => {
+                let l = move moved
+                let program = std.mem.replace(mut l.program, ast.Program { decls: [] })
+                let bytes = try ir.encode(ir.CheckedProgram.new(move program, .Checked([])))
+                if bytes is .Ok(b) {
+                    out.push_str("linked ${b.len()}\n")
+                    out.push_bytes(b)
+                    out.push_str("\n")
+                }
+                for m in l.modules { out.push_str("module $m\n") }
+                for d in l.declarations { out.push_str("${declaration(l, d)}\n") }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let paths: Vec<str> = []
+    if args.len() == 2 && args[0] == "--list" {
+        let text = std.sys.Fs.read_text(args[1])?
+        for line in text.lines() { if !line.is_empty() { paths.push(line.clone()) } }
+    } else { for a in args { paths.push(a.clone()) } }
+    if paths.is_empty() {
+        std.sys.Stdio.eprintln("usage: link FILE... | --list FILE")
+        return 2
+    }
+    let out = std.bytes.Bytes.new()
+    for path in paths {
+        write(path, mut out)
+        if out.len() > 65536 {
+            std.sys.Stdio.write_out(out)?
+            out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}

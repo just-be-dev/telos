@@ -1,0 +1,148 @@
+/// Reading a script and its module graph from the file system (port of telos-cli/src/input.rs and
+/// modules.rs).
+///
+/// The entry `app/main.telos` is the module `main` and `import counters/local` names
+/// `app/counters/local.telos`, whatever module writes it: a logical path is relative to the root, so
+/// it is also the module's canonical id. A script on standard input resolves its imports against the
+/// working directory. Imports stay under the root: a logical path has no `.` or `..` segment, and a
+/// file reached through a symbolic link that leaves the root does not resolve.
+namespace telos.load
+
+/// The `FILE` operand that means standard input, and the name diagnostics use for it.
+pub const STDIN: str = "-"
+
+pub const STDIN_NAME: str = "<stdin>"
+
+/// The name a read failure is reported under.
+pub fn display_name(path: str) -> str { if path == STDIN { STDIN_NAME.clone() } else { path.clone() } }
+
+/// Why a script cannot be read, for `name: error[read]: reason`.
+pub struct Unread {
+    pub reason: str
+}
+
+/// A script's module graph.
+pub enum Graph {
+    /// Every module loaded, linked into one program.
+    Linked(modules.Linked)
+    /// Syntax, loading or name errors.
+    Rejected(modules.Rejected)
+}
+
+/// The reason as Rust's `io::Error` prints it. std reports EPERM and EACCES as one kind.
+fn io_reason(e: std.sys.IoError) -> str {
+    let code: i32 = match e.kind {
+        .NotFound => 2
+        .Denied => 13
+        .Exists => 17
+        .NotDir => 20
+        .IsDir => 21
+        .Invalid => 22
+        .Other { code } => code
+        _ => 0
+    }
+    if code == 0 { e.kind.message() } else { "${e.kind.message()} (os error $code)" }
+}
+
+const NOT_UTF8: str = "stream did not contain valid UTF-8"
+
+fn read_file(path: str) -> str needs { std.sys.Fs } fails { Unread } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: p } => fail Unread { reason: io_reason(std.sys.IoError { kind, path: p.clone() }) }
+        std.Malformed { .. } => fail Unread { reason: NOT_UTF8.clone() }
+    }
+}
+
+fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
+    let input = std.bytes.Bytes.new()
+    loop {
+        let n = try std.sys.Stdio.read_in(mut input)
+        match n {
+            .Ok(k) => { if k == 0 { break } }
+            .Err(e) => fail Unread { reason: io_reason(e) }
+        }
+    }
+    let text = try input.to_str()
+    match move text {
+        .Ok(t) => t
+        .Err(_) => fail Unread { reason: NOT_UTF8.clone() }
+    }
+}
+
+/// Read the entry `file` (or standard input), load its graph and link it.
+pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
+    let text = if file == STDIN { read_stdin()? } else { read_file(file)? }
+    let made = try core.Source.new("", text.clone())
+    if made is .Err(e) { fail Unread { reason: "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" } }
+    let root = parent(file)
+    let id = if file == STDIN { "main" } else { stem(file) }
+    let host = FileHost { root: move root, id: move id, name: display_name(file), text: move text }
+    let linked = provide { modules.Host.Files(move host) } { try modules.load_graph(file) }
+    match move linked {
+        .Ok(l) => .Linked(move l)
+        .Err(r) => .Rejected(move r)
+    }
+}
+
+/// `Path::parent`, with `.` for the working directory (a script named without a directory).
+fn parent(file: str) -> str {
+    let n = file.len()
+    while n > 0 && file.byte(n - 1) != '/' { n -= 1 }
+    if n == 0 { return "." }
+    // The separator, and what Rust drops before it: more separators and `.` components.
+    while n > 1 {
+        if file.byte(n - 1) == '/' { n -= 1 } else if n > 1 && file.byte(n - 1) == '.' && file.byte(n - 2) == '/' { n -= 1 } else { break }
+    }
+    file[..n].clone()
+}
+
+/// `Path::file_stem`: the last component without its extension.
+fn stem(file: str) -> str {
+    let start = file.len()
+    while start > 0 && file.byte(start - 1) != '/' { start -= 1 }
+    let name: str = file[start..].clone()
+    let dot = name.len()
+    while dot > 0 && name.byte(dot - 1) != '.' { dot -= 1 }
+    if dot <= 1 { name } else { name[..dot - 1].clone() }
+}
+
+pub struct FileHost {
+    root: str
+    /// The entry: its module id, the name diagnostics use, and its text, read already.
+    id: str
+    name: str
+    text: str
+}
+
+fn FileHost.path(h: FileHost, id: str) -> str { if h.root.ends_with("/") { "${h.root}$id.telos" } else { "${h.root}/$id.telos" } }
+
+/// The resolved path of the file `path` leads to, if it is a file.
+fn regular(path: str) -> Option<str> needs { std.sys.Fs } {
+    let found = try std.sys.Fs.resolve(path)
+    let .Ok(real) = found else { return .None }
+    let stat = try std.sys.Fs.stat(real)
+    if stat is .Ok(s) { if s.kind is .File { return .Some(real.clone()) } }
+    .None
+}
+
+pub layer modules.Host.Files(move h: FileHost): modules.Host needs { std.sys.Fs } {
+    fn resolve(importer: Option<str>, specifier: str) -> str fails { modules.Refusal } {
+        if importer.is_none() || specifier == h.id { return if importer.is_none() { h.id.clone() } else { specifier.clone() } }
+        // The parser admits only identifiers between slashes, so no segment is empty, `.` or `..`.
+        let path = h.path(specifier)
+        let .Some(file) = regular(path) else { fail modules.Refusal { reason: "no file $path" } }
+        // Containment: the file itself, symbolic links followed, is under the root.
+        let root = try std.sys.Fs.resolve(h.root)
+        if root is .Ok(r) { if file.starts_with(if r.ends_with("/") { r.clone() } else { "$r/" }) { return specifier.clone() } }
+        fail modules.Refusal { reason: "$path is outside ${h.root}" }
+    }
+    fn load(id: str) -> modules.Loaded fails { modules.Refusal } {
+        if id == h.id { return modules.Loaded { origin: h.name.clone(), text: h.text.clone() } }
+        let path = h.path(id)
+        let text = try read_file(path)
+        match move text {
+            .Ok(t) => modules.Loaded { origin: move path, text: move t }
+            .Err(e) => fail modules.Refusal { reason: e.reason.clone() }
+        }
+    }
+}

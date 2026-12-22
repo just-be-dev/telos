@@ -1,0 +1,491 @@
+/// The module graph as a resumable request/response state machine (port of
+/// telos-modules/src/graph.rs).
+///
+/// `ModuleGraph` never reads a file: it asks its host to resolve specifiers to canonical ids and to
+/// load the source of each id, and accepts the answers in any order. `load_graph` answers in a loop
+/// from the service `Host`. A module id is a `str`: a host's canonical identity for a module, such as
+/// a root-relative logical path (`counters/local`).
+namespace modules
+
+/// What the graph needs from its host; `ticket` names the request, and each is answered once.
+@derive(Eq)
+pub enum Request {
+    /// Map `specifier`, written in `importer` (`.None` for the entry), to a canonical id.
+    /// Answer with `resolved` or `failed`.
+    Resolve {
+        ticket: u32
+        importer: Option<str>
+        specifier: str
+        /// The import within the importer's own text (a span of its source alone).
+        at: Option<core.Span>
+    }
+    /// Read the source of module `id`. Answer with `loaded` or `failed`.
+    Load {
+        ticket: u32
+        id: str
+    }
+}
+
+/// An answer the graph refused; the graph is unchanged.
+@derive(Copy, Eq)
+pub enum AnswerError {
+    /// No request with this ticket is outstanding (never issued, or answered already).
+    UnknownTicket(u32)
+    /// `resolved` for a load, or `loaded` for a resolve.
+    WrongKind(u32)
+}
+
+pub fn AnswerError.message(e: AnswerError) -> str {
+    match e {
+        .UnknownTicket(t) => "no request $t is outstanding"
+        .WrongKind(t) => "request $t asks for another kind of answer"
+    }
+}
+
+/// Limits on what a host can make the graph hold.
+@derive(Copy, Eq)
+pub struct Limits {
+    /// The most distinct modules, the entry and `std/` modules included.
+    pub max_modules: u64 = 4096
+}
+
+/// Why a module or a specifier has no result, with the code that reports it.
+struct Failure {
+    code: str
+    reason: str
+}
+
+/// How one `(importer, specifier)` came out.
+enum Resolution {
+    Pending
+    Module(u64)
+    Failed(Failure)
+}
+
+enum NodeState {
+    Loading
+    Loaded {
+        source: core.Source
+        /// The specifier of each import, in source order (empty after a syntax error).
+        imports: Vec<str>
+    }
+    Failed(Failure)
+}
+
+struct Node {
+    id: str
+    state: NodeState
+}
+
+enum Waiting {
+    Resolve {
+        importer: Option<u64>
+        specifier: str
+        at: Option<core.Span>
+    }
+    Load(u64)
+}
+
+struct Ticketed {
+    ticket: u32
+    what: Waiting
+}
+
+/// A static module graph under construction: the entry and its transitive imports.
+pub struct ModuleGraph {
+    limits: Limits
+    entry: str
+    nodes: Vec<Node>
+    by_id: Map<str, u64>
+    resolutions: Map<str, Resolution>
+    /// Oldest first.
+    pending: Vec<Ticketed>
+    next_ticket: u32
+}
+
+/// A graph for the entry `specifier`; its first request resolves it.
+pub fn ModuleGraph.new(specifier: str, limits: Limits) -> ModuleGraph {
+    let g = ModuleGraph { limits, entry: specifier.clone(), nodes: [], by_id: Map.new(), resolutions: Map.new(), pending: [], next_ticket: 0 }
+    g.request_resolve(.None, specifier, .None)
+    g
+}
+
+/// The outstanding requests, oldest first. Answering one may add more.
+pub fn ModuleGraph.requests(g: ModuleGraph) -> Vec<Request> {
+    let out: Vec<Request> = []
+    for p in g.pending {
+        match p.what {
+            .Resolve { importer, specifier, at } => {
+                let from: Option<str> = .None
+                if importer is .Some(n) { from = .Some(g.nodes[n].id.clone()) }
+                out.push(.Resolve { ticket: p.ticket, importer: move from, specifier: specifier.clone(), at })
+            }
+            .Load(node) => out.push(.Load { ticket: p.ticket, id: g.nodes[node].id.clone() })
+        }
+    }
+    out
+}
+
+/// Whether every request has been answered: the graph is ready to link.
+pub fn ModuleGraph.is_complete(g: ModuleGraph) -> bool { g.pending.is_empty() }
+
+/// Answer a resolve with the module's canonical id.
+pub fn ModuleGraph.resolved(mut g: ModuleGraph, ticket: u32, id: str) fails { AnswerError } {
+    let .Some(at) = g.position(ticket) else { fail AnswerError.UnknownTicket(ticket) }
+    if g.pending[at].what is .Load(_) { fail AnswerError.WrongKind(ticket) }
+    let key = g.take_resolve(at)
+    let resolution = g.resolution_of(id)
+    g.resolutions.insert(move key, move resolution)
+}
+
+/// Answer a load with the module's text; `origin` (a file path or URL) names it in diagnostics.
+pub fn ModuleGraph.loaded(mut g: ModuleGraph, ticket: u32, move origin: str, move text: str) fails { AnswerError } {
+    let .Some(at) = g.position(ticket) else { fail AnswerError.UnknownTicket(ticket) }
+    let .Load(node) = g.pending[at].what else { fail AnswerError.WrongKind(ticket) }
+    g.drop_pending(at)
+    let made = try core.Source.new(move origin, move text)
+    match move made {
+        .Ok(source) => g.accept(node, move source)
+        .Err(e) => g.nodes[node].state = .Failed(Failure { code: MODULE_LOAD_FAILED.clone(), reason: too_large(e) })
+    }
+}
+
+/// Answer any request with a failure; `reason` is the host's (`not found`) and appears in the
+/// diagnostic.
+pub fn ModuleGraph.failed(mut g: ModuleGraph, ticket: u32, move reason: str) fails { AnswerError } { g.refuse(ticket, .None, move reason)? }
+
+/// Answer any request with a denial: the host will not let this program import the module (a policy,
+/// not a missing file). Reported as `module-denied` at the import.
+pub fn ModuleGraph.denied(mut g: ModuleGraph, ticket: u32, move reason: str) fails { AnswerError } { g.refuse(ticket, .Some(MODULE_DENIED.clone()), move reason)? }
+
+/// The source of a loaded module, for hosts that locate a request's `at` span.
+pub fn ModuleGraph.source(g: ModuleGraph, id: str) -> Option<core.Source> {
+    if g.by_id.lookup(id) is .Some(node) { if g.nodes[node].state is .Loaded { source, .. } { return .Some(source.clone()) } }
+    .None
+}
+
+fn too_large(e: core.SourceTooLarge) -> str { "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" }
+
+fn failure(code: str, move message: str, span: Option<core.Span>) -> core.Diagnostic { core.Diagnostic.error(.Syntax, code.clone(), move message, span) }
+
+/// Link the complete graph into one program, or every graph and link diagnostic: unanswered
+/// requests, unresolved or unloadable modules, syntax errors, cycles, and name errors.
+pub fn ModuleGraph.link(move graph: ModuleGraph) -> Linked fails { Rejected } {
+    let g = move graph
+    let rejected = Rejected { diagnostics: [], sources: core.SourceMap.new() }
+    if !g.is_complete() {
+        rejected.diagnostics.push(failure(MODULE_LOAD_FAILED, "the module graph is incomplete: ${g.pending.len()} requests unanswered", .None))
+        fail rejected
+    }
+    let entry: u64 = 0
+    match g.resolutions.lookup(resolution_key(.None, g.entry)) {
+        .Some(.Module(node)) => entry = node
+        .Some(.Failed(f)) => {
+            rejected.diagnostics.push(failure(f.code, "cannot resolve the entry module ${g.entry}: ${f.reason}", .None))
+            fail rejected
+        }
+        _ => {}
+    }
+    if g.nodes[entry].state is .Failed(f) {
+        rejected.diagnostics.push(failure(f.code, "cannot load the entry module ${g.nodes[entry].id}: ${f.reason}", .None))
+        fail rejected
+    }
+    let order = g.order(entry)
+    // Lay the sources out in that order, the entry at base 0, and parse each where it lies.
+    let parsed: Vec<Option<Parsed>> = []
+    for _ in 0..g.nodes.len() { parsed.push(.None) }
+    for node in order {
+        let next: Option<core.Source> = .None
+        if g.nodes[node].state is .Loaded { source, .. } { next = .Some(source.clone()) }
+        let .Some(source) = next else { continue }
+        let placed = try rejected.sources.add(source.clone())
+        let base: u32 = 0
+        match placed {
+            .Ok(b) => base = b
+            .Err(e) => {
+                rejected.diagnostics.push(failure(TOO_MANY_MODULES, "the module graph is too large: ${too_large(e)}", .None))
+                fail rejected
+            }
+        }
+        let tree = try syntax.parse_module_with(source, syntax.ParseOptions { base })
+        match move tree {
+            .Ok(m) => {
+                let id = g.nodes[node].id.clone()
+                parsed[node] = .Some(Parsed { id: id.clone(), tree: move m, imports: [], entry: node == entry, builtin: id == STD_LANGUAGE })
+            }
+            .Err(d) => rejected.diagnostics.push(move d)
+        }
+    }
+    // Each import's target, or why it has none.
+    for node in order {
+        let targets: Vec<Option<u64>> = []
+        if parsed[node] is .Some(p) {
+            for i in p.tree.imports { targets.push(g.target(node, i, mut rejected.diagnostics)) }
+        } else { continue }
+        if move std.mem.take(mut parsed[node]) is .Some(taken) {
+            let p = move taken
+            p.imports = move targets
+            parsed[node] = .Some(move p)
+        }
+    }
+    g.reject_cycles(entry, parsed, mut rejected.diagnostics)
+    if !rejected.diagnostics.is_empty() { fail rejected }
+    // Imports refer to graph nodes; renumber them to positions in `list`.
+    let position: Vec<u64> = []
+    for _ in 0..g.nodes.len() { position.push(0) }
+    for i in 0..order.len() { position[order[i]] = i }
+    let list: Vec<Parsed> = []
+    for node in order {
+        if move std.mem.take(mut parsed[node]) is .Some(taken) {
+            let p = move taken
+            for t in mut p.imports { if t is .Some(n) { t = .Some(position[n]) } }
+            list.push(move p)
+        }
+    }
+    let Rejected { sources, .. } = move rejected
+    link_modules(move list, move sources)?
+}
+
+// --- internals ------------------------------------------------------------------------
+
+/// The node an import of `node` names; a diagnostic when it names none.
+fn ModuleGraph.target(g: ModuleGraph, node: u64, i: ast.Import, mut out: Vec<core.Diagnostic>) -> Option<u64> {
+    let specifier = i.specifier()
+    let at: Option<core.Span> = .Some(i.path_span())
+    match g.resolutions.get_view(resolution_key(.Some(node), specifier)) {
+        .Some(.Module(m)) => {
+            if g.nodes[m].state is .Failed(f) {
+                out.push(failure(f.code, "cannot load module ${g.nodes[m].id}: ${f.reason}", at))
+                return .None
+            }
+            .Some(m)
+        }
+        .Some(.Failed(f)) => {
+            out.push(failure(f.code, "cannot resolve module $specifier: ${f.reason}", at))
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// `(importer, specifier)` as one key: a node number, or nothing for the entry, before a bar.
+fn resolution_key(importer: Option<u64>, specifier: str) -> str { if importer is .Some(n) { "$n|$specifier" } else { "|$specifier" } }
+
+fn ModuleGraph.position(g: ModuleGraph, ticket: u32) -> Option<u64> {
+    for i in 0..g.pending.len() { if g.pending[i].ticket == ticket { return .Some(i) } }
+    .None
+}
+
+fn ModuleGraph.drop_pending(mut g: ModuleGraph, at: u64) { let _ = try g.pending.remove(at) }
+
+/// Remove the resolve at `at`; its key in `resolutions`.
+fn ModuleGraph.take_resolve(mut g: ModuleGraph, at: u64) -> str {
+    let key: str = ""
+    if g.pending[at].what is .Resolve { importer, specifier, .. } { key = resolution_key(importer, specifier) }
+    g.drop_pending(at)
+    key
+}
+
+fn ModuleGraph.refuse(mut g: ModuleGraph, ticket: u32, move code: Option<str>, move reason: str) fails { AnswerError } {
+    let .Some(at) = g.position(ticket) else { fail AnswerError.UnknownTicket(ticket) }
+    if g.pending[at].what is .Load(node) {
+        g.drop_pending(at)
+        g.nodes[node].state = .Failed(Failure { code: code.unwrap_or(MODULE_LOAD_FAILED.clone()), reason: move reason })
+    } else {
+        let key = g.take_resolve(at)
+        g.resolutions.insert(move key, .Failed(Failure { code: code.unwrap_or(UNRESOLVED_MODULE.clone()), reason: move reason }))
+    }
+}
+
+fn ModuleGraph.ticket(mut g: ModuleGraph, move what: Waiting) {
+    g.pending.push(Ticketed { ticket: g.next_ticket, what: move what })
+    g.next_ticket += 1
+}
+
+/// Ask to resolve `specifier` from `importer`, unless that was asked already. A `std/` path is the
+/// language's and is answered here; the host is asked only for other paths.
+fn ModuleGraph.request_resolve(mut g: ModuleGraph, importer: Option<u64>, specifier: str, at: Option<core.Span>) {
+    let key = resolution_key(importer, specifier)
+    if g.resolutions.contains(key) { return }
+    if importer.is_some() && std_reserved(specifier) {
+        let resolution = g.resolution_of(specifier)
+        g.resolutions.insert(move key, move resolution)
+        return
+    }
+    g.ticket(.Resolve { importer, specifier: specifier.clone(), at })
+    g.resolutions.insert(move key, .Pending)
+}
+
+/// The node of `id`, created (with a load request) on first sight.
+fn ModuleGraph.resolution_of(mut g: ModuleGraph, id: str) -> Resolution {
+    if g.by_id.lookup(id) is .Some(node) { return .Module(node) }
+    // `std/` ids are reserved: a standard module's source is the language's, whoever resolved to it.
+    let standard = std_source(id)
+    if standard.is_none() && std_reserved(id) { return .Failed(Failure { code: UNRESOLVED_MODULE.clone(), reason: std_missing(id) }) }
+    if g.nodes.len() >= g.limits.max_modules {
+        return .Failed(Failure { code: TOO_MANY_MODULES.clone(), reason: "the graph has more than ${g.limits.max_modules} modules" })
+    }
+    let node = g.nodes.len()
+    g.nodes.push(Node { id: id.clone(), state: .Loading })
+    g.by_id.insert(id.clone(), node)
+    if move standard is .Some(text) {
+        let made = try core.Source.new("$id.telos", move text)
+        if move made is .Ok(source) { g.accept(node, move source) }
+    } else { g.ticket(.Load(node)) }
+    .Module(node)
+}
+
+/// Record `node`'s source and ask for its imports. A syntax error is reported at link time, where
+/// the source has its final place.
+fn ModuleGraph.accept(mut g: ModuleGraph, node: u64, move source: core.Source) {
+    let imports: Vec<str> = []
+    let tree = try syntax.parse_module(source)
+    if tree is .Ok(m) {
+        for i in m.imports {
+            let specifier = i.specifier()
+            g.request_resolve(.Some(node), specifier, .Some(i.path_span()))
+            imports.push(move specifier)
+        }
+    }
+    g.nodes[node].state = .Loaded { source: move source, imports: move imports }
+}
+
+/// The loaded modules reachable from `entry`, depth first in import order, `entry` first: the order
+/// of the linked program's sources.
+fn ModuleGraph.order(g: ModuleGraph, entry: u64) -> Vec<u64> {
+    let seen: Vec<bool> = []
+    for _ in 0..g.nodes.len() { seen.push(false) }
+    let order: Vec<u64> = []
+    let stack: Vec<u64> = [entry]
+    while (try stack.pop()).ok() is .Some(node) {
+        if seen[node] { continue }
+        seen[node] = true
+        order.push(node)
+        if g.nodes[node].state is .Loaded { imports, .. } {
+            let i = imports.len()
+            while i > 0 {
+                i -= 1
+                if g.resolutions.get_view(resolution_key(.Some(node), imports[i])) is .Some(.Module(m)) { if !seen[m] { stack.push(m) } }
+            }
+        }
+    }
+    order
+}
+
+@derive(Copy, Eq)
+enum Mark { New, Open, Done }
+
+@derive(Copy)
+struct Visit {
+    node: u64
+    next: u64
+}
+
+/// Report each import that closes a cycle (spec §11.5: rejected in this revision).
+fn ModuleGraph.reject_cycles(g: ModuleGraph, entry: u64, parsed: Vec<Option<Parsed>>, mut out: Vec<core.Diagnostic>) {
+    let marks: Vec<Mark> = []
+    for _ in 0..g.nodes.len() { marks.push(.New) }
+    // An explicit stack of (node, next import index) for deep graphs.
+    let path: Vec<Visit> = [Visit { node: entry, next: 0 }]
+    marks[entry] = .Open
+    while path.len() > 0 {
+        let top = path.len() - 1
+        let node = path[top].node
+        let index = path[top].next
+        let count: u64 = 0
+        let target: Option<u64> = .None
+        let at: Option<core.Span> = .None
+        if parsed[node] is .Some(p) {
+            count = p.imports.len()
+            if index < count {
+                target = p.imports[index]
+                at = .Some(p.tree.imports[index].path_span())
+            }
+        }
+        if index >= count {
+            marks[node] = .Done
+            path.truncate(top)
+            continue
+        }
+        path[top].next = index + 1
+        let .Some(t) = target else { continue }
+        match marks[t] {
+            .Done => {}
+            .New => {
+                marks[t] = .Open
+                path.push(Visit { node: t, next: 0 })
+            }
+            .Open => {
+                let start: u64 = 0
+                for i in 0..path.len() {
+                    if path[i].node == t {
+                        start = i
+                        break
+                    }
+                }
+                let names: Vec<str> = []
+                for i in start..path.len() { names.push(g.nodes[path[i].node].id.clone()) }
+                names.push(g.nodes[t].id.clone())
+                out.push(failure(IMPORT_CYCLE, "import cycle: ${std.text.join(names, " -> ")}", at))
+            }
+        }
+    }
+}
+
+// --- a host that answers synchronously ------------------------------------------------
+
+/// Why a host cannot answer; the diagnostic quotes it.
+pub struct Refusal {
+    pub reason: str
+}
+
+/// A module's text and the origin that names it in diagnostics.
+pub struct Loaded {
+    pub origin: str
+    pub text: str
+}
+
+pub service Host {
+    /// The canonical id of `specifier` written in `importer` (`.None` for the entry).
+    fn resolve(importer: Option<str>, specifier: str) -> str fails { Refusal };
+    /// The source of module `id`.
+    fn load(id: str) -> Loaded fails { Refusal };
+}
+
+/// Build the graph of `entry` by asking the host, then link it.
+pub fn load_graph(entry: str) -> Linked needs { Host } fails { Rejected } { load_graph_with(entry, Limits {})? }
+
+/// `load_graph` with explicit limits.
+pub fn load_graph_with(entry: str, limits: Limits) -> Linked needs { Host } fails { Rejected } {
+    let graph = ModuleGraph.new(entry, limits)
+    while !graph.is_complete() {
+        for request in graph.requests() {
+            let answered: Result<(), AnswerError> = .Ok(())
+            match request {
+                .Resolve { ticket, importer, specifier, .. } => match (try Host.resolve(importer, specifier)) {
+                    .Ok(id) => answered = try graph.resolved(ticket, id)
+                    .Err(e) => answered = try graph.failed(ticket, e.reason.clone())
+                }
+                .Load { ticket, id } => match (try Host.load(id)) {
+                    .Ok(l) => answered = try graph.loaded(ticket, l.origin.clone(), l.text.clone())
+                    .Err(e) => answered = try graph.failed(ticket, e.reason.clone())
+                }
+            }
+            // Each pending request is answered once.
+            assert answered.is_ok()
+        }
+    }
+    graph.link()?
+}
+
+/// A host with every module in memory, keyed by logical path; a specifier is its own id.
+pub layer Host.Memory(move texts: Map<str, str>): Host {
+    fn resolve(importer: Option<str>, specifier: str) -> str fails { Refusal } {
+        if !texts.contains(specifier) { fail Refusal { reason: "not found" } }
+        specifier.clone()
+    }
+    fn load(id: str) -> Loaded fails { Refusal } {
+        let .Some(text) = texts.lookup(id) else { fail Refusal { reason: "not found" } }
+        Loaded { origin: "$id.telos", text: move text }
+    }
+}
