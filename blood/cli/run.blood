@@ -1,0 +1,230 @@
+/// `telos-run FILE.telosc`: loads a checked artifact and runs entries for the commands on
+/// stdin, one JSON line each (tools/RUN-PROTOCOL.md; port of telos-embed's program.rs and
+/// execution.rs as far as that protocol reaches).
+namespace telos.run
+
+struct Session {
+    machine: rt.Machine
+    types: rt.Types
+    requirements: Map<str, Vec<str>>
+    effects: Set<str>
+    granted: Vec<str>
+    /// Whether an execution waits on the host.
+    pending: bool
+    /// How the last consumed token was consumed; "" for none.
+    consumed: str
+}
+
+fn quoted(s: str) -> str {
+    let out: str = ""
+    rt.push_json(mut out, s)
+    out
+}
+
+fn host(message: str) -> str { "{\"failed\":{\"kind\":\"host\",\"code\":\"host\",\"message\":${quoted(message)},\"span\":null}}" }
+
+fn failed(d: core.Diagnostic) -> str {
+    if d.code == "unsupported" || d.code == "unported" { return "{\"unsupported\":${quoted(d.message)}}" }
+    if d.phase is .Host { return host(d.message) }
+    let span: str = if d.span is .Some(s) { "[${s.start},${s.end}]" } else { "null" }
+    "{\"failed\":{\"kind\":\"runtime\",\"code\":${quoted(d.code)},\"message\":${quoted(d.message)},\"span\":$span}}"
+}
+
+fn last_defect(m: rt.Machine) -> str {
+    if m.defect is .Some(d) { failed(d) } else { host("Internal error: a failure without a diagnostic") }
+}
+
+/// Run until the execution ends or waits on the host.
+fn drive(mut s: Session) -> str {
+    loop {
+        let out = rt.run(mut s.machine, std.u64.MAX)
+        if out == rt.OUT_DONE {
+            let line: str = "{\"done\":"
+            rt.value_to(s.machine, mut line, s.machine.val)
+            line.push(",\"display\":${quoted(rt.show_value(s.machine, s.machine.val))}}")
+            return line
+        }
+        if out == rt.OUT_CANCELLED { return "{\"cancelled\":true}" }
+        if out == rt.OUT_FAILED { return last_defect(s.machine) }
+        if out == rt.OUT_SUSPENDED {
+            let effect: str = s.machine.syms[s.machine.effects[s.machine.pend_effect].name].clone()
+            let op: str = s.machine.syms[s.machine.effects[s.machine.pend_effect].ops[s.machine.pend_op].name].clone()
+            if s.granted.contains(effect) {
+                s.pending = true
+                let line: str = "{\"suspended\":{\"effect\":${quoted(effect)},\"op\":${quoted(op)},\"args\":["
+                for i in 0..s.machine.pend_args.len() {
+                    if i > 0 { line.push(",") }
+                    rt.value_to(s.machine, mut line, s.machine.pend_args[i])
+                }
+                line.push("]}}")
+                return line
+            }
+            // An ungranted operation ends the run as a defect, so its open scopes release first.
+            rt.fail_run(mut s.machine, core.Diagnostic.error(.Host, "host-call", "Unhandled operation $effect.$op: the host does not provide $effect", .None))
+        }
+    }
+}
+
+/// Is `f` the traversal prelude's `reversed`, linked by the checker? It is no entry.
+fn is_library_reversed(f: ast.FnDecl) -> bool {
+    f.name.name == "reversed" && f.body.stmts.len() == 1 && f.body.stmts[0].kind is .Expr(e) && e.kind is .Call { callee, .. } && callee.view().kind is .Var(name) && name == "#reversed"
+}
+
+/// The declaration of entry `name`.
+fn find_entry(s: Session, name: str) -> Option<u64> {
+    if name.starts_with("#members:") { return .None }
+    for i in 0..s.types.program.decls.len() {
+        if s.types.program.decls[i] is .Fn(f) && f.name.name == name { return if is_library_reversed(f) { .None } else { .Some(i) } }
+    }
+    .None
+}
+
+fn call(mut s: Session, name: str, c: std.json.Value) -> str fails { rt.Refused } {
+    s.pending = false
+    s.consumed = ""
+    s.granted = []
+    rt.reset(mut s.machine)
+    let .Some(entry) = find_entry(s, name) else { return host("No function named $name") }
+    let needs_: Vec<str> = s.requirements.lookup(name) ?? []
+    let grant = c.get_view("grant")
+    if grant is .None && needs_.len() > 0 { return host("$name requires host capabilities; use start() or run() to execute it") }
+    let given: u64 = if c.get_view("args") is .Some(a) { a.len() } else { 0 }
+    let values: Vec<u64> = []
+    if s.types.program.decls[entry] is .Fn(f) {
+        if f.params.len() != given { return host("$name expects ${f.params.len()} argument(s), got $given") }
+        if c.get_view("args") is .Some(a) {
+            for i in 0..given {
+                if a.at_view(i) is .Some(x) {
+                    let v = rt.value_from(mut s.machine, s.types, x)?
+                    if f.params[i].ty is .Some(_) { rt.conforms(s.machine, s.types, f.params[i].ty, v, "argument ${f.params[i].name.name} of $name", true)? }
+                    values.push(v)
+                }
+            }
+        }
+    }
+    if grant is .Some(g) {
+        let names: Vec<str> = []
+        for i in 0..g.len() { if g.at_view(i) is .Some(x) { names.push(x.as_str() ?? "") } }
+        for n in names { if !s.effects.contains(n) { return host("Capability $n is not an effect declared by the script") } }
+        let missing: Vec<str> = []
+        for n in needs_ { if !names.contains(n) { missing.push(n.clone()) } }
+        if missing.len() > 0 { return host("$name requires ${std.text.join(missing, ", ")}, which the host does not provide") }
+        s.granted = move names
+    }
+    s.machine.args.clear()
+    for v in values { s.machine.args.push(v) }
+    let started = try { rt.start(mut s.machine, name)?; true } catch { rt.Trap {} => false }
+    if !started { return last_defect(s.machine) }
+    drive(mut s)
+}
+
+fn resume(mut s: Session, v: std.json.Value) -> str fails { rt.Refused } {
+    let e = s.machine.pend_effect
+    let o = s.machine.pend_op
+    let effect: str = s.machine.syms[s.machine.effects[e].name].clone()
+    let op: str = s.machine.syms[s.machine.effects[e].ops[o].name].clone()
+    let value = rt.value_from(mut s.machine, s.types, v)?
+    // The declarations are followed for an `effect`; an inline machine effect and the prelude
+    // `Wait` get the runtime's own check.
+    let what: str = "answer to $effect.$op"
+    rt.conforms(s.machine, s.types, s.machine.effects[e].ops[o].answer, value, what, s.types.effects.contains(effect))?
+    s.pending = false
+    s.consumed = "resumed"
+    rt.answer(mut s.machine, value)
+    drive(mut s)
+}
+
+fn signature(s: Session, name: str) -> str {
+    let .Some(entry) = find_entry(s, name) else { return host("No function named $name") }
+    let params: Vec<str> = []
+    if s.types.program.decls[entry] is .Fn(f) { for p in f.params { params.push(quoted(p.name.name)) } }
+    let needs_: Vec<str> = []
+    for r in s.requirements.lookup(name) ?? [] { needs_.push(quoted(r)) }
+    "{\"signature\":{\"params\":[${std.text.join(params, ",")}],\"requirements\":[${std.text.join(needs_, ",")}]}}"
+}
+
+fn command(mut s: Session, line: str) -> str fails { rt.Refused, std.json.Bad } {
+    let c = std.json.Value.parse(line)?
+    if c.get_view("signature") is .Some(n) && n.as_str() is .Some(name) { return signature(s, name) }
+    if c.get_view("call") is .Some(n) && n.as_str() is .Some(name) { return call(mut s, name, c)? }
+    if c.get_view("reuse") is .Some(_) {
+        if s.consumed == "" { return host("no request is pending") }
+        return host("This suspension token was already ${s.consumed}; a token is one-shot")
+    }
+    if !s.pending { return host("no request is pending") }
+    if c.get_view("cancel") is .Some(x) && (x.as_bool() ?? false) {
+        if rt.cancel(mut s.machine) {
+            s.pending = false
+            s.consumed = "cancelled"
+        }
+        return drive(mut s)
+    }
+    if c.get_view("resume") is .Some(v) { return resume(mut s, v)? }
+    host("unknown command: $line")
+}
+
+fn respond(mut s: Session, line: str) -> str {
+    try { command(mut s, line)? } catch {
+        rt.Refused { message } => host(message)
+        std.json.Bad { .. } => host("not a JSON command: $line")
+    }
+}
+
+/// The effects a host may grant.
+fn grantable(p: ast.Program) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let wait = true
+    for d in p.decls {
+        if d.name().name == "Wait" { wait = false }
+        if d is .Effect(e) && e.name.name != "Iterate" && e.name.name != "Reverse" { let _ = out.insert(e.name.name.clone()) }
+        if d is .Machine(x) && x.inline_effect is .Some(e) { let _ = out.insert(e.name.name.clone()) }
+    }
+    if wait { let _ = out.insert("Wait") }
+    out
+}
+
+fn refused(message: str) -> str { "{\"refused\":${quoted(message)}}\n" }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: telos-run FILE.telosc")
+        return 2
+    }
+    let bytes = std.sys.Fs.read(args[0])?
+    let machine = rt.Machine.new()
+    let problem: str = ""
+    let program = ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([]))
+    try { program = ir.decode(bytes)? } catch { e => problem = e.message() }
+    if problem != "" {
+        std.sys.Stdio.write_out(refused(problem))?
+        return 1
+    }
+    try { rt.load(mut machine, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
+    if problem != "" {
+        std.sys.Stdio.write_out(refused(problem))?
+        return 1
+    }
+    let effects = grantable(program.program)
+    let requirements = program.requirements.clone()
+    let s = Session { machine: move machine, types: rt.Types.of(program.program.clone()), requirements: move requirements, effects: move effects, granted: [], pending: false, consumed: "" }
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    loop {
+        // Answer every complete line, then read more.
+        let end = from
+        while end < input.len() && input.byte(end) != '\n' { end += 1 }
+        if end < input.len() {
+            let line = input.to_str_range(from, end)?
+            from = end + 1
+            if !line.trim().is_empty() {
+                let event = respond(mut s, line)
+                event.push("\n")
+                std.sys.Stdio.write_out(event)?
+            }
+            continue
+        }
+        if std.sys.Stdio.read_in(mut input)? == 0 { break }
+    }
+    0
+}
