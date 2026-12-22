@@ -1,0 +1,64 @@
+/// The checker's decisions the runtime executes: tail completion and full computation
+/// rows (port of telos-ir/src/elaboration.rs).
+namespace ir
+
+/// The constructors added around a completing value.
+@derive(Copy, Eq, Hash)
+pub enum Wrap {
+    Ok
+    Some
+    OkSome
+    /// Evaluate the selected tail and return Unit.
+    Discard
+}
+
+/// Which part of the value at an `Insertion`'s span is wrapped.
+@derive(Copy, Eq, Hash)
+pub enum Target {
+    /// The value itself.
+    Value
+    /// The reply of a machine transition `(next state, reply)`.
+    Reply
+    /// The early None exit of `?`.
+    Absence
+}
+
+/// One completion decided by the checker, named by the span of the tail expression.
+@derive(Copy, Eq, Hash)
+pub struct Insertion {
+    pub span: core.Span
+    pub wrap: Wrap
+    pub target: Target
+}
+
+/// What a call of a full-row function passes for the row (spec §5.8.1).
+@derive(Copy, Eq, Hash)
+pub enum RowArg {
+    /// A concrete completion projection: the constructors around the payload.
+    Known(Option<Wrap>)
+    /// The calling function's own row, forwarded.
+    Inherited
+}
+
+/// The checker's decisions about full computation rows (spec §5.8.1-5.8.2).
+pub struct Rows {
+    /// The full-row functions, by name.
+    pub functions: Set<str>
+    /// The evidence each call of one passes, by the call's anchor.
+    pub evidence: Map<core.Span, RowArg>
+    /// The tails completed by adding the layers of the function's evidence.
+    pub tails: Set<core.Span>
+}
+
+pub fn Rows.new() -> Rows {
+    Rows { functions: Set.new<str>(), evidence: Map.new<core.Span, RowArg>(), tails: Set.new<core.Span>() }
+}
+
+/// How the runtime completes the tails of a program.
+@derive(Eq)
+pub enum Completion {
+    /// Exactly these insertions, decided by the checker (§8.3.2).
+    Checked(Vec<Insertion>)
+    /// No checker decided: the runtime wraps by the TypeScript reference's run-time rule.
+    Inferred
+}

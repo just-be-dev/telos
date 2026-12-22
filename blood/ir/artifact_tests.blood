@@ -1,0 +1,83 @@
+/// The unit tests of telos-ir's artifact.rs.
+namespace ir
+
+fn name_at(name: str, span: core.Span) -> ast.Ident { ast.Ident { name: name.clone(), span } }
+
+fn sample() -> CheckedProgram {
+    let span = core.Span.new(0, 3)
+    let int = ast.IntLiteral.from_digits(true, "42") ?? ast.IntLiteral { negative: false, digits: "bad" }
+    let body = ast.Block { stmts: [ast.Stmt { kind: .Expr(ast.Expr { kind: .Int(move int), span }), span }], span }
+    let main = ast.FnDecl {
+        name: name_at("main", span), type_params: [], params: [], ret: .None, reqs: .None, body: move body, span
+    }
+    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] }, .Checked([Insertion { span, wrap: .Ok, target: .Value }]))
+    p.rows.functions.insert("main")
+    p.rows.evidence.insert(core.Span.new(5, 9), .Inherited)
+    p.rows.evidence.insert(span, .Known(.Some(.OkSome)))
+    p.rows.tails.insert(span)
+    p.requirements.insert("main", ["Log"])
+    move p
+}
+
+fn outcome(bytes: [u8]) -> Option<ArtifactError> { (try decode(bytes)).err() }
+
+test "round trips exactly" {
+    let checked = sample()
+    let bytes = encode(checked)?
+    for i in 0..8 { assert bytes[i] == MAGIC[i] }
+    assert version(bytes) == Option.Some(FORMAT_VERSION)
+    let back = decode(bytes)?
+    assert back.program == checked.program
+    assert back.completion == checked.completion
+    assert back.rows.functions.contains("main") && back.rows.functions.len() == 1
+    assert back.rows.evidence.lookup(core.Span.new(0, 3)) == Option.Some(RowArg.Known(.Some(.OkSome)))
+    assert back.rows.evidence.lookup(core.Span.new(5, 9)) == Option.Some(RowArg.Inherited)
+    assert back.rows.evidence.len() == 2
+    assert back.rows.tails.contains(core.Span.new(0, 3)) && back.rows.tails.len() == 1
+    let main = back.requirements_of("main")
+    assert main.len() == 1 && main[0] == "Log"
+    assert back.requirements_of("other").is_empty()
+    assert encode(back)? == bytes
+}
+
+test "unchecked programs have no artifact" {
+    let inferred = CheckedProgram.new(ast.Program { decls: [] }, .Inferred)
+    assert (try encode(inferred)).err() == Option.Some(EncodeError.Unchecked)
+}
+
+fn read_uint(bytes: [u8]) -> u64 fails { ArtifactError } {
+    let r = Reader { pos: 0, depth: 0, max_depth: 1 }
+    r.uint(bytes)?
+}
+
+test "varints are canonical" {
+    let ns: Vec<u64> = [0, 1, 127, 128, 300, 0xFFFF_FFFF, std.u64.MAX]
+    for n in ns {
+        let w = std.bytes.Bytes.new()
+        put_uint(mut w, n)
+        assert read_uint(w)? == n
+    }
+    assert (try read_uint(b"\x80\x00")).err() is .Some(.Malformed { .. })
+    assert (try read_uint(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02")).err() is .Some(.Malformed { .. })
+}
+
+test "every truncation is refused without trapping" {
+    let bytes = encode(sample())?
+    for end in 0..bytes.len() { assert outcome(bytes[..end]).is_some() }
+}
+
+test "payload damage is refused without trapping" {
+    let bytes = encode(sample())?
+    let flips: Vec<u8> = [0x01, 0x80, 0xff]
+    let refused: u64 = 0
+    for i in HEADER_LEN..bytes.len() {
+        for flip in flips {
+            let damaged = bytes.clone()
+            damaged[i] ^= flip
+            assert outcome(damaged) == Option.Some(ArtifactError.Checksum)
+            // Past the checksum, the decoder still validates every byte.
+            if (try decode_payload(damaged[HEADER_LEN..], DEFAULT_MAX_DEPTH)).is_err() { refused += 1 }
+        }
+    }
+    assert refused > 0
+}

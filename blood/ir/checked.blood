@@ -1,0 +1,21 @@
+/// What the compile side hands the runtime (port of telos-ir/src/checked.rs).
+namespace ir
+
+/// An executable checked program: the elaborated tree and the checker's decisions about it.
+pub struct CheckedProgram {
+    pub program: ast.Program
+    pub completion: Completion
+    pub rows: Rows
+    /// The host-facing requirement row of each function, by name.
+    pub requirements: Map<str, Vec<str>>
+}
+
+/// `program` completed as `completion`, with no full-row functions and no requirement rows.
+pub fn CheckedProgram.new(move program: ast.Program, move completion: Completion) -> CheckedProgram {
+    CheckedProgram { program: move program, completion: move completion, rows: Rows.new(), requirements: Map.new<str, Vec<str>>() }
+}
+
+/// The requirement row of function `name`; empty for a pure or unknown function.
+pub fn CheckedProgram.requirements_of(p: CheckedProgram, name: str) -> Vec<str> {
+    p.requirements.lookup(name) ?? []
+}
