@@ -471,14 +471,9 @@ pub fn check(written: ast.Program) -> CheckReport {
     types.sort_by { a, b => a.name.cmp(b.name) }
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
-    let owned: Set<ExprKey> = Set.new()
-    for k in c.expr_types.keys_view() {
-        let all = true
-        for t in c.expr_types.lookup(k) ?? [] { if !c.store.owned_data(t) { all = false } }
-        if all { let _ = owned.insert(k) }
-    }
     let found = c.diags.clone()
-    for d in analyze_ownership(p, move owned) { found.push(d.clone()) }
+    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()) }
+    for d in analyze_ownership(p, move checked) { found.push(d.clone()) }
     let diagnostics = sort_diagnostics(found)
     let unported: Option<str> = .None
     if !c.unported.is_empty() { unported = .Some(c.unported[0].clone()) }

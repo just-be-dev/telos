@@ -3,7 +3,7 @@
 /// which the gate refuses.
 ///
 /// Rust hands the pass a closure over the checker (`owned_data`); Blood closures cannot be
-/// stored, so the answers are computed beforehand as a set of expression keys.
+/// stored, so the pass takes over the checker's store and expression types.
 namespace check
 
 /// How many times summaries of mutually recursive functions are recomputed.
@@ -92,7 +92,7 @@ struct Analyzer {
     scopes: Vec<Entry> = []
     frames: Vec<Frame> = []
     withs: Vec<WithEntry> = []
-    owned: Set<ExprKey>
+    checked: CheckedTypes
     loops: Vec<LoopEntry> = []
     next_id: u64 = 1
     state: Paths = Paths {}
@@ -106,9 +106,23 @@ fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
     for k in e.cases { if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) } }
 }
 
-/// Run the pass over `p`; `owned` holds the expressions whose checked type is owned data.
-fn analyze_ownership(p: ast.Program, move owned: Set<ExprKey>) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), owned: move owned, seen: Set.new() }
+/// The types every expression was checked at. The pass asks only for the few values that
+/// hold a cell, and an answer can be costly for a type that contains ever larger ones.
+struct CheckedTypes {
+    store: Store
+    exprs: Map<ExprKey, Vec<Ty>>
+}
+
+/// Whether every value of `e` is owned data.
+fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
+    let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
+    for i in types { if !t.store.owned_data(i) { return false } }
+    true
+}
+
+/// Run the pass over `p`, whose expressions were typed as in `checked`.
+fn analyze_ownership(p: ast.Program, move checked: CheckedTypes) -> Vec<core.Diagnostic> {
+    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, seen: Set.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
@@ -565,7 +579,7 @@ fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
     let v = a.expr_val(e)
     let cells: Vec<u64> = []
     for r in v.roots { if a.roots[r.root].kind == RootKind.Cell { cells.push(r.root) } }
-    if !cells.is_empty() && a.owned.contains(expr_key(e)) { return without(mut a.calls, v, cells) }
+    if !cells.is_empty() && a.checked.owned(e) { return without(mut a.calls, v, cells) }
     v
 }
 
