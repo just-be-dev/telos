@@ -370,7 +370,7 @@ def build_groups(mutants, seed):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blood", default=os.path.join(REPO, "blood/out/dump"))
-    ap.add_argument("--rust", default=os.path.expanduser("~/work/telos/target/release/examples/dump"))
+    ap.add_argument("--rust", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/examples/dump"))
     ap.add_argument("--mutants", type=int, default=20000)
     ap.add_argument("--seed", type=int, default=20261222)
     ap.add_argument("--show", type=int, default=8)

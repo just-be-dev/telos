@@ -207,6 +207,20 @@ fn grantable(p: ast.Program) -> Set<str> {
 
 fn refused(message: str) -> str { "{\"refused\":${quoted(message)}}\n" }
 
+/// Load a checked artifact, or say why it is refused.
+fn open(bytes: [u8]) -> Session fails { rt.Refused } {
+    let machine = rt.Machine.new()
+    let problem: str = ""
+    let program = ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([]))
+    try { program = ir.decode(bytes)? } catch { e => problem = e.message() }
+    if problem != "" { fail rt.Refused { message: move problem } }
+    try { rt.load(mut machine, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
+    if problem != "" { fail rt.Refused { message: move problem } }
+    let effects = grantable(program.program)
+    let requirements = program.requirements.clone()
+    Session { machine: move machine, types: rt.Types.of(program.program.clone()), requirements: move requirements, effects: move effects, granted: [], pending: false, consumed: "" }
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.len() != 1 {
@@ -214,26 +228,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
         return 2
     }
     let bytes = std.sys.Fs.read(args[0])?
-    let machine = rt.Machine.new()
+    let opened = try open(bytes)
+    if opened is .Err(e) {
+        std.sys.Stdio.write_out(refused(e.message))?
+        return 1
+    }
+    let .Ok(s) = opened else { return 1 }
     if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "always" {
-        machine.limits.collect_always = true
-        machine.gc_at = 0
+        s.machine.limits.collect_always = true
+        s.machine.gc_at = 0
     }
-    let problem: str = ""
-    let program = ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([]))
-    try { program = ir.decode(bytes)? } catch { e => problem = e.message() }
-    if problem != "" {
-        std.sys.Stdio.write_out(refused(problem))?
-        return 1
-    }
-    try { rt.load(mut machine, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
-    if problem != "" {
-        std.sys.Stdio.write_out(refused(problem))?
-        return 1
-    }
-    let effects = grantable(program.program)
-    let requirements = program.requirements.clone()
-    let s = Session { machine: move machine, types: rt.Types.of(program.program.clone()), requirements: move requirements, effects: move effects, granted: [], pending: false, consumed: "" }
     let input = std.bytes.Bytes.new()
     let from: u64 = 0
     loop {

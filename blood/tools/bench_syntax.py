@@ -9,7 +9,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--mb", type=float, default=40)
 ap.add_argument("--runs", type=int, default=7)
 ap.add_argument("--blood", default=os.path.join(syntax.REPO, "blood/out/dump"))
-ap.add_argument("--rust", default=os.path.expanduser("~/work/telos/target/release/examples/dump"))
+ap.add_argument("--rust", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/examples/dump"))
 args = ap.parse_args()
 
 groups = list(syntax.build_groups(0, 1).values())

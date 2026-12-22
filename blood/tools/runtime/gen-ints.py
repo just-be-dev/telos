@@ -1,6 +1,6 @@
 import random, subprocess, sys
 from pathlib import Path
-T = Path.home() / "work/telos/target/release/telos"
+T = Path(__file__).resolve().parents[3] / "target/release/telos"
 out = Path(sys.argv[1]); out.mkdir(exist_ok=True); r = random.Random(int(sys.argv[2]))
 def n():
     b = r.choice([0, 1, 7, 2**29, 2**30, 2**31, 2**59, 2**60, 2**61, 2**62, 2**63, 2**64, 10**30, r.getrandbits(90)]) + r.randint(-2, 2)

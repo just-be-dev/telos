@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-WORK = Path.home() / "work"
+REPO = Path(__file__).resolve().parents[2]
 HEADER = 24
 
 
@@ -69,9 +69,9 @@ KINDS = ["truncate", "raw", "sealed-truncate", "sealed-insert", "sealed-delete",
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--telos", default=WORK / "telos")
+    ap.add_argument("--telos", default=REPO)
     ap.add_argument("--bin", default=HERE / "out/artifact")
-    ap.add_argument("--reference", default=WORK / "tools/artifact-ref/target/release/artifact-ref")
+    ap.add_argument("--reference", default=Path(__file__).resolve().parent / "reference/artifact-ref/target/release/artifact-ref")
     ap.add_argument("--mutations", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=20261222)
     ap.add_argument("--keep", help="keep the compiled artifacts in this directory")

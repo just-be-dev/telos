@@ -3,15 +3,15 @@
 `telos-run FILE.telosc` loads a checked artifact, then reads newline-delimited JSON commands
 on stdin and writes newline-delimited JSON events on stdout. `tools/conformance.py` drives a
 binary with it and judges the result as `conformance/src/runner.rs` does. The Rust reference,
-`~/work/tools/run-ref/target/release/telos-run-ref`, speaks the same protocol: when this text
+`tools/reference/run-ref/target/release/telos-run-ref`, speaks the same protocol: when this text
 is unclear, run a command through it.
 
     blood build telos.runtime.main -o out/telos-run        # whatever namespace your main is in
-    REF=~/work/tools/run-ref/target/release/telos-run-ref
-    python3 -I ~/work/conformance.py --bin out/telos-run                  # 438 normative runs, 20 signatures
-    python3 -I ~/work/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
-    python3 -I ~/work/conformance.py --bin out/telos-run --against $REF   # also code, message, span, display
-    python3 -I ~/work/conformance.py --bin out/telos-run --against $REF --sweep test/lang/
+    REF=tools/reference/run-ref/target/release/telos-run-ref
+    python3 -I tools/conformance.py --bin out/telos-run                  # 438 normative runs, 20 signatures
+    python3 -I tools/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
+    python3 -I tools/conformance.py --bin out/telos-run --against $REF   # also code, message, span, display
+    python3 -I tools/conformance.py --bin out/telos-run --against $REF --sweep test/lang/
                                        # 255 pure entries of test/, std/, examples/, bench/
 
 The reference passes all of them. An `unsupported` event counts as pending, so partial ports get

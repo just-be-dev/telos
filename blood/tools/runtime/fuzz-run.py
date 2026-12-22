@@ -7,11 +7,13 @@ from collections import Counter
 from pathlib import Path
 import types
 c = types.ModuleType("conformance")
-exec(compile(re.sub(r"(?m)^sys.exit\(main\(\)\)|^main\(\)|^raise SystemExit.*$", "", (Path.home() / "work/conformance.py").read_text()), "conformance.py", "exec"), c.__dict__)
-W = Path.home() / "work"
-TELOS = W / "telos/target/release/telos"
-REF = W / "tools/run-ref/target/release/telos-run-ref"
-TESTS = W / "telos/crates/telos-runtime/tests"
+c.__file__ = str(Path(__file__).resolve().parent.parent / "conformance.py")
+exec(compile(re.sub(r"(?m)^sys.exit\(main\(\)\)|^main\(\)|^raise SystemExit.*$", "", (Path(__file__).resolve().parent.parent / "conformance.py").read_text()), "conformance.py", "exec"), c.__dict__)
+BLOOD = Path(__file__).resolve().parents[2]
+REPO = BLOOD.parent
+TELOS = REPO / "target/release/telos"
+REF = BLOOD / "tools/reference/run-ref/target/release/telos-run-ref"
+TESTS = REPO / "crates/telos-runtime/tests"
 
 def literals(text):
     out, i = [], 0
@@ -56,7 +58,7 @@ with tempfile.TemporaryDirectory() as t:
         for f in files:
             o = tmp / (f.name + "c"); subprocess.run([TELOS, "compile", "--out", o, f], check=True); srcs.append((f, o))
     else:
-        corpus = W / "tools/fuzz-corpus"
+        corpus = BLOOD / "out/fuzz-corpus"
         if not corpus.exists():
             corpus.mkdir()
             list(programs(corpus))

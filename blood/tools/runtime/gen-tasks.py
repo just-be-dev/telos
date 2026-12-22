@@ -1,7 +1,7 @@
 """Random concurrent programs that the checker accepts: gen-tasks.py OUTDIR COUNT SEED"""
 import random, subprocess, sys
 from pathlib import Path
-T = Path.home() / "work/telos/target/release/telos"
+T = Path(__file__).resolve().parents[3] / "target/release/telos"
 PRE = '''effect Log =
     | Ev(label: String) -> Unit
 effect Ask =

@@ -47,7 +47,7 @@ def differs(want, got):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/check"))
-    p.add_argument("--rust", default=os.path.expanduser("~/work/telos/target/release/telos"))
+    p.add_argument("--rust", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/telos"))
     p.add_argument("--show", type=int, default=0, help="print the first N wrong files")
     p.add_argument("files", nargs="*")
     a = p.parse_args()

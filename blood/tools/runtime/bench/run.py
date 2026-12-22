@@ -1,9 +1,10 @@
 import subprocess,sys,statistics as st,os
-R=os.path.expanduser('~/work/tools/bench-ref/target/release/telos-bench-ref'); B=os.path.expanduser('~/work/wt/runtime/blood/out/telos-bench')
+H=os.path.dirname(os.path.abspath(__file__))
+R=os.path.join(H,'../../reference/bench-ref/target/release/telos-bench-ref'); B=os.path.join(H,'../../../out/telos-bench')
 runs=int(sys.argv[1]); names=sys.argv[2:]
 print(f"{'program':16}{'tree ms':>9}{'vm ms':>9}{'blood ms':>10}{'/tree':>7}{'/vm':>7}   RSS MB tree/vm/blood")
 for n in names:
-    f=os.path.expanduser(f'~/work/tools/bench-telos/{n}.telosc'); res=[]
+    f=os.path.join(H,f'{n}.telosc'); res=[]
     for cmd in ([R,'tree',f,str(runs)],[R,'vm',f,str(runs)],[B,f,str(runs)]):
         p=subprocess.run(cmd,capture_output=True,text=True)
         a=p.stdout.split('|')

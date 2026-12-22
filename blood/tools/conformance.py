@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-WORK = Path.home() / "work"
+REPO = Path(__file__).resolve().parents[2]
 INT = re.compile(r"-?(0|[1-9][0-9]*)\Z")
 FLOAT = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?\Z")
 
@@ -360,7 +360,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ids", nargs="*", help="only cases whose id starts with one of these (--sweep: paths)")
     ap.add_argument("--bin", type=Path, default=Path("out/telos-run"), help="default: out/telos-run in the current directory")
-    ap.add_argument("--telos", type=Path, default=WORK / "telos", help="the Telos checkout with a release build")
+    ap.add_argument("--telos", type=Path, default=REPO, help="the Telos checkout with a release build")
     ap.add_argument("--against", type=Path, help="a second binary whose events must be identical")
     ap.add_argument("--sweep", action="store_true")
     ap.add_argument("--informative", action="store_true", help="also compare message and display")

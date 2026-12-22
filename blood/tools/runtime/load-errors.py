@@ -1,10 +1,12 @@
 """Programs the checker never saw: does our loader refuse what Rust's refuses, in the same words?"""
 import json, subprocess, sys, tempfile
 from pathlib import Path
-T = Path.home() / "work/tools"
+T = Path(__file__).resolve().parent
+REPO = T.parents[2]
+REFERENCE = T.parent / "reference"
 sys.argv = [sys.argv[0], *sys.argv[1:]]
 src = (T / "fuzz-run.py").read_text().split("skipped = Counter()")[0]
-ns = {}; exec(src, ns)
+ns = {"__file__": str(T / "fuzz-run.py")}; exec(src, ns)
 def last(b, art):
     r = subprocess.run([b, art], input='{"signature":"main"}\n', capture_output=True, text=True, timeout=30)
     l = r.stdout.splitlines()[0] if r.stdout else f"exit {r.returncode}"
@@ -15,9 +17,9 @@ total = same = refused = 0; diffs = []; seen = set()
 with tempfile.TemporaryDirectory() as t:
     p, o = Path(t) / "x.telos", Path(t) / "x.telosc"
     texts = []
-    for f in sorted((T.parent / "telos/crates").glob("*/tests/*.rs")) + [T.parent / "telos/crates/telos-runtime/src/patterns/coverage.rs", T.parent / "telos/crates/telos-check/src/checker/coverage.rs"]:
+    for f in sorted((REPO / "crates").glob("*/tests/*.rs")) + [REPO / "crates/telos-runtime/src/patterns/coverage.rs", REPO / "crates/telos-check/src/checker/coverage.rs"]:
         texts += ns["literals"](f.read_text())
-    cc = T.parent / "telos/conformance"
+    cc = REPO / "conformance"
     for f in cc.rglob("*.json"):
         for l in [json.loads(f.read_text())]:
             stack = [l]
@@ -30,7 +32,7 @@ with tempfile.TemporaryDirectory() as t:
     for x in texts:
         if x in seen or not ("match" in x or "machine" in x or "=>" in x): continue
         seen.add(x); p.write_text(x)
-        if subprocess.run([T / "unchecked/target/release/unchecked", o, p], capture_output=True).returncode: continue
+        if subprocess.run([REFERENCE / "unchecked/target/release/unchecked", o, p], capture_output=True).returncode: continue
         a, b = last(sys.argv[1], o), last(ns["REF"], o)
         total += 1; same += a == b; refused += b != "loads"
         if a != b: diffs.append((x, a, b))
