@@ -41,7 +41,7 @@ fn drive(mut s: Session) -> str {
         if out == rt.OUT_DONE {
             let line: str = "{\"done\":"
             rt.value_to(s.machine, mut line, s.machine.val)
-            line.push(",\"display\":${quoted(rt.show_value(s.machine, s.machine.val))}}")
+            line.push(",\"display\":${quoted(rt.display_host(s.machine, s.machine.val))}}")
             return line
         }
         if out == rt.OUT_CANCELLED { return "{\"cancelled\":true}" }

@@ -17,10 +17,17 @@ pub struct Named {
     pub info: CtorInfo
 }
 
+/// Where the checker recorded an insertion.
+@derive(Copy, Eq, Hash)
+pub struct Tail {
+    pub span: core.Span
+    pub target: u64
+}
+
 /// Lowers expressions into the machine's code.
 pub struct Lowerer {
-    /// `span.start << 34 | span.end << 2 | target` to a wrap code.
-    pub completions: Map<u64, u8>
+    /// The checker's insertions, as wrap codes.
+    pub completions: Map<Tail, u8>
     pub rows: ir.Rows
     /// The constructors patterns can name, innermost last.
     pub ctors: Vec<Named>
@@ -38,8 +45,6 @@ pub const T_ABSENCE: u64 = 2
 /// `Option<Target>`: not in return position.
 pub const T_NONE: u64 = 3
 
-fn span_key(s: core.Span, target: u64) -> u64 { (s.start.to_u64() << 33) | (s.end.to_u64() << 2) | target }
-
 pub fn load_error(code: str, move message: str, span: core.Span) -> core.Diagnostic {
     core.Diagnostic.error(.Runtime, code.clone(), move message, .Some(span))
 }
@@ -50,11 +55,10 @@ fn target_code(t: ir.Target) -> u64 {
 
 /// Lower the checked program `p` into `m` and build its globals.
 pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
-    let completions: Map<u64, u8> = Map.new()
+    let completions: Map<Tail, u8> = Map.new()
     if p.completion is .Checked(insertions) {
         for i in insertions {
-            if i.span.end >= 0x8000_0000 { fail load_error("unsupported", "unported: a program over 2 GiB", i.span) }
-            completions.insert(span_key(i.span, target_code(i.target)), wrap_code(i.wrap).to_u8())
+            completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8())
         }
     } else {
         fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program without checked completions (fallible.rs)", .None)
@@ -265,7 +269,7 @@ pub fn take_error(mut lw: Lowerer) fails { core.Diagnostic } {
 }
 
 pub fn completion_at(lw: Lowerer, span: core.Span, target: u64) -> u64 {
-    if lw.completions.get_cloned(span_key(span, target)) is .Some(w) { w.to_u64() } else { WRAP_NONE }
+    if lw.completions.get_cloned(Tail { span, target }) is .Some(w) { w.to_u64() } else { WRAP_NONE }
 }
 
 /// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its record.

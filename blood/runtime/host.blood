@@ -176,6 +176,97 @@ enum Out {
 
 fn push_quoted(mut out: str, s: str) { push_json(mut out, s) }
 
+/// Whether the host sees `v` only as text: a function, a view, a handler value.
+fn is_opaque(m: Machine, v: u64) -> bool {
+    if is_int(v) || is_str(v) { return false }
+    let c = ctor_of(m, v)
+    if c != NO_CTOR { return m.syms[m.ctors[c].tag.to_u64()].starts_with("#") }
+    if is_ptr(v) {
+        let k = kind_of(m, v)
+        return k != O_TUPLE && k != O_LIST && k != O_RECORD && k != O_RANGE && k != O_FLOAT
+    }
+    !is_imm(v, IMM_UNIT) && !is_imm(v, IMM_BOOL)
+}
+
+fn holds_opaque(m: Machine, v0: u64) -> bool {
+    let work: Vec<u64> = [v0]
+    while (try work.pop()).ok() is .Some(v) {
+        if is_opaque(m, v) { return true }
+        if is_ptr(v) && kind_of(m, v) != O_FLOAT { for i in 0..size_of_obj(m, v) { work.push(at(m, v, i)) } }
+    }
+    false
+}
+
+/// `HostValue`'s `Display`: the value as Telos prints it, or the Rust `Debug` form when it
+/// holds a part the host cannot build.
+pub fn display_host(m: Machine, v: u64) -> str {
+    if is_opaque(m, v) || !holds_opaque(m, v) { return show_value(m, v) }
+    let out: str = ""
+    debug_value(m, mut out, v)
+    out
+}
+
+fn debug_text(mut out: str, s: str) {
+    out.push("\"")
+    for c in s.chars() {
+        if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") } else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else { out.push(std.text.from_scalar(c)) }
+    }
+    out.push("\"")
+}
+
+fn debug_int(m: Machine, v: u64) -> str { if int_i64(m, v).is_some() { "Int(Small(${int_show(m, v)}))" } else { "Int(Big(${int_show(m, v)}))" } }
+
+fn debug_items(m: Machine, mut out: str, from: u64, n: u64) {
+    for i in 0..n {
+        if i > 0 { out.push(", ") }
+        debug_value(m, mut out, m.heap[from + i])
+    }
+}
+
+/// Recursion follows the value's nesting, as the derived `Debug` does.
+fn debug_value(m: Machine, mut out: str, v: u64) {
+    if v == UNIT { return out.push("Unit") }
+    if v == TRUE || v == FALSE { return out.push("Bool(${show_value(m, v)})") }
+    if is_int(v) { return out.push("Int(${debug_int(m, v)})") }
+    if is_opaque(m, v) || is_str(v) {
+        out.push(if is_str(v) { "String(" } else { "Opaque(" })
+        debug_text(mut out, if is_str(v) { text_of(m, v).to_owned() } else { show_value(m, v) })
+        return out.push(")")
+    }
+    let base = (v >> 3) + 1
+    let c = ctor_of(m, v)
+    if c != NO_CTOR {
+        let d = m.ctors[c]
+        out.push("Variant { family: ")
+        if d.family == FAM_RESULT { out.push("Result") } else if d.family == FAM_OPTION { out.push("Option") } else if d.family == FAM_ERROR { out.push("Error") } else {
+            out.push("Named(")
+            debug_text(mut out, m.syms[(d.family - FAM_NAMED).to_u64()])
+            out.push(")")
+        }
+        out.push(", tag: ")
+        debug_text(mut out, m.syms[d.tag.to_u64()])
+        out.push(", fields: [")
+        debug_items(m, mut out, base, field_count(m, v))
+        return out.push("] }")
+    }
+    let kind = kind_of(m, v)
+    if kind == O_FLOAT { return out.push("Float(${show_float(float_of(m, v))})") }
+    if kind == O_RANGE { return out.push("Range { first: ${debug_int(m, m.heap[base])}, last: ${debug_int(m, m.heap[base + 1])} }") }
+    if kind == O_RECORD {
+        out.push("Record({")
+        for i in 0..record_len(m, v) {
+            if i > 0 { out.push(", ") }
+            debug_text(mut out, m.syms[record_name(m, v, i)])
+            out.push(": ")
+            debug_value(m, mut out, record_value(m, v, i))
+        }
+        return out.push("})")
+    }
+    out.push(if kind == O_LIST { "List([" } else { "Tuple([" })
+    if kind == O_LIST { debug_items(m, mut out, base + 1, list_len(m, v)) } else { debug_items(m, mut out, base, size_of_obj(m, v)) }
+    out.push("])")
+}
+
 /// The protocol's JSON for the value `v0`.
 pub fn value_to(m: Machine, mut out: str, v0: u64) {
     let stack: Vec<Out> = [.Value(v0)]
@@ -223,7 +314,7 @@ fn value_piece(m: Machine, mut out: str, mut stack: Vec<Out>, v: u64) {
     let c = ctor_of(m, v)
     if c == NO_CTOR || m.syms[m.ctors[c].tag.to_u64()].starts_with("#") {
         out.push("{\"opaque\":")
-        push_quoted(mut out, show_value(m, v))
+        push_quoted(mut out, display_host(m, v))
         return out.push("}")
     }
     let n = field_count(m, v)
