@@ -184,12 +184,40 @@ mod tests {
         let program = formatter();
         assert_eq!(
             format_one(&program, "fn f(){ui.h1() { ui.text(1) }\non(\n) fn(x) { x }}"),
-            "fn f() {\n    ui.h1 {\n        ui.text(1)\n    }\n    on fn(x) {\n        x\n    }\n}\n"
+            "fn f() {\n    ui.h1 { ui.text(1) }\n    on fn(x) { x }\n}\n"
         );
         let keep =
             "fn f() {\n    while ready() {}\n    factory()() {}\n    g(1) {}\n    g()\n    {}\n}\n";
         assert_eq!(format_one(&program, keep), keep);
         assert!(format_one(&program, "fn f(){ g( // retain\n) {} }").contains("// retain"));
+    }
+
+    #[test]
+    fn one_line_blocks() {
+        let program = formatter();
+        for (body, expected) in [
+            ("apply(fn(n){n+1}, 1)", "    apply(fn(n) { n + 1 }, 1)\n"),
+            (
+                "match x {\nNone=>{going=false}\n}",
+                "    match x {\n        None => { going = false }\n    }\n",
+            ),
+            ("{ name: 1, get: fn(s) { s } }", "    { name: 1, get: fn(s) { s } }\n"),
+            ("fn(n) { n > 0 ? { None } ?? { n } }", "    fn(n) { n > 0 ? { None } ?? { n } }\n"),
+            // A line break anywhere inside gives both braces their own lines.
+            ("fn(n) { n\n}", "    fn(n) {\n        n\n    }\n"),
+            ("fn { g(1,\n2) }", "    fn {\n        g(1,\n            2)\n    }\n"),
+            ("fn { // why\n1 }", "    fn { // why\n        1\n    }\n"),
+            // Each branch keeps its own layout.
+            ("a ? { 1 } ?? {\n2 }", "    a ? { 1 } ?? {\n        2\n    }\n"),
+        ] {
+            // The body of a declaration always has its own lines.
+            let input = format!("fn f() {{ {body} }}");
+            assert_eq!(
+                format_one(&program, &input),
+                format!("fn f() {{\n{expected}}}\n"),
+                "{body}"
+            );
+        }
     }
 
     #[test]
@@ -341,7 +369,7 @@ cli.print(who)
         let program = formatter();
         assert_eq!(
             format_one(&program, "fn f(){let g=fn{1}\napply() fn(x){x+g()}}"),
-            "fn f() {\n    let g = fn {\n        1\n    }\n    apply fn(x) {\n        x + g()\n    }\n}\n"
+            "fn f() {\n    let g = fn { 1 }\n    apply fn(x) { x + g() }\n}\n"
         );
         assert_eq!(
             format_one(&program, "fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}"),
@@ -363,7 +391,7 @@ effect E<T> =
         );
         assert_eq!(
             format_one(&program, "fn main(){\nmut n= - 5\nn+=2\nn<0 ? { n..-1 } ?? {1..n}\n}"),
-            "fn main() {\n    mut n = -5\n    n += 2\n    n < 0 ? {\n        n..-1\n    } ?? {\n        1..n\n    }\n}\n"
+            "fn main() {\n    mut n = -5\n    n += 2\n    n < 0 ? { n..-1 } ?? { 1..n }\n}\n"
         );
         assert_eq!(
             format_one(

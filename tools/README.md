@@ -15,8 +15,10 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
 
 - Use four spaces per indentation level and LF line endings. Nonempty source
   ends with a single newline; whitespace-only source becomes empty.
-- Put nonempty statement, handler, machine and match bodies on separate
-  lines. Keep empty inline bodies compact. Record types and values, grouped
+- Put the nonempty body of a top-level declaration on separate lines. Inside
+  it, keep a block written on one line as it is, such as `fn(n) { n + 1 }`,
+  `None => { going = false }` or `a ? { 1 } ?? { 2 }`. A block with a line break
+  anywhere inside gets separate lines. Keep empty inline bodies compact. Record types and values, grouped
   requirements and selective imports are different syntactic constructs and
   need not expand.
 - Omit empty parentheses before a trailing closure on a name or member.

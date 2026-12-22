@@ -77,6 +77,39 @@ fn closing(t: Token) -> Bool {
     t.text == ")" || t.text == "]" || t.text == "}" || t.role == GenericClose
 }
 
+// Decide which block braces have a line break inside them. A block written on
+// one line stays there, such as the body of a closure, a match arm or a
+// conditional. The body of a top-level declaration always gets its own lines.
+fn wraps(tokens: List<Token>) -> List<Bool> {
+    let count = List.length(tokens)
+    mut wraps = List.filled(count, false)
+    mut opens = List.filled(count, 0)
+    mut lines = List.filled(count, 0)
+    mut depth = 0
+    mut line = 0
+    mut n = 0
+    for token in tokens {
+        token.breaks > 0 ? {
+            line += 1
+        }
+        lines[n] = line
+        closing(token) && depth > 0 ? {
+            depth -= 1
+            let open = opens[depth]
+            token.role == BlockClose && (depth == 0 || lines[open] < line) ? {
+                wraps[open] = true
+                wraps[n] = true
+            }
+        }
+        opening(token) ? {
+            opens[depth] = n
+            depth += 1
+        }
+        n += 1
+    }
+    wraps
+}
+
 // Whether there should be no space between two tokens on the same line.
 // String literals and comments are never inspected or rewritten.
 fn tight(left: Token, right: Token) -> Bool {
@@ -143,7 +176,8 @@ fn join(parts: List<String>, start: Int, end: Int) -> String {
 }
 
 // Format only syntax, never evaluate the user's source. Existing line breaks
-// are significant and are retained; body braces can introduce safe new ones.
+// are significant and are retained; the braces of a body that is not on one line
+// introduce safe new ones.
 // A group opened on the current line indents its contents by one level, not by
 // the number of opening delimiters on that line.
 pub fn format(tokens: List<Token>) -> String {
@@ -160,9 +194,12 @@ pub fn format(tokens: List<Token>) -> String {
     mut i = 0
     mut previous = tokens[0]
     let leads = leads(tokens)
+    let wraps = wraps(tokens)
+    mut open_wraps = false
     mut n = 0
     for token in tokens {
         let lead = leads[n]
+        let wrap = wraps[n]
         n += 1
         token.role == ClosureParen || lead == Dropped ? {
             continue
@@ -170,7 +207,7 @@ pub fn format(tokens: List<Token>) -> String {
         mut separator = ""
         i > 0 ? {
             let empty = previous.role == BlockOpen && token.role == BlockClose
-            let body_break = (previous.role == BlockOpen && token.role != Comment || token.role == BlockClose) && empty == false
+            let body_break = (open_wraps && token.role != Comment || token.role == BlockClose && wrap) && empty == false
             let line_break = token.breaks > 0 || body_break || lead == Broken
             closing(token) && depth > 0 ? {
                 depth -= 1
@@ -229,6 +266,7 @@ pub fn format(tokens: List<Token>) -> String {
             depth += 1
         }
         previous = token
+        open_wraps = token.role == BlockOpen && wrap
         let bar = token.role == VariantName && lead == Broken ? "| " ?? ""
         parts[i] = "{separator}{bar}{token.text}"
         i += 1
