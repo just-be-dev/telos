@@ -33,7 +33,6 @@ const KEYWORDS = new Set([
   "initial",
   "state",
   "error",
-  "catch",
   "type",
   "impl",
   "for",

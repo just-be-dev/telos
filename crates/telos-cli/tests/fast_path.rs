@@ -124,3 +124,92 @@ fn bench_workloads_agree_with_the_reference_engine() {
     }
     let _ = std::fs::remove_dir_all(&out);
 }
+
+/// Capturing blocks (spec §8.4) on both engines: every test of test/lang/capture.telos,
+/// then one that asks the host from inside a block, answered or cancelled at each request.
+#[test]
+fn capturing_blocks_agree_with_the_reference_engine() {
+    let out = std::env::temp_dir().join(format!("telos-capture-{}", std::process::id()));
+    std::fs::create_dir_all(&out).expect("temp dir");
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/lang/capture.telos");
+    let text = std::fs::read_to_string(&suite).expect("reads");
+    let fast = compile(&suite, &out.join("capture.telosc"));
+    let reference = fast.reference();
+    let mut compared = 0;
+    for entry in text.lines().filter_map(|l| l.strip_prefix("fn test_")?.split_once('(')) {
+        agree(&fast, &reference, &format!("test_{}", entry.0), &[], None);
+        compared += 1;
+    }
+    assert!(compared > 10);
+
+    let asking = out.join("asking.telos");
+    std::fs::write(&asking, ASKING).expect("writes");
+    let fast = compile(&asking, &out.join("asking.telosc"));
+    let reference = fast.reference();
+    let grants = ["Host"];
+    let want = agree(&fast, &reference, "main", &grants, None);
+    assert_eq!(want.last().map(String::as_str), Some("done (6, 100, -1, 31)"), "{want:?}");
+    for at in 0..want.len() - 1 {
+        let want = agree(&fast, &reference, "main", &grants, Some(at));
+        // A cancellation is not captured; the open scope is released.
+        assert_eq!(want.last().map(String::as_str), Some("cancelled"), "{want:?}");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// The host answers `n + 1`.
+const ASKING: &str = "error Big(n: Int)
+effect Host =
+    | Ask(n: Int) -> Int
+fn ask(n: Int) -> Result<Int, Big> requires Host {
+    let a = Host.Ask(n)
+    a > 10 ? { Big(a) } ?? { a }
+}
+fn use(n: Int) -> Int requires Host {
+    let r = ({
+        let a = bracket(fn { Host.Ask(n) }, fn(_) { let _ = Host.Ask(0) }, fn(x) { ask(x)! })!
+        a > 5 ? { return 100 }
+        ask(a * 2)!
+    })
+    match r {
+        Ok(v) => v - 1
+        Err(Big(n)) ?> n == 12 => -1
+        Err(_) => -2
+    }
+}
+fn count() requires Host {
+    mut total = 0
+    for n in [1, 20, 2, 30] {
+        let r = ({
+            total += 10
+            n == 30 ? { break }
+            ask(n)!
+        })
+        match r {
+            Ok(v) => { total += v - 1 }
+            Err(Big(_)) => { total -= 12 }
+        }
+    }
+    total
+}
+fn main() requires Host { (use(1), use(7), use(10), count()) }
+";
+
+/// The outcome of `entry`, the same on both engines under every collection policy.
+fn agree(
+    fast: &Program,
+    reference: &Program,
+    entry: &str,
+    grants: &[&str],
+    cancel_at: Option<usize>,
+) -> Vec<String> {
+    let want = trace(reference, entry, grants, Limits::default(), u64::MAX, cancel_at);
+    for collection in [Collection::Adaptive, Collection::Never, Collection::EverySafePoint] {
+        for budget in [u64::MAX, 7] {
+            let limits = Limits { collection, ..Limits::default() };
+            let got = trace(fast, entry, grants, limits, budget, cancel_at);
+            assert_eq!(got, want, "{entry}: {collection:?}, budget {budget}, {cancel_at:?}");
+        }
+    }
+    want
+}

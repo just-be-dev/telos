@@ -43,7 +43,7 @@ recommendations for new APIs.
 - **Fallback arguments are eager.** `option.unwrap_or(o, load())`,
   `option.or(o, lookup())` and `result.unwrap_or(r, load())` evaluate both
   arguments before the call. To defer work, use `o ?? load()`,
-  `option.or_else(o, lookup)` or `r catch { _ => load() }`.
+  `option.or_else(o, lookup)` or a `match` on `r` with `Err(_) => load()`.
 - **Callbacks keep their effects.** For an immediate callback of type
   `fn(A) -> B requires R`, the call requires `R`. For a lazy `iterate.map` or
   `iterate.filter` the traversal supplies `R` each time it runs. Each
@@ -57,7 +57,7 @@ recommendations for new APIs.
 - **Expected errors are typed.** `int.pow` returns `Result<Int, NegativeExponent>`.
   Misuse that the prelude already treats as a defect (division by zero, a negative
   count) stays that defect.
-- **Prefer the language.** `?`, `!`, `catch` and `match` come first; these functions
+- **Prefer the language.** `?`, `!`, `match` and capturing blocks come first; these functions
   name what is awkward to say with them.
 
 ## API
@@ -246,10 +246,10 @@ from either `None` or `?`.
 
 Return a plain value on success and raise an error directly on failure.
 For example, `price ?? UnknownItem(name)` turns a missing price into an error.
-Use these helpers for results held as values. To propagate write `r!`. To recover write
-`r catch { ... }`. An error occurrence is never handed to a callback (a bound
+Use these helpers for results held as values. To propagate write `r!`. To recover,
+`match` the result. An error occurrence is never handed to a callback (a bound
 occurrence used alone re-raises, §8.1), so there is no `map_err`: translate errors
-with `catch` arms.
+with `Err` arms.
 
 | Function | Type | Notes |
 | --- | --- | --- |

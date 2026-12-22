@@ -98,12 +98,9 @@ fn core_loads_through_the_checker() {
                 assert!(item.verdict != Verdict::Pass, "{}: {:?}", c.id, item.subject);
             }
         }
-        if matches!(
-            c.id.as_str(),
-            "aliases/type-alias-declaration" | "failures/catch-block" | "patterns/guard"
-        ) {
-            // Legacy: the prototype rejects every `type` declaration, `catch` and match
-            // guards; the spec accepts them (§8.2, §8.4, §2.3.4), so the expected syntax
+        if matches!(c.id.as_str(), "aliases/type-alias-declaration" | "patterns/guard") {
+            // Legacy: the prototype rejects every `type` declaration and match
+            // guards; the spec accepts them (§8.2, §2.3.4), so the expected syntax
             // failure does not happen.
             assert!(expects(c, FailureKind::Syntax) && c.case.tier == Tier::Legacy);
             assert!(matches!(load, Verdict::Fail(_)), "{}", c.id);
@@ -121,7 +118,7 @@ fn core_loads_through_the_checker() {
             statically_rejected.push((c.id.as_str().to_owned(), c.case.tier));
         }
     }
-    assert_eq!(syntax, 8);
+    assert_eq!(syntax, 9);
     // aliases/pattern-aliases, checker/incomplete-failing-setup,
     // checker/literal-clause-coverage-warning, checker/missing-ok, effects/host-boundary,
     // machines/atm, machines/dispatch, machines/door-complete, machines/tuple-state-answers,

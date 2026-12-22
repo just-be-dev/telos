@@ -12,7 +12,9 @@ fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires User
 }
 
 fn f(id: Int) -> Result<String, Unavailable> requires Users {
-    (require_user(id)) catch {
-        Unavailable(_) => "offline"
-    }!
+    match require_user(id) {
+        Ok(value) => value
+        Err(Unavailable(_)) => "offline"
+        Err(err) => err
+    }
 }

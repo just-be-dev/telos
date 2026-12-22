@@ -19,7 +19,7 @@ both files; a test fails when they disagree.
   that end at the end of their line, and the characters the lexer rejects.
 - Contextual words follow the parser, `crates/telos-syntax/src/parser.rs`: `type`, `error`,
   `machine`, `import`, `pub` and `opaque` at the start of a declaration; `state =` and `initial`
-  inside a machine; `catch {` after an expression.
+  inside a machine.
 - Scopes follow `tree-sitter-telos` and the Zed highlight queries, so a theme colours a program
   much the same in both.
 
@@ -34,7 +34,7 @@ both files; a test fails when they disagree.
 | `true`, `false` | `constant.language.boolean` |
 | `fn`, `let`, `mut`, `effect`, `impl`, `type`, `error`, `machine`, `state` | `storage.type.*` |
 | `pub`, `opaque` | `storage.modifier.*` |
-| `match`, `catch`, `for`, `in`, `while`, `loop`, `return`, `break`, `continue`, `import` | `keyword.control.*` |
+| `match`, `for`, `in`, `while`, `loop`, `return`, `break`, `continue`, `import` | `keyword.control.*` |
 | `requires`, `given`, `as`, `for` (impl/machine), `initial` | `keyword.other.*` |
 | `fn name`, `impl name`, `machine name` | `entity.name.function`, `.impl`, `.machine` |
 | `f(x)`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
@@ -67,7 +67,7 @@ needs one, the grammar guesses:
   there and no further. An `effect` declaration likewise runs until the next one.
 - **Contextual words.** `state =` and `initial` are keywords only at the start of a line;
   `initial(x)` and `initial = x` stay a call and a binding. `type`, `error` and `machine` are
-  keywords only where a declaration starts. `catch` is a keyword only before `{`.
+  keywords only where a declaration starts.
 - **Operations vs constructors.** `Counter.Next` and a clause `Next(x) =>` after a comma are
   operations; a bare capitalised name at the start of a clause (`Next => …`) cannot be told apart
   from a constructor pattern, so it is `entity.name.type`.

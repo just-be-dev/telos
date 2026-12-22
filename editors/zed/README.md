@@ -95,7 +95,7 @@ fixture checks on a module built from that checkout.
 | Construct | Capture |
 | --- | --- |
 | `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as`, `type`, `import`, `pub`, `opaque` | `@keyword` |
-| `catch`, `match`, a loop's `for` and `in` | `@keyword.control` |
+| `match`, a loop's `for` and `in` | `@keyword.control` |
 | pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
 | `_` hole in an argument slot | `@variable.special` |
 | `as name` alias, loop binder in `for n in` | `@variable.definition` |
@@ -122,7 +122,7 @@ fixture checks on a module built from that checkout.
   the declaration), type declarations (aliases, `| Ctor(..)` alternatives,
   record types) and names qualified by a module (`counters.Counter`, also in
   constructor patterns).
-- Not covered yet: `catch`, `while`/`loop`/`break`/`continue`/`return`, string
+- Not covered yet: `while`/`loop`/`break`/`continue`/`return`, string
   interpolation, record values and field update, canonical (unnamed) impls,
   compound assignment (`+=`), row/record spreads other than `| ..Interface`
   and `requires ..R`.

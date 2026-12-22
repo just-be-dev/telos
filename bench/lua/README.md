@@ -86,7 +86,7 @@ what differs.
   languages have.
 - **ported**: realistic tasks. The algorithms, inputs and results are the same,
   including those of the std functions the Telos script calls; Telos-only features
-  (effect handlers that only answer, `Result` and `catch`, variants, records) use the
+  (effect handlers that only answer, `Result`, variants, records) use the
   nearest Lua idiom. Container plumbing (growing or copying an array) uses Lua's
   native table operations rather than a transliteration of std's buffer code.
 - **approx**: Lua has no effect handlers, so these use coroutines, the closest general

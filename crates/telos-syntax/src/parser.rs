@@ -1480,7 +1480,7 @@ impl Parser<'_> {
             } else {
                 if (self.is_upper_at(0) || self.is_ident()) && self.at_reverse_conditional(1) {
                     return Err(syntax_error(
-                        "Guards are allowed on match and catch arms only, not on operation clauses",
+                        "Guards are allowed on match arms only, not on operation clauses",
                         self.peek_at(1).span,
                     ));
                 }
@@ -2898,7 +2898,7 @@ impl Parser<'_> {
                 self.postfix_tail(start, expr)
             }
             TokenKind::Symbol(Symbol::Star) if self.at_forward() => self.postfix_tail(start, expr),
-            _ if self.at_catch() => Err(self.removed_catch(&expr)),
+            _ if self.at_catch() => self.removed_catch(&expr),
             _ if self.is_word("caused_by") => self.postfix_tail(start, expr),
             _ => Ok(expr),
         }
@@ -2914,7 +2914,7 @@ impl Parser<'_> {
                 break;
             }
             if self.at_catch() {
-                return Err(self.removed_catch(&expr));
+                return self.removed_catch(&expr);
             }
             if self.is_word("caused_by") {
                 let keyword = self.next().span;
@@ -3296,21 +3296,11 @@ impl Parser<'_> {
             self.next();
             return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(open.start) });
         }
-        let inner = self.start();
-        let block = self.is_sym(Symbol::LBrace);
-        let mut first = self.expression()?;
+        let block = self.is_sym(Symbol::LBrace).then(|| self.start());
+        let first = self.expression()?;
         if self.is_sym(Symbol::RParen) {
-            // `({ ... })`, exactly a block in grouping parentheses, captures its
-            // failures (§8.4). Around any other expression parentheses only group.
-            if block
-                && first.span == self.span_from(inner)
-                && matches!(first.kind, ExprKind::Block(_))
-            {
-                self.next();
-                if let ExprKind::Block(b) = first.kind {
-                    first = Expr { kind: ExprKind::Capture(b), span: self.span_from(open.start) };
-                }
-                return Ok(first);
+            if matches!(first.kind, ExprKind::Block(_)) && block == Some(first.span.start) {
+                return Ok(self.capture(open, first));
             }
             self.next();
             if matches!(first.kind, ExprKind::Call { .. }) {
@@ -3319,6 +3309,15 @@ impl Parser<'_> {
             return Ok(first);
         }
         self.tuple_rest(open, first)
+    }
+
+    /// `({ ... })`, exactly a block in grouping parentheses, captures its failures
+    /// (§8.4). Around any other expression parentheses only group.
+    #[inline(never)]
+    fn capture(&mut self, open: Span, block: Expr) -> Expr {
+        self.next();
+        let ExprKind::Block(block) = block.kind else { unreachable!("a parenthesized block") };
+        Expr { kind: ExprKind::Capture(block), span: self.span_from(open.start) }
     }
 
     #[inline(never)]
@@ -3406,14 +3405,14 @@ impl Parser<'_> {
     /// The diagnostic for `operand catch { ... }`: the equivalent `match` (§8.4).
     #[cold]
     #[inline(never)]
-    fn removed_catch(&self, operand: &Expr) -> Diagnostic {
+    fn removed_catch(&self, operand: &Expr) -> PResult<Expr> {
         let subject = match &operand.kind {
             ExprKind::Block(_) | ExprKind::Capture(_) => "({ ... })",
             _ => "result",
         };
-        self.error_here(format!(
+        Err(self.error_here(format!(
             "catch is not part of Telos: match the result instead, `match {subject} {{ Ok(value) => value, Err(pattern) => ... }}` with one arm per line"
-        ))
+        )))
     }
 
     /// `{ pattern [?> guard] => body ... }`, one arm per line: the arms of a `match`.

@@ -276,8 +276,8 @@ fn locked() {
   },
   {
     id: "recovery",
-    title: "Error sets and catch",
-    blurb: "Name a set of errors, propagate with !, recover with catch.",
+    title: "Error sets and recovery",
+    blurb: "Name a set of errors, propagate with !, recover by matching the result.",
     steps: [
       `error Io {
     Missing(path: String)
@@ -295,18 +295,20 @@ error Lookup = ..Io | Gone`,
 }`,
       `// A guarded arm never counts toward coverage; the unguarded one does.
 fn safe(n: Int) -> Result<Int, Gone> {
-    {
+    match ({
         let v = open(n)!
         v * 10
-    } catch {
-        Missing(p) ?> p == "notes.txt" => -1
-        Missing(_) => -2
-        Denied as e => Gone caused_by e
+    }) {
+        Ok(value) => value
+        Err(Missing(p)) ?> p == "notes.txt" => -1
+        Err(Missing(_)) => -2
+        Err(Denied as e) => Gone caused_by e
     }
 }`,
       "(safe(4), safe(0), safe(1), safe(2))",
-      `(open(3)) catch {
-    _ => 0
+      `match open(3) {
+    Ok(value) => value
+    Err(_) => 0
 }`,
     ],
   },

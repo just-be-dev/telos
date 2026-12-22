@@ -15,7 +15,7 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
 
 - Use four spaces per indentation level and LF line endings. Nonempty source
   ends with a single newline; whitespace-only source becomes empty.
-- Put nonempty statement, handler, machine and match/catch bodies on separate
+- Put nonempty statement, handler, machine and match bodies on separate
   lines. Keep empty inline bodies compact. Record types and values, grouped
   requirements and selective imports are different syntactic constructs and
   need not expand.

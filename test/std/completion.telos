@@ -58,10 +58,11 @@ fn test_boundaries() {
         x? + 1
     }
     let recover = fn(x: Int?) {
-        {
+        match ({
             checked(x?)!
-        } catch {
-            Negative(_) => 9
+        }) {
+            Ok(value) => value
+            Err(Negative(_)) => 9
         }
     }
     (inner(None), inner(Some(3)), recover(Some(-1)), recover(None), recover(Some(3)))

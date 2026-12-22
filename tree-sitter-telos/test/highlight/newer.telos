@@ -23,9 +23,10 @@ fn half() -> Float {
 }
 
 fn wrap() -> Int {
-    lookup() catch {
-        err => Timeout caused_by err
-//                     ^ keyword
+    match lookup() {
+        Ok(value) => value
+        Err(err) => Timeout caused_by err
+//                          ^ keyword
     }
 }
 

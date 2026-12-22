@@ -46,9 +46,10 @@ fn money(cents: Int) -> String {
 // The receipt, or why the cart cannot be checked out. `result.traverse` asks the
 // catalog for each line in order and stops at the first problem.
 fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
-    let costs = (result.traverse(cart, line_cost)) catch {
-        UnknownItem(name) => return "no such item: {name}"
-        BadQuantity(name, quantity) => return "cannot buy {quantity} of {name}"
+    let costs = match result.traverse(cart, line_cost) {
+        Ok(value) => value
+        Err(UnknownItem(name)) => return "no such item: {name}"
+        Err(BadQuantity(name, quantity)) => return "cannot buy {quantity} of {name}"
     }
     let largest = option.map(iterate.maximum(costs), money)
     let summary = largest ?? "nothing"

@@ -318,7 +318,7 @@ behavior; a conforming implementation may differ as their `quirk` says.
 ## Known gaps
 
 - No cases for features the snapshot does not implement: types and type
-  aliases (`type` is rejected; recorded as legacy), `catch`, concurrency,
+  aliases (`type` is rejected; recorded as legacy), capturing blocks, concurrency,
   durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
   `extensions/` (see `extensions/README.md`).

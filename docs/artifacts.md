@@ -154,9 +154,9 @@ reads the version without decoding.
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
 - Version 2 adds Unit discard and changes a branch without a fallback to construct an option. Recompile version 1 artifacts from source.
-- Version 2 is pinned by `crates/telos/tests/fixtures/v2.telosc`. The committed
+- Version 3 is pinned by `crates/telos/tests/fixtures/v3.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v2.telos`. When the checker's elaboration of that fixture
+  compiler writes for `v3.telos`. When the checker's elaboration of that fixture
   changes but the format does not, regenerate it with
   `TELOS_BLESS=1 cargo test -p telos --test artifacts`. When the format changes,
   bump `FORMAT_VERSION` and pin the new version.

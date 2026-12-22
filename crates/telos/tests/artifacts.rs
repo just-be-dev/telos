@@ -1,6 +1,6 @@
 //! Checked artifacts (`docs/artifacts.md`): a program compiled by the façade and
 //! loaded by the runtime alone (`telos::embed::Program::load`) behaves exactly as the
-//! program loaded from source; the format version 2 is pinned by a committed
+//! program loaded from source; the format version 3 is pinned by a committed
 //! artifact; damaged, foreign, oversized and unchecked inputs are refused.
 
 #![allow(clippy::unwrap_used)]
@@ -138,24 +138,24 @@ fn an_artifact_decodes_to_the_checked_program_and_reencodes_identically() {
     }
 }
 
-const PINNED: &str = "tests/fixtures/v2.telos";
-const PINNED_ARTIFACT: &str = "tests/fixtures/v2.telosc";
+const PINNED: &str = "tests/fixtures/v3.telos";
+const PINNED_ARTIFACT: &str = "tests/fixtures/v3.telosc";
 
-/// Format version 2 is pinned: the committed artifact decodes, re-encodes byte for
+/// Format version 3 is pinned: the committed artifact decodes, re-encodes byte for
 /// byte and runs. If the source's compilation changes the bytes, either the
 /// encoding changed (bump `FORMAT_VERSION`) or the checker's elaboration did:
 /// rewrite the fixture with `TELOS_BLESS=1 cargo test -p telos --test artifacts`.
 #[test]
-fn format_version_2_is_pinned() {
+fn format_version_3_is_pinned() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(root.join(PINNED)).unwrap();
-    let compiled = compile(&source("v2.telos", &text)).unwrap();
+    let compiled = compile(&source("v3.telos", &text)).unwrap();
     if std::env::var_os("TELOS_BLESS").is_some() {
         std::fs::write(root.join(PINNED_ARTIFACT), compiled.artifact()).unwrap();
     }
     let pinned = std::fs::read(root.join(PINNED_ARTIFACT)).unwrap();
-    assert_eq!(artifact::version(&pinned), Some(2));
-    assert_eq!(artifact::FORMAT_VERSION, 2, "a new version needs a new pinned fixture");
+    assert_eq!(artifact::version(&pinned), Some(3));
+    assert_eq!(artifact::FORMAT_VERSION, 3, "a new version needs a new pinned fixture");
     let decoded = artifact::decode(&pinned, &Limits::default()).unwrap();
     assert_eq!(artifact::encode(&decoded).unwrap(), pinned, "re-encoding changed the bytes");
     assert_eq!(compiled.artifact(), pinned, "compiling {PINNED} no longer gives the pinned bytes");
@@ -164,6 +164,9 @@ fn format_version_2_is_pinned() {
         assert_eq!(program.call("discard", &[HostValue::Bool(enabled)]), Ok(HostValue::Unit));
     }
     assert_eq!(program.call("area", &[HostValue::int(3)]).unwrap(), HostValue::int(9),);
+    for (key, n) in [("a", 2), ("b", 0)] {
+        assert_eq!(program.call("count", &[HostValue::String(key.into())]), Ok(HostValue::int(n)));
+    }
     let mut run = program.start("main", &[], &["Ask"]).unwrap();
     let Ok(State::Suspended(s)) = run.run() else { panic!("Ask suspends") };
     assert!(
@@ -192,7 +195,7 @@ fn foreign_damaged_and_oversized_artifacts_are_refused() {
     assert_eq!(refusal(&bytes[..30]), ArtifactError::Truncated);
     let mut version = bytes.clone();
     version[8] = 1;
-    assert_eq!(refusal(&version), ArtifactError::Version { found: 1, supported: 2 });
+    assert_eq!(refusal(&version), ArtifactError::Version { found: 1, supported: 3 });
     for i in artifact::HEADER_LEN..bytes.len() {
         let mut damaged = bytes.clone();
         damaged[i] ^= 0x40;

@@ -740,7 +740,6 @@ module.exports = grammar({
       $.list_expression,
       $.block,
       $.match_expression,
-      $.catch_expression,
       $.for_expression,
       $.while_expression,
       $.loop_expression,
@@ -797,16 +796,6 @@ module.exports = grammar({
     ),
 
     list_expression: ($) => seq('[', commaSep($._expression), optional(','), ']'),
-
-    catch_expression: ($) => prec(PREC.postfix, seq(
-      field('operand', $._tight_expression), 'catch', '{', repeat1($.catch_arm), '}',
-    )),
-
-    catch_arm: ($) => seq(
-      field('pattern', $._pattern),
-      optional(seq(alias($._reverse_conditional, '?>'), field('guard', $._expression))),
-      '=>', field('value', $._expression),
-    ),
 
     match_expression: ($) => seq(
       'match',

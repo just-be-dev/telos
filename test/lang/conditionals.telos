@@ -55,9 +55,10 @@ fn find(n: Int) -> Result<Int, Missing> {
 }
 
 fn recover(n: Int) -> Int {
-    (find(n)) catch {
-        Missing(x) ?> x > 0 => x
-        Missing(_) => 0
+    match find(n) {
+        Ok(value) => value
+        Err(Missing(x)) ?> x > 0 => x
+        Err(Missing(_)) => 0
     }
 }
 

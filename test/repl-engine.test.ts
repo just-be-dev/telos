@@ -528,7 +528,7 @@ describe("answers", () => {
     expect(() => parseAnswer("Err(Lookup)", ctors)).toThrow(/Cannot write Lookup/);
   });
 
-  it("error sets, catch, guards and caused_by across inputs", () => {
+  it("error sets, recovery, guards and caused_by across inputs", () => {
     const repl = newEngine();
     expect(repl.submit("error Io {\n    Missing(path: String)\n    Denied\n}")).toEqual({
       type: "defined",
@@ -542,13 +542,13 @@ describe("answers", () => {
       'fn open(n: Int) -> Result<Int, Lookup> {\n    match n {\n        0 => Missing("x")\n        1 => Denied\n        2 => Gone\n        _ => n\n    }\n}',
     );
     repl.submit(
-      'fn safe(n: Int) -> Result<Int, Gone> {\n    {\n        let v = open(n)!\n        v * 10\n    } catch {\n        Missing(p) ?> p == "x" => -1\n        Missing(_) => -2\n        Denied as e => Gone caused_by e\n    }\n}',
+      'fn safe(n: Int) -> Result<Int, Gone> {\n    match ({\n        let v = open(n)!\n        v * 10\n    }) {\n        Ok(v) => v\n        Err(Missing(p)) ?> p == "x" => -1\n        Err(Missing(_)) => -2\n        Err(Denied as e) => Gone caused_by e\n    }\n}',
     );
     expect(text(repl.submit("safe(4)"))).toBe("Ok(40)");
     expect(text(repl.submit("safe(0)"))).toBe("Ok(-1)");
     expect(text(repl.submit("safe(1)"))).toBe("Err(Gone)");
     expect(text(repl.submit("safe(2)"))).toBe("Err(Gone)");
-    expect(text(repl.submit("(open(3)) catch {\n    _ => 0\n}"))).toBe("3");
+    expect(text(repl.submit("match open(3) {\n    Ok(v) => v\n    Err(_) => 0\n}"))).toBe("3");
     expect(errorOf(repl.submit("Lookup")).message).toMatch(/named error set/);
     // Redefining one error the group declares is a conflict the checker reports,
     // and the session keeps the group.

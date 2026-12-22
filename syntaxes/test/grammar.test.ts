@@ -110,7 +110,6 @@ layer(textMateLayer)("tokens", (it) => {
       ["for n in xs { n }", "n", "variable.other.definition"],
       ["for n in xs { n }", "in", "keyword.control.loop.in"],
       ["return x", "return", "keyword.control.flow"],
-      ["f() catch { _ => 1 }", "catch", "keyword.control.catch"],
       ["catch(x)", "catch", "entity.name.function.call"],
       ["run(x) given handler() as h", "given", "keyword.other.given"],
       ["run(x) given handler() as h", "h", "variable.other.definition"],

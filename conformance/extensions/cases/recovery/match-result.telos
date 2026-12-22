@@ -12,9 +12,11 @@ fn require_user(id: Int) -> Result<String, NotFound | Unavailable> requires User
 }
 
 fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
-    let user = (require_user(id)) catch {
-        NotFound(_) => return "Guest"
-    }!
+    let user = match require_user(id) {
+        Ok(value) => value
+        Err(NotFound(_)) => return "Guest"
+        Err(err) => err
+    }
     user
 }
 
@@ -37,12 +39,13 @@ fn parse(text: String) -> Result<Int, ParseError> {
 }
 
 fn label(path: String) -> String {
-    {
+    match ({
         let n = parse(read(path)!)!
         n == 1 ? { "one" } ?? { "other" }
-    } catch {
-        FileNotFound(_) => "Missing file"
-        _ => "Unparseable"
+    }) {
+        Ok(value) => value
+        Err(FileNotFound(_)) => "Missing file"
+        Err(_) => "Unparseable"
     }
 }
 
@@ -50,26 +53,30 @@ error A
 error B
 
 fn raised_in_arm() -> Result<Int, B> {
-    { A } catch {
-        A => B
+    match ({ A }) {
+        Ok(value) => value
+        Err(A) => B
     }
 }
 
 fn outer_catches_arm_failure() -> Int {
-    {
-        { A } catch {
-            A => B
+    match ({
+        match ({ A }) {
+            Ok(value) => value
+            Err(A) => B
         }
-    } catch {
-        B => 7
+    }) {
+        Ok(value) => value
+        Err(B) => 7
     }
 }
 
 error ServiceUnavailable
 
 fn translated(id: Int) -> Result<String, NotFound | ServiceUnavailable> requires Users {
-    (require_user(id)) catch {
-        NotFound(_) as err => err
-        Unavailable(_) as err => ServiceUnavailable caused_by err
+    match require_user(id) {
+        Ok(value) => value
+        Err(NotFound(_) as err) => err
+        Err(Unavailable(_) as err) => ServiceUnavailable caused_by err
     }
 }

@@ -112,7 +112,7 @@ fast path during one run (`telos-bench --fallbacks`, HEAD):
 
 | workload         | machine calls               | delegated to the tree walker            |
 | ---------------- | --------------------------- | --------------------------------------- |
-| `checkout`       | 4397 handler                | 403 `given`, 400 `catch`                |
+| `checkout`       | 4397 handler                | 403 `given`, 400 recovery                |
 | `codec`          | 11816 handler, 1500 closure | 906 `given`, 602 evidence, 600 incoming |
 | `effects_resume` | 102100 handler              | 101 `given`                             |
 | `effects_state`  |                             | 1 `given`                               |
@@ -121,7 +121,7 @@ fast path during one run (`telos-bench --fallbacks`, HEAD):
 | others           | none                        | none                                    |
 
 The remaining gaps are effect plumbing: handler clauses are entered through a
-machine call, and `given`, `catch`, evidence passing and incoming requests are
+machine call, and `given`, evidence passing and incoming requests are
 delegated to the tree walker, as is a `return` in a clause body that leaves
 through its function. These dominate the `ported` and `approx` classes, where the gap
 to Lua is largest.

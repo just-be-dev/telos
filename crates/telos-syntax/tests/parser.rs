@@ -525,7 +525,7 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
         ),
         (
             "impl h() for E {\n  A ?> true => 1\n}",
-            "Guards are allowed on match and catch arms only, not on operation clauses",
+            "Guards are allowed on match arms only, not on operation clauses",
             (2, 5),
         ),
         ("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", (2, 7)),
@@ -575,17 +575,46 @@ fn rejected_syntax_reports_a_syntax_diagnostic() {
 // --- guards and recovery ------------------------------------------------------
 
 #[test]
-fn match_and_catch_arms_take_guards() {
+fn match_arms_take_guards() {
     let (s, program) = ok("fn main() { match x { y ?> y > 0 => 1\n _ => 0 } }");
     let ExprKind::Match(m) = &last_expr(&program).kind else { panic!("match") };
     let guard = m.arms[0].guard.as_ref().expect("a guard");
     assert_eq!(slice(&s, guard.span), "y > 0");
     assert!(m.arms[1].guard.is_none());
-    let (s, program) = ok("fn main() { (f()) catch { E(n) ?> n == 0 => 1\n E(_) => 2 } }");
-    let ExprKind::Catch { operand, arms, .. } = &last_expr(&program).kind else { panic!("catch") };
-    assert_eq!(slice(&s, operand.span), "f()");
-    assert_eq!(arms.len(), 2);
-    assert_eq!(slice(&s, arms[0].guard.as_ref().expect("a guard").span), "n == 0");
+}
+
+#[test]
+fn catch_shows_the_match_form() {
+    for (text, subject) in [
+        ("fn main() { f(1) catch { E => 1 } }", "result"),
+        ("fn main() { (f(1)) catch { E => 1 } }", "result"),
+        ("fn main() { { f(1)! } catch { E => 1 } }", "({ ... })"),
+    ] {
+        let (_, error) = err(text);
+        assert_eq!(error.code, SYNTAX, "{text}");
+        assert!(
+            error.message.contains(&format!(
+                "match {subject} {{ Ok(value) => value, Err(pattern) => ... }}"
+            )),
+            "{text}: {}",
+            error.message
+        );
+    }
+    // An ordinary name everywhere else.
+    ok("fn catch(n) { n }\nfn main() { let catch = catch(1)\n catch }");
+}
+
+#[test]
+fn only_a_block_that_fills_the_parentheses_captures() {
+    let captures = |text: &str| {
+        let (source, program) = ok(text);
+        telos_syntax::dump::dump(&program, &source).contains("(capture")
+    };
+    assert!(captures("fn main() { ({ 1 }) }"));
+    assert!(captures("fn main() { f(({ 1 })) }"));
+    for text in ["f({ 1 })", "({ 1 }, 1)", "({ 1 } given h())", "{ 1 }", "(1)", "({ 1 } + 1)"] {
+        assert!(!captures(&format!("fn main() {{ {text} }}")), "{text}");
+    }
 }
 
 // --- nesting limit -------------------------------------------------------------

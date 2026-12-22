@@ -587,7 +587,7 @@ fn std_imports_come_from_the_binary_wherever_the_script_is() {
     write("std/extra.telos", "pub fn x() { 1 }\n");
     write(
         "main.telos",
-        "import std/option\nimport std/int.{pow, NegativeExponent}\n\nfn main() {\n    let e = (pow(2, -1)) catch {\n        NegativeExponent(n) => n\n    }\n    (option.unwrap_or(None, 7), e, pow(2, -2))\n}\n",
+        "import std/option\nimport std/int.{pow, NegativeExponent}\n\nfn main() {\n    let e = match pow(2, -1) {\n        Ok(value) => value\n        Err(NegativeExponent(n)) => n\n    }\n    (option.unwrap_or(None, 7), e, pow(2, -2))\n}\n",
     );
     write("extra.telos", "import std/extra\nfn main() { extra.x() }\n");
     let path = |name: &str| dir.join(name).display().to_string();
@@ -1087,7 +1087,7 @@ fn compile_writes_next_to_the_script_and_refuses_what_would_not_run() {
     std::fs::copy(fixtures().join("pure.telos"), dir.join("pure.telos")).unwrap();
     expect(&telos_in(&dir, &["compile", "pure.telos"], ""), 0, "", "");
     let bytes = std::fs::read(dir.join("pure.telosc")).unwrap();
-    assert!(bytes.starts_with(b"\x89TELOS\r\n\x02\x00\x00\x00"), "{:?}", &bytes[..12]);
+    assert!(bytes.starts_with(b"\x89TELOS\r\n\x03\x00\x00\x00"), "{:?}", &bytes[..12]);
     // Compiling is deterministic.
     expect(&telos_in(&dir, &["compile", "-o", "again.telosc", "pure.telos"], ""), 0, "", "");
     assert_eq!(std::fs::read(dir.join("again.telosc")).unwrap(), bytes);
@@ -1126,7 +1126,7 @@ fn damaged_and_foreign_artifacts_are_refused() {
         (write("truncated.telosc", &bytes[..40]), "the artifact is truncated"),
         (
             write("version.telosc", &version),
-            "artifact format version 1 is not supported (this runtime reads version 2); \
+            "artifact format version 1 is not supported (this runtime reads version 3); \
              recompile it from source",
         ),
         (

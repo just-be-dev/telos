@@ -725,6 +725,9 @@ impl Pattern {
             PatternKind::Tuple(ps) | PatternKind::Or(ps) => ps.iter().any(|p| p.names(ctor)),
             PatternKind::Request { args, .. } => args.iter().any(|p| p.names(ctor)),
             PatternKind::Alias { pattern, .. } => pattern.names(ctor),
+            PatternKind::Record { fields, .. } => {
+                fields.iter().filter_map(|f| f.pattern.as_ref()).any(|p| p.names(ctor))
+            }
             _ => false,
         }
     }

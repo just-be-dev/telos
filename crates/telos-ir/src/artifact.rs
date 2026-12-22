@@ -32,7 +32,7 @@
 //! compiler of the runtime that runs it. The version changes whenever the bytes of
 //! some checked program would change meaning: the tree or a decision gains, loses
 //! or reorders a field or a variant, or the runtime starts reading a decision
-//! differently. `crates/telos/tests/artifacts.rs` pins version 2 with a committed artifact that
+//! differently. `crates/telos/tests/artifacts.rs` pins version 3 with a committed artifact that
 //! must decode and re-encode byte for byte.
 //!
 //! # Trust and bounds

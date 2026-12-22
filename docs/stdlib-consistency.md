@@ -55,7 +55,7 @@ of calls, as in [the iteration tests](../test/std/iterate.telos).
 
 [Section 8](../spec/08-errors.md) makes `Option` and `Result` ordinary values.
 A bare error occurrence raises. To keep a failure as data, capture it in
-`Err`. To translate an error, match its payload in `catch`. A generic
+`Err`. To translate an error, match it in an `Err` arm. A generic
 `map_err` accepting an ordinary error value would conflict with this rule.
 
 - Preserve layers in `map`. If `missing(1)` returns `None` of type `Int?`,
@@ -68,7 +68,7 @@ A bare error occurrence raises. To keep a failure as data, capture it in
   the whole list before calling `values` runs the remaining callbacks.
 - [Ordinary arguments](../spec/03-direct-calls.md) evaluate left to right.
   `result.unwrap_or(r, load())` calls `load` even on success.
-  `r catch { _ => load() }` delays it until failure. Similarly prefer
+  A `match` on `r` with an `Err(_) => load()` arm delays it until failure. Similarly prefer
   `o ?? load()` or `option.unwrap_or_else(o, load)` when work is conditional.
   See the counter tests for [options](../test/std/option.telos) and
   [results](../test/std/result.telos). Add a result-specific lazy helper

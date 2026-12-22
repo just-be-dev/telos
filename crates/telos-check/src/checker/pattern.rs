@@ -461,34 +461,43 @@ impl Checker<'_> {
         Ok(CoverageResult { missing, ..result })
     }
 
-    /// The constructors of a result no pattern names whose case has no values in any
-    /// result of `columns`.
+    /// The cases of a result no pattern names, `Ok` or `Err`, that have no values in any
+    /// result the patterns take apart.
     fn empty_cases(&self, rows: &[Vec<&Pattern>], columns: &[Ty]) -> Vec<String> {
         // Whether every result seen has no value in its `Ok`, and in its `Err`.
-        fn visit(store: &crate::types::Store, t: &Ty, empty: &mut [bool; 2], seen: &mut bool) {
-            match store.prune(t) {
-                Ty::Result(ok, row) => {
-                    *seen = true;
-                    let ok = store.prune(&ok);
-                    empty[0] &= matches!(ok, Ty::Never);
-                    empty[1] &= store.row_fixed(row) && store.row_names(row).is_empty();
-                    visit(store, &ok, empty, seen);
+        fn visit(store: &crate::types::Store, p: &Pattern, t: &Ty, empty: &mut [bool; 2]) {
+            match (&p.kind, store.prune(t)) {
+                (PatternKind::Alias { pattern, .. }, t) => visit(store, pattern, &t, empty),
+                (PatternKind::Or(ps), t) => ps.iter().for_each(|p| visit(store, p, &t, empty)),
+                (PatternKind::Tuple(ps), Ty::Tuple(ts)) => {
+                    ps.iter().zip(&ts).for_each(|(p, t)| visit(store, p, t, empty));
                 }
-                Ty::Option(t) => visit(store, &t, empty, seen),
-                Ty::Tuple(ts) => ts.iter().for_each(|t| visit(store, t, empty, seen)),
-                Ty::Int | Ty::Str | Ty::Bool | Ty::Unit | Ty::Never | Ty::Error(_) => {}
-                // Its values may hold other results.
-                _ => *empty = [false, false],
+                (PatternKind::Ctor { args, .. }, Ty::Option(t)) => {
+                    args.iter().for_each(|p| visit(store, p, &t, empty));
+                }
+                (PatternKind::Ctor { name, args }, Ty::Result(ok, row)) => {
+                    empty[0] &= matches!(store.prune(&ok), Ty::Never);
+                    empty[1] &= store.row_fixed(row) && store.row_names(row).is_empty();
+                    if name.name == "Ok" {
+                        args.iter().for_each(|p| visit(store, p, &ok, empty));
+                    }
+                }
+                // A result inside another type: its cases are not known here.
+                _ if p.names("Ok") || p.names("Err") => *empty = [false, false],
+                _ => {}
             }
         }
-        let (mut empty, mut seen) = ([true, true], false);
-        columns.iter().for_each(|t| visit(&self.store, t, &mut empty, &mut seen));
-        ["Ok", "Err"]
-            .into_iter()
-            .zip(empty)
-            .filter(|(n, empty)| seen && *empty && !rows.iter().flatten().any(|p| p.names(n)))
-            .map(|(n, _)| n.to_owned())
-            .collect()
+        let named = |n: &str| rows.iter().flatten().any(|p| p.names(n));
+        let named = [named("Ok"), named("Err")];
+        if named[0] == named[1] {
+            return Vec::new();
+        }
+        let mut empty = [true, true];
+        for row in rows {
+            row.iter().zip(columns).for_each(|(p, t)| visit(&self.store, p, t, &mut empty));
+        }
+        let case = usize::from(named[0]);
+        empty[case].then(|| ["Ok", "Err"][case].to_owned()).into_iter().collect()
     }
 
     #[allow(clippy::too_many_arguments)]

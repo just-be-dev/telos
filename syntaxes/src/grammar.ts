@@ -385,7 +385,6 @@ export const grammar = {
         { match: R`\b(?:while|loop|for)\b`, name: "keyword.control.loop.telos" },
         { match: R`\bin\b`, name: "keyword.control.loop.in.telos" },
         { match: R`\bmatch\b`, name: "keyword.control.match.telos" },
-        { match: R`\bcatch\b(?=\s*\{)`, name: "keyword.control.catch.telos" },
         { match: R`\bgiven\b`, name: "keyword.other.given.telos" },
         { match: R`\bas\b`, name: "keyword.other.as.telos" },
         { match: R`\b(?:true|false)\b`, name: "constant.language.boolean.telos" },

@@ -1,8 +1,8 @@
 // Error sets, recovery and guards (spec §8.4, §8.5, §2.3.4).
 //   node examples/run-recovery.js
-// `Lookup` names a set of errors; `Io` declares its errors as a group. A block
-// `catch` recovers what its body raises, including failures after host
-// requests; an arm may `return`, `break` or raise a replacement `caused_by`
+// `Lookup` names a set of errors; `Io` declares its errors as a group. A
+// capturing block `({ ... })` holds what its body raises as `Err`, including
+// failures after host requests; an arm of the `match` on it may `return`, `break` or raise a replacement `caused_by`
 // the original. Guarded arms never count toward coverage.
 error NotFound(id: Int)
 error Unavailable
@@ -26,23 +26,25 @@ fn find(id: Int) -> Result<Int, Lookup> requires Users {
 }
 
 fn lookup(id: Int) -> Result<Int, Gone> requires Users {
-    {
+    match ({
         let a = find(id)!
         let b = find(id + 1)!
         a + b
-    } catch {
-        NotFound(n) ?> n > 10 => return 1000
-        NotFound(n) => n
-        Unavailable as e => Gone caused_by e
+    }) {
+        Ok(value) => value
+        Err(NotFound(n)) ?> n > 10 => return 1000
+        Err(NotFound(n)) => n
+        Err(Unavailable as e) => Gone caused_by e
     }
 }
 
 fn first_found(limit: Int) -> Int requires Users {
     mut i = 0
     loop {
-        let v = (find(i)) catch {
-            NotFound(_) => -1
-            Unavailable => break -2
+        let v = match find(i) {
+            Ok(value) => value
+            Err(NotFound(_)) => -1
+            Err(Unavailable) => break -2
         }
         v > 0 ? {
             break v

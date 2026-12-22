@@ -559,7 +559,7 @@ fn records_and_unions(r: &mut Recorder) {
     r.ask("drop_program", &format!(r#"{{"program":{p}}}"#));
 }
 
-/// Error sets, block `catch` around host requests, `return` and `break` from
+/// Error sets, a capturing block around host requests, `return` and `break` from
 /// recovery arms, `caused_by` and guards (spec §8.4, §8.5, §2.3.4), as
 /// examples/run-recovery.js drives them; then the checker's rejections.
 fn recovery(r: &mut Recorder) {
@@ -602,7 +602,7 @@ fn recovery(r: &mut Recorder) {
         "error A\nerror S = A\nfn f() -> Result<Int, S> {\n    S\n}",
         "error A\nerror S = A | ..S",
         "fn f(n: Int) -> Int {\n    match n {\n        x ?> x > 0 => 1\n    }\n}",
-        "error A\nerror B\nfn f() -> Result<Int, A> { A }\nfn g() -> Int {\n    (f()) catch {\n        B => 1\n    }\n}",
+        "error A\nerror B\nfn f() -> Result<Int, A> { A }\nfn g() -> Int {\n    match f() {\n        Ok(n) => n\n        Err(B) => 1\n    }\n}",
         "effect E =\n    | Op\nimpl h() for E {\n    Op ?> true => ()\n}",
     ] {
         let request = format!(r#"{{"source":{}}}"#, quote(bad));

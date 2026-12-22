@@ -1,10 +1,10 @@
 {
   "format": "telos-conformance/1",
-  "title": "catch blocks are not supported by the reference",
+  "title": "catch is a syntax error",
   "source": "catch-block.telos",
-  "tier": "legacy",
-  "spec": ["§8.3"],
-  "quirk": "The spec defines `expr catch { ... }`; the prototype has no catch and rejects it as a syntax error.",
+  "tier": "normative",
+  "spec": ["§8.4"],
+  "note": "Recovery is a `match` on the result (§8.4); the message shows it.",
   "load": {
     "failure": {
       "kind": "syntax",
@@ -12,7 +12,7 @@
         "line": 4,
         "col": 12
       },
-      "message": "Expected a new line but found 'catch'"
+      "message": "catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line"
     }
   },
   "runs": []

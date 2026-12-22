@@ -3490,7 +3490,7 @@ fn label(x: Int?) {
             (string_content)))))))
 
 ==================
-Guarded match and catch arms
+Guarded match arms and a capturing block
 ==================
 fn choose(item) {
     match item {
@@ -3499,9 +3499,9 @@ fn choose(item) {
     }
 }
 fn recover() {
-    (find()) catch {
-        Missing(n) ?> n == 0 => 1
-        Missing(_) => 2
+    match ({ find()! }) {
+        Ok(n) ?> n == 0 => 1
+        Err(_) => 2
     }
 }
 ---
@@ -3536,12 +3536,15 @@ fn recover() {
     (parameters)
     (block
       (expression_statement
-        (catch_expression
+        (match_expression
           (parenthesized_expression
-            (call_expression
-              (identifier)
-              (arguments)))
-          (catch_arm
+            (block
+              (expression_statement
+                (postfix_expression
+                  (call_expression
+                    (identifier)
+                    (arguments))))))
+          (match_arm
             (constructor_pattern
               (type_identifier)
               (identifier))
@@ -3549,7 +3552,7 @@ fn recover() {
               (identifier)
               (integer))
             (integer))
-          (catch_arm
+          (match_arm
             (constructor_pattern
               (type_identifier)
               (wildcard_pattern))

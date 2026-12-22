@@ -48,22 +48,25 @@ fn test_ok() {
 
 // expect: (3, 0, 0)
 fn test_unwrap_or() {
-    let caught = (non_negative(-3)) catch {
-        _ => 0
+    let caught = match non_negative(-3) {
+        Ok(value) => value
+        Err(_) => 0
     }
     (result.unwrap_or(non_negative(3), 0), result.unwrap_or(non_negative(-3), 0), caught)
 }
 
-// The ordinary fallback argument runs even on success. A catch arm waits for failure.
+// The ordinary fallback argument runs even on success. An `Err` arm waits for failure.
 // expect: (3, 3, 11, 12)
 fn test_fallback_evaluation() {
     {
         let eager = result.unwrap_or(non_negative(3), Counter.Next)
-        let success = (non_negative(3)) catch {
-            _ => Counter.Next
+        let success = match non_negative(3) {
+            Ok(value) => value
+            Err(_) => Counter.Next
         }
-        let failure = (non_negative(-3)) catch {
-            _ => Counter.Next
+        let failure = match non_negative(-3) {
+            Ok(value) => value
+            Err(_) => Counter.Next
         }
         (eager, success, failure, Counter.Next)
     } given counting(10)
@@ -107,11 +110,12 @@ fn test_and_then() {
 
 // Recovering exhaustively from the combined set leaves a plain value.
 // expect: ["ok 5", "negative -5", "too big 50"]
-fn test_and_then_then_catch() {
+fn test_and_then_then_match() {
     list.map([5, -5, 50], fn(n: Int) {
-        let v = (bounded(n)) catch {
-            Negative(v) => return "negative {v}"
-            TooBig(v) => return "too big {v}"
+        let v = match bounded(n) {
+            Ok(value) => value
+            Err(Negative(v)) => return "negative {v}"
+            Err(TooBig(v)) => return "too big {v}"
         }
         "ok {v}"
     })

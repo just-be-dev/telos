@@ -335,20 +335,21 @@ fn main() {
   {
     slug: "recovery",
     group: "Errors",
-    title: "Recovering with catch",
+    title: "Recovering from errors",
     intro:
-      "`catch` turns an error back into a value. Put it after a block, with an arm for each error you want to handle.",
+      "A block in parentheses, `({ ... })`, holds its outcome as a `Result`: `Ok` with its value, or `Err` with the error raised inside it. Match it to turn an error back into a value.",
     explanation:
-      "If `price(id)!` succeeds, the block’s value is kept. If it raises `Missing`, the matching arm supplies `15` instead. Either way `quote` returns a plain `Int`, so its callers have no error to deal with.",
+      "If `price(id)!` succeeds, the `Ok` arm keeps the block’s value. If it raises `Missing`, the `Err` arm supplies `15` instead. Either way `quote` returns a plain `Int`, so its callers have no error to deal with.",
     challenge:
       "Give `quote` a second parameter for the fallback price. Open it in the REPL and try a few more calls.",
     source: `${lookup}
 
 fn quote(id: Int) -> Int {
-    {
+    match ({
         price(id)!
-    } catch {
-        Missing => 15
+    }) {
+        Ok(value) => value
+        Err(Missing) => 15
     }
 }
 

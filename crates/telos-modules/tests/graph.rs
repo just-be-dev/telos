@@ -294,8 +294,9 @@ fn first() -> Int { 0 }
 fn root(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }
 
 fn main() {
-    let caught = (pow(2, -1)) catch {
-        NegativeExponent(e) => e
+    let caught = match pow(2, -1) {
+        Ok(value) => value
+        Err(NegativeExponent(e)) => e
     }
     (
         option.map(iterate.first([3, 4]), fn(x: Int) { x + 1 }),
@@ -594,8 +595,9 @@ fn label(r: Result<Int, TooBig>) -> String {
 }
 
 fn main() {
-    let caught = (numbers.bounded(50, 7)) catch {
-        numbers.TooBig(limit) => limit
+    let caught = match numbers.bounded(50, 7) {
+        Ok(value) => value
+        Err(numbers.TooBig(limit)) => limit
     }
     (label(checked(3)), label(checked(30)), caught, numbers.bounded(99, 1))
 }
@@ -609,7 +611,7 @@ fn main() {
     run(numbers_host(main)).expect_err("distinct errors");
     // An error another module declares needs an import.
     let main =
-        "import util/numbers\nfn main() { (numbers.bounded(5, 1)) catch { TooBig(l) => l } }";
+        "import util/numbers\nfn main() { match numbers.bounded(5, 1) { Err(TooBig(l)) => l } }";
     rejects(numbers_host(main), "TooBig is not declared or imported in module main");
 }
 

@@ -1,13 +1,13 @@
 // std/result: working with results, `Result<A, E>` (spec §8.2).
 //
-// Prefer the language for errors: `r!` propagates, `catch` recovers, and a function
+// Prefer the language for errors: `r!` propagates, `match` recovers, and a function
 // that may fail just says so in its result type. These functions are for results
 // held as values: asking which case it is, converting to an option, transforming
 // the success without touching the error.
 //
 // The error set `E` passes through unchanged; `and_then` unions the two sets. An
 // error occurrence is never passed to a callback (an occurrence used alone re-raises
-// it, §8.1), so there is no `map_err` here: write `r catch { NotFound(id) => ... }`.
+// it, §8.1), so there is no `map_err` here: match `r` with an arm such as `Err(NotFound(id)) => ...`.
 //
 // Signatures are not annotated because a generic error-set parameter cannot be
 // written in this revision (`error-type-position`); the inferred types are the
@@ -43,7 +43,7 @@ pub fn ok(r) {
 }
 
 // The success value, or `fallback` for any error. The argument is evaluated even
-// on success. Use `r catch { _ => fallback() }` to run recovery only on failure.
+// on success. A `match` with `Err(_) => fallback()` runs recovery only on failure.
 // unwrap_or: fn(Result<A, E>, A) -> A
 pub fn unwrap_or(r, fallback) {
     match r {

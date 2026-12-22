@@ -63,7 +63,7 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 ## Examples
 
 - [ATM](examples/atm.telos) models authentication and withdrawals as a state machine.
-- [Error recovery](examples/recovery.telos) shows how to catch errors and recover from failed requests.
+- [Error recovery](examples/recovery.telos) shows how to match errors and recover from failed requests.
 - [Modules](examples/modules/README.md) splits programs into files with static imports, `pub` and `pub opaque`, and loads plugins through a fixture for the `Module<T>` effect.
 - [Standard library](std/README.md): `std/option`, `std/result`, `std/list`, `std/iterate`, `std/pair`, `std/int`, `std/string` and the test library `std/test`, written in Telos, with [a leaderboard](examples/std/leaderboard.telos) and [a checkout](examples/std/checkout.telos) built from them (`telos run examples/std/checkout.telos`, from any directory).
 - [Generic agent harness](examples/agent/README.md) runs four offline demos with one Telos loop, derived tool catalogs, scoped approval and replay.

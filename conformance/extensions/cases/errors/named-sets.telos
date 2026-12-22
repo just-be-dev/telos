@@ -28,7 +28,9 @@ fn open(path: String) -> Result<String, FileError> {
 }
 
 fn recover(path: String) -> Result<String, PermissionDenied> {
-    (open(path)) catch {
-        FileNotFound(_) => "default"
-    }!
+    match open(path) {
+        Ok(value) => value
+        Err(FileNotFound(_)) => "default"
+        Err(err) => err
+    }
 }

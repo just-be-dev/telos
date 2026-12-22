@@ -200,7 +200,6 @@
 "for" @keyword
 
 [
-  "catch"
   "match"
   "in"
   "while"

@@ -18,8 +18,9 @@ fn total(shapes: List<s.Shape>) -> Result<Int, s.Negative> {
 
 fn main() {
     let id = following(following(first()))
-    let bad = (geometry.area(geometry.Square(-2))) catch {
-        s.Negative(size) => size
+    let bad = match geometry.area(geometry.Square(-2)) {
+        Ok(value) => value
+        Err(s.Negative(size)) => size
     }
     (total([geometry.Circle(1), s.Square(2)]), number(id), geometry.ids.number(id), bad)
 }

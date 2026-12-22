@@ -80,8 +80,9 @@ fn area_of_square(side: Int) -> Result<Int, NegativeExponent> {
 
 // expect: (Ok(49), -2)
 fn test_pow_propagates() {
-    let recovered = (int.pow(7, -2)) catch {
-        NegativeExponent(e) => e
+    let recovered = match int.pow(7, -2) {
+        Ok(value) => value
+        Err(NegativeExponent(e)) => e
     }
     (area_of_square(7), recovered)
 }

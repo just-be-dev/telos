@@ -462,12 +462,12 @@ fn outline_lists_error_sets_as_written() {
 }
 
 #[test]
-fn catch_caused_by_and_guards_run_through_the_session() {
+fn recovery_caused_by_and_guards_run_through_the_session() {
     let mut s = Session::new();
     let source = "error NotFound(id: Int)\nerror Unavailable\nerror Gone\nerror Lookup = NotFound | Unavailable\n\
 fn find(n: Int) -> Result<Int, Lookup> {\n    match n {\n        0 => NotFound(0)\n        1 => Unavailable\n        _ => n\n    }\n}\n\
-fn partial(n: Int) -> Result<Int, Unavailable> {\n    (find(n)) catch {\n        NotFound(id) ?> id == 0 => 100\n        NotFound(_) => 200\n    }\n}\n\
-fn block(n: Int) -> Result<Int, Gone> {\n    {\n        let x = find(n)!\n        x * 2\n    } catch {\n        NotFound(_) => 0\n        Unavailable as e => Gone caused_by e\n    }\n}";
+fn partial(n: Int) -> Result<Int, Unavailable> {\n    match find(n) {\n        Ok(v) => v\n        Err(NotFound(id)) ?> id == 0 => 100\n        Err(NotFound(_)) => 200\n        Err(e) => e\n    }\n}\n\
+fn block(n: Int) -> Result<Int, Gone> {\n    match ({\n        let x = find(n)!\n        x * 2\n    }) {\n        Ok(v) => v\n        Err(NotFound(_)) => 0\n        Err(Unavailable as e) => Gone caused_by e\n    }\n}";
     let mut quoted = String::new();
     telos_wasm::json::write_string(&mut quoted, source);
     let loaded = ask(&mut s, "load", &format!(r#"{{"source":{quoted}}}"#));
@@ -510,11 +510,6 @@ fn error_set_misuse_is_located_by_the_checker() {
             "propagate-non-result",
             (4, 15),
         ),
-        (
-            "error A\nfn f() -> Int {\n    (1) catch {\n        _ => 2\n    }\n}",
-            "propagate-non-result",
-            (3, 6),
-        ),
     ] {
         let mut quoted = String::new();
         telos_wasm::json::write_string(&mut quoted, source);
@@ -533,7 +528,7 @@ fn error_set_misuse_is_located_by_the_checker() {
     );
     let r = ask(&mut s, "outline", &format!(r#"{{"source":{quoted}}}"#));
     assert!(r.starts_with(r#"{"error":{"kind":"syntax""#), "{r}");
-    assert!(r.contains("Guards are allowed on match and catch arms only"), "{r}");
+    assert!(r.contains("Guards are allowed on match arms only"), "{r}");
     assert!(r.contains(r#""loc":{"line":4,"col":7}"#), "{r}");
 }
 

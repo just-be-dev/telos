@@ -24,8 +24,9 @@ effect Payments =
     | Charge(order: String, total: Int) -> Result<String, Declined>
 
 fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires Payments {
-    (Payments.Charge(order, total)) catch {
-        Declined(_) as err => PaymentFailed(order) caused_by err
+    match Payments.Charge(order, total) {
+        Ok(value) => value
+        Err(Declined(_) as err) => PaymentFailed(order) caused_by err
     }
 }
 

@@ -50,7 +50,7 @@ fn f() { 1.5 + 0.0..2.5 }
 Cause chains
 ================================================================================
 
-fn f() { lookup() catch { err => Timeout caused_by err } }
+fn f() { match lookup() { Err(err) => Timeout caused_by err } }
 
 --------------------------------------------------------------------------------
 
@@ -60,12 +60,14 @@ fn f() { lookup() catch { err => Timeout caused_by err } }
     (parameters)
     (block
       (expression_statement
-        (catch_expression
+        (match_expression
           (call_expression
             (identifier)
             (arguments))
-          (catch_arm
-            (identifier)
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
             (caused_by_expression
               (type_identifier)
               (identifier))))))))
