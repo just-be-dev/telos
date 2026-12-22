@@ -64,7 +64,7 @@ describe("homepage highlighting", () => {
     const toks = tokenize(LANDING_SOURCE);
     expect(toks.map((t) => t.text).join("")).toBe(LANDING_SOURCE);
     expect(toks).toContainEqual({ text: "effect", style: "keyword" });
-    expect(toks).toContainEqual({ text: "Counter", style: "typeName" });
+    expect(toks).toContainEqual({ text: "Shop", style: "typeName" });
   });
 });
 

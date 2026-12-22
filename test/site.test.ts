@@ -30,6 +30,30 @@ describe("landing example", () => {
   it("passes the static checker", () => {
     expectVerified("landing", LANDING_SOURCE);
   });
+
+  // The edits the page suggests under the editor, and what it says each one does.
+  const edited = (from: string, to: string) => {
+    expect(LANDING_SOURCE).toContain(from);
+    return LANDING_SOURCE.replace(from, to);
+  };
+
+  it("answers differently with another handler value", () => {
+    const repl = ReplEngine.fromModule(module);
+    repl.submit(edited("fixed_stock(1)", "fixed_stock(12)"));
+    expect(repl.submit("main()")).toEqual({ type: "value", text: '"tea: 12 left"' });
+  });
+
+  it("asks the host when the handler is deleted", () => {
+    const repl = ReplEngine.fromModule(module);
+    repl.submit(edited(" given fixed_stock(1)", ""));
+    expect(repl.submit("main()")).toMatchObject({ type: "request", effect: "Shop", op: "Stock" });
+    expect(repl.answer("12")).toEqual({ type: "value", text: '"tea: 12 left"' });
+  });
+
+  it("rejects a signature that hides the effect", () => {
+    const report = telos.check(edited("requires Shop", "requires {}"));
+    expect(report.status).toBe("rejected");
+  });
 });
 
 describe("language tour", () => {
@@ -43,7 +67,7 @@ describe("language tour", () => {
     unions: "3",
     effects: "(42, true)",
     handlers: '"Hello, Ada!"',
-    state: LANDING_RESULT,
+    state: "((10, 11), (12, 13))",
     machines: "(true, false)",
     errors: "(Ok(40), Err(Missing))",
     recovery: "(20, 15)",

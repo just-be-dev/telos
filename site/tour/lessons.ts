@@ -1,4 +1,3 @@
-import { LANDING_SOURCE } from "../source.ts";
 import { conditionals } from "./choices.ts";
 import type { Section } from "./Explorer.ts";
 import { functions } from "./functions.ts";
@@ -276,7 +275,26 @@ fn main() {
       "`counting_from(10)` starts `current` at 10. Each `Next` returns the current value and then adds one. `given` installs one handler for the whole of `(pair(), pair())`, so all four calls share it and the numbers keep climbing.",
     challenge:
       "Start the counter at `100`. Work out the second pair before you look at the result.",
-    source: LANDING_SOURCE,
+    source: `effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn pair() -> (Int, Int) {
+    (Counter.Next, Counter.Next)
+}
+
+fn main() {
+    (pair(), pair()) given counting_from(10)
+}`,
   },
   {
     slug: "machines",

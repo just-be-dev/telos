@@ -152,6 +152,13 @@ p {
   content: "› ";
   color: var(--green);
 }
+/* Code inside a sentence. The page is monospace already, so only the tint marks it. */
+p code,
+.points code {
+  font: inherit;
+  background: var(--bg1);
+  padding: 0 0.5ch;
+}
 .code {
   margin: 1rem 0;
   padding: 1rem 2ch;
@@ -227,6 +234,13 @@ p {
   --editor-height: 30rem;
   margin: 1rem 0;
   border: 1px solid var(--fg2);
+}
+/* Hold the editor's height while it replaces the static copy, so the text below
+   the example doesn't jump up and back. */
+@media (scripting: enabled) {
+  #playground {
+    min-height: 32.5rem;
+  }
 }
 @media (prefers-color-scheme: dark) {
   .home .workbench {
@@ -353,12 +367,22 @@ p {
     border-left: 0;
     border-top: 1px solid var(--fg2);
   }
+  /* Room for a request and its answer box, so the text below stays put when the
+     output changes. */
+  .home .response {
+    min-height: 10rem;
+  }
   .home .keys {
     display: none;
   }
   .home .workbench {
     --editor-size: 0.85rem;
     --editor-height: 34rem;
+  }
+}
+@media (max-width: 720px) and (scripting: enabled) {
+  #playground {
+    min-height: 42.5rem;
   }
 }
 .foot {

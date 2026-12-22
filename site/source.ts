@@ -1,28 +1,26 @@
-// The program the landing page shows. test/site.test.ts runs it, so the page
-// never claims output the interpreter does not produce.
-export const LANDING_SOURCE = `effect Counter =
-    | Next -> Int
+// The program the landing page shows. test/site.test.ts runs it and each edit the
+// page suggests, so the page never claims output the interpreter does not produce.
+export const LANDING_SOURCE = `effect Shop =
+    | Stock(item: String) -> Int
 
-impl counting_from(start: Int) for Counter {
-    mut current = start
-
-    Next => {
-        let value = current
-        current = current + 1
-        value
+fn label(item: String) -> String requires Shop {
+    match Shop.Stock(item) {
+        0 => "{item}: sold out"
+        1 => "{item}: last one"
+        n => "{item}: {n} left"
     }
 }
 
-fn pair() -> (Int, Int) {
-    (Counter.Next, Counter.Next)
+impl fixed_stock(count: Int) for Shop {
+    Stock(item) => count
 }
 
 fn main() {
-    (pair(), pair()) given counting_from(10)
+    label("tea") given fixed_stock(1)
 }`;
 
 /** What \`main()\` prints for LANDING_SOURCE. */
-export const LANDING_RESULT = "((10, 11), (12, 13))";
+export const LANDING_RESULT = '"tea: last one"';
 
 export const GITHUB_URL = "https://github.com/just-be-dev/telos";
 export const REPL_PATH = "/repl/";
