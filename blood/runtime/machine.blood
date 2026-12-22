@@ -24,7 +24,10 @@ pub fn run(mut m: Machine, budget: u64) -> u64 {
     loop {
         let out: u64 = try { burst(mut m)? } catch { Trap {} => OUT_FAILED }
         if out != OUT_FAILED { return out }
-        if !unwinds_defect(m) { return OUT_FAILED }
+        if !unwinds_defect(m) {
+            keep_primary(mut m)
+            return OUT_FAILED
+        }
         // A defect inside cleanup scopes unwinds them first.
         if std.mem.take(mut m.defect) is .Some(d) {
             m.defects.push(d.clone())
@@ -39,14 +42,29 @@ fn burst(mut m: Machine) -> u64 fails { Trap } {
         match m.mode {
             M_EVAL => eval(mut m)?
             M_RETURN => {
+                if m.k == 0 && m.sched.failing is .Some(d) {
+                    m.sched.failing = .None
+                    m.defect = .Some(m.defects[d].clone())
+                    fail Trap {}
+                }
                 if m.k == 0 { return if m.cancelled { OUT_CANCELLED } else { OUT_DONE } }
                 resume(mut m)?
             }
             M_FAIL => unwind(mut m)?
             M_TRANSFER => leave(mut m)?
-            _ => fail internal(mut m, "the run has ended")
+            _ => {
+                if !between_turns(m) { fail internal(mut m, "the run has ended") }
+                if !switch_task(mut m)? {
+                    if load_request(mut m) { return OUT_SUSPENDED }
+                    fail trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
+                }
+            }
         }
-        if m.pending { return OUT_SUSPENDED }
+        if m.pending {
+            if !m.sched.forked { return OUT_SUSPENDED }
+            // A task waits on the host; the others run meanwhile.
+            suspend_task(mut m)?
+        }
         if m.depth > m.limits.max_frames {
             fail trap(mut m, "frame-limit", "Recursion too deep: the run exceeded its limit of ${m.limits.max_frames} frames", 0)
         }
@@ -67,7 +85,7 @@ fn unwinds_defect(m: Machine) -> bool {
     let f = m.k
     while f != 0 {
         let k = kind_of(m, f)
-        if k == F_BRACKET || k == F_RELEASE || (k >= F_MEMBER && k <= F_COMPLETION) { return true }
+        if k == F_BRACKET || k == F_RELEASE || k == F_TASK_SCOPE || k == F_TASK_BASE || (k >= F_MEMBER && k <= F_COMPLETION) { return true }
         f = at(m, f, 0)
     }
     false
@@ -904,6 +922,11 @@ fn unwind(mut m: Machine) fails { Trap } {
         if k == F_BRACKET { return leave_bracket(mut m, NX_FAIL, m.val, 0, 0)? }
         if k >= F_MEMBER && k <= F_COMPLETION {
             if unwind_handler(mut m, k)? { return }
+        } else if k == F_TASK_BASE {
+            // An actor's setup failed on its owner task: the owner's exit.
+            pop(mut m)
+            let e = err_value(mut m, m.val)
+            return exit_task(mut m, e)?
         } else { pop(mut m) }
     }
     fail internal(mut m, "an expected error escaped its function")
@@ -926,6 +949,23 @@ fn leave(mut m: Machine) fails { Trap } {
             return proceed(mut m, a >> 3, b, c, d)
         }
         if k == F_BRACKET { return leave_bracket(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
+        if k == F_TASK_SCOPE {
+            // Leaving a task scope cancels its children and waits for them.
+            let scope = m.heap[i + 2] >> 3
+            pop(mut m)
+            return close_tasks(mut m, scope, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))?
+        }
+        if k == F_ACTOR { return leave_actor(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
+        if k == F_TASK_BASE {
+            pop(mut m)
+            if t == TR_CANCEL { return end_task(mut m, EX_CANCELLED, UNIT)? }
+            if t == TR_DEFECT {
+                // A defect ends its task, then fails the whole run.
+                fail_tasks(mut m, m.t_id)
+                return end_task(mut m, EX_CANCELLED, UNIT)?
+            }
+            fail trap(mut m, "control", "A control transfer left a forked task: its target is in another task", 0)
+        }
         if k == F_RELEASE {
             let nk = m.heap[i + 3] >> 3
             let a = m.heap[i + 4] >> 3

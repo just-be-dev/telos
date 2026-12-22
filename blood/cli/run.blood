@@ -34,10 +34,32 @@ fn last_defect(m: rt.Machine) -> str {
     if m.defect is .Some(d) { failed(d) } else { host("Internal error: a failure without a diagnostic") }
 }
 
+fn unhandled(effect: str, op: str) -> core.Diagnostic { core.Diagnostic.error(.Host, "host-call", "Unhandled operation $effect.$op: the host does not provide $effect", .None) }
+
+/// End the run at the first request its tasks issued since the last call of an effect the host
+/// does not grant. `true`: it did; run it on.
+fn refuse_ungranted(mut s: Session) -> bool fails { rt.Refused } {
+    let issued = std.mem.take(mut s.machine.sched.issued)
+    for r in issued {
+        let effect: str = s.machine.syms[s.machine.effects[r.1].name].clone()
+        if s.granted.contains(effect) { continue }
+        let op: str = s.machine.syms[s.machine.effects[r.1].ops[r.2].name].clone()
+        if !rt.fail_request(mut s.machine, r.0, unhandled(effect, op)) {
+            // Withdrawn in the step that issued it, as the Rust façade answers.
+            fail rt.Refused { message: "token was already completed or cancelled" }
+        }
+        return true
+    }
+    false
+}
+
 /// Run until the execution ends or waits on the host.
-fn drive(mut s: Session) -> str {
+fn drive(mut s: Session) -> str fails { rt.Refused } {
     loop {
         let out = rt.run(mut s.machine, std.u64.MAX)
+        if s.machine.sched.forked {
+            if refuse_ungranted(mut s)? { continue }
+        }
         if out == rt.OUT_DONE {
             let line: str = "{\"done\":"
             rt.value_to(s.machine, mut line, s.machine.val)
@@ -60,7 +82,7 @@ fn drive(mut s: Session) -> str {
                 return line
             }
             // An ungranted operation ends the run as a defect, so its open scopes release first.
-            rt.fail_run(mut s.machine, core.Diagnostic.error(.Host, "host-call", "Unhandled operation $effect.$op: the host does not provide $effect", .None))
+            rt.fail_run(mut s.machine, unhandled(effect, op))
         }
     }
 }
@@ -115,7 +137,7 @@ fn call(mut s: Session, name: str, c: std.json.Value) -> str fails { rt.Refused 
     for v in values { s.machine.args.push(v) }
     let started = try { rt.start(mut s.machine, name)?; true } catch { rt.Trap {} => false }
     if !started { return last_defect(s.machine) }
-    drive(mut s)
+    drive(mut s)?
 }
 
 fn resume(mut s: Session, v: std.json.Value) -> str fails { rt.Refused } {
@@ -131,7 +153,7 @@ fn resume(mut s: Session, v: std.json.Value) -> str fails { rt.Refused } {
     s.pending = false
     s.consumed = "resumed"
     rt.answer(mut s.machine, value)
-    drive(mut s)
+    drive(mut s)?
 }
 
 fn signature(s: Session, name: str) -> str {
@@ -157,7 +179,7 @@ fn command(mut s: Session, line: str) -> str fails { rt.Refused, std.json.Bad } 
             s.pending = false
             s.consumed = "cancelled"
         }
-        return drive(mut s)
+        return drive(mut s)?
     }
     if c.get_view("resume") is .Some(v) { return resume(mut s, v)? }
     host("unknown command: $line")

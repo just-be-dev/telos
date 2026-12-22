@@ -619,6 +619,7 @@ pub fn reset(mut m: Machine) {
     m.work.clear()
     m.binds.clear()
     m.rec.clear()
+    m.sched = Sched.new()
 }
 
 /// Start the function `name` on `m.args`: the host receives an `error` result as a value.
@@ -627,8 +628,10 @@ pub fn start(mut m: Machine, name: str) fails { Trap } {
     apply(mut m, f, 0, true)?
 }
 
-/// Answer the pending host request with a checked value.
+/// Answer the pending host request with a checked value. With tasks (tasks.blood) that is the
+/// oldest one, the only one the protocol reports.
 pub fn answer(mut m: Machine, v: u64) {
+    if between_turns(m) { return answer_task(mut m, v) }
     m.pending = false
     m.pend_args.clear()
     let capture = m.pend_capture
@@ -638,6 +641,7 @@ pub fn answer(mut m: Machine, v: u64) {
 /// Cancel the pending host request (§10). `false`: a release is running, so the cancellation
 /// waits for it and the request stays pending.
 pub fn cancel(mut m: Machine) -> bool {
+    if between_turns(m) { return cancel_tasks(mut m) }
     if releasing(m) {
         m.cancel_requested = true
         return false

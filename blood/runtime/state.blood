@@ -53,6 +53,18 @@ pub const F_ACQUIRE: u64 = 72   // [release, body]
 pub const F_BRACKET: u64 = 73   // [release, resource, wrap]
 pub const F_RELEASE: u64 = 74   // [wrap, next...]
 pub const F_UNWOUND: u64 = 75   // [next...]
+// tasks.blood, actors.blood, wait.blood
+pub const F_TASK_SCOPE: u64 = 76 // [scope, closing, next...]
+/// The bottom of a forked task's stack: its callback's value is its exit.
+pub const F_TASK_BASE: u64 = 77 // []
+pub const F_TASK_START: u64 = 78 // [f]
+pub const F_ACTOR: u64 = 79     // [scope, owner, service, phase, four words]
+pub const F_ACTOR_START: u64 = 80 // [config, service]
+pub const F_ACTOR_SERVE: u64 = 81 // [service]
+pub const F_ACTOR_REPLY: u64 = 82 // [reply address, service]
+pub const F_ACTOR_CALL: u64 = 83 // [capture]
+pub const F_WAIT: u64 = 84      // [the transforms of each alternative, innermost first...]
+pub const F_WAIT_MAP: u64 = 85  // [f]
 
 /// The words of a frame of gathered operands before its slots:
 /// `[env, a, b, filled, slots...]`.
@@ -181,6 +193,8 @@ pub struct Machine {
     pub causes: Vec<u64>
     pub defect: Option<core.Diagnostic>
     pub defects: Vec<core.Diagnostic>
+    /// The other tasks, once the run forked; the registers above are the current one's.
+    pub sched: Sched
 }
 
 pub fn Machine.new() -> Machine {
@@ -194,7 +208,7 @@ pub fn Machine.new() -> Machine {
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304
         bigs: [], big_free: [], big_mark: [], big_pinned: 0, scopes: 0, live_scopes: 0, collections: 0
         limits: Limits {}, boundaries: 0, pending: false, pend_effect: 0, pend_op: 0, pend_capture: false, pend_args: []
-        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: []
+        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: [], sched: Sched.new()
     }
     m.wild = m.code.len()
     m.code.push(P_WILD)

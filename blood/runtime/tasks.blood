@@ -1,0 +1,335 @@
+/// Structured concurrency on the evaluator (port of tasks.rs; spec §9, §9.1): `Task.scope`,
+/// `Task.Fork`, `tasks.Fork` and `handle.Join`.
+///
+/// A run starts with one fiber, the machine's registers. The first `Task.scope` makes the
+/// running code the root task. From then on the registers belong to the current task and every
+/// other task's are parked in the scheduler. All tasks share the run's heap; a fork's frames
+/// start at a `F_TASK_BASE` of their own, so a stack is a link here too.
+///
+/// A task whose operation reaches the host parks; when no task can run, the run waits on the
+/// host or is deadlocked. Cancellation is delivered at turn boundaries and when a task waits;
+/// a task in a release defers it.
+namespace rt
+
+/// Whether the machine is between turns.
+fn between_turns(m: Machine) -> bool { m.sched.forked && m.sched.current == NO_TASK }
+
+/// Make the running code the root task, once.
+fn ensure_tasks(mut m: Machine) fails { Trap } {
+    if m.sched.forked { return }
+    m.sched = Sched.new()
+    m.sched.forked = true
+    let _ = spawn(mut m, [], NO_TASK, idle_fiber())
+    let _ = next_turn(mut m)?
+}
+
+/// Put the registers into the slot of the parked task `id`; no task is current.
+fn park_registers(mut m: Machine, id: u64) {
+    m.sched.tasks[id].fiber.k = m.k
+    m.sched.tasks[id].fiber.depth = m.depth
+    m.sched.tasks[id].fiber.ctx = m.ctx
+    m.sched.tasks[id].fiber.prompt = m.prompt
+    m.sched.tasks[id].fiber.mode = M_STOPPED
+    m.sched.tasks[id].fiber.pending = m.pending
+    m.sched.tasks[id].fiber.effect = m.pend_effect
+    m.sched.tasks[id].fiber.op = m.pend_op
+    m.sched.tasks[id].fiber.capture = m.pend_capture
+    m.sched.tasks[id].fiber.args = m.pend_args.clone()
+    m.sched.tasks[id].fiber.cancel_requested = m.cancel_requested
+    clear_registers(mut m)
+}
+
+fn clear_registers(mut m: Machine) {
+    m.k = 0
+    m.depth = 0
+    m.ctx = 0
+    m.prompt = 0
+    m.val = 0
+    m.env = 0
+    m.t_val = 0
+    m.mode = M_STOPPED
+    m.pending = false
+    m.pend_args.clear()
+    m.cancel_requested = false
+}
+
+/// Start the next turn: load the front of the ready queue and give it what it resumes with.
+/// `false`: no task can run.
+fn switch_task(mut m: Machine) -> bool fails { Trap } {
+    let id = next_turn(mut m)?
+    if id == NO_TASK { return false }
+    // Another task may have changed a list this one had lent (data.blood).
+    m.token_floor = raw(m.tokens)
+    m.k = m.sched.tasks[id].fiber.k
+    m.depth = m.sched.tasks[id].fiber.depth
+    m.ctx = m.sched.tasks[id].fiber.ctx
+    m.prompt = m.sched.tasks[id].fiber.prompt
+    m.mode = m.sched.tasks[id].fiber.mode
+    m.val = UNIT
+    m.pending = m.sched.tasks[id].fiber.pending
+    m.pend_effect = m.sched.tasks[id].fiber.effect
+    m.pend_op = m.sched.tasks[id].fiber.op
+    m.pend_capture = m.sched.tasks[id].fiber.capture
+    m.pend_args = std.mem.take(mut m.sched.tasks[id].fiber.args)
+    m.cancel_requested = m.sched.tasks[id].fiber.cancel_requested
+    let w = take_resume(mut m, id)
+    let top: u64 = if m.k == 0 { 0 } else { kind_of(m, m.k) }
+    match w.kind {
+        W_NONE => {}
+        W_VALUE => {
+            forget_waits(mut m, id)
+            if top == F_WAIT { wake_wait(mut m, w.branch, w.value)? } else if m.pending { answer(mut m, w.value) } else {
+                // An actor's reply (§9.4.1).
+                give(mut m, w.value)
+            }
+        }
+        W_RECEIVED | W_JOINED => {
+            if top == F_ACTOR_SERVE || (top == F_ACTOR && field(m, m.k, 4) == PH_STARTING) { wake_actor(mut m, w)? } else if w.kind == W_JOINED {
+                joined(mut m, w, 0)?
+            } else { fail internal(mut m, "unexpected mailbox delivery") }
+        }
+        W_SETTLED => give(mut m, UNIT)
+        _ => {
+            cancel_current(mut m, id)
+            return true
+        }
+    }
+    if take_cancellation(mut m, id) { cancel_current(mut m, id) }
+    true
+}
+
+fn forget_waits(mut m: Machine, task: u64) {
+    let old = std.mem.take(mut m.sched.host)
+    for w in old { if w.task != task { m.sched.host.push(w) } }
+}
+
+/// Task `id`, the current one, was cancelled while it waited: withdraw its request and unwind
+/// it, unless a release is running (masking).
+fn cancel_current(mut m: Machine, id: u64) {
+    forget_waits(mut m, id)
+    m.pending = false
+    m.pend_args.clear()
+    if releasing(m) { m.cancel_requested = true } else { transfer(mut m, TR_CANCEL, 0, 0) }
+}
+
+/// Issue the host request `effect`/`op` of `task` as alternative `branch` of decision `key`.
+fn issue(mut m: Machine, key: u64, task: u64, branch: u64, leaf: u64, effect: u64, op: u64) {
+    let id = m.sched.next_request
+    m.sched.next_request += 1
+    m.sched.host.push(HostWait { id, key, task, branch, leaf })
+    m.sched.issued.push((id, effect, op))
+}
+
+/// The current task's operation reached the host: park it on a fresh decision.
+fn suspend_task(mut m: Machine) fails { Trap } {
+    let id = current_task(mut m)?
+    let t = coordinate(mut m)?
+    let key = t.me
+    if commit(mut m, move t).kind != W_NONE {
+        // Cancelled before it could wait: the request is never issued.
+        return cancel_current(mut m, id)
+    }
+    issue(mut m, key, id, 0, 0, m.pend_effect, m.pend_op)
+    park_registers(mut m, id)
+}
+
+/// Continue with the value a join observes in `w`.
+fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
+    if w.aux == EX_SUCCESS { return give(mut m, w.value) }
+    if w.aux == EX_FAILURE {
+        let e = err_value(mut m, w.value)
+        return give(mut m, e)
+    }
+    fail trap(mut m, "control", "Joined a task that was cancelled; it has no value (provisional)", site)
+}
+
+/// `Task.scope(f)`.
+fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
+    ensure_tasks(mut m)?
+    let scope = open_scope(mut m)?
+    m.sched.tasks[m.sched.current].fiber.scopes.push(scope)
+    let i = push(mut m, F_TASK_SCOPE, 0, 6)
+    m.heap[i] = raw(scope)
+    for j in 1..6 { m.heap[i + j] = 0 }
+    m.args.clear()
+    let closure = is_imm(f, IMM_FN) || is_obj(m, f, O_CLOSURE)
+    if closure && arity_of(m, f) == 1 { m.args.push(imm(IMM_BUILTIN, B_TASK_SCOPE_VALUE | (scope << 6))) }
+    apply(mut m, f, site, true)?
+}
+
+/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's id + 1).
+fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
+    let scope = target - (if target == 0 { 0 } else { 1 })
+    let n: u64 = if m.sched.forked { m.sched.tasks[m.sched.current].fiber.scopes.len() } else { 0 }
+    if target == 0 && n > 0 { scope = m.sched.tasks[m.sched.current].fiber.scopes[n - 1] }
+    if !m.sched.forked || (target == 0 && n == 0) { fail trap(mut m, "control", "Task.Fork outside a Task.scope of the current task", site) }
+    if !m.sched.tasks[m.sched.current].fiber.scopes.contains(scope) {
+        fail trap(mut m, "control", "tasks.Fork on a scope that has closed or belongs to another task", site)
+    }
+    let fiber = forked_fiber(mut m, F_TASK_START, f, 0)
+    let id = fork_into(mut m, scope, move fiber)?
+    give(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (id << 6)))
+}
+
+/// The registers of a new task: a base under a start frame of `kind`, in the handler context
+/// of the fork site (§9 rule 2) and without its prompts.
+fn forked_fiber(mut m: Machine, kind: u64, a: u64, b: u64) -> Fiber {
+    let k = m.k
+    let depth = m.depth
+    m.k = 0
+    push0(mut m, F_TASK_BASE, 0)
+    if kind == F_TASK_START { push1(mut m, kind, 0, a) } else { push2(mut m, kind, 0, a, b) }
+    let fiber = idle_fiber()
+    fiber.k = m.k
+    fiber.depth = 2
+    fiber.ctx = m.ctx
+    fiber.mode = M_RETURN
+    m.k = k
+    m.depth = depth
+    fiber
+}
+
+/// `object.name` on the builtin `b`; `false` if it is no task value.
+fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Trap } {
+    let kind = (b >> 8) & 63
+    let id = b >> 14
+    if kind != B_TASK_HANDLE && kind != B_TASK_SCOPE_VALUE { return false }
+    if kind == B_TASK_HANDLE && m.syms[name] == "Join" {
+        join_task(mut m, id, site)?
+        return true
+    }
+    if kind == B_TASK_SCOPE_VALUE && m.syms[name] == "Fork" {
+        give(mut m, imm(IMM_BUILTIN, B_TASK_FORK | ((id + 1) << 6)))
+        return true
+    }
+    fail trap(mut m, "unknown-operation", "A ${builtin_name(kind)} has no member ${m.syms[name]}", site)
+}
+
+/// `handle.Join`: the child's value, now or once it exits.
+fn join_task(mut m: Machine, task: u64, site: u64) fails { Trap } {
+    if !m.sched.forked { fail internal(mut m, "a task handle without tasks") }
+    let id = current_task(mut m)?
+    let t = coordinate(mut m)?
+    if m.sched.tasks[task].state == TS_GONE { fail trap(mut m, "control", "Joined a task whose scope has closed", site) }
+    offer_join(m, mut t, task, 0)
+    let w = commit(mut m, move t)
+    if w.kind == W_NONE { return park_registers(mut m, id) }
+    if w.kind == W_JOINED { return joined(mut m, w, site)? }
+    cancel_current(mut m, id)
+}
+
+/// The callback of `scope` finished with a `Next`: wait for the children, then complete.
+fn close_tasks(mut m: Machine, scope: u64, kind: u64, a: u64, b: u64, c: u64) fails { Trap } {
+    // Leaving early (a failure or a transfer) cancels the children first.
+    let failed = kind == NX_VALUE && ctor_of(m, a) == C_ERR
+    if failed || kind != NX_VALUE { cancel_scope(mut m, scope) }
+    let id = current_task(mut m)?
+    let failures: Vec<u64> = []
+    if !close_scope(mut m, scope, mut failures)? {
+        let i = push(mut m, F_TASK_SCOPE, 0, 6)
+        m.heap[i] = raw(scope)
+        m.heap[i + 1] = raw(1)
+        m.heap[i + 2] = raw(kind)
+        m.heap[i + 3] = a
+        m.heap[i + 4] = b
+        m.heap[i + 5] = c
+        return park_registers(mut m, id)
+    }
+    let _ = (try m.sched.tasks[id].fiber.scopes.pop()).ok()
+    // The first failure of a child is the scope's result; the others are secondary causes.
+    let result = kind == NX_VALUE && !failed && failures.len() > 0
+    let from: u64 = if result { 1 } else { 0 }
+    for i in from..failures.len() { m.causes.push(failures[i]) }
+    if kind != NX_VALUE { return proceed(mut m, kind, a, b, c) }
+    let v = if result { err_value(mut m, failures[0]) } else if is_result(m, a) { a } else { ok_value(mut m, a) }
+    give(mut m, v)
+}
+
+/// The current task's callback returned `v`: `Err(e)` is a failure.
+fn exit_task(mut m: Machine, v: u64) fails { Trap } {
+    if ctor_of(m, v) == C_ERR { end_task(mut m, EX_FAILURE, at(m, v, 0))? } else { end_task(mut m, EX_SUCCESS, v)? }
+}
+
+fn end_task(mut m: Machine, exit: u64, v: u64) fails { Trap } {
+    let id = current_task(mut m)?
+    m.sched.tasks[id].fiber.scopes.clear()
+    exit_current(mut m, exit, v)?
+    clear_registers(mut m)
+}
+
+/// Defect `d` ends the run (§2.5): keep the first as the primary outcome and cancel the run
+/// from the root, so that every task runs its cleanup first.
+fn fail_tasks(mut m: Machine, d: u64) {
+    if m.sched.failing is .Some(_) { defect_cause(mut m, d) } else { m.sched.failing = .Some(d) }
+    m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
+}
+
+/// The run ends with `m.defect`: an earlier defect of a forked task stays primary.
+fn keep_primary(mut m: Machine) {
+    if m.sched.failing is .Some(d) {
+        m.sched.failing = .None
+        if std.mem.take(mut m.defect) is .Some(x) {
+            m.defects.push(move x)
+            defect_cause(mut m, m.defects.len() - 1)
+        }
+        m.defect = .Some(m.defects[d].clone())
+    }
+}
+
+// --- the host's side --------------------------------------------------------------------------------
+
+/// Load the oldest outstanding request into `pend_effect`, `pend_op` and `pend_args`, for the
+/// host to read; `false` if there is none.
+fn load_request(mut m: Machine) -> bool {
+    if m.sched.host.is_empty() { return false }
+    let w = m.sched.host[0]
+    m.pend_args.clear()
+    if w.leaf != 0 {
+        m.pend_effect = aux_of(m, w.leaf)
+        m.pend_op = at(m, w.leaf, 0) >> 3
+        for i in 1..size_of_obj(m, w.leaf) { m.pend_args.push(at(m, w.leaf, i)) }
+        return true
+    }
+    m.pend_effect = m.sched.tasks[w.task].fiber.effect
+    m.pend_op = m.sched.tasks[w.task].fiber.op
+    m.pend_args = m.sched.tasks[w.task].fiber.args.clone()
+    true
+}
+
+/// Answer the oldest outstanding request: its task resumes at the next turn. The other
+/// alternatives of the same decision (§9.5) lose.
+fn answer_task(mut m: Machine, v: u64) {
+    let w = m.sched.host[0]
+    let old = std.mem.take(mut m.sched.host)
+    for x in old { if x.key != w.key { m.sched.host.push(x) } }
+    m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
+}
+
+/// The host cancels at the oldest request: the whole run is cancelled, from the root. `false`:
+/// its task is in a release, so the cancellation waits and the request stays outstanding.
+fn cancel_tasks(mut m: Machine) -> bool {
+    let w = m.sched.host[0]
+    let f = m.sched.tasks[w.task].fiber.k
+    while f != 0 {
+        if kind_of(m, f) == F_RELEASE {
+            m.sched.tasks[w.task].fiber.cancel_requested = true
+            return false
+        }
+        f = at(m, f, 0)
+    }
+    m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
+    true
+}
+
+/// The host cannot serve request `id`: the run fails with `d` once every task has unwound.
+/// `false`: the request was withdrawn meanwhile.
+pub fn fail_request(mut m: Machine, id: u64, move d: core.Diagnostic) -> bool {
+    let found = false
+    let old = std.mem.take(mut m.sched.host)
+    for w in old { if w.id == id { found = true } else { m.sched.host.push(w) } }
+    if found {
+        m.defects.push(move d)
+        fail_tasks(mut m, m.defects.len() - 1)
+    }
+    found
+}
