@@ -485,6 +485,23 @@ status is 0 when all passed, and 1 when a case failed, a test file did not load 
 imports are relative to its own directory, as for `telos check`. There is no time limit: a case that never ends has to
 be interrupted.
 
+**Expecting errors.** Much of what a library promises is that something does not compile. A comment above a line names an
+error which that line must give, by its code and, if wanted, a part of its message:
+
+```telos
+import std/list
+
+fn main() {
+    // expect-error: type-mismatch "expected Int, found String"
+    list.sort(["b", "a"])
+}
+```
+
+`telos test` checks a file with such a comment and does not run it. The file passes when every comment has its error on
+the next line of code and there is no other error. `telos test --update` rewrites the comments to the errors the file gives:
+one whose error is on another line now moves there, and a new one quotes the whole message, to be cut to
+the part that matters. See [the rejected programs of the standard library](../test/std/reject).
+
 **Cases and running.** Nothing runs while cases are built.
 
 | Function | Type | Notes |

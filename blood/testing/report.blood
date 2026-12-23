@@ -29,12 +29,9 @@ pub fn count(outcomes: Vec<Outcome>) -> Counts {
 pub fn report(path: str, outcomes: Vec<Outcome>) -> str {
     let out: str = "$path: ${count(outcomes).show()}\n"
     for o in outcomes {
-        if o.status == Status.Failed { out.push("  FAIL ${o.suite} > ${o.name}\n") }
-        for f in o.failures {
-            let what: str = if f.check == 0 { "defect" } else { "check ${f.check}" }
-            out.push("    $what: ${indented(f.message)}\n")
-        }
-        if o.status == Status.Passed && o.checks == 0 { out.push("  warning: ${o.suite} > ${o.name} checked nothing\n") }
+        if o.status == Status.Failed { out.push("  FAIL ${o.title()}\n") }
+        for f in o.failures { out.push("    ${f.what}: ${indented(f.message)}\n") }
+        if o.status == Status.Passed && o.checks == 0 { out.push("  warning: ${o.title()} checked nothing\n") }
     }
     out
 }

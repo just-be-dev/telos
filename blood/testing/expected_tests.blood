@@ -1,0 +1,90 @@
+/// Expected errors: matching, and rewriting the comments.
+namespace testing
+
+/// The report of a program at `a.telos`, without its first line.
+fn compared(text: str) -> str needs { std.sys.Fs } {
+    let o = check_expected("a.telos", text)
+    std.text.join(["${f.what}: ${f.message}" for f in o.failures], "\n")
+}
+
+const GOOD: str = """
+// expect-error: unknown-type "Clock"
+fn a() -> Clock { 1 }
+
+fn b() {
+    // expect-error: unknown-name
+
+    // Two errors share a line.
+    // expect-error: unknown-name "nope"
+    (nope, other)
+}
+"""
+
+test "a file passes when every comment has its error and no error is left" {
+    provide { std.sys.MemFs } {
+        assert expects_errors(GOOD) && !expects_errors("fn a() { 1 }\n")
+        assert compared(GOOD) == ""
+        assert check_expected("a.telos", GOOD).checks == 3
+        assert update_expected("a.telos", GOOD) == GOOD
+    }
+}
+
+test "a file fails when it compiles, or when a code, a line or a text differs, or an error has no comment" {
+    provide { std.sys.MemFs } {
+        assert compared("// expect-error: unknown-name\nfn a() { 1 }\n") == "line 1: no error[unknown-name] at line 2"
+        let shown = "unexpected: a.telos:2:10: error[unknown-name]: Unknown name nope"
+        assert compared("// expect-error: type-mismatch\nfn a() { nope }\n") == "line 1: no error[type-mismatch] at line 2\n$shown"
+        assert compared("// expect-error: unknown-name \"yes\"\nfn a() { nope }\n") == "line 1: no error[unknown-name] \"yes\" at line 2\n$shown"
+        assert compared("fn b() { 1 }\nfn a() { nope }\n// expect-error: unknown-name\n") == "line 3: no error[unknown-name] at the end of the file\n$shown"
+        assert compared("// expect-error: unknown-name nope\nfn a() { nope }\n").starts_with("line 1: write // expect-error: CODE,")
+    }
+}
+
+test "an error past the last line of code belongs to a comment below it" {
+    provide { std.sys.MemFs } {
+        let text = "fn a() {\n    1\n// expect-error:\n"
+        let done = update_expected("a.telos", text)
+        assert done.starts_with("fn a() {\n    1\n// expect-error: syntax \"") && done.ends_with("\"\n")
+        assert compared(done) == ""
+    }
+}
+
+test "an update moves comments to their errors, and keeps their texts while they fit" {
+    provide { std.sys.MemFs } {
+        // The text of the first still fits, on another line; the second has no error; `other` has no comment.
+        let text = "// expect-error: unknown-name \"nope\"\nfn a() { 1 }\n// expect-error: syntax\nfn b() {\n    (1, nope)\n}\nfn c() { other }\n"
+        let done = update_expected("a.telos", text)
+        assert done == "fn a() { 1 }\nfn b() {\n    // expect-error: unknown-name \"nope\"\n    (1, nope)\n}\n// expect-error: unknown-name \"Unknown name other\"\nfn c() { other }\n"
+        assert compared(done) == ""
+        assert update_expected("a.telos", done) == done
+        // A program that is right now loses its comments.
+        assert update_expected("a.telos", "// Kept.\n// expect-error: syntax\nfn a() { 1 }") == "// Kept.\nfn a() { 1 }"
+        assert update_expected("a.telos", "// expect-error:\r\nfn a() { nope }\r\n") == "// expect-error: unknown-name \"Unknown name nope\"\r\nfn a() { nope }\r\n"
+    }
+}
+
+test "an error in an imported module has no comment" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("app")?
+        std.sys.Fs.write("app/m.telos", std.bytes.of_str("pub fn m() { nope }\n"))?
+        let text = "// expect-error: unknown-name\nimport m\nfn a() { m.m() }\n"
+        let there = "app/m.telos:1:14: error[unknown-name]: Unknown name nope"
+        let failures = check_expected("app/a.telos", text).failures
+        assert failures.len() == 2 && failures[1].message == there
+        // It cannot be written as a comment here, so the update leaves it.
+        let left = check_expected("app/a.telos", update_expected("app/a.telos", text)).failures
+        assert left.len() == 1 && left[0].message == there
+    }
+}
+
+test "the rejected programs of the standard library give the errors they name" {
+    provide { std.sys.Host } {
+        let files = discover(["${conformance.default_dir()}/../../test/std/reject"])?
+        assert files.len() > 20
+        for f in files {
+            let text = telos.load.read_file(f.path)?
+            assert expects_errors(text)
+            assert report(f.path, [check_expected(f.path, text)]) == "${f.path}: 1 passed, 0 failed, 0 skipped, 1 total\n"
+        }
+    }
+}
