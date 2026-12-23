@@ -124,3 +124,13 @@ test "an operation may use its arguments more than once" {
     let ways: Vec<str> = ["R.Run(fn { k(1) })", "Effect.perform(Effect<R>.Run(fn { k(1) }))", "{ let run = R.Run\n run(fn { k(1) }) }", "{ let run = R.Run(_)\n run(fn { k(1) }) }"]
     for w in ways { assert verdict("${text}impl a() for A { Get, k => { $w } given twice() }\nfn main() { A.Get given a() }\n").contains("may use the one-shot continuation `k` more than once") }
 }
+
+test "an implementation doesn't capture what it binds itself" {
+    let head = "effect A = Get -> Int\neffect B = Get -> Int\n"
+    // Both clauses have a `k`, and both implementations an `n`.
+    assert verdict("${head}fn f() { A.Get given impl A { Get, k => B.Get + k(1) given impl B { Get, k => k(2) } } }\n").ends_with("; verified")
+    assert verdict("${head}fn f() { A.Get given impl A {\n mut n = 0\n Get => { n += 1\n B.Get given impl B {\n mut n = 5\n Get => { n += 1\n n } } } } }\n").ends_with("; verified")
+    // One inside another captures what is around both.
+    assert verdict("${head}fn f(m: Int) { A.Get given impl A { Get => B.Get given impl B { Get => m } } }\n").ends_with("; verified")
+    assert verdict("${head}fn f() { A.Get given impl A {\n mut n = 0\n Get => { n += 1\n B.Get given impl B { Get => n } } } }\n").contains("impl B captures the mutable binding n")
+}
