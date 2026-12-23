@@ -44,7 +44,7 @@ export interface Manifest {
   readonly file: string;
   readonly bytes: number;
   readonly sha256: string;
-  /** The compiler that built it: `blood 0.0.19`. */
+  /** The compiler that built it: `blood 0.0.20`. */
   readonly compiler: string;
   readonly host: string;
   readonly sources: {

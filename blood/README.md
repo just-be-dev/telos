@@ -1,6 +1,6 @@
 # Telos in Blood
 
-Telos, written in [Blood](https://github.com/anomalyco/blood) 0.0.19: the command, the language server, the conformance runner, the
+Telos, written in [Blood](https://github.com/anomalyco/blood) 0.0.20: the command, the language server, the conformance runner, the
 journal and the WebAssembly module are all built from here.
 
 It started as a port of a Rust implementation, which is gone. Its last state is at `3b878ff` (`crates/`), with the scripts that

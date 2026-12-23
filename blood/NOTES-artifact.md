@@ -40,7 +40,7 @@ values, spans, kinds, requests, crashes, noise, ...) are each reported as failur
 Not covered by the harness: the 12 programs of `extensions/pending/` (33 host-check scenarios).
 They need the journal host.
 
-## Blood 0.0.19: limits hit
+## Blood 0.0.19 and 0.0.20: limits hit
 
 Each program below was run as written, in a package without `entry:` unless noted.
 

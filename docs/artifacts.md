@@ -79,13 +79,13 @@ checksum, over a limit) is a `TelosWasmError` with `code: "artifact"`, kind
 `runtime`, no location; in the Effect API it is a `TelosRuntimeError`. A missing
 grant is a `TelosHostError`, as for source.
 
-**Size** (`mise run wasm:size`, same revision, Blood 0.0.19, Clang and LLD 20;
+**Size** (`mise run wasm:size`, same revision, Blood 0.0.20, Clang and LLD 20;
 the task fails if the runtime-only module is over 500 KiB compressed):
 
 | Module                           | Raw        | gzip -9    | brotli -11 |
 | -------------------------------- | ---------- | ---------- | ---------- |
-| `telos.wasm` (full)              | 2784.7 KiB | 1098.8 KiB | 757.5 KiB  |
-| `telos-runtime.wasm` (artifacts) | 958.5 KiB  | 378.5 KiB  | 284.3 KiB  |
+| `telos.wasm` (full)              | 2815.3 KiB | 1107.0 KiB | 767.7 KiB  |
+| `telos-runtime.wasm` (artifacts) | 955.5 KiB  | 377.1 KiB  | 283.6 KiB  |
 
 **Cost** (`mise run wasm:bench`: medians on one machine, Node 22, Linux
 x86-64; a sample, not a benchmark). Loading an artifact skips parsing and checking,
