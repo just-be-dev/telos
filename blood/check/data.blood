@@ -268,6 +268,12 @@ fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, name: str, ty: T
         return .None
     }
     let owners = c.owners_of(name)
+    if owners.len() > 1 { if c.module is .Some(m) {
+        // Another module's union does not make the name ambiguous here (§11.5).
+        let own: Vec<str> = []
+        for o in owners { if module_id(o) == m { own.push(o.clone()) } }
+        if own.len() == 1 { owners = own }
+    } }
     if owners.len() != 1 {
         c.error(TYPE_DECLARATION, "$name is declared by ${std.text.join(owners, " and ")}; the matched type must say which (§2.3.3)", p.span)
         return .None

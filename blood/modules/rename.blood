@@ -12,6 +12,7 @@ struct Renamer {
     names: Vec<Names>
     ids: Vec<str>
     plain: Map<str, Vec<u64>>
+    cases: Map<str, Vec<str>>
     /// The local names of every open frame, and where each frame starts.
     locals: Vec<str>
     frames: Vec<u64>
@@ -586,7 +587,12 @@ fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
 
 /// `e` (a variable or a member path) names `b`: rewrite it as a variable.
 fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
-    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) { e.kind = .Var(c.name.clone()) } else if b.ty is .Some(t) {
+    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
+        // The prelude's names stay its own (§2.3.3).
+        let prelude = c.name == "Ok" || c.name == "Err" || c.name == "Some" || c.name == "None"
+        let shared = (r.cases.lookup(c.name) ?? []).len() > 1 && !prelude
+        if shared && !b.several { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(c.ty.clone()), span: e.span }), name: ast.Ident { name: c.name.clone(), span: e.span } } } else { e.kind = .Var(c.name.clone()) }
+    } else if b.ty is .Some(t) {
         if !r.opaque_use(t, written, e.span) { e.kind = .Var(t.linked.clone()) }
     } else { r.report(UNKNOWN_NAME, "$written is a module, not a value: name one of its members", e.span) }
 }
