@@ -62,14 +62,17 @@ fn burst(mut m: Machine) -> u64 fails { Trap } {
             suspend_task(mut m)?
         }
         if m.depth > m.limits.max_frames { fail frame_limit(mut m) }
-        if wants_collection(m) {
-            collect(mut m)
-            if m.scopes > m.limits.max_scopes {
-                fail trap(mut m, "heap-limit", "Out of memory: the run exceeded its limit of ${m.limits.max_scopes} scopes", 0)
-            }
-        }
+        if wants_collection(m) { collect_within_limit(mut m)? }
     }
     OUT_PAUSED
+}
+
+/// Collect, and end the run if it holds more scopes than it may.
+fn collect_within_limit(mut m: Machine) fails { Trap } {
+    collect(mut m)
+    if m.scopes > m.limits.max_scopes {
+        fail trap(mut m, "heap-limit", "Out of memory: the run exceeded its limit of ${m.limits.max_scopes} scopes", 0)
+    }
 }
 
 /// Deliver `m.val` to the top frame.

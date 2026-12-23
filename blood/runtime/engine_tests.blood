@@ -97,3 +97,10 @@ test "a limit on scopes counts the closures a run holds" {
     n.limits.max_scopes = 60
     assert(finish(mut n, std.u64.MAX) == "(50, 5000)")
 }
+
+// Such a loop never leaves the fast path but to collect.
+test "a limit on scopes holds in a loop that keeps a closure each time" {
+    let m = loaded("fn keep(n, f) { n == 0 ? { f() } ?? { keep(n - 1, fn { f() + n }) } }\nfn main() { keep(100000, fn { 0 }) }\n")
+    m.limits.max_scopes = 5000
+    assert(finish(mut m, std.u64.MAX) == "Out of memory: the run exceeded its limit of 5000 scopes")
+}

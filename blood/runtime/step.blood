@@ -19,15 +19,15 @@ fn execute(mut m: Machine) fails { Trap } {
     m.k = ((p.fp - 3) << 3) | TAG_PTR
     match out {
         X_SLOW => step(mut m)?
-        X_HEAP => make_room(mut m, p.need)
+        X_HEAP => make_room(mut m, p.need)?
         X_DEPTH => fail frame_limit(mut m)
         _ => {}
     }
 }
 
 /// Let the next instruction use `need` words of the heap.
-fn make_room(mut m: Machine, need: u64) {
-    if m.hp + need > m.gc_at { collect(mut m) }
+fn make_room(mut m: Machine, need: u64) fails { Trap } {
+    if m.hp + need > m.gc_at { collect_within_limit(mut m)? }
     let end = m.hp + need
     if end > m.heap.len() { grow_heap(mut m, end) }
     m.grant = end
