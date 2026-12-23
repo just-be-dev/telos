@@ -1,0 +1,452 @@
+/// The host API as JSON messages (port of telos-wasm/src/session.rs): one `Session` per module
+/// instance holds the loaded programs and live executions by handle and answers each operation of
+/// the ABI. What needs the parser or the checker is in compile.blood, so that a module without them
+/// can be built.
+namespace wasm
+
+/// The protocol version. Bumped on an incompatible change to the exports or the messages.
+pub const ABI_VERSION: u32 = 5
+
+/// Values by handle. Handles count up from 1 and are never reused, so a dropped one stays unknown.
+pub struct Table<T> { pub items: Vec<T>, ids: Vec<u32>, at: Map<u32, u64>, last: u32 }
+
+pub fn Table.new<T>() -> Table<T> { Table { items: [], ids: [], at: Map.new(), last: 0 } }
+
+pub fn Table.len<T>(t: Table<T>) -> u64 { t.items.len() }
+
+pub fn Table.add<T>(mut t: Table<T>, move item: T) -> u32 {
+    t.last += 1
+    t.at.insert(t.last, t.items.len())
+    t.ids.push(t.last)
+    t.items.push(move item)
+    t.last
+}
+
+/// The place of handle `id` in `items`.
+pub fn Table.find<T>(t: Table<T>, id: u32) -> Option<u64> { t.at.lookup(id) }
+
+pub fn Table.remove<T>(mut t: Table<T>, id: u32) -> Option<T> {
+    let .Some(i) = t.at.remove(id) else { return .None }
+    let _ = try t.ids.swap_remove(i)
+    let item = (try t.items.swap_remove(i)).ok()
+    if i < t.ids.len() { t.at.insert(t.ids[i], i) }
+    item
+}
+
+/// What locates diagnostics, shared by a program and its executions.
+struct Shared { located: Located, users: u64 }
+
+/// A loaded program, and the handle of its sources (0 for an artifact, which has none).
+pub struct Loaded {
+    pub program: embed.Program
+    pub sources: u32
+    /// What the checker reported; `.None` for an artifact, which does not record it.
+    pub report: Option<check.CheckReport>
+}
+
+struct Live { execution: embed.Execution, sources: u32 }
+
+pub struct Session {
+    pub programs: Table<Loaded>
+    executions: Table<Live>
+    sources: Table<Shared>
+    /// Module graphs being loaded; always empty in a module without the compiler.
+    pub graphs: Table<modules.ModuleGraph>
+}
+
+pub fn Session.new() -> Session { Session { programs: Table.new(), executions: Table.new(), sources: Table.new(), graphs: Table.new() } }
+
+/// Why an operation failed.
+pub struct Failure {
+    /// `syntax`, `rejected`, `module`, `runtime`, `unsupported`, `artifact`, `host` or `failed`.
+    pub reason: str
+    /// Whether a limitation of this implementation is the cause, not the program.
+    pub limitation: bool
+    pub diagnostics: Vec<core.Diagnostic>
+    /// Which of them decided the failure.
+    pub deciding: u64
+    /// The handle of the sources they are about, or the sources themselves.
+    pub sources: u32
+    pub located: Option<Located>
+}
+
+fn single(reason: str, move d: core.Diagnostic) -> Failure { Failure { reason: reason.clone(), limitation: false, diagnostics: [move d], deciding: 0, sources: 0, located: .None } }
+
+pub fn host_failure(code: str, move message: str) -> Failure { single("host", core.Diagnostic.error(.Host, code.clone(), move message, .None)) }
+
+/// A request that is not well-formed: not UTF-8 or JSON, a missing or ill-typed field.
+pub fn refused(move message: str) -> Failure { host_failure("malformed-request", move message) }
+
+fn unknown_handle(move message: str) -> Failure { host_failure("unknown-handle", move message) }
+
+fn call_failure(e: embed.CallError, sources: u32) -> Failure {
+    let f = match e {
+        .Host(d) => single("host", d.clone())
+        .Failed(d) => {
+            let limitation = d.code == "unsupported"
+            Failure { limitation, ..single(if limitation { "unsupported" } else { "failed" }, d.clone()) }
+        }
+    }
+    f.sources = sources
+    f
+}
+
+/// The runtime's refusal of a checked program.
+pub fn runtime_failure(d: core.Diagnostic) -> Failure {
+    let limitation = d.code == "unsupported"
+    Failure { limitation, ..single(if limitation { "unsupported" } else { "runtime" }, d.clone()) }
+}
+
+/// Answer the operation `op`: `{"ok":...}` or `{"error":...}`. The compile side's operations are
+/// unknown here; `wasm.compiler.answer` has them too.
+pub fn answer(mut s: Session, op: str, input: [u8]) -> str {
+    let result = try handled(mut s, op, input)
+    s.answer(move result)
+}
+
+fn handled(mut s: Session, op: str, input: [u8]) -> str fails { Failure } {
+    if op == "load_artifact" { return s.load_artifact(input)? }
+    let r = request(input)?
+    s.run(op, r)?
+}
+
+/// The response with this result.
+pub fn Session.answer(s: Session, move result: Result<str, Failure>) -> str {
+    match result {
+        .Ok(text) => "{\"ok\":$text}"
+        .Err(f) => {
+            let out: str = "{\"error\":"
+            if f.located is .Some(l) { write_failure(mut out, f, .Some(l)) } else { write_failure(mut out, f, s.located(f.sources)) }
+            out.push("}")
+            out
+        }
+    }
+}
+
+fn write_failure(mut out: str, f: Failure, l: Option<view Located>) {
+    let d = f.diagnostics[f.deciding]
+    out.push("{\"kind\":\"${d.phase.as_str()}\",\"reason\":\"${f.reason}\",\"limitation\":${f.limitation}")
+    push_text(mut out, "code", d.code)
+    push_text(mut out, "message", message_of(d, l))
+    if l is .Some(x) && x.locate(d) is .Some(place) {
+        let source = x.source(place.file)
+        let p = source.position(place.span.start)
+        if !(x is .One(_)) { push_text(mut out, "origin", source.name) }
+        out.push(",\"loc\":{\"line\":${p.line},\"col\":${p.utf16_column}}")
+    }
+    out.push(",\"diagnostics\":")
+    write_diagnostics(mut out, f.diagnostics, l)
+    out.push("}")
+}
+
+/// The JSON object a request must be.
+pub fn request(input: [u8]) -> Json fails { Failure } {
+    let text = std.bytes.to_str(input) ?? { fail refused("The request is not UTF-8 (byte ${invalid_at(input)})") }
+    let j = parse(text) catch { ParseError { message, offset } => fail refused("The request is not JSON: $message at byte $offset") }
+    if !(j is .Object(_)) { fail refused("The request must be a JSON object") }
+    j
+}
+
+fn invalid_at(input: [u8]) -> u64 {
+    let checked = try std.bytes.validate_utf8(input)
+    if checked is .Err(e) { e.at } else { 0 }
+}
+
+/// Load a trusted artifact of `telos compile`.
+pub fn Session.load_artifact(mut s: Session, input: [u8]) -> str fails { Failure } {
+    let loaded = try embed.Program.load(input)
+    if loaded is .Err(e) {
+        if e is .Runtime(d) { fail runtime_failure(d) }
+        fail single("artifact", core.Diagnostic.error(.Runtime, "artifact", e.message(), .None))
+    }
+    let .Ok(program) = move loaded else { fail refused("") }
+    let functions = program.entries()
+    functions.sort()
+    s.keep(Loaded { program: move program, sources: 0, report: .None }, functions, "[]")
+}
+
+/// Keep a loaded program: the answer to its load, open for more fields.
+pub fn Session.keep(mut s: Session, move p: Loaded, functions: Vec<str>, diagnostics: str) -> str {
+    let effects = p.program.effects()
+    let id = s.programs.add(move p)
+    let out: str = "{\"program\":$id,\"effects\":"
+    write_strings(mut out, effects)
+    out.push(",\"functions\":")
+    write_strings(mut out, functions)
+    out.push(",\"diagnostics\":$diagnostics}")
+    out
+}
+
+/// Keep what locates a program's diagnostics; its handle.
+pub fn Session.share(mut s: Session, move located: Located) -> u32 { s.sources.add(Shared { located: move located, users: 1 }) }
+
+/// The sources of handle `id`.
+pub fn Session.located(s: Session, id: u32) -> Option<view Located> { if s.sources.find(id) is .Some(i) { .Some(s.sources.items[i].located) } else { .None } }
+
+fn Session.release(mut s: Session, sources: u32) {
+    let .Some(i) = s.sources.find(sources) else { return }
+    s.sources.items[i].users -= 1
+    if s.sources.items[i].users == 0 { let _ = s.sources.remove(sources) }
+}
+
+/// Answer one of the operations every module has.
+pub fn Session.run(mut s: Session, op: str, r: Json) -> str fails { Failure } {
+    match op {
+        "signature" => s.signature(r)?
+        "call" => s.call(r)?
+        "start" => s.start(r)?
+        "step" => s.step(r)?
+        "pending" => {
+            let i = s.live(r)?
+            let waiting = s.executions.items[i].execution.outstanding()
+            let out: str = "{\"suspension\":"
+            if waiting.len() == 0 { out.push("null") } else { write_request(mut out, s.executions.ids[i], waiting[0], "{\"status\":\"suspended\",") }
+            out.push(if waiting.len() == 0 { "}" } else { "}}" })
+            out
+        }
+        "outstanding" => {
+            let i = s.live(r)?
+            let out: str = "{\"requests\":"
+            write_requests(mut out, s.executions.ids[i], s.executions.items[i].execution.outstanding())
+            out.push("}")
+            out
+        }
+        "complete" => s.complete(r)?
+        "complete_together" => s.complete_together(r)?
+        "cancel" => s.cancel(r)?
+        "abandon" => {
+            let i = s.live(r)?
+            let abandoned = !s.executions.items[i].execution.is_ended()
+            s.executions.items[i].execution.abandon()
+            "{\"abandoned\":$abandoned}"
+        }
+        "drop_program" => {
+            let removed = s.programs.remove(handle(r, "program")?)
+            if removed is .Some(p) { s.release(p.sources) }
+            "{\"dropped\":${removed.is_some()}}"
+        }
+        // Dropping an execution that has not ended abandons it, as a lost worker does (§10.4): the
+        // releases of its open scopes do not run. A host that wants them cancels and steps first.
+        "drop_execution" => {
+            let removed = s.executions.remove(handle(r, "execution")?)
+            let abandoned = false
+            if removed is .Some(x) {
+                abandoned = !x.execution.is_ended()
+                s.release(x.sources)
+            }
+            "{\"dropped\":${removed.is_some()},\"abandoned\":$abandoned}"
+        }
+        "stats" => "{\"programs\":${s.programs.len()},\"executions\":${s.executions.len()},\"graphs\":${s.graphs.len()}}"
+        _ => fail refused("Unknown operation ${quote(op)}")
+    }
+}
+
+/// The place of the program `r` names.
+pub fn Session.program(s: Session, r: Json) -> u64 fails { Failure } {
+    let id = handle(r, "program")?
+    s.programs.find(id) ?? { fail unknown_handle("No program $id; it was disposed or never loaded") }
+}
+
+/// The place of the execution `r` names.
+fn Session.live(s: Session, r: Json) -> u64 fails { Failure } {
+    let id = handle(r, "execution")?
+    s.executions.find(id) ?? { fail unknown_handle("No execution $id; it was disposed or never started") }
+}
+
+fn Session.signature(s: Session, r: Json) -> str fails { Failure } {
+    let i = s.program(r)?
+    let entry = string_field(r, "entry")?
+    let sig = s.programs.items[i].program.signature(entry) catch { e => fail call_failure(e, s.programs.items[i].sources) }
+    let out: str = "{\"params\":"
+    write_strings(mut out, sig.params)
+    out.push(",\"requirements\":")
+    write_strings(mut out, sig.requirements)
+    out.push("}")
+    out
+}
+
+fn Session.call(s: Session, r: Json) -> str fails { Failure } {
+    let i = s.program(r)?
+    let entry = string_field(r, "entry")?
+    let args = args_of(r)?
+    let value = s.programs.items[i].program.call(entry, args) catch { e => fail call_failure(e, s.programs.items[i].sources) }
+    let out: str = "{\"value\":"
+    write_value(mut out, value)
+    out.push("}")
+    out
+}
+
+fn Session.start(mut s: Session, r: Json) -> str fails { Failure } {
+    let i = s.program(r)?
+    let entry = string_field(r, "entry")?
+    let args = args_of(r)?
+    let capabilities = strings_field(r, "capabilities")? ?? []
+    let limits = limits_of(r)?
+    let sources = s.programs.items[i].sources
+    let execution = s.programs.items[i].program.start(entry, args, capabilities, limits) catch { e => fail call_failure(e, sources) }
+    if s.sources.find(sources) is .Some(at) { s.sources.items[at].users += 1 }
+    "{\"execution\":${s.executions.add(Live { execution: move execution, sources })}}"
+}
+
+fn budget_of(r: Json) -> u64 fails { Failure } {
+    let .Some(b) = r.get("budget") else { return std.u64.MAX }
+    match b {
+        .Number(n) | .String(n) => whole(n, std.u64.MAX) ?? { fail refused("budget must be an integer from 0 to 2^64-1") }
+        _ => fail refused("budget must be a number or a decimal string")
+    }
+}
+
+fn Session.step(mut s: Session, r: Json) -> str fails { Failure } {
+    let budget = budget_of(r)?
+    let i = s.live(r)?
+    let id = s.executions.ids[i]
+    let progress = s.executions.items[i].execution.step(budget) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    let out: str = ""
+    match progress {
+        .Done(v) => {
+            out.push("{\"status\":\"done\",\"value\":")
+            write_value(mut out, v)
+        }
+        .Paused => out.push("{\"status\":\"paused\"")
+        .Cancelled => out.push("{\"status\":\"cancelled\"")
+        .Suspended(o) => write_request(mut out, id, o, "{\"status\":\"suspended\",")
+    }
+    push_withdrawn(mut out, id, s.executions.items[i].execution.take_withdrawn())
+    out.push("}")
+    out
+}
+
+/// A token of execution `id` in `text` (`"<execution>:<index>"`).
+fn Session.token(s: Session, i: u64, text: str) -> embed.Token fails { Failure } {
+    let colon: u64 = 0
+    while colon < text.len() && text.byte(colon) != ':' { colon += 1 }
+    let index: Option<u64> = if colon < text.len() { whole(text[colon + 1..text.len()], std.u64.MAX) } else { .None }
+    let id: Option<u64> = whole(text[0..colon], 0xFFFF_FFFF)
+    if index is .Some(n) && id is .Some(x) {
+        // Worded and located as the host API's own refusals.
+        if x.to_u32() != s.executions.ids[i] { fail Failure { sources: s.executions.items[i].sources, ..host_failure("host-call", "This token belongs to another execution") } }
+        return s.executions.items[i].execution.token(n)
+    }
+    fail refused("Malformed token ${quote(text)}")
+}
+
+fn Session.complete(mut s: Session, r: Json) -> str fails { Failure } {
+    let .Some(a) = r.get("answer") else { fail refused("complete needs an answer") }
+    let answer = read_value(a) catch { Malformed { message } => fail refused(message) }
+    let i = s.live(r)?
+    let token = s.token(i, string_field(r, "token")?)?
+    s.executions.items[i].execution.complete(token, answer) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    // An answer that settles a choice (§9.5) withdraws its other alternatives.
+    let out: str = ""
+    push_withdrawn(mut out, s.executions.ids[i], s.executions.items[i].execution.take_withdrawn())
+    if out.is_empty() { "{}" } else { "{${out[1..out.len()]}}" }
+}
+
+const ANSWERS: str = "answers must be an array of {token, answer}"
+
+/// Answer several requests in one scheduler check (§9.5.2 rule 2): alternatives that became ready
+/// together. Every entry is checked first, so a refused batch leaves every request outstanding.
+fn Session.complete_together(mut s: Session, r: Json) -> str fails { Failure } {
+    let i = s.live(r)?
+    let id = s.executions.ids[i]
+    let answers: Vec<(embed.Token, embed.HostValue)> = []
+    if r.get("answers") is .Some(a) && a is .Array(items) {
+        for item in items {
+            if item.get("token") is .Some(t) && t is .String(text) && item.get("answer") is .Some(v) {
+                let token = s.token(i, text)?
+                let answer = read_value(v) catch { Malformed { message } => fail refused(message) }
+                answers.push((token, move answer))
+            } else { fail refused(ANSWERS.clone()) }
+        }
+    } else { fail refused(ANSWERS.clone()) }
+    let delivered = s.executions.items[i].execution.complete_together(answers) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    let out: str = "{\"delivered\":["
+    for k in 0..delivered.len() {
+        if k > 0 { out.push(",") }
+        out.push("\"$id:${delivered[k].index}\"")
+    }
+    out.push("]")
+    push_withdrawn(mut out, id, s.executions.items[i].execution.take_withdrawn())
+    out.push("}")
+    out
+}
+
+/// Start a cancellation without stepping (spec §10, "Cancel"): the host then steps the run until
+/// `cancelled`, answering what its releases ask, so a budget bounds cleanup as it bounds the run.
+fn Session.cancel(mut s: Session, r: Json) -> str fails { Failure } {
+    let i = s.live(r)?
+    let token = s.token(i, string_field(r, "token")?)?
+    let how = s.executions.items[i].execution.begin_cancel(token) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    if how is .Unwinding { "{\"cancel\":\"unwinding\"}" } else { "{\"cancel\":\"deferred\"}" }
+}
+
+/// Append `before` and `token, task, request: {effect, op, args}`, leaving the object open.
+fn write_request(mut out: str, id: u32, o: embed.Outstanding, before: str) {
+    out.push("$before\"token\":\"$id:${o.token.index}\",\"task\":\"${o.task}\",\"request\":{\"effect\":")
+    rt.push_json(mut out, o.request.effect)
+    push_text(mut out, "op", o.request.op)
+    out.push(",\"args\":[")
+    for i in 0..o.request.args.len() {
+        if i > 0 { out.push(",") }
+        write_value(mut out, o.request.args[i])
+    }
+    out.push("]}")
+}
+
+fn write_requests(mut out: str, id: u32, items: Vec<embed.Outstanding>) {
+    out.push("[")
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        write_request(mut out, id, items[i], "{")
+        out.push("}")
+    }
+    out.push("]")
+}
+
+/// Append `,"withdrawn":[...]` when the runtime withdrew requests (their task was cancelled, or a
+/// choice they were alternatives of settled): the host stops serving them.
+fn push_withdrawn(mut out: str, id: u32, items: Vec<embed.Outstanding>) {
+    if items.len() == 0 { return }
+    out.push(",\"withdrawn\":")
+    write_requests(mut out, id, items)
+}
+
+pub fn string_field(r: Json, key: str) -> str fails { Failure } { if r.get(key) is .Some(v) && v is .String(s) { s.clone() } else { fail refused("$key must be a string") } }
+
+/// The strings of an optional array.
+pub fn strings_field(r: Json, key: str) -> Option<Vec<str>> fails { Failure } {
+    let .Some(v) = r.get(key) else { return .None }
+    let out: Vec<str> = []
+    if v is .Array(items) {
+        for x in items { if x is .String(s) { out.push(s.clone()) } else { fail refused("$key must be an array of strings") } }
+    } else { fail refused("$key must be an array of strings") }
+    .Some(out)
+}
+
+pub fn handle(r: Json, key: str) -> u32 fails { Failure } {
+    if r.get(key) is .Some(v) && v is .Number(n) && whole(n, 0xFFFF_FFFF) is .Some(id) { return id.to_u32() }
+    fail refused("$key must be a handle (a positive integer)")
+}
+
+fn args_of(r: Json) -> Vec<embed.HostValue> fails { Failure } {
+    let .Some(args) = r.get("args") else { return [] }
+    read_values(args, "args") catch { Malformed { message } => fail refused(message) }
+}
+
+/// The bounds a request sets; 0 is one.
+fn limits_of(r: Json) -> embed.Limits fails { Failure } {
+    let limits = embed.Limits { max_frames: std.u64.MAX, max_scopes: std.u64.MAX, max_list_items: std.u64.MAX, exact: true }
+    let .Some(v) = r.get("limits") else { return limits }
+    let .Object(members) = v else { fail refused("limits must be an object") }
+    for m in members {
+        let given: Option<u64> = if m.value is .Number(n) { whole(n, std.u64.MAX) } else { .None }
+        let .Some(n) = given else { fail refused("limits.${m.key} must be a non-negative integer") }
+        match m.key {
+            "maxFrames" => limits.max_frames = n
+            "maxScopes" => limits.max_scopes = n
+            "maxListItems" => limits.max_list_items = n
+            _ => fail refused("Unknown limit ${quote(m.key)}")
+        }
+    }
+    limits
+}

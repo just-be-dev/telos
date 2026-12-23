@@ -1,0 +1,96 @@
+/// Reading messages and values (the unit tests of telos-wasm's json.rs and encode.rs).
+namespace wasm
+
+/// `j` as compact JSON.
+pub fn written(j: Json) -> str {
+    let out: str = ""
+    match j {
+        .Null => out.push("null")
+        .Bool(b) => out.push("$b")
+        .Number(n) => out.push(n)
+        .String(s) => rt.push_json(mut out, s)
+        .Array(items) => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                out.push(written(items[i]))
+            }
+            out.push("]")
+        }
+        .Object(members) => {
+            out.push("{")
+            for i in 0..members.len() {
+                if i > 0 { out.push(",") }
+                rt.push_json(mut out, members[i].key)
+                out.push(":")
+                out.push(written(members[i].value))
+            }
+            out.push("}")
+        }
+    }
+    out
+}
+
+/// Why `text` is refused, and where; empty when it is read.
+fn refusal(text: str) -> str { if (try parse(text)) is .Err(e) { "${e.message} at ${e.offset}" } else { "" } }
+
+test "a message reads and writes back, escapes as JSON.stringify writes them" {
+    let text = "{\"a\":[1,-2.5e3,true,null,\"x\\\"\\\\\\n\\u0001é😀\"],\"b\":{}}"
+    assert written(parse(text)?) == text
+    assert parse("\"\\ud83d\\ude00\"")? is .String(s) && s == "😀"
+}
+
+test "malformed messages are refused where they go wrong" {
+    let cases: Vec<(str, str)> = [
+        ("", "unexpected end of input at 0")
+        ("{", "expected a string key at 1")
+        ("[1,]", "unexpected character at 3")
+        ("01", "leading zero in a number at 1")
+        ("1.", "expected a digit after . at 2")
+        ("\"abc", "unterminated string at 4")
+        ("\"\\ud800\"", "lone surrogate in a string at 7")
+        ("\"\\udc00\"", "lone surrogate in a string at 7")
+        ("\"\\x\"", "invalid escape at 3")
+        ("{\"a\":1,\"a\":2}", "repeated key at 10")
+        ("[1] 2", "unexpected text after the JSON value at 4")
+        ("tru", "unexpected character at 0")
+        ("\"\u{1}\"", "control character in a string at 1")
+    ]
+    for c in cases { assert "${c.0}: ${refusal(c.0)}" == "${c.0}: ${c.1}" }
+}
+
+test "nesting is bounded, and a deep message needs no deep stack to read or drop" {
+    let shapes: Vec<(str, str)> = [("[", "]"), ("{\"x\":", "}"), ("[{\"x\":", "}]")]
+    for s in shapes {
+        let levels = MAX_DEPTH / s.1.len()
+        let before = std.text.repeat(s.0, levels)
+        let after = std.text.repeat(s.1, levels)
+        let text = "${before}0$after"
+        assert written(parse(text)?) == text
+        assert refusal("$before[]$after") == "nested too deeply at ${before.len()}"
+        // A complete deep value is dropped.
+        assert refusal("$text!") == "unexpected text after the JSON value at ${text.len()}"
+    }
+    assert refusal("${std.text.repeat("[", MAX_DEPTH)}${std.text.repeat("]", MAX_DEPTH)}") == ""
+    assert refusal("${std.text.repeat("[", MAX_DEPTH + 1)}${std.text.repeat("]", MAX_DEPTH + 1)}") == "nested too deeply at 1000"
+    assert refusal(std.text.repeat("[", 1_000_000)) == "nested too deeply at 1000"
+}
+
+/// Why the value `text` is refused.
+fn value_refusal(text: str) -> str fails { ParseError } {
+    let read = try read_value(parse(text)?)
+    if read is .Err(e) { e.message.clone() } else { "" }
+}
+
+test "a range crosses as its bounds" {
+    let big = "-123456789012345678901234567890"
+    let text = "{\"t\":\"range\",\"first\":\"$big\",\"last\":\"3\"}"
+    let range = read_value(parse(text)?)?
+    assert range is .Range { first, last } && first.show() == big && last.show() == "3"
+    let out: str = ""
+    write_value(mut out, range)
+    assert out == text
+    assert value_refusal("{\"t\":\"range\",\"first\":\"1\"}")? == "a range value needs last"
+    assert value_refusal("{\"t\":\"range\",\"first\":1,\"last\":\"3\"}")? == "first of a range value must be a string"
+    assert value_refusal("{\"t\":\"range\",\"first\":\"1\",\"last\":\"x\"}")? == "last of a range value must be decimal digits, got \"x\""
+}

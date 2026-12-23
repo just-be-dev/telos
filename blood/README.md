@@ -17,7 +17,8 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`blood build telos.fmt.main -o out/fmt`, `tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done but for reference mode ([conformance/README.md](conformance/README.md)) |
-| `cli/wasm.blood` | a small WebAssembly module over the above | trial |
+| `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
+| `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
 
 A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
 
@@ -39,12 +40,14 @@ What the table does not list is not ported yet.
     blood build telos.conformance.main -o out/telos-conformance
                                                      # conformance   out/telos-conformance --strict [--extensions]
                                                      #               python3 -I tools/parity_conformance_command.py
-    BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
-                                                     # Wasm          python3 -I tools/conformance.py --bin tools/run-wasm.mjs
+    blood build telos.session.main -o out/telos-session  # the messages of the module, natively
+                                                     # python3 -I tools/fuzz_session.py --bin out/telos-session --against REF
+    tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
 
 The scripts compare with release builds of the Rust side: `cargo build --release -p telos-cli`, `cargo build --release -p telos-syntax
---example dump`, `cargo build --release -p telos-journal --examples`, and the small projects in `tools/reference/` (`cargo build --release` in each). WebAssembly needs Clang 19 or newer,
-and a linker script that adds `-z stack-size=4194304`: with the default 1 MiB, source nested about 200 levels deep overflows the stack.
+--example dump`, `cargo build --release -p telos-journal --examples`, and the small projects in `tools/reference/` (`cargo build --release` in each).
+WebAssembly needs Clang and wasm-ld 19 or newer. The JavaScript suites run on the module with
+`TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 
 ## Results (4-core Linux x86-64)
 

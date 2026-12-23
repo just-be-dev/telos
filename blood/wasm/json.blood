@@ -1,0 +1,295 @@
+/// The JSON of the messages that cross the Wasm boundary (port of telos-wasm/src/json.rs).
+///
+/// The reader accepts RFC 8259 JSON. It keeps numbers as their text, so that a budget or an `Int`
+/// never passes through a float, refuses a lone UTF-16 surrogate, and bounds nesting at
+/// `MAX_DEPTH`: hostile input is an error, never a trap. Responses are written as text directly, a
+/// string by `rt.push_json`, which escapes as `JSON.stringify` does.
+namespace wasm
+
+/// The deepest nesting of arrays and objects a message may have. A host value nested deeper (about
+/// 300 tuples, a value taking up to three levels per item) is refused as malformed.
+pub const MAX_DEPTH: u64 = 1000
+
+pub enum Json {
+    Null
+    Bool(bool)
+    /// A number, as written.
+    Number(str)
+    String(str)
+    Array(Vec<Json>)
+    /// In source order; a repeated key is refused.
+    Object(Vec<Member>)
+}
+
+pub struct Member { pub key: str, pub value: Json }
+
+/// The value of `key` in an object.
+pub fn Json.get(j: Json, key: str) -> Option<view Json> {
+    match j {
+        .Object(members) => {
+            for i in 0..members.len() { if members[i].key == key { return .Some(members[i].value) } }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// What is not JSON, and at which byte of the message.
+pub struct ParseError { pub message: str, pub offset: u64 }
+
+struct Reader { text: view str, pos: u64 }
+
+/// A container that waits for its next child.
+enum Frame {
+    Array(Vec<Json>)
+    Object { members: Vec<Member>, key: str }
+}
+
+/// Read a complete JSON text: exactly one value, with whitespace around it allowed.
+pub fn parse(text: str) -> Json fails { ParseError } {
+    let r = Reader { text, pos: 0 }
+    let value = r.value()?
+    r.skip_ws()
+    if r.pos != r.text.len() { fail r.error("unexpected text after the JSON value") }
+    value
+}
+
+fn Reader.error(r: Reader, message: str) -> ParseError { ParseError { message: message.clone(), offset: r.pos } }
+
+/// The next byte, or 0 at the end: a NUL is no part of any token, and inside a string it is refused
+/// where the end is told apart from it.
+fn Reader.peek(r: Reader) -> u8 { if r.pos < r.text.len() { r.text.byte(r.pos) } else { 0 } }
+
+fn Reader.skip_ws(mut r: Reader) {
+    while r.pos < r.text.len() {
+        let b = r.text.byte(r.pos)
+        if b != ' ' && b != '\t' && b != '\n' && b != '\r' { return }
+        r.pos += 1
+    }
+}
+
+fn Reader.eat(mut r: Reader, b: u8) -> bool {
+    if r.pos >= r.text.len() || r.text.byte(r.pos) != b { return false }
+    r.pos += 1
+    true
+}
+
+fn Reader.literal(mut r: Reader, word: str) fails { ParseError } {
+    for i in 0..word.len() { if r.pos + i >= r.text.len() || r.text.byte(r.pos + i) != word.byte(i) { fail r.error("unexpected character") } }
+    r.pos += word.len()
+}
+
+fn Reader.key(mut r: Reader, members: Vec<Member>) -> str fails { ParseError } {
+    r.skip_ws()
+    if r.peek() != '"' { fail r.error("expected a string key") }
+    let key = r.string()?
+    for i in 0..members.len() { if members[i].key == key { fail r.error("repeated key") } }
+    r.skip_ws()
+    if !r.eat(':') { fail r.error("expected :") }
+    key
+}
+
+/// One value, without recursion: a frame per open container.
+fn Reader.value(mut r: Reader) -> Json fails { ParseError } {
+    let stack: Vec<Frame> = []
+    loop {
+        r.skip_ws()
+        if r.pos >= r.text.len() { fail r.error("unexpected end of input") }
+        let value: Json = .Null
+        match r.peek() {
+            'n' => r.literal("null")?
+            't' => {
+                r.literal("true")?
+                value = .Bool(true)
+            }
+            'f' => {
+                r.literal("false")?
+                value = .Bool(false)
+            }
+            '"' => value = .String(r.string()?)
+            '-' | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' => value = .Number(r.number()?)
+            '[' => {
+                if stack.len() >= MAX_DEPTH { fail r.error("nested too deeply") }
+                r.pos += 1
+                r.skip_ws()
+                if !r.eat(']') {
+                    stack.push(.Array([]))
+                    continue
+                }
+                value = .Array([])
+            }
+            '{' => {
+                if stack.len() >= MAX_DEPTH { fail r.error("nested too deeply") }
+                r.pos += 1
+                r.skip_ws()
+                if !r.eat('}') {
+                    let key = r.key([])?
+                    stack.push(.Object { members: [], key: move key })
+                    continue
+                }
+                value = .Object([])
+            }
+            _ => fail r.error("unexpected character")
+        }
+        // Finish the enclosing containers until one of them has another child to read.
+        let more = false
+        while !more {
+            let .Some(parent) = (try stack.pop()).ok() else { return value }
+            r.skip_ws()
+            match move parent {
+                .Array(items) => {
+                    items.push(move value)
+                    if r.eat(',') {
+                        stack.push(.Array(move items))
+                        more = true
+                        value = .Null
+                    } else if r.eat(']') { value = .Array(move items) } else { fail r.error("expected , or ]") }
+                }
+                .Object { members, key } => {
+                    members.push(Member { key: move key, value: move value })
+                    if r.eat(',') {
+                        let next = r.key(members)?
+                        stack.push(.Object { members: move members, key: move next })
+                        more = true
+                        value = .Null
+                    } else if r.eat('}') { value = .Object(move members) } else { fail r.error("expected , or }") }
+                }
+            }
+        }
+    }
+}
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn Reader.digits(mut r: Reader) -> u64 {
+    let start = r.pos
+    while is_digit(r.peek()) { r.pos += 1 }
+    r.pos - start
+}
+
+fn Reader.number(mut r: Reader) -> str fails { ParseError } {
+    let start = r.pos
+    let _ = r.eat('-')
+    if r.eat('0') {
+        if is_digit(r.peek()) { fail r.error("leading zero in a number") }
+    } else if r.digits() == 0 { fail r.error("expected a digit") }
+    if r.eat('.') && r.digits() == 0 { fail r.error("expected a digit after .") }
+    if r.eat('e') || r.eat('E') {
+        if !r.eat('+') { let _ = r.eat('-') }
+        if r.digits() == 0 { fail r.error("expected an exponent") }
+    }
+    r.text[start..r.pos].clone()
+}
+
+fn Reader.hex4(mut r: Reader) -> u32 fails { ParseError } {
+    let code: u32 = 0
+    for i in 0..4u64 {
+        let digit = if r.pos + i < r.text.len() { std.num.digit_value(r.text.byte(r.pos + i)) } else { 255 }
+        if digit > 15 { fail r.error("expected four hex digits") }
+        code = code * 16 + digit.to_u32()
+    }
+    r.pos += 4
+    code
+}
+
+/// The code point after `\u`, its second half included.
+fn Reader.escape(mut r: Reader) -> u32 fails { ParseError } {
+    let high = r.hex4()?
+    if high < 0xD800 || high >= 0xE000 { return high }
+    if high >= 0xDC00 || !(r.eat('\\') && r.eat('u')) { fail r.error("lone surrogate in a string") }
+    let low = r.hex4()?
+    if low < 0xDC00 || low >= 0xE000 { fail r.error("lone surrogate in a string") }
+    0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+}
+
+fn Reader.string(mut r: Reader) -> str fails { ParseError } {
+    r.pos += 1
+    let out: str = ""
+    loop {
+        // The run of plain characters up to the next quote, escape or control; both ends are ASCII.
+        let start = r.pos
+        while r.pos < r.text.len() {
+            let b = r.text.byte(r.pos)
+            if b == '"' || b == '\\' || b < 0x20 { break }
+            r.pos += 1
+        }
+        out.push(r.text[start..r.pos])
+        if r.pos >= r.text.len() { fail r.error("unterminated string") }
+        let b = r.text.byte(r.pos)
+        if b < 0x20 { fail r.error("control character in a string") }
+        r.pos += 1
+        if b == '"' { return out }
+        if r.pos >= r.text.len() { fail r.error("unterminated string") }
+        let e = r.text.byte(r.pos)
+        r.pos += 1
+        match e {
+            '"' => out.push("\"")
+            '\\' => out.push("\\")
+            '/' => out.push("/")
+            'b' => out.push("\u{8}")
+            'f' => out.push("\u{c}")
+            'n' => out.push("\n")
+            'r' => out.push("\r")
+            't' => out.push("\t")
+            'u' => {
+                let c = r.escape()?
+                std.text.push_char(mut out, std.text.Char(c))
+            }
+            _ => fail r.error("invalid escape")
+        }
+    }
+}
+
+/// `text` as an unsigned integer up to `max`: decimal digits after an optional `+` (what Rust's
+/// `parse` reads).
+pub fn whole(text: str, max: u64) -> Option<u64> {
+    let from: u64 = if text.starts_with("+") { 1 } else { 0 }
+    if text.len() == from { return .None }
+    let n: u64 = 0
+    for i in from..text.len() {
+        if !is_digit(text.byte(i)) { return .None }
+        let d = (text.byte(i) - '0').to_u64()
+        if n > max / 10 || n * 10 > max - d { return .None }
+        n = n * 10 + d
+    }
+    .Some(n)
+}
+
+/// `text` in quotes as Rust's `{:?}` prints it, for messages: escapes for quotes, backslashes and the
+/// characters that do not show.
+pub fn quote(text: str) -> str {
+    let out: str = "\""
+    let i: u64 = 0
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        i += d.len
+        let c: u32 = d.c
+        match c {
+            0 => out.push("\\0")
+            9 => out.push("\\t")
+            10 => out.push("\\n")
+            13 => out.push("\\r")
+            0x22 => out.push("\\\"")
+            0x5C => out.push("\\\\")
+            _ => if hidden(c) { out.push("\\u{${hex(c)}}") } else { std.text.push_char(mut out, d.c) }
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Controls, spaces other than U+0020, combining marks, format characters and private use.
+fn hidden(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7F && c <= 0xA0) || c == 0xAD || (c >= 0x300 && c <= 0x36F) || (c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x205F && c <= 0x206F) || c == 0x3000 || (c >= 0xE000 && c <= 0xF8FF) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || (c >= 0xFFF0 && c <= 0xFFFB) || c >= 0xE0000
+}
+
+fn hex(c: u32) -> str {
+    let digits: str = ""
+    let shift: u32 = 24
+    loop {
+        let d = (c >> shift) & 15
+        if d != 0 || !digits.is_empty() || shift == 0 { digits.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1]) }
+        if shift == 0 { return digits }
+        shift -= 4
+    }
+}

@@ -1,0 +1,220 @@
+/// Tasks and selective waiting over the messages (telos-wasm/tests/tasks.rs; spec §9, §9.5): several
+/// outstanding requests with task paths, answers in any order, withdrawals, and cleanup.
+namespace wasm.compiler
+
+const UNIT: str = "{\"t\":\"unit\"}"
+
+/// A session with `source` loaded and `main` started and stepped once.
+fn running(source: str, effect: str) -> wasm.Session needs { std.r#test.Asserts } {
+    let s = wasm.Session.new()
+    play(mut s, """
+    > load {"source":${quoted(source)}}
+    > start {"program":1,"entry":"main","capabilities":["$effect"]}
+    = {"ok":{"execution":1}}
+    > step {"execution":1}
+    . ok.status suspended
+    """)
+    s
+}
+
+/// The request `effect.op(arg)` of `task` as an item of `outstanding` and `withdrawn`.
+fn asked(token: str, task: str, op: str, arg: str) -> str {
+    let (effect, name) = halves(op)
+    "{\"token\":\"$token\",\"task\":\"$task\",\"request\":{\"effect\":\"$effect\",\"op\":\"$name\",\"args\":[$arg]}}"
+}
+
+fn logged(token: str, task: str, label: str) -> str { asked(token, task, "Log Ev", "{\"t\":\"string\",\"v\":\"$label\"}") }
+
+const WITHDRAWN: str = "This suspension token was already withdrawn by the runtime; a token is one-shot"
+const FORK_ORDER: str = """
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Log.Ev("b") })
+        (a.Join, b.Join)
+    })!
+}
+"""
+
+test "forked tasks wait at once and are answered in any order" {
+    let s = running(FORK_ORDER, "Log")
+    let a = logged("1:0", "0.0", "a")
+    // `step` and `pending` give the first outstanding request.
+    play(mut s, """
+    > step {"execution":1}
+    . ok.status suspended
+    . ok.task 0.0
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[$a,${logged("1:1", "0.1", "b")}]}}
+    > pending {"execution":1}
+    . ok.suspension.token 1:0
+    > complete {"execution":1,"token":"1:1","answer":$UNIT}
+    = {"ok":{}}
+    > step {"execution":1}
+    . ok.status suspended
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[$a]}}
+    > complete {"execution":1,"token":"1:0","answer":$UNIT}
+    > step {"execution":1}
+    = {"ok":{"status":"done","value":{"t":"tuple","items":[$UNIT,$UNIT]}}}
+    > complete {"execution":1,"token":"1:0","answer":$UNIT}
+    . error.message This suspension token was already resumed; a token is one-shot
+    """)
+}
+
+test "tokens of other executions and unissued tokens are refused in messages" {
+    let s = running(FORK_ORDER, "Log")
+    play(mut s, """
+    > complete {"execution":1,"token":"9:0","answer":$UNIT}
+    . error.message This token belongs to another execution
+    > complete {"execution":1,"token":"1:7","answer":$UNIT}
+    . error.message This token was not issued by this execution
+    """)
+}
+
+const SELECT: str = """
+type Next =
+    | Received(String)
+    | TimedOut
+
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() requires Wait {
+    Effect.perform(next(Effect<Wait>.Receive("inbox")))
+}
+"""
+const HI: str = "{\"t\":\"string\",\"v\":\"hi\"}"
+
+fn receiving() -> str { asked("1:0", "0", "Wait Receive", "{\"t\":\"string\",\"v\":\"inbox\"}") }
+
+fn sleeping() -> str { asked("1:1", "0", "Wait Sleep", int("5")) }
+
+test "the first answer wins a wait, and its response withdraws the others" {
+    let s = running(SELECT, "Wait")
+    play(mut s, """
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[${receiving()},${sleeping()}]}}
+    > complete {"execution":1,"token":"1:1","answer":$UNIT}
+    = {"ok":{"withdrawn":[${receiving()}]}}
+    > complete {"execution":1,"token":"1:0","answer":$HI}
+    . error.message $WITHDRAWN
+    > step {"execution":1}
+    . ok.status done
+    . ok.value.tag TimedOut
+    """)
+}
+
+test "alternatives answered together resolve in list order, and a refused batch changes nothing" {
+    let s = running(SELECT, "Wait")
+    let both = "{\"ok\":{\"requests\":[${receiving()},${sleeping()}]}}"
+    // The timer is listed first; the receive, first in the choice, still wins.
+    play(mut s, """
+    > complete_together {"execution":1,"answers":[{"token":"1:1","answer":$UNIT},{"token":"1:0","answer":$UNIT}]}
+    . error.message Expected String for answer to Wait.Receive, got ()
+    > outstanding {"execution":1}
+    = $both
+    > complete_together {"execution":1,"answers":[1]}
+    . error.message answers must be an array of {token, answer}
+    > complete_together {"execution":1,"answers":[{"token":"1:1","answer":$UNIT},{"token":"1:1","answer":$UNIT}]}
+    . error.message A token appears twice in one delivery
+    > outstanding {"execution":1}
+    = $both
+    > complete_together {"execution":1,"answers":[{"token":"1:1","answer":$UNIT},{"token":"1:0","answer":$HI}]}
+    = {"ok":{"delivered":["1:0"],"withdrawn":[${sleeping()}]}}
+    > complete {"execution":1,"token":"1:1","answer":$UNIT}
+    . error.message $WITHDRAWN
+    > step {"execution":1}
+    = {"ok":{"status":"done","value":${variant("Next", "Received", HI)}}}
+    """)
+}
+
+const FAIL_FAST: str = """
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("b released") }, fn(_) { Log.Ev("b") })
+        })
+        let a = Task.Fork(fn { Boom })
+        (a.Join!, b.Join)
+    })!
+}
+"""
+
+test "a failing sibling withdraws requests and runs cleanup" {
+    // b waits on Log.Ev("b") and a fails in the same step, so its response withdraws b's request;
+    // b's release then asks the host.
+    let released = logged("1:1", "0.0", "b released")
+    play(mut wasm.Session.new(), """
+    > load {"source":${quoted(FAIL_FAST)}}
+    > start {"program":1,"entry":"main","capabilities":["Log"]}
+    > step {"execution":1}
+    . ok.status suspended
+    . ok.withdrawn [${logged("1:0", "0.0", "b")}]
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[$released]}}
+    > complete {"execution":1,"token":"1:0","answer":$UNIT}
+    . error.message $WITHDRAWN
+    > complete {"execution":1,"token":"1:1","answer":$UNIT}
+    > step {"execution":1}
+    = {"ok":{"status":"done","value":{"t":"variant","family":"Result","tag":"Err","fields":[{"t":"variant","family":"error","tag":"Boom","fields":[]}]}}}
+    > stats {}
+    . ok.executions 1
+    """)
+}
+
+const CLEANUP: str = """
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+        })
+        bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
+        a.Join
+    })
+}
+"""
+
+test "cancelling one request unwinds every task and runs every release" {
+    let s = running(CLEANUP, "Log")
+    let a = logged("1:1", "0.0", "a")
+    let root_released = logged("1:2", "0", "root released")
+    let a_released = logged("1:3", "0.0", "a released")
+    play(mut s, """
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[${logged("1:0", "0", "root")},$a]}}
+    > cancel {"execution":1,"token":"1:0"}
+    = {"ok":{"cancel":"unwinding"}}
+    > step {"execution":1}
+    . ok.status suspended
+    . ok.withdrawn [$a]
+    > outstanding {"execution":1}
+    = {"ok":{"requests":[$root_released,$a_released]}}
+    > complete {"execution":1,"token":"1:2","answer":$UNIT}
+    = {"ok":{}}
+    > complete {"execution":1,"token":"1:3","answer":$UNIT}
+    = {"ok":{}}
+    > step {"execution":1}
+    = {"ok":{"status":"cancelled"}}
+    > cancel {"execution":1,"token":"1:0"}
+    . error.message This suspension token was already cancelled; a token is one-shot
+    > drop_execution {"execution":1}
+    > stats {}
+    . ok.executions 0
+    """)
+}

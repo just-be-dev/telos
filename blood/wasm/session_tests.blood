@@ -1,0 +1,617 @@
+/// The messages of a session, whole programs through `answer` (telos-wasm/tests/session.rs and
+/// artifact.rs). The recorded transcripts of protocol.rs and artifact.rs are replayed by
+/// tools/fuzz_session.py.
+namespace wasm.compiler
+
+/// `text` as a JSON string.
+fn quoted(text: str) -> str {
+    let out: str = ""
+    rt.push_json(mut out, text)
+    out
+}
+
+fn split(text: str, by: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    loop {
+        let end = std.text.find_from(text, by, from) ?? text.len()
+        out.push(text[from..end].clone())
+        if end == text.len() { return out }
+        from = end + by.len()
+    }
+}
+
+/// `text` before and after its first space.
+fn halves(text: str) -> (str, str) {
+    let at = std.text.find(text, " ") ?? { return (text.clone(), "") }
+    (text[0..at].clone(), text[at + 1..text.len()].clone())
+}
+
+/// The part of `j` at `path`, member names and array indices: a string as it is, anything else as JSON.
+fn part(j: wasm.Json, path: str) -> str {
+    if path.is_empty() { return if j is .String(s) { s.clone() } else { wasm.written(j) } }
+    let end = std.text.find(path, ".") ?? path.len()
+    let rest: str = if end < path.len() { path[end + 1..path.len()].clone() } else { "" }
+    if j is .Array(items) && wasm.whole(path[0..end], std.u64.MAX) is .Some(i) && i < items.len() { return part(items[i], rest) }
+    if j.get(path[0..end]) is .Some(x) { part(x, rest) } else { "(absent)" }
+}
+
+fn part_of(response: str, path: str) -> str { part(wasm.parse(response) ?? wasm.Json.Null, path) }
+
+/// Play `script` in `s`. After a request (`> op json`) come lines about its response: `= json` is all
+/// of it, `. path value` a part of it, `~ path text` within a part. A request without any must be
+/// answered `ok`.
+fn play(mut s: wasm.Session, script: str) needs { std.r#test.Asserts } {
+    for exchange in split(script[2..script.len()], "\n> ") {
+        let lines = split(exchange, "\n")
+        let (op, request) = halves(lines[0])
+        let got = answer(mut s, op, request)
+        if lines.len() == 1 { expect(got.starts_with("{\"ok\":"), lines[0], got, "ok") }
+        for i in 1..lines.len() {
+            let (mark, wanted) = halves(lines[i])
+            let (path, value) = halves(wanted)
+            let holds = match mark {
+                "=" => got == wanted
+                "." => part_of(got, path) == value
+                "~" => std.text.contains(part_of(got, path), value)
+                _ => false
+            }
+            expect(holds, lines[0], got, lines[i])
+        }
+    }
+}
+
+fn expect(holds: bool, request: str, got: str, wanted: str) needs { std.r#test.Asserts } {
+    if !holds { std.r#test.fail_msg("$request\n  answers $got\n  wanted $wanted") }
+    assert holds
+}
+
+fn example(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("../examples/$name.telos")? }
+
+const TRUE: str = "{\"t\":\"bool\",\"v\":true}"
+const REVIEW: str = "{\"program\":1,\"entry\":\"ticket_review\",\"args\":[{\"t\":\"string\",\"v\":\"ship it\"}],\"capabilities\":[\"Approval\"]}"
+const WAITS: str = "\"status\":\"suspended\",\"token\":\"1:0\",\"task\":\"0\",\"request\":{\"effect\":\"Approval\",\"op\":\"Wait\",\"args\":[{\"t\":\"string\",\"v\":\"ship it\"}]}"
+
+test "load, call and dispose" {
+    provide { std.sys.Host } {
+        play(mut wasm.Session.new(), """
+        > load {"source":${quoted(example("approval")?)}}
+        = {"ok":{"program":1,"effects":["Approval","Counter","Wait"],"functions":["main","pair","ticket_review","two_pairs"],"diagnostics":[]}}
+        > call {"program":1,"entry":"main"}
+        = {"ok":{"value":{"t":"tuple","items":[{"t":"tuple","items":[{"t":"int","v":"10"},{"t":"int","v":"11"}]},{"t":"tuple","items":[{"t":"int","v":"12"},{"t":"int","v":"13"}]}]}}}
+        > drop_program {"program":1}
+        = {"ok":{"dropped":true}}
+        > call {"program":1,"entry":"main"}
+        . error.code unknown-handle
+        > stats {}
+        = {"ok":{"programs":0,"executions":0,"graphs":0}}
+        """)
+    }
+}
+
+test "a run suspends, refuses an ill-typed answer, and takes a token once" {
+    provide { std.sys.Host } {
+        play(mut wasm.Session.new(), """
+        > load {"source":${quoted(example("approval")?)}}
+        > start $REVIEW
+        = {"ok":{"execution":1}}
+        > step {"execution":1}
+        = {"ok":{$WAITS}}
+        > complete {"execution":1,"token":"1:0","answer":{"t":"int","v":"1"}}
+        . error.message Expected Bool for answer to Approval.Wait, got 1
+        > pending {"execution":1}
+        = {"ok":{"suspension":{$WAITS}}}
+        > complete {"execution":1,"token":"1:0","answer":$TRUE}
+        = {"ok":{}}
+        > complete {"execution":1,"token":"1:0","answer":$TRUE}
+        . error.message This suspension token was already resumed; a token is one-shot
+        > step {"execution":1}
+        = {"ok":{"status":"done","value":{"t":"tuple","items":[{"t":"tuple","items":[{"t":"int","v":"100"},{"t":"int","v":"101"}]},$TRUE]}}}
+        """)
+    }
+}
+
+test "a budget pauses, and a cancelled run unwinds as it is stepped" {
+    provide { std.sys.Host } {
+        play(mut wasm.Session.new(), """
+        > load {"source":${quoted(example("approval")?)}}
+        > start $REVIEW
+        > step {"execution":1,"budget":1}
+        = {"ok":{"status":"paused"}}
+        > step {"execution":1}
+        . ok.status suspended
+        > cancel {"execution":1,"token":"1:0"}
+        = {"ok":{"cancel":"unwinding"}}
+        > step {"execution":1}
+        = {"ok":{"status":"cancelled"}}
+        > cancel {"execution":1,"token":"1:0"}
+        . error.code host-call
+        > drop_execution {"execution":1}
+        = {"ok":{"dropped":true,"abandoned":false}}
+        > stats {}
+        = {"ok":{"programs":1,"executions":0,"graphs":0}}
+        """)
+    }
+}
+
+test "dropping or abandoning a live execution says it was abandoned" {
+    provide { std.sys.Host } {
+        play(mut wasm.Session.new(), """
+        > load {"source":${quoted(example("approval")?)}}
+        > start $REVIEW
+        > step {"execution":1}
+        > abandon {"execution":1}
+        = {"ok":{"abandoned":true}}
+        > abandon {"execution":1}
+        = {"ok":{"abandoned":false}}
+        > step {"execution":1}
+        . error.message This execution has already finished
+        > start $REVIEW
+        > step {"execution":2}
+        > drop_execution {"execution":2}
+        = {"ok":{"dropped":true,"abandoned":true}}
+        > drop_execution {"execution":1}
+        = {"ok":{"dropped":true,"abandoned":false}}
+        > stats {}
+        = {"ok":{"programs":1,"executions":0,"graphs":0}}
+        """)
+    }
+}
+
+test "big integers cross exactly" {
+    play(mut wasm.Session.new(), """
+    > load {"source":"fn double(n: Int) -> Int { n * 2 }"}
+    > call {"program":1,"entry":"double","args":[{"t":"int","v":"-123456789012345678901234567890"}]}
+    = {"ok":{"value":{"t":"int","v":"-246913578024691357802469135780"}}}
+    """)
+}
+
+test "malformed requests are host errors, never traps" {
+    let s = wasm.Session.new()
+    let deep = "${std.text.repeat("[", 100_000)}${std.text.repeat("]", 100_000)}"
+    let cases: Vec<(str, str)> = [
+        ("load \u{0}", "The request is not JSON: unexpected character at byte 0")
+        ("load []", "The request must be a JSON object")
+        ("load {", "The request is not JSON: expected a string key at byte 1")
+        ("load {\"source\":1}", "source must be a string")
+        ("nope {}", "Unknown operation \"nope\"")
+        ("call {\"program\":\"x\"}", "program must be a handle (a positive integer)")
+        ("call {\"program\":9,\"entry\":\"main\"}", "No program 9; it was disposed or never loaded")
+        ("complete {\"execution\":1,\"token\":\"zz\",\"answer\":{\"t\":\"unit\"}}", "No execution 1; it was disposed or never started")
+        ("step {\"execution\":1,\"budget\":-1}", "budget must be an integer from 0 to 2^64-1")
+        ("load $deep", "The request is not JSON: nested too deeply at byte 1000")
+    ]
+    for c in cases { play(mut s, "> ${c.0}\n. error.kind host\n. error.message ${c.1}") }
+    assert part_of(answer(mut s, "load", b"\xff"), "error.message") == "The request is not UTF-8 (byte 0)"
+}
+
+test "the load gates locate their diagnostics" {
+    play(mut wasm.Session.new(), """
+    > load {"source":"fn main( {"}
+    . error.kind syntax
+    . error.loc.line 1
+    > check {"source":"fn main() -> Int { true }"}
+    . ok.status rejected
+    > load {"source":"fn main() -> Int { true }"}
+    . error.reason rejected
+    > stats {}
+    = {"ok":{"programs":0,"executions":0,"graphs":0}}
+    """)
+}
+
+test "error sets misused are located by the checker, a misplaced guard by the parser" {
+    play(mut wasm.Session.new(), """
+    > load {"source":"error A\\nerror S = A\\nfn f() -> Result<Int, S> {\\n    S\\n}"}
+    . error.code error-type-position
+    . error.loc {"line":4,"col":5}
+    > load {"source":"error A\\nfn f(n: Int) -> Int {\\n    match n {\\n        x ?> x! => 1\\n        _ => 0\\n    }\\n}"}
+    . error.code propagate-non-result
+    . error.loc {"line":4,"col":15}
+    > outline {"source":"effect E =\\n    | A\\nimpl h() for E {\\n    A ?> true => ()\\n}"}
+    . error.kind syntax
+    ~ error.message Guards are allowed on match arms only
+    . error.loc {"line":4,"col":7}
+    """)
+}
+
+test "an outline lists declarations without checking or loading them" {
+    // `é` is two UTF-8 bytes and one UTF-16 unit: `range` counts UTF-16 units.
+    play(mut wasm.Session.new(), """
+    > outline {"source":"// é\\nfn a() { 1 }\\n\\neffect Ask =\\n    | Name -> String\\nfn b() { nope }"}
+    = {"ok":{"decls":[{"kind":"fn","name":"a","span":{"start":6,"end":18},"line":2,"col":1,"endLine":2,"range":{"from":5,"to":17}},{"kind":"effect","name":"Ask","span":{"start":20,"end":53},"line":4,"col":1,"endLine":5,"range":{"from":19,"to":52}},{"kind":"fn","name":"b","span":{"start":54,"end":69},"line":6,"col":1,"endLine":6,"range":{"from":53,"to":68}}]}}
+    > stats {}
+    = {"ok":{"programs":0,"executions":0,"graphs":0}}
+    > outline {"source":"fn bad() { 1 +\\n}"}
+    . error.kind syntax
+    . error.reason syntax
+    . error.loc {"line":2,"col":1}
+    """)
+}
+
+test "an outline lists a union's own constructors, and error sets as written" {
+    // Input declares Quit only: Click belongs to Mouse. An alias has no constructors. The errors a
+    // group declares are not separate declarations.
+    play(mut wasm.Session.new(), """
+    > outline {"source":"type Mouse =\\n    | Click(Int, Int)\\ntype Input =\\n    | ..Mouse\\n    | Quit\\ntype User = { name: String }"}
+    . ok.decls.0.kind type
+    . ok.decls.0.name Mouse
+    . ok.decls.0.ctors [{"name":"Click","arity":2}]
+    . ok.decls.1.ctors [{"name":"Quit","arity":0}]
+    . ok.decls.2.kind type
+    . ok.decls.2.name User
+    . ok.decls.2.ctors (absent)
+    . ok.decls.3 (absent)
+    > outline {"source":"error NotFound(id: Int)\\nerror Lookup = NotFound | ..Io\\nerror Io {\\n    Missing(path: String)\\n    Denied\\n}\\nfn f() { 1 }"}
+    . ok.decls.0.kind error
+    . ok.decls.1 {"kind":"errorset","name":"Lookup","span":{"start":24,"end":54},"line":2,"col":1,"endLine":2,"range":{"from":24,"to":54},"members":[{"name":"NotFound","spread":false},{"name":"Io","spread":true}]}
+    . ok.decls.2 {"kind":"errorset","name":"Io","span":{"start":55,"end":104},"line":3,"col":1,"endLine":6,"range":{"from":55,"to":104},"members":[{"name":"Missing","spread":false},{"name":"Denied","spread":false}],"errors":[{"name":"Missing","arity":1},{"name":"Denied","arity":0}]}
+    . ok.decls.3.kind fn
+    . ok.decls.4 (absent)
+    """)
+}
+
+const FLOATS: str = """
+fn mean(items: List<Float>) -> Float {
+    mut total = 0.0
+    mut count = 0.0
+    for x in items {
+        total = total + x
+        count = count + 1.0
+    }
+    total / count
+}
+fn halves(items: List<Int>) -> List<Int> { List.map(items, fn(n) { n / 2 }) }
+fn same(x: Float) -> Float { x }
+"""
+
+test "floats and lists cross, typed" {
+    let s = wasm.Session.new()
+    play(mut s, """
+    > load {"source":${quoted(FLOATS)}}
+    . ok.program 1
+    > call {"program":1,"entry":"mean","args":[{"t":"list","items":[{"t":"float","v":"1"},{"t":"float","v":"2.5e0"},{"t":"float","v":"-0.5"}]}]}
+    = {"ok":{"value":{"t":"float","v":"1.0"}}}
+    > call {"program":1,"entry":"halves","args":[{"t":"list","items":[{"t":"int","v":"10"},{"t":"int","v":"123456789012345678901234567890"}]}]}
+    = {"ok":{"value":{"t":"list","items":[{"t":"int","v":"5"},{"t":"int","v":"61728394506172839450617283945"}]}}}
+    > call {"program":1,"entry":"halves","args":[{"t":"list","items":[]}]}
+    = {"ok":{"value":{"t":"list","items":[]}}}
+    """)
+    // Shortest round-trip text; the sign of zero and exponents survive.
+    let kept: Vec<(str, str)> = [("0", "0.0"), ("-0", "-0.0"), ("1e+16", "1e16"), ("0.1", "0.1"), ("-1.25e-7", "-1.25e-7")]
+    for (x, back) in kept { play(mut s, "> call {\"program\":1,\"entry\":\"same\",\"args\":[{\"t\":\"float\",\"v\":\"$x\"}]}\n= {\"ok\":{\"value\":{\"t\":\"float\",\"v\":\"$back\"}}}") }
+    // An Int is no Float, the items of a list are checked, and a Float is finite.
+    let refused: Vec<(str, str, str)> = [
+        ("same", "{\"t\":\"int\",\"v\":\"1\"}", "Expected Float for argument x of same, got 1")
+        ("mean", "{\"t\":\"list\",\"items\":[{\"t\":\"int\",\"v\":\"1\"}]}", "Expected Float for ")
+        ("mean", "{\"t\":\"tuple\",\"items\":[{\"t\":\"float\",\"v\":\"1\"},{\"t\":\"float\",\"v\":\"2\"}]}", "Expected a List for argument items of mean")
+        ("same", "{\"t\":\"float\",\"v\":\"NaN\"}", "finite")
+        ("same", "{\"t\":\"float\",\"v\":\"-Infinity\"}", "finite")
+        ("same", "{\"t\":\"float\",\"v\":\"1.5.2\"}", "v of a float value must be a decimal number, got \"1.5.2\"")
+        ("same", "{\"t\":\"float\",\"v\":\"inf\"}", "v of a float value must be a decimal number, got \"inf\"")
+        ("same", "{\"t\":\"float\",\"v\":1.5}", "v of a float value must be a string")
+    ]
+    for (entry, arg, why) in refused { play(mut s, "> call {\"program\":1,\"entry\":\"$entry\",\"args\":[$arg]}\n~ error.message $why") }
+}
+
+const DATA: str = """
+type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+type Mouse =
+    | Click(Int)
+
+type Input =
+    | ..Mouse
+    | Quit
+
+effect Ask =
+    | Pick(prompt: String) -> Shape
+    | Who -> { name: String, age: Int }
+    | Maybe -> Option<Int>
+
+fn grow(s: Shape) -> Shape {
+    match s {
+        Circle(r) => Circle(r + 1)
+        Square(w) => Square(w + 1)
+    }
+}
+
+fn echo(i: Input) -> Input { i }
+
+fn rename(u: { name: String, age: Int }) -> { name: String, age: Int } {
+    { ..u, name: "Grace" }
+}
+
+fn nest(u: { name: String, age: Int }) -> (Option<{ who: { name: String, age: Int }, shapes: List<Shape> }>, Int?) {
+    (Some({ who: u, shapes: [Circle(1), Square(2)] }), None)
+}
+
+fn ask() -> ({ name: String, age: Int }, Shape, Option<Int>) {
+    let s = Ask.Pick("shape?")
+    let w = Ask.Who
+    let m = Ask.Maybe
+    (w, grow(s), m)
+}
+"""
+const ADA: str = "{\"t\":\"record\",\"fields\":{\"name\":{\"t\":\"string\",\"v\":\"Ada\"},\"age\":{\"t\":\"int\",\"v\":\"36\"}}}"
+/// As it comes out: in name order.
+const ADA_OUT: str = "{\"t\":\"record\",\"fields\":{\"age\":{\"t\":\"int\",\"v\":\"36\"},\"name\":{\"t\":\"string\",\"v\":\"Ada\"}}}"
+
+fn variant(union: str, tag: str, fields: str) -> str { "{\"t\":\"variant\",\"named\":\"$union\",\"tag\":\"$tag\",\"fields\":[$fields]}" }
+
+fn int(n: str) -> str { "{\"t\":\"int\",\"v\":\"$n\"}" }
+
+test "records keep their field names and constructors their unions" {
+    let s = wasm.Session.new()
+    let click = variant("Mouse", "Click", int("7"))
+    let quit = variant("Input", "Quit", "")
+    let shapes = "${variant("Shape", "Circle", int("1"))},${variant("Shape", "Square", int("2"))}"
+    // A spread-in constructor keeps the union that declares it (§2.3.3).
+    play(mut s, """
+    > load {"source":${quoted(DATA)}}
+    . ok.program 1
+    > call {"program":1,"entry":"grow","args":[${variant("Shape", "Circle", int("2"))}]}
+    = {"ok":{"value":${variant("Shape", "Circle", int("3"))}}}
+    > call {"program":1,"entry":"echo","args":[$click]}
+    = {"ok":{"value":$click}}
+    > call {"program":1,"entry":"echo","args":[$quit]}
+    = {"ok":{"value":$quit}}
+    > call {"program":1,"entry":"rename","args":[$ADA]}
+    = {"ok":{"value":{"t":"record","fields":{"age":{"t":"int","v":"36"},"name":{"t":"string","v":"Grace"}}}}}
+    > call {"program":1,"entry":"nest","args":[$ADA]}
+    = {"ok":{"value":{"t":"tuple","items":[{"t":"variant","family":"Option","tag":"Some","fields":[{"t":"record","fields":{"shapes":{"t":"list","items":[$shapes]},"who":$ADA_OUT}}]},{"t":"variant","family":"Option","tag":"None","fields":[]}]}}}
+    """)
+    let refused: Vec<(str, str, str)> = [
+        ("grow", variant("Door", "Open", ""), "No union named Door")
+        ("echo", variant("Input", "Click", int("1")), "No constructor Click in Input")
+        ("grow", variant("Shape", "Circle", ""), "Circle takes 1 field(s), got 0")
+        ("rename", "{\"t\":\"record\",\"fields\":{\"name\":{\"t\":\"string\",\"v\":\"Ada\"}}}", "Expected field age")
+        ("rename", "{\"t\":\"record\",\"fields\":{\"name\":{\"t\":\"string\",\"v\":\"Ada\"},\"age\":{\"t\":\"int\",\"v\":\"1\"},\"id\":{\"t\":\"int\",\"v\":\"2\"}}}", "Unexpected field id")
+        ("rename", "{\"t\":\"record\",\"fields\":{\"name\":{\"t\":\"string\",\"v\":\"A\"},\"name\":{\"t\":\"string\",\"v\":\"B\"},\"age\":{\"t\":\"int\",\"v\":\"1\"}}}", "repeated")
+        ("rename", "{\"t\":\"record\",\"fields\":[]}", "fields of a record value must be an object")
+    ]
+    for (entry, arg, why) in refused { play(mut s, "> call {\"program\":1,\"entry\":\"$entry\",\"args\":[$arg]}\n~ error.message $why") }
+}
+
+test "answers build records, unions and options" {
+    let some = "{\"t\":\"variant\",\"family\":\"Option\",\"tag\":\"Some\",\"fields\":[{\"t\":\"int\",\"v\":\"99999999999999999999\"}]}"
+    play(mut wasm.Session.new(), """
+    > load {"source":${quoted(DATA)}}
+    > start {"program":1,"entry":"ask","capabilities":["Ask"]}
+    = {"ok":{"execution":1}}
+    > step {"execution":1}
+    . ok.request.op Pick
+    > complete {"execution":1,"token":"1:0","answer":${variant("Shape", "Triangle", "")}}
+    ~ error.message No constructor Triangle
+    > pending {"execution":1}
+    . ok.suspension.token 1:0
+    > complete {"execution":1,"token":"1:0","answer":${variant("Shape", "Square", int("4"))}}
+    = {"ok":{}}
+    > step {"execution":1}
+    . ok.status suspended
+    > complete {"execution":1,"token":"1:1","answer":$ADA}
+    = {"ok":{}}
+    > step {"execution":1}
+    . ok.status suspended
+    > complete {"execution":1,"token":"1:2","answer":$some}
+    = {"ok":{}}
+    > step {"execution":1}
+    = {"ok":{"status":"done","value":{"t":"tuple","items":[$ADA_OUT,${variant("Shape", "Square", int("5"))},$some]}}}
+    """)
+}
+
+const RECOVERY: str = """
+error NotFound(id: Int)
+error Unavailable
+error Gone
+error Lookup = NotFound | Unavailable
+fn find(n: Int) -> Result<Int, Lookup> {
+    match n {
+        0 => NotFound(0)
+        1 => Unavailable
+        _ => n
+    }
+}
+fn partial(n: Int) -> Result<Int, Unavailable> {
+    match find(n) {
+        Ok(v) => v
+        Err(NotFound(id)) ?> id == 0 => 100
+        Err(NotFound(_)) => 200
+        Err(e) => e
+    }
+}
+fn block(n: Int) -> Result<Int, Gone> {
+    match ({
+        let x = find(n)!
+        x * 2
+    }) {
+        Ok(v) => v
+        Err(NotFound(_)) => 0
+        Err(Unavailable as e) => Gone caused_by e
+    }
+}
+"""
+
+test "recovery, caused_by and guards run" {
+    let s = wasm.Session.new()
+    play(mut s, "> load {\"source\":${quoted(RECOVERY)}}\n. ok.program 1")
+    // caused_by raises only the replacement: the cause is diagnostic only (§8.5).
+    let cases: Vec<(str, str, str, str)> = [
+        ("partial", "0", "Ok", int("100")), ("partial", "1", "Err", "Unavailable"), ("partial", "7", "Ok", int("7"))
+        ("block", "0", "Ok", int("0")), ("block", "1", "Err", "Gone"), ("block", "4", "Ok", int("8"))
+    ]
+    for (entry, n, tag, held) in cases {
+        let field: str = if tag == "Ok" { held.clone() } else { "{\"t\":\"variant\",\"family\":\"error\",\"tag\":\"$held\",\"fields\":[]}" }
+        play(mut s, "> call {\"program\":1,\"entry\":\"$entry\",\"args\":[${int(n)}]}\n= {\"ok\":{\"value\":{\"t\":\"variant\",\"family\":\"Result\",\"tag\":\"$tag\",\"fields\":[$field]}}}")
+    }
+}
+
+test "std lists the bundled library" {
+    let s = wasm.Session.new()
+    let got = answer(mut s, "std", "{}")
+    assert got.starts_with("{\"ok\":{\"version\":\"0.4.0\",\"modules\":[{\"path\":\"std/cli\",\"origin\":\"std/cli.telos\",\"source\":\"")
+    for name in split("codec display equal int iterate json list module option pair property protocol result string test", " ") { expect(std.text.contains(got, "\"path\":\"std/$name\""), "std {}", got, name) }
+    play(mut s, "> stats {}\n= {\"ok\":{\"programs\":0,\"executions\":0,\"graphs\":0}}")
+}
+
+// Differs from Rust, which converts the fields of a record in name order and so names `a` both times
+// (differences/wasm.md).
+test "a record with two mistakes reports the first by field name" {
+    let door = variant("Door", "Open", "")
+    let opaque = "{\"t\":\"opaque\",\"text\":\"<fn f>\"}"
+    play(mut wasm.Session.new(), """
+    > load {"source":"fn f(x) { x }"}
+    > call {"program":1,"entry":"f","args":[{"t":"record","fields":{"a":$door,"b":$opaque}}]}
+    . error.message No union named Door takes host values
+    > call {"program":1,"entry":"f","args":[{"t":"record","fields":{"b":$opaque,"a":$door}}]}
+    . error.message No union named Door takes host values
+    """)
+}
+
+const LIMITED: str = """
+fn one() -> Int { 1 }
+fn two() -> Int { one() + 1 }
+fn row(n: Int) -> List<Int> { List.filled(n, 0) }
+"""
+
+// How deep a run is, in frames and in scopes, is the engine's to count, so this looks no closer.
+test "a limit of 0 is a limit" {
+    play(mut wasm.Session.new(), """
+    > load {"source":${quoted(LIMITED)}}
+    > start {"program":1,"entry":"two","limits":{"maxFrames":0}}
+    > step {"execution":1}
+    . error.code frame-limit
+    . error.message Recursion too deep: the run exceeded its limit of 0 frames
+    > start {"program":1,"entry":"row","args":[{"t":"int","v":"1"}],"limits":{"maxListItems":0}}
+    > step {"execution":2}
+    . error.message List.filled(1, ...) exceeds the run's limit of 0 list items
+    """)
+}
+
+test "a module without the compiler has no compile side" {
+    let s = wasm.Session.new()
+    for op in split("load check outline std contract graph_begin", " ") {
+        let got = wasm.answer(mut s, op, "{\"source\":\"fn main() { 1 }\"}")
+        expect(part_of(got, "error.message") == "Unknown operation \"$op\"", op, got, "unknown")
+    }
+}
+
+/// The artifact of `text`.
+fn artifact(text: str) -> Vec<u8> fails { core.SourceTooLarge, core.Diagnostic, ir.EncodeError } {
+    let v = check.verify(syntax.parse(core.Source.new("t", text.clone())?)?)
+    ir.encode(check.compile(v.elaborated(), v.report))?
+}
+
+const VALUES: str = """
+fn double(n: Int) -> Int { n * 2 }
+fn deep(n: Int) -> Int { n == 0 ? 0 ?? 1 + deep(n - 1) }
+fn divide(a: Int, b: Int) -> Int { a / b }
+fn filled(n: Int) -> Int { List.length(List.filled(n, 0)) }
+fn shapes() -> (List<Float>, Option<String>, Range) { ([1.5, -0.0], Some("x"), 1..3) }
+"""
+
+/// Load `source` in `a` and its artifact in `b`, then ask both every request: the answers are the
+/// same, but that a failure in `b` has no place in a source.
+fn same(mut a: wasm.Session, mut b: wasm.Session, source: str, requests: str) needs { std.r#test.Asserts } fails { core.SourceTooLarge, core.Diagnostic, ir.EncodeError } {
+    let x = answer(mut a, "load", "{\"source\":${quoted(source)}}")
+    let y = answer(mut b, "load_artifact", artifact(source)?)
+    for key in split("ok.program ok.effects ok.functions", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), "load", y, x) }
+    for line in split(requests, "\n") {
+        let (op, request) = halves(line)
+        x = answer(mut a, op, request)
+        y = answer(mut b, op, request)
+        if x.starts_with("{\"ok\":") {
+            expect(x == y, line, y, x)
+            continue
+        }
+        for key in split("error.kind error.reason error.code error.limitation", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), line, y, x) }
+    }
+}
+
+test "an artifact answers as its source does" {
+    provide { std.sys.Host } {
+        let a = wasm.Session.new()
+        let b = wasm.Session.new()
+        let review = "\"program\":1,\"entry\":\"ticket_review\",\"args\":[{\"t\":\"string\",\"v\":\"ship it\"}]"
+        same(mut a, mut b, example("approval")?, """
+        signature {"program":1,"entry":"main"}
+        signature {"program":1,"entry":"ticket_review"}
+        signature {"program":1,"entry":"missing"}
+        call {"program":1,"entry":"main"}
+        call {$review}
+        start {$review,"capabilities":[]}
+        start {$review,"capabilities":["Counter"]}
+        start {$review,"capabilities":["Approval","Nope"]}
+        start $REVIEW
+        step {"execution":1}
+        pending {"execution":1}
+        outstanding {"execution":1}
+        complete {"execution":1,"token":"1:0","answer":${int("1")}}
+        complete {"execution":1,"token":"1:0","answer":$TRUE}
+        complete {"execution":1,"token":"1:0","answer":$TRUE}
+        step {"execution":1}
+        drop_execution {"execution":1}
+        start $REVIEW
+        step {"execution":2}
+        cancel {"execution":2,"token":"2:0"}
+        step {"execution":2}
+        drop_execution {"execution":2}
+        start $REVIEW
+        step {"execution":3}
+        drop_execution {"execution":3}
+        drop_program {"program":1}
+        call {"program":1,"entry":"main"}
+        """)?
+        let ok = "{\"t\":\"variant\",\"family\":\"Result\",\"tag\":\"Ok\",\"fields\":"
+        same(mut a, mut b, example("atm")?, """
+        call {"program":2,"entry":"offline"}
+        start {"program":2,"entry":"main","capabilities":["Bank"]}
+        step {"execution":4}
+        complete {"execution":4,"token":"4:0","answer":$ok[${int("100")}]}}
+        step {"execution":4}
+        complete {"execution":4,"token":"4:1","answer":$ok[{"t":"unit"}]}}
+        step {"execution":4}
+        complete {"execution":4,"token":"4:1","answer":$ok[${int("60")}]}}
+        step {"execution":4}
+        drop_execution {"execution":4}
+        """)?
+        // A contract is read from the checker's report, which an artifact does not record.
+        assert part_of(answer(mut a, "contract", "{\"program\":2}"), "ok.contract") != "(absent)"
+        assert part_of(answer(mut b, "contract", "{\"program\":2}"), "error") != "(absent)"
+        same(mut a, mut b, VALUES, """
+        call {"program":3,"entry":"double","args":[${int("21")}]}
+        call {"program":3,"entry":"double","args":[{"t":"string","v":"no"}]}
+        call {"program":3,"entry":"double","args":[]}
+        call {"program":3,"entry":"divide","args":[${int("1")},${int("0")}]}
+        call {"program":3,"entry":"shapes"}
+        call {"program":3,"entry":"deep","args":[${int("500")}]}
+        start {"program":3,"entry":"deep","args":[${int("500")}],"limits":{"maxFrames":50}}
+        step {"execution":5}
+        drop_execution {"execution":5}
+        start {"program":3,"entry":"filled","args":[${int("100")}],"limits":{"maxListItems":10}}
+        step {"execution":6}
+        drop_execution {"execution":6}
+        start {"program":3,"entry":"double","args":[${int("1")}],"limits":{"nope":1}}
+        drop_program {"program":3}
+        drop_program {"program":2}
+        stats {}
+        """)?
+    }
+}
+
+test "a contract describes the entries asked for, none of them too, and a row variable" {
+    let empty = "{\"ok\":{\"contract\":{\"contract\":\"telos.host-contract\",\"version\":1,\"compatibility\":{\"implementation\":\"telos-rust 0.0.0\",\"std\":\"0.4.0\"},\"module\":\"main\",\"modules\":[{\"id\":\"main\",\"role\":\"entry\"}],\"entries\":[],\"effects\":{},\"types\":{},\"errors\":{}}}}"
+    play(mut wasm.Session.new(), """
+    > load {"source":"effect Reader<T> =\\n    | Read(key: String) -> T\\nfn read() requires Reader<Int> { Reader.Read(\\"a\\") }\\nfn with<R>(f: fn() -> Int requires R) requires R { f() }\\n"}
+    > contract {"program":1,"entries":[]}
+    = $empty
+    > contract {"program":1}
+    . ok.contract.effects.Reader.module main
+    . ok.contract.effects.R.module main
+    > contract {"program":1,"entries":["read"]}
+    . ok.contract.effects.R (absent)
+    > contract {"program":1,"entries":["missing"]}
+    . error.message no function missing in the entry module
+    """)
+}

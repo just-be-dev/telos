@@ -1,0 +1,304 @@
+/// Host values and diagnostics as JSON (port of telos-wasm/src/encode.rs).
+///
+/// A value is an object tagged by `t`:
+///
+/// - `{"t":"unit"}`, `{"t":"bool","v":true}`, `{"t":"string","v":"text"}`
+/// - `{"t":"int","v":"-123"}`: exact, as a decimal string
+/// - `{"t":"float","v":"1.5"}`: the shortest decimal that reads back; `-0.0` keeps its sign. Going
+///   in, `NaN` and `Infinity` are read, and refused later as not finite
+/// - `{"t":"range","first":"1","last":"3"}`: inclusive bounds
+/// - `{"t":"list","items":[...]}`, `{"t":"tuple","items":[...]}`
+/// - `{"t":"variant","family":"Result","tag":"Ok","fields":[...]}`, and so for `Option` and `error`;
+///   `"named":"Door"` in place of `family` for the constructor of a union or a machine
+/// - `{"t":"record","fields":{"age":...}}`: out in field-name order
+/// - `{"t":"opaque","text":"<fn f>"}`: out only, refused going in
+namespace wasm
+
+/// What is still to write: `v` (`mark` 0), field `field` of the record `v` (`mark` `:`), or the text
+/// between and after the parts of `v`.
+struct Step { v: view embed.HostValue, mark: u8, field: u64 }
+
+/// Append `value` as JSON, without recursion.
+pub fn write_value(mut out: str, value: embed.HostValue) {
+    let work: Vec<Step> = [Step { v: value, mark: 0, field: 0 }]
+    while (try work.pop()).ok() is .Some(p) {
+        let v = p.v
+        if p.mark == ':' {
+            if v is .Record(fields) {
+                rt.push_json(mut out, fields[p.field].0)
+                out.push(":")
+                work.push(Step { v: fields[p.field].1, mark: 0, field: 0 })
+            }
+            continue
+        }
+        if p.mark != 0 {
+            out.push(if p.mark == ',' { "," } else if p.mark == ']' { "]}" } else { "}}" })
+            continue
+        }
+        match v {
+            .Unit => out.push("{\"t\":\"unit\"}")
+            .Bool(b) => out.push(if b { "{\"t\":\"bool\",\"v\":true}" } else { "{\"t\":\"bool\",\"v\":false}" })
+            .Int(n) => {
+                out.push("{\"t\":\"int\",\"v\":\"")
+                out.push(n.show())
+                out.push("\"}")
+            }
+            .Range { first, last } => out.push("{\"t\":\"range\",\"first\":\"${first.show()}\",\"last\":\"${last.show()}\"}")
+            .Float(x) => out.push("{\"t\":\"float\",\"v\":\"${float_text(x)}\"}")
+            .String(s) => {
+                out.push("{\"t\":\"string\",\"v\":")
+                rt.push_json(mut out, s)
+                out.push("}")
+            }
+            .Opaque(text) => {
+                out.push("{\"t\":\"opaque\",\"text\":")
+                rt.push_json(mut out, text)
+                out.push("}")
+            }
+            .Record(fields) => {
+                out.push("{\"t\":\"record\",\"fields\":{")
+                work.push(Step { v: p.v, mark: '}', field: 0 })
+                for i in 0..fields.len() {
+                    let j = fields.len() - 1 - i
+                    work.push(Step { v: p.v, mark: ':', field: j })
+                    if j > 0 { work.push(Step { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+            .List(items) | .Tuple(items) => {
+                out.push(if v is .List(_) { "{\"t\":\"list\",\"items\":[" } else { "{\"t\":\"tuple\",\"items\":[" })
+                work.push(Step { v: p.v, mark: ']', field: 0 })
+                for i in 0..items.len() {
+                    let j = items.len() - 1 - i
+                    work.push(Step { v: items[j], mark: 0, field: 0 })
+                    if j > 0 { work.push(Step { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+            .Variant { family, tag, fields } => {
+                match family {
+                    .Result => out.push("{\"t\":\"variant\",\"family\":\"Result\"")
+                    .Option => out.push("{\"t\":\"variant\",\"family\":\"Option\"")
+                    .Error => out.push("{\"t\":\"variant\",\"family\":\"error\"")
+                    .Named(name) => {
+                        out.push("{\"t\":\"variant\",\"named\":")
+                        rt.push_json(mut out, name)
+                    }
+                }
+                out.push(",\"tag\":")
+                rt.push_json(mut out, tag)
+                out.push(",\"fields\":[")
+                work.push(Step { v: p.v, mark: ']', field: 0 })
+                for i in 0..fields.len() {
+                    let j = fields.len() - 1 - i
+                    work.push(Step { v: fields[j], mark: 0, field: 0 })
+                    if j > 0 { work.push(Step { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+        }
+    }
+}
+
+/// A float as JavaScript's `Number` reads it back.
+fn float_text(x: f64) -> str { if x.is_infinite() { if x > 0.0 { "Infinity" } else { "-Infinity" } } else { rt.show_float(x) } }
+
+/// What is malformed about a request.
+pub struct Malformed { pub message: str }
+
+fn malformed(message: str) -> Malformed { Malformed { message: message.clone() } }
+
+/// The values of `j`, an array.
+pub fn read_values(j: Json, what: str) -> Vec<embed.HostValue> fails { Malformed } {
+    let .Array(items) = j else { fail malformed("$what must be an array of values") }
+    [read_value(x)? for x in items]
+}
+
+/// The member `name` of a `tag` value.
+fn part(j: Json, tag: str, name: str) -> view Json from { j } fails { Malformed } { j.get(name) ?? { fail malformed("a $tag value needs $name") } }
+
+fn text_part(j: Json, tag: str, name: str) -> str fails { Malformed } {
+    let .String(s) = part(j, tag, name)? else { fail malformed("$name of a $tag value must be a string") }
+    s.clone()
+}
+
+fn int_part(j: Json, tag: str, name: str) -> ast.IntLiteral fails { Malformed } {
+    let text = text_part(j, tag, name)?
+    let negative = text.starts_with("-")
+    ast.IntLiteral.from_digits(negative, if negative { text[1..text.len()] } else { text }) ?? { fail malformed("$name of ${if tag == "int" { "an" } else { "a" }} $tag value must be decimal digits, got ${quote(text)}") }
+}
+
+/// The host value `j` encodes. The recursion is bounded by the reader's nesting limit.
+pub fn read_value(j: Json) -> embed.HostValue fails { Malformed } {
+    let tag: str = if j.get("t") is .Some(t) && t is .String(s) { s.clone() } else { fail malformed("a value must be an object with a string field t") }
+    match tag {
+        "unit" => .Unit
+        "bool" => {
+            let .Bool(b) = part(j, tag, "v")? else { fail malformed("v of a bool value must be true or false") }
+            .Bool(b)
+        }
+        "int" => .Int(int_part(j, tag, "v")?)
+        "range" => .Range { first: int_part(j, tag, "first")?, last: int_part(j, tag, "last")? }
+        "float" => {
+            let text = text_part(j, tag, "v")?
+            if !is_float_text(text) { fail malformed("v of a float value must be a decimal number, got ${quote(text)}") }
+            .Float(std.num.parse_f64(text) catch { std.Malformed { .. } => fail malformed("v of a float value must be a decimal number, got ${quote(text)}") })
+        }
+        "string" => .String(text_part(j, tag, "v")?)
+        "list" => .List(read_values(part(j, tag, "items")?, "items of a list")?)
+        "opaque" => .Opaque(text_part(j, tag, "text")?)
+        "tuple" => .Tuple(read_values(part(j, tag, "items")?, "items of a tuple")?)
+        "record" => {
+            let .Object(members) = part(j, tag, "fields")? else { fail malformed("fields of a record value must be an object") }
+            let fields = [(m.key.clone(), read_value(m.value)?) for m in members]
+            fields.sort_by { a, b => a.0.cmp(b.0) }
+            .Record(move fields)
+        }
+        "variant" => {
+            let family = family_of(j)?
+            let name = text_part(j, tag, "tag")?
+            .Variant { family: move family, tag: move name, fields: read_values(part(j, tag, "fields")?, "fields of a variant")? }
+        }
+        _ => fail malformed("unknown value kind ${quote(tag)}")
+    }
+}
+
+fn family_of(j: Json) -> embed.Family fails { Malformed } {
+    let family = j.get("family")
+    let named = j.get("named")
+    if family is .Some(f) && f is .String(name) && named is .None {
+        return match name {
+            "Result" => .Result
+            "Option" => .Option
+            "error" => .Error
+            _ => fail malformed("unknown variant family ${quote(name)}; use named")
+        }
+    }
+    if named is .Some(n) && n is .String(name) && family is .None { return .Named(name.clone()) }
+    fail malformed("a variant needs a string family (Result, Option, error) or named")
+}
+
+/// Whether `text` spells a number as JavaScript does: digits with an optional sign, fraction and
+/// exponent, or `NaN` or an infinity.
+fn is_float_text(text: str) -> bool {
+    if text == "NaN" || text == "Infinity" || text == "-Infinity" { return true }
+    let i: u64 = if text.starts_with("-") { 1 } else { 0 }
+    let whole = digits_from(text, i)
+    if whole == i { return false }
+    i = whole
+    if i < text.len() && text.byte(i) == '.' { i = digits_from(text, i + 1) }
+    if i == text.len() { return true }
+    if text.byte(i) != 'e' && text.byte(i) != 'E' { return false }
+    i += 1
+    if i < text.len() && (text.byte(i) == '+' || text.byte(i) == '-') { i += 1 }
+    let end = digits_from(text, i)
+    end > i && end == text.len()
+}
+
+fn digits_from(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && is_digit(text.byte(i)) { i += 1 }
+    i
+}
+
+/// What the spans of a program's diagnostics point into.
+pub enum Located {
+    /// One source: its answers name no origin.
+    One(core.Source)
+    /// A linked module graph: a span falls in one module's source, and linked names (`f@util`) are
+    /// written as that module spells them.
+    Linked(modules.Linked)
+    /// The sources of a graph that did not link.
+    Sources(core.SourceMap)
+}
+
+/// Where a span falls: the file (0 for one source) and the span within it.
+struct Place { file: u64, span: core.Span }
+
+fn local(m: core.SourceMap, span: core.Span) -> Option<Place> {
+    let .Some(at) = m.locate(span.start) else { return .None }
+    let len = m.files[at.file].source.len()
+    let end = span.end - (span.start - at.offset)
+    if end > len { end = len }
+    .Some(Place { file: at.file, span: core.Span.new(at.offset, if end < at.offset { at.offset } else { end }) })
+}
+
+fn Located.locate(l: Located, d: core.Diagnostic) -> Option<Place> {
+    let .Some(span) = d.span else { return .None }
+    match l {
+        .One(_) => .Some(Place { file: 0, span })
+        .Linked(x) => local(x.sources, span)
+        .Sources(m) => local(m, span)
+    }
+}
+
+fn Located.source(l: Located, file: u64) -> view core.Source {
+    match l {
+        .One(s) => s
+        .Linked(x) => x.sources.files[file].source
+        .Sources(m) => m.files[file].source
+    }
+}
+
+/// `d`'s message for a reader of the module it points into.
+fn Located.message(l: Located, d: core.Diagnostic) -> str {
+    match l {
+        .Linked(x) => x.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None })
+        _ => d.message.clone()
+    }
+}
+
+/// `d` as `origin:line:col: severity[code]: message`.
+fn Located.render(l: Located, d: core.Diagnostic) -> str {
+    match l {
+        .One(s) => d.render(s)
+        .Linked(x) => x.render(d)
+        .Sources(m) => m.render(d)
+    }
+}
+
+fn message_of(d: core.Diagnostic, l: Option<view Located>) -> str { if l is .Some(x) { x.message(d) } else { d.message.clone() } }
+
+/// Append `,"key":"text"`.
+fn push_text(mut out: str, key: str, text: str) {
+    out.push(",\"$key\":")
+    rt.push_json(mut out, text)
+}
+
+/// Append `d` as JSON. With `l`, `line` and `col` are 1-based (columns in UTF-16 units), `range` is
+/// in the UTF-16 offsets an editor uses, and `rendered` is the diagnostic as a line of text. In a
+/// module graph all of these are within the module's own source, which `origin` names.
+pub fn write_diagnostic(mut out: str, d: core.Diagnostic, l: Option<view Located>) {
+    out.push("{\"phase\":\"${d.phase.as_str()}\",\"severity\":\"${d.severity.as_str()}\"")
+    push_text(mut out, "code", d.code)
+    push_text(mut out, "message", message_of(d, l))
+    let .Some(x) = l else {
+        out.push("}")
+        return
+    }
+    if x.locate(d) is .Some(place) {
+        let source = x.source(place.file)
+        if !(x is .One(_)) { push_text(mut out, "origin", source.name) }
+        let start = source.position(place.span.start)
+        let end = source.position(place.span.end)
+        out.push(",\"span\":{\"start\":${place.span.start},\"end\":${place.span.end}},\"line\":${start.line},\"col\":${start.utf16_column},\"range\":{\"from\":${start.utf16_offset},\"to\":${end.utf16_offset}}")
+    }
+    push_text(mut out, "rendered", x.render(d))
+    out.push("}")
+}
+
+pub fn write_diagnostics(mut out: str, ds: Vec<core.Diagnostic>, l: Option<view Located>) {
+    out.push("[")
+    for i in 0..ds.len() {
+        if i > 0 { out.push(",") }
+        write_diagnostic(mut out, ds[i], l)
+    }
+    out.push("]")
+}
+
+/// Append an array of strings.
+pub fn write_strings(mut out: str, items: Vec<str>) {
+    out.push("[")
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        rt.push_json(mut out, items[i])
+    }
+    out.push("]")
+}
