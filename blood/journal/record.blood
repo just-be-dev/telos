@@ -1,0 +1,98 @@
+/// Journal records and their canonical encoding, one store record each (port of telos-journal's
+/// record.rs). A journal is `Header`, then the run's events in the order they happened, then
+/// `Terminal`. The store frames and checksums records; this file gives them exact bytes.
+namespace journal
+
+/// The journal format written and read here. Another one is a version error, never migrated.
+pub const FORMAT: str = "telos-journal/2"
+
+/// How recovery treats a bound effect's operations (§10.2). Process-bound resources (sockets,
+/// cursors, transactions) have no class: a durable host must not bind them.
+@derive(Eq, Copy)
+pub enum OperationClass {
+    /// A recorded observation (model output, a read, the clock): a pending one may be asked again.
+    Observation
+    /// An external command (publish, send, write): a pending one that may have been delivered
+    /// needs reconciliation by operation ID (§10.3).
+    Command
+    /// A durable wait (approval, signal): a pending one reattaches under the same correlation.
+    Wait
+}
+
+/// The host's binding of one effect. Its version is pinned in the journal (§10.3 item 5).
+@derive(Eq)
+pub struct Binding { pub effect: str, pub version: str, pub class: OperationClass }
+
+/// What pins a journal to one program: replay under anything else stops.
+@derive(Eq)
+pub struct ProgramVersion {
+    /// SHA-256 of the exact source text.
+    pub source: Digest
+    pub semantics: str
+    /// The build. Hosts should pin a build ID.
+    pub implementation: str
+    pub codec: u32
+}
+
+/// The first record: everything recovery needs to execute the run again.
+pub struct Header {
+    pub format: str
+    pub run: RunId
+    pub program: ProgramVersion
+    pub entry: str
+    pub args: Vec<embed.HostValue>
+    /// Sorted by effect.
+    pub bindings: Vec<Binding>
+}
+
+/// An operation, committed before the host sees the request.
+pub struct RequestRecord {
+    pub op: OpId
+    pub effect: str
+    pub operation: str
+    /// The binding version it was issued under.
+    pub binding: str
+    /// The digest of the canonical (effect, operation, arguments).
+    pub input: Digest
+    pub args: Vec<embed.HostValue>
+}
+
+/// How a run ended. Committed before it is reported.
+pub enum Outcome {
+    /// The entry returned this value (an `Err` value for an entry that failed).
+    Done(embed.HostValue)
+    /// The host cancelled a pending operation, ending the run.
+    Cancelled
+    /// `kind` is `defect` or `host` (Rust also writes `unsupported`).
+    Failed { kind: str, code: str, message: str }
+}
+
+pub enum Record {
+    Header(Header)
+    Request(RequestRecord)
+    Dispatched { op: OpId, attempt: u64 }
+    Answered { op: OpId, value: embed.HostValue }
+    Cancelled { op: OpId }
+    /// The runtime withdrew a pending operation: its task was cancelled, or another alternative
+    /// of its choice won.
+    Withdrawn { op: OpId }
+    /// Answers delivered in one scheduler check (§9.5.2 rule 2), in the order given, and the
+    /// operations whose answers were delivered (the winners).
+    Together { answers: Vec<(OpId, embed.HostValue)>, delivered: Vec<OpId> }
+    Terminal(Outcome)
+}
+
+pub fn Binding.new(effect: str, version: str, class: OperationClass) -> Binding { Binding { effect: effect.clone(), version: version.clone(), class } }
+/// `Approval@approvals-v2 (Wait)`.
+pub fn Binding.show(_b: Binding) -> str { "" }
+/// Whether recovery may ask again for a pending operation whatever its delivery: not a command.
+pub fn OperationClass.redeliverable(c: OperationClass) -> bool { !(c is .Command) }
+/// `finished 3`-style text is the host's business; this names an outcome in reports.
+pub fn Outcome.show(_o: Outcome) -> str { "" }
+
+/// A short description for divergence reports.
+pub fn Record.describe(_r: Record) -> str { "" }
+pub fn Record.encode(_r: Record) -> Vec<u8> fails { CodecError } { fail CodecError { message: "not ported" } }
+pub fn Record.decode(_bytes: [u8]) -> Record fails { CodecError } { fail CodecError { message: "not ported" } }
+/// The input digest of a request: canonical effect, operation and arguments.
+pub fn input_digest(_effect: str, _operation: str, _args: [embed.HostValue]) -> Digest fails { CodecError } { fail CodecError { message: "not ported" } }

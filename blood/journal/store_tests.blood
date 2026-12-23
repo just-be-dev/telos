@@ -1,0 +1,14 @@
+namespace journal
+
+test "an append commits only at the end of the journal" {
+    provide { MemoryStore([]) } {
+        Store.append(0, b"a")?
+        Store.append(1, b"b")?
+        let late = try Store.append(1, b"c")
+        assert late is .Err(e) && e.message() == "conditional append at record 1 refused: the journal has 2 records"
+        MemoryControl.overwrite(0, b"x")
+        MemoryControl.truncate(1)
+        let left = Store.records()?
+        assert left.len() == 1 && std.bytes.eq(left[0], b"x")
+    }
+}

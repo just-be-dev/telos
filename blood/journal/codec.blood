@@ -1,0 +1,13 @@
+/// The canonical journal codec (version `CODEC_VERSION`; port of telos-journal's codec.rs).
+namespace journal
+
+/// The version of this codec, recorded in every journal header.
+pub const CODEC_VERSION: u32 = 1
+
+/// Why bytes could not be decoded, or a value encoded.
+pub struct CodecError { pub message: str }
+
+/// The canonical bytes of `value`; fails for a value holding code (`HostValue.Opaque`).
+pub fn encode_value(_value: embed.HostValue) -> Vec<u8> fails { CodecError } { fail CodecError { message: "not ported" } }
+/// The value of canonical `bytes`; trailing bytes and any other form are refused.
+pub fn decode_value(_bytes: [u8]) -> embed.HostValue fails { CodecError } { fail CodecError { message: "not ported" } }

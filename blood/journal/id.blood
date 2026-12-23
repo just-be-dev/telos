@@ -1,0 +1,46 @@
+/// Durable identities: runs, task paths, operation IDs, digests and the correlation an external
+/// answer carries (§10.3 item 1; port of telos-journal's id.rs). These are data, never
+/// process-local handles: an `OpId` or a `Correlation` can be printed, stored, sent to a provider
+/// as an idempotency key, and parsed back by another worker.
+namespace journal
+
+/// A host-chosen run identifier: 1 to 128 ASCII letters, digits, `-`, `_` or `.`.
+@derive(Eq, Hash)
+pub struct RunId { priv text: str }
+
+/// A task's place in the run's task tree: the root is `0`, its second child `0.1`. Children are
+/// numbered in fork order (§10.4).
+@derive(Eq, Hash)
+pub struct TaskPath { priv steps: Vec<u32> }
+
+/// The stable identity of one host operation: the run, the task and that task's operation number,
+/// from 0. The same program with the same history gives the same IDs. Shown `run/task/seq`.
+@derive(Eq, Hash)
+pub struct OpId { pub run: RunId, pub task: TaskPath, pub seq: u64 }
+
+/// A SHA-256 digest, shown as lowercase hex.
+@derive(Eq, Copy, Hash)
+pub struct Digest { pub bytes: [u8; 32] }
+
+/// What an answer must name to complete a pending operation: its ID and the digest of the exact
+/// input it answers (§10.1). Shown `op@digest`.
+@derive(Eq, Hash)
+pub struct Correlation { pub op: OpId, pub input: Digest }
+
+/// Why a text is no ID.
+pub struct BadId { pub message: str }
+
+pub fn RunId.parse(_text: str) -> Option<RunId> { .None }
+pub fn RunId.show(r: RunId) -> str { r.text.clone() }
+pub fn TaskPath.root() -> TaskPath { TaskPath { steps: [] } }
+/// The child forked `index`-th, from 0, by this task.
+pub fn TaskPath.child(_p: TaskPath, _index: u32) -> TaskPath { TaskPath.root() }
+pub fn TaskPath.parse(_text: str) -> TaskPath fails { BadId } { fail BadId { message: "not ported" } }
+pub fn TaskPath.show(_p: TaskPath) -> str { "" }
+pub fn OpId.parse(_text: str) -> OpId fails { BadId } { fail BadId { message: "not ported" } }
+pub fn OpId.show(_o: OpId) -> str { "" }
+pub fn Digest.of(bytes: [u8]) -> Digest { Digest { bytes: std.crypto.sha256(bytes) } }
+pub fn Digest.parse(_text: str) -> Digest fails { BadId } { fail BadId { message: "not ported" } }
+pub fn Digest.show(_d: Digest) -> str { "" }
+pub fn Correlation.parse(_text: str) -> Correlation fails { BadId } { fail BadId { message: "not ported" } }
+pub fn Correlation.show(_c: Correlation) -> str { "" }

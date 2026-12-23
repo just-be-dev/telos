@@ -1,0 +1,123 @@
+/// Durable runs: start, strict replay, recovery, answers and cancellation (port of telos-journal's
+/// run.rs, §10.1 to 10.5). Every function that touches the journal needs a `Store`.
+namespace journal
+
+/// The semantics version a `DurableProgram` pins by default; the same as Rust's, whose journals
+/// this port continues.
+pub const SEMANTICS_VERSION: str = "telos-rust-pre-1"
+
+/// Why a source gave no program.
+pub enum LoadError {
+    /// The parser's or the checker's diagnostics; the program may also be incomplete.
+    Rejected(Vec<core.Diagnostic>)
+    Runtime(embed.LoadError)
+}
+
+/// A checked program and the version a journal pins it to.
+pub struct DurableProgram { priv program: embed.Program, priv version: ProgramVersion, priv limits: embed.Limits }
+
+/// Why a durable operation was refused or a journal could not be used.
+pub enum JournalError {
+    /// `StoreError.Conflict`: another worker advanced the journal and this one is fenced.
+    Store(StoreError)
+    /// A record could not be decoded.
+    Codec(CodecError)
+    /// The host API refused the run: missing entry, bad arguments, missing capability.
+    Start(embed.CallError)
+    /// The journal was written for another program, semantics, build, codec, format or bindings.
+    Version { field: str, recorded: str, current: str }
+    /// Re-execution asked for something other than the history records. Nothing was dispatched
+    /// or appended. `recorded` is the committed record, or `end of history`.
+    Divergence { record: u64, recorded: str, replayed: str }
+    /// A request, answer or result holds a value with no durable form.
+    NotDurable(str)
+    /// An answer or cancellation named an operation that is not pending: stale, duplicate, from
+    /// another run, or for a different input.
+    Stale(str)
+    /// The answer does not fit the operation's declared answer type; the operation stays pending.
+    Refused(embed.CallError)
+    /// `start` on a journal that already has records, or recovery of an empty one.
+    Journal(str)
+    /// An append failed after the runtime moved on; recover from the store.
+    Poisoned
+}
+
+/// Whether a pending operation may already have reached the outside world.
+@derive(Eq, Copy)
+pub enum Delivery {
+    /// No dispatch was recorded: nothing was sent, if the host calls `begin_dispatch` first.
+    NotStarted
+    /// This many dispatches were recorded and no outcome. Ask the provider by operation ID,
+    /// redeliver with the same ID, or hold the run (§10.3).
+    MaybeDelivered(u64)
+}
+
+/// An operation a durable run waits on.
+pub struct PendingOperation {
+    /// The durable key an answer must carry.
+    pub correlation: Correlation
+    pub effect: str
+    pub operation: str
+    /// Exactly as committed.
+    pub args: Vec<embed.HostValue>
+    pub binding: Binding
+    pub delivery: Delivery
+    /// Whether this worker found it in history rather than issuing it.
+    pub recovered: bool
+}
+
+/// Where a durable run stands.
+pub enum Status {
+    /// The oldest pending operation, in issue order; `DurableRun.pending` has them all.
+    Waiting(PendingOperation)
+    /// Ended; the outcome is committed.
+    Finished(Outcome)
+}
+
+/// A run whose host operations are journaled.
+pub struct DurableRun { priv header: Header }
+
+fn todo_run() -> JournalError { JournalError.Journal("not ported") }
+
+pub fn JournalError.message(_e: JournalError) -> str { "" }
+
+/// Load `source` through the checker and pin it by the SHA-256 of its exact text.
+pub fn DurableProgram.load(_source: core.Source) -> DurableProgram fails { LoadError } { fail LoadError.Rejected([]) }
+/// Pin the build as well (a commit or release ID). A journal replays only under the build that wrote it.
+pub fn DurableProgram.with_implementation(move p: DurableProgram, build: str) -> DurableProgram { p.version.implementation = build.clone(); p }
+/// Run with these limits. They are not pinned.
+pub fn DurableProgram.with_limits(move p: DurableProgram, limits: embed.Limits) -> DurableProgram { p.limits = limits; p }
+pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.clone() }
+pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.program }
+
+/// Start run `run` of `entry(args...)` on an empty journal, granting the effects of `bindings`.
+/// Commits the header, then runs to the first pending operation or the end.
+pub fn DurableRun.start(_p: DurableProgram, _run: RunId, _entry: str, _args: Vec<embed.HostValue>, _bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { fail todo_run() }
+/// Continue the run in the journal: check the pins, then execute the program again, supplying
+/// recorded answers without dispatching anything, up to the first operation without an outcome.
+/// A finished journal gives its outcome without executing.
+pub fn DurableRun.recover(_p: DurableProgram, _bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { fail todo_run() }
+/// Execute the whole journal again, a finished one included, and check every record and the
+/// outcome. Appends nothing, and the run refuses answers.
+pub fn DurableRun.verify(_p: DurableProgram, _bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { fail todo_run() }
+
+pub fn DurableRun.status(_r: DurableRun) -> Status { Status.Finished(Outcome.Cancelled) }
+pub fn DurableRun.run(r: DurableRun) -> RunId { r.header.run.clone() }
+/// Every pending operation, in issue order.
+pub fn DurableRun.pending(_r: DurableRun) -> Vec<PendingOperation> { [] }
+/// The operations this worker withdrew since the last call, in order; each is committed as
+/// withdrawn. Withdrawals already in history are not listed.
+pub fn DurableRun.take_withdrawn(mut _r: DurableRun) -> Vec<PendingOperation> { [] }
+/// How many records are committed.
+pub fn DurableRun.committed(_r: DurableRun) -> u64 { 0 }
+
+/// Record that the host is about to deliver a pending operation; the attempt number, from 1.
+pub fn DurableRun.begin_dispatch(mut _r: DurableRun, _c: Correlation) -> u64 needs { Store } fails { JournalError } { fail todo_run() }
+/// Answer a pending operation and run to the next one or the end. The answer is checked, then
+/// committed, then delivered (§10.3 item 3); a refused one changes nothing (§12.1).
+pub fn DurableRun.answer(mut _r: DurableRun, _c: Correlation, _value: embed.HostValue) -> Status needs { Store } fails { JournalError } { fail todo_run() }
+/// Answer several pending operations in one scheduler check (§9.5.2 rule 2).
+pub fn DurableRun.answer_together(mut _r: DurableRun, _answers: Vec<(Correlation, embed.HostValue)>) -> Status needs { Store } fails { JournalError } { fail todo_run() }
+/// Cancel the run at a pending operation: commit the cancellation, then unwind. Requests its
+/// cleanup makes are journaled and answered like any other.
+pub fn DurableRun.cancel(mut _r: DurableRun, _c: Correlation) -> Status needs { Store } fails { JournalError } { fail todo_run() }
