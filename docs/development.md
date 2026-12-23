@@ -60,7 +60,7 @@ lists them all). Examples are the `.telos` files, the ` ```telos ` fences in Mar
 and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
 `site/tour/choices.ts`, `functions.ts`, `mutability.ts`, `patterns.ts`, `generics.ts` and
 `testing.ts` (checked, but not rewritten: they hold marks and inputs), `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
-fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
+fixtures are left alone: `conformance/`, the rest of `test/`,
 `tree-sitter-telos/test/`, `crates/*/tests/` and the recorded programs in `blood/`
 ([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
 
