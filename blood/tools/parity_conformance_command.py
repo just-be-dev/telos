@@ -327,7 +327,7 @@ def spec(checks, rng):
     # Spec mode without being asked for, and another corpus as it is written.
     jobs += [([*o, *p], CORPUS.parent, ["--spec", *o, *p]) for o in ([], ["--strict", "--quiet"]) for p in prefixes]
     jobs += [(["--spec-dir", SPEC, "--cases", CORE], CORPUS.parent, ["--spec", "--spec-dir", SPEC, "--cases", CORE])]
-    jobs += [([*o, "--cases", d, *p],) for o in subsets(["--strict", "--informative", "--quiet"]) for p in ([], ["machines/"], ["nowhere/"]) for d in (CORE, SPEC / "cases", EXTENSIONS / "cases")]
+    jobs += [([*o, "--cases", d, *p],) for o in subsets(["--strict", "--informative", "--quiet"]) for p in ([], ["machines/"], ["nowhere/"]) for d in (CORE, SPEC / "cases", EXTENSIONS / "cases/modules")]
     checks.all("spec", jobs)
 
 
