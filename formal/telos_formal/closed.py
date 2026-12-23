@@ -54,9 +54,9 @@ def check_program(case: Case, sig=SIG) -> tuple[str, int]:
 
 
 def probe_fn(i, ty, arm) -> str:
-    # `if t` keeps the catch-all reachable whatever the pattern is, so the probe is
+    # `?> t` keeps the catch-all reachable whatever the pattern is, so the probe is
     # verified for every pattern and the runtime's matcher alone decides the answer.
-    guard = show_guard(arm.guard) if arm.guard is not None else " if t"
+    guard = show_guard(arm.guard) if arm.guard is not None else " ?> t"
     return (
         f"fn p{i}(x: {show_type(ty)}, {PARAMS}) -> Int {{\n    match x {{\n"
         f"        {show_pattern(arm.pattern)}{guard} => 1\n        _ => 0\n    }}\n}}\n"
@@ -172,7 +172,7 @@ def judge(model: Model, case: Case, witnesses_per_class=2) -> dict:
     ran = telos.run(program)
     out["values_run"] = len(values)
     if ran.exit == telos.EXIT_INCOMPLETE:
-        # The checker gives up on a probe (`P if t => 1; _ => 0`), so these values
+        # The checker gives up on a probe (`P ?> t => 1; _ => 0`), so these values
         # cannot be run: counted, not a finding.
         out["values_run"] = 0
         out["probe_incomplete"] = True

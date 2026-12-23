@@ -1,9 +1,9 @@
 # Telos formatter
 
-`formatter.telos` is the implementation of `telos fmt`. Its entry point,
-`format(tokens: List<Token>) -> String`, is a pure function of the input. The
-formatter is embedded as Telos source in the native CLI and loaded by the same
-checker and runtime that run user scripts. It has no host effects or I/O.
+The layout rules of `telos fmt`. The command's formatter is in Blood (`blood/fmt/`).
+`formatter.telos` is the same formatter as a Telos program, and was the one the former
+Rust command ran: its entry point, `format(tokens: List<Token>) -> String`, is a pure
+function without host effects or I/O.
 
 ```sh
 mise run telos:fmt --write script.telos
@@ -43,20 +43,11 @@ or reformat invalid/incomplete syntax. Formatting does not require imports to
 resolve or the user's program to type-check. A single style avoids introducing
 formatter configuration before we have more experience using it.
 
-## Host boundary
+## What formatting keeps
 
-The Rust compiler's [syntax layout API](../crates/telos-syntax/src/layout.rs)
-uses the existing lexer/parser to produce the original token and comment
-spellings in source order. It supplies parser roles for ambiguous punctuation
-(such as a generic `<` versus a comparison, or a body brace versus a record).
-Every indentation, whitespace and line-break decision is made by the Telos
-function, not by the Rust host.
-
-Each token is a record containing its exact `text`, its typed syntactic `role`
-(the matching `Role` constructor named by `LayoutRole::constructor`), the count of preceding line `breaks`, and
-whether it is `adjacent` to the previous token. Strings and interpolations
-are opaque slices. The same function can be called by another Telos host with
-this contract; we do not yet expose a browser or editor formatter API.
+The parser gives the original token and comment spellings in source order, with roles for
+ambiguous punctuation (such as a generic `<` versus a comparison, or a body brace versus a
+record). Strings and interpolations are opaque slices.
 
 The CLI validates the result before emitting or writing it:
 
@@ -72,16 +63,11 @@ each changed file is replaced via a sibling temporary file rather than
 truncating it. An I/O failure during a multi-file write is not a transaction
 across files.
 
-## Maturity and tests
-
-The Rust CLI tests load the formatter itself, compare representative
-input/output cases, exercise stdout/stdin, check and write modes, and format
-the formatter source itself. A corpus test formats every syntactically valid
-Telos file in the examples, std, test, conformance and CLI fixture trees
-twice; the second result must be exactly the first.
+## Tests
 
 ```sh
-cargo test -p telos-cli -p telos-syntax
-telos check tools/formatter.telos
-telos fmt --check tools/formatter.telos
+(cd blood && blood test fmt)       # the rules, and that formatting twice changes nothing
+mise run format:telos:check        # every Telos example in the repository
 ```
+
+`blood/tools/golden.py` also records the formatted text of every program in the repository.

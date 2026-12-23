@@ -42,7 +42,7 @@ that the other stops. Rust's two engines differ from each other in the same way 
   a tree. Blood counts at a collection, which a low limit brings forward.
 
 The least limit under which a program finishes, for `main` without a host, on 70 programs of the Rust tests, 30 of
-`gen-state.py` and 15 of `gen-tasks.py`, leaving out those that need more than 2,000:
+`gen-state.py` (at d20b3f1) and 15 of `gen-tasks.py`, leaving out those that need more than 2,000:
 
 | Limit | Programs | The same | Blood needs less | Blood needs more |
 |---|---|---|---|---|

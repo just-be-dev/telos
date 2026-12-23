@@ -54,8 +54,7 @@ stdout. `--write` replaces changed files in place; `--check` writes nothing and
 exits 1 if any file needs formatting. Both flags accept multiple files. Syntax
 errors and formatter safety refusals are reported on stderr; no files are
 written if any input cannot be parsed or safely formatted. Imports need not
-resolve. The formatting logic is [written in Telos](../tools/formatter.telos);
-see [the formatter guide](../tools/README.md) for style and architecture.
+resolve. See [the formatter guide](../tools/README.md) for the style.
 
 ```sh
 telos fmt main.telos

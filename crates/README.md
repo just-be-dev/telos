@@ -22,10 +22,7 @@ expectations. Nothing regenerates them.
 | [`telos-embed`](telos-embed) | Runtime-only host API: load a checked artifact (`docs/artifacts.md`) or `CheckedProgram` and run its entries (signatures, `call`, `start`, executions, host values, capabilities); depends on neither parser nor checker | native, wasm32 |
 | [`telos`](telos) | Host API for loading programs from source (parser and checker gate) and compiling them to artifacts; runs them through `telos-embed` | native, wasm32 |
 | [`telos-contract`](telos-contract) | Versioned host contracts: entries, effects and types of a checked program as JSON (`docs/host-contract.md`) | native, wasm32 |
-| [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |
-| [`telos-bindgen-typescript`](telos-bindgen-typescript) | The `typescript` and `effect-ts` targets of `telos bind`: one `index.ts` per program on telos-js (`telos-js/bind`, `telos-js/bind/effect`) with codecs and the contract check | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
-| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see [the command](../docs/cli.md) | native only |
 
 ## Toolchain
 

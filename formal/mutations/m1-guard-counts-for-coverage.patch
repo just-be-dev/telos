@@ -1,15 +1,26 @@
-diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
-index a73a196..ed4e5aa 100644
---- a/crates/telos-check/src/checker/coverage.rs
-+++ b/crates/telos-check/src/checker/coverage.rs
-@@ -546,9 +546,7 @@ fn analyze_in(
-         if cov.useful(&covering, row, reach)?.is_none() {
-             unreachable.push(i);
-         }
--        if !guarded.get(i).copied().unwrap_or(false) {
--            covering.push(row.clone());
--        }
-+        covering.push(row.clone());
+diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
+index 5fef611..380f808 100644
+--- a/blood/check/coverage.blood
++++ b/blood/check/coverage.blood
+@@ -450,7 +450,7 @@ fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo
+     for i in 0..rows.len() {
+         let row = normalize_all(ctors, widths, rows[i])
+         if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }
+-        if i >= guarded.len() || !guarded[i] { covering.push(row) }
++        covering.push(row)
      }
-     let exhaust =
-         Mode { assume_open_complete: open_complete, assume_literals_complete: literals_complete };
+     let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
+     let missing: Option<Vec<str>> = .None
+diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
+index 63784e7..7345b0f 100644
+--- a/blood/runtime/coverage.blood
++++ b/blood/runtime/coverage.blood
+@@ -451,7 +451,7 @@ fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo
+     for i in 0..rows.len() {
+         let row = normalize_all(ctors, widths, rows[i])
+         if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }
+-        if i >= guarded.len() || !guarded[i] { covering.push(row) }
++        covering.push(row)
+     }
+     let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
+     let missing: Option<Vec<str>> = .None

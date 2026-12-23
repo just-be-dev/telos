@@ -101,7 +101,5 @@ Every file with a `#[test]` in the Rust workspace, and where its assertions live
 
 ## What else reads `crates/`
 
-These need a new home before `crates/` goes: `test/wasm-runtime.test.ts` (telos-wasm/tests/fixtures/artifact.jsonl), `test/bind.test.ts` and
-docs/host-contract.md (telos-cli/tests/fixtures), docs/telos-bind.md (telos-bindgen/tests/fixtures/inventory.outline.md), docs/artifacts.md
-(the pinned artifact, now also in `golden/pinned/`), `modules/modules_tests.blood` and `tools/gen_std_sources.py` (telos-modules/src/std_lib.rs,
+These need a new home before `crates/` goes: docs/artifacts.md (the pinned artifact, now also in `golden/pinned/`), `modules/modules_tests.blood` and `tools/gen_std_sources.py` (telos-modules/src/std_lib.rs,
 the source of `std/module`), and the `parity_*` and `fuzz_*` tools, whose other side is Rust.

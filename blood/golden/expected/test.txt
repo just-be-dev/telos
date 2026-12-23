@@ -66,6 +66,142 @@ bindings 98783829f3c6 d49284ecb5b4 02ebb462441d
 < {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== test/fixtures/contract/inventory/ledger.telos
+parse aa7766b2f82b b7310a510c8f
+check: verified
+  open: fn(String) -> Account
+signatures e5603501231f
+format same
+artifact v4 3039 b5cfa1736fea
+contract c37c20f0b1b4
+bindings 52b4069faba3 ce7dadf496e6 dedfc9cfd1fb
+> {"call":"open","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"open","args":[{"string":""}]}
+< {"variant":{"family":"Account","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"open","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+=== test/fixtures/contract/inventory/main.telos
+parse 12905273c638
+check: verified
+  account: fn(String) -> ledger.Account
+  charge: fn(Int) -> Result<Int, ledger.Overdrawn>
+  lines: fn(List<Line<String>>) -> Int
+  ledger.open: fn(String) -> ledger.Account
+  peek: fn('a) -> 'b?
+  restock: fn(String, Int) -> Result<Int, Missing>
+  twice: fn(fn(Int) -> Int, Int) -> Int
+signatures 585b48baeaeb
+format same
+artifact v4 4897 b067cccbcc57
+contract 993150ea4643
+bindings 0cbd2bbf1ebc 1328f6b55485 5a032c07508f
+> {"call":"account","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"account","args":[{"string":""}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"account","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+> {"call":"charge","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"charge","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"lines","args":[{"list":[]}]}
+< {"int":"0"} 0
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+=== test/fixtures/contract/same-name/audit.telos
+parse 3099abae73da a4e4d565bd2b
+check: verified
+  audit: fn(String) -> ()
+signatures 0beaeaf48898
+format same
+artifact v4 3003 825077076585
+contract 88904452edc7
+bindings 366c2d50c383 421930a849fb 8a0496a77baf
+> {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"audit","args":[{"string":""}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"audit","args":[{"string":"a é\n"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+=== test/fixtures/contract/same-name/main.telos
+parse 6ab53626d31c
+check: verified
+  audit.audit: fn(String) -> ()
+  both: fn(String) -> ()
+  local: fn(String) -> ()
+signatures 6f2435f6f4e2
+format same
+artifact v4 3386 cc6136b361c1
+contract 73e0b5690cdf
+bindings 14e89e456efe ef398703e6c5 328aafc0f75e
+> {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"both","args":[{"string":""}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"both","args":[{"string":"a é\n"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"local","args":[{"string":""}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"a é\n"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
 === test/lang/bindings.telos
 parse 7cafd65b0878
 check: verified
@@ -264,7 +400,7 @@ bindings refused b9e474a7a4c2 refused
 > {"call":"value_pipes","args":[]}
 < {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
 === test/lang/capture.telos
-parse 114fef7d970f a5182cfeb1e7
+parse 50773bfeedaf d3fe4d5fa6db
 check: verified
   aborting: aborting() for Ask
   absent: fn(Int?) -> Int?
@@ -303,7 +439,7 @@ check: verified
   wrapped: fn() -> Result<Int?, Closed | Denied | Missing>
 signatures aa1d4557ea24
 format same
-artifact v4 12048 49287f217efe
+artifact v4 12039 157d072f0436
 contract b4a1e273d429
 bindings 8f3448e5f62d 4e9bee2c98f7 6961332e88da
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}

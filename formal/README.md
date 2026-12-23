@@ -13,7 +13,7 @@ runs locally) are installed by `uv` into `formal/.venv` from `uv.lock`.
     mise run formal:quick         # ~2 minutes: at most 2 arms, 500 samples per scenario
     mise run formal:check         # the full bounds below, 4,000 samples per scenario (3 to 5 minutes on 10 cores)
     mise run formal:replay        # run the minimized findings in formal/findings again
-    mise run formal:sensitivity   # seeded mutations and the pre-fix revision (slow: builds each)
+    mise run formal:sensitivity   # seeded mutations (slow: builds each)
 
 `formal:check` exits 1 when it finds something that is not listed in
 `known/main.json`. Directly (from `formal/`):
@@ -63,8 +63,8 @@ of atoms). A pattern becomes a predicate. "Is the match exhaustive" is "is the
 conjunction of the negated arms unsatisfiable"; "is arm i reachable" is "is arm i and
 not any earlier unguarded arm satisfiable". Every satisfying assignment is printed as
 a Telos expression and run. The checker itself uses a Maranget pattern matrix
-(`crates/telos-check/src/checker/coverage.rs`) and the runtime a compiled matcher
-(`crates/telos-runtime/src/patterns.rs`); the model shares neither code nor method.
+(`blood/check/coverage.blood`) and the runtime a compiled matcher
+(`blood/runtime/patterns.blood`); the model shares neither code nor method.
 
 ## Bounds
 
@@ -88,8 +88,8 @@ guards; those come from the sampler.
 
 That is 18,985 cases (see `gen.EXHAUSTIVE_TYPES`; the pools are subsets, listed in
 `gen.py`). The sampler (`--samples`, `--seed`) adds cases the enumeration cannot
-reach: up to 8 arms, depth 4, nested results, or-patterns, `as`, the guards `if t`
-(true), `if f` (false) and `if n > 0` on a bound `Int`, built by partitioning the type
+reach: up to 8 arms, depth 4, nested results, or-patterns, `as`, the guards `?> t`
+(true), `?> f` (false) and `?> n > 0` on a bound `Int`, built by partitioning the type
 and then editing arms (drop, duplicate, swap, guard, narrow).
 
 Scenario `open`: errors `A`, `B(code: Int)`, `C(flag: Bool, why: String)`; arms from a
@@ -123,17 +123,16 @@ program hit a diagnostic the model does not cover: fix the generator or the mode
 
 ## Sensitivity
 
-`mutations/*.patch` are one-line bugs seeded into the checker or runtime;
+`mutations/*.patch` are small bugs seeded into the checker or runtime;
 `scripts/build-rev.sh REV [PATCH]` builds a patched copy under `target/formal/rev/`
 without touching the working tree, and `scripts/sensitivity.sh` requires each to be
-detected: a confirmed `soundness:` finding for m1, m2, m4, m5 and the pre-fix revision
-`d7baa17` (before the open-error-set fix in `7ace049`, a real, non-seeded bug), a
+detected: a confirmed `soundness:` finding for m1, m2, m4 and m5, a
 `runtime:` finding for m6, and a `precision:` finding for m3, which cannot be made
 unsound by its one line.
 
-Revision builds share one cargo target directory and take a lock
-(`target/formal/build.lock`): a second build at the same time fails at once with exit
-75 instead of racing. Remove the lock directory if a build was killed. `BUILD_TIMEOUT`
+m1 and m2 change the runtime's copy of the analysis too, which would otherwise refuse the
+program when it loads. `scripts/build-rev.sh` can build any revision that has the command
+in Blood. `BUILD_TIMEOUT`
 (seconds, default 900) bounds each build where `timeout` is installed.
 
 ## Extending

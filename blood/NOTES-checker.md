@@ -4,6 +4,9 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
 
 ## Results
 
+The Rust command is gone, and the scripts here that ran it with it: `parity_check.py`, `parity_compile.py`, `fuzz_check.py`,
+`fuzz_complete.py` and `fuzz_integers.py` are at d20b3f1. `tools/golden.py` keeps what they established.
+
     blood test check                                         # unit tests
     blood build telos.main -o out/telos
     python3 tools/parity_check.py                            # the conformance and example files
@@ -19,18 +22,17 @@ declaration's type, the status) and the same exit status.
 ## What the parity numbers cover
 
 Nothing is unported. No output of `telos check` shows the completions, the routed evidence, the row functions,
-their evidence and their tails: `tools/parity_compile.py` compares them through the artifact's bytes, and
+their evidence and their tails: `tools/parity_compile.py` compared them through the artifact's bytes, and
 `tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py` separately.
 
 ## Bugs of the Rust checker
 
-`differences/checker.md` lists those fixed here, with a program for each; `tools/check_differences.py` checks them. The parity scripts
-leave out the corpus programs it names with `--except differences/checker.md`.
+`differences/checker.md` lists those fixed here, with a program for each; `tools/check_differences.py` checks them.
 
 ## The compiled program
 
 `check.compile` makes the `CheckedProgram` of a report; `telos compile`, `telos inspect` and
-`telos run` are the commands over it. What compares them with Rust:
+`telos run` are the commands over it. What compared them with Rust:
 
     python3 tools/parity_compile.py                  # artifact bytes, stderr and status of `telos compile`
     python3 tools/parity_compile.py --interfaces     # every field of the signatures and interfaces

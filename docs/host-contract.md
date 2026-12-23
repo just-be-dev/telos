@@ -23,7 +23,7 @@ the `telos-contract` crate.
 
 The Wasm module sends the document compactly; `telos inspect` pretty-prints the same
 keys in the same order (test/wasm-contract.test.ts checks the recorded fixtures under
-`crates/telos-cli/tests/fixtures/*/contract.json` byte for byte).
+`test/fixtures/contract/*/contract.json` byte for byte).
 
 ```ts
 import * as Telos from "telos-js/effect";

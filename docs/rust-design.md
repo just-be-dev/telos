@@ -12,26 +12,24 @@ telos-check    -> telos-syntax, telos-ir, telos-core
 telos-runtime  -> telos-ir, telos-core
 telos-embed    -> telos-runtime, telos-ir, telos-core
 telos          -> telos-embed, telos-check, telos-runtime, telos-syntax, telos-ir, telos-core
-telos-cli      -> telos, telos-check, telos-syntax, telos-core (native binary)
 telos-wasm     -> telos, telos-check, telos-runtime, telos-syntax, telos-core
 JS adapter     -> telos-wasm       (TypeScript and Effect, loads the module)
 ```
 
-Each line lists what a crate depends on. Every crate except `telos-cli`
+Each line lists what a crate depends on. Every crate
 builds for `wasm32-unknown-unknown`.
 
-| Crate               | Owns                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `telos-core`        | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`              |
-| `telos-ir`          | The executable checked IR: the AST with a `Span` on every node, the checker's decisions, `CheckedProgram`  |
-| `telos-syntax`      | Lexer, parser returning the AST (re-exported from `telos-ir`) and its `Diagnostic`s                        |
-| `telos-check`       | Load-time requirement analysis, type checking and elaboration into a `CheckedProgram`                      |
-| `telos-runtime`     | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers   |
-| `telos-embed`       | The runtime-only host API: load an artifact or `CheckedProgram`; signatures, start, step, complete, cancel |
-| `telos`             | The source host API: parse and check, then run through `telos-embed`; compile to artifacts                 |
-| `telos-cli`         | `telos run` and `telos check`                                                                              |
-| `telos-wasm`        | A wasm32 module exporting the host API over linear memory                                                  |
-| JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`              |
+| Crate           | Owns                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `telos-core`    | `Source`, `Span`, `Position`, `Diagnostic`, `Code`, `Phase`, `Severity`, `TokenTable`/`Token`              |
+| `telos-ir`      | The executable checked IR: the AST with a `Span` on every node, the checker's decisions, `CheckedProgram`  |
+| `telos-syntax`  | Lexer, parser returning the AST (re-exported from `telos-ir`) and its `Diagnostic`s                        |
+| `telos-check`   | Load-time requirement analysis, type checking and elaboration into a `CheckedProgram`                      |
+| `telos-runtime` | Values, lowering to an explicit-frame form, the stack-safe interpreter, one-shot continuations, handlers   |
+| `telos-embed`   | The runtime-only host API: load an artifact or `CheckedProgram`; signatures, start, step, complete, cancel |
+| `telos`         | The source host API: parse and check, then run through `telos-embed`; compile to artifacts                 |
+| `telos-wasm`    | A wasm32 module exporting the host API over linear memory                                                  |
+| JS adapter      | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`              |
 
 The compile side (`telos-syntax`, `telos-check`) and the runtime meet only in
 `telos-ir`: the checker turns an admitted program into a `CheckedProgram`

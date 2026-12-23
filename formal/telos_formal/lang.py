@@ -1,7 +1,7 @@
 """The bounded fragment of Telos the bug finder talks about: types, values, patterns,
 and how each is written in Telos source.
 
-Nothing here knows about the Rust implementation or about Z3. `model.py` gives the
+Nothing here knows about the implementation or about Z3. `model.py` gives the
 fragment its meaning; `telos.py` asks the real checker and runtime.
 """
 
@@ -205,7 +205,7 @@ class PAlias:
 # Guards: a tiny language whose meaning the model can state exactly.
 @dataclass(frozen=True)
 class GConst:
-    """`if t` / `if f`, where `t` and `f` are Bool parameters the harness passes as
+    """`?> t` / `?> f`, where `t` and `f` are Bool parameters the harness passes as
     `true` and `false`: a guard the checker cannot see through."""
 
     value: bool
@@ -213,7 +213,7 @@ class GConst:
 
 @dataclass(frozen=True)
 class GIntGt:
-    """`if NAME > K` for an `Int` binder of the arm's pattern."""
+    """`?> NAME > K` for an `Int` binder of the arm's pattern."""
 
     name: str
     k: int
@@ -221,7 +221,7 @@ class GIntGt:
 
 @dataclass(frozen=True)
 class GBool:
-    """`if NAME` for a `Bool` binder of the arm's pattern."""
+    """`?> NAME` for a `Bool` binder of the arm's pattern."""
 
     name: str
 
@@ -264,11 +264,11 @@ def show_guard(g) -> str:
         case None:
             return ""
         case GConst(value):
-            return " if t" if value else " if f"
+            return " ?> t" if value else " ?> f"
         case GIntGt(name, k):
-            return f" if {name} > {k}"
+            return f" ?> {name} > {k}"
         case GBool(name):
-            return f" if {name}"
+            return f" ?> {name}"
     raise TypeError(g)
 
 

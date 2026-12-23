@@ -1,14 +1,26 @@
-diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
-index a73a196..36dc7e0 100644
---- a/crates/telos-check/src/checker/coverage.rs
-+++ b/crates/telos-check/src/checker/coverage.rs
-@@ -371,7 +371,8 @@ impl Coverage<'_> {
-                     out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect())
-                 }
-                 Norm::Ctor(head, args) if covers(head, c) => {
--                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
-+                    let _ = args;
-+                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect());
-                 }
-                 _ => {}
+diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
+index 5fef611..286b0f0 100644
+--- a/blood/check/coverage.blood
++++ b/blood/check/coverage.blood
+@@ -309,7 +309,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
              }
+             .Ctor(head, args) => {
+                 if head_covers(head, h) {
+-                    let one = args.clone()
++                    let one = wilds(args.len())
+                     after(row, mut one)
+                     out.push(one)
+                 }
+diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
+index 63784e7..feccf77 100644
+--- a/blood/runtime/coverage.blood
++++ b/blood/runtime/coverage.blood
+@@ -310,7 +310,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
+             }
+             .Ctor(head, args) => {
+                 if head_covers(head, h) {
+-                    let one = args.clone()
++                    let one = wilds(args.len())
+                     after(row, mut one)
+                     out.push(one)
+                 }

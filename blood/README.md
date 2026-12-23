@@ -1,7 +1,7 @@
-# Telos in Blood: an experimental port
+# Telos in Blood
 
-A trial of moving Telos from Rust to [Blood](https://github.com/anomalyco/blood). The Rust crates remain the
-implementation; nothing in them changed. Ported from Telos `58c2e1f` with the Blood compiler 0.0.19 (std and docs read at `ffbc467`);
+Telos in [Blood](https://github.com/anomalyco/blood), which replaces the Rust implementation: the command, the language server,
+the conformance runner, the journal and the WebAssembly module are built from here, and the Rust crates that are left go next. Ported from Telos `58c2e1f` with the Blood compiler 0.0.19 (std and docs read at `ffbc467`);
 it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integers and artifact format 4 included.
 
 | Folder | Replaces | State |
@@ -9,14 +9,15 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `core/`, `ir/` | telos-core without its one-shot token table, telos-ir without `constructor_path` | done |
 | `syntax/` | telos-syntax | done |
 | `runtime/` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
-| `cli/main.blood` | telos-cli: the `telos` command (`blood build telos.main -o out/telos`), its commands below and in `cli/` | done (`differences/cli.md`; `tools/parity_cli.py`) |
+| `cli/main.blood` | telos-cli, which is removed: the `telos` command (`blood build telos.main -o out/telos`), its commands below and in `cli/` | done (`differences/cli.md`) |
+| `bind/`, `cli/bind.blood` | telos-bindgen and telos-bindgen-typescript, which are removed: `telos bind` | done (`differences/bind.md`) |
 | `cli/exec.blood`, `literal.blood`, `grants.blood` | `telos run`: literals, grants, requests answered on standard input | done |
 | `modules/`, `cli/load.blood`, `cli/check.blood` | telos-modules, the module host of telos-cli, `telos check` | done (`NOTES-modules.md`) |
 | `check/` | telos-check | done |
 | `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
 | `cli/compile.blood` | `telos compile` | done |
 | `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
-| `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
+| `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` | done, with fixes (`differences/fmt.md`) |
 | `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |
@@ -42,18 +43,13 @@ What the table does not list is not ported yet.
 
     blood check && blood test
     blood build telos.dump.main -o out/dump          # parser        python3 -I tools/parity_syntax.py --mutants 5000
-    blood build telos.artifact.main -o out/artifact  # artifacts     python3 -I tools/parity_artifact.py --mutations 3000
     blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
-    blood build telos.main -o out/telos              # the command   python3 -I tools/parity_cli.py
-                                                     # checker       python3 tools/parity_check.py
-                                                     # compiler      python3 tools/parity_compile.py
-                                                     # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
+    blood build telos.main -o out/telos              # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
     blood build telos.standalone.main -o out/telos-standalone
                                                      # one file      python3 -I tools/check_standalone.py
-    blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (needs no Rust; golden/COVERAGE.md)
+    blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (golden/COVERAGE.md)
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
-                                                     # integers      python3 tools/fuzz_integers.py --limits
     blood build telos.recover.main -o out/telos-recover
     blood build telos.release.main -o out/telos-release  # journal
     blood build telos.conformance.main -o out/telos-conformance
@@ -62,12 +58,15 @@ What the table does not list is not ported yet.
                                                      # python3 -I tools/fuzz_session.py --bin out/telos-session --against REF
     tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
 
-The scripts compare with release builds of the Rust side: `cargo build --release -p telos-cli`, `cargo build --release -p telos-syntax
---example dump`, and the small projects in `tools/reference/` (`cargo build --release` in each).
+The `parity_*` scripts compare with release builds of the Rust that is left: `cargo build --release -p telos-syntax --example dump`
+and the small projects in `tools/reference/` (`cargo build --release` in each).
 `mise run build:wasm` runs `tools/build-wasm.sh` with the right Clang and wasm-ld. The JavaScript suites run on the module with
 `TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 
 ## Results (4-core Linux x86-64)
+
+These compared with Rust. The scripts named here that are no longer in `tools/` went with the Rust command and are at d20b3f1; their last
+run, on 23 December, found only what `differences/` lists.
 
 Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77ff5`:
 

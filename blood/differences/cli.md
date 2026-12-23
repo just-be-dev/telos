@@ -1,6 +1,7 @@
 # Where the command differs from Rust's `telos`
 
-`tools/parity_cli.py` compares the two and tells these apart; anything else it reports is a mistake. The tests are in
+The Rust command is gone. Before it went, `tools/parity_cli.py` (at d20b3f1) compared the two in some 9,000 runs and found nothing but
+this. The tests are in
 `cli/command_tests.blood` and `cli/literal_tests.blood`. `check`, `fmt` and `bind` also differ as `checker.md`, `fmt.md` and `bind.md` say.
 
 ## Bugs of the Rust version, fixed here
@@ -21,7 +22,7 @@
 ## New
 
 `check --watch`, `compile --standalone` (`compile.md`), `inspect --host` (`inspect.md`), `test` and `repl`, with their lines in `telos help` and
-in what a usage error prints. Diagnostics come with help (`messages.md`); `TELOS_AS_RUST=1`, which the script sets, prints them as Rust does.
+in what a usage error prints. Diagnostics come with help (`messages.md`); `TELOS_AS_RUST=1` prints them as Rust did.
 
 ## Not bugs
 

@@ -1,13 +1,12 @@
 # Where the Blood checker differs from Rust on purpose
 
 `check/` follows `crates/telos-check` to the byte, its bugs included, except for what is listed here. Each entry names its programs in
-`differences/checker/`: `NAME.telos` with what Blood prints in `NAME.expected`. `python3 tools/check_differences.py` compares them, and
-fails also when Rust has come to print the same.
+`differences/checker/`: `NAME.telos` with what Blood prints in `NAME.expected`. `python3 tools/check_differences.py` checks them.
 
 ## Programs of the corpus
 
-`tools/parity_check.py` and `tools/parity_compile.py` leave these out with `--except differences/checker.md`; everything else must
-match Rust byte for byte.
+The other programs of the repository and those of the Rust tests got the same report and artifact from both, byte for byte
+(`tools/parity_check.py` and `tools/parity_compile.py` at d20b3f1). These did not:
 
 - `blood/check/corners/types-request-refining.telos` (impossible request cases)
 - `blood/check/corners/capture-description-of-wait.telos`,

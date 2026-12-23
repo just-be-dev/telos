@@ -1,6 +1,6 @@
 # `telos bind`: where the port differs from Rust
 
-`tools/parity_bind.py` compares the two and leaves out what is listed here; anything else it reports is a mistake. The tests are in
+The Rust command is gone. `tools/parity_bind.py` (at d20b3f1) compared the two and found nothing but this. The tests are in
 `bind/bind_tests.blood` and `bind/command_tests.blood`.
 
 ## Left out

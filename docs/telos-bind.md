@@ -242,63 +242,35 @@ What the targets do not do yet, across the board:
 
 ## Writing a target
 
-A target is a Rust type implementing `telos_bindgen::Generator`, usually in a crate of
-its own (`crates/telos-bindgen-typescript`), registered in the `telos` binary. There are no
-external or executable plugins: a target is compiled in, reviewed and tested with the
-rest.
+A target is a function in `blood/bind/` from a host contract to files, compiled into the
+`telos` command. There are no external or executable plugins: a target is reviewed and
+tested with the rest. Adding one takes three steps in `blood/bind/generator.blood`:
 
-```rust
-use telos_bindgen::{Bindings, GenerateError, Generator, Input, OptionSpec, header};
-use telos_bindgen::names::{Case, TYPESCRIPT_RESERVED, identifier};
+1. A variant of `Target`, its name in `targets()` and `Target.name`, and its
+   `Target.description`, which `--list-targets` prints.
+2. Its `--option` settings, if it has any, in `Target.options`. `generate` refuses other keys.
+3. An arm in `generate` that adds its files:
 
-pub struct Plain;
-
-impl Generator for Plain {
-    fn target(&self) -> &'static str { "plain" }
-    fn description(&self) -> &'static str { "Plain TypeScript functions" }
-    fn options(&self) -> &'static [OptionSpec] {
-        &[OptionSpec { name: "module", value: "NAME", description: "the generated module's name" }]
-    }
-    fn generate(&self, input: &Input<'_>) -> Result<Bindings, GenerateError> {
-        let c = input.contract;
-        let mut text = header(self.target(), c, "//");
-        for entry in &c.entries {
-            let name = identifier(&entry.name, Case::Camel, TYPESCRIPT_RESERVED);
-            // ... one function per entry, from entry.params, entry.result, entry.requires
-        }
-        let mut out = Bindings::new();
-        out.add("index.ts", text)?;
-        Ok(out)
-    }
-}
+```blood
+.Plain => out.add("index.ts", plain(c, options)?)?
 ```
-
-Then one line in `crates/telos-cli/src/bind.rs` (`registry()`): add the generator to
-`builtins`.
 
 ### What a target is given
 
-`Input` holds:
+- `c: Contract`, the contract of the selected entries (`blood/bind/model.blood`): `entries`
+  in the contract's order, `effects`, `types` and `errors` by id, sorted, each type a `Type`
+  tree. Every entry in it is supported. It is read from the JSON document, so a target does
+  not touch the checker or the runtime.
+- `options: Options`, the `--option` settings; `Options.get(key)` returns one.
 
-- `contract: &Contract`, the validated contract of the selected entries
-  (`telos_bindgen::model`): `entries` in the contract's order, `effects`, `types` and
-  `errors` by id (`BTreeMap`, sorted), each type a `Type` tree. Every entry in it is
-  supported. The model is decoded from the JSON document, so a target depends on
-  `telos-bindgen` and `serde` only, never on the checker or runtime crates.
-- `program: &Program`, the program's sources (entry first, by loader name), for targets
-  that embed the script or locate it at run time.
-- `options: &Options`, the `--option` settings, already checked against
-  `Generator::options`; `Options::flag` parses `true`/`false`.
-
-Useful helpers on the model: `Contract::entry(name)`,
-`Contract::operation_owner(effect, op)` (the interface an included operation comes
-from), `Param::written_alias(&contract)` (the alias the source wrote, for a nicer host
-type name), `Entry::is_supported()`, and `Type`'s `Display` (Telos syntax, for
-comments and messages).
+Useful helpers on the model: `Contract.operation_owner(effect, op)` (the interface an
+included operation comes from), `Contract.written_alias(field)` (whether the source wrote
+an alias, for a nicer host type name) and `Type.text()` (Telos syntax, for comments and
+messages).
 
 ### What a target returns
 
-`Bindings`: files by path relative to `DIR`, added with `Bindings::add(path, text)`. A
+`Bindings`: files by path relative to `DIR`, added with `Bindings.add(path, text)`. A
 path is `/`-separated, relative, without `.` or `..` segments, backslashes or `:`, and
 not the manifest's name; a path may not also be a directory of another. `add` refuses
 others, so a target cannot write outside `DIR`.
@@ -309,37 +281,33 @@ others, so a target cannot write outside `DIR`.
    `Input` gives the same bytes. The framework writes the files. Iterate the contract's
    maps in their (sorted) order and entries in contract order.
 2. **No placeholders.** A shape the target cannot express yet is
-   `GenerateError::Unsupported { what, reason }` (exit 69), never stub code that
+   `GenerateError.Unsupported` (exit 69), never stub code that
    compiles and fails later. Returning no files is an error.
-3. **Header.** Each generated file starts with `header(target, contract, comment)` in
+3. **Header.** Each generated file starts with `header(target, c, mark)` in
    the language's line comment, so a reader sees where it came from and that it is not
    for hand edits.
-4. **Names** follow `telos_bindgen::names` (below), so the outline shows the names
+4. **Names** follow `blood/bind/names.blood` (below), so the outline shows the names
    every target uses.
 
-The `outline` target (`crates/telos-bindgen/src/outline.rs`) is the worked example; its
-output for the inventory fixture is recorded in
-`crates/telos-bindgen/tests/fixtures/inventory.outline.md`.
+The `outline` target (`blood/bind/outline.blood`) is the worked example; its output for
+the inventory fixture is recorded in `test/fixtures/contract/inventory/outline.md`.
 
 ## Naming and escaping
 
-`telos_bindgen::names` gives every target the same host names for the same Telos
-names, so a Rust host and a TypeScript host of one script read alike:
+`blood/bind/names.blood` gives every target the same host names for the same Telos names:
 
 1. **Words.** A name splits into lowercase words at non-alphanumeric characters
    (`_ / @ - . '`) and at case changes: `restock_all`, `RestockAll`, `restockAll` all
    give `restock all`; `HTTPServer` gives `http server`; digits stay with the word
    before them (`utf8`).
-2. **Case.** The target joins the words in its convention (`Case::Snake`, `Camel`,
-   `Pascal`, `ScreamingSnake`, and `Kebab` for file names). Entries and operations are
-   functions (`snake_case` in Rust, `camelCase` in TypeScript); effects, types, errors
+2. **Case.** The target joins the words in its convention (`Snake`, `Camel` or
+   `Pascal`). Entries and operations are functions (`camelCase` in TypeScript); effects, types, errors
    and constructors are `PascalCase`.
 3. **Characters.** Anything but letters, digits and `_` becomes `_` (non-ASCII letters
-   stay, both languages accept them); an empty name or one starting with a digit gets a
+   stay); an empty name or one starting with a digit gets a
    leading `_`.
-4. **Reserved words** (`RUST_RESERVED`, `TYPESCRIPT_RESERVED`) get a trailing `_`:
-   `type` is `type_`, `self` is `self_`, `default` is `default_`. One rule for every
-   target (Rust's `r#` cannot spell `self` or `crate`).
+4. **Reserved words** (`TYPESCRIPT_RESERVED`) get a trailing `_`: `type` is `type_`,
+   `default` is `default_`.
 5. **Collisions** in one host scope go through a `Scope`: the first claim keeps its
    name, later ones get `_2`, `_3`, ..., in contract order.
 6. **Other modules.** `DeclarationNames` names each declaration by its own name,
@@ -349,26 +317,23 @@ names, so a Rust host and a TypeScript host of one script read alike:
 7. **Positional fields** are `_0`, `_1`, ... by position; named fields go through
    rules 2 to 4.
 8. **Text from the contract** in generated code is escaped: in a string literal by the
-   language's escapes (Rust `{:?}`, JSON for TypeScript, which also escapes U+2028 and
-   U+2029), and in a comment by `names::comment`, which writes control characters and
+   language's escapes (JSON for TypeScript, which also escapes U+2028 and
+   U+2029), and in a comment by `comment`, which writes control characters and
    line separators as `\u{XXXX}` (TypeScript also breaks `*/`). A module id comes
    from a file's stem and may hold any character; it can end neither.
 
 ## Testing
 
 ```sh
-cargo test -p telos-bindgen   # the model, names, manifest and overwrite rules
-cargo test -p telos-cli       # the command, end to end, on the fixtures
-vitest run test/bind.test.ts  # typescript and effect-ts bindings, executed
+(cd blood && blood test bind)  # the model, names, manifest, overwrite rules and the command
+vitest run test/bind.test.ts   # typescript and effect-ts bindings, executed
 ```
 
-The model is tested against two recorded contracts: the inventory fixture
-(`crates/telos-cli/tests/fixtures/inventory/`, with generic and included effects, an
-imported opaque type, aliases, errors and an unsupported entry) and the checkers example
-(`crates/telos-cli/tests/fixtures/checkers.contract.json`). Both are re-recorded from
-`telos inspect` with `TELOS_BLESS=1 cargo test -p telos-cli --test cli inspect`, and the
-outline with `TELOS_BLESS=1 cargo test -p telos-bindgen --test output outline`. A new
-target should bind both fixtures and compile (or type-check) what it writes. The
+Three contracts and an outline are recorded in `test/fixtures/contract/`: the inventory
+fixture (generic and included effects, an imported opaque type, aliases, errors and an
+unsupported entry), the same-name fixture and the checkers example. `test/bind.test.ts`
+compares `telos inspect` and the outline target with them. A new target should bind
+the fixtures and compile (or type-check) what it writes. The
 `typescript` and `effect-ts` bindings of checkers, the inventory and same-name
 fixtures and `test/fixtures/bind/shapes` are committed, type-checked by
 `mise run typecheck` and run by `test/bind.test.ts`.

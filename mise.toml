@@ -198,8 +198,8 @@ set -e
 bind() { blood/out/telos bind --target "$1" --out "$3/$1" "$2"; }
 for t in typescript effect-ts; do
   bind $t examples/checkers/checkers.telos examples/checkers/bindings
-  bind $t crates/telos-cli/tests/fixtures/inventory/main.telos test/fixtures/bind/inventory
-  bind $t crates/telos-cli/tests/fixtures/same-name/main.telos test/fixtures/bind/same-name
+  bind $t test/fixtures/contract/inventory/main.telos test/fixtures/bind/inventory
+  bind $t test/fixtures/contract/same-name/main.telos test/fixtures/bind/same-name
   bind $t test/fixtures/bind/shapes/shapes.telos test/fixtures/bind/shapes
 done
 """
@@ -672,7 +672,7 @@ tools = { uv = "0.9.26" }
 run = "uv run python -m telos_formal replay --telos ../blood/out/telos findings/*.telos"
 
 [tasks."formal:sensitivity"]
-description = "Check that the bug finder detects seeded mutations and the pre-fix revision d7baa17 (builds each: slow)"
+description = "Check that the bug finder detects seeded mutations (builds each: slow)"
 dir = "formal"
 tools = { uv = "0.9.26" }
 run = "scripts/sensitivity.sh"

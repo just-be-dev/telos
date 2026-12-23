@@ -1,5 +1,5 @@
 // Host contracts through the Wasm module (docs/host-contract.md): byte parity with
-// the native `telos inspect` (the recorded crates/telos-cli/tests/fixtures/*/contract.json),
+// the native `telos inspect` (the recorded test/fixtures/contract/*/contract.json),
 // schema validation, the Effect API's scoped lifecycle, driving a host from a
 // contract with same-name imported effects, and a module built before `contract`.
 
@@ -22,7 +22,7 @@ import {
 
 const bytes = readWasm(process.env["TELOS_WASM"]);
 
-const FIXTURES = new URL("../crates/telos-cli/tests/fixtures/", import.meta.url);
+const FIXTURES = new URL("./fixtures/contract/", import.meta.url);
 const fixture = (path: string): string => readFileSync(new URL(path, FIXTURES), "utf8");
 
 /** A fixture's modules, by id, as `telos inspect` loads them from its directory. */

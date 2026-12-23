@@ -13,11 +13,8 @@ a directory of the case's name, laid out as the harness does.
 --mutations makes N copies of programs that import something, their modules beside them, each with one
 to three token edits in one of the files. FILE may be a directory: a module tree whose main.telos is
 the entry.
-
---check compares the two checkers (`telos check --types`) on the same programs
-instead; programs the port refuses as unported are counted apart.
 """
-import argparse, collections, glob, os, random, re, resource, shutil, subprocess, sys, tempfile
+import argparse, collections, glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # Both sides print a requirement error at its declaration (differences/messages.md).
@@ -57,16 +54,6 @@ def run(binary, files):
             at += len(line(at)) + 1
         records[name[5:].decode()] = out[start:at]
     return records
-
-
-def check(binary, files):
-    """What a checker prints for each file, and its exit status."""
-    # A mutated program can make a checker run away; it must not take the machine with it.
-    limit = lambda: resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
-    def one(f):
-        r = subprocess.run([*binary, "--types", f], capture_output=True, cwd=ROOT, timeout=60, preexec_fn=limit)
-        return r.stdout + (b"" if r.returncode in (0, 1, 2) else b"[exit %d]\n" % r.returncode)
-    return {f: one(f) for f in files}
 
 
 def shown(record):
@@ -141,7 +128,6 @@ def main():
     p.add_argument("--mutations", type=int, default=0)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--keep", default="/tmp/parity-link", help="where a mutated program that differs is kept")
-    p.add_argument("--check", action="store_true")
     p.add_argument("--show", type=int, default=3)
     p.add_argument("files", nargs="*")
     a = p.parse_args()
@@ -171,21 +157,16 @@ def main():
             write(where, mutate(rng, graphs[k]))
             files.append(os.path.join(where, entries[k]))
     sides = [(run, a.reference), (run, a.binary)]
-    if a.check:
-        sides = [(check, [os.path.join(ROOT, "target/release/telos"), "check"]), (check, [os.path.join(HERE, "out/telos"), "check"])]
     with ThreadPoolExecutor(2) as pool:
         want, got = pool.map(lambda side: side[0](side[1], files), sides)
     count, codes, wrong = collections.Counter(), collections.Counter(), []
     for f in files:
         w = want.get(f)
-        if a.check and got[f].startswith(b"unported: "):
-            count["unported"] += 1
-            continue
         if w is None or w != got.get(f):
             wrong.append(f)
             continue
-        count[w.split()[-1 if a.check else 0].decode()] += 1
-        if a.check or w.startswith(b"rejected"):
+        count[w.split()[0].decode()] += 1
+        if w.startswith(b"rejected"):
             codes.update(re.findall(r"^\S+?:.*?error\[([\w-]+)\]", w.decode(), re.M))
     print(f"files {len(files)}: identical {dict(count)}, wrong {len(wrong)}")
     print(f"diagnostics by code: {dict(codes)}")

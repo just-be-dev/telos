@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Check what the port says about a fixed set of programs against golden/, without any Rust.
+"""Check what Telos says about a fixed set of programs against golden/.
 
     blood build telos.golden.main --dev -o out/golden
     python3 -I tools/golden.py [GROUP...]            exit status 1 and a diff where anything changed; a program that is
@@ -7,7 +7,6 @@
     python3 -I tools/golden.py --record [GROUP...]   write what the binary says now; review it with `git diff`
     python3 -I tools/golden.py --old BINARY          the whole difference to another build: for a digest that changed,
                                                      the text behind it
-    python3 -I tools/golden.py --record --against-rust    write only what the Rust implementation says too
 
 Programs: every .telos file of the repository, and golden/programs/, which holds those of the Rust tests (captured from
 the parser while the tests ran), of their fixtures and of the docs. golden/expected/ has one file for each group:
@@ -27,7 +26,7 @@ the parser while the tests ran), of their fixtures and of the docs. golden/expec
 
 The commands come from the recording: --record keeps them, and makes some up for a program that has none: every entry,
 with arguments and host answers of the declared types. `mutants` holds one line for each damaged copy of a program
-(tools/mutate.py), `integers` one for each function of tools/fuzz_integers.py --limits.
+(tools/mutate.py), `integers` one for each function of tools/integer_limits.py.
 """
 import argparse, collections, difflib, functools, glob, hashlib, json, os, re, selectors, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -39,13 +38,9 @@ GOLDEN = os.path.join(BLOOD, "golden")
 # One line for each diagnostic, as Rust prints it; the help below it is what tools/check_messages.py tries out.
 os.environ["TELOS_AS_RUST"] = "1"
 sys.path.insert(0, HERE)
+from integer_limits import limit_calls
 from mutate import mutate
 
-RUST = os.path.join(ROOT, "target/release/telos")
-DUMP = os.path.join(ROOT, "target/release/examples/dump")
-REF = os.path.join(HERE, "reference/run-ref/target/release/telos-run-ref")
-MORE = os.path.join(HERE, "reference/golden-ref/target/release/golden-ref")
-REPORT = os.path.join(HERE, "reference/check-ref/target/release/check-ref")
 LIMIT = 60  # seconds for one answer
 SHOWN = 250  # characters of a line that is kept whole
 digest = lambda data: hashlib.sha256(data if isinstance(data, bytes) else data.encode()).hexdigest()[:12]
@@ -193,96 +188,6 @@ class Blood:
 class Lost(Exception): pass
 
 
-class Rust:
-    """The same answers from the Rust binaries."""
-
-    def __init__(self, cwd): self.cwd, self.sessions = cwd, {}
-
-    def run(self, command, data=b""):
-        # Some of the bugs of differences/checker.md take all the memory there is.
-        command = ["sh", "-c", 'ulimit -v 2000000; ulimit -c 0; exec "$@"', "sh", *command]
-        try: r = subprocess.run(command, cwd=self.cwd, input=data, capture_output=True, timeout=LIMIT)
-        except subprocess.TimeoutExpired: return b"", "no answer in time", -1
-        return r.stdout, r.stderr.decode(errors="replace"), r.returncode
-
-    def program(self, path):
-        self.stop()
-        with open(os.path.join(self.cwd, path), "rb") as f: text = f.read()
-        out = {"parse": self.run([DUMP], text + b"\0")[0].decode().removesuffix("\n"), "tree": self.run([MORE, "tree", path])[0].split(b"\n", 1)[1]}
-        if out["parse"] in ("", "ok 0"): out["parse"] = "ok 0\n"
-        shown, wrong, status = self.run([RUST, "fmt", path])
-        out["format"] = shown.decode() if status == 0 else wrong
-        shown, wrong, status = self.run([RUST, "check", "--types", path])
-        if status not in (0, 1, 2): return out | {"lost": f"crash: exit status {status}"}
-        out["check"] = shown.decode()
-        signatures = self.run([REPORT, "dump", path])[0].decode()
-        if signatures != "rejected before checking\n": out["signatures"] = signatures
-        shown, wrong, status = self.run([RUST, "inspect", path])
-        if out["check"].endswith(": verified\n"): out["contract"] = shown.decode() if status == 0 else "".join(l + "\n" for l in wrong.splitlines() if ": warning[" not in l)
-        if out.get("contract", "").startswith("{"): out |= self.bindings(path, out["contract"])
-        artifact, wrong, status = self.run([RUST, "compile", "--out", "-", path])
-        if status: return out | {"refused": wrong}
-        self.file = tempfile.NamedTemporaryFile(suffix=".telosc")
-        self.file.write(artifact)
-        self.file.flush()
-        return out | {"artifact": artifact}
-
-    def bindings(self, path, contract):
-        if max(len(l) - len(l.lstrip(" ")) for l in contract.splitlines()) >= 40: return {}  # as `depth` in main.blood
-        keep = ["--entry=" + e["name"] for e in json.loads(contract)["entries"] if not e["unsupported"]]
-        out = {}
-        for t in TARGETS if keep else []:
-            with tempfile.TemporaryDirectory() as d:
-                status = self.run([RUST, "bind", "--target", t, "--out", d, *keep, path])[2]
-                files = sorted(os.path.relpath(os.path.join(at, f), d) for at, _, fs in os.walk(d) for f in fs if f != "telos-bind.json")
-                out["bindings-" + t] = "\n".join(f"{f}\n{read(os.path.join(d, f))}" for f in files) if status == 0 else "internal" if status == 70 else "refused"
-        return out
-
-    def batch(self, path, commands):
-        self.program(path)
-        out = subprocess.run([REF, self.file.name], input="".join(l + "\n" for l in commands).encode(), capture_output=True).stdout
-        return [event(l) for l in out.decode().splitlines()]
-
-    def stop(self):
-        for s in self.sessions.values(): s.stop()
-        self.sessions = {}
-
-    def ask(self, command):
-        whole = command.startswith(HOSTED)
-        if whole not in self.sessions: self.sessions[whole] = Lines([MORE, "run", self.file.name] if whole else [REF, self.file.name])
-        return self.sessions[whole].ask(command)
-
-
-HOSTED = ('{"begin"', '{"answer', '{"stop"')  # the commands of golden/session.blood
-
-
-class Lines:
-    """A process that answers a line with a line: telos-run-ref."""
-
-    def __init__(self, command): self.command, self.process = command, None
-
-    def stop(self):
-        if self.process:
-            self.process.kill()
-            self.process.communicate()
-        self.process = None
-
-    def ask(self, line):
-        if not self.process: self.process, self.buffer = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), b""
-        self.process.stdin.write(line.encode() + b"\n")
-        self.process.stdin.flush()
-        with selectors.DefaultSelector() as s:
-            s.register(self.process.stdout, selectors.EVENT_READ)
-            while b"\n" not in self.buffer:
-                chunk = self.process.stdout.read1(1 << 20) if s.select(LIMIT) else None
-                if not chunk:
-                    self.stop()
-                    return "no answer in time" if chunk is None else "crash"
-                self.buffer += chunk
-        line, _, self.buffer = self.buffer.partition(b"\n")
-        return line.decode()
-
-
 # --- recordings -------------------------------------------------------------------------------------------------
 
 def event(text):
@@ -353,16 +258,6 @@ COMPACT = ("mutants", "integers")  # one line for each name
 def compact(group, lines):
     """What is kept of the lines of a program."""
     return [digest("\n".join(lines))] if group == "mutants" else [l if l.startswith("> ") else short(l) for l in lines]
-
-
-def alike(ours, theirs):
-    """Whether two lines differ only in how they print a function (differences/embed.md: Rust in its debug form, and
-    with it the whole value), or by Rust's inability to read some of its own contracts (differences/bind.md)."""
-    if theirs == "bindings internal internal internal": return ours.startswith("bindings ")
-    if not (ours.startswith("< ") and theirs.startswith("< ") and ("Opaque(" in theirs or "Closure" in theirs or 'opaque":"<' in theirs)): return False
-    blank = lambda l: json.dumps(json.JSONDecoder(object_hook=lambda o: {"opaque": "?"} if "opaque" in o else o).raw_decode(l[2:])[0])
-    try: return blank(ours) == blank(theirs)
-    except ValueError: return False
 
 
 def recording(path):
@@ -486,15 +381,6 @@ def examine(side, path, commands, make=False):
 HEAD = "Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.\n"
 
 
-def listed():
-    """The programs on which the port differs from Rust on purpose: those of differences/checker/, those checker.md names,
-    and the saved ones of golden/differs.txt, each with the entry of differences/ that explains it. A damaged copy of
-    one may differ too."""
-    text = read(BLOOD + "/differences/checker.md").split("## Programs of the corpus", 1)[1].split("\n## ", 1)[0]
-    out = {os.path.relpath(f, ROOT) for f in glob.glob(BLOOD + "/differences/checker/*.telos")} | set(re.findall(r"^- `([^`]+)`", text, re.M))
-    return out | {l.split(" ")[0] for l in read(GOLDEN + "/differs.txt").splitlines()}
-
-
 class Run:
     """The answers of one implementation for whole groups."""
 
@@ -531,8 +417,7 @@ class Run:
 
     def integers(self, tmp):
         """One line for each function: its calls and the digest of their events."""
-        import fuzz_integers
-        text, calls = fuzz_integers.limit_calls()
+        text, calls = limit_calls()
         write(os.path.join(tmp, "limits.telos"), text)
         by = {}
         for c in calls: by.setdefault(c["call"], []).append(json.dumps(c))
@@ -555,7 +440,6 @@ def show(name, want, got, limit=60):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--record", action="store_true")
-    p.add_argument("--against-rust", action="store_true")
     p.add_argument("--old", metavar="BINARY")
     p.add_argument("--binary", default=os.path.join(BLOOD, "out/golden"))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
@@ -580,8 +464,8 @@ def main():
         for g in a.groups:
             if g not in every: p.error(f"no group {g}: {', '.join(every)}")
         ours = Run(functools.partial(Blood, a.binary), a.jobs)
-        other = Run(functools.partial(Blood, a.old), a.jobs) if a.old else Run(Rust, a.jobs) if a.against_rust else None
-        reasons, count = listed(), 0
+        other = Run(functools.partial(Blood, a.old), a.jobs) if a.old else None
+        count = 0
         for g in a.groups or every:
             path = f"{GOLDEN}/expected/{g}.txt"
             known = recording(path)
@@ -590,14 +474,9 @@ def main():
             count += len(now)
             if other:
                 then = ask(other, now)
-                for n in list(now):
-                    if len(then[n]) == len(now[n]) and all(x == y or a.against_rust and alike(x, y) for x, y in zip(now[n], then[n])):
-                        if n in reasons and a.against_rust and g != "mutants": differ(n, [], [], "listed in differs.txt, and Rust says the same")
-                    elif a.old: differ(n, then[n], now[n], "another build")
-                    elif n not in reasons and not (g == "mutants" and n.rsplit("-", 1)[0] in reasons):
-                        differ(n, then[n], now[n], "Rust")
-                        if a.record: del now[n]  # what neither Rust nor differences/ vouches for is not recorded
-            if a.old: continue
+                for n in now:
+                    if then[n] != now[n]: differ(n, then[n], now[n], "another build")
+                continue
             kept = {n: compact(g, ls) for n, ls in now.items()}
             if a.record: write(path, HEAD + "".join(f"{n} {ls[0]}\n" if g in COMPACT else "\n".join([f"=== {n}", *ls, ""]) for n, ls in kept.items()))
             else:
