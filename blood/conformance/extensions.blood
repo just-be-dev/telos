@@ -1,0 +1,339 @@
+/// The extension corpus (`conformance/extensions`): acceptance cases for features the reference
+/// prototype does not implement, derived from the spec (port of conformance/src/extensions.rs).
+///
+///   extensions/
+///     index.json                README bullet -> positive, negative and pending ids
+///     cases/<area>/<name>.json  telos-conformance/1 cases (read with corpus.blood)
+///     pending/<area>/<name>.telos  programs that are not cases yet
+///
+/// The cases use the core format unchanged. Two conventions differ from the core corpus: a negative
+/// case's load failure has `loc: null` and no message, meaning "location not pinned yet"; and
+/// pending programs are listed in the index with what they need, never run and never counted as
+/// passing.
+namespace conformance
+
+/// The `format` of `index.json`.
+pub const INDEX_FORMAT: str = "telos-conformance-index/1"
+
+/// A directory beside the shipped corpus (`default_dir`).
+pub fn beside_cases(name: str) -> str needs { std.sys.Fs } {
+    let cases = default_dir()
+    "${cases[..cases.len() - 5]}$name"
+}
+
+/// The extension corpus shipped in this repository.
+pub fn default_extensions_dir() -> str needs { std.sys.Fs } { beside_cases("extensions") }
+
+/// `index.json`.
+@derive(Eq)
+pub struct Index {
+    /// `INDEX_FORMAT`.
+    pub format: str
+    /// The README section the bullets come from.
+    pub readme: ReadmeRef
+    /// Provisional decisions the cases cite (`P1` ...), sorted by key.
+    pub provisional: Vec<(str, str)>
+    /// One entry per README bullet, in README order, then the features added since (`added`).
+    pub bullets: Vec<Bullet>
+}
+
+/// Where the bullets come from: `path` at git revision `rev`, section `section`.
+@derive(Eq)
+pub struct ReadmeRef { pub rev: str, pub path: str, pub section: str }
+
+/// One README bullet: a feature area.
+@derive(Eq)
+pub struct Bullet {
+    /// Short id, the `--feature` name (e.g. `control-transfers`).
+    pub id: str
+    /// The bullet's text, verbatim; for an added feature, a summary.
+    pub readme: str
+    /// Set for a feature added after the README's revision: the commit that specified it. Such
+    /// entries follow the README bullets.
+    pub added: Option<str>
+    /// Spec sections behind it.
+    pub spec: Vec<str>
+    /// Cases that load and run.
+    pub positive: Vec<str>
+    /// Cases whose source a conforming implementation rejects at load.
+    pub negative: Vec<str>
+    /// Programs that are not cases yet.
+    pub pending: Vec<PendingProgram>
+}
+
+/// A program below `pending/` whose expectation cannot be written yet.
+@derive(Eq)
+pub struct PendingProgram {
+    /// Path below `pending/` without `.telos`.
+    pub id: str
+    /// What blocks it.
+    pub needs: Need
+    /// One line: the missing protocol or decision.
+    pub gap: str
+}
+
+/// What a pending program waits for.
+@derive(Copy, Eq, Ord)
+pub enum Need {
+    /// A host protocol `telos-conformance/1` cannot express yet.
+    HostProtocol
+    /// A spec decision.
+    SpecDecision
+}
+
+/// The index spelling.
+pub fn Need.as_str(n: Need) -> str { match n { .HostProtocol => "host-protocol", .SpecDecision => "spec-decision" } }
+
+/// Which cases of a feature to select.
+@derive(Copy, Eq)
+pub enum Polarity {
+    /// Positive and negative cases.
+    Both
+    /// Only cases that load and run.
+    Positive
+    /// Only load rejections.
+    Negative
+}
+
+/// The extension corpus on disk: its index and the pending programs found.
+pub struct Extensions {
+    /// The extension root.
+    pub dir: str
+    pub index: Index
+    /// Ids of the files below `pending/`, sorted.
+    pub pending_files: Vec<str>
+}
+
+/// A selection of the extension corpus.
+@derive(Eq)
+pub struct Selection {
+    /// Case ids to run, sorted.
+    pub cases: Vec<str>
+    /// Pending programs of the selected features, with their bullet id.
+    pub pending: Vec<(str, PendingProgram)>
+}
+
+/// A feature the index does not have.
+pub struct UnknownFeature { pub feature: str, pub known: Vec<str> }
+
+pub fn UnknownFeature.message(e: UnknownFeature) -> str { "unknown feature ${e.feature} (known: ${std.text.join(e.known, ", ")})" }
+
+/// Decode the index's text (shape only; see `Extensions.validate`).
+pub fn Index.from_json(text: str) -> Index fails { BadJson } { decode<Index>(text)? }
+
+/// Read `dir/index.json` and list `dir/pending`.
+pub fn Extensions.open(dir: str) -> Extensions needs { std.sys.Fs } fails { CorpusError } {
+    let text = read_text(std.path.join(dir, "index.json"))?
+    let decoded = try Index.from_json(text)
+    match move decoded {
+        .Err(e) => fail CorpusError.Extensions(["index.json: ${e.message()}"])
+        .Ok(index) => {
+            let pending = std.path.join(dir, "pending")
+            let pending_files: Vec<str> = if is_dir(pending) { telos_files(pending)? } else { [] }
+            Extensions { dir: dir.clone(), index: move index, pending_files }
+        }
+    }
+}
+
+/// The path below `dir`, without `.telos`, of every `*.telos` file there, sorted.
+fn telos_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { CorpusError } {
+    let out: Vec<str> = []
+    // Directories still to read, by their path below `dir`.
+    let work: Vec<str> = [""]
+    while (try work.pop()).ok() is .Some(below) {
+        let at = std.path.join(dir, below)
+        let entries = std.sys.Fs.list(at) catch { std.sys.IoError { kind, path } => fail CorpusError.Io { path: at.clone(), reason: telos.load.io_reason(std.sys.IoError { kind, path: path.clone() }) } }
+        for e in entries {
+            let id = if below.is_empty() { e.name.clone() } else { "$below/${e.name}" }
+            // A symbolic link counts as what it leads to.
+            if e.kind is .Dir || !(e.kind is .File) && is_dir(std.path.join(dir, id)) { work.push(id) } else if e.name.ends_with(".telos") && e.name != ".telos" { out.push(id[..id.len() - 6].clone()) }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// The case directory, `dir/cases`.
+pub fn Extensions.cases_dir(x: Extensions) -> str { std.path.join(x.dir, "cases") }
+
+/// Feature ids in index order.
+pub fn Extensions.features(x: Extensions) -> Vec<str> { [b.id.clone() for b in x.index.bullets] }
+
+/// The bullet a case or pending id is listed under.
+pub fn Extensions.feature_of(x: Extensions, id: str) -> Option<str> {
+    for b in x.index.bullets {
+        if b.positive.contains(id) || b.negative.contains(id) { return .Some(b.id.clone()) }
+        for p in b.pending { if p.id == id { return .Some(b.id.clone()) } }
+    }
+    .None
+}
+
+/// Record that `feature` lists `id`, and report an earlier listing.
+fn claim(mut seen: Map<str, str>, mut out: Vec<str>, id: str, feature: str) {
+    if seen.get_view(id) is .Some(prior) { out.push("index: $id listed under $prior and $feature") }
+    let _ = seen.put(id.clone(), feature.clone())
+}
+
+/// Problems with the index against every case of the corpus (`cases` must be all of them, not a
+/// selection) and the pending files. Empty when consistent.
+pub fn Extensions.validate(x: Extensions, cases: Vec<LoadedCase>) -> Vec<str> {
+    let out: Vec<str> = []
+    if x.index.format != INDEX_FORMAT { out.push("index.json: format must be $INDEX_FORMAT") }
+    let at: Map<str, u64> = Map.new()
+    for i in 0..cases.len() { at.put(cases[i].id.clone(), i) }
+    let seen: Map<str, str> = Map.new()
+    let features: Set<str> = Set.new()
+    for b in x.index.bullets {
+        if !features.insert(b.id.clone()) { out.push("index: feature ${b.id} appears twice") }
+        let listed = b.positive.len() + b.negative.len()
+        if listed + b.pending.len() == 0 { out.push("index: feature ${b.id} has no cases") }
+        if listed > 0 && (b.positive.is_empty() || b.negative.is_empty()) { out.push("index: feature ${b.id} needs positive and negative cases") }
+        for id in b.positive {
+            claim(mut seen, mut out, id, b.id)
+            let .Some(i) = at.lookup(id) else {
+                out.push("index: no case $id")
+                continue
+            }
+            if cases[i].case.load != LoadOutcome.Ok { out.push("index: $id is listed positive but expects a load failure") } else if cases[i].case.runs.is_empty() { out.push("$id: a positive case needs at least one run") }
+        }
+        for id in b.negative {
+            claim(mut seen, mut out, id, b.id)
+            let .Some(i) = at.lookup(id) else {
+                out.push("index: no case $id")
+                continue
+            }
+            match cases[i].case.load {
+                .Ok => out.push("index: $id is listed negative but expects to load")
+                .Failure(f) => {
+                    if f.loc.is_some() || f.message.is_some() { out.push("$id: extension load failures leave loc null and message out") }
+                    if !cases[i].case.runs.is_empty() { out.push("$id: a load rejection has no runs") }
+                }
+            }
+        }
+        for p in b.pending {
+            claim(mut seen, mut out, p.id, b.id)
+            if !x.pending_files.contains(p.id) { out.push("index: missing pending/${p.id}.telos") }
+        }
+    }
+    for c in cases { if !seen.contains(c.id) { out.push("index: ${c.id} is not listed under any feature") } }
+    for id in x.pending_files { if !seen.contains(id) { out.push("index: $id is not listed under any feature") } }
+    out
+}
+
+/// The cases and pending programs of `features` (all when empty) with `polarity`.
+pub fn Extensions.select(x: Extensions, features: Vec<str>, polarity: Polarity) -> Selection fails { UnknownFeature } {
+    let known = x.features()
+    for f in features { if !known.contains(f) { fail UnknownFeature { feature: f.clone(), known } } }
+    let sel = Selection { cases: [], pending: [] }
+    for b in x.index.bullets {
+        if !features.is_empty() && !features.contains(b.id) { continue }
+        if polarity != Polarity.Negative { for id in b.positive { sel.cases.push(id.clone()) } }
+        if polarity != Polarity.Positive { for id in b.negative { sel.cases.push(id.clone()) } }
+        for p in b.pending { sel.pending.push((b.id.clone(), p.clone())) }
+    }
+    sel.cases.sort()
+    sel.cases.dedup()
+    sel
+}
+
+// --- reading and writing the index -----------------------------------------------------
+
+/// The value of a key that may be absent or `null`.
+pub fn given<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<T> fails { BadJson } {
+    if v.get_view(key).is_none() { return .None }
+    nullable(v, path, key)?
+}
+
+impl FromJson for Index {
+    fn from_json_at(v: std.json.Value, path: str) -> Index fails { BadJson } {
+        only_keys(v, path, ["format", "readme", "provisional", "bullets"])?
+        let format: str = required(v, path, "format")?
+        let readme: ReadmeRef = required(v, path, "readme")?
+        let .Some(provisional) = optional_map<str>(v, path, "provisional")? else { fail BadJson { path: path.clone(), reason: "missing key `provisional`" } }
+        Index { format, readme, provisional, bullets: required(v, path, "bullets")? }
+    }
+}
+
+impl FromJson for ReadmeRef {
+    fn from_json_at(v: std.json.Value, path: str) -> ReadmeRef fails { BadJson } {
+        only_keys(v, path, ["rev", "path", "section"])?
+        ReadmeRef { rev: required(v, path, "rev")?, path: required(v, path, "path")?, section: required(v, path, "section")? }
+    }
+}
+
+impl FromJson for Bullet {
+    fn from_json_at(v: std.json.Value, path: str) -> Bullet fails { BadJson } {
+        only_keys(v, path, ["id", "readme", "added", "spec", "positive", "negative", "pending"])?
+        Bullet {
+            id: required(v, path, "id")?
+            readme: required(v, path, "readme")?
+            added: given(v, path, "added")?
+            spec: required(v, path, "spec")?
+            positive: required(v, path, "positive")?
+            negative: required(v, path, "negative")?
+            pending: required(v, path, "pending")?
+        }
+    }
+}
+
+impl FromJson for PendingProgram {
+    fn from_json_at(v: std.json.Value, path: str) -> PendingProgram fails { BadJson } {
+        only_keys(v, path, ["id", "needs", "gap"])?
+        PendingProgram { id: required(v, path, "id")?, needs: required(v, path, "needs")?, gap: required(v, path, "gap")? }
+    }
+}
+
+impl FromJson for Need {
+    fn from_json_at(v: std.json.Value, path: str) -> Need fails { BadJson } {
+        for n in [Need.HostProtocol, .SpecDecision] { if v is .Str { value } { if value == n.as_str() { return n } } }
+        fail unexpected(v, path, "host-protocol or spec-decision")
+    }
+}
+
+impl ToJson for Need { fn to_json(x: Need) -> std.json.Value { .Str { value: x.as_str() } } }
+
+impl ToJson for PendingProgram {
+    fn to_json(x: PendingProgram) -> std.json.Value {
+        let f = Fields.new()
+        f.put("id", x.id)
+        f.put("needs", x.needs)
+        f.put("gap", x.gap)
+        f.finish()
+    }
+}
+
+impl ToJson for Bullet {
+    fn to_json(x: Bullet) -> std.json.Value {
+        let f = Fields.new()
+        f.put("id", x.id)
+        f.put("readme", x.readme)
+        f.put_some("added", x.added)
+        f.put("spec", x.spec)
+        f.put("positive", x.positive)
+        f.put("negative", x.negative)
+        f.put("pending", x.pending)
+        f.finish()
+    }
+}
+
+impl ToJson for ReadmeRef {
+    fn to_json(x: ReadmeRef) -> std.json.Value {
+        let f = Fields.new()
+        f.put("rev", x.rev)
+        f.put("path", x.path)
+        f.put("section", x.section)
+        f.finish()
+    }
+}
+
+impl ToJson for Index {
+    fn to_json(x: Index) -> std.json.Value {
+        let f = Fields.new()
+        f.put("format", x.format)
+        f.put("readme", x.readme)
+        f.keys.push("provisional")
+        f.values.push(map_json(x.provisional))
+        f.put("bullets", x.bullets)
+        f.finish()
+    }
+}
