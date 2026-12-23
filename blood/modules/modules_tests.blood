@@ -1,5 +1,5 @@
 /// The graph and the linker over modules in memory, after the tests of telos-modules (tests/graph.rs,
-/// tests/link.rs). tools/parity_link.py compares whole linked programs with Rust.
+/// tests/link.rs).
 namespace modules
 
 struct Text { id: str, text: str }
@@ -167,9 +167,6 @@ test "the embedded standard library is the text of std/" {
         let files: u64 = 0
         for e in std.sys.Fs.list("../std")? { if e.name.ends_with(".telos") { files += 1 } }
         assert copied == files
-        let rust = std.sys.Fs.read_text("../crates/telos-modules/src/std_lib.rs")?
-        assert rust.contains("pub const VERSION: &str = \"$STD_VERSION\";")
-        assert rust.replace("\\u{a7}", "§").contains(std_source(STD_LANGUAGE) ?? "missing")
     }
 }
 

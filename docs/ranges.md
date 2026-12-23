@@ -59,7 +59,7 @@ those belong to the iteration design ([`iteration-design.md`](iteration-design.m
 | Host                                          | Expressions and `for` | Patterns | Value form                                                                    |
 | --------------------------------------------- | --------------------- | -------- | ----------------------------------------------------------------------------- |
 | Native (`telos run`, `telos check --types`)   | yes                   | yes      | renders `-5..3`; CLI arguments accept `-5..3`                                 |
-| Wasm protocol (`crates/telos-wasm`)           | yes                   | yes      | `{"t":"range","first":"-5","last":"3"}`, bounds as decimal strings like `int` |
+| [Wasm protocol](wasm-protocol.md)             | yes                   | yes      | `{"t":"range","first":"-5","last":"3"}`, bounds as decimal strings like `int` |
 | JavaScript (`telos-js`)                       | yes                   | yes      | `new RangeValue(-5n, 3n)`, exact `bigint` bounds; `formatValue` gives `-5..3` |
 | Browser REPL                                  | yes                   | yes      | answers typed as `-5..3`; the _Ranges_ starter example                        |
 | Editors (tree-sitter, Zed, REPL highlighting) | yes                   | yes      | —                                                                             |
@@ -96,14 +96,14 @@ formatValue(state.value); // "(-6..6, 0)"
 
 ## What is verified
 
-| Layer                    | Where                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| Parser, checker, runtime | `crates/telos-syntax`, `crates/telos-check`, `crates/telos-runtime` range tests         |
-| Host type checks         | `crates/telos/tests/declared_types.rs` (`ranges_are_checked_as_ranges`)                 |
-| Wasm protocol            | `crates/telos-wasm/tests/protocol.rs` (`ranges`), recorded in `fixtures/protocol.jsonl` |
-| JavaScript codec         | `test/wasm.test.ts`                                                                     |
-| REPL engine and examples | `test/repl-engine.test.ts`                                                              |
-| Conformance              | `conformance/extensions/cases/data/range-*`, feature `ranges` (13 cases, 62 items)      |
+| Layer                    | Where                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| Parser, checker, runtime | the tests in `blood/syntax`, `blood/check` and `blood/runtime`                     |
+| Host type checks         | the tests in `blood/embed`                                                         |
+| Wasm protocol            | `test/fixtures/wasm/protocol.jsonl`                                                |
+| JavaScript codec         | `test/wasm.test.ts`                                                                |
+| REPL engine and examples | `test/repl-engine.test.ts`                                                         |
+| Conformance              | `conformance/extensions/cases/data/range-*`, feature `ranges` (13 cases, 62 items) |
 
 Run one layer with `mise run conformance:extensions --feature ranges`, or all
 of them with `mise run check`.

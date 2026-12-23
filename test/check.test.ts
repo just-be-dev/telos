@@ -1,6 +1,6 @@
-// The checker's JS surface: "telos-js/check" (the Rust checker in Wasm) and the
-// telos-check CLI. What the checker accepts and rejects is tested on the Rust side
-// (crates/telos-check/tests/check.rs, ported from this file's former checker cases).
+// The checker's JS surface: "telos-js/check" (the checker in Wasm) and the
+// telos-check CLI. What the checker accepts and rejects is tested in
+// blood/check.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

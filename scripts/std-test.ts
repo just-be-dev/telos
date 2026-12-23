@@ -1,7 +1,7 @@
 // Checks and runs the standard library (std/) through the real module loader, in both
 // hosts: the native CLI (blood/out/telos) and the JS/Wasm API (src/wasm, the module
 // readWasm() picks: $TELOS_WASM, target/wasm/telos.wasm or artifacts/telos.wasm). Both
-// answer `import std/...` from the sources compiled into telos-modules; nothing here
+// answer `import std/...` from the sources built into blood/modules; nothing here
 // supplies them.
 //
 //   node scripts/std-test.ts                 std/, test/std, test/lang and examples/std

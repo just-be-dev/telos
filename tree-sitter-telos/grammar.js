@@ -76,7 +76,7 @@ module.exports = grammar({
 
   word: ($) => $.identifier,
   // `return`, `break`, `continue`, `loop`, `while` and `in` are hard-reserved
-  // (lexer.rs, audit decision P2): they are never names.
+  // (blood/syntax/lexer.blood, audit decision P2): they are never names.
   reserved: { global: ($) => ['given', 'return', 'break', 'continue', 'loop', 'while', 'in'] },
 
   supertypes: ($) => [$._declaration, $._statement, $._expression, $._type, $._pattern],

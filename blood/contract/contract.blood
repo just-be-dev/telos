@@ -5,10 +5,10 @@ namespace contract
 pub const CONTRACT: str = "telos.host-contract"
 pub const VERSION: u64 = 1
 
-/// The implementation the document names: this port answers for the Rust version it was ported
-/// from, so that documents compare byte for byte.
-const IMPLEMENTATION: str = "telos-rust 0.0.0"
-const STD_VERSION: str = "0.4.0"
+/// The implementation the document names, as `telos --version` does.
+const IMPLEMENTATION: str = "telos 0.0.0"
+
+fn std_version() -> str { modules.STD_VERSION.clone() }
 
 /// The module named for declarations the implementation provides rather than a module of the
 /// program.
@@ -122,7 +122,7 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
     .Object([
         field("contract", .Str(CONTRACT.clone()))
         field("version", .Uint(VERSION))
-        field("compatibility", .Object([field("implementation", .Str(IMPLEMENTATION.clone())), field("std", .Str(STD_VERSION.clone()))]))
+        field("compatibility", .Object([field("implementation", .Str(IMPLEMENTATION.clone())), field("std", .Str(std_version()))]))
         field("module", .Str(origins.entry.clone()))
         field("modules", .Array(modules))
         field("entries", .Array(shown))

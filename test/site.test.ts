@@ -8,7 +8,7 @@ import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
 import { lessons, pathFor } from "../site/tour/lessons.ts";
 import { initialValues, sourceOf, trace, type Example, type Values } from "../site/tour/trace.ts";
 
-// The page runs the Rust runtime (Wasm); the static checks use its checker too.
+// The page runs the Telos runtime (Wasm); the static checks use its checker too.
 const module = new WebAssembly.Module(readWasm());
 const telos = TelosWasm.instantiateSync(module);
 

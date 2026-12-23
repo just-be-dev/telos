@@ -2,24 +2,17 @@
 
 `telos-run FILE.telosc` loads a checked artifact, then reads newline-delimited JSON commands
 on stdin and writes newline-delimited JSON events on stdout. `tools/conformance.py` drives a
-binary with it and judges the result as `blood/conformance/runner.blood` does. The Rust reference,
-`tools/reference/run-ref/target/release/telos-run-ref`, speaks the same protocol: when this text
-is unclear, run a command through it.
+binary with it and judges the result as `blood/conformance/runner.blood` does.
+`--against` compares it with another build, such as one from before a change.
 
-    blood build telos.runtime.main -o out/telos-run        # whatever namespace your main is in
-    REF=tools/reference/run-ref/target/release/telos-run-ref
+    blood build telos.run.main -o out/telos-run
     python3 -I tools/conformance.py --bin out/telos-run                  # 543 normative runs, 20 signatures
     python3 -I tools/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
-    python3 -I tools/conformance.py --bin out/telos-run --against $REF   # also code, message, span, display
-    python3 -I tools/conformance.py --bin out/telos-run --against $REF --sweep test/lang/
+    python3 -I tools/conformance.py --bin out/telos-run --against OTHER   # also code, message, span, display
+    python3 -I tools/conformance.py --bin out/telos-run --against OTHER --sweep test/lang/
                                        # 255 pure entries of test/, std/, examples/, bench/
 
-The reference passes all of them. An `unsupported` event counts as pending, so partial ports get
-a true score; the harness lists the reasons by frequency.
-
-(Blood 0.0.19 refuses any `main` with `needs` other than the manifest's `entry:`, with the
-misleading `[solve] unsupported generics`. Delete the `entry:` line from `package.blood` and
-every `main` builds by name.)
+An `unsupported` event counts as pending; the harness lists the reasons by frequency.
 
 ## Rules
 
@@ -28,9 +21,8 @@ every `main` builds by name.)
 - An artifact that does not load: one line `{"refused": "<message>"}`, then exit status 1.
 - A file that does not start with the artifact magic is a source: `telos-run FILE.telos` checks and
   compiles it in memory and then speaks this protocol unchanged. A source it refuses gives one
-  `refused` line with the text `telos compile FILE` prints, and that command's exit status;
-  `unported: <construct>` and status 3 for what the port's checker does not support. (The Rust
-  reference reads artifacts only. `conformance.py --source` runs the corpus this way.)
+  `refused` line with the text `telos compile FILE` prints, and that command's exit status.
+  `conformance.py --source` runs the corpus this way.
 - Several executions run in one process, one after another, on the one loaded program. A
   `call` while an execution is suspended drops that execution.
 - Ignore unknown keys in a command. An unparsable command: `{"failed": {"kind": "host", ...}}`.

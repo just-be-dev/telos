@@ -13,11 +13,11 @@ both files; a test fails when they disagree.
 
 ## Where it comes from
 
-- Tokens follow the lexer, `crates/telos-syntax/src/lexer.rs`: the 18 reserved words, the
+- Tokens follow the lexer, `blood/syntax/lexer.blood`: the 18 reserved words, the
   operators (longest match first, so `|>`, `??`, `?>`, `!?`, `..`, `+=` are one token each),
   decimal `Int` and `Float` literals, `//` line comments (there are no block comments), strings
   that end at the end of their line, and the characters the lexer rejects.
-- Contextual words follow the parser, `crates/telos-syntax/src/parser.rs`: `type`, `error`,
+- Contextual words follow the parser, `blood/syntax/parser.blood`: `type`, `error`,
   `machine`, `import`, `pub` and `opaque` at the start of a declaration; `state =` and `initial`
   inside a machine.
 - Scopes follow `tree-sitter-telos` and the Zed highlight queries, so a theme colours a program

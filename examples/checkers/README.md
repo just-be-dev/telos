@@ -119,4 +119,4 @@ mise run test
 with small Telos fixtures for captures, crowning, blocked positions and
 other rules. It also checks the parser, board drawing, the `Terminal`-only
 contract, 400- and 2,000-move games in one run and the CLI with piped
-input. Native Rust and Wasm tests drive the same game using text alone.
+input. Native and Wasm tests drive the same game using text alone.

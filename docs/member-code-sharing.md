@@ -26,7 +26,7 @@ Pass `display` in both callback positions. Each argument independently determine
 
 ### Experiment
 
-Run `cargo run -p telos --example member_sharing` from the repository root. The [experiment](../crates/telos/examples/member_sharing.rs) generates two-member tagged unions and uses every ordered pair. Each call displays an integer and a string. Every other diagonal switches the integer implementation through a scoped installation. The experiment checks both programs, compares their complete runtime output, and counts function declarations in each elaborated program.
+The experiment was a program for the former Rust implementation (`crates/telos/examples/member_sharing.rs` at 3b878ff). It generates two-member tagged unions and uses every ordered pair. Each call displays an integer and a string. Every other diagonal switches the integer implementation through a scoped installation. The experiment checks both programs, compares their complete runtime output, and counts function declarations in each elaborated program.
 
 | Families | Ordered pairs | Original pair bodies | Shared pair bodies | Display bodies in either version |
 | -------: | ------------: | -------------------: | -----------------: | -------------------------------: |
@@ -45,9 +45,9 @@ Sharing `display` itself needs a way to bind an arbitrary member payload and sel
 
 The VM already carries most of the necessary data.
 
-- [Variant values](../crates/telos-runtime/src/value.rs) retain the nominal family, constructor tag and fields.
-- [Request dispatch](../crates/telos-runtime/src/handlers.rs) has the interface, operation index and evaluated arguments. Performing the request still requires dispatch evidence.
-- [Match lowering](../crates/telos-runtime/src/patterns.rs) currently builds fixed patterns and arms. [Evidence lowering](../crates/telos-check/src/lift.rs) uses fixed slot names.
+- [Variant values](../blood/runtime/value.blood) retain the nominal family, constructor tag and fields.
+- [Request dispatch](../blood/runtime/handlers.blood) has the interface, operation index and evaluated arguments. Performing the request still requires dispatch evidence.
+- [Match lowering](../blood/runtime/patterns.blood) currently builds fixed patterns and arms. [Evidence lowering](../blood/check/lift.blood) uses fixed slot names.
 
 A possible design is a compiler-generated table for each concrete traversal. Each entry identifies a member, how to package its fields, and the slot indices needed by the shared arm. Variants use family and tag. Requests use interface and operation index. Keep the table immutable and pass the selected implementations in a separate invocation frame. Repeated keys can share a slot. A different scoped installation can reuse the table.
 

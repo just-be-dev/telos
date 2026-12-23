@@ -1,13 +1,12 @@
 # Checked artifacts
 
 A checked artifact is a Telos program after the checker accepted it, written as bytes.
-A host that loads an artifact runs the program without the parser or the checker: it
-links only [`telos-embed`](../crates/telos-embed), `telos-runtime`, `telos-ir` and
-`telos-core`.
+A host that loads an artifact runs the program without the parser or the checker: the
+runtime-only WebAssembly module, for example, has neither.
 
 ```text
-telos compile app.telos            ->  app.telosc     (parser + checker + runtime load)
-telos_embed::Program::load(bytes)  ->  Program        (runtime only)
+telos compile app.telos     ->  app.telosc     (parser + checker + runtime load)
+telos.loadArtifact(bytes)   ->  program        (runtime only)
 ```
 
 ## Compiling
@@ -27,9 +26,6 @@ incomplete one exits 2 and an unsupported construct exits 69, the same statuses 
 graph compiles into one artifact, so the artifact runs without its imports or
 `std/` beside it.
 
-In Rust, `telos::compile(&source)` (or `telos::Compiled::from_parsed` for a host
-that parses on its own) returns the bytes and the checker's report.
-
 Compilation is deterministic: the same program and the same compiler give the same
 bytes.
 
@@ -40,20 +36,9 @@ telos run target/ranges.telosc                         # detected by its magic b
 mise run example:artifact                              # compile and run
 ```
 
-```rust
-use telos_embed::{HostValue, Program};
-
-let bytes = std::fs::read("target/ranges.telosc")?;
-let program = Program::load(&bytes)?;
-let n = program.call("first_square_over", &[HostValue::int(50)])?;
-```
-
-`telos_embed::Program` is the host API that `telos::Program` uses after a source
-load (`telos::Program` derefs to it). The two share one implementation of
-signatures, `call`, `start`, executions, one-shot tokens, `HostValue` conversions,
-argument and answer checks against the declared types, and capability checks. The
-conformance corpus runs both ways (`mise run conformance:artifacts`) with identical
-results.
+A program from an artifact has the same entries, signatures, requests and answers as the one from
+its source, with the same argument and answer checks and capability checks. The conformance
+corpus runs both ways (`mise run conformance:artifacts`) with identical results.
 
 An artifact has no source text, so runtime diagnostics carry spans but cannot be
 located. `telos run` prints them as `FILE: error[code]: message`. Keep the source
@@ -115,15 +100,15 @@ runtime-only module is about a third of the full one's.
 | `ranges` load                    | 2822 µs      | 251 µs         | 279 µs                 |
 | `ranges` `first_square_over(50)` | 16.8 µs      | 17.8 µs        | 17.7 µs                |
 
-**Stack.** The decoder refuses nesting deeper than 1024 (`Limits::max_depth`), so
+**Stack.** The decoder refuses nesting deeper than 1024, so
 the stack an artifact needs is bounded. The deepest artifacts the decoder accepts
 (about 1020 nested negations, tuples, lists or binary operators; 340 nested blocks)
 need a little over 4 MiB, so the modules are linked with an 8 MiB Wasm stack (`blood/tools/wasm-ld.sh`).
 Overrunning it is a trap, which discards the instance (`TelosWasmTrap`).
 
 **Recorded answers.** `test/fixtures/wasm/artifact.jsonl` holds an artifact transcript
-(approval, ATM, values and limits, grants, refused and deepest artifacts) that the Rust
-build first recorded. `test/wasm-runtime.test.ts` replays it against both Wasm modules
+(approval, ATM, values and limits, grants, refused and deepest artifacts).
+`test/wasm-runtime.test.ts` replays it against both Wasm modules
 byte for byte and tests the JS and Effect APIs; `mise run wasm:bless` records an
 intended change.
 
@@ -138,10 +123,9 @@ intended change.
         its row decisions and fixed-width integer types, and each function's requirement row
 ```
 
-The full layout is documented in `telos_ir::artifact`. `artifact::version(bytes)`
-reads the version without decoding.
+The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blood`.
 
-- A runtime reads exactly one format version, `telos_ir::artifact::FORMAT_VERSION`.
+- A runtime reads exactly one format version, `ir.FORMAT_VERSION`.
   It refuses every other version with "artifact format version N is not supported
   ... recompile it from source". There is no cross-version compatibility: rebuild
   artifacts from source with the compiler that matches the runtime that will run
@@ -150,12 +134,11 @@ reads the version without decoding.
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
 - Version 2 adds Unit discard and changes a branch without a fallback to construct an option. Recompile version 1 artifacts from source.
-- Version 4 adds the fixed-width integer types of operators and patterns (spec §2.3.9). Recompile older artifacts from source. It is pinned by `crates/telos/tests/fixtures/v4.telosc`. The committed
+- Version 4 adds the fixed-width integer types of operators and patterns (spec §2.3.9). Recompile older artifacts from source. It is pinned by `blood/golden/pinned/v4.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v4.telos`. When the checker's elaboration of that fixture
-  changes but the format does not, regenerate it with
-  `TELOS_BLESS=1 cargo test -p telos --test artifacts`. When the format changes,
-  bump `FORMAT_VERSION` and pin the new version.
+  compiler writes for `v4.telos` beside it (`blood/golden/pinned_tests.blood`). When the
+  checker's elaboration of that program changes but the format does not, write it again with
+  `telos compile`. When the format changes, bump `FORMAT_VERSION` and pin the new version.
 
 ## Trust
 
@@ -185,13 +168,9 @@ These properties do not depend on the artifact being honest:
   boolean, span, string and integer is validated. Use `Program::load_with` for
   tighter limits.
 - **Runtime load checks.** The runtime still refuses what it cannot load, such as
-  duplicate declarations or unsupported constructs (`LoadError::Runtime` or
-  `LoadError::Unsupported`).
+  duplicate declarations or unsupported constructs.
 
-An unchecked program, one built with `telos_check::prepare` and
-`Completion::Inferred`, has no artifact. `artifact::encode` returns
-`EncodeError::Unchecked`, and `telos_embed::Program::from_checked` refuses it with
-`LoadError::Unchecked`. The format has no encoding for it.
+A program that the checker didn't verify has no artifact. The format has no encoding for it.
 
 ## Limitations
 

@@ -11,7 +11,7 @@
 //
 // Portable: no Node APIs, so it runs in browsers and workers too. The module imports
 // nothing; this file owns its memory views and speaks the JSON protocol documented
-// in crates/telos-wasm/README.md. Values are those of src/values.ts: Int is a BigInt
+// in docs/wasm-protocol.md. Values are those of src/values.ts: Int is a BigInt
 // (exact both ways), String, Bool, UNIT, Tuple and Variant; plus the forms
 // added here: Float is a JS number and List a frozen JS array (provisional,
 // P6/P9), a record is a `RecordValue` (its fields by name) and a `Range` a
@@ -209,7 +209,7 @@ function floatText(x: number): string {
   return Object.is(x, -0) ? "-0" : String(x);
 }
 
-/** A value as the protocol encodes it (crates/telos-wasm/src/encode.rs). */
+/** A value as the protocol encodes it (docs/wasm-protocol.md). */
 type JsonValue =
   | { readonly t: "unit" }
   | { readonly t: "bool"; readonly v: boolean }
@@ -273,7 +273,7 @@ function decimal(j: JsonValue & { readonly t: "range" }, name: "first" | "last")
 }
 
 /**
- * How Telos writes a Float (the runtime's `format_float`, Rust's shortest
+ * How Telos writes a Float (as the runtime does: the shortest
  * round-trip form): always with a fraction or an exponent, `3.0`, `-0.0`, `0.1`,
  * `1e16`, `1.25e-7`; plain decimals for magnitudes in [1e-4, 1e16).
  */
@@ -325,7 +325,7 @@ export interface StandardLibrary {
 
 // --- diagnostics and errors -------------------------------------------------------
 
-/** One diagnostic as the Rust runtime reports it. */
+/** One diagnostic as the runtime reports it. */
 export interface Diagnostic {
   /** "syntax", "check", "runtime" or "host". */
   readonly phase: string;
@@ -387,7 +387,7 @@ interface JsonFailure {
 }
 
 /**
- * A failure the Rust runtime reported. A `TelosError`, so callers and the
+ * A failure the runtime reported. A `TelosError`, so callers and the
  * Effect API can catch it as one; `kind` folds the checker into
  * "syntax" (a load-time rejection), and `phase` keeps it apart.
  */
@@ -404,7 +404,7 @@ export class TelosWasmError extends TelosError {
   readonly failure: string;
   /** In a module graph: the origin of the module `loc` is in. */
   readonly origin?: string;
-  /** True when the program is valid Telos the Rust runtime does not run yet. */
+  /** True when the program is valid Telos the runtime does not run yet. */
   readonly limitation: boolean;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
 
@@ -432,7 +432,7 @@ export class TelosWasmTrap extends Error {
 
 // --- the module ---------------------------------------------------------------------
 
-/** The protocol version this adapter speaks (`ABI_VERSION` in crates/telos-wasm). */
+/** The protocol version this adapter speaks (`telos_abi_version` of the module). */
 export const ABI_VERSION = 5;
 
 const OPERATIONS = [
@@ -582,7 +582,7 @@ export interface HostRequest {
   readonly args: ReadonlyArray<Value>;
 }
 
-/** Runtime bounds of one execution (crates/telos-runtime `Limits`). */
+/** Runtime bounds of one execution. */
 export interface Limits {
   readonly maxFrames?: number;
   readonly maxScopes?: number;
@@ -670,7 +670,7 @@ export class TelosWasm {
 
   /** @internal Send a request and unwrap `{ok}`, throwing `TelosWasmError` for `{error}`. */
   request<A>(op: Operation, request: unknown): A {
-    // The module is trusted to send the documented shapes (crates/telos-wasm/README.md).
+    // The module is trusted to send the documented shapes (docs/wasm-protocol.md).
     const response: Response<A> = JSON.parse(this.#send(op, request));
     if (response.error !== undefined) throw new TelosWasmError(response.error);
     return response.ok;

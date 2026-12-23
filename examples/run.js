@@ -1,4 +1,4 @@
-// Runs examples/approval.telos through the embedding API, on the Rust runtime
+// Runs examples/approval.telos through the embedding API, on the Telos runtime
 // compiled to Wasm (telos-js; on Node the module is read from disk, see
 // src/wasm/module.node.ts).
 //   node examples/run.js

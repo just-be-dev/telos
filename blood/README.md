@@ -1,8 +1,11 @@
 # Telos in Blood
 
-Telos in [Blood](https://github.com/anomalyco/blood), which replaces the Rust implementation: the command, the language server,
-the conformance runner, the journal and the WebAssembly module are built from here, and the Rust crates that are left go next. Ported from Telos `58c2e1f` with the Blood compiler 0.0.19 (std and docs read at `ffbc467`);
-it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integers and artifact format 4 included.
+Telos, written in [Blood](https://github.com/anomalyco/blood) 0.0.19: the command, the language server, the conformance runner, the
+journal and the WebAssembly module are all built from here.
+
+It started as a port of a Rust implementation, which is gone. Its last state is at `3b878ff` (`crates/`), with the scripts that
+compared the two (`blood/tools/parity_*.py` and `blood/tools/reference/`; the ones that ran its command are at `d20b3f1`). The notes and
+many comments here name its files, because they say what the code follows. `differences/` lists where Blood answers otherwise on purpose.
 
 | Folder | Replaces | State |
 |---|---|---|
@@ -26,7 +29,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
 | `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
 
-Rust's command has none of these:
+These were built here first:
 
 | Command | What it does | Checked by |
 |---|---|---|
@@ -36,15 +39,10 @@ Rust's command has none of these:
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
-A program goes from source to running without Rust: `out/telos run FILE.telos` loads its modules, checks, compiles and runs it.
-
-What the table does not list is not ported yet.
-
 ## Try it
 
     blood check && blood test
-    blood build telos.dump.main -o out/dump          # parser        python3 -I tools/parity_syntax.py --mutants 5000
-    blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
+    blood build telos.dump.main -o out/dump          # the parser's trees, for the Tree-sitter grammar's check
     blood build telos.main -o out/telos              # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
     blood build telos.standalone.main -o out/telos-standalone
                                                      # one file      python3 -I tools/check_standalone.py
@@ -56,18 +54,16 @@ What the table does not list is not ported yet.
     blood build telos.conformance.main -o out/telos-conformance
                                                      # conformance   out/telos-conformance --strict [--extensions]
     blood build telos.session.main -o out/telos-session  # the messages of the module, natively
-                                                     # python3 -I tools/fuzz_session.py --bin out/telos-session --against REF
+                                                     # python3 -I tools/fuzz_session.py --bin out/telos-session --against OTHER
     tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
 
-The `parity_*` scripts compare with release builds of the Rust that is left: `cargo build --release -p telos-syntax --example dump`
-and the small projects in `tools/reference/` (`cargo build --release` in each).
+`OTHER` is another build of the same program, such as one from before a change.
 `mise run build:wasm` runs `tools/build-wasm.sh` with the right Clang and wasm-ld. The JavaScript suites run on the module with
 `TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 
 ## Results (4-core Linux x86-64)
 
-These compared with Rust. The scripts named here that are no longer in `tools/` went with the Rust command and are at d20b3f1; their last
-run, on 23 December, found only what `differences/` lists.
+These compared with Rust, for the last time on 23 December 2026. They found only what `differences/` lists.
 
 Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77ff5`:
 

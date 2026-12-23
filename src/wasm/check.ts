@@ -1,5 +1,5 @@
-// Effect API of the static checker on the Rust runtime ("telos-js/check"):
-// crates/telos-check through the Wasm module. Checking parses and analyses a
+// Effect API of the static checker on the Telos runtime ("telos-js/check"):
+// the checker in the Wasm module. Checking parses and analyses a
 // script; it never runs script code or host handlers.
 //
 //   import * as Check from "telos-js/check";
@@ -8,8 +8,8 @@
 //   const program = yield* Check.loadChecked(source); // fails with TelosTypeError
 //   // both need a TelosWasm service: provide Check.layerDefault (or layer(bytes))
 //
-// The Rust runtime checks every `load`: a rejected script never loads, and neither does one the
-// checker could not establish (`incomplete`). Diagnostics have the Rust shape
+// The runtime checks every `load`: a rejected script never loads, and neither does one the
+// checker could not establish (`incomplete`). Diagnostics have the module's shape
 // (`phase`, `severity`, `code`, `message`, `line`, `col`, `rendered`...).
 
 import * as Effect from "effect/Effect";
@@ -138,7 +138,7 @@ export const requireVerified = (
 
 /**
  * Check, then load the program (freed when the scope closes). Fails with
- * `TelosTypeError` unless the report is `verified`: the Rust runtime does not run
+ * `TelosTypeError` unless the report is `verified`: the runtime does not run
  * an `incomplete` program, so there is no `allowIncomplete` here.
  */
 export const loadChecked = (

@@ -1,4 +1,4 @@
-// Web worker: runs the Telos runtime (the Rust runtime compiled to WebAssembly)
+// Web worker: runs the Telos runtime (built from Blood to WebAssembly)
 // off the page's thread so a runaway program cannot freeze the UI. The page can
 // terminate this worker at any time (Stop, timeout, Reset) and start a fresh one.
 //

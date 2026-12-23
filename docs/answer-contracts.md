@@ -1,4 +1,4 @@
-# Answer contracts and request descriptions (Rust implementation)
+# Answer contracts and request descriptions
 
 The examples below follow spec §5.9, §5.9.1, §6.1.4 and §13.1. Where the spec
 leaves syntax open, treat the spelling as provisional. The loader rejects

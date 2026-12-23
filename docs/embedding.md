@@ -1,86 +1,15 @@
 # Embedding Telos
 
-## Rust embedding API
-
-The CLI and WebAssembly module use the same [Rust API](../crates/telos).
-`load` parses and checks the source before loading it into the runtime.
-Use `Program::call` if the entry has no requirements. Otherwise, use
-`Program::start` to get an `Execution`. Your host can step it, answer a
-request with `resume` and a one-shot token, or cancel it.
-
-```rust
-use telos::{HostValue, load};
-use telos_core::Source;
-
-let source = Source::new("example.telos", "fn add(a: Int, b: Int) -> Int { a + b }").unwrap();
-let program = load(&source).unwrap();
-let sum = program.call("add", &[HostValue::int(40), HostValue::int(2)]).unwrap();
-assert_eq!(sum, HostValue::int(42));
-```
-
-If the checker rejects the program,
-`load` returns `LoadError::Rejected`. If it can't verify the program, you get
-`LoadError::Incomplete`. Neither case starts execution.
-
-### Without the compiler: checked artifacts
-
-`telos compile app.telos` (or `telos::compile` in Rust) writes the checked program
-as a versioned artifact. A host that links only `telos-embed` loads it and runs it
-with the same API, without the parser or the checker:
-
-```rust
-use telos_embed::{HostValue, Program};
-
-let program = Program::load(&std::fs::read("app.telosc")?)?;
-let sum = program.call("add", &[HostValue::int(40), HostValue::int(2)])?;
-```
-
-Artifacts are trusted input: load only artifacts you compiled or authenticated.
-The format version must match the runtime's. See [artifacts.md](artifacts.md)
-for the format, versioning, trust model and limits.
-
-### Step budgets and frame limits depend on the engine
-
-The runtime has two engines. A fast path runs the functions it could compile at
-load as register bytecode. The reference tree walker runs everything else and
-is the fallback. `Program::reference()` runs on the tree walker alone, and
-`Program::fast_coverage()` reports how many functions compiled. Both engines
-give the same results, requests, defects (code, message, span), cancellation
-and task order. **Step counts and frame use differ**, so do not rely on them as
-exact numbers:
-
-- **A step is an implementation-defined unit.** On the fast path one bytecode
-  instruction is one step. On the tree walker one machine transition is one
-  step. The same program can take several times fewer steps on the fast path.
-  The count is deterministic for a given program and runtime build, and it is
-  the same natively and in Wasm, but it can change between releases. Use
-  `step(budget)` to bound how long one call runs before control returns to
-  you, not as a portable meter of work.
-- **Pausing is invisible to the program.** Running out of budget returns
-  `Paused` (Wasm: `{status: "paused"}`). Stepping again continues exactly where
-  it stopped. It is not a task switch, and a budget is never overspent.
-- **`Limits::max_frames` bounds the stack, not the recursion depth.** A
-  non-tail call between compiled functions takes about one frame, and on the
-  tree walker about two. So the same limit admits roughly twice the depth on
-  the fast path. Under `max_frames: 1000`, a simple recursive function reaches
-  depth 999 on the fast path and 498 on the tree walker. Exceeding the limit
-  still ends the run with the same frame-limit defect. Choose the limit for
-  the memory you allow, with headroom, not to cut programs off at an exact
-  depth.
-
-Whether a step should become a specified, portable unit is an open question
-in the spec ([§13](../spec/13-decisions-and-references.md), open
-decision 12, "logical metering").
-
-For journals, replay and recovery, use the native journal in Blood. See
-[its README](../blood/journal/README.md).
+Telos runs in JavaScript, in Node, Bun, a browser or a worker, as a WebAssembly module.
+The `telos` command runs programs natively ([its guide](cli.md)). For journals, replay and
+recovery, use the native journal in Blood. See [its README](../blood/journal/README.md).
 
 ## JavaScript and WebAssembly
 
 The package `telos-js` runs the Telos runtime as a WebAssembly module
 (`blood/wasm`, run `mise run build:wasm` before using Node directly). The module imports
 nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear memory
-(ABI in [`crates/telos-wasm/README.md`](../crates/telos-wasm/README.md)). It uses
+(see the [Wasm protocol](wasm-protocol.md)). It uses
 WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or newer.
 
 | Import                                | What                                                                                               |
@@ -135,7 +64,7 @@ const program = Effect.gen(function* () {
 
 Failures are `Schema.TaggedError`s (`TelosSyntaxError`, `TelosRuntimeError`,
 `TelosHostError`; the checker adds `TelosTypeError`): recover with `Effect.catchTag`.
-Effect is used only at the host boundary; Telos effects are interpreted by the Rust
+Effect is used only at the host boundary; Telos effects are interpreted by the Telos
 runtime, not mapped onto Effect services.
 
 **Tasks.** After a fork (§9), the host can receive several requests at once.
@@ -152,7 +81,7 @@ For more control, use `program.open(...)`. The execution exposes
 `outstanding()`, `complete(token, answer)` (returns the requests it withdrew),
 `completeTogether(answers)` and `drive(answer)`. With `start`/`resume` you can
 only answer the first outstanding request, one at a time. This protocol is
-provisional (see "Tasks" in `crates/telos-wasm/README.md`).
+provisional (see "Tasks" in the [Wasm protocol](wasm-protocol.md)).
 
 **Loading the module.** On Node and Bun the default entries read
 `$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
@@ -173,3 +102,24 @@ refresh the ignored local files.
 [--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1
 rejected, 2 incomplete, 64 usage). In this repository, run it as
 `mise run telos-check ...`.
+
+## Step budgets and frame limits
+
+A program gives the same results whatever its budget is. Don't rely on step counts as exact
+numbers:
+
+- **A step is an implementation-defined unit.** The runtime counts calls and backward
+  jumps. The count is deterministic for a given program and runtime build, and it is the same
+  natively and in Wasm, but it can change between releases. Use `step(budget)` to bound how
+  long one call runs before control returns to you, not as a portable meter of work.
+- **Pausing is invisible to the program.** Running out of budget returns
+  `{status: "paused"}`. Stepping again continues exactly where it stopped. It is not a task
+  switch, and a budget is never overspent.
+- **`limits.maxFrames` bounds the stack, not the recursion depth.** A non-tail call takes one
+  frame, and a tail call none. Exceeding the limit ends the run with a frame-limit defect.
+  Choose it for the memory you allow, with headroom, not to cut programs off at an exact
+  depth.
+
+Whether a step should become a specified, portable unit is an open question
+in the spec ([§13](../spec/13-decisions-and-references.md), open
+decision 12, "logical metering").

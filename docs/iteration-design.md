@@ -81,7 +81,7 @@ already works today.
 
 ### How `for` works today
 
-Checked against `ad2c0dc`. `for` is provisional under audit decision P6
+Checked against `ad2c0dc`, whose Rust implementation the paths name (it is gone, last at `3b878ff`). `for` is provisional under audit decision P6
 ("`for x in` over `List` only", `docs/implementation.md`).
 
 | Stage       | Where                                                                                     | What happens                                                                                                                                                                                              |

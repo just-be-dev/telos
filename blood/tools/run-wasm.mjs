@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Serves a Telos module's messages over stdin and stdout, as `telos.session.main` does natively, so
-// that tools/fuzz_session.py can compare the module itself with Rust. Works on Rust's module too.
+// that tools/fuzz_session.py can compare the module itself.
 //   run-wasm.mjs MODULE.wasm
 // A line is an operation, a tab and the request; `load_artifact` takes `@PATH`, and `reset` starts
 // a fresh instance. Each gets one line.

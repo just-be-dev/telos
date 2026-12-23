@@ -117,9 +117,8 @@ describe("examine and apply", () => {
 });
 
 describe("isFixture", () => {
-  it("skips the test corpora and crate test directories", () => {
+  it("skips the test corpora", () => {
     expect(isFixture("conformance/cases/a.telos")).toBe(true);
-    expect(isFixture("crates/telos-syntax/tests/x.telos")).toBe(true);
     expect(isFixture("examples/atm.telos")).toBe(false);
     expect(isFixture("std/list.telos")).toBe(false);
     expect(isFixture("test/fixtures/bind/shapes/shapes.telos")).toBe(true);

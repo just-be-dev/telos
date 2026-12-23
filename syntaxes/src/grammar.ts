@@ -18,7 +18,7 @@ export const grammar = {
   scopeName: "source.telos",
   fileTypes: ["telos"],
   comment:
-    "Telos (https://telos.just-be.dev). Grounded in crates/telos-syntax/src/lexer.rs (tokens), crates/telos-syntax/src/parser.rs (contextual words) and tree-sitter-telos. See syntaxes/README.md for the scopes and the limits of a line-based grammar.",
+    "Telos (https://telos.just-be.dev). Grounded in blood/syntax/lexer.blood (tokens), blood/syntax/parser.blood (contextual words) and tree-sitter-telos. See syntaxes/README.md for the scopes and the limits of a line-based grammar.",
   patterns: [{ include: "#code" }],
   repository: {
     code: {

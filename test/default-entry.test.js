@@ -1,5 +1,5 @@
 // Plain JavaScript importing the package by name, as a host would: the default
-// entry ("telos-js") runs the Rust runtime in Wasm. See test/default-entry.test.ts for the Effect and
+// entry ("telos-js") runs the Telos runtime in Wasm. See test/default-entry.test.ts for the Effect and
 // checker entries and the browser condition.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { load as loadByPath } from "../src/index.js";
 const APPROVAL = readFileSync(new URL("../examples/approval.telos", import.meta.url), "utf8");
 const ILL_TYPED = 'fn main() -> Int { "not an int" }';
 
-test("telos-js loads into the shared Rust Wasm instance", () => {
+test("telos-js loads into the shared Wasm instance", () => {
   const before = sharedTelosWasm().stats().programs;
   const program = load(APPROVAL);
   assert.ok(program instanceof WasmProgram);

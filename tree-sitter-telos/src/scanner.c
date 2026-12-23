@@ -74,7 +74,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   // A value after `return` or `break` starts on the keyword's line, and a
-  // closing bracket or a comma ends a bare transfer (parser.rs,
+  // closing bracket or a comma ends a bare transfer (blood/syntax/parser.blood,
   // starts_transfer_value). A comment runs to the end of the line.
   if (valid_symbols[TRANSFER_VALUE]) {
     const int32_t c = lexer->lookahead;
@@ -86,7 +86,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   // `e*` forwards failures and effects (spec 5.8.2) unless an operand can start
-  // on the same line, which makes the `*` a multiplication (parser.rs,
+  // on the same line, which makes the `*` a multiplication (blood/syntax/parser.blood,
   // at_forward): a name, a literal, `(`, `[`, `{` or `-`.
   if (valid_symbols[FORWARD_STAR] && lexer->lookahead == '*') {
     lexer->advance(lexer, false);

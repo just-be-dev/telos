@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `telos-check [--types] [--allow-incomplete] FILE...`: statically check Telos
-// scripts without running them, with the Rust checker in Wasm ("telos-js/check").
+// scripts without running them, with the checker in Wasm ("telos-js/check").
 //
 // Exit status: 0 when every file is verified (or incomplete with
 // --allow-incomplete), 1 when any file is rejected or does not parse,
@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { TelosSyntaxError } from "../failures.ts";
-import * as RustCheck from "../wasm/check.ts";
+import * as WasmCheck from "../wasm/check.ts";
 
 const USAGE = "usage: telos-check [--types] [--allow-incomplete] FILE.telos...";
 const FLAGS = new Set(["--types", "--allow-incomplete"]);
@@ -35,14 +35,14 @@ type Checker = (source: string, file: string) => Effect.Effect<Checked, TelosSyn
 const asStatus = (status: string): Status =>
   status === "verified" || status === "incomplete" ? status : "rejected";
 
-const rust: Checker = (source, file) =>
-  RustCheck.check(source, { name: file }).pipe(
+const checker: Checker = (source, file) =>
+  WasmCheck.check(source, { name: file }).pipe(
     Effect.map((report) => ({
-      lines: report.diagnostics.map((d) => RustCheck.formatDiagnostic(d, file)),
+      lines: report.diagnostics.map((d) => WasmCheck.formatDiagnostic(d, file)),
       types: report.types,
       status: asStatus(report.status),
     })),
-    Effect.provide(RustCheck.layerDefault),
+    Effect.provide(WasmCheck.layerDefault),
     Effect.catchTag(["TelosWasmUnavailable", "TelosHostError"], (e) => Effect.die(e)),
   );
 
@@ -90,7 +90,7 @@ export const main = (argv: ReadonlyArray<string>) =>
       return 64;
     }
     const outcomes: Array<Outcome> = [];
-    for (const file of files) outcomes.push(yield* checkFile(rust, file, flags.has("--types")));
+    for (const file of files) outcomes.push(yield* checkFile(checker, file, flags.has("--types")));
     if (outcomes.some((o) => o.status === "rejected" || o.status === "syntax")) return 1;
     if (outcomes.some((o) => o.status === "incomplete") && !flags.has("--allow-incomplete"))
       return 2;

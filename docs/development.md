@@ -2,7 +2,7 @@
 
 Every workflow runs through a [mise](https://mise.jdx.dev) task. mise installs the
 tools pinned in [`mise.toml`](../mise.toml) the first time a task needs them, and the
-tasks install the JavaScript packages they use. You don't need Cargo, rustup, Blood, Bun
+tasks install the JavaScript packages they use. You don't need Blood, Bun
 or npm commands of your own. `mise tasks` lists every task with a description.
 
 The one thing to install yourself is the system's C compiler, with Clang 16 or newer. It
@@ -16,26 +16,26 @@ xcode-select --install                   # a Mac with Apple silicon
 Then:
 
 ```sh
-mise run setup    # optional: install everything up front (toolchains, packages, crates)
+mise run setup    # optional: install everything up front (toolchains and packages)
 mise run check    # before you push: everything below that CI should run
 ```
 
 Arguments after a task name go to the underlying command, so
-`mise run conformance:cases --strict` and `mise run test:rust -p telos-check` work
+`mise run conformance:cases --strict` and `mise run test:blood check` work
 as written.
 
 ## Everyday
 
-| Task                                 | What it does                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `build`                              | The native CLI (`blood/out/telos`) and the static site (`dist/`)                                          |
-| `test`                               | Rust tests and doctests, then the JavaScript/Wasm suites                                                  |
-| `check`                              | `check:js`, `check:rust`, `wasm:check`, `conformance`, `std:test` and `format:telos:check`, in that order |
-| `dev` (alias of `repl`)              | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change)                                  |
-| `format`, `format:check`             | oxfmt, rustfmt and `format:telos`                                                                         |
-| `format:telos`, `format:telos:check` | `telos fmt` over every Telos example (below)                                                              |
-| `lint`                               | oxlint and clippy (warnings denied)                                                                       |
-| `typecheck`                          | The TypeScript sources                                                                                    |
+| Task                                 | What it does                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `build`                              | The native CLI (`blood/out/telos`) and the static site (`dist/`)                                           |
+| `test`                               | The Blood tests, then the JavaScript/Wasm suites                                                           |
+| `check`                              | `check:js`, `check:blood`, `wasm:check`, `conformance`, `std:test` and `format:telos:check`, in that order |
+| `dev` (alias of `repl`)              | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change)                                   |
+| `format`, `format:check`             | oxfmt and `format:telos`                                                                                   |
+| `format:telos`, `format:telos:check` | `telos fmt` over every Telos example (below)                                                               |
+| `lint`                               | oxlint and clippy (warnings denied)                                                                        |
+| `typecheck`                          | The TypeScript sources                                                                                     |
 
 ## The `telos` CLI
 
@@ -61,7 +61,7 @@ and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.t
 `site/tour/choices.ts`, `functions.ts`, `mutability.ts`, `patterns.ts`, `generics.ts` and
 `testing.ts` (checked, but not rewritten: they hold marks and inputs), `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
 fixtures are left alone: `conformance/`, the rest of `test/`,
-`tree-sitter-telos/test/`, `crates/*/tests/` and the recorded programs in `blood/`
+`tree-sitter-telos/test/` and the recorded programs in `blood/`
 ([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
 
 A fence may hold statements as well as declarations, as the REPL accepts. Telos that
@@ -84,12 +84,11 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 
 | Task                    | What it does                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------- |
-| `test:rust`             | `cargo test` for the workspace; pass `-p CRATE` and other test arguments              |
+| `test:blood`            | `blood test`; pass what it takes, e.g. `check` or `-k guard`                          |
 | `test:js`, `test:watch` | Vitest and the `node --test` suites (they build `target/wasm/telos.wasm` first)       |
 | `check:js`              | Typecheck, lint, JS tests, formatting, `check:spec`, `conformance:format`, REPL build |
-| `check:rust`            | rustfmt, clippy, tests, rustdoc and a wasm32 build of the portable crates             |
+| `check:blood`           | Types and ownership, the tests, and the recorded outputs of every program             |
 | `check:spec`            | `spec/` navigation, links, code fences and section order                              |
-| `docs:rust`             | Rust API docs in `target/doc` (`--open` to open them)                                 |
 
 ## Conformance
 
@@ -134,18 +133,18 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 
 ## Editor support
 
-| Task                    | What it does                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| `editor:lsp`            | Build the language server with Blood (`blood/out/telos-lsp`)                             |
-| `editor:lsp:check`      | The server's tests and a smoke test with Neovim                                          |
-| `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
-| `grammar:wasm`          | Build the grammar as Wasm                                                                |
-| `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
-| `editor:zed`            | Write `editors/zed/extension.toml` for this checkout                                     |
-| `editor:verify`         | Build the grammar the way Zed does, without Zed                                          |
-| `editor:github`         | Build the Telos for GitHub browser extension into `editors/github/dist`                  |
-| `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages                |
-| `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`        |
+| Task                    | What it does                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `editor:lsp`            | Build the language server with Blood (`blood/out/telos-lsp`)                            |
+| `editor:lsp:check`      | The server's tests and a smoke test with Neovim                                         |
+| `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                 |
+| `grammar:wasm`          | Build the grammar as Wasm                                                               |
+| `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against Telos's parser |
+| `editor:zed`            | Write `editors/zed/extension.toml` for this checkout                                    |
+| `editor:verify`         | Build the grammar the way Zed does, without Zed                                         |
+| `editor:github`         | Build the Telos for GitHub browser extension into `editors/github/dist`                 |
+| `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages               |
+| `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`       |
 
 The browser checks, and `ui:e2e` of the [UI prototype](../ui/README.md), run in the Chromium
 that Playwright downloads. On a Linux without a desktop it also needs system libraries: run

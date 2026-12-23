@@ -20,8 +20,8 @@ prelude extension, no host code and no I/O. Every function is ordinary Telos bui
 the language and the existing prelude (`List.get`, `List.filled`, `List.length`, `for`,
 `match`, interpolation).
 
-**Loading.** These files are compiled into the runtime (`telos-modules`, with
-`include_str!`), so `import std/...` works the same in every host: `telos run` and
+**Loading.** These files are compiled into the runtime
+(`blood/modules/std_sources.blood`), so `import std/...` works the same in every host: `telos run` and
 `telos check` from any directory, the Wasm module through `loadModules` and
 `loadModulesSync`, and the REPL. A host is never asked for a `std/` path and cannot
 replace one; a `std/` path that is not here is `unresolved-module`. `telos --version`
@@ -193,8 +193,7 @@ without knowing the type. Inside `Err`, the error is a tagged union of its own. 
 Each layer of a result in a result has its own mark: `Ok(Err(Gone))` is
 `{"Ok": {"Err": {"Gone": null}}}`. The decoder rejects an error without its `Err`, an
 object with both properties, and an error that is not declared. A `Result<A, Never>` has no `Err`. Two errors with the same name from different modules cannot share a
-result here. The same derivation gives results `std/equal` and `std/display`. It is in
-the [Blood build](../blood/README.md) so far; the Rust checker still refuses it.
+result here. The same derivation gives results `std/equal` and `std/display`.
 
 Ask a named requirement `c: Codec<T>` for `c.schema(4)` to expand four
 container levels. The limit applies only to the schema. A remaining container
@@ -872,10 +871,10 @@ handles them; `telos:app` grants none.
 
 ## How the modules load
 
-- `std/NAME` is `std/NAME.telos` in this directory, compiled into `telos-modules`
-  ([std_lib.rs](../crates/telos-modules/src/std_lib.rs)); changing a file here
-  changes the CLI and the Wasm module at their next build. Adding a module means
-  adding it to the list in `std_lib.rs` too.
+- `std/NAME` is `std/NAME.telos` in this directory, compiled into the `telos`
+  command and the Wasm module. After changing, adding or removing a file here, run
+  `python3 -I blood/tools/gen_std_sources.py`, and change the version in
+  [std_lib.blood](../blood/modules/std_lib.blood) for a release.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
   selective (`import std/list.{get}`) imports; functions passed as values across
   modules (`list.map(pairs, pair.swap)`).

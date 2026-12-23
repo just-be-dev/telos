@@ -3,10 +3,9 @@
 # mise installs the pinned tools below on first use, and a tool that few tasks need is pinned
 # on those tasks. Tasks install the JavaScript packages they need. docs/development.md says
 # what mise can't install.
-# Cargo, Bun, npm and the scripts in scripts/ are implementation details of these tasks.
+# Blood, Bun, npm and the scripts in scripts/ are implementation details of these tasks.
 #
-# Rust 1.90.0 is also pinned in rust-toolchain.toml (for editors and rustup); keep both
-# in step. The workflows blood.yml and wasm.yml pin Blood 0.0.19 and its checksum as well.
+# The workflows blood.yml and wasm.yml pin Blood 0.0.19 and its checksum as well.
 
 [settings]
 experimental = true
@@ -27,7 +26,6 @@ bun = "1.4.3"
 lua = "5.4.8"
 node = "24.18.1"
 python = "3.12.13"
-rust = { version = "1.90.0", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown", profile = "minimal" }
 
 # Blood is not in mise's registry, so its release archives are named here with their checksums.
 # There is none for Intel Macs, where mise reports that, or for Windows, where it skips Blood.
@@ -57,7 +55,8 @@ macos-arm64 = { url = "https://github.com/WebAssembly/wasi-sdk/releases/download
 [tasks.setup]
 description = "Install the toolchains and every dependency (run once after cloning; other tasks also do it on demand)"
 depends = ["deps", "deps:grammar"]
-run = "cargo fetch --locked"
+dir = "blood"
+run = "blood pkg fetch"
 
 [tasks.deps]
 description = "Install the JavaScript packages from bun.lock"
@@ -79,10 +78,10 @@ description = "Build the native `telos` CLI (blood/out/telos) and the static sit
 run = [{ task = "build:telos" }, { task = "build:site" }]
 
 [tasks.check]
-description = "Everything CI should run: JS checks, Rust checks, the Wasm artifact and strict conformance"
+description = "Everything CI should run: JS checks, Blood checks, the Wasm artifact and strict conformance"
 run = [
   { task = "check:js" },
-  { task = "check:rust" },
+  { task = "check:blood" },
   { task = "wasm:check" },
   { task = "conformance" },
   { task = "std:test" },
@@ -90,18 +89,18 @@ run = [
 ]
 
 [tasks.test]
-description = "All tests: the Rust workspace, then the JavaScript/Wasm suites"
-run = [{ task = "test:rust" }, { task = "test:js" }]
+description = "All tests: the Blood tests, then the JavaScript/Wasm suites"
+run = [{ task = "test:blood" }, { task = "test:js" }]
 
 [tasks.format]
-description = "Format the TypeScript/JavaScript (oxfmt), Rust (rustfmt) and Telos (telos fmt) sources"
+description = "Format the TypeScript/JavaScript (oxfmt) and Telos (telos fmt) sources"
 depends = ["deps"]
-run = ["oxfmt .", "cargo fmt --all", { task = "format:telos" }]
+run = ["oxfmt .", { task = "format:telos" }]
 
 [tasks."format:check"]
 description = "Check formatting without changing files"
 depends = ["deps"]
-run = ["oxfmt --check .", "cargo fmt --all --check", { task = "format:telos:check" }]
+run = ["oxfmt --check .", { task = "format:telos:check" }]
 
 [tasks."format:telos"]
 description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped, the test/lang and test/std suites are not; see scripts/telos-examples.ts)"
@@ -114,9 +113,9 @@ depends = ["deps", "build:telos"]
 run = "node scripts/format-examples.ts"
 
 [tasks.lint]
-description = "Lint TypeScript/JavaScript (oxlint) and Rust (clippy, warnings denied)"
+description = "Lint TypeScript/JavaScript (oxlint)"
 depends = ["deps"]
-run = ["oxlint .", "cargo clippy --workspace --all-targets --locked -- -D warnings"]
+run = "oxlint ."
 
 [tasks.typecheck]
 description = "Typecheck the TypeScript sources"
@@ -310,7 +309,7 @@ raw = true
 run = "node examples/checkers/checkers.ts"
 
 # --- standard library (std/) ------------------------------------------------------
-# std/*.telos is compiled into telos-modules: the CLI and the Wasm module answer
+# std/*.telos is built into blood/modules: the CLI and the Wasm module answer
 # `import std/...` themselves. See std/README.md.
 
 [tasks."std:test"]
@@ -320,9 +319,10 @@ run = "node scripts/std-test.ts"
 
 # --- tests ------------------------------------------------------------------------
 
-[tasks."test:rust"]
-description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-check`"
-run = "cargo test --locked"
+[tasks."test:blood"]
+description = "The tests in blood/; extra arguments go to blood test, e.g. `check` or `-k guard`"
+dir = "blood"
+run = "blood test"
 
 [tasks."test:js"]
 description = "Vitest suites for the TypeScript/Effect API, then the node --test JS suites"
@@ -348,17 +348,19 @@ run = [
   { task = "repl:build" },
 ]
 
-[tasks."check:rust"]
-description = "Rust workspace (crates/): fmt, clippy, tests, docs and a wasm32 build"
-run = "scripts/check-rust.sh"
+[tasks."check:blood"]
+description = "blood/: types and ownership, the tests, and the recorded outputs of every program (blood/tools/golden.py)"
+dir = "blood"
+run = [
+  "blood check",
+  "blood test",
+  "blood build telos.golden.main --dev -o out/golden",
+  "python3 -I tools/golden.py",
+]
 
 [tasks."check:spec"]
 description = "Check spec/ navigation, links, fences and section order"
 run = "node scripts/check-spec.js"
-
-[tasks."docs:rust"]
-description = "Build the Rust API docs into target/doc (add --open to open them)"
-run = "cargo doc --workspace --no-deps --locked"
 
 # --- conformance ------------------------------------------------------------------
 

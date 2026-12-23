@@ -1,10 +1,21 @@
-/// The standard modules (port of telos-modules/src/std_lib.rs): every logical path under `std/`
-/// belongs to the language and is answered by the graph, never by a host. Their sources are in
-/// std_sources.blood, which tools/gen_std_sources.py writes from std/.
+/// The standard modules: every logical path under `std/` belongs to the language and is answered by the
+/// graph, never by a host. The library's sources are in std_sources.blood, which tools/gen_std_sources.py
+/// writes from the files in std/.
 namespace modules
 
-/// `std/module`, the language's own: its declarations keep their plain names.
+/// The version of the bundled standard library. Change it with the sources in std/.
+pub const STD_VERSION: str = "0.4.0"
+
+/// `std/module`, the language's own (spec §11.6): its declarations keep their plain names.
 pub const STD_LANGUAGE: str = "std/module"
+
+const STD_MODULE: str = r#"// Dynamic loading (spec §11.6): an ordinary generic effect, answered by a
+// handler or the host. Loading a module is a request, never an import.
+pub error LoadError(path: String, reason: String)
+
+pub effect Module<T> =
+    | Load(path: String) -> Result<T, LoadError>
+"#
 
 /// Whether `path` is in the reserved `std/` namespace.
 fn std_reserved(path: str) -> bool { path.starts_with("std/") }

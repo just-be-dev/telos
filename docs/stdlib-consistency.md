@@ -101,7 +101,7 @@ same tree for `Output` handlers. Keep these three phases visible in examples.
   decimal grammar, consider extracting `int.parse(text) -> Int?` and leaving
   the conversion to `UsageError` in the CLI. Decide whitespace, signs and digit
   policy before exposing it.
-- **Keep representation access in the prelude.** [Runtime built-ins](../crates/telos-runtime/src/builtins.rs)
+- **Keep representation access in the prelude.** [Runtime built-ins](../blood/runtime/builtins.blood)
   supply indexed list operations and the scalar view. A native shortcut for
   generic traversal must preserve scoped `Iterate` selection, callback order,
   short-circuiting and failure behavior. Check both hosts before adopting one.
@@ -110,7 +110,7 @@ same tree for `Output` handlers. Keep these three phases visible in examples.
   from `std/list` for a future `contains` helper because `std/equal` already
   imports `std/list`. Consider a generic consumer using `Equal<T>` in
   `std/iterate` instead. [Section 11.5](../spec/11b-modules.md) rejects cycles.
-- **Share sources across hosts.** The [registry](../crates/telos-modules/src/std_lib.rs)
+- **Share sources across hosts.** [`std_sources.blood`](../blood/modules/std_sources.blood), generated from `std/`,
   bundles the Telos modules for native and Wasm. The language-owned
-  `std/module` declarations live in that registry. A new library module needs
-  a registry entry and both-host coverage through `mise run std:test`.
+  `std/module` declarations live in [`std_lib.blood`](../blood/modules/std_lib.blood). A new library
+  module needs the generator run again and both-host coverage through `mise run std:test`.

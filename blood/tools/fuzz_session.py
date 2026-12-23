@@ -1,8 +1,8 @@
 #!/usr/bin/env -S python3 -I
-"""Compare two servers of the JSON host protocol (crates/telos-wasm/README.md), byte for byte.
+"""Compare two builds of the JSON host protocol (docs/wasm-protocol.md), byte for byte.
 
-    (cd tools/reference/session-ref && cargo build --release --offline)
-    REF=tools/reference/session-ref/target/release/telos-session-ref
+    blood build telos.session.main -o out/telos-session
+    REF=.../telos-session           # of another checkout, such as one from before a change
     python3 -I tools/fuzz_session.py --bin out/telos-session --against $REF
                                      [--seeds N] [--first-seed S] [--jobs J] [--only MODE,...]
                                      [--files FILES...] [--repo DIR] [--keep DIR] [--show N]
@@ -13,7 +13,7 @@ load_artifact the request is `@<path>`. A line `reset` answers `reset` and start
 BIN may be a command with arguments. Each seed is a round of every mode; the requests depend only on
 the seed, the repository and the reference's answers.
 
-  transcript  the recorded crates/telos-wasm/tests/fixtures/{protocol,artifact}.jsonl, also checked
+  transcript  the recorded test/fixtures/wasm/{protocol,artifact}.jsonl, also checked
               against their recorded responses. The only mode that goes on after a difference.
   runs        programs of tools/runtime/gen-tasks.py and of examples/, test/, bench/ and
               conformance/, from source, module graph or artifact: interleaved executions, answers
@@ -952,7 +952,7 @@ def items(options):
     files = [os.path.abspath(f) for f in options.files]
     runnable = files or sources(options.repo, ("examples", "test", "bench", "conformance"))
     everything = files or sources(options.repo)
-    fixtures = os.path.join(options.repo, "crates/telos-wasm/tests/fixtures")
+    fixtures = os.path.join(options.repo, "test/fixtures/wasm")
     for seed in range(options.first_seed, options.first_seed + options.seeds):
         if "transcript" in options.only and seed == options.first_seed:
             yield from (("transcript", seed, os.path.join(fixtures, f)) for f in ("protocol.jsonl", "artifact.jsonl"))
