@@ -4,7 +4,7 @@ A host contract is what a host needs to know to call a checked Telos program: it
 entries, their parameter and result types, the effects the host must grant, and the
 effects, types and errors those entries reach. It is a JSON document, read off the
 checker's report without running anything, and the input for host bindings
-(Rust, TypeScript and Effect TS generators, through `telos bind`: see
+(TypeScript and Effect TS generators, through `telos bind`: see
 [telos-bind.md](telos-bind.md)) and for dynamic inspection from JS.
 
 ```sh

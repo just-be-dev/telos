@@ -11,7 +11,7 @@ command, the output directory it manages, and the interface a target implements.
 mise run telos:bind --target outline --out gen/ app/main.telos
 mise run telos:bind --target outline --out gen/ --entry checkout app/main.telos
 mise run telos:bind --target outline --out gen/ --check app/main.telos   # CI
-mise run telos:bind --target rust --out src/gen/ app/main.telos
+mise run telos:bind --target typescript --out src/gen/ app/main.telos
 mise run telos:bind --list-targets
 ```
 
@@ -20,7 +20,6 @@ Targets in this build:
 | Target       | Status                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------- |
 | `outline`    | Markdown description of the host surface and its host names; the reference target                 |
-| `rust`       | Rust host bindings over the `telos-host` crate ([below](#the-rust-target))                        |
 | `typescript` | TypeScript on telos-js: Promises, `AbortSignal` cancellation ([below](#typescript-and-effect-ts)) |
 | `effect-ts`  | Effect on telos-js: services, typed errors, interruption ([below](#typescript-and-effect-ts))     |
 
@@ -119,7 +118,7 @@ A contract's **fingerprint** is `fnv1a64:` and 16 hex digits over its canonical 
 (keys sorted, no whitespace) without the `compatibility` field. It changes when the
 interface changes (an entry, a parameter's name or type, an effect, a type, an error)
 and not when formatting or the producing implementation does. FNV-1a 64 is a change
-detector, not a security boundary, and no binding relies on it: the `rust`, `typescript`
+detector, not a security boundary, and no binding relies on it: the `typescript`
 and `effect-ts` bindings embed the canonical contract and compare it with the loaded
 program's section by section (see each target). Every generated file starts with a header naming the
 target, module, entries, contract version and fingerprint, and the implementation and
@@ -129,84 +128,6 @@ A generator reads contract version 1. A document of another version is refused
 (`host contract version N is not supported`), and unknown fields are ignored, so a
 field added within a version does not break existing targets; a change existing readers
 would misread bumps the version (see [host-contract.md](host-contract.md#format)).
-
-## The rust target
-
-`--target rust` writes one module, `bindings.rs` (`--option module=NAME` writes
-`NAME.rs`), for a host to include with `mod bindings;`. It depends on the
-`telos-host` crate alone, which re-exports `telos` and holds the shared runtime
-support (codecs for primitives and containers, `load`, `call`, `run`, the error
-types); the module holds only what is particular to the program.
-
-```rust
-mod bindings;
-use bindings::{Script, Terminal};
-use telos_host::HostResult;
-
-struct Console;
-
-impl Terminal for Console {
-    fn read_line(&mut self) -> HostResult<Option<Vec<String>>> { /* ... */ Ok(None) }
-    fn write(&mut self, text: String) -> HostResult<()> { print!("{text}"); Ok(()) }
-}
-
-let script = Script::load(&[("checkers", include_str!("checkers.telos"))])?;
-let outcome = script.play(&mut Console)?;            // bindings::Outcome
-let board = script.new_board()?;                      // Vec<Vec<Option<Piece>>>
-```
-
-What it writes, from the contract:
-
-| Contract                                          | Rust                                                                                                               |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| the program                                       | `Script`: `load(sources)`, `from_program`, `program`; consts `MODULE`, `MODULES`, `ENTRIES`, `FINGERPRINT`         |
-| an entry                                          | a `Script` method; with requirements it takes `host: &mut H` where `H` implements each required effect's trait     |
-| an effect                                         | a trait, one `&mut self` method per operation returning `HostResult<Answer>`; included operations are flattened in |
-| a union                                           | an enum (fieldless, tuple or struct variants); a variant that reaches its own type is `Box`ed                      |
-| an opaque type of another module                  | a newtype over the `HostValue`: held and passed back, never built or opened                                        |
-| a closed record shape                             | a struct named after the alias that stands for it, or after its fields (`{ x, y }` is `RecordXY`)                  |
-| an error                                          | a struct with `Display` and `std::error::Error`                                                                    |
-| a set of two or more errors                       | an enum `AOrB` with `From` for each member                                                                         |
-| an alias                                          | `pub type`                                                                                                         |
-| `Int`, `Float`, `String`, `Bool`, `Unit`, `Never` | `telos_host::Int`, `f64`, `String`, `bool`, `()`, `Infallible`                                                     |
-| `List<T>`, `T?`, `Result<T, E>`, tuples, ranges   | `Vec<T>`, `Option<T>`, `Result<T, E>`, tuples (up to 12), `RangeInclusive<Int>`                                    |
-
-Type parameters stay generic (`Store<K, V>`, `Line<T>`, `fn peek<A, B, H: Reader<A, B>>`),
-with a `Codec` bound; the runtime still checks every value against the program's types.
-A type with no Rust form (a function, an open record) fails generation with
-`GenerateError::Unsupported`, naming the entry; nothing is stubbed. Entries the contract
-already marks unsupported are skipped as for every target.
-
-**Calls, requests and failure.** An entry without requirements is one `call`. One with
-requirements starts an execution granting exactly its effects, and answers each request
-in order by decoding its payload and calling the trait method; the answer is encoded
-back and the runtime checks it. When a request cannot be answered (the method returns
-`Err(HostFailure)`, the payload does not decode, the operation is unknown, or the runtime
-refuses the answer), the execution is **cancelled at that request**: its `bracket`
-releases run, and requests they make go to the same host. The call returns
-`Error::Request { effect, op, failure, cleanup }`, where `cleanup` says whether the
-releases completed, were abandoned, or failed. Other failures are `Error::Load`,
-`Error::Call` (a defect or a refused call) and `Error::Decode` (a result of another
-shape).
-
-**Compatibility.** The module embeds the contract it was generated from (`CONTRACT`,
-canonical JSON). `Script::load` links and checks the sources through the checker gate,
-derives the loaded program's contract for the bound entries, and compares the two
-section by section with the same rules as the TypeScript targets
-([below](#typescript-and-effect-ts); `telos_bindgen::compat`). A difference is
-`Error::Incompatible { expected, found, differences }`, `differences` naming each
-section (`effect Log changed at operations[0].params (length 1 -> 2)`,
-`entry charge is gone`); `expected` and `found` are the two fingerprints, for
-reference only. A body change that keeps the interface still loads. The check is not
-an authorization or integrity check: the runtime type-checks every argument and
-answer, and each codec refuses a value of another shape regardless.
-
-**Limits.** Calls are synchronous: a trait method blocks the execution until it
-returns, and there is no async trait or executor in the bindings (a host with async
-work answers from its own runtime, e.g. `block_on`). One host value implements all
-the traits an entry requires; to split them, implement the traits on a tuple or
-wrapper that delegates. Names follow [Naming and escaping](#naming-and-escaping): a Rust
-keyword gets a trailing `_` (`Game.Move` is `move_`).
 
 ## `typescript` and `effect-ts`
 
@@ -299,24 +220,20 @@ What the targets do not do yet, across the board:
 
 - **No host value for some types.** Functions, capabilities, views and open records
   cannot cross the boundary: an entry with one is skipped with a note (refused, 69,
-  with `--entry`). The `rust` target also fails generation (69) for a type it has no
-  Rust form for, naming the entry; nothing is stubbed.
+  with `--entry`); nothing is stubbed.
 - **Generic entries.** Type parameters of an entry are not bound in `typescript` and
-  `effect-ts` (the values are raw `Value`s); `rust` keeps them generic with a `Codec`
-  bound. The runtime still checks every value.
+  `effect-ts` (the values are raw `Value`s). The runtime still checks every value.
 - **Effect TS: one instance per effect.** An `effect-ts` service has one shape, so a
   generic effect used at two instances (`Store<String, Int>` by one entry,
   `Store<Int, String>` by another) is refused (69) for the whole bind, even without
-  `--entry`; bind those entries into separate directories. `typescript` and `rust`
-  keep such effects generic.
+  `--entry`; bind those entries into separate directories. `typescript` keeps
+  such effects generic.
 - **Effect TS: one program per context.** Service keys are
   `telos-bind/<module>/<effect>` and the bound API is one `<Module>Service`, so an
   Effect context holds one loaded program per binding: two programs bound with the
   same bindings (two games, say), or two scripts whose module ids and effect names
   coincide, cannot be provided side by side in one context. Use `bind(program)`
   directly per program, or provide each layer in its own scope.
-- **Rust is synchronous.** A trait method blocks the execution until it returns; one
-  host value implements every trait an entry requires.
 - **Module ids.** A program has to be loaded under the module id `telos bind` saw (the
   file's stem). A stem that is not a usable identifier still binds: names are escaped
   in comments and string literals ([Naming and escaping](#naming-and-escaping)).
@@ -326,19 +243,19 @@ What the targets do not do yet, across the board:
 ## Writing a target
 
 A target is a Rust type implementing `telos_bindgen::Generator`, usually in a crate of
-its own (`crates/telos-bindgen-rust`), registered in the `telos` binary. There are no
+its own (`crates/telos-bindgen-typescript`), registered in the `telos` binary. There are no
 external or executable plugins: a target is compiled in, reviewed and tested with the
 rest.
 
 ```rust
 use telos_bindgen::{Bindings, GenerateError, Generator, Input, OptionSpec, header};
-use telos_bindgen::names::{Case, RUST_RESERVED, identifier};
+use telos_bindgen::names::{Case, TYPESCRIPT_RESERVED, identifier};
 
-pub struct Rust;
+pub struct Plain;
 
-impl Generator for Rust {
-    fn target(&self) -> &'static str { "rust" }
-    fn description(&self) -> &'static str { "Rust host bindings on the telos crate" }
+impl Generator for Plain {
+    fn target(&self) -> &'static str { "plain" }
+    fn description(&self) -> &'static str { "Plain TypeScript functions" }
     fn options(&self) -> &'static [OptionSpec] {
         &[OptionSpec { name: "module", value: "NAME", description: "the generated module's name" }]
     }
@@ -346,11 +263,11 @@ impl Generator for Rust {
         let c = input.contract;
         let mut text = header(self.target(), c, "//");
         for entry in &c.entries {
-            let name = identifier(&entry.name, Case::Snake, RUST_RESERVED);
+            let name = identifier(&entry.name, Case::Camel, TYPESCRIPT_RESERVED);
             // ... one function per entry, from entry.params, entry.result, entry.requires
         }
         let mut out = Bindings::new();
-        out.add("lib.rs", text)?;
+        out.add("index.ts", text)?;
         Ok(out)
     }
 }
@@ -442,8 +359,7 @@ names, so a Rust host and a TypeScript host of one script read alike:
 ```sh
 cargo test -p telos-bindgen   # the model, names, manifest and overwrite rules
 cargo test -p telos-cli       # the command, end to end, on the fixtures
-cargo test -p telos-bindgen-rust   # the rust target: recorded output, compiled and run
-vitest run test/bind.test.ts       # typescript and effect-ts bindings, executed
+vitest run test/bind.test.ts  # typescript and effect-ts bindings, executed
 ```
 
 The model is tested against two recorded contracts: the inventory fixture
@@ -457,14 +373,5 @@ target should bind both fixtures and compile (or type-check) what it writes. The
 fixtures and `test/fixtures/bind/shapes` are committed, type-checked by
 `mise run typecheck` and run by `test/bind.test.ts`.
 
-The rust target records its output for both fixtures and for
-`crates/telos-bindgen-rust/tests/fixtures/session.telos` (cleanup after a failed
-request, a `Never` answer, a recursive and a generic union, a record result) as
-`tests/fixtures/*.rs`; `tests/run.rs` compiles those files as modules and runs them
-against their scripts, and `telos-cli`'s `bind_rust_*` test checks that the command
-writes exactly those files. Re-record with
-`TELOS_BLESS=1 cargo test -p telos-bindgen-rust --test generate`.
-
-`mise run bind:examples` regenerates every committed binding (the TypeScript and
-Effect ones and the Rust fixtures); after it, `git status` shows nothing when the
-committed files are current.
+`mise run bind:examples` regenerates every committed binding; after it, `git status`
+shows nothing when the committed files are current.

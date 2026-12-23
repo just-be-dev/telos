@@ -15,7 +15,7 @@ use crate::output::MANIFEST;
 
 /// A code generator for one target language or flavour.
 pub trait Generator {
-    /// The target's name on the command line (`rust`, `typescript`, `effect-ts`):
+    /// The target's name on the command line (`outline`, `typescript`, `effect-ts`):
     /// lowercase ASCII letters, digits and `-`.
     fn target(&self) -> &'static str;
 

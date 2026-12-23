@@ -5,8 +5,7 @@
 
 ## Left out
 
-- The target `rust` (telos-bindgen-rust and telos-host). `--target rust` is an unknown target (64), and `--list-targets` does not show it.
-  With it went the reserved words and the case conventions only it used, and the program's sources in a target's input.
+- The reserved words and the case conventions that only the former target `rust` used, and the program's sources in a target's input.
 
 ## Bugs of the Rust version, fixed here
 
