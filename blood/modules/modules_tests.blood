@@ -85,7 +85,7 @@ test "a name bound twice, a cycle and unloadable modules are reported" {
     assert outcome([Text { id: "main", text: "import a" }, Text { id: "a", text: "import b/c" }, Text { id: "b/c", text: "import a" }]) == "b/c.telos:1:8: error[import-cycle]: import cycle: a -> b/c -> a"
     assert outcome([Text { id: "main", text: "import nope\nimport bad" }, Text { id: "bad", text: "fn (" }]) == "bad.telos:1:4: error[syntax]: Expected ident but found '('\nmain.telos:1:8: error[unresolved-module]: cannot resolve module nope: not found"
     let missing = "import std/nope"
-    assert outcome([Text { id: "main", text: missing }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std/nope: std/nope is not a standard module (std/ is reserved for the standard library $STD_VERSION: std/cli, ")
+    assert outcome([Text { id: "main", text: missing }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std/nope: std/nope is not a standard module (std/ is reserved for the standard library $STD_VERSION: std/cache, ")
     assert outcome([]) == "<program>: error[unresolved-module]: cannot resolve the entry module main: not found"
 }
 

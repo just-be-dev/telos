@@ -5,6 +5,7 @@ namespace modules
 /// Every standard module's path, in path order.
 pub fn std_paths() -> Vec<str> {
     [
+        "std/cache"
         "std/cli"
         "std/codec"
         "std/display"
@@ -28,6 +29,7 @@ pub fn std_paths() -> Vec<str> {
 /// The source of the standard module at `path`, if there is one.
 pub fn std_source(path: str) -> Option<str> {
     match path {
+        "std/cache" => .Some(STD_CACHE.clone())
         "std/cli" => .Some(STD_CLI.clone())
         "std/codec" => .Some(STD_CODEC.clone())
         "std/display" => .Some(STD_DISPLAY.clone())
@@ -48,6 +50,72 @@ pub fn std_source(path: str) -> Option<str> {
         _ => .None
     }
 }
+
+const STD_CACHE: str = r#"// Keep the answers of an effect. `cached` answers a request it has seen before without asking
+// again. Where the answers are kept, and when one is too old, is up to whatever answers Cache.
+import std/codec.{Codec, encode}
+import std/equal.{equal}
+import std/json.{Json, Object}
+import std/list
+import std/remote.{described}
+
+pub effect Cache =
+    | Lookup(operation: String, arguments: Json) -> Json?
+    | Store(operation: String, arguments: Json, answer: Json, seconds: Int) -> ()
+
+// The kept answer, if there is one and it still fits the operation's answer type.
+fn kept<A>(operation: String, arguments: Json) -> A? requires { Cache, codec: Codec<A> } {
+    match codec.decode(Cache.Lookup(operation, arguments)?) {
+        Ok(answer) => answer
+        Err(_) => None
+    }
+}
+
+// Is this the JSON of an `Err`? See std/codec.
+fn is_err(answer: Json) -> Bool {
+    match answer {
+        Object(fields) => match list.get(fields, 0) {
+            Some(("Err", _)) => list.length(fields) == 1
+            _ => false
+        }
+        _ => false
+    }
+}
+
+// Answers each request to F with the kept answer. Without one it asks the outer implementation
+// of F and keeps what it says for `seconds`. An `Err` is passed on and not kept.
+pub impl cached<F>(seconds: Int) for F requires { Cache, F } {
+    [k](args) => {
+        let (name, arguments) = described(Effect<F>.[k](args))
+        kept(name, arguments) ?? {
+            let answer = Effect.perform(Effect<F>.[k](args))
+            let json = encode(answer)
+            is_err(json) ? () ?? Cache.Store(name, arguments, json, seconds)
+            answer
+        }
+    }
+}
+
+type Entry = { operation: String, arguments: Json, answer: Json }
+
+// Keeps every answer until the handled code ends. It has no clock, so `seconds` is ignored.
+pub impl memory() for Cache {
+    mut entries: List<Entry> = []
+    Lookup(operation, arguments) => {
+        mut found: Json? = None
+        for e in entries {
+            e.operation == operation && equal(e.arguments, arguments) ? {
+                found = Some(e.answer)
+                break
+            }
+        }
+        found
+    }
+    Store(operation, arguments, answer, seconds) => {
+        entries = list.append(entries, { operation: operation, arguments: arguments, answer: answer })
+    }
+}
+"#
 
 const STD_CLI: str = r#"// std/cli: command-line apps written in Telos.
 //
@@ -3003,6 +3071,11 @@ impl<k, P, A, R> Outgoing<{ [k](P) -> A, ..R }> requires { params: Codec<P>, res
         [k](args) => (k, params.encode(args))
         ..other => rest.pack(other)
     }
+}
+
+// The name of a request and its arguments, as `send` would send them. Performs nothing.
+pub fn described<F>(request: Effect<F>) -> (String, Json) requires outgoing: Outgoing<F> {
+    outgoing.pack(request)
 }
 
 // Every argument needs a codec. Nothing is performed here but the call.

@@ -268,6 +268,7 @@ fn main() -> Result<String, Unreachable> requires Wire {
 | --- | --- | --- |
 | `Wire.Call(operation, arguments)` | `fn(String, Json) -> Result<Json, Unreachable>` | answered by the host, or by an implementation in a test |
 | `send(request)` | `fn(Effect<F>) -> Result<Json, Unreachable> requires { Wire, Outgoing<F> }` | arguments travel as an object of their names; `Outgoing<F>` is derived when every argument has a codec |
+| `described(request)` | `fn(Effect<F>) -> (String, Json) requires Outgoing<F>` | the operation's name and its arguments, as `send` would send them |
 | `receive(reply)` | `fn(Result<Json, Unreachable>) -> Result<A, Unreachable> requires Codec<A>` | an answer that does not decode is `Unreachable` too |
 
 `banner` doesn't know that `Visits` is remote. A call that fails or an answer that doesn't
@@ -284,6 +285,42 @@ arguments. Keep operations that aren't for callers in another effect.
 In JavaScript, [`telos-js/remote`](../src/remote.ts) is the host of both sides:
 `fetchWire(url)` answers `Wire` with `fetch`, and `wireHandler` turns an entry like `serve` into a
 function from a `Request` to a `Response`.
+
+### `std/cache`
+
+`cached` keeps the answers of an effect, so asking the same thing twice does the work once.
+
+```telos
+import std/cache.{cached, memory}
+
+effect Users = Name(id: Int) -> String
+
+fn both() -> (String, String) requires Users {
+    {
+        (Users.Name(1), Users.Name(1))
+    } given { cached<Users>(60), memory() }
+}
+```
+
+`both` asks for the name once.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
+| `memory()` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
+| `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `None` when nothing is kept, or it is too old |
+| `Cache.Store(operation, arguments, answer, seconds)` | `fn(String, Json, Json, Int) -> ()` | |
+
+- **Use it for questions.** Every operation of `F` is kept, so an effect that also has `Delete` or `Charge` needs those in an effect of
+  their own.
+- **An `Err` isn't kept.** The next request asks again. `None` is kept like any other answer.
+- **A kept answer that no longer decodes** counts as missing, for example after the answer type changed.
+- **A host decides what is too old.** It answers `Lookup` with `None` once the `seconds` are up. When one store serves
+  several effects or users, it should keep them apart itself: a request doesn't name its effect.
+- **Tasks.** Two tasks that ask at the same time both do the work. `memory()` has state, so tasks share it with
+  `actor(memory(), fn { .. })` in place of `given memory()`.
+
+See [the example](../examples/std/cache.telos).
 
 ### `std/option`
 
@@ -880,7 +917,7 @@ handles them; `telos:app` grants none.
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
-  `std/codec` and `std/json`.
+  `std/codec` and `std/json`, and `std/cache` uses `std/remote`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers

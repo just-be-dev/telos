@@ -25,6 +25,11 @@ impl<k, P, A, R> Outgoing<{ [k](P) -> A, ..R }> requires { params: Codec<P>, res
     }
 }
 
+// The name of a request and its arguments, as `send` would send them. Performs nothing.
+pub fn described<F>(request: Effect<F>) -> (String, Json) requires outgoing: Outgoing<F> {
+    outgoing.pack(request)
+}
+
 // Every argument needs a codec. Nothing is performed here but the call.
 pub fn send<F>(request: Effect<F>) -> Result<Json, Unreachable> requires { Wire, outgoing: Outgoing<F> } {
     let (operation, arguments) = outgoing.pack(request)
