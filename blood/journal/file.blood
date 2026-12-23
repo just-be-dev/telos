@@ -9,12 +9,14 @@
 ///
 /// Bytes after the last whole frame are cut off when an interrupted append can have left them:
 /// some of its sectors landed and the others read as zeros. Any other bytes there are damage to
-/// something committed: `StoreError.Corrupt`, and nothing is cut. No whole frame is ever cut.
+/// something committed: `StoreError.Corrupt`, and nothing is cut.
 namespace journal
 
 const MAGIC: str = "TJ1 "
 /// Disks write sectors whole; larger ones are multiples of this.
 const SECTOR: u64 = 512
+/// 0666, less the umask.
+const NEW_FILE_MODE: u32 = 438
 
 /// An open journal file. Close it with `FileStore.close`.
 pub linear struct FileStore {
@@ -123,7 +125,7 @@ pub fn FileStore.close(move s: FileStore) needs { std.sys.Fs } {
 /// The file at `path`, made if missing, with its lock.
 fn open_locked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { StoreError } {
     loop {
-        let fd = std.sys.Fs.open(path, .ReadWriteCreate) catch { e => fail store_io("cannot open journal", path, e) }
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreate, NEW_FILE_MODE) catch { e => fail store_io("cannot open journal", path, e) }
         errdefer std.sys.close_quiet(move fd)
         std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch {
             e => fail if e.kind is .WouldBlock { StoreError.Busy("journal $path is held by another worker") } else { store_io("cannot lock journal", path, e) }
@@ -198,11 +200,13 @@ fn payload_at(bytes: [u8], at: u64) -> Option<(u64, u64)> {
 /// Whether an interrupted append can have left the bytes from `at`, where no whole frame starts.
 fn is_torn(bytes: [u8], at: u64) -> bool {
     let t = bytes[at..bytes.len()]
-    // A whole frame further on was committed after this one.
+    // Whole frames up to the end were committed after this one. Others may be text in its record.
     let i = std.bytes.find(t, 1, t.len(), MAGIC)
     while i < t.len() {
-        if payload_at(t, i) is .Some(_) { return false }
-        i = std.bytes.find(t, i + 1, t.len(), MAGIC)
+        let end = i
+        while payload_at(t, end) is .Some(p) { end = p.1 + 1 }
+        if end == t.len() { return false }
+        i = std.bytes.find(t, if end > i { end } else { i + 1 }, t.len(), MAGIC)
     }
     match head_of(t, true) {
         .Line { len, sum, end } => {

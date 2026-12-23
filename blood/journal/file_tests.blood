@@ -78,25 +78,32 @@ test "frames are Rust's, byte for byte" {
             Store.append(0, b"abc")?
             Store.append(1, b"")?
             assert (try Store.append(1, b"x")) is .Err(.Conflict { expected: 1, found: 2 })
+            Store.append(2, b"d")?
         }
         let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        let d = "18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4"
         let none = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        assert std.sys.Fs.read_text("run")? == "TJ1 3 $sum\nabc\nTJ1 0 $none\n\n"
+        assert std.sys.Fs.read_text("run")? == "TJ1 3 $sum\nabc\nTJ1 0 $none\n\nTJ1 1 $d\nd\n"
     }
 }
 
 test "a journal is a store, says what it cut and frees its lock at the end" {
-    provide { std.sys.MemFs } {
-        provide { FileJournal("run") } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move dir)?
+        let path = dir.join("run")?
+        provide { FileJournal(path) } {
             Store.append(0, b"one")?
             assert Repaired.cut() is .None
-            assert open("run") == "journal run is held by another worker"
+            assert open(path) == "journal $path is held by another worker"
         }
-        std.sys.Fs.write("run", std.bytes.of_str("${std.sys.Fs.read_text("run")?}TJ1 5"))?
-        provide { FileJournal("run") } {
+        std.sys.Fs.write(path, std.bytes.of_str("${std.sys.Fs.read_text(path)?}TJ1 5"))?
+        provide { FileJournal(path) } {
             Store.append(1, b"two")?
             assert Repaired.cut() is .Some(5) && Store.records()?.len() == 2
         }
+        assert open(path) == "$path: 2 records, 0 cut"
+        assert open(dir.path()) == "cannot open journal ${dir.path()}: Is a directory (os error 21)"
     }
 }
 
@@ -164,6 +171,16 @@ test "a damaged length cuts nothing" {
     }
 }
 
+test "an interrupted append may hold a journal's text" {
+    provide { std.sys.MemFs } {
+        let whole = with_tail(frame_of("${two().view_of().to_str()?} and more"))
+        // The text starts at 922. Where the file ends with a frame of it, that could be a record.
+        for n in 850..whole.len() {
+            assert verdict(whole.view_of()[0..n])? == if n == 922 + 75 || n == 922 + 849 { "$DAMAGED 849, before its final record" } else { "cut to 849" }
+        }
+    }
+}
+
 test "a header damaged past reading cuts nothing" {
     provide { std.sys.MemFs } {
         for at in 75..148 { assert verdict(poke(two(), at, "~"))? == "$DAMAGED 75, before its final record" }
@@ -190,6 +207,7 @@ test "a length near the integer limit does not overflow" {
             assert verdict("TJ1 $len $sum\nabc\n")? == "$DAMAGED 0, before its final record"
             assert verdict("TJ1 $len $sum\nab")? == "cut to 0"
         }
+        for len in ["+3", "00000000000000003", ""] { assert verdict("TJ1 $len $sum\nabc\n")? == "$DAMAGED 0, before its final record" }
     }
 }
 
