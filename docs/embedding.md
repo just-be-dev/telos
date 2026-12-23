@@ -80,7 +80,8 @@ For journals, replay and recovery, use the native `telos-journal` crate. See
 The package `telos-js` runs the Telos runtime as a WebAssembly module
 (`blood/wasm`, run `mise run build:wasm` before using Node directly). The module imports
 nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear memory
-(ABI in [`crates/telos-wasm/README.md`](../crates/telos-wasm/README.md)).
+(ABI in [`crates/telos-wasm/README.md`](../crates/telos-wasm/README.md)). It uses
+WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or newer.
 
 | Import                                | What                                                                                               |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------- |

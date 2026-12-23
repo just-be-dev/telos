@@ -123,8 +123,9 @@ releases and refreshes the [wasm-main prerelease](https://github.com/just-be-dev
 on pushes to main. Pull requests only build and verify the files.
 
 Projects has Bun but no Blood. `bun run build` reuses a verified local pair
-or downloads both assets from wasm-main, waiting up to five minutes for CI.
-If the source digest, size or SHA-256 doesn't match, the build fails.
+or downloads both assets from wasm-main, waiting up to ten minutes for CI,
+which publishes them once the JavaScript suites pass on them. If the source
+digest, size or SHA-256 doesn't match, the build fails.
 The REPL ships only `dist/repl/telos.<sha16>.wasm`.
 
 For local edits use `mise run build:site` or `mise run repl`. Both build
