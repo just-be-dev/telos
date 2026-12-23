@@ -40,6 +40,8 @@ EXCEPTIONS = {
     "a function where history has a value": "history",
     # Not ported to the checker and the runtime in Blood.
     "fixed-width integers": "load",
+    # The runtime copies the whole stack after each step then (blood/NOTES-runtime.md).
+    "deep recursion while always collecting": "live",
     # Limits of blood/embed.
     "a request issued and withdrawn within one step": "live",
     "withdrawals of one step in another order": "live",
@@ -118,6 +120,8 @@ class Pair:
         a, b = self.both(command)
         if a == b == ["timeout"]:
             raise Endless
+        if a == ["timeout"] and "collect" in self.log:
+            raise Known("deep recursion while always collecting")
         debug = bool(DEBUG.search(b[0]))
         if a == b or [same_text(x, debug) for x in a] == [same_text(x, debug) for x in b]:
             return Reply(b)
@@ -333,7 +337,9 @@ class Host:
     def ask(self, command, records):
         try:
             reply = self.pair.ask(command)
-        except Different:
+        except Different as e:
+            if e.args[1][0].startswith(("timeout", "crash")):
+                raise
             # A failing append may have hidden a known difference: do the step again without it.
             log = self.pair.log[:]
             self.pair.ask("journal " + " ".join(records))
@@ -628,7 +634,7 @@ def main():
                                 pair.ask(a.build)
                             reload = False
                         else:
-                            pair.log = [f"load {path}"]
+                            pair.log = [f"load {path}"] + [a.build] * bool(a.build)
                         tally["runs"] += 1
                         bind, journal = host.live(rng, program, entry, f"r{run}")
                         if not journal:
@@ -641,6 +647,7 @@ def main():
                         break
                     except Known as e:
                         tally[f"known: {e}"] += 1
+                        reload = True
                     except Endless:
                         tally["endless runs left"] += 1
                         reload = True
