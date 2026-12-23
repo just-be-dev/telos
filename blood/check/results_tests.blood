@@ -16,19 +16,19 @@ fn problems(text: str) -> str {
 test "an implementation for a result is found by its errors" {
     assert problems("impl Show<Result<Int, Gone | Lost>> { show(r) => \"r\" }\nfn f(r: Result<Int, Lost | Gone>) -> String requires {} { Show.show(r) }\n") == ""
     assert problems("fn f(r: Result<Int, Gone>) -> String requires Show<Result<Int, Gone>> { Show.show(r) }\n") == ""
-    assert problems("impl Show<Result<Int, Gone>> { show(r) => \"r\" }\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f requires Show outside its declared requirements"
+    assert problems("impl Show<Result<Int, Gone>> { show(r) => \"r\" }\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list"
 }
 
 test "implementations over constructors reach results" {
     assert problems("${OVER_CASES}fn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n") == ""
     // Gone carries a unit, which nothing shows.
-    assert problems("${OVER_CASES}fn f(r: Result<Int, Lost | Gone>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f requires Show outside its declared requirements"
+    assert problems("${OVER_CASES}fn f(r: Result<Int, Lost | Gone>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list"
     // The caller of g chooses the errors, so g asks its caller.
     assert problems("${OVER_CASES}fn g(r) { let _ = match r { Ok(n) => n + 1\n Err(_) => 0 }\n Show.show(r) }\nfn f(r: Result<Int, Lost>) -> String requires {} { g(r) }\n") == ""
 }
 
 test "a derived implementation overlaps the program's own" {
-    assert problems("${OVER_CASES}impl Show<Result<Int, Lost>> { show(r) => \"r\" }\nfn f(r: Result<Result<Int, Lost>, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f requires Show outside its declared requirements\nerror[canonical]: Show<Result<Result<Int, Lost>, Lost>> cannot be derived beside the implementation for Result<Int, Lost>, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)"
+    assert problems("${OVER_CASES}impl Show<Result<Int, Lost>> { show(r) => \"r\" }\nfn f(r: Result<Result<Int, Lost>, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list\nerror[canonical]: Show<Result<Result<Int, Lost>, Lost>> cannot be derived beside the implementation for Result<Int, Lost>, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)"
 }
 
 test "a label arm over a result has the cases Err and Ok" {

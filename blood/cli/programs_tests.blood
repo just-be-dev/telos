@@ -2,7 +2,7 @@
 namespace telos.run
 
 /// The first thing in `file` that is not as its comments say, or "".
-fn program_failure(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+fn program_failure(file: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let found: Option<str> = try std.sys.Fs.read_text(file)
     let .Some(text) = found else { return "$file: not readable" }
     let opened = try open_any(file, std.bytes.of_str(text))
