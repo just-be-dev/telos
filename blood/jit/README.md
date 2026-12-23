@@ -1,6 +1,6 @@
 # Machine code
 
-`runtime/` interprets a program's register code. On Linux on x86-64, `jit/` makes machine code of the functions that run often,
+`runtime/` interprets a program's register code. On Linux and Macs, `jit/` makes machine code of the functions that run often,
 while the program runs, and the two take turns. Everywhere else, and in the WebAssembly module, which carries none of this, the
 interpreter does everything.
 
@@ -16,7 +16,8 @@ machine.
   the service `rt.Code`. `rt.Code.Real` is the only layer that touches the system. Under `rt.Code.None`, and with plain
   `step` and `call`, a program is interpreted.
 - What has to see every request and every handler, like a tracer, can simply not ask for it.
-- The code pages, 16 MB of address space for a run that gets that far, are never writable and executable at once. Where the system
+- The code pages, 16 MB of address space for a run that gets that far, are never writable and executable at once (on a Mac, for one
+  thread at a time, as its `MAP_JIT` works). Where the system
   refuses them the interpreter goes on. They go back when the run ends; a run that is dropped before its end keeps them.
 
 ## How it goes
@@ -25,7 +26,7 @@ machine.
 |---|---|
 | `build.blood` | register code to a low form (`low.blood`), with what is known of each register (`facts.blood`) |
 | `live.blood`, `assign.blood` | which registers are still read, and which go in processor registers or on the stack |
-| `x64.blood` | the low form to x86-64. Another processor needs another such file |
+| `target.blood`, `x64.blood`, `arm64.blood` | the low form to the code of this processor. Another one needs another such file |
 | `native.blood` | when a function is made, where machine code takes over, and when that is not worth it |
 | `leave.blood` | going in and coming out |
 | `requests.blood` | answering a request without leaving |

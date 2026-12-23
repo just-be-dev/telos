@@ -69,3 +69,44 @@ jobs:
         run: |
           blood build telos.golden.main --dev -o out/golden
           TELOS_JIT=1 python3 -I tools/golden.py --jobs 4
+
+  # Machine code for arm64, which the job above cannot run.
+  arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            archive: linux-arm64
+            sha256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
+          - os: macos-latest
+            archive: macos-arm64
+            sha256: 37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Blood compiler
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          archive=blood-$BLOOD_VERSION-${{ matrix.archive }}.tar.gz
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "${{ matrix.sha256 }}  $archive" | shasum -a 256 --check
+          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
+          mkdir -p "$home"
+          tar -xzf "$archive" -C "$home"
+          echo "$home" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: blood test -k "machine code" -k "programs only this port runs"
+      - name: Conformance suite, with every function that runs as machine code
+        run: |
+          mkdir -p out
+          blood build telos.conformance.main -o out/telos-conformance
+          TELOS_JIT=1 out/telos-conformance --strict --quiet
+          TELOS_JIT=1 out/telos-conformance --extensions --strict --quiet

@@ -1,0 +1,42 @@
+/// The processors there is machine code for: x64.blood and arm64.blood.
+namespace rt
+
+/// The parts that every unit uses, at the start of the region.
+@derive(Copy)
+pub struct Common {
+    pub enter: u64
+    pub leave: u64
+    pub returned: u64
+    pub uncompiled: u64
+    pub is_error: u64
+    /// Return the value in the state.
+    pub give: u64
+}
+
+/// What a unit's machine code looks like from outside. Addresses count from the start of the region.
+pub struct Native {
+    pub code: Vec<u8>
+    /// Where a call enters it.
+    pub start: u64
+    pub frame: u64
+    /// By site: where the callee returns to.
+    pub returns: Vec<u64>
+    /// By entry.
+    pub entries: Vec<u64>
+}
+
+/// Whether there is machine code for this processor and system.
+pub fn has_native() -> bool { may_have_native() && (on_arm64() || std.os.host_cpu() is .X86_64) }
+
+@inline(always) fn on_arm64() -> bool { std.os.host_cpu() is .Aarch64 }
+
+/// How many registers of the processor hold registers of a unit.
+fn place_registers() -> u64 { if on_arm64() { ARM_REGS } else { X64_REGS } }
+
+fn write_common(mut s: Asm) -> Common { if on_arm64() { arm_common(mut s) } else { x64_common(mut s) } }
+
+/// The machine code of `u`, for the place `at_` in the region, or `.None` if this processor cannot jump that
+/// far. `units`: how many units the program has. Its exits are numbered from `exit0`.
+fn write_unit(u: LowUnit, p: Places, common: Common, at_: u64, units: u64, exit0: u64) -> Option<Native> {
+    if on_arm64() { arm_unit(u, p, common, at_, units, exit0) } else { .Some(x64_unit(u, p, common, at_, units, exit0)) }
+}

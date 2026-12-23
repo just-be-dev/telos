@@ -28,7 +28,7 @@ many comments here name its files, because they say what the code follows. `diff
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |
 | `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) and the implementation for any effect (`differences/any-effect.md`) | |
-| `jit/`, `cli/native.blood`, `cli/jitcheck.blood` | nothing: machine code for x86-64 Linux, made while a program runs | done ([jit/README.md](jit/README.md)) |
+| `jit/`, `cli/native.blood`, `cli/jitcheck.blood` | nothing: machine code for x86-64 and arm64, made while a program runs | done ([jit/README.md](jit/README.md)) |
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
 | `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
 

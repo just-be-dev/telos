@@ -1,0 +1,48 @@
+/// Instructions against what GNU as writes, since not every computer that runs these tests can run them.
+namespace rt
+
+fn words(s: Asm) -> str {
+    let out: Vec<str> = []
+    for i in 0..s.code.len() / 4 {
+        let w: u64 = 0
+        for j in 0..4 { w = w | s.code[4 * i + j].to_u64() << (8 * j) }
+        let b = std.text.Builder.new()
+        b.push_hex(w, 8, .Lower)
+        out.push(b.finish())
+    }
+    std.text.join(out, " ")
+}
+
+fn asm() -> Asm { Asm { code: [], labels: [], fixes: [] } }
+
+test "machine code for arm64 loads constants" {
+    let s = asm()
+    for k in [0u64, 5, 0x1_0000, 0x1234_5678, 0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFF8, 0x0FFF_FFFF_FFFF_FFF8] { s.arm_k(1, k) }
+    // mov x1, 0; 5; 0x10000; movz, movk; mov x1, -1; -8; movn, movk
+    assert words(s) == "d2800001 d28000a1 d2a00021 d28acf01 f2a24681 92800001 928000e1 928000e1 f2e1ffe1"
+}
+
+test "machine code for arm64 computes with constants" {
+    let s = asm()
+    s.arm_add_k(ARM_ADD, 1, 2, 8)
+    s.arm_add_k(ARM_SUBS, 1, 2, 4095)
+    s.arm_add_k(ARM_ADDS, 1, 2, 0u64.wrapping_sub(8))
+    s.arm_and_k(ARM_AND, 1, 2, 7)
+    s.arm_and_k(ARM_ANDS, XZR, 2, 8)
+    s.arm_and_k(ARM_AND, 1, 2, 0xFFFF_FF00)
+    s.arm_and_k(ARM_AND, 1, 2, 5)
+    s.arm_shift(0, 1, 2, 3)
+    s.arm_shift(1, 1, 2, 40)
+    s.arm_shift(2, 1, 2, 3)
+    assert words(s) == "91002041 f13ffc41 f1002041 92400841 f27d005f 92785c41 d28000b0 8a100041 d37df041 d368fc41 9343fc41"
+}
+
+test "machine code for arm64 reaches memory" {
+    let s = asm()
+    s.arm_mem(true, 1, 2, 8)
+    s.arm_mem(false, 1, 2, 32760)
+    s.arm_mem(true, 1, 2, 32768)
+    s.arm_word(true, 1, 2, 0)
+    s.arm_word(false, 1, 2, 16)
+    assert words(s) == "f9400441 f93ffc41 d2900010 f8706841 f8626a61 8b020270 f9000a01"
+}

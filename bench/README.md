@@ -34,7 +34,7 @@ The figure to compare is `cpu ms`, the median CPU time (user + system, from C's
 Wall time and the fastest sample are shown too. `gcs` counts the collections of one
 execution, and `peak MB` is the most memory the process held.
 
-On Linux on x86-64 `telos-bench` runs machine code, as `telos run` does. `TELOS_JIT=off` times the
+On Linux and Macs `telos-bench` runs machine code, as `telos run` does. `TELOS_JIT=off` times the
 interpreter ([blood/jit](../blood/jit/README.md)).
 
 Only one benchmark runs at a time per machine (a lock file in the temporary

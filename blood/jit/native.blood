@@ -157,7 +157,7 @@ fn open_region(mut m: Machine) -> bool needs { Code } {
     let pages = Code.open()
     if pages == 0 { return false }
     let s = Asm { code: [], labels: [], fixes: [] }
-    let common = x64_common(mut s)
+    let common = write_common(mut s)
     if !Code.write(pages, 0, s.code) {
         Code.close(pages)
         return false
@@ -185,11 +185,11 @@ fn compile_native(mut m: Machine, u: u64) needs { Code } {
         return
     }
     let .Some(low) = build_low(m, u) else { return forget(mut m, u) }
-    let .Some(places) = assign_places(mut low, X64_REGS) else { return forget(mut m, u) }
+    let .Some(places) = assign_places(mut low, place_registers()) else { return forget(mut m, u) }
     if m.jit.cells.len() + low.cells.len() > MAX_CELLS { return forget(mut m, u) }
     if places.slots > FRAME_WORDS { return forget(mut m, u) }
     let at_ = m.jit.used
-    let made = x64_unit(low, places, m.jit.common, at_, m.unit_fun.len(), m.jit.exits.len())
+    let .Some(made) = write_unit(low, places, m.jit.common, at_, m.unit_fun.len(), m.jit.exits.len()) else { return forget(mut m, u) }
     if at_ + made.code.len() + 64 > REGION_BYTES { return forget(mut m, u) }
     if !Code.write(m.jit.pages, at_, made.code) {
         m.jit.on = false
