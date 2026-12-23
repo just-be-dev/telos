@@ -30,6 +30,28 @@ request goes to the installation that has just ended:
 
 Test: "leaving a given body ends its installation" in `runtime/engine_tests.blood`.
 
+## A child fails while the parent waits for its sibling
+
+The failure cancels the sibling (spec §9 rule 4), so the parent's join never gets a value:
+
+    effect Api =
+        | User -> String
+    error PostsDown
+    fn posts() -> Result<String, PostsDown> { PostsDown }
+    fn main() requires Api {
+        Task.scope(fn {
+            let user = Task.Fork(fn { Api.User })
+            let posts = Task.Fork(fn { posts() })
+            (user.Join, posts.Join!)
+        })!
+    }
+
+- Rust: a defect, `Joined a task that was cancelled; it has no value (provisional)`.
+- Blood: `Err(PostsDown)`, as when `posts` is joined first. The parent leaves the scope's callback at the join, and the
+  scope gives the failure of its child.
+
+Tests: "a failed child gives its scope its error while the parent waits for a sibling" in `embed/embed_tests.blood`, and `tasks/`.
+
 ## Where a limit on frames or scopes stops a run
 
 A result never depends on it, but with `max_frames` or `max_scopes` set to a few, one engine can finish a program

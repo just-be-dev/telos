@@ -142,6 +142,21 @@ test "a request issued and withdrawn within one step is reported as both" {
     assert next(mut x) == "done Err(Boom)"
 }
 
+test "a failed child gives its scope its error while the parent waits for a sibling" {
+    let head: str = "effect Api =\n    | User -> String\nerror PostsDown\nfn posts() -> Result<String, PostsDown> {\n    PostsDown\n}\n"
+    let bodies: Vec<str> = [
+        "(user.Join, posts.Join!)"
+        "(posts.Join!, user.Join)"
+        // The parent waits inside another scope, for a task of the one that fails.
+        "let inner = Task.scope(fn {\n            let same = Task.Fork(fn { \"same\" })\n            let _ = same.Join\n            user.Join\n        })!\n        (inner, posts.Join!)"
+    ]
+    for body in bodies {
+        let x = started("${head}fn main() requires Api {\n    Task.scope(fn {\n        let user = Task.Fork(fn { Api.User })\n        let posts = Task.Fork(fn { posts() })\n        $body\n    })!\n}\n", ["Api"])?
+        assert next(mut x) == "done Err(PostsDown)"
+        assert x.outstanding().is_empty()
+    }
+}
+
 test "an ungranted operation ends the run even when its task is cancelled in the same step" {
     let p = program(FAIL_FAST.replace("WAITS", "Net.Get"))?
     for budget in [1u64, std.u64.MAX] {
