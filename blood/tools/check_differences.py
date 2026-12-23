@@ -4,8 +4,8 @@
     blood build telos.check.main -o out/check && blood build telos.run.main -o out/telos-run
     python3 tools/check_differences.py [--update] [NAME...]
 
-`NAME.expected` holds what Blood prints for `NAME.telos`: for each command, a line `$ check` or
-`$ run`, the output and `[exit N]`. `run` calls `main`; its value is shown as `telos run` prints it. An entry is stale when Rust prints the same; it fails then,
+`NAME.expected` holds what Blood prints for `NAME.telos`: for each command, a line `$ check`,
+`$ verdict` (`check` without the types) or `$ run`, the output and `[exit N]`. `run` calls `main`; its value is shown as `telos run` prints it. An entry is stale when Rust prints the same; it fails then,
 as it does when differences/checker.md does not name the program. `--update` writes the files.
 """
 import argparse, glob, json, os, re, resource, subprocess, sys
@@ -19,6 +19,7 @@ DIR = os.path.join(BLOOD, "differences/checker")
 TELOS = os.path.join(BLOOD, "../target/release/telos")
 COMMANDS = {
     "check": ([BLOOD + "/out/check", "--types"], [TELOS, "check", "--types"]),
+    "verdict": ([BLOOD + "/out/check"], [TELOS, "check"]),
     "run": ([BLOOD + "/out/telos-run"], [TELOS, "run"]),
 }
 
