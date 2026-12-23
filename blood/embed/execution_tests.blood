@@ -418,3 +418,56 @@ test "a direct requirement gives a message its type, and never guesses" {
         assert shown != "" && !shown.contains("syntax")
     }
 }
+
+/// Step `x` in slices of `budget`, interrupting it after `slices` of them; the operations it asks on the
+/// way are answered with `()`. How it ended.
+fn interrupted(text: str, grants: Vec<str>, budget: u64, slices: u64) -> str fails { LoadError, CallError } {
+    let x = started(text, grants)?
+    let out: Vec<str> = []
+    let cancelled = false
+    for n in 0..200_000 {
+        if n >= slices && !cancelled { cancelled = x.interrupt()? }
+        match (try x.step(budget)) {
+            .Ok(.Paused) => {}
+            .Ok(.Suspended(o)) => {
+                out.push("${o.request.op}${HostValue.Tuple(o.request.args.clone()).display()}")
+                x.complete(o.token, .Unit)?
+            }
+            .Ok(p) => {
+                out.push(shown(p))
+                return std.text.join(out, " ")
+            }
+            .Err(e) => {
+                out.push(e.message())
+                return std.text.join(out, " ")
+            }
+        }
+    }
+    "never ended after ${std.text.join(out, " ")}"
+}
+
+const LOG: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn spin() -> Unit {\n    mut n = 0\n    while true { n = n + 1 }\n}\n"
+
+test "a busy run is interrupted and its cleanup runs" {
+    let text = "${LOG}fn main() requires Log {\n    bracket(fn { () }, fn(_) { Log.Ev(\"outer\") }, fn(_) {\n        bracket(fn { () }, fn(_) { Log.Ev(\"inner\") }, fn(_) { spin() })\n    })\n}\n"
+    for budget in [1u64, 7, 1000] { assert interrupted(text, ["Log"], budget, 100)? == "Ev(\"inner\") Ev(\"outer\") cancelled" }
+}
+
+test "an interrupt waits for a release, and for a resource being acquired" {
+    let count = "fn count(n: Int) -> Unit {\n    mut i = 0\n    while i < n { i = i + 1 }\n}\n"
+    let text = "$LOG${count}fn main() requires Log {\n    bracket(fn { Log.Ev(\"open\")\n        count(9) }, fn(_) { count(9)\n        Log.Ev(\"close\") }, fn(_) { Log.Ev(\"use\")\n        count(9) })\n    spin()\n}\n"
+    // Wherever it lands, what was opened is closed.
+    let seen: Set<str> = Set.new()
+    for slices in 0..150 {
+        let end = interrupted(text, ["Log"], 1, slices)?
+        assert end == "cancelled" || end == "Ev(\"open\") Ev(\"close\") cancelled" || end == "Ev(\"open\") Ev(\"use\") Ev(\"close\") cancelled"
+        seen.insert(end)
+    }
+    assert seen.len() == 3
+}
+
+test "an interrupt reaches every task" {
+    let text = "${LOG}fn hold(name: String, body: fn() -> Unit) requires Log { bracket(fn { () }, fn(_) { Log.Ev(name) }, fn(_) { body() }) }\nfn main() requires Log {\n    hold(\"main\", fn {\n        Task.scope(fn {\n            let a = Task.Fork(fn { hold(\"a\", fn { spin() }) })\n            let b = Task.Fork(fn { hold(\"b\", fn { spin() }) })\n            (a.Join, b.Join)\n        })!\n    })\n}\n"
+    let end = interrupted(text, ["Log"], 50, 100)?
+    assert end == "Ev(\"a\") Ev(\"main\") cancelled"
+}

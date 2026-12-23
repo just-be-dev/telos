@@ -519,6 +519,25 @@ pub fn cancel(mut m: Machine) -> bool {
     true
 }
 
+/// Cancel a run that has not reached the host, between two transitions: its cleanup runs, as from
+/// `cancel_request`. `false`: not here, because a `bracket` is acquiring and nothing would release what it
+/// has so far, the run is unwinding already, or a release waits on the host. Go on and try again.
+pub fn interrupt(mut m: Machine) -> bool {
+    for w in m.sched.host { if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false } }
+    if between_turns(m) {
+        m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
+        return true
+    }
+    if m.mode != M_RUN && m.mode != M_RETURN || within(m, m.k, F_ACQUIRE) { return false }
+    if m.sched.forked {
+        request_cancel(mut m, 0)
+        flush(mut m)
+        let id = m.sched.current
+        if take_cancellation(mut m, id) { cancel_current(mut m, id) }
+    } else if releasing(m) { m.cancel_requested = true } else { transfer(mut m, TR_CANCEL, 0, 0) }
+    true
+}
+
 /// End the run at its pending request with the defect `d`, unwinding its cleanup.
 pub fn fail_run(mut m: Machine, move d: core.Diagnostic) {
     m.pending = false

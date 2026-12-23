@@ -222,6 +222,15 @@ pub fn Execution.begin_cancel(mut x: Execution, token: Token) -> Cancel fails { 
     .Unwinding
 }
 
+/// Start cancelling a run that is busy: after a `Paused` step, where no request says where it stands. It
+/// unwinds as from `begin_cancel`; step until `Cancelled`. `false`: not at this point, so step on and try
+/// again. A run that waits on the host is cancelled at its request.
+pub fn Execution.interrupt(mut x: Execution) -> bool fails { CallError } {
+    if x.ended { fail host("This execution has already finished") }
+    if !x.machine.sched.forked && !x.pending.is_empty() { return false }
+    rt.interrupt(mut x.machine)
+}
+
 /// End the run without cleanup, as a lost worker does (§10.4).
 pub fn Execution.abandon(mut x: Execution) {
     if x.ended { return }
