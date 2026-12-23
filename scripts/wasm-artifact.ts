@@ -1,8 +1,9 @@
-// Build a release asset locally or verify it without Cargo on the Projects runner.
+// Build a release asset locally or verify it without Blood on the Projects runner.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -10,26 +11,45 @@ export const ARTIFACT = join(ROOT, "artifacts", "telos.wasm");
 export const MANIFEST = join(ROOT, "artifacts", "telos.wasm.json");
 const BUILT = join(ROOT, "target", "wasm", "telos.wasm");
 
-/** Workspace files every build reads, besides the crates. */
-const ROOT_INPUTS = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh"];
+/** What a build reads besides the Blood modules. */
+const INPUTS = [
+  "blood/package.lock",
+  "blood/tools/build-wasm.sh",
+  "blood/tools/wasm-ld.sh",
+  "scripts/build-wasm.sh",
+];
 
-/** The standard library sources telos-modules bundles with `include_str!`. */
-const stdFiles = (): Array<string> =>
-  readdirSync(join(ROOT, "std"))
-    .filter((name) => name.endsWith(".telos"))
-    .map((name) => `std/${name}`);
+/**
+ * Every Blood module but the tests: a superset of what the Wasm module links, so a change
+ * to a command also makes an asset stale. The sources of std/ are among them
+ * (blood/modules/std_sources.blood, which a Blood test compares with std/).
+ */
+function bloodFiles(): Array<string> {
+  const out: Array<string> = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith(".") && entry.name !== "out") walk(path);
+      } else if (entry.name.endsWith(".blood") && !entry.name.endsWith("_tests.blood")) {
+        out.push(path);
+      }
+    }
+  };
+  walk("blood");
+  return out;
+}
 
 export interface Manifest {
   readonly file: string;
   readonly bytes: number;
   readonly sha256: string;
-  readonly rustc: string;
+  /** The compiler that built it: `blood 0.0.19`. */
+  readonly compiler: string;
   readonly host: string;
   readonly sources: {
     /** SHA-256 over every input file's path and contents, in path order. */
     readonly digest: string;
-    /** The local crates the module is built from (telos-wasm's dependency closure). */
-    readonly crates: ReadonlyArray<string>;
     readonly files: number;
   };
 }
@@ -37,29 +57,9 @@ export interface Manifest {
 const sha256 = (data: Uint8Array | string): string =>
   createHash("sha256").update(data).digest("hex");
 
-const posix = (path: string): string => path.split(sep).join("/");
-
-/** A crate's build inputs: its manifest, a build script, and everything under src/. */
-function crateFiles(crate: string): Array<string> {
-  const dir = join(ROOT, crate);
-  const out: Array<string> = [];
-  for (const name of ["Cargo.toml", "build.rs"]) {
-    if (existsSync(join(dir, name))) out.push(posix(join(crate, name)));
-  }
-  const walk = (d: string): void => {
-    for (const entry of readdirSync(d)) {
-      const path = join(d, entry);
-      if (statSync(path).isDirectory()) walk(path);
-      else out.push(posix(relative(ROOT, path)));
-    }
-  };
-  if (existsSync(join(dir, "src"))) walk(join(dir, "src"));
-  return out;
-}
-
-/** The digest of the build's inputs for `crates`, and how many files it covers. */
-export function sourceDigest(crates: ReadonlyArray<string>): { digest: string; files: number } {
-  const files = [...ROOT_INPUTS, ...stdFiles(), ...crates.flatMap(crateFiles)].sort();
+/** The digest of the build's inputs, and how many files it covers. */
+export function sourceDigest(): { digest: string; files: number } {
+  const files = [...new Set([...INPUTS, ...bloodFiles()])].sort();
   const hash = createHash("sha256");
   for (const file of files) {
     const data = readFileSync(join(ROOT, file));
@@ -94,69 +94,22 @@ export function verify(
       `artifacts/telos.wasm (sha256 ${actual}) is not the module its manifest records (${manifest.sha256}): run ${REBUILD}`,
     );
   }
-  const { digest } = sourceDigest(manifest.sources.crates);
+  const { digest } = sourceDigest();
   if (digest !== manifest.sources.digest) {
     throw new Error(
-      `artifacts/telos.wasm is stale: the Rust sources changed since it was built (${manifest.sources.digest.slice(0, 12)} -> ${digest.slice(0, 12)}). Run ${REBUILD}`,
+      `artifacts/telos.wasm is stale: the Blood sources changed since it was built (${manifest.sources.digest.slice(0, 12)} -> ${digest.slice(0, 12)}). Run ${REBUILD}`,
     );
   }
   return { bytes, manifest };
 }
 
-// --- update and rebuild (need Cargo) ---------------------------------------------
+// --- update and rebuild (need Blood) ---------------------------------------------
 
-const run = (cmd: string, args: ReadonlyArray<string>): string =>
-  execFileSync(cmd, args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-
-interface Metadata {
-  readonly packages: ReadonlyArray<{
-    readonly id: string;
-    readonly name: string;
-    readonly source: string | null;
-    readonly manifest_path: string;
-  }>;
-  readonly resolve: {
-    readonly nodes: ReadonlyArray<{
-      readonly id: string;
-      readonly deps: ReadonlyArray<{
-        readonly pkg: string;
-        readonly dep_kinds: ReadonlyArray<{ readonly kind: string | null }>;
-      }>;
-    }>;
-  };
-}
-
-/** telos-wasm and the local crates it depends on (normal dependencies, for wasm32). */
-function localClosure(): Array<string> {
-  const meta: Metadata = JSON.parse(
-    run("cargo", [
-      "metadata",
-      "--format-version",
-      "1",
-      "--locked",
-      "--filter-platform",
-      "wasm32-unknown-unknown",
-    ]),
-  );
-  const byId = new Map(meta.packages.map((p) => [p.id, p]));
-  const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
-  const root = meta.packages.find((p) => p.name === "telos-wasm" && p.source === null);
-  if (root === undefined) throw new Error("cargo metadata has no telos-wasm");
-  const seen = new Set<string>();
-  const todo = [root.id];
-  for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const dep of nodes.get(id)?.deps ?? []) {
-      if (dep.dep_kinds.some((k) => k.kind === null)) todo.push(dep.pkg);
-    }
-  }
-  return [...seen]
-    .map((id) => byId.get(id))
-    .filter((p) => p !== undefined && p.source === null)
-    .map((p) => posix(relative(ROOT, join(p?.manifest_path ?? "", ".."))))
-    .sort();
-}
+/** Where Blood's installer puts it, as scripts/build-wasm.sh looks for it. */
+const BLOOD_ENV = {
+  ...process.env,
+  PATH: `${process.env["PATH"] ?? ""}:${homedir()}/.blood/bin`,
+};
 
 function build(): Uint8Array {
   execFileSync(join(ROOT, "scripts", "build-wasm.sh"), {
@@ -168,17 +121,15 @@ function build(): Uint8Array {
 
 export function update(): Manifest {
   const bytes = build();
-  const crates = localClosure();
-  const toolchain = readFileSync(join(ROOT, "rust-toolchain.toml"), "utf8");
-  const rustc = /^channel = "(.*)"$/m.exec(toolchain)?.[1] ?? "unknown";
-  const host = /^host: (.*)$/m.exec(run("rustc", ["-vV"]))?.[1] ?? "unknown";
   const manifest: Manifest = {
     file: "telos.wasm",
     bytes: bytes.length,
     sha256: sha256(bytes),
-    rustc,
-    host,
-    sources: { ...sourceDigest(crates), crates },
+    compiler:
+      execFileSync("blood", ["--version"], { encoding: "utf8", env: BLOOD_ENV }).split(" (")[0] ??
+      "",
+    host: `${process.arch}-${process.platform}`,
+    sources: sourceDigest(),
   };
   mkdirSync(join(ROOT, "artifacts"), { recursive: true });
   writeFileSync(ARTIFACT, bytes);
@@ -198,7 +149,7 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
         const fresh = sha256(build());
         if (fresh !== manifest.sha256) {
           throw new Error(
-            `a fresh build (sha256 ${fresh}) differs from artifacts/telos.wasm (${manifest.sha256}) although the sources match: the build is not reproducible on this host (${manifest.host} built the artifact)`,
+            `a fresh build (sha256 ${fresh}) differs from artifacts/telos.wasm (${manifest.sha256}) although the sources match. Blood's output depends on the directory it builds in, so compare only builds of one checkout (${manifest.host} built the artifact)`,
           );
         }
       }

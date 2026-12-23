@@ -23,8 +23,9 @@ async function ensure(): Promise<void> {
     console.log("Looking for a matching Wasm build on GitHub Releases");
   }
 
-  // Deploys and CI start on the same push. Asset replacement is not atomic.
-  const deadline = Date.now() + 5 * 60_000;
+  // Deploys and CI start on the same push, and CI publishes about three minutes later.
+  // Asset replacement is not atomic.
+  const deadline = Date.now() + 10 * 60_000;
   for (;;) {
     try {
       const manifest: Manifest = await (await download("telos.wasm.json")).json();

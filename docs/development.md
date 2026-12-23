@@ -99,27 +99,31 @@ see the [conformance guide](../conformance/README.md).
 
 ## WebAssembly
 
-| Task                 | What it does                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `build:wasm`         | `target/wasm/telos.wasm`, with its size and SHA-256                                                  |
-| `wasm:check`         | `artifacts/telos.wasm` matches its manifest and the Rust sources; `--rebuild` compares a fresh build |
-| `wasm:artifact`      | Build the ignored `artifacts/telos.wasm` and its manifest locally                                    |
-| `wasm:bless`         | Re-record the Wasm protocol and artifact transcripts after an intended change                        |
-| `build:wasm:runtime` | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))  |
-| `wasm:bench`         | Load and call cost of the same programs in both modules (source and artifact)                        |
-| `wasm:size`          | Raw, gzip and brotli sizes of both modules; fails over 500 KiB compressed for the runtime-only one   |
+Both modules are built from `blood/`. That needs Clang and wasm-ld 19 or newer, which
+mise does not install (`apt install clang-20 lld-20`; `brew install llvm lld`).
+`scripts/build-wasm.sh` finds them, or says what is missing.
+
+| Task                 | What it does                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `build:wasm`         | `target/wasm/telos.wasm`, with its size and SHA-256                                                   |
+| `wasm:check`         | `artifacts/telos.wasm` matches its manifest and the Blood sources; `--rebuild` compares a fresh build |
+| `wasm:artifact`      | Build the ignored `artifacts/telos.wasm` and its manifest locally                                     |
+| `wasm:bless`         | Re-record the answers in `test/fixtures/wasm` after an intended change                                |
+| `build:wasm:runtime` | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))   |
+| `wasm:bench`         | Load and call cost of the same programs in both modules (source and artifact)                         |
+| `wasm:size`          | Raw, gzip and brotli sizes of both modules; fails over 500 KiB compressed for the runtime-only one    |
 
 ## Site and REPL
 
 | Task                 | What it does                                                            |
 | -------------------- | ----------------------------------------------------------------------- |
 | `repl`, `repl:build` | Serve, or only bundle, the REPL into `dist/repl`                        |
-| `build:site`         | The static site in `dist/`, including a local Rust/Wasm build           |
+| `build:site`         | The static site in `dist/`, including a local Wasm build                |
 | `site:preview`       | The deployed Worker locally (`alchemy dev`, local state)                |
 | `site:plan`          | What a deploy would change (`alchemy plan`; needs a Cloudflare profile) |
 
 Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which runs
-`bun install` and `bun run build` and has no Cargo; see the
+`bun install` and `bun run build` and has no Blood; see the
 [REPL guide](../repl/README.md#deployment).
 
 ## Editor support

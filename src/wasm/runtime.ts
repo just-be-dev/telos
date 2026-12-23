@@ -1,8 +1,8 @@
-// The Rust runtime (crates/telos-wasm) as a WebAssembly module, behind the
+// The Telos runtime (blood/wasm) as a WebAssembly module, behind the
 // embedding shape the JS API has always had:
 //
 //   const telos = await TelosWasm.instantiate(bytes);   // target/wasm/telos.wasm
-//   const program = telos.load(source);                 // every load gate runs in Rust
+//   const program = telos.load(source);                 // every load gate runs in the module
 //   program.call("main");
 //   let s = program.start("flow", [], { capabilities: ["Approval"] });
 //   while (s.status === "suspended") s = s.resume(answerFor(s.request));
@@ -20,7 +20,7 @@
 // (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
 // Functions and other values that cannot leave the runtime arrive as `Opaque`.
 //
-// A failure here is the Rust runtime's answer; there is no other implementation
+// A failure here is the runtime's answer; there is no other implementation
 // to fall back to.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";

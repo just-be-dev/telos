@@ -34,6 +34,7 @@ import * as SameFx from "./fixtures/bind/same-name/effect-ts/index.ts";
 import * as Same from "./fixtures/bind/same-name/typescript/index.ts";
 import * as ShapesFx from "./fixtures/bind/shapes/effect-ts/index.ts";
 import * as Shapes from "./fixtures/bind/shapes/typescript/index.ts";
+import { TELOS } from "../scripts/telos-command.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const telos = await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]));
@@ -59,9 +60,8 @@ const sameName = (): Program =>
 const shapes = (): Program =>
   graph("shapes", { shapes: text("test/fixtures/bind/shapes/shapes.telos") });
 
-/** `telos bind` through Cargo (incremental after the first build). */
 const telosCli = (args: ReadonlyArray<string>) =>
-  spawnSync("cargo", ["run", "-q", "--locked", "-p", "telos-cli", "--", ...args], {
+  spawnSync(TELOS, args, {
     cwd: ROOT,
     encoding: "utf8",
     timeout: 600_000,

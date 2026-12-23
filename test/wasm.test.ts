@@ -1,9 +1,8 @@
-// The Rust runtime through WebAssembly: the module built by scripts/build-wasm.sh
+// The Telos runtime through WebAssembly: the module built by scripts/build-wasm.sh
 // (the global setup builds it), instantiated for real, with no TypeScript fallback.
 //
-// 1. The protocol transcript recorded from the native build
-//    (crates/telos-wasm/tests/fixtures/protocol.jsonl: the eval corpus, approval,
-//    ATM, a checkers game, the load gates, budgets, tokens, cancellation, limits and
+// 1. The recorded protocol transcript (test/fixtures/wasm/protocol.jsonl, first made by
+//    the Rust build, re-recorded by `mise run wasm:bless`: the eval corpus, approval, ATM, a checkers game, the load gates, budgets, tokens, cancellation, limits and
 //    malformed input) is replayed against the module, byte for byte.
 // 2. The JS adapter (src/wasm/runtime.ts) and the Effect API (src/wasm/effect.ts).
 
@@ -64,7 +63,7 @@ interface Exchange {
 }
 
 const transcript: ReadonlyArray<Exchange> = readFileSync(
-  new URL("../crates/telos-wasm/tests/fixtures/protocol.jsonl", import.meta.url),
+  new URL("./fixtures/wasm/protocol.jsonl", import.meta.url),
   "utf8",
 )
   .split("\n")
@@ -114,7 +113,7 @@ describe("the module", () => {
   // Replays every exchange of protocol.jsonl (loads and checks of the examples, the
   // checkers game, the eval corpus): ~2.5 s of CPU-bound work, which passes 5 s when
   // the machine is busy. A wrong answer is still reported by the mismatch list.
-  it("replays the native protocol transcript byte for byte", { timeout: 30_000 }, async () => {
+  it("replays the recorded protocol transcript byte for byte", { timeout: 30_000 }, async () => {
     const telos = await fresh();
     const names = exported(new WebAssembly.Module(bytes));
     let replayed = 0;
@@ -128,7 +127,7 @@ describe("the module", () => {
       const actual = telos.raw(op, request);
       if (actual !== response && mismatches.length < 5) {
         mismatches.push(
-          `line ${i + 1} ${op} ${request.slice(0, 120)}\n  native ${response.slice(0, 300)}\n  wasm   ${actual.slice(0, 300)}`,
+          `line ${i + 1} ${op} ${request.slice(0, 120)}\n  recorded ${response.slice(0, 300)}\n  wasm     ${actual.slice(0, 300)}`,
         );
       }
       replayed += 1;
