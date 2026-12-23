@@ -25,9 +25,11 @@ import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
+import * as Tracer from "effect/Tracer";
 import {
   HostFunctionFailed,
   TelosHostError,
@@ -36,6 +38,7 @@ import {
   type TelosRuntimeError,
   type TelosSyntaxError,
 } from "../failures.ts";
+import { TelosError } from "../errors.ts";
 import type { Value } from "../values.ts";
 import {
   TelosWasm as Instance,
@@ -45,6 +48,7 @@ import {
   type Signature,
   type StartOptions,
   type Step,
+  formatValue,
   withWithdrawn,
 } from "./runtime.ts";
 import {
@@ -60,6 +64,7 @@ import {
   type SyncModuleLoader,
 } from "./modules.ts";
 import { HostContract } from "./contract.ts";
+import type { TraceOptions, TracedEnd, TracedSpan, Tracer as TelosTracer } from "./trace.ts";
 import { defaultTelosModule } from "./shared.ts";
 
 export {
@@ -298,13 +303,130 @@ export const contract = (
     Effect.flatMap(decodeHostContract),
   );
 
+/**
+ * What the spans of a run hold beside names, handlers, tasks and outcomes: nothing by
+ * default. `values: true` adds arguments and answers, `skip` leaves effects out.
+ *
+ *   Effect.provideService(program, Telos.Tracing, { skip: ["Counter"] })
+ *
+ * There is nothing to turn on: a run is traced when the app has a tracer (docs/tracing.md).
+ */
+export const Tracing = Context.Reference<TraceOptions>("telos-js/effect/Tracing", {
+  defaultValue: () => ({}),
+});
+
+/** An operation or a task of a Telos program that did not end well, as its span's exit. */
+export class TelosSpanFailed extends Schema.TaggedError<
+  TelosSpanFailed,
+  { readonly brand: unique symbol }
+>()("TelosSpanFailed", { message: Schema.String }) {}
+
+const attributesOf = (span: TracedSpan): Record<string, unknown> => ({
+  "telos.task": span.task,
+  ...(span.kind === "operation" ? { "telos.handler": span.by } : {}),
+  ...(span.kind === "operation" && span.args !== undefined
+    ? { "telos.args": span.args.map(formatValue) }
+    : {}),
+});
+
+const exitOf = ({ outcome, error }: TracedEnd): Exit.Exit<void, TelosSpanFailed> => {
+  switch (outcome) {
+    case "ok":
+    case "abandoned":
+      return Exit.void;
+    case "cancelled":
+      return Exit.interrupt();
+    case "error":
+      return Exit.fail(new TelosSpanFailed({ message: error ?? "an error" }));
+    case "defect":
+      return Exit.die(new TelosSpanFailed({ message: error ?? "a defect" }));
+  }
+};
+
+/** Run `self` with `span` as the parent of the spans it makes. */
+const under =
+  (span: Tracer.Span) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.updateContext(self, (context: Context.Context<R>): Context.Context<R> =>
+      Context.add(context, Tracer.ParentSpan, span),
+    );
+
+interface Placed {
+  readonly id: number;
+  readonly span: Tracer.Span;
+}
+
+/** The spans of one run, made by the app's own tracer under the run's span. */
+interface RunSpans {
+  readonly tracer: TelosTracer<Placed>;
+  /** The open spans of the operations the host answers, by id. */
+  readonly asked: ReadonlyMap<number, Tracer.Span>;
+}
+
+/**
+ * The spans to make under `root`, or none when nobody would see them: the app has no
+ * tracer, it turned tracing off, or it does not sample this trace.
+ */
+const spansUnder = (root: Tracer.Span): Effect.Effect<RunSpans | undefined> =>
+  Effect.gen(function* () {
+    if ((yield* Tracer.Tracer) === Tracer.nativeTracer || !root.sampled) return undefined;
+    const options = yield* Tracing;
+    const timed = yield* References.TracerTimingEnabled;
+    const runSync = Effect.runSyncWith(yield* Effect.context());
+    const now = Effect.clockWith((clock) => Effect.sync(() => clock.currentTimeNanosUnsafe()));
+    const asked = new Map<number, Tracer.Span>();
+    const tracer: TelosTracer<Placed> = {
+      ...options,
+      start(traced, parent) {
+        if (parent === undefined) return { id: traced.id, span: root };
+        const span = runSync(
+          Effect.makeSpan(traced.name, {
+            parent: parent.span,
+            attributes: attributesOf(traced),
+          }),
+        );
+        if (traced.kind === "operation" && traced.by === "host") asked.set(traced.id, span);
+        return { id: traced.id, span };
+      },
+      end({ id, span }, end) {
+        // The run's own span ends with the Effect that runs it.
+        if (span === root) return;
+        asked.delete(id);
+        if (end.outcome === "abandoned") span.attribute("telos.outcome", end.outcome);
+        if (end.value !== undefined) span.attribute("telos.answer", formatValue(end.value));
+        span.end(timed ? runSync(now) : 0n, exitOf(end));
+      },
+    };
+    return { tracer, asked };
+  });
+
+/** Run `use` in a span named for the entry, with the spans to make in it. */
+const traced = <A, E, R>(
+  entry: string,
+  use: (spans: RunSpans | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.useSpan(entry, { attributes: { "telos.entry": entry } }, (root) =>
+    Effect.flatMap(spansUnder(root), use).pipe(under(root)),
+  );
+
 /** Call an entry with no host requirements. */
 export const call = (
   program: Program,
   name: string,
   args: ReadonlyArray<unknown> = [],
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError> =>
-  attemptExec(() => program.call(name, ...args));
+  traced(name, (spans) =>
+    attemptExec(() => {
+      if (spans === undefined || program.signature(name).requirements.length > 0) {
+        return program.call(name, ...args);
+      }
+      const execution = program.open(name, args, { tracer: spans.tracer });
+      const step = execution.run();
+      if (step.status === "done") return step.value;
+      execution.dispose();
+      throw new TelosError("host", `${name} did not run to its end`);
+    }),
+  );
 
 /** Host handlers: `handlers[Effect][Op](...args)` returns an Effect with the answer. */
 export type Handlers<E, R> = Readonly<
@@ -370,19 +492,26 @@ export const runWith = <E, R>(
   options: StartOptions | ReadonlyArray<string>,
   answer: Answer<E, R>,
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError | E, R> =>
-  Effect.acquireUseRelease(
-    attemptExec(() => program.open(name, args, startOptions(options))),
-    (execution: Execution) =>
-      Effect.gen(function* () {
-        const first = yield* attemptExec(() => execution.run());
-        const step = yield* drive(execution, answer, first);
-        if (step.status === "cancelled") {
-          const reason = "The run was cancelled";
-          return yield* new TelosHostError({ message: reason, reason });
-        }
-        return step.value;
-      }),
-    (execution) => cleanUp(execution, answer),
+  traced(name, (spans) =>
+    Effect.acquireUseRelease(
+      attemptExec(() =>
+        program.open(name, args, {
+          ...startOptions(options),
+          ...(spans === undefined ? {} : { tracer: spans.tracer }),
+        }),
+      ),
+      (execution: Execution) =>
+        Effect.gen(function* () {
+          const first = yield* attemptExec(() => execution.run());
+          const step = yield* drive(execution, answer, first, spans);
+          if (step.status === "cancelled") {
+            const reason = "The run was cancelled";
+            return yield* new TelosHostError({ message: reason, reason });
+          }
+          return step.value;
+        }),
+      (execution) => cleanUp(execution, answer, spans),
+    ),
   );
 
 interface Answered<E> {
@@ -401,6 +530,7 @@ const drive = <E, R>(
   execution: Execution,
   answer: Answer<E, R>,
   first: Exclude<Step, { status: "paused" }>,
+  spans: RunSpans | undefined,
 ): Effect.Effect<
   Exclude<Step, { status: "paused" | "suspended" }>,
   TelosRuntimeError | TelosHostError | E,
@@ -419,13 +549,15 @@ const drive = <E, R>(
         }
         if (step.status !== "suspended") return step;
         const outstanding = yield* attemptExec(() => execution.outstanding());
-        for (const { token, request } of outstanding) {
+        for (const { token, request, span: id } of outstanding) {
           if (inFlight.has(token)) continue;
           inFlight.add(token);
+          const span = id === undefined ? undefined : spans?.asked.get(id);
+          const answered = answer(request);
           yield* FiberMap.run(
             fibers,
             token,
-            Effect.exit(answer(request)).pipe(
+            Effect.exit(span === undefined ? answered : under(span)(answered)).pipe(
               Effect.flatMap((exit) => Queue.offer(settled, { token, exit })),
             ),
           );
@@ -456,12 +588,16 @@ const drive = <E, R>(
   );
 
 /** Cancel a still suspended `execution`, answer its cleanup's requests, free it. */
-const cleanUp = <E, R>(execution: Execution, answer: Answer<E, R>): Effect.Effect<void, never, R> =>
+const cleanUp = <E, R>(
+  execution: Execution,
+  answer: Answer<E, R>,
+  spans: RunSpans | undefined,
+): Effect.Effect<void, never, R> =>
   Effect.gen(function* () {
     const pending = execution.pending();
     if (pending === null) return;
     const first = yield* attemptExec(() => execution.cancel(pending.token));
-    yield* drive(execution, answer, first);
+    yield* drive(execution, answer, first, spans);
   }).pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => execution.dispose())));
 
 /** Answer requests with plain JS functions (sync or async), as `Program#run` does. */

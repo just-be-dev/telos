@@ -1,0 +1,60 @@
+/// The events of a traced run as JSON (docs/tracing.md).
+namespace wasm
+
+/// What `start` asks to be told, or `.None` for a run that is not traced.
+fn tracing_of(r: Json) -> Option<embed.Tracing> fails { Failure } {
+    let .Some(t) = r.get("trace") else { return .None }
+    let .Object(members) = t else { fail refused("trace must be an object") }
+    for m in members { if m.key != "values" && m.key != "skip" { fail refused("Unknown trace option ${quote(m.key)}") } }
+    let values = false
+    if t.get("values") is .Some(v) {
+        let .Bool(b) = v else { fail refused("trace.values must be a boolean") }
+        values = b
+    }
+    .Some(embed.Tracing { values, skip: strings_field(t, "skip")? ?? [] })
+}
+
+/// Append `,"events":[...]` if there are any.
+fn push_events(mut out: str, events: Vec<embed.TraceEvent>) {
+    if events.is_empty() { return }
+    out.push(",\"events\":[")
+    for i in 0..events.len() {
+        if i > 0 { out.push(",") }
+        match events[i] {
+            .Start(s) => write_start(mut out, s)
+            .End(s) => write_end(mut out, s)
+        }
+    }
+    out.push("]")
+}
+
+fn write_start(mut out: str, s: embed.SpanStart) {
+    out.push("{\"start\":${s.span},\"parent\":${s.parent},\"task\":\"${s.task}\"")
+    match s.what {
+        .Operation { effect, op, by } => {
+            push_text(mut out, "effect", effect)
+            push_text(mut out, "op", op)
+            push_text(mut out, "by", by)
+        }
+        .Task { actor } => if actor is .Some(name) { push_text(mut out, "actor", name) }
+    }
+    if s.args is .Some(args) {
+        out.push(",\"args\":[")
+        for i in 0..args.len() {
+            if i > 0 { out.push(",") }
+            write_value(mut out, args[i])
+        }
+        out.push("]")
+    }
+    out.push("}")
+}
+
+fn write_end(mut out: str, s: embed.SpanEnd) {
+    out.push("{\"end\":${s.span},\"outcome\":\"${s.outcome.name()}\"")
+    if s.error is .Some(name) { push_text(mut out, "error", name) }
+    if s.value is .Some(v) {
+        out.push(",\"value\":")
+        write_value(mut out, v)
+    }
+    out.push("}")
+}

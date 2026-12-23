@@ -82,7 +82,8 @@ pub struct Token { pub execution: u64, pub index: u64 }
 pub struct Request { pub effect: str, pub op: str, pub args: Vec<HostValue> }
 
 /// A request waiting on the host, and the path of the task that made it (`0`, `0.1`).
-pub struct Outstanding { pub task: str, pub token: Token, pub request: Request }
+/// `span` is the operation's in a traced run (trace.blood), else 0.
+pub struct Outstanding { pub task: str, pub token: Token, pub request: Request, pub span: u64 }
 
 /// What an execution did in one step, or where it stands after a run.
 pub enum Progress {

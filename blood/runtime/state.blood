@@ -21,8 +21,8 @@ pub const F_BODY: u64 = 33
 pub const F_SETUP: u64 = 62     // [unit of the body, def]
 pub const F_REBIND: u64 = 64    // [ctx]
 pub const F_OWNER: u64 = 65     // [installation]
-pub const F_PROMPT: u64 = 66    // [installation, ctx, capture, prompt below, depth below]
-pub const F_CLAUSE: u64 = 67    // [installation, op, kind, continuation or resumption, ctx, capture, clause]
+pub const F_PROMPT: u64 = 66    // [installation, ctx, capture, prompt below, depth below; traced: span]
+pub const F_CLAUSE: u64 = 67    // [installation, op, kind, continuation or resumption, ctx, capture, clause; traced: two spans]
 pub const F_COMPLETION: u64 = 68 // [capture]
 // builtins.blood; a `Next` is four words: kind and three fields
 pub const F_EACH: u64 = 70      // [f, list, next, out or 0]
@@ -169,6 +169,8 @@ pub struct Machine {
     pub sched: Sched
     /// Machine code for the units that run most (jit/native.blood).
     pub jit: Jit
+    /// What the host traces of the run (trace.blood).
+    pub trace: Trace
 }
 
 pub fn Machine.new() -> Machine {
@@ -183,7 +185,7 @@ pub fn Machine.new() -> Machine {
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304
         bigs: [], big_free: [], big_mark: [], big_pinned: 0, scopes: 0, live_scopes: 0, collections: 0
         limits: Limits {}, boundaries: 0, pending: false, pend_effect: 0, pend_op: 0, pend_capture: false, pend_args: []
-        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: [], sched: Sched.new(), jit: Jit.off()
+        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: [], sched: Sched.new(), jit: Jit.off(), trace: Trace.off()
     }
     m.wild = m.code.len()
     m.code.push(P_WILD)

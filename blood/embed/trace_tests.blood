@@ -1,0 +1,397 @@
+/// What a traced run tells its host (docs/tracing.md): the spans of operations and tasks, their
+/// parents and their ends.
+namespace embed
+
+/// `start` as `span < parent task what`, `end` as `span outcome`.
+fn event_text(e: TraceEvent) -> str {
+    match e {
+        .Start(s) => {
+            let what: str = match s.what {
+                .Operation { effect, op, by } => "$effect.$op by $by"
+                .Task { actor } => if actor is .Some(name) { "actor $name" } else { "task" }
+            }
+            let args: str = if s.args is .Some(items) { HostValue.Tuple(items.clone()).display() } else { "" }
+            "${s.span} < ${s.parent} ${s.task} $what$args"
+        }
+        .End(s) => {
+            let out: str = "${s.span} ${s.outcome.name()}"
+            if s.error is .Some(name) { out.push(" $name") }
+            if s.value is .Some(v) { out.push(" ${v.display()}") }
+            out
+        }
+    }
+}
+
+fn events(mut x: Execution) -> Vec<str> { [event_text(e) for e in x.take_events()] }
+
+fn traced(text: str, grants: Vec<str>, tracing: Tracing) -> Execution fails { LoadError, CallError } { program(text)?.start_traced("main", [], grants, no_limits(), tracing)? }
+
+/// What happens in a run whose requests are answered with `answer`, a line for each event, and how it
+/// ends. The lines of one pause are joined with `, `.
+fn trace_of(text: str, answer: HostValue, tracing: Tracing) -> str fails { LoadError, CallError } {
+    let source = "effect Log =\n    | Ev(label: String) -> Unit\neffect Ask =\n    | Number -> Int\n$text"
+    let x = traced(source, ["Log", "Ask", "Wait"], tracing)?
+    let out: Vec<str> = []
+    loop {
+        let p = next(mut x)
+        let seen = events(mut x)
+        if !seen.is_empty() { out.push(std.text.join(seen, ", ")) }
+        if p == "paused" { continue }
+        if !p.starts_with("suspended") {
+            out.push(p)
+            break
+        }
+        let o = x.outstanding()[0]
+        out.push("request ${o.request.effect}.${o.request.op} of ${o.span}")
+        let said = answered(mut x, o.token.index, if o.request.effect == "Log" || o.request.op == "Sleep" { HostValue.Unit } else { answer })
+        if said != "ok" { out.push(said) }
+    }
+    std.text.join(out, "\n")
+}
+
+fn plain(text: str) -> str fails { LoadError, CallError } { trace_of(text, HostValue.int(7), Tracing {})? }
+
+const NESTED: str = """
+effect Greet =
+    | Hello(name: String) -> String
+impl polite() for Greet {
+    Hello(name) => {
+        Log.Ev(name)
+        "Dear {name}"
+    }
+}
+fn main() -> String requires Log {
+    (fn {
+        let a = Greet.Hello("Ada")
+        let b = Greet.Hello("Grace")
+        "{a}, {b}"
+    }()) given polite()
+}
+"""
+
+const GREETING: str = """
+effect Greet =
+    | Hello(name: String) -> String
+impl polite() for Greet {
+    Hello(name) => {
+        Log.Ev(name)
+        "Dear {name}"
+    }
+}
+fn main() -> String requires Log { Greet.Hello("Ada") given polite() }
+"""
+
+test "an operation the program handles is a span around what its clause does" {
+    assert plain(NESTED)? == """
+1 < 0 0 Greet.Hello by impl polite
+2 < 1 0 Log.Ev by host
+request Log.Ev of 2
+2 ok
+1 ok
+3 < 0 0 Greet.Hello by impl polite
+4 < 3 0 Log.Ev by host
+request Log.Ev of 4
+4 ok
+3 ok
+done "Dear Ada, Dear Grace"
+""".trim_end()
+}
+
+test "arguments and answers are told on request only" {
+    assert trace_of(GREETING, .Unit, Tracing { values: true })? == """
+1 < 0 0 Greet.Hello by impl polite("Ada")
+2 < 1 0 Log.Ev by host("Ada")
+request Log.Ev of 2
+2 ok ()
+1 ok "Dear Ada"
+done "Dear Ada"
+""".trim_end()
+}
+
+test "a skipped effect keeps its number and gives its span's place to the one around it" {
+    assert trace_of(GREETING, .Unit, Tracing { skip: ["Greet"] })? == """
+2 < 0 0 Log.Ev by host
+request Log.Ev of 2
+2 ok
+done "Dear Ada"
+""".trim_end()
+}
+
+const RESUMING: str = """
+effect Emit =
+    | Yield(n: Int) -> Int
+impl late() for Emit {
+    Yield(n), resume => {
+        Log.Ev("before")
+        let rest = resume(n)
+        Log.Ev("after")
+        rest
+    }
+}
+fn body() -> Int requires { Emit, Log } {
+    let a = Emit.Yield(1)
+    Log.Ev("body")
+    a
+}
+fn main() -> Int requires Log { body() given late() }
+"""
+
+test "a resumed operation ends at the resume, and its clause goes on around the installation" {
+    assert plain(RESUMING)? == """
+1 < 0 0 Emit.Yield by impl late
+2 < 1 0 Log.Ev by host
+request Log.Ev of 2
+2 ok
+1 ok
+3 < 0 0 Log.Ev by host
+request Log.Ev of 3
+3 ok
+4 < 0 0 Log.Ev by host
+request Log.Ev of 4
+4 ok
+done 1
+""".trim_end()
+}
+
+const STOPPING: str = """
+effect Stop =
+    | Now(n: Int) -> Int
+effect Step =
+    | Go -> Int
+impl stopping() for Stop {
+    Now(n), resume => {
+        Log.Ev("stopping")
+        n > 100 ? { resume(n) } ?? { n }
+    }
+}
+impl stepping() for Step {
+    Go => { Stop.Now(5) + 1 }
+}
+fn main() -> Int requires Log {
+    (Step.Go given stepping()) given stopping()
+}
+"""
+
+test "an operation nobody resumes is abandoned, with those open in its continuation" {
+    assert plain(STOPPING)? == """
+1 < 0 0 Step.Go by impl stepping
+2 < 1 0 Stop.Now by impl stopping
+3 < 2 0 Log.Ev by host
+request Log.Ev of 3
+3 ok
+2 abandoned, 1 abandoned
+done 5
+""".trim_end()
+}
+
+test "cleanup of a dropped continuation runs outside the operation, and the clause inside it" {
+    let text = """
+effect Stop =
+    | Now -> Int
+impl stopping() for Stop {
+    Now, _ => {
+        Log.Ev("clause")
+        5
+    }
+}
+fn main() -> Int requires Log {
+    bracket(fn { 0 }, fn(_) { Log.Ev("release") }, fn(_) { Stop.Now }) given stopping()
+}
+"""
+    assert plain(text)? == """
+1 < 0 0 Stop.Now by impl stopping
+2 < 0 0 Log.Ev by host
+request Log.Ev of 2
+2 ok
+3 < 1 0 Log.Ev by host
+request Log.Ev of 3
+3 ok
+1 abandoned
+done 5
+""".trim_end()
+}
+
+test "an expected error ends its operation as an error" {
+    let text = """
+error NotFound(id: Int)
+effect Users =
+    | Name(id: Int) -> Result<String, NotFound>
+impl none() for Users {
+    Name(id) => NotFound(id)
+}
+fn main() -> String {
+    match (Users.Name(3) given none()) {
+        Ok(name) => name
+        Err(_) => "nobody"
+    }
+}
+"""
+    assert plain(text)? == "1 < 0 0 Users.Name by impl none\n1 error NotFound\ndone \"nobody\""
+    assert trace_of(text, .Unit, Tracing { values: true })? == "1 < 0 0 Users.Name by impl none(3)\n1 error NotFound NotFound(3)\ndone \"nobody\""
+}
+
+test "a defect ends the operations it leaves" {
+    let text = """
+effect Div =
+    | By(n: Int) -> Int
+impl dividing() for Div {
+    By(n) => 10 / n
+}
+fn main() -> Int { Div.By(0) given dividing() }
+"""
+    assert plain(text)? == "1 < 0 0 Div.By by impl dividing\n1 defect division-by-zero\nDivision by zero in /"
+}
+
+test "tasks are spans, and an actor's clause runs in its caller's" {
+    let tasks = """
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        Log.Ev("root")
+        a.Join
+    })!
+}
+"""
+    assert plain(tasks)? == """
+1 < 0 0.0 task
+2 < 0 0 Log.Ev by host
+3 < 1 0.0 Log.Ev by host
+request Log.Ev of 2
+2 ok
+request Log.Ev of 3
+3 ok
+1 ok
+done ()
+""".trim_end()
+    let actors = """
+effect Counter =
+    | Next -> Int
+impl counting() for Counter {
+    mut n = 0
+    Next => {
+        n = n + 1
+        Log.Ev("counted")
+        n
+    }
+}
+fn main() -> Int requires Log { actor(counting(), fn { Counter.Next + Counter.Next }) }
+"""
+    assert plain(actors)? == """
+1 < 0 0.0 actor counting
+2 < 0 0 Counter.Next by actor counting
+3 < 2 0.0 Log.Ev by host
+request Log.Ev of 3
+3 ok
+2 ok
+4 < 0 0 Counter.Next by actor counting
+5 < 4 0.0 Log.Ev by host
+request Log.Ev of 5
+5 ok
+4 ok
+1 ok
+done 3
+""".trim_end()
+}
+
+test "cancelling ends what waits as cancelled" {
+    let x = traced(CLEANUP, ["Log"], Tracing {})?
+    let seen: Vec<str> = []
+    while next(mut x) == "paused" { seen.append_move(events(mut x)) }
+    assert x.begin_cancel(x.outstanding()[0].token)? == Cancel.Unwinding
+    loop {
+        let p = next(mut x)
+        seen.append_move(events(mut x))
+        if p == "cancelled" { break }
+        if p != "paused" { assert answered(mut x, x.outstanding()[0].token.index, .Unit) == "ok" }
+    }
+    assert std.text.join(seen, "\n") == """
+1 < 0 0.0 task
+2 < 0 0 Log.Ev by host
+3 < 1 0.0 Log.Ev by host
+2 cancelled
+4 < 0 0 Log.Ev by host
+3 cancelled
+5 < 1 0.0 Log.Ev by host
+4 ok
+5 ok
+1 cancelled
+""".trim_end()
+}
+
+test "a wait for the first of several requests is one span" {
+    let x = traced(SELECT, ["Wait"], Tracing {})?
+    while next(mut x) == "paused" {}
+    assert std.text.join(events(mut x), ", ") == "1 < 0 0 Wait.Choose by host"
+    assert std.text.join(["${o.request.op} of ${o.span}" for o in x.outstanding()], ", ") == "Receive of 1, Sleep of 1"
+    assert answered(mut x, 1, .Unit) == "ok"
+    while next(mut x) == "paused" {}
+    assert std.text.join(events(mut x), ", ") == "1 ok"
+}
+
+/// Whether each span starts once, under an open one, and ends at most once after that; what is wrong, or "".
+fn misnumbered(all: Vec<TraceEvent>) -> str {
+    let open: Set<u64> = Set.new()
+    let known: Set<u64> = Set.new()
+    for e in all {
+        match e {
+            .Start(s) => {
+                if s.span == 0 || known.contains(s.span) { return "${s.span} starts twice" }
+                if s.parent != 0 && !open.contains(s.parent) { return "${s.span} starts under ${s.parent}, which is not open" }
+                let _ = known.insert(s.span)
+                let _ = open.insert(s.span)
+            }
+            .End(s) => if !open.remove(s.span) { return "${s.span} is not open" }
+        }
+    }
+    if open.is_empty() { "" } else { "${open.len()} open" }
+}
+
+/// `trace` in a traced run, checking its events.
+fn trace_checked(p: Program, entry: str, collect: bool) -> str needs { std.test.Asserts } {
+    let q = p.clone()
+    if collect { q.collect_always() }
+    let made = try q.start_traced(entry, [], q.effects(), no_limits(), Tracing { values: true })
+    match move made {
+        .Err(e) => e.message()
+        .Ok(x) => {
+            let out: str = ""
+            let all: Vec<TraceEvent> = []
+            let at: str = ""
+            for _ in 0..8 {
+                at = next(mut x)
+                while at == "paused" {
+                    all.append_move(x.take_events())
+                    at = next(mut x)
+                }
+                all.append_move(x.take_events())
+                out.push("$at ${waiting(x)}; ")
+                if !at.starts_with("suspended") { break }
+                out.push("${answered(mut x, x.outstanding()[0].token.index, .Unit)}; ")
+            }
+            let wrong = misnumbered(all)
+            // Only a run that returned has ended every span.
+            assert wrong == "" || (wrong.ends_with("open") && !at.starts_with("done"))
+            out
+        }
+    }
+}
+
+test "tracing changes nothing a host sees of a run, and its spans are well formed" {
+    let texts: Vec<str> = [FORK, SELECT, CLEANUP, FAIL_FAST.replace("WAITS", "Net.Get"), VALUES, DATA, DECLARED, GENERIC_EFFECT, GENERIC_IMPL, FULL_ROWS, ROW_VARIABLES, POLYMORPHIC, PACKED]
+    provide { std.sys.Host } {
+        for e in std.sys.Fs.list("../examples")? {
+            if !e.name.ends_with(".telos") { continue }
+            let text = std.sys.Fs.read_text("../examples/${e.name}")?
+            if !"\n$text".contains("\nimport ") { texts.push(text) }
+        }
+    }
+    for text in texts {
+        let p = program(text)?
+        for entry in p.entries() {
+            if !p.signature(entry)?.params.is_empty() { continue }
+            let plain = trace(p, entry)
+            assert trace_checked(p, entry, false) == plain
+            assert trace_checked(p, entry, true) == plain
+        }
+    }
+}

@@ -542,7 +542,7 @@ fn DurableRun.journal_effects(mut r: DurableRun, mut h: History) needs { Store }
 }
 
 fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.Outstanding) needs { Store } fails { JournalError } {
-    let embed.Outstanding { task, token, request } = move o
+    let embed.Outstanding { task, token, request, .. } = move o
     let embed.Request { effect, op: operation, args } = move request
     let path = TaskPath.parse(task) catch { BadId { message } => fail JournalError.Journal("the runtime reported a bad task path: $message") }
     let seq = r.seqs.lookup(path) ?? 0

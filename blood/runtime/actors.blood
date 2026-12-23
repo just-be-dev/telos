@@ -50,6 +50,7 @@ fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     let _ = open_mailbox(mut m)
     let fiber = forked_fiber(mut m, F_ACTOR_START, config, raw(service))
     let owner = fork_into(mut m, scope, move fiber)?
+    if m.trace.on { trace_fork(mut m, owner, def + 1) }
     // Wait for the owner's ready signal, or its exit if setup fails.
     let t = coordinate(mut m)?
     offer_receive(m, mut t, service + 2, 0)
@@ -76,6 +77,7 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
         if w.branch != 0 { return give(mut m, UNIT) }
         // Run the clause for the accepted call.
         push2(mut m, F_ACTOR_REPLY, 0, raw(w.aux), raw(service))
+        if m.trace.on { trace_serving(mut m, w.aux) }
         return perform(mut m, w.value, 0, true, NO_SYM)?
     }
     let scope = field(m, f, 1) >> 3
